@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { ref, shallowRef } from 'vue'
 import { useRoute } from '#app'
+import { z } from 'zod'
 import type { AdminContext } from '~/lib/admin'
 import { adminFailure } from '~/lib/admin'
+import { formatDateTimeDe } from '~/lib/format-cache'
+import { scopedRpc } from '~/lib/scoped-rpc'
 import {
   failures,
   mailConfig,
@@ -32,6 +35,8 @@ const failed = shallowRef<Delivery[]>()
 const error = ref<'unavailable' | 'denied'>()
 const editing = ref(false)
 const busy = ref(false)
+const queueBusy = ref<Protocol>()
+const queueFeedback = ref<{ tone: 'success' | 'destructive'; text: string }>()
 const message = ref('')
 const retry = shallowRef<Delivery>()
 const protocol = ref<Protocol>()
@@ -45,6 +50,7 @@ async function load() {
   retry.value = undefined
   protocol.value = undefined
   sendToSelf.value = false
+  queueFeedback.value = undefined
   config.value = runtime.value = failed.value = undefined
   try {
     const result = await mailConfig(props.ctx)
@@ -60,10 +66,53 @@ async function load() {
   }
 }
 void load()
+async function queueConnectionTest(target: Protocol) {
+  if (
+    readOnly ||
+    busy.value ||
+    queueBusy.value ||
+    protocol.value ||
+    retry.value ||
+    !config.value?.[target].enabled ||
+    !config.value[target].credentials_configured ||
+    (props.ctx.academy && target !== 'smtp')
+  )
+    return
+  queueBusy.value = target
+  queueFeedback.value = undefined
+  message.value = ''
+  try {
+    const raw = await scopedRpc(props.ctx, 'queue_mail_connection_test', { p_protocol: target })
+    if (props.ctx.signal.aborted) return
+    const ticket = z.string().min(1).safeParse(raw)
+    queueFeedback.value = {
+      tone: 'success',
+      text: ticket.success
+        ? `${target.toUpperCase()}-Verbindungstest eingereiht (Ticket ${ticket.data}).`
+        : `${target.toUpperCase()}-Verbindungstest wurde eingereiht.`,
+    }
+  } catch (cause) {
+    if (props.ctx.signal.aborted) return
+    const status =
+      typeof cause === 'object' && cause !== null && 'status' in cause ? Number(cause.status) : undefined
+    queueFeedback.value = {
+      tone: 'destructive',
+      text:
+        adminFailure(cause) === 'denied'
+          ? 'Keine Berechtigung für diesen Verbindungstest.'
+          : status === 400
+            ? 'Verbindungstest nicht möglich. Prüfe, ob das Protokoll aktiviert und vollständig konfiguriert ist.'
+            : 'Verbindungstest konnte nicht eingereiht werden. Bitte versuche es später erneut.',
+    }
+  } finally {
+    if (!props.ctx.signal.aborted) queueBusy.value = undefined
+  }
+}
 async function confirm() {
-  if (busy.value || (!retry.value && !protocol.value)) return
+  if (busy.value || queueBusy.value || (!retry.value && !protocol.value)) return
   busy.value = true
   message.value = ''
+  queueFeedback.value = undefined
   try {
     if (protocol.value) {
       const result = await testMail(props.ctx, protocol.value, sendToSelf.value)
@@ -100,18 +149,21 @@ function cancel() {
       description="Versandserver prüfen, Einstellungen anpassen und Zustellprobleme einsehen."
     >
       <template v-if="config && !editing && !error" #actions>
-        <Button variant="tinted" shape="pill" :disabled="busy" @click="load">Aktualisieren</Button>
+        <Button variant="tinted" shape="pill" :disabled="busy || !!queueBusy" @click="load"
+          >Aktualisieren</Button
+        >
         <Button
           v-if="!readOnly"
           variant="brand"
           shape="pill"
-          :disabled="busy || !!protocol || !!retry"
-          @click="editing = true"
+          :disabled="busy || !!queueBusy || !!protocol || !!retry"
+          @click="((editing = true), (queueFeedback = undefined))"
           >Einstellungen bearbeiten</Button
         >
       </template>
     </PageHeader>
     <Alert v-if="message" tone="info">{{ message }}</Alert>
+    <Alert v-if="queueFeedback" :tone="queueFeedback.tone">{{ queueFeedback.text }}</Alert>
     <AsyncState v-if="error" :state="error" @retry="load" />
     <AsyncState v-else-if="!config" state="loading" />
     <AdminMailEdit v-else-if="editing" :config="config" :ctx="ctx" @close="editing = false" @saved="load" />
@@ -139,15 +191,31 @@ function cancel() {
           </p>
           <p v-if="config[name].last_test" class="text-muted-foreground tabular-nums">
             {{ labels[config[name].last_test.status] }} ·
-            {{ new Date(config[name].last_test.created_at).toLocaleString('de') }}
+            {{ formatDateTimeDe(config[name].last_test.created_at) }}
             {{ config[name].last_test.error_code }}
           </p>
+          <Button
+            v-if="!readOnly"
+            variant="tinted"
+            shape="pill"
+            class="justify-self-start"
+            :disabled="
+              !config[name].enabled ||
+              !config[name].credentials_configured ||
+              busy ||
+              !!queueBusy ||
+              !!protocol ||
+              !!retry
+            "
+            @click="queueConnectionTest(name)"
+            >{{ queueBusy === name ? 'Wird eingereiht …' : 'Verbindungstest senden' }}</Button
+          >
           <Button
             v-if="!readOnly"
             variant="outline"
             shape="pill"
             class="justify-self-start"
-            :disabled="!config[name].enabled || busy || !!protocol || !!retry"
+            :disabled="!config[name].enabled || busy || !!queueBusy || !!protocol || !!retry"
             @click="protocol = name"
             >Verbindung prüfen</Button
           >
@@ -156,7 +224,7 @@ function cancel() {
             variant="outline"
             shape="pill"
             class="justify-self-start"
-            :disabled="!config[name].enabled || busy || !!protocol || !!retry"
+            :disabled="!config[name].enabled || busy || !!queueBusy || !!protocol || !!retry"
             @click="((protocol = name), (sendToSelf = true))"
             >Test-E-Mail an mich senden</Button
           >
@@ -197,14 +265,14 @@ function cancel() {
           )"
           :key="item.kind + item.id"
           accent="pink"
-          class="grid min-w-0 gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
+          class="list-row-virtual grid min-w-0 gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
         >
           <strong
             >{{ item.kind === 'invitation' ? 'Einladung' : 'Kursnachricht' }} ·
             {{ item.status === 'uncertain' ? 'Zustellung unklar' : 'Fehlgeschlagen' }}</strong
           >
           <p class="tabular-nums">
-            {{ item.recipient }} · {{ new Date(item.failed_at).toLocaleString('de') }} {{ item.error_code }}
+            {{ item.recipient }} · {{ formatDateTimeDe(item.failed_at) }} {{ item.error_code }}
           </p>
           <Button
             v-if="mayRetry(ctx, item)"

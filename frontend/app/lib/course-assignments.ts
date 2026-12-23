@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { DateTime } from 'luxon'
+import type { JsonValue } from '../../shared/generated/rust'
 import {
   assignmentDefinition,
   assignmentActionResult,
@@ -135,7 +136,11 @@ export function assignmentRequest(room: CourseWorkspace, view: Projection, actor
   if (!room.writable || !room.lms || (!view.can_manage && change.action !== 'submit'))
     throw new Error('denied')
   const task = view.detail
-  const fields = (p_payload: unknown, p_expected_version: number, p_assignment_id = task?.assignment_id) => ({
+  const fields = (
+    p_payload: JsonValue,
+    p_expected_version: number,
+    p_assignment_id = task?.assignment_id,
+  ) => ({
     p_run_id: room.id,
     p_assignment_id: z.uuid().parse(p_assignment_id),
     p_action: change.action,

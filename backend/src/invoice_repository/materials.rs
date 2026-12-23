@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::{BTreeMap, BTreeSet};
 pub(super) mod catalogue;
-mod curriculum;
+pub(crate) mod curriculum;
 mod packages;
 mod runtime;
 mod runtime_dao;
@@ -207,8 +207,10 @@ super::api_routes::api_routes! {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseContentStudioInput"))]
 #[serde(deny_unknown_fields)]
-struct Run {
+pub(crate) struct Run {
     p_run_id: String,
 }
 

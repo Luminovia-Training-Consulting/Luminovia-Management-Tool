@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod grades;
 mod papers;
-mod schedule;
+pub(crate) mod schedule;
 pub use schedule::settings_activity_hooks;
 mod state;
 pub(super) mod window;

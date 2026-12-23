@@ -1,15 +1,31 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from '#app'
-import { MessageSquare } from 'lucide-vue-next'
-import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { Archive, Download, MessageSquare, Trash2 } from 'lucide-vue-next'
+import {
+  computed,
+  defineAsyncComponent,
+  onMounted,
+  onScopeDispose,
+  provide,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
+import { z } from 'zod'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ChatDirectoryPane from '~/components/organisms/ChatDirectoryPane.vue'
 import ChatThreadPane from '~/components/templates/ChatThreadPane.vue'
 const ChatContactsPanel = defineAsyncComponent(() => import('~/components/templates/ChatContactsPanel.vue'))
 const ChatTools = defineAsyncComponent(() => import('~/components/templates/ChatTools.vue'))
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import { useChatFilters } from '~/composables/chat/useChatFilters'
 import { usePortal } from '~/composables/usePortal'
@@ -24,8 +40,30 @@ import {
   type ChatRoom,
 } from '~/lib/chat-history'
 import { clearRooms, loungeAccess, openLounge, type ChatRpc } from '~/lib/chat-management'
+import { saveBlob } from '~/lib/document-download'
+import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
 import { chatDirectory, executeChat, readConversation } from '~/lib/chat-portal'
+
+const chatArchiveSummarySchema = z.object({
+  id: z.uuid(),
+  source: z.string(),
+  source_exported_at: z.iso.datetime({ offset: true }),
+  imported_at: z.iso.datetime({ offset: true }),
+  message_count: z.number().int().nonnegative(),
+})
+type ChatArchiveSummary = z.infer<typeof chatArchiveSummarySchema>
+const chatArchiveListSchema = z.object({ items: z.array(chatArchiveSummarySchema) })
+const chatArchiveExportSchema = z.object({
+  format: z.literal('luminovia.chat.archive'),
+  version: z.literal(1),
+  exported_at: z.string(),
+  room: z.object({ id: z.uuid(), kind: z.string(), title: z.string() }),
+  messages: z.array(z.unknown()),
+  proof: z.string().min(1),
+})
+const chatArchiveDeleteSchema = z.object({ deleted: z.boolean() })
 
 const client = usePortal()
 const { authenticated, session, permissions } = usePortalAuth()
@@ -70,6 +108,40 @@ const removing = ref(false)
 const notice = ref('')
 const directoryToolOpen = ref(false)
 const contactsOpen = ref(false)
+const archiveDialogOpen = ref(false)
+const archiveItems = shallowRef<ChatArchiveSummary[]>([])
+const archiveLoading = ref(false)
+const archiveError = ref<ChatError>()
+const archiveBusy = ref('')
+const archiveFeedback = ref<{ tone: 'success' | 'destructive'; text: string }>()
+const confirmDeleteArchiveId = ref('')
+const canDeleteRooms = ref(false)
+const deleteRoomTarget = shallowRef<ChatRoom>()
+let deleteAccessCheckedFor = ''
+let deleteAbort = new AbortController()
+const deleteCtx = computed<DeletionContext | undefined>(() =>
+  client && session.value ? { client, session: session.value, signal: deleteAbort.signal } : undefined,
+)
+provide('luminovia-chat-room-delete', {
+  canDelete: canDeleteRooms,
+  requestAccess(room: ChatRoom) {
+    if (room.kind === 'dm' || room.kind === 'general') return
+    const owner = session.value
+    if (!client || !owner || deleteAccessCheckedFor === owner.user.id) return
+    deleteAccessCheckedFor = owner.user.id
+    const signal = deleteAbort.signal
+    void deletionAccess({ client, session: owner, signal })
+      .then((access) => {
+        if (!signal.aborted && session.value?.user.id === owner.user.id)
+          canDeleteRooms.value = access.can_admin && access.kinds.includes('chat_room')
+      })
+      .catch(() => {})
+  },
+  openDelete(room: ChatRoom) {
+    if (!canDeleteRooms.value || room.kind === 'dm' || room.kind === 'general') return
+    deleteRoomTarget.value = room
+  },
+})
 const contactTarget = computed(() =>
   route.query.contact === undefined
     ? undefined
@@ -86,8 +158,147 @@ const searchRetry = ref(0)
 let directory: AbortController | undefined
 let searchController: AbortController | undefined
 let autoReadController: AbortController | undefined
+let archiveController: AbortController | undefined
 let lastAutoRead = ''
 let checkedAt = 0
+
+function archiveFilename(room: ChatRoom): string {
+  const safe = room.title
+    .toLowerCase()
+    .replace(/[^a-z0-9äöüß-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+  return `chat-archiv-${safe || room.id.slice(0, 8)}-${new Date().toISOString().slice(0, 10)}.json`
+}
+function resetArchiveState() {
+  archiveController?.abort()
+  archiveController = undefined
+  archiveDialogOpen.value = false
+  archiveItems.value = []
+  archiveLoading.value = false
+  archiveError.value = undefined
+  archiveBusy.value = ''
+  archiveFeedback.value = undefined
+  confirmDeleteArchiveId.value = ''
+}
+async function loadChatArchives() {
+  const owner = session.value
+  const room = selected.value
+  if (!client || !owner || !room) return
+  archiveController?.abort()
+  const controller = new AbortController()
+  archiveController = controller
+  archiveLoading.value = true
+  archiveError.value = undefined
+  confirmDeleteArchiveId.value = ''
+  try {
+    const raw = await sessionRequest(
+      client,
+      owner,
+      'list_chat_archives',
+      { p_room_id: room.id },
+      controller.signal,
+    )
+    if (controller.signal.aborted || selected.value?.id !== room.id) return
+    archiveItems.value = chatArchiveListSchema.parse(raw).items
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      archiveItems.value = []
+      archiveError.value = chatError(error)
+    }
+  } finally {
+    if (!controller.signal.aborted) archiveLoading.value = false
+  }
+}
+function openArchiveDialog() {
+  if (!selected.value || !actor.value) return
+  archiveFeedback.value = undefined
+  archiveDialogOpen.value = true
+  void loadChatArchives()
+}
+function onArchiveDialogToggle(open: boolean) {
+  if (!open && !archiveBusy.value) resetArchiveState()
+}
+async function exportChatArchive() {
+  const owner = session.value
+  const room = selected.value
+  if (!client || !owner || !room || archiveBusy.value) return
+  archiveBusy.value = 'export'
+  archiveFeedback.value = undefined
+  const signal = deleteAbort.signal
+  try {
+    const raw = await sessionRequest(client, owner, 'export_chat_archive', { p_room_id: room.id }, signal)
+    if (signal.aborted || selected.value?.id !== room.id) return
+    chatArchiveExportSchema.parse(raw)
+    saveBlob(new Blob([JSON.stringify(raw, null, 2)], { type: 'application/json' }), archiveFilename(room))
+    archiveFeedback.value = {
+      tone: 'success',
+      text: 'Signiertes Chat-Archiv wurde als JSON heruntergeladen.',
+    }
+  } catch (error) {
+    if (signal.aborted) return
+    const status =
+      typeof error === 'object' && error !== null && 'status' in error ? Number(error.status) : undefined
+    archiveFeedback.value = {
+      tone: 'destructive',
+      text:
+        chatError(error) === 'denied'
+          ? 'Keine Berechtigung für das Archiv dieses Gesprächs.'
+          : status === 413
+            ? 'Das Archiv ist zu groß (max. 2.000 Nachrichten / 8 MiB).'
+            : 'Chat-Archiv konnte nicht erstellt werden.',
+    }
+  } finally {
+    if (!signal.aborted && selected.value?.id === room.id && archiveBusy.value === 'export')
+      archiveBusy.value = ''
+  }
+}
+async function deleteChatArchive(archiveId: string) {
+  const owner = session.value
+  const room = selected.value
+  if (!client || !owner || !room || archiveBusy.value) return
+  archiveBusy.value = archiveId
+  archiveFeedback.value = undefined
+  confirmDeleteArchiveId.value = ''
+  const signal = deleteAbort.signal
+  try {
+    const raw = await sessionRequest(
+      client,
+      owner,
+      'delete_chat_archive',
+      { p_room_id: room.id, p_archive_id: archiveId },
+      signal,
+    )
+    if (signal.aborted || selected.value?.id !== room.id) return
+    const { deleted } = chatArchiveDeleteSchema.parse(raw)
+    archiveItems.value = archiveItems.value.filter((item) => item.id !== archiveId)
+    archiveFeedback.value = {
+      tone: 'success',
+      text: deleted ? 'Archiv gelöscht.' : 'Archiv war bereits entfernt.',
+    }
+  } catch (error) {
+    if (signal.aborted || selected.value?.id !== room.id) return
+    archiveFeedback.value = {
+      tone: 'destructive',
+      text:
+        chatError(error) === 'denied'
+          ? 'Keine Berechtigung zum Löschen dieses Archivs.'
+          : 'Archiv konnte nicht gelöscht werden.',
+    }
+  } finally {
+    if (!signal.aborted && selected.value?.id === room.id && archiveBusy.value === archiveId)
+      archiveBusy.value = ''
+  }
+}
+function onRoomDeleted() {
+  const deletedId = deleteRoomTarget.value?.id
+  deleteRoomTarget.value = undefined
+  if (!deletedId) return
+  removeRoom(deletedId)
+  if (selectedId.value === deletedId) select()
+  notice.value = 'Chatraum endgültig gelöscht.'
+  void refresh()
+}
 
 async function changed(room?: string, leave = false) {
   directoryToolOpen.value = false
@@ -130,7 +341,7 @@ function rpcFor(signal: AbortSignal): ChatRpc | undefined {
   return (name, args = {}) => sessionRequest(client, owner, name, args, signal)
 }
 async function enterLounge() {
-  const run = rpcFor(new AbortController().signal)
+  const run = rpcFor(deleteAbort.signal)
   if (!run || removing.value) return
   removing.value = true
   notice.value = ''
@@ -145,7 +356,7 @@ async function enterLounge() {
   }
 }
 async function removeMany(ids: string[]) {
-  const run = rpcFor(new AbortController().signal)
+  const run = rpcFor(deleteAbort.signal)
   if (!run || removing.value) return
   removing.value = true
   notice.value = ''
@@ -161,6 +372,94 @@ async function removeMany(ids: string[]) {
     notice.value = 'Chats konnten nicht entfernt werden.'
   } finally {
     removing.value = false
+  }
+}
+async function archiveMany(ids: string[], targetArchived: boolean) {
+  const owner = session.value
+  if (!client || !owner || removing.value) return
+  const targets = rooms.value.filter(
+    (item) =>
+      ids.includes(item.id) &&
+      (item.kind === 'dm' || item.kind === 'topic') &&
+      item.archived !== targetArchived,
+  )
+  if (!targets.length) return
+  removing.value = true
+  notice.value = ''
+  const signal = deleteAbort.signal
+  try {
+    const results = await Promise.allSettled(
+      targets.map((room) =>
+        executeChat(
+          { client, session: owner, signal },
+          { name: 'set_chat_personal_archive', args: { p_room_id: room.id, p_archived: targetArchived } },
+        ),
+      ),
+    )
+    if (signal.aborted) return
+    const updated = new Set<string>()
+    let failed = 0
+    results.forEach((result, index) => {
+      const target = targets[index]
+      if (!target) return
+      if (result.status === 'fulfilled') updated.add(target.id)
+      else failed++
+    })
+    if (updated.size) {
+      rooms.value = rooms.value.map((item) =>
+        updated.has(item.id) ? { ...item, archived: targetArchived } : item,
+      )
+    }
+    if (failed) {
+      notice.value = targetArchived
+        ? failed + ' Chat(s) konnten nicht archiviert werden.'
+        : failed + ' Chat(s) konnten nicht aus dem Archiv geholt werden.'
+    }
+    void refresh()
+  } finally {
+    if (!signal.aborted) removing.value = false
+  }
+}
+async function markReadMany(ids: string[]) {
+  const owner = session.value
+  if (!client || !owner || removing.value) return
+  const targets = rooms.value.filter((item) => ids.includes(item.id) && item.unread)
+  if (!targets.length) return
+  removing.value = true
+  notice.value = ''
+  const signal = deleteAbort.signal
+  try {
+    const results = await Promise.allSettled(
+      targets.map((room) =>
+        room.unread_count > 0
+          ? sessionRequest(
+              client,
+              owner,
+              'mark_chat_read',
+              { p_room_id: room.id, p_message_id: null, p_muted: null },
+              signal,
+            )
+          : sessionRequest(client, owner, 'clear_chat_manual_unread', { p_room_id: room.id }, signal),
+      ),
+    )
+    if (signal.aborted) return
+    const updated = new Set<string>()
+    let failed = 0
+    results.forEach((result, index) => {
+      const target = targets[index]
+      if (!target) return
+      if (result.status === 'fulfilled') updated.add(target.id)
+      else failed++
+    })
+    if (updated.size) {
+      rooms.value = rooms.value.map((item) =>
+        updated.has(item.id) ? { ...item, unread_count: 0, manual_unread: false, unread: false } : item,
+      )
+    }
+    if (failed) notice.value = failed + ' Chat(s) konnten nicht als gelesen markiert werden.'
+    void refresh()
+  } finally {
+    if (!signal.aborted) removing.value = false
   }
 }
 
@@ -207,6 +506,12 @@ watch(
 watch(
   scope,
   () => {
+    deleteAbort.abort()
+    deleteAbort = new AbortController()
+    canDeleteRooms.value = false
+    deleteAccessCheckedFor = ''
+    deleteRoomTarget.value = undefined
+    resetArchiveState()
     rooms.value = []
     directoryToolOpen.value = false
     pinsAvailable.value = false
@@ -223,6 +528,7 @@ watch(
     searchResults.value = []
     searchError.value = undefined
     searchedTerm.value = ''
+    resetArchiveState()
     if (room) archive.value = selected.value?.archived ?? false
   },
   { flush: 'sync' },
@@ -325,6 +631,7 @@ onScopeDispose(() => {
   directory?.abort()
   searchController?.abort()
   autoReadController?.abort()
+  deleteAbort.abort()
 })
 </script>
 
@@ -357,6 +664,8 @@ onScopeDispose(() => {
       @open-contacts="contactsOpen = true"
       @open-lounge="enterLounge"
       @remove="removeMany"
+      @archive-many="archiveMany"
+      @mark-read-many="markReadMany"
       @refresh="refresh"
       @toggle-filters="toggleFilters"
       @retry-filters="retryFilters++"
@@ -389,6 +698,9 @@ onScopeDispose(() => {
         <Button v-if="threadSearch.trim()" size="sm" variant="ghost" @click="threadSearch = ''"
           >Suche leeren</Button
         >
+        <Button size="sm" variant="outline" shape="pill" aria-label="Chat-Archive" @click="openArchiveDialog">
+          <Archive aria-hidden="true" /> Chat-Archive
+        </Button>
       </div>
       <div
         v-if="threadSearch.trim()"
@@ -401,7 +713,7 @@ onScopeDispose(() => {
           Keine Treffer für „{{ searchedTerm }}“.
         </p>
         <ul v-else class="divide-y divide-hairline/80">
-          <li v-for="hit in searchResults" :key="hit.id" class="py-1">
+          <li v-for="hit in searchResults" :key="hit.id" class="list-row-virtual py-1">
             <Button
               variant="ghost"
               size="sm"
@@ -446,6 +758,103 @@ onScopeDispose(() => {
     </div>
   </Card>
   <p v-if="notice" role="alert" class="mt-2 text-sm text-destructive">{{ notice }}</p>
+  <Dialog
+    v-if="archiveDialogOpen && selected && actor"
+    :open="archiveDialogOpen"
+    title="Chat-Archive"
+    :description="`Signiertes Archiv für „${selected.title}“ herunterladen oder gespeicherte Archive verwalten.`"
+    class="w-[min(42rem,calc(100%-2rem))]"
+    @update:open="onArchiveDialogToggle"
+  >
+    <div class="grid min-w-0 gap-4">
+      <Alert v-if="archiveFeedback" :tone="archiveFeedback.tone">{{ archiveFeedback.text }}</Alert>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-sm text-muted-foreground">
+          Exportiert maximal 2.000 Nachrichten (bis 8 MiB) als signierte JSON-Datei.
+        </p>
+        <Button
+          variant="brand"
+          shape="pill"
+          size="sm"
+          :disabled="!!archiveBusy || archiveLoading"
+          @click="exportChatArchive"
+        >
+          <Download aria-hidden="true" />
+          {{ archiveBusy === 'export' ? 'Wird erstellt …' : 'Archiv exportieren (JSON)' }}
+        </Button>
+      </div>
+      <div class="grid min-w-0 gap-2">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-display text-sm font-semibold">Gespeicherte Archive</h3>
+          <Button
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            :disabled="archiveLoading || !!archiveBusy"
+            @click="loadChatArchives"
+          >
+            Aktualisieren
+          </Button>
+        </div>
+        <AsyncState v-if="archiveLoading" state="loading" />
+        <AsyncState v-else-if="archiveError" :state="archiveError" @retry="loadChatArchives" />
+        <p v-else-if="!archiveItems.length" class="text-sm text-muted-foreground">
+          Keine gespeicherten Archive für dieses Gespräch vorhanden.
+        </p>
+        <ul v-else class="divide-y divide-hairline rounded-xl border border-hairline">
+          <li
+            v-for="item in archiveItems"
+            :key="item.id"
+            class="grid gap-2 p-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+          >
+            <div class="grid min-w-0 gap-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-medium wrap-anywhere">{{ item.source }}</span>
+                <Badge variant="secondary" class="tabular-nums">{{ item.message_count }} Nachrichten</Badge>
+              </div>
+              <p class="text-xs text-muted-foreground tabular-nums">
+                Exportiert: {{ formatDateTimeDe(item.source_exported_at) }} · Gespeichert:
+                {{ formatDateTimeDe(item.imported_at) }}
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <template v-if="confirmDeleteArchiveId === item.id">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  shape="pill"
+                  :disabled="!!archiveBusy"
+                  @click="deleteChatArchive(item.id)"
+                >
+                  {{ archiveBusy === item.id ? 'Löscht …' : 'Löschen bestätigen' }}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  shape="pill"
+                  :disabled="!!archiveBusy"
+                  @click="confirmDeleteArchiveId = ''"
+                >
+                  Abbrechen
+                </Button>
+              </template>
+              <Button
+                v-else
+                size="sm"
+                variant="outline"
+                shape="pill"
+                :aria-label="`Archiv ${item.id} löschen`"
+                :disabled="!!archiveBusy"
+                @click="confirmDeleteArchiveId = item.id"
+              >
+                <Trash2 aria-hidden="true" /> Löschen
+              </Button>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </Dialog>
   <ChatTools
     v-if="directoryToolOpen && actor"
     :actor="actor"
@@ -456,5 +865,15 @@ onScopeDispose(() => {
     :connected="false"
     @close="directoryToolOpen = false"
     @done="changed"
+  />
+  <PermanentDeletionDialog
+    v-if="canDeleteRooms && deleteRoomTarget && deleteCtx"
+    :open="true"
+    :ctx="deleteCtx"
+    kind="chat_room"
+    :target-id="deleteRoomTarget.id"
+    :target-label="deleteRoomTarget.title"
+    @update:open="(value: boolean) => !value && (deleteRoomTarget = undefined)"
+    @deleted="onRoomDeleted"
   />
 </template>

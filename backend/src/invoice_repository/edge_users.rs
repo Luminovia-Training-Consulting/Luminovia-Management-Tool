@@ -95,11 +95,14 @@ async fn invite(db: &mut PgConnection, p: Invite) -> Result<Value> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "OwnQualificationPassportInput"))]
 #[serde(deny_unknown_fields)]
-struct Passport {
+pub(crate) struct Passport {
     p_locale: String,
     p_as_of: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_render_lines: bool,
 }
 

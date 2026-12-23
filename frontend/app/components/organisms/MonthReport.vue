@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { PersonalMonth } from '~/lib/dashboard-month'
 import { money } from '~/lib/finance'
+import { getNumberFormatter } from '~/lib/format-cache'
 import Button from '~/components/ui/Button.vue'
 defineProps<{ report: PersonalMonth }>()
-const hours = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 })
+const hours = getNumberFormatter('de-DE', { maximumFractionDigits: 2 })
 const tones = ['tone-lilac', 'tone-blue', 'tone-mint'] as const
 </script>
 <template>

@@ -12,23 +12,36 @@ mod wire_read_dao;
 pub use wire_read_dao::invitation_edit_activity_hooks;
 const DENIED: ReadError = ReadError::Denied;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CalendarInvitationsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_event_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_event_version: Option<i32>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_after_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_after_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CalendarInvitationRecipientsInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Search {
+pub(crate) struct Search {
     p_event_id: String,
     p_event_version: i32,
     p_search: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetCalendarInvitationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Invite {
+pub(crate) struct Invite {
     p_event_id: String,
     p_event_version: i32,
     p_user_code: String,
@@ -36,8 +49,10 @@ pub(super) struct Invite {
     p_expected_revision: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReplyCalendarInvitationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Reply {
+pub(crate) struct Reply {
     p_event_id: String,
     p_event_version: i32,
     p_response: String,

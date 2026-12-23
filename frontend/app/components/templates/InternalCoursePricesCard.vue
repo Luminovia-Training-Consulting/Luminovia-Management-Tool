@@ -14,6 +14,7 @@ import Textarea from '~/components/ui/Textarea.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import type { CourseCursor } from '~/lib/course-library'
+import { formatCurrencyDe } from '~/lib/format-cache'
 import {
   loadInternalCourses,
   matchInternalCourses,
@@ -61,7 +62,6 @@ const jsonPreview = computed(() =>
     ? matchInternalCourses(courses.value, jsonResult.value.periods)
     : null,
 )
-const moneyFmt = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' })
 
 onScopeDispose(() => {
   controller?.abort()
@@ -334,7 +334,7 @@ async function applyPreview(source: 'periods' | 'json') {
                     class="flex flex-wrap items-center justify-between gap-2"
                   >
                     <span class="min-w-0 truncate">{{ entry.item.title }}</span>
-                    <span class="font-medium tabular-nums">{{ moneyFmt.format(entry.amount) }}</span>
+                    <span class="font-medium tabular-nums">{{ formatCurrencyDe(entry.amount, 'EUR') }}</span>
                   </li>
                 </ul>
               </template>

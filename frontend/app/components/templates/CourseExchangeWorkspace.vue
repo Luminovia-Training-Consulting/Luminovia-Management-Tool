@@ -9,7 +9,7 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseExchangeImport from '~/components/templates/CourseExchangeImport.vue'
-import ExchangeExport from '~/components/templates/ExchangeExport.vue'
+const ExchangeExport = defineAsyncComponent(() => import('~/components/templates/ExchangeExport.vue'))
 const CourseCatalogueExportDialog = defineAsyncComponent(
   () => import('~/components/templates/CourseCatalogueExportDialog.vue'),
 )

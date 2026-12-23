@@ -17,8 +17,10 @@ pub(crate) struct Search {
     p_search: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReplaceJobLecturerInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Command {
+pub(crate) struct Command {
     p_claim_id: String,
     p_lecturer_id: String,
     p_terms_version: i32,

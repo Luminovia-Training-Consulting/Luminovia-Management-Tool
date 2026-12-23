@@ -85,7 +85,7 @@ function page(next?: AcademyTimetableCursor | null) {
             v-for="row in value.rows"
             :key="row.session_id"
             :to="{ path: '/lms', query: { run: row.course_run_id } }"
-            class="grid min-w-0 gap-1 px-5 py-4 text-sm transition-colors wrap-anywhere hover:bg-muted/40 hover:text-primary"
+            class="list-row-virtual grid min-w-0 gap-1 px-5 py-4 text-sm transition-colors wrap-anywhere hover:bg-muted/40 hover:text-primary"
           >
             <h2 class="font-display font-semibold">{{ row.course_title }}</h2>
             <p>

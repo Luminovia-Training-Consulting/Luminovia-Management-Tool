@@ -3,6 +3,8 @@ import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { GripVertical, LockKeyhole } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import Select from '~/components/ui/Select.vue'
 import { featureAccent, type FeatureAccentTone } from '~/lib/feature-accents'
 import { jobStatus } from '~/lib/jobs'
@@ -14,11 +16,16 @@ const props = defineProps<{
   busy: boolean
   drag?: Offer
   lecturers?: ReadonlyMap<string, string[]>
+  bulkMode?: boolean
+  canBulkDelete?: boolean
+  selectedIds?: ReadonlySet<string>
 }>()
 const emit = defineEmits<{
   move: [card: Offer, status: string]
   drag: [card?: Offer]
   drop: [target: Offer['status']]
+  toggleSelect: [id: string]
+  selectColumn: [status: Offer['status']]
 }>()
 const limit = ref(24)
 const tones: Record<Offer['status'], FeatureAccentTone> = {
@@ -40,6 +47,12 @@ function change(card: Offer, event: Event) {
 function mutable(row: Offer) {
   return row.status !== 'filled' && row.can_transition && row.confirmed_count === 0
 }
+function selectable(row: Offer) {
+  return (
+    mutable(row) || Boolean(props.canBulkDelete && row.status === 'archived' && row.confirmed_count === 0)
+  )
+}
+const hasSelectableCards = computed(() => props.cards.some(selectable))
 function assignedNames(card: Offer): string[] {
   const mapped = props.lecturers?.get(card.id)
   if (mapped?.length) return mapped
@@ -59,21 +72,48 @@ function assignedNames(card: Offer): string[] {
     @dragover="target && $event.preventDefault()"
     @drop.prevent="target && $emit('drop', status)"
   >
-    <h2 class="mb-3 flex items-center justify-between gap-2 font-display font-bold tracking-tight">
-      {{ jobStatus[status] }}
-      <span :class="cn('rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums', accent.chip)">{{
-        cards.length
-      }}</span>
+    <h2 class="mb-3 flex flex-wrap items-center justify-between gap-2 font-display font-bold tracking-tight">
+      <span class="flex items-center gap-2">
+        {{ jobStatus[status] }}
+        <span :class="cn('rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums', accent.chip)">{{
+          cards.length
+        }}</span>
+      </span>
+      <Button
+        v-if="bulkMode && hasSelectableCards"
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        class="h-7 px-2.5 text-xs font-medium"
+        :disabled="busy"
+        @click="emit('selectColumn', status)"
+      >
+        Spalte wählen
+      </Button>
     </h2>
     <ul class="space-y-3">
       <li
         v-for="card in cards.slice(0, limit)"
         :key="card.id"
-        class="space-y-3 rounded-xl border border-hairline/80 bg-card p-3 text-sm shadow-xs transition-shadow duration-150 hover:shadow-md"
+        :class="
+          cn(
+            'list-row-virtual space-y-3 rounded-xl border border-hairline/80 bg-card p-3 text-sm shadow-xs transition-shadow duration-150 hover:shadow-md',
+            bulkMode && selectedIds?.has(card.id) && 'border-primary/60 ring-2 ring-primary/30',
+          )
+        "
       >
         <div class="flex items-start gap-2">
+          <Checkbox
+            v-if="bulkMode"
+            :model-value="!!selectedIds?.has(card.id)"
+            :disabled="busy || !selectable(card)"
+            aria-label="Auftrag auswählen"
+            class="min-h-6 shrink-0 gap-0"
+            @click.stop
+            @update:model-value="emit('toggleSelect', card.id)"
+          />
           <span
-            v-if="mutable(card)"
+            v-if="!bulkMode && mutable(card)"
             aria-hidden="true"
             class="shrink-0 cursor-grab text-muted-foreground"
             :draggable="!busy"
@@ -81,7 +121,11 @@ function assignedNames(card: Offer): string[] {
             @dragend="$emit('drag')"
             ><GripVertical class="size-5"
           /></span>
-          <LockKeyhole v-else class="size-4 shrink-0 text-muted-foreground" aria-label="Status gesperrt" />
+          <LockKeyhole
+            v-else-if="!mutable(card)"
+            class="size-4 shrink-0 text-muted-foreground"
+            aria-label="Status gesperrt"
+          />
           <RouterLink
             class="font-medium wrap-anywhere hover:underline"
             :to="{ path: '/job-board', query: { job: card.id } }"

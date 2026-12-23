@@ -12,21 +12,26 @@ const current = ref<Policy | null>(null),
   busy = ref(false),
   message = ref('')
 async function request(change = false) {
-  if (busy.value || (change && (!confirmed.value || !current.value?.can_edit))) return
+  if (busy.value || ctx.signal.aborted || (change && (!confirmed.value || !current.value?.can_edit))) return
   busy.value = true
   message.value = ''
   try {
-    current.value = await retention(
+    const next = await retention(
       ctx,
       change && current.value ? { hours: Number(hours.value), policy: current.value } : undefined,
     )
-    hours.value = String(current.value?.default_hours)
+    if (ctx.signal.aborted) return
+    current.value = next
+    hours.value = String(next?.default_hours)
     if (change) message.value = 'Globale Löschfrist gespeichert.'
   } catch {
+    if (ctx.signal.aborted) return
     message.value = 'Löschfrist nicht bestätigt. Bitte neu laden.'
   } finally {
-    confirmed.value = false
-    busy.value = false
+    if (!ctx.signal.aborted) {
+      confirmed.value = false
+      busy.value = false
+    }
   }
 }
 onMounted(() => request())

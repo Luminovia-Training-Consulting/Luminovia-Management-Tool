@@ -4,8 +4,13 @@ use crate::invoice_repository::learning_remaining::attendance_register_status;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SaveCourseSessionAttendanceInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_run_id: String,
     p_session_id: String,
     p_user_id: String,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import {
@@ -16,7 +16,7 @@ import {
 import type { RunPlan } from '~/lib/template-removal'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseInspectorActions from '~/components/organisms/CourseInspectorActions.vue'
-import CourseWorkspace from '~/components/templates/CourseWorkspace.vue'
+const CourseWorkspace = defineAsyncComponent(() => import('~/components/templates/CourseWorkspace.vue'))
 import Dialog from '~/components/ui/Dialog.vue'
 
 const props = defineProps<{
@@ -28,6 +28,7 @@ const props = defineProps<{
   reviewing: boolean
   allowed: boolean
   saving: boolean
+  duplicating?: boolean
   checking: boolean
   hasAttempt: boolean
   hasPendingSelected: boolean
@@ -43,6 +44,7 @@ const confirmation = defineModel<string>('confirmation', { required: true })
 const emit = defineEmits<{
   loaded: [course: CourseDetail | undefined]
   edit: [run: CourseDetail]
+  duplicate: [run: CourseDetail]
   cancel: []
   confirm: []
   review: []
@@ -151,6 +153,7 @@ onScopeDispose(() => {
       :reviewing="reviewing"
       :allowed="allowed"
       :saving="saving"
+      :duplicating="duplicating"
       :checking="checking"
       :has-attempt="hasAttempt"
       :has-pending-selected="hasPendingSelected"
@@ -158,6 +161,7 @@ onScopeDispose(() => {
       :failure="failure"
       :preview-error="previewError"
       @edit="$emit('edit', $event)"
+      @duplicate="$emit('duplicate', $event)"
       @cancel="$emit('cancel')"
       @confirm="$emit('confirm')"
       @review="$emit('review')"

@@ -3,6 +3,7 @@ import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref, shallowRef, onScopeDispose } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import type { AdminContext } from '~/lib/admin'
+import { getNumberFormatter } from '~/lib/format-cache'
 import {
   trainingReport,
   assignees,
@@ -36,8 +37,8 @@ const busy = ref(false),
   warning = ref(''),
   show = ref(false),
   selected = shallowRef<TrainingIssue>()
-const numberFormat = new Intl.NumberFormat('de-DE')
-const hourFormat = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const numberFormat = getNumberFormatter('de-DE', {})
+const hourFormat = getNumberFormatter('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 function formatMinutes(minutes: number) {
   return `${numberFormat.format(minutes)} Min.`
 }
@@ -163,7 +164,7 @@ void load()
         <div
           v-for="issue in issues"
           :key="issue.run_id + issue.code"
-          class="grid gap-2 border-t border-hairline/80 pt-3"
+          class="list-row-virtual grid gap-2 border-t border-hairline/80 pt-3"
         >
           <div class="flex flex-wrap items-center gap-2">
             <NuxtLink

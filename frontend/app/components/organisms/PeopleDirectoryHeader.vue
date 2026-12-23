@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { Ban, Building2, MailCheck, RefreshCw, UserPlus, UserRoundCog, UsersRound, X } from 'lucide-vue-next'
+import {
+  Ban,
+  Building2,
+  Download,
+  MailCheck,
+  RefreshCw,
+  UserPlus,
+  UserRoundCog,
+  UsersRound,
+  X,
+} from 'lucide-vue-next'
 import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
@@ -25,6 +35,8 @@ const props = defineProps<{
   inspect: boolean
   hasReadiness: boolean
   topicOptions?: { id: string; label: string }[]
+  showExport?: boolean
+  exportDisabled?: boolean
 }>()
 
 const search = defineModel<string>('search', { required: true })
@@ -36,6 +48,7 @@ defineEmits<{
   'change-view': []
   'toggle-invite': []
   'open-blocked': []
+  'export-csv': []
 }>()
 
 const statusItems = computed<ToggleGroupChoice[]>(() => [
@@ -81,6 +94,18 @@ function onStatusChange(value: unknown) {
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="showExport"
+          variant="outline"
+          shape="pill"
+          size="sm"
+          type="button"
+          :disabled="loading || blocked || exportDisabled"
+          @click="$emit('export-csv')"
+        >
+          <Download aria-hidden="true" />
+          CSV exportieren
+        </Button>
         <Button
           v-if="canManage"
           variant="tinted"

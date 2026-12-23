@@ -8,10 +8,23 @@ import JobBoardColumn from '~/components/organisms/JobBoardColumn.vue'
 import JobBoardHeader from '~/components/organisms/JobBoardHeader.vue'
 import JobWithdrawals from '~/components/organisms/JobWithdrawals.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Dialog from '~/components/ui/Dialog.vue'
+import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
+import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { coursePageSize, courseRequest } from '~/lib/course-library'
+import { downloadCsv } from '~/lib/csv-export'
+import {
+  buildDeletionAttempt,
+  confirmEntityDeletion,
+  previewEntityDeletion,
+  type DeletionPlan,
+} from '~/lib/entity-removal'
 import {
   boardPageLimit,
   columns,
@@ -59,6 +72,10 @@ const targeted = computed(() => 'job' in route.query || 'withdrawal' in route.qu
 const appeals = computed(() => route.query.view === 'appeals')
 const client = usePortal()
 const { session, authenticated, permissions } = usePortalAuth()
+const { capabilities } = useInstallation()
+const canBulkDeleteJobs = computed(
+  () => permissions.value.includes('jobs.manage') && capabilities.value?.edition === 'internal',
+)
 const rows = shallowRef<Offer[]>([])
 const lecturersByJob = shallowRef<ReadonlyMap<string, string[]>>(new Map())
 const boardLecturers = shallowRef<BoardLecturer[]>([])
@@ -103,6 +120,20 @@ const decisionFailed = ref(false)
 let decision: { signature: string; key: string } | undefined
 const draft = shallowRef<Move>()
 const drag = shallowRef<Offer>()
+const bulkMode = ref(false)
+const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+const bulkDialog = shallowRef<'draft' | 'published' | 'archived' | undefined>()
+const bulkNotice = shallowRef<{ tone: 'success' | 'warning'; message: string }>()
+const bulkDeleteOpen = ref(false)
+const bulkDeleteLoading = ref(false)
+const bulkDeleteAck = ref(false)
+const bulkDeleteConfirmText = ref('')
+type BulkJobDeleteItem = {
+  offer: Offer
+  plan?: DeletionPlan
+  status: 'pending' | 'blocked' | 'deleted' | 'denied' | 'failed'
+}
+const bulkDeleteItems = shallowRef<BulkJobDeleteItem[]>([])
 const busy = ref(false)
 const status = ref<JobError | 'loading'>()
 const feedback = ref('')
@@ -111,6 +142,51 @@ const reload = ref(0)
 const filterReload = ref(0)
 let scope: BoardContext | undefined
 let previous: Move | undefined
+
+function isMutableOffer(card: Offer) {
+  return card.status !== 'filled' && card.can_transition && card.confirmed_count === 0
+}
+function isSelectableOffer(card: Offer) {
+  return (
+    isMutableOffer(card) ||
+    Boolean(canBulkDeleteJobs.value && card.status === 'archived' && card.confirmed_count === 0)
+  )
+}
+const visibleOffers = computed(() => columns.flatMap((column) => grouped.value[column]))
+const selectableVisibleOffers = computed(() => visibleOffers.value.filter(isSelectableOffer))
+const selectedOffers = computed(() => rows.value.filter((row) => selectedIds.value.has(row.id)))
+const bulkDraftTargets = computed(() =>
+  selectedOffers.value.filter((row) => row.status !== 'draft' && isMutableOffer(row)),
+)
+const bulkPublishTargets = computed(() =>
+  selectedOffers.value.filter((row) => row.status === 'draft' && isMutableOffer(row)),
+)
+const bulkArchiveTargets = computed(() =>
+  selectedOffers.value.filter((row) => row.status !== 'archived' && isMutableOffer(row)),
+)
+const bulkDeleteTargets = computed(() =>
+  selectedOffers.value.filter((row) => row.status === 'archived' && row.confirmed_count === 0),
+)
+const confirmableJobDeletes = computed(() =>
+  bulkDeleteItems.value.filter((item) => item.status === 'pending' && item.plan),
+)
+const canConfirmBulkJobDelete = computed(
+  () =>
+    !bulkDeleteLoading.value &&
+    !busy.value &&
+    confirmableJobDeletes.value.length > 0 &&
+    bulkDeleteAck.value &&
+    bulkDeleteConfirmText.value.trim() === 'DELETE',
+)
+const activeBulkTargets = computed(() => {
+  if (bulkDialog.value === 'draft') return bulkDraftTargets.value
+  if (bulkDialog.value === 'published') return bulkPublishTargets.value
+  if (bulkDialog.value === 'archived') return bulkArchiveTargets.value
+  return []
+})
+const bulkSkippedCount = computed(() =>
+  Math.max(0, selectedOffers.value.length - activeBulkTargets.value.length),
+)
 
 async function enrichLegacyLecturers(ctx: BoardContext) {
   if (!client) return
@@ -212,6 +288,8 @@ watch(
     nextCursor.value = undefined
     loadingMore.value = false
     draft.value = drag.value = previous = undefined
+    selectedIds.value = new Set()
+    bulkDialog.value = undefined
     failed.value = ''
     busy.value = false
     if (appeals.value || targeted.value) return
@@ -377,12 +455,218 @@ async function confirm() {
     if (!ctx.signal.aborted) busy.value = false
   }
 }
+function exportBoardCsv() {
+  const exportRows = visibleOffers.value.map((row) => {
+    const mapped = lecturersByJob.value.get(row.id)
+    const lecturers = mapped?.length
+      ? mapped
+      : row.assigned_lecturers.map((person) => person.name).filter(Boolean)
+    return [
+      row.title,
+      jobStatus[row.status],
+      `${row.confirmed_count} von ${row.capacity}`,
+      lecturers.join(', '),
+      row.id,
+    ]
+  })
+  downloadCsv(
+    'luminovia-auftragsboard.csv',
+    ['Titel', 'Status', 'Kapazität', 'Dozenten', 'Auftrags-ID'],
+    exportRows,
+  )
+}
+function toggleSelect(id: string) {
+  const next = new Set(selectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIds.value = next
+}
+function selectAllVisible() {
+  selectedIds.value = new Set(selectableVisibleOffers.value.map((row) => row.id))
+}
+function selectColumn(column: Offer['status']) {
+  const columnIds = grouped.value[column].filter(isSelectableOffer).map((row) => row.id)
+  if (!columnIds.length) return
+  const next = new Set(selectedIds.value)
+  const allSelected = columnIds.every((id) => next.has(id))
+  for (const id of columnIds) {
+    if (allSelected) next.delete(id)
+    else next.add(id)
+  }
+  selectedIds.value = next
+}
+function clearSelection() {
+  selectedIds.value = new Set()
+  bulkDialog.value = undefined
+}
+function openBulkDialog(target: 'draft' | 'published' | 'archived') {
+  if (busy.value || draft.value) return
+  const count =
+    target === 'draft'
+      ? bulkDraftTargets.value.length
+      : target === 'published'
+        ? bulkPublishTargets.value.length
+        : bulkArchiveTargets.value.length
+  if (!count) return
+  bulkDialog.value = target
+}
+async function openBulkDeleteJobs() {
+  const ctx = scope
+  if (!ctx || !canBulkDeleteJobs.value || busy.value || !bulkDeleteTargets.value.length) return
+  bulkDeleteOpen.value = true
+  bulkDeleteLoading.value = true
+  bulkDeleteAck.value = false
+  bulkDeleteConfirmText.value = ''
+  bulkDeleteItems.value = []
+  const results: BulkJobDeleteItem[] = []
+  try {
+    for (const offer of bulkDeleteTargets.value) {
+      if (ctx.signal.aborted) return
+      try {
+        const plan = await previewEntityDeletion(
+          { client: ctx.client, session: ctx.session, signal: ctx.signal },
+          'job',
+          offer.id,
+        )
+        if (!plan.can_confirm || plan.blockers.length > 0) {
+          results.push({ offer, plan, status: 'blocked' })
+        } else {
+          results.push({ offer, plan, status: 'pending' })
+        }
+      } catch (error) {
+        results.push({
+          offer,
+          status: jobError(error) === 'denied' ? 'denied' : 'failed',
+        })
+      }
+    }
+    if (!ctx.signal.aborted) bulkDeleteItems.value = results
+  } finally {
+    if (!ctx.signal.aborted) bulkDeleteLoading.value = false
+  }
+}
+async function executeBulkDeleteJobs() {
+  const ctx = scope
+  if (!ctx || !canConfirmBulkJobDelete.value || busy.value) return
+  busy.value = true
+  bulkNotice.value = undefined
+  const next = bulkDeleteItems.value.map((item) => ({ ...item }))
+  let deleted = 0
+  let failedCount = 0
+  try {
+    for (const item of next) {
+      if (ctx.signal.aborted) return
+      if (item.status !== 'pending' || !item.plan) continue
+      try {
+        const attempt = buildDeletionAttempt(
+          item.plan,
+          item.offer.id,
+          bulkDeleteAck.value,
+          bulkDeleteConfirmText.value,
+        )
+        const receipt = await confirmEntityDeletion(
+          { client: ctx.client, session: ctx.session, signal: ctx.signal },
+          'job',
+          attempt,
+        )
+        if (receipt.status === 'completed') {
+          item.status = 'deleted'
+          deleted++
+        } else {
+          item.status = 'failed'
+          failedCount++
+        }
+      } catch {
+        item.status = 'failed'
+        failedCount++
+      }
+    }
+    if (ctx.signal.aborted) return
+    bulkDeleteItems.value = next
+    bulkDeleteOpen.value = false
+    selectedIds.value = new Set()
+    bulkNotice.value = {
+      tone: failedCount === 0 ? 'success' : 'warning',
+      message:
+        failedCount === 0
+          ? `${deleted} ${deleted === 1 ? 'Auftrag' : 'Aufträge'} endgültig gelöscht.`
+          : `${deleted} gelöscht, ${failedCount} fehlgeschlagen oder ausstehend.`,
+    }
+    if (deleted > 0) reload.value++
+  } finally {
+    if (!ctx.signal.aborted) busy.value = false
+  }
+}
+async function executeBulkAction() {
+  const target = bulkDialog.value
+  const ctx = scope
+  if (!ctx || ctx.signal.aborted || !target || busy.value) return
+  const targets = [...activeBulkTargets.value]
+  if (!targets.length) {
+    bulkDialog.value = undefined
+    return
+  }
+  busy.value = true
+  feedback.value = ''
+  failed.value = ''
+  bulkNotice.value = undefined
+  let succeeded = 0
+  let failedCount = 0
+  let denied = false
+  try {
+    for (const offer of targets) {
+      if (ctx.signal.aborted) return
+      try {
+        await transition(ctx, moveRequest(offer, target))
+        succeeded++
+      } catch (error) {
+        if (ctx.signal.aborted) return
+        if (jobError(error) === 'denied') {
+          denied = true
+          break
+        }
+        failedCount++
+      }
+    }
+    if (ctx.signal.aborted) return
+    bulkDialog.value = undefined
+    selectedIds.value = new Set()
+    if (denied) {
+      rows.value = []
+      draft.value = undefined
+      status.value = 'denied'
+      return
+    }
+    const targetLabel = jobStatus[target]
+    if (failedCount === 0) {
+      bulkNotice.value = {
+        tone: 'success',
+        message: `${succeeded} ${succeeded === 1 ? 'Auftrag' : 'Aufträge'} auf „${targetLabel}“ gesetzt.`,
+      }
+    } else {
+      bulkNotice.value = {
+        tone: 'warning',
+        message: `${succeeded} erfolgreich, ${failedCount} fehlgeschlagen (Zielstatus: ${targetLabel}).`,
+      }
+    }
+    reload.value++
+  } finally {
+    if (!ctx.signal.aborted) busy.value = false
+  }
+}
+watch(bulkMode, (enabled) => {
+  if (!enabled) clearSelection()
+})
 watch(
   [session, authenticated],
   () => {
     if (searchTimer) clearTimeout(searchTimer)
     query.value = debouncedQuery.value = feedback.value = ''
     selectedLecturer.value = 'all'
+    bulkMode.value = false
+    selectedIds.value = new Set()
+    bulkDialog.value = undefined
+    bulkNotice.value = undefined
   },
   { flush: 'sync' },
 )
@@ -398,12 +682,19 @@ onScopeDispose(() => {
     <section class="min-w-0 flex-1 space-y-4">
       <JobBoardHeader
         v-model:query="query"
+        v-model:bulk-mode="bulkMode"
         :show-actions="!status"
         :busy="busy"
         :has-draft="!!draft"
         :loading="status === 'loading'"
         @open-requests="openRequests"
-        @reload="reload++"
+        @export-csv="exportBoardCsv"
+        @reload="
+          () => {
+            bulkNotice = undefined
+            reload++
+          }
+        "
       />
       <div
         v-if="!status && (paginated || boardLecturers.length)"
@@ -425,7 +716,76 @@ onScopeDispose(() => {
           {{ rows.length }} Aufträge geladen{{ hasMore ? ' · weitere beim Scrollen' : '' }}
         </span>
       </div>
+      <div
+        v-if="!status && bulkMode"
+        role="region"
+        aria-label="Mehrfachauswahl-Aktionen"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-card px-4 py-3 shadow-xs"
+      >
+        <span class="text-sm font-semibold tabular-nums">
+          {{ selectedIds.size }} {{ selectedIds.size === 1 ? 'Auftrag' : 'Aufträge' }} ausgewählt
+        </span>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy || !selectableVisibleOffers.length"
+            @click="selectAllVisible"
+          >
+            Alle sichtbaren auswählen
+          </Button>
+          <Button
+            variant="brand"
+            size="sm"
+            shape="pill"
+            :disabled="busy || !bulkPublishTargets.length"
+            @click="openBulkDialog('published')"
+          >
+            Entwürfe veröffentlichen ({{ bulkPublishTargets.length }})
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy || !bulkDraftTargets.length"
+            @click="openBulkDialog('draft')"
+          >
+            Auf Entwurf setzen ({{ bulkDraftTargets.length }})
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy || !bulkArchiveTargets.length"
+            @click="openBulkDialog('archived')"
+          >
+            Archivieren ({{ bulkArchiveTargets.length }})
+          </Button>
+          <Button
+            v-if="canBulkDeleteJobs"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            class="text-danger hover:border-danger/60 hover:bg-danger/10"
+            :disabled="busy || !bulkDeleteTargets.length"
+            @click="openBulkDeleteJobs"
+          >
+            Endgültig löschen ({{ bulkDeleteTargets.length }})
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            :disabled="busy || selectedIds.size === 0"
+            @click="clearSelection"
+          >
+            Auswahl leeren
+          </Button>
+        </div>
+      </div>
       <Alert v-if="feedback" tone="success">{{ feedback }}</Alert>
+      <Alert v-if="bulkNotice" :tone="bulkNotice.tone">{{ bulkNotice.message }}</Alert>
       <AsyncState v-if="status" :state="status" @retry="reload++" />
       <template v-else>
         <div class="grid min-w-0 gap-4 md:grid-cols-2 2xl:grid-cols-4">
@@ -437,9 +797,14 @@ onScopeDispose(() => {
             :busy="busy || !!draft"
             :drag="drag"
             :lecturers="lecturersByJob"
+            :bulk-mode="bulkMode"
+            :can-bulk-delete="canBulkDeleteJobs"
+            :selected-ids="selectedIds"
             @move="move"
             @drag="drag = $event"
             @drop="drag && move(drag, $event)"
+            @toggle-select="toggleSelect"
+            @select-column="selectColumn"
           />
         </div>
         <AsyncState v-if="loadingMore" state="loading" />
@@ -463,5 +828,136 @@ onScopeDispose(() => {
       @reload="reload++"
       @confirm="confirm"
     />
+    <Dialog
+      :open="!!bulkDialog"
+      :title="
+        bulkDialog === 'published'
+          ? 'Entwürfe veröffentlichen'
+          : bulkDialog === 'draft'
+            ? 'Auf Entwurf zurücksetzen'
+            : 'Aufträge archivieren'
+      "
+      :description="bulkDialog ? 'Zielstatus: ' + jobStatus[bulkDialog] : undefined"
+      @update:open="!$event && !busy && (bulkDialog = undefined)"
+    >
+      <div v-if="bulkDialog" class="space-y-3 text-sm">
+        <p>
+          <strong>{{ activeBulkTargets.length }}</strong>
+          {{ activeBulkTargets.length === 1 ? 'Auftrag wird' : 'Aufträge werden' }} auf
+          <strong>„{{ jobStatus[bulkDialog] }}“</strong> gesetzt.
+        </p>
+        <p v-if="bulkSkippedCount > 0" class="text-xs text-muted-foreground">
+          {{ bulkSkippedCount }}
+          {{ bulkSkippedCount === 1 ? 'ausgewählter Auftrag wird' : 'ausgewählte Aufträge werden' }}
+          übersprungen (nicht änderbar oder bereits im unpassenden Status).
+        </p>
+        <ul
+          class="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-hairline/70 bg-surface-muted/40 p-3 text-xs"
+        >
+          <li v-for="offer in activeBulkTargets.slice(0, 8)" :key="offer.id" class="truncate">
+            {{ offer.title }}
+          </li>
+          <li v-if="activeBulkTargets.length > 8" class="text-muted-foreground">
+            + {{ activeBulkTargets.length - 8 }} weitere
+          </li>
+        </ul>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" :disabled="busy" @click="bulkDialog = undefined">Abbrechen</Button>
+          <Button
+            :variant="bulkDialog === 'published' ? 'brand' : 'default'"
+            :disabled="busy || !activeBulkTargets.length"
+            @click="executeBulkAction"
+          >
+            {{
+              bulkDialog === 'published'
+                ? 'Entwürfe veröffentlichen'
+                : bulkDialog === 'draft'
+                  ? 'Auf Entwurf setzen'
+                  : 'Aufträge archivieren'
+            }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+    <Dialog
+      :open="bulkDeleteOpen"
+      class="max-h-[90dvh] w-[min(46rem,calc(100%-2rem))]"
+      title="Archivierte Aufträge endgültig löschen"
+      description="Prüfung und schrittweise Entfernung ungenutzter archivierter Aufträge."
+      @update:open="!$event && !busy && (bulkDeleteOpen = false)"
+    >
+      <div class="grid gap-4 text-sm">
+        <AsyncState v-if="bulkDeleteLoading" state="loading" />
+        <template v-else>
+          <ul class="grid max-h-60 gap-2 overflow-y-auto">
+            <li
+              v-for="item in bulkDeleteItems"
+              :key="item.offer.id"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-surface-muted/40 p-3"
+            >
+              <span class="min-w-0 font-medium wrap-anywhere">{{ item.offer.title }}</span>
+              <Badge
+                :variant="
+                  item.status === 'pending'
+                    ? 'warning'
+                    : item.status === 'deleted'
+                      ? 'success'
+                      : 'destructive'
+                "
+              >
+                {{
+                  item.status === 'pending'
+                    ? 'Löschbar'
+                    : item.status === 'deleted'
+                      ? 'Gelöscht'
+                      : item.status === 'blocked'
+                        ? 'Blockiert'
+                        : item.status === 'denied'
+                          ? 'Kein Zugriff'
+                          : 'Fehlgeschlagen'
+                }}
+              </Badge>
+            </li>
+          </ul>
+          <div v-if="confirmableJobDeletes.length" class="grid gap-3">
+            <Alert tone="destructive">
+              {{ confirmableJobDeletes.length }}
+              {{ confirmableJobDeletes.length === 1 ? 'Auftrag wird' : 'Aufträge werden' }}
+              unwiderruflich gelöscht.
+            </Alert>
+            <Checkbox v-model="bulkDeleteAck" :disabled="busy">
+              Ich verstehe, dass diese Löschung unwiderruflich ist.
+            </Checkbox>
+            <label class="grid gap-1 text-xs text-muted-foreground">
+              Zur Bestätigung DELETE eingeben
+              <Input
+                v-model="bulkDeleteConfirmText"
+                placeholder="DELETE"
+                autocomplete="off"
+                autocapitalize="off"
+                :spellcheck="false"
+                :disabled="busy"
+              />
+            </label>
+          </div>
+          <Alert v-else tone="info">Keiner der ausgewählten Aufträge ist derzeit löschbar.</Alert>
+        </template>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" :disabled="busy" @click="bulkDeleteOpen = false">Schließen</Button>
+          <Button
+            v-if="confirmableJobDeletes.length"
+            variant="destructive"
+            :disabled="!canConfirmBulkJobDelete"
+            @click="executeBulkDeleteJobs"
+          >
+            {{ confirmableJobDeletes.length }} endgültig löschen
+          </Button>
+        </div>
+      </template>
+    </Dialog>
   </div>
 </template>

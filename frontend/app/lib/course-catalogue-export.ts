@@ -313,11 +313,12 @@ export function assertCleanCompanyPackage(pkg: CourseJsonPackage): CourseJsonPac
 
 const RPC_TIMEOUT_MS = 30_000
 
-async function rpcCall<K extends NativeRpcName>(
+function rpcCall<K extends NativeRpcName>(
   ctx: ExchangeContext,
   name: K,
   args: NativeRpcArgs<K>,
-): Promise<unknown> {
+): Promise<unknown>
+async function rpcCall(ctx: ExchangeContext, name: string, args: Record<string, unknown>): Promise<unknown> {
   const { client, session, signal } = ctx
   signal.throwIfAborted()
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)])

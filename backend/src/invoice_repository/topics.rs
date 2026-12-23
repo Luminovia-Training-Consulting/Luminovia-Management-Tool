@@ -47,15 +47,19 @@ pub(crate) struct Room {
     p_room_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetTopicInvitationOnlyInput"))]
 #[serde(deny_unknown_fields)]
-struct Mode {
+pub(crate) struct Mode {
     p_room_id: String,
     p_expected: bool,
     p_enabled: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TransferTopicGroupOwnerInput"))]
 #[serde(deny_unknown_fields)]
-struct Transfer {
+pub(crate) struct Transfer {
     p_room_id: String,
     p_new_owner_id: String,
 }

@@ -11,8 +11,8 @@ use sqlx::{PgConnection, Row};
 pub(crate) mod changes;
 mod dao;
 mod directory;
-mod markers;
-mod pins;
+pub(crate) mod markers;
+pub(crate) mod pins;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
@@ -69,8 +69,10 @@ pub(crate) struct Policy {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetChatPersonalArchiveInput"))]
 #[serde(deny_unknown_fields)]
-struct Archive {
+pub(crate) struct Archive {
     p_room_id: String,
     p_archived: bool,
 }

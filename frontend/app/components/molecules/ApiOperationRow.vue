@@ -34,7 +34,7 @@ function methodVariant(method: ApiHttpMethod) {
 }
 </script>
 <template>
-  <Disclosure v-model:open="open" :label="disclosureLabel">
+  <Disclosure v-model:open="open" :label="disclosureLabel" class="list-row-virtual">
     <template #icon>
       <Badge :variant="methodVariant(operation.method)" class="shrink-0 font-mono uppercase">
         {{ operation.method }}

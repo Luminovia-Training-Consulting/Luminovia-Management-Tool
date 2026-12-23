@@ -1,26 +1,38 @@
 <script setup lang="ts">
-import { MessageSquare, Star } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { MessageSquare, ShieldCheck, Star, Trash2 } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import CourseRating from '~/components/organisms/CourseRating.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Dialog from '~/components/ui/Dialog.vue'
+import Label from '~/components/ui/Label.vue'
+import Textarea from '~/components/ui/Textarea.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { changeReview, readReviews, type OwnReview, type ReviewChange } from '~/lib/course-learning'
 import type { CourseDetail } from '~/lib/course-library'
 import { courseRpc } from '~/lib/course-request'
+import { getNumberFormatter } from '~/lib/format-cache'
 import { companyFeedback } from '~/lib/people-details'
+import type { TemplateContext } from '~/lib/template-library'
 import { hasJobStaffRole } from '../../../shared/auth/internal-capabilities'
+
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 
 type FeedbackRow = {
   id: string
   source: string
   score: number
   comment: string
+  hidden?: boolean
+  moderationReason?: string
 }
 
 type LecturerFeedbackSummary = {
@@ -43,11 +55,26 @@ const lecturerReviewSchema = z.array(
     rating: z.number().int().min(1).max(5),
     comment: z.string().nullable(),
     reviewer_label: z.string().optional(),
+    hidden: z.boolean().optional(),
+    moderation_reason: z.string().optional(),
   }),
 )
 
 const props = defineProps<{ course: CourseDetail }>()
 const { roles, loaded: rolesLoaded } = useSessionRoles()
+const activeCtx = shallowRef<TemplateContext>()
+const isModerator = computed(() =>
+  roles.value.some((role) => role === 'admin' || role === 'owner' || role === 'management'),
+)
+const isAdmin = computed(() => roles.value.some((role) => role === 'admin' || role === 'owner'))
+const moderatingReview = shallowRef<FeedbackRow>()
+const moderationReason = ref('')
+const moderationError = ref('')
+const deletingReview = shallowRef<{ id: string; label: string }>()
+const avgFormatter = getNumberFormatter('de-DE', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+})
 
 const lecturers = computed(() => {
   const seen = new Map<string, string>()
@@ -64,10 +91,7 @@ const lecturers = computed(() => {
 function formatAverage(scores: number[]) {
   if (!scores.length) return undefined
   const total = scores.reduce((sum, score) => sum + score, 0)
-  return (total / scores.length).toLocaleString('de-DE', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  })
+  return avgFormatter.format(total / scores.length)
 }
 
 const queryKey = computed(() => {
@@ -75,9 +99,18 @@ const queryKey = computed(() => {
   return JSON.stringify([props.course.id, lecturers.value.map((item) => item.id), roles.value])
 })
 
+watch(queryKey, () => {
+  activeCtx.value = undefined
+  moderatingReview.value = undefined
+  moderationReason.value = ''
+  moderationError.value = ''
+  deletingReview.value = undefined
+})
+
 const { value, status, reload, save, busy, notice, warning } = useCourseQuery<CourseFeedbackData>(
   () => queryKey.value,
   async (ctx) => {
+    activeCtx.value = ctx
     const isStaff = hasJobStaffRole(roles.value)
     const isClient = roles.value.includes('client')
     let ownReviews: OwnReview[] = []
@@ -135,6 +168,8 @@ const { value, status, reload, save, busy, notice, warning } = useCourseQuery<Co
                   source: item.reviewer_label === 'self' ? 'Eigene Bewertung' : 'Teilnehmende',
                   score: item.rating,
                   comment: item.comment?.trim() ?? '',
+                  hidden: item.hidden,
+                  moderationReason: item.moderation_reason?.trim() || '',
                 })),
               })
             }
@@ -156,6 +191,44 @@ function submitOwnReview(row: OwnReview, change: ReviewChange) {
     },
     change.kind === 'save' ? 'Bewertung gespeichert.' : 'Bewertung zurückgezogen.',
   )
+}
+
+function openModeration(item: FeedbackRow) {
+  moderationReason.value = item.moderationReason ?? ''
+  moderationError.value = ''
+  moderatingReview.value = item
+}
+
+function closeModeration() {
+  if (busy.value) return
+  moderatingReview.value = undefined
+  moderationReason.value = ''
+  moderationError.value = ''
+}
+
+function submitModeration() {
+  const target = moderatingReview.value
+  const reason = moderationReason.value.trim()
+  if (!target || busy.value || !isModerator.value) return
+  if (!reason || reason.length > 1000) {
+    moderationError.value = 'Bitte eine Begründung angeben (1–1000 Zeichen).'
+    return
+  }
+  moderationError.value = ''
+  void save(async (ctx) => {
+    await courseRpc(ctx, 'moderate_course_review', {
+      p_review_id: target.id,
+      p_hidden: false,
+      p_reason: reason,
+    })
+    moderatingReview.value = undefined
+    moderationReason.value = ''
+  }, 'Bewertung freigegeben.')
+}
+
+function onReviewDeleted() {
+  deletingReview.value = undefined
+  reload()
 }
 </script>
 
@@ -190,14 +263,47 @@ function submitOwnReview(row: OwnReview, change: ReviewChange) {
             </Badge>
           </div>
           <ul class="divide-y divide-hairline/70">
-            <li v-for="item in summary.reviews" :key="item.id" class="grid gap-1 py-2 first:pt-0 last:pb-0">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs text-muted-foreground">{{ item.source }}</span>
+            <li v-for="item in summary.reviews" :key="item.id" class="grid gap-1.5 py-2 first:pt-0 last:pb-0">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs text-muted-foreground">{{ item.source }}</span>
+                  <Badge v-if="item.hidden" variant="warning">Ausgeblendet</Badge>
+                </div>
                 <Badge variant="outline" class="tabular-nums">{{ item.score }} / 5</Badge>
               </div>
               <p v-if="item.comment" class="text-xs leading-relaxed whitespace-pre-line wrap-anywhere">
                 {{ item.comment }}
               </p>
+              <div v-if="(isModerator && item.hidden) || isAdmin" class="flex flex-wrap gap-2 pt-1">
+                <Button
+                  v-if="isModerator && item.hidden"
+                  size="sm"
+                  variant="outline"
+                  shape="pill"
+                  :disabled="busy"
+                  @click="openModeration(item)"
+                >
+                  <ShieldCheck class="size-4" aria-hidden="true" />
+                  Wiederherstellen / Freigeben
+                </Button>
+                <Button
+                  v-if="isAdmin && activeCtx"
+                  size="sm"
+                  variant="ghost"
+                  shape="pill"
+                  class="text-danger hover:bg-danger/10 hover:text-danger"
+                  :disabled="busy"
+                  @click="
+                    deletingReview = {
+                      id: item.id,
+                      label: `Bewertung von ${summary.displayName} (${item.score} / 5)`,
+                    }
+                  "
+                >
+                  <Trash2 class="size-4" aria-hidden="true" />
+                  Endgültig löschen
+                </Button>
+              </div>
             </li>
           </ul>
         </section>
@@ -215,5 +321,46 @@ function submitOwnReview(row: OwnReview, change: ReviewChange) {
         Noch keine Bewertungen für diesen Kurs vorhanden.
       </p>
     </template>
+    <Dialog
+      v-if="moderatingReview"
+      :open="!!moderatingReview"
+      title="Bewertung wiederherstellen / freigeben"
+      :description="`Bewertung (${moderatingReview.score} / 5) wird mit Begründung freigegeben.`"
+      @update:open="!$event && closeModeration()"
+    >
+      <form class="grid gap-3 text-sm" @submit.prevent="submitModeration">
+        <div class="grid gap-1.5">
+          <Label for="course-review-moderation-reason">Begründung</Label>
+          <Textarea
+            id="course-review-moderation-reason"
+            v-model="moderationReason"
+            rows="3"
+            maxlength="1000"
+            required
+            placeholder="z. B. Prüfung abgeschlossen, Bewertung ist zulässig."
+            :disabled="busy"
+          />
+        </div>
+        <Alert v-if="moderationError" tone="destructive">{{ moderationError }}</Alert>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" shape="pill" :disabled="busy" @click="closeModeration">
+            Abbrechen
+          </Button>
+          <Button type="submit" shape="pill" :disabled="busy || !moderationReason.trim()">
+            {{ busy ? 'Wird gespeichert …' : 'Freigeben' }}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+    <PermanentDeletionDialog
+      v-if="deletingReview && activeCtx"
+      :open="!!deletingReview"
+      :ctx="activeCtx"
+      kind="course_review"
+      :target-id="deletingReview.id"
+      :target-label="deletingReview.label"
+      @update:open="!$event && (deletingReview = undefined)"
+      @deleted="onReviewDeleted"
+    />
   </Card>
 </template>

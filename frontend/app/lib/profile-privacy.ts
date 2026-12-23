@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
+import { cachedRead, invalidateQueryCache } from './query-cache'
 import { scopedRpc, type RequestContext } from './scoped-rpc'
 import { contactPreferencesSchema, topicPreferencesSchema } from '../../shared/settings/privacy-schema'
 export type ContactPrivacy = z.infer<typeof contactPreferencesSchema>
@@ -11,7 +12,13 @@ async function run(ctx: RequestContext, name: string, args?: Record<string, unkn
   return data
 }
 export async function contactPrivacy(ctx: RequestContext, change?: ContactPrivacy) {
-  if (!change) return contactPreferencesSchema.parse(await run(ctx, 'contact_visibility_preferences'))
+  if (!change) {
+    return cachedRead(
+      { userId: ctx.session.user.id, key: 'profile-privacy:contact', ttlMs: 30_000, signal: ctx.signal },
+      async (signal) =>
+        contactPreferencesSchema.parse(await run({ ...ctx, signal }, 'contact_visibility_preferences')),
+    )
+  }
   const { can_share, email_visible, phone_visible, version } = contactPreferencesSchema.parse(change)
   if (!can_share) throw new Error('denied')
   const result = contactPreferencesSchema.parse(
@@ -26,15 +33,23 @@ export async function contactPrivacy(ctx: RequestContext, change?: ContactPrivac
     result.phone_visible !== phone_visible
   )
     throw new Error('changed')
+  invalidateQueryCache('profile-privacy:contact')
   return result
 }
 export async function topicPrivacy(ctx: RequestContext, change?: TopicPrivacy) {
-  if (!change) return topicPreferencesSchema.parse(await run(ctx, 'profile_topic_preferences'))
+  if (!change) {
+    return cachedRead(
+      { userId: ctx.session.user.id, key: 'profile-privacy:topic', ttlMs: 30_000, signal: ctx.signal },
+      async (signal) =>
+        topicPreferencesSchema.parse(await run({ ...ctx, signal }, 'profile_topic_preferences')),
+    )
+  }
   const { can_share, visible, version } = topicPreferencesSchema.parse(change)
   if (!can_share && visible) throw new Error('denied')
   const result = topicPreferencesSchema.parse(
     await run(ctx, 'save_profile_topic_preferences', { p_visible: visible, p_expected_version: version }),
   )
   if (result.version <= version || result.visible !== visible) throw new Error('changed')
+  invalidateQueryCache('profile-privacy:topic')
   return result
 }

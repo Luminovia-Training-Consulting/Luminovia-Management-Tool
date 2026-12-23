@@ -10,10 +10,12 @@ import type {
   AccountingSettlementInput,
   AccountingSettlementWithExpensesInput,
   AcknowledgeContractInput,
+  ApplyCustomerInvoiceCreditNoteInput,
   AssignmentFinanceExportInput,
   AssignmentFinanceReconciliationInput,
   ClaimsEmptyInput,
   CommissionReportSnapshotInput,
+  CompanyInvoiceIntakesInput,
   CompanyLecturerBlocksInput,
   CompanyLecturerDecisionsInput,
   CompanyLecturerFeedbackInput,
@@ -22,6 +24,12 @@ import type {
   CompanyRejectedLecturersInput,
   ContractRecordsInput,
   ContractRegistrationCandidatesInput,
+  CreateAccountingExportInput,
+  DeleteCourseReviewInput,
+  DeliveryActionRequestInput,
+  DeliverySessionKeyInput,
+  DeliverySessionsInput,
+  ExpenseReceiptDownloadInput,
   FinanceEarningsInput,
   FinanceEarningsSnapshotInput,
   InvoiceBrowserInputsInput,
@@ -33,20 +41,42 @@ import type {
   LecturerExpenseActionInput,
   LecturerExpenseKeyInput,
   LecturerExpenseReportInput,
+  LecturerReviewsInput,
+  ManageTimesheetInput,
+  ModerateCourseReviewInput,
+  MyFavouritesInput,
   OrganisationContractsInput,
+  QueueMailConnectionTestInput,
+  RecordCustomerInvoicePaymentInput,
+  RecordCustomerInvoiceRefundInput,
   RecordInvoicePaymentInput,
+  RegisterCustomerCreditNoteInput,
+  RegisterCustomerInvoiceInput,
   RegisterExecutedContractInput,
   RequestInvoiceReviewInput,
   ResolveInvoiceReviewRequestInput,
+  ReverseCustomerInvoiceCreditNoteInput,
+  ReverseCustomerInvoicePaymentInput,
+  ReverseCustomerInvoiceRefundInput,
+  ReviewCompanyInvoiceIntakeInput,
+  ReviewDeliveryInput,
   ReviewInvoiceInput,
   ReviewOrganisationContractInput,
+  SaveDeliveryDraftInput,
+  SaveTimesheetInput,
   SetCompanyLecturerBlockInput,
   SetCompanyLecturerInput,
   SetContractStatusInput,
+  SetFavouriteInput,
   SetInvoiceLabelsInput,
   StaffLecturerFinanceAccountsInput,
   StaffLecturerFinancePeriodInput,
+  SubmitCourseReviewInput,
+  SubmitExceptionInvoiceInput,
   SubmitInvoiceInput,
+  SubmitInvoiceSeriesEntryInput,
+  TimesheetHistoryInput,
+  TimesheetsInput,
   VoidInvoicePaymentInput,
 } from './accounting-contracts'
 import type {
@@ -64,23 +94,43 @@ import type {
 import type {
   AcademyCustomerSetupInput,
   AcademyProfileEmptyInput,
+  AcademySaveAppearanceInput,
   AcademySaveDisplayNameInput,
   AcademySupportAccessInput,
   BrandingEmptyInput,
   ClearAcademyBrandAssetInput,
+  CompanyAccountingWebhookSubscribeInput,
+  CompanyCourseWebhookListInput,
+  CompanyCourseWebhookRevokeInput,
+  CompanyCourseWebhookSubscribeInput,
+  CompanyIntegrationKeysInput,
   CourseLtiToolsInput,
+  IssueCompanyIntegrationKeyInput,
+  IssueScopedCompanyIntegrationKeyInput,
   LtiDeepLinkReviewInput,
   RetryCourseMailDeliveryInput,
+  RevokeCompanyIntegrationKeyInput,
   SaveAcademyPublicBrandingInput,
   SaveAcademyWhiteLabelInput,
   SaveCourseLtiToolInput,
   SaveMailConfigurationInput,
 } from './branding-mail-lti'
 import type {
+  AcceptForumAnswerInput,
+  AcknowledgeInvoiceSeriesCorrectionInput,
   AddForumPostInput,
   AdminAuditEventsInput,
   ApplyJsonCalendarCommandsInput,
   ApproveInvoiceExceptionInput,
+  ApproveInvoiceSeriesEntryInput,
+  ArchivesRoomInput,
+  AssignmentCalendarMetadataInput,
+  AttachCourseSessionEvidenceInput,
+  AvailabilityWindowInput,
+  CalendarCourseRunsInput,
+  CalendarInvitationRecipientsInput,
+  CalendarInvitationsInput,
+  CancelMyFuturePersonalEventsInput,
   ChatHistoryContextInput,
   ChatHistoryEmptyInput,
   ChatHistoryPageInput,
@@ -91,76 +141,174 @@ import type {
   ClearAdministrationActivityInput,
   CourseChatProtectionInput,
   CreateChatGroupInput,
+  CreateDmInput,
   CreateForumThreadInput,
   CreateInvitationOnlyTopicInput,
+  CreateMyPersonalEventSeriesInput,
+  DeleteChatArchiveInput,
+  DeleteForumPostInput,
+  DeleteMessageInput,
+  DisputeInvoiceSeriesCorrectionInput,
   DocumentDiscoveryInput,
   DocumentIndexInput,
+  EditForumPostInput,
+  EditForumThreadMetadataInput,
+  EditMessageWithMentionsInput,
   ExportAdminAuditEventsInput,
+  ExportMyCalendarInput,
   ForumEmptyInput,
   ForumKeyInput,
   ForumQuoteInput,
   ForumThreadIdInput,
   ForumThreadsListInput,
+  GlobalCalendarEventsInput,
+  HideChatMessageInput,
+  ImportMyCalendarInput,
+  InviteTopicMemberInput,
   InvoiceExceptionOptionsInput,
   InvoiceSeriesCorrectionsInput,
   InvoiceSeriesOptionsInput,
   InvoiceSeriesRecordsInput,
+  ManageChatMemberInput,
+  ManageGlobalEventInput,
+  MarkChatReadInput,
   MarkNotificationsInput,
   MessagingEmptyInput,
   MessagingRoomInput,
+  ModerateForumThreadInput,
+  MoveChatPinInput,
   NotificationInboxInput,
   OversightEmptyInput,
+  PersonalCalendarWindowInput,
   PreferencesEmptyInput,
+  PreviewCourseDeletionsInput,
+  ProposeInvoiceSeriesCorrectionInput,
+  ReactToMessageInput,
+  RecordInvoiceSeriesRepaymentInput,
   RegisterPushDeviceInput,
+  RemoveLecturerAvailabilityInput,
   RemovePushDeviceInput,
   RenameDocumentInput,
+  ReplyCalendarInvitationInput,
+  ReportForumPostInput,
+  ResolveForumReportInput,
+  ResolveParticipantChatOriginInput,
   RespondTopicInvitationInput,
+  RevokeCalendarSubscriptionInput,
   RevokeInvoiceExceptionInput,
+  RevokeInvoiceSeriesEntryInput,
+  RevokeTopicInvitationInput,
+  SaveAttentionPreferencesInput,
+  SaveCalendarSubscriptionInput,
+  SaveCourseTeachingOutlineInput,
+  SaveDeliveryPreferencesInput,
   SaveDocumentOrganisationInput,
+  SaveLecturerAvailabilityInput,
+  SaveMyCalendarColorPreferencesInput,
+  SaveNotificationChannelPreferencesInput,
+  SaveNotificationPreferencesInput,
+  SendChatReplyInput,
+  SendMessageWithMentionsInput,
+  SetCalendarInvitationInput,
+  SetChatPersonalArchiveInput,
+  SetChatPinInput,
   SetChatRetentionPolicyInput,
+  SetChatTopicMessagePinInput,
   SetCourseChatProtectionInput,
+  SetTopicInvitationOnlyInput,
+  SubscribeForumThreadInput,
   TopicsEmptyInput,
   TopicsRoomInput,
+  TransferTopicGroupOwnerInput,
   UnifiedSearchInput,
+  UpdateChatGroupSettingsInput,
+  VoidInvoiceSeriesRepaymentInput,
+  WikiPageInput,
+  WithdrawInvoiceSeriesCorrectionInput,
 } from './collaboration-files'
 import type {
+  AcademyAssignCourseInstructorInput,
+  AcademyCourseArchiveRunsInput,
+  AcademyCourseDraftOptionsInput,
+  AcademyCourseInput,
+  AcademyCourseInstructorCandidatesInput,
   AcademyCourseMaterialActionInput,
   AcademyLearningActionInput,
+  AcademyPublishCourseInput,
+  AcademyReleaseCourseInstructorInput,
+  AcademySaveDraftScheduleInput,
+  AcademySetCourseCapacityInput,
+  AcademyTimetableInput,
+  AcknowledgeCourseInstructionsInput,
+  ArchiveCourseRunsInput,
   ArchivedPersonalMaterialsInput,
+  CompleteReadinessTaskInput,
   ConfirmCourseCloseoutInput,
+  ConfirmCourseSessionsInput,
+  ConfirmCourseWithoutExamInput,
   ControlCenterInput,
+  CourseAssignmentActionInput,
+  CourseAssignmentsInput,
   CourseCardReadinessInput,
   CourseCatalogueJsonApplyInput,
   CourseCloseoutFollowupsInput,
   CourseCloseoutKeyInput,
+  CourseCompletionStatusInput,
+  CourseContentActionInput,
+  CourseContentStudioInput,
   CourseCreatorDraftActionInput,
+  CourseCreatorDraftsInput,
   CourseEditorSaveInput,
+  CourseGradebookExportInput,
+  CourseGradebookHistoryInput,
+  CourseGradebookInput,
+  CourseLessonLogDetailInput,
+  CourseLessonLogListInput,
   CourseLibraryInput,
   CourseReadinessOverviewInput,
+  CourseSeriesForRunInput,
+  CourseSessionRegisterInput,
+  CourseSubmissionsInput,
   CourseTemplatePlanningBudgetInput,
+  CourseWorkflowTaskStateInput,
   CourseWorkspaceActionInput,
   CourseWorkspaceDetailInput,
   CourseWorkspaceNavigationInput,
   DashboardNextCoursePreparationInput,
+  DuplicateCourseTemplateInput,
   EscalateTrainingIssueInput,
   ImportTableRowInput,
+  MarkCourseDayPreparedInput,
+  MarkCourseExamPreparedInput,
+  MyCourseWorkspacesInput,
   PlanCourseSeriesInput,
   PlatformJsonPlanInput,
   PlatformJsonTargetsInput,
   ReadinessCourseInput,
   ReadinessEmptyInput,
   RestorePersonalMaterialInput,
+  ReviseCourseSeriesInput,
+  SaveCourseQuizDraftInput,
+  SaveCourseSessionAttendanceInput,
+  SaveReadinessSettingsInput,
+  SaveReadinessTaskInput,
   SaveTeachingPreparationInput,
   SaveTrainingDeliveryInput,
+  SaveTrainingOperationalPresetInput,
   SaveTrainingVenueInput,
+  SetCourseAccessPreparedInput,
   SetCourseCompanyPlatformInput,
   SetCourseMeetingLinkInput,
   SetCourseStartResponsibilityInput,
+  SetCourseSubmissionsInput,
+  SignCourseLessonLogInput,
+  StartCourseQuizPoolInput,
   TrainingBlockReviewInput,
   TrainingControlCenterInput,
   TrainingDeliveryViewInput,
   TrainingIssueAckInput,
   TrainingOfferDeliveryInput,
+  WithdrawCourseSubmissionInput,
   WorkOrganisationInput,
 } from './courses'
 import type { AnalyticsReportInput, ForecastRequest } from './dashboard-finance'
@@ -176,8 +324,12 @@ import type {
 } from './exchange'
 import type {
   ApplyJobDirectEditInput,
+  AssignmentCaseRowsInput,
+  AssignmentChangeActionInput,
   AssignmentChangeCasesPageInput,
   AssignmentChangesInput,
+  AssignmentConfirmationInput,
+  AssignmentJobTitlesInput,
   AssignmentRemovalAppealsInput,
   AssignmentWithdrawalCasesInput,
   AssignmentWithdrawalsInput,
@@ -187,7 +339,9 @@ import type {
   ClaimJobInput,
   ClaimReplacementInput,
   ConfigureCompensationPolicyInput,
+  DecideCompanyAssignmentChangeInput,
   DecideCompanyLecturerInput,
+  DuplicateCourseRunInput,
   JobBoardPageInput,
   JobCandidatesSearchInput,
   JobDiscoveryInput,
@@ -200,18 +354,25 @@ import type {
   JobSubstitutionsInput,
   JobsEmptyInput,
   ManageJobOfferInput,
+  ManualAssignJobInput,
   MyAssignmentFeesInput,
+  MyJobAllocationInput,
   PricingJobKeyInput,
   PricingTeacherKeyInput,
+  ProposeJobSubstitutionInput,
   ReleaseCompanyRejectionInput,
   RemoveJobViewInput,
+  ReplaceJobLecturerInput,
   ReportAssignmentSickDayInput,
   RequestReplacementInput,
   ResolveCompanyInvoiceRejectionInput,
+  RespondJobSubstitutionInput,
   ReviewAssignmentRemovalAppealInput,
   ReviewAssignmentWithdrawalInput,
   SaveAssignmentChangeInput,
   SaveInternalCoursePricesInput,
+  SaveJobBriefingInput,
+  SaveJobDispatchInput,
   SaveJobMatchingRequirementsInput,
   SaveJobViewInput,
   SaveLecturerCompensationInput,
@@ -219,44 +380,68 @@ import type {
   SetJobCommissionDailyInput,
   SetJobCommissionFixedTotalInput,
   SetJobCommissionInput,
+  SetJobWaitlistInput,
   SubmitAssignmentRemovalAppealInput,
+  SubstitutionCandidatesInput,
   TrainingAssignmentCompensationInput,
   TrainingCommercialPresetsInput,
   TrainingOfferCompensationInput,
 } from './jobs-pricing'
 import type {
+  AcademyCreateOrganisationInput,
+  AcademyEmptyInput,
+  AcademyMemberRolesInput,
+  AcademySetManagementInput,
+  AcademySetMemberActiveInput,
+  AcademySetMemberRoleInput,
   AcceptCompanyParticipantInvitationInput,
+  AccountApiAccessInput,
   AssignCompanyParticipantCoursesInput,
   AttestQualificationInput,
   CatalogueEmptyInput,
   CatalogueOrganisationInput,
+  CatalogueSettingsEditInput,
   CompanyEmployeeAccountsInput,
   CompanyParticipantAssignableCoursesInput,
   CreateAccountOrganisationInput,
   EnquiryDetailInput,
   EnquiryInboxInput,
+  IssueAccountApiTokenInput,
   KnowledgeCategoriesInput,
   ManageEnquiryInput,
+  ManagedProfileInput,
   OrganisationDirectoryInput,
   OrganisationsEmptyInput,
   OwnQualificationCertificatesInput,
+  OwnQualificationPassportInput,
   ParticipantsCompanyInput,
   ParticipantsEmptyInput,
   PeopleDirectoryInput,
   PersonProfileInput,
+  PersonRatingInput,
   ProfileAvatarInput,
+  QualificationHistoryInput,
   QualificationReviewInput,
   RemoveCompanyParticipantInput,
   RequestCompanyParticipantLinkInput,
+  RevokeAccountApiTokenInput,
   SaveAccountProfileInput,
   SaveCompanyDispatchClassInput,
   SaveCompanyDispatchSettingsInput,
+  SaveKnowledgeCategoryInput,
   SaveManagedProfileDetailsInput,
+  SaveManagedProfileInput,
+  SaveOrganisationContactInput,
+  SaveOrganisationInput,
   SaveOwnExpertiseInput,
+  SavePersonRatingInput,
   SaveProfileDetailsInput,
+  SaveProfileTopicPreferencesInput,
   SaveQualificationEvidenceInput,
   SaveTaxonomyTopicInput,
+  SaveUiPreferencesInput,
   SessionDirectoryInput,
+  SetAccountApiAccessInput,
   SetAccountRolesCheckedInput,
   SetCompanyParticipantClassInput,
   SetCompanyParticipantReferenceInput,
@@ -272,16 +457,38 @@ import type {
 import type { PortalAccessInput, PortalEmptyInput } from './portal'
 
 export interface NativeRpcRequestMap {
+  academy_administration: AcademyEmptyInput
+  academy_assign_course_instructor: AcademyAssignCourseInstructorInput
+  academy_course_archive_runs: AcademyCourseArchiveRunsInput
+  academy_course_draft_options: AcademyCourseDraftOptionsInput
+  academy_course_instructor_candidates: AcademyCourseInstructorCandidatesInput
   academy_course_material_action: AcademyCourseMaterialActionInput
+  academy_course_publication: AcademyCourseInput
+  academy_create_organisation: AcademyCreateOrganisationInput
   academy_customer_setup: AcademyCustomerSetupInput
+  academy_draft_schedule: AcademyCourseInput
   academy_learning_action: AcademyLearningActionInput
+  academy_licence_receipt: AcademyEmptyInput
+  academy_member_roles: AcademyMemberRolesInput
   academy_personal_settings: AcademyProfileEmptyInput
   academy_public_brand_links: BrandingEmptyInput
   academy_public_branding: BrandingEmptyInput
+  academy_public_logo: BrandingEmptyInput
+  academy_publish_course: AcademyPublishCourseInput
   academy_pwa_icon: BrandingEmptyInput
+  academy_release_course_instructor: AcademyReleaseCourseInstructorInput
+  academy_save_appearance: AcademySaveAppearanceInput
   academy_save_display_name: AcademySaveDisplayNameInput
+  academy_save_draft_schedule: AcademySaveDraftScheduleInput
+  academy_set_course_capacity: AcademySetCourseCapacityInput
+  academy_set_management: AcademySetManagementInput
+  academy_set_member_active: AcademySetMemberActiveInput
+  academy_set_member_role: AcademySetMemberRoleInput
   academy_support_access: AcademySupportAccessInput
+  academy_timetable: AcademyTimetableInput
   accept_company_participant_invitation: AcceptCompanyParticipantInvitationInput
+  accept_forum_answer: AcceptForumAnswerInput
+  account_api_access: AccountApiAccessInput
   accounting_access: AccountingEmptyInput
   accounting_company_settlement: AccountingSettlementInput
   accounting_customer_claims: ClaimsEmptyInput
@@ -295,6 +502,8 @@ export interface NativeRpcRequestMap {
   accounting_settlement_with_expenses: AccountingSettlementWithExpensesInput
   acknowledge_announcement: AnnouncementRevisionInput
   acknowledge_contract: AcknowledgeContractInput
+  acknowledge_course_instructions: AcknowledgeCourseInstructionsInput
+  acknowledge_invoice_series_correction: AcknowledgeInvoiceSeriesCorrectionInput
   acknowledge_training_issue: TrainingIssueAckInput
   add_forum_post: AddForumPostInput
   admin_announcement: AdminAnnouncementKeyInput
@@ -304,21 +513,36 @@ export interface NativeRpcRequestMap {
   analytics_report: AnalyticsReportInput
   announcement: AnnouncementRevisionInput
   announcements: AnnouncementsListInput
+  apply_customer_invoice_credit_note: ApplyCustomerInvoiceCreditNoteInput
   apply_job_direct_edit: ApplyJobDirectEditInput
   apply_json_calendar_commands: ApplyJsonCalendarCommandsInput
   approve_invoice_exception: ApproveInvoiceExceptionInput
+  approve_invoice_series_entry: ApproveInvoiceSeriesEntryInput
+  archive_course_runs: ArchiveCourseRunsInput
   archived_personal_materials: ArchivedPersonalMaterialsInput
   assign_company_participant_courses: AssignCompanyParticipantCoursesInput
+  assignment_calendar_metadata: AssignmentCalendarMetadataInput
+  assignment_case_rows: AssignmentCaseRowsInput
+  assignment_change_action: AssignmentChangeActionInput
   assignment_change_cases_page: AssignmentChangeCasesPageInput
   assignment_changes: AssignmentChangesInput
+  assignment_confirmation: AssignmentConfirmationInput
+  assignment_customer_settings: JobsEmptyInput
   assignment_finance_export: AssignmentFinanceExportInput
   assignment_finance_reconciliation: AssignmentFinanceReconciliationInput
+  assignment_job_titles: AssignmentJobTitlesInput
   assignment_removal_appeals: AssignmentRemovalAppealsInput
   assignment_withdrawal_cases: AssignmentWithdrawalCasesInput
   assignment_withdrawals: AssignmentWithdrawalsInput
+  attach_course_session_evidence: AttachCourseSessionEvidenceInput
+  attention_preferences: PreferencesEmptyInput
   attest_qualification: AttestQualificationInput
   authenticator_settings_available: CatalogueEmptyInput
+  calendar_course_runs: CalendarCourseRunsInput
+  calendar_invitation_recipients: CalendarInvitationRecipientsInput
+  calendar_invitations: CalendarInvitationsInput
   cancel_job_assignment: CancelJobAssignmentInput
+  cancel_my_future_personal_events: CancelMyFuturePersonalEventsInput
   cancel_replacement: CancelReplacementInput
   changeable_assignments: JobsEmptyInput
   changeable_assignments_for_link: ChangeableAssignmentsForLinkInput
@@ -343,16 +567,24 @@ export interface NativeRpcRequestMap {
   clear_academy_public_logo: ClearAcademyBrandAssetInput
   clear_academy_pwa_icon: ClearAcademyBrandAssetInput
   clear_administration_activity: ClearAdministrationActivityInput
+  clear_chat_manual_unread: MessagingRoomInput
+  clear_personal_chat: MessagingRoomInput
   client_organisations: OrganisationsEmptyInput
   commercial_access: OrganisationsEmptyInput
   commercial_people: OrganisationsEmptyInput
   commission_access: PortalEmptyInput
   commission_offer_policy: PricingJobKeyInput
   commission_report_snapshot: CommissionReportSnapshotInput
+  company_accounting_webhook_subscribe: CompanyAccountingWebhookSubscribeInput
   company_class_directory: CatalogueOrganisationInput
+  company_course_webhook_list: CompanyCourseWebhookListInput
+  company_course_webhook_revoke: CompanyCourseWebhookRevokeInput
+  company_course_webhook_subscribe: CompanyCourseWebhookSubscribeInput
   company_employee_accounts: CompanyEmployeeAccountsInput
   company_import_course_json: CompanyImportCourseJsonInput
   company_import_course_json_batch_item: CompanyImportCourseJsonBatchItemInput
+  company_integration_keys: CompanyIntegrationKeysInput
+  company_invoice_intakes: CompanyInvoiceIntakesInput
   company_invoice_reviews: JobsEmptyInput
   company_lecturer_blocks: CompanyLecturerBlocksInput
   company_lecturer_decisions: CompanyLecturerDecisionsInput
@@ -363,48 +595,89 @@ export interface NativeRpcRequestMap {
   company_participant_assignable_courses: CompanyParticipantAssignableCoursesInput
   company_participants: ParticipantsCompanyInput
   company_rejected_lecturers: CompanyRejectedLecturersInput
+  complete_readiness_task: CompleteReadinessTaskInput
   configure_compensation_policy: ConfigureCompensationPolicyInput
   confirm_course_closeout: ConfirmCourseCloseoutInput
+  confirm_course_sessions: ConfirmCourseSessionsInput
+  confirm_course_without_exam: ConfirmCourseWithoutExamInput
+  confirm_customer_delivery: DeliveryActionRequestInput
+  contact_visibility_preferences: CatalogueEmptyInput
   contract_records: ContractRecordsInput
   contract_registration_candidates: ContractRegistrationCandidatesInput
   control_center: ControlCenterInput
+  course_assignment_action: CourseAssignmentActionInput
+  course_assignments: CourseAssignmentsInput
   course_card_readiness: CourseCardReadinessInput
   course_catalogue_json_apply: CourseCatalogueJsonApplyInput
   course_chat_protection: CourseChatProtectionInput
   course_closeout: CourseCloseoutKeyInput
   course_closeout_followups: CourseCloseoutFollowupsInput
+  course_completion_status: CourseCompletionStatusInput
+  course_content_action: CourseContentActionInput
+  course_content_studio: CourseContentStudioInput
   course_creator_draft_action: CourseCreatorDraftActionInput
+  course_creator_drafts: CourseCreatorDraftsInput
+  course_gradebook: CourseGradebookInput
+  course_gradebook_export: CourseGradebookExportInput
+  course_gradebook_history: CourseGradebookHistoryInput
   course_json_batch_existing: CourseJsonBatchExistingInput
   course_json_export: CourseJsonExportInput
   course_json_lecturer_candidates: CourseJsonLecturerCandidatesInput
   course_json_marketplace_lecturer_candidates: CourseJsonMarketplaceLecturerCandidatesInput
+  course_lesson_log_detail: CourseLessonLogDetailInput
+  course_lesson_log_list: CourseLessonLogListInput
   course_library: CourseLibraryInput
   course_lti_tools: CourseLtiToolsInput
   course_offer_publication_preview: CourseOfferPublicationPreviewInput
   course_readiness: ReadinessCourseInput
   course_readiness_overview: CourseReadinessOverviewInput
+  course_series_classes: CatalogueOrganisationInput
+  course_series_for_run: CourseSeriesForRunInput
+  course_session_register: CourseSessionRegisterInput
   course_start_planning: ReadinessCourseInput
+  course_submissions: CourseSubmissionsInput
   course_template_planning_budget: CourseTemplatePlanningBudgetInput
   course_workspace: CourseWorkspaceDetailInput
   course_workspace_action: CourseWorkspaceActionInput
   course_workspace_navigation: CourseWorkspaceNavigationInput
   create_account_organisation: CreateAccountOrganisationInput
+  create_accounting_export: CreateAccountingExportInput
   create_chat_group: CreateChatGroupInput
+  create_dm: CreateDmInput
   create_forum_thread: CreateForumThreadInput
   create_invitation_only_topic: CreateInvitationOnlyTopicInput
+  create_my_personal_event_series: CreateMyPersonalEventSeriesInput
   create_support_ticket: CreateSupportTicketInput
   dashboard_financial_summary: PortalEmptyInput
   dashboard_next_course_preparation: DashboardNextCoursePreparationInput
   dashboard_preferences: CatalogueEmptyInput
+  decide_company_assignment_change: DecideCompanyAssignmentChangeInput
   decide_company_lecturer: DecideCompanyLecturerInput
+  delete_chat_archive: DeleteChatArchiveInput
+  delete_course_review: DeleteCourseReviewInput
+  delete_forum_post: DeleteForumPostInput
+  delete_message: DeleteMessageInput
+  delivery_history: DeliverySessionKeyInput
+  delivery_preferences: PreferencesEmptyInput
+  delivery_session: DeliverySessionKeyInput
+  delivery_sessions: DeliverySessionsInput
+  dispute_invoice_series_correction: DisputeInvoiceSeriesCorrectionInput
   document_discovery: DocumentDiscoveryInput
   document_index: DocumentIndexInput
+  duplicate_course_run: DuplicateCourseRunInput
+  duplicate_course_template: DuplicateCourseTemplateInput
+  edit_forum_post: EditForumPostInput
+  edit_forum_thread_metadata: EditForumThreadMetadataInput
+  edit_message_with_mentions: EditMessageWithMentionsInput
   enquiry_context: CatalogueEmptyInput
   enquiry_detail: EnquiryDetailInput
   enquiry_inbox: EnquiryInboxInput
   ensure_general_chat: MessagingEmptyInput
   escalate_training_issue: EscalateTrainingIssueInput
+  expense_receipt_download: ExpenseReceiptDownloadInput
   export_admin_audit_events: ExportAdminAuditEventsInput
+  export_chat_archive: ArchivesRoomInput
+  export_my_calendar: ExportMyCalendarInput
   finance_earnings: FinanceEarningsInput
   finance_earnings_export: FinanceEarningsInput
   finance_earnings_snapshot: FinanceEarningsSnapshotInput
@@ -416,12 +689,17 @@ export interface NativeRpcRequestMap {
   forum_thread: ForumKeyInput
   forum_threads_list: ForumThreadsListInput
   get_mail_configuration: OversightEmptyInput
+  get_my_calendar_color_preferences: PreferencesEmptyInput
   get_my_permissions: PortalEmptyInput
+  global_calendar_events: GlobalCalendarEventsInput
+  hide_chat_message: HideChatMessageInput
   import_course_json: ImportCourseJsonInput
   import_course_json_batch_item: ImportCourseJsonInput
+  import_my_calendar: ImportMyCalendarInput
   import_table_row: ImportTableRowInput
   installation_capabilities: PortalEmptyInput
   internal_course_price: PricingJobKeyInput
+  invite_topic_member: InviteTopicMemberInput
   invoice_browser_inputs: InvoiceBrowserInputsInput
   invoice_exception_options: InvoiceExceptionOptionsInput
   invoice_history: InvoiceHistoryInput
@@ -433,6 +711,9 @@ export interface NativeRpcRequestMap {
   invoice_series_corrections: InvoiceSeriesCorrectionsInput
   invoice_series_options: InvoiceSeriesOptionsInput
   invoice_series_records: InvoiceSeriesRecordsInput
+  issue_account_api_token: IssueAccountApiTokenInput
+  issue_company_integration_key: IssueCompanyIntegrationKeyInput
+  issue_scoped_company_integration_key: IssueScopedCompanyIntegrationKeyInput
   job_board: JobsEmptyInput
   job_board_page: JobBoardPageInput
   job_briefing: JobKeyInput
@@ -457,123 +738,234 @@ export interface NativeRpcRequestMap {
   job_waitlist: JobKeyInput
   knowledge_access: CatalogueEmptyInput
   knowledge_categories: KnowledgeCategoriesInput
+  leave_topic_group: TopicsRoomInput
   lecturer_compensation: PricingTeacherKeyInput
   lecturer_expense_action: LecturerExpenseActionInput
   lecturer_expense_invoices: LecturerExpenseKeyInput
   lecturer_expense_options: AccountingEmptyInput
   lecturer_expense_report: LecturerExpenseReportInput
+  lecturer_reviews: LecturerReviewsInput
+  list_chat_archives: ArchivesRoomInput
   lti_deep_link_review: LtiDeepLinkReviewInput
   mail_delivery_failures: OversightEmptyInput
   manage_announcement: ManageAnnouncementInput
+  manage_chat_member: ManageChatMemberInput
   manage_enquiry: ManageEnquiryInput
+  manage_global_event: ManageGlobalEventInput
   manage_job_offer: ManageJobOfferInput
+  manage_timesheet: ManageTimesheetInput
+  managed_profile: ManagedProfileInput
   managed_profile_details: PersonProfileInput
+  manual_assign_job: ManualAssignJobInput
+  manual_assign_job_with_exception: ManualAssignJobInput
   manual_assignment_candidates: JobCandidatesSearchInput
+  mark_chat_read: MarkChatReadInput
+  mark_chat_unread: MessagingRoomInput
+  mark_course_day_prepared: MarkCourseDayPreparedInput
+  mark_course_exam_prepared: MarkCourseExamPreparedInput
   mark_notifications: MarkNotificationsInput
+  moderate_course_review: ModerateCourseReviewInput
+  moderate_forum_thread: ModerateForumThreadInput
+  move_chat_pin: MoveChatPinInput
   my_assignment_fees: MyAssignmentFeesInput
+  my_availability: AvailabilityWindowInput
+  my_calendar_subscriptions: PreferencesEmptyInput
   my_company_participant_invitations: ParticipantsEmptyInput
+  my_course_workspaces: MyCourseWorkspacesInput
+  my_favourites: MyFavouritesInput
+  my_invoice_exceptions: PreferencesEmptyInput
   my_invoice_review_candidates: PortalEmptyInput
+  my_job_allocation: MyJobAllocationInput
+  my_job_waitlist: JobsEmptyInput
   my_push_devices: PreferencesEmptyInput
+  notification_channel_preferences: PreferencesEmptyInput
   notification_inbox: NotificationInboxInput
+  notification_preferences: PreferencesEmptyInput
   organisation_contracts: OrganisationContractsInput
   organisation_directory: OrganisationDirectoryInput
   own_lecturer_matching_preferences: JobsEmptyInput
   own_profile_details: PortalEmptyInput
   own_qualification_certificates: OwnQualificationCertificatesInput
+  own_qualification_passport: OwnQualificationPassportInput
   people_directory: PeopleDirectoryInput
   person_profile: PersonProfileInput
+  person_rating: PersonRatingInput
+  personal_calendar_window: PersonalCalendarWindowInput
   plan_course_series: PlanCourseSeriesInput
   platform_json_plan: PlatformJsonPlanInput
   platform_json_targets: PlatformJsonTargetsInput
   platform_lms_settings: OrganisationsEmptyInput
   platform_system_overview: OversightEmptyInput
   portal_access: PortalAccessInput
+  preview_course_deletions: PreviewCourseDeletionsInput
   profile_avatar: ProfileAvatarInput
+  profile_topic_preferences: CatalogueEmptyInput
+  propose_invoice_series_correction: ProposeInvoiceSeriesCorrectionInput
+  propose_job_substitution: ProposeJobSubstitutionInput
+  qualification_history: QualificationHistoryInput
   qualification_review: QualificationReviewInput
+  queue_mail_connection_test: QueueMailConnectionTestInput
+  react_to_message: ReactToMessageInput
+  recommended_jobs: JobsEmptyInput
+  record_customer_invoice_payment: RecordCustomerInvoicePaymentInput
+  record_customer_invoice_refund: RecordCustomerInvoiceRefundInput
   record_invoice_payment: RecordInvoicePaymentInput
+  record_invoice_series_repayment: RecordInvoiceSeriesRepaymentInput
   refresh_my_notifications: PreferencesEmptyInput
+  register_customer_credit_note: RegisterCustomerCreditNoteInput
+  register_customer_invoice: RegisterCustomerInvoiceInput
   register_executed_contract: RegisterExecutedContractInput
   register_push_device: RegisterPushDeviceInput
   release_company_rejection: ReleaseCompanyRejectionInput
   remove_company_participant: RemoveCompanyParticipantInput
   remove_job_view: RemoveJobViewInput
+  remove_lecturer_availability: RemoveLecturerAvailabilityInput
   remove_push_device: RemovePushDeviceInput
   rename_document: RenameDocumentInput
+  replace_job_lecturer: ReplaceJobLecturerInput
   replacement_assignments: JobsEmptyInput
   replacement_marketplace: JobsEmptyInput
+  reply_calendar_invitation: ReplyCalendarInvitationInput
   report_assignment_sick_day: ReportAssignmentSickDayInput
+  report_forum_post: ReportForumPostInput
   request_assignment_withdrawal: CancelJobAssignmentInput
   request_company_participant_link: RequestCompanyParticipantLinkInput
   request_invoice_review: RequestInvoiceReviewInput
   request_replacement: RequestReplacementInput
   resolve_company_invoice_rejection: ResolveCompanyInvoiceRejectionInput
+  resolve_forum_report: ResolveForumReportInput
   resolve_invoice_review_request: ResolveInvoiceReviewRequestInput
+  resolve_participant_chat_origin: ResolveParticipantChatOriginInput
+  respond_job_substitution: RespondJobSubstitutionInput
   respond_topic_invitation: RespondTopicInvitationInput
   restore_personal_material: RestorePersonalMaterialInput
   retry_course_mail_delivery: RetryCourseMailDeliveryInput
+  reverse_customer_invoice_credit_note: ReverseCustomerInvoiceCreditNoteInput
+  reverse_customer_invoice_payment: ReverseCustomerInvoicePaymentInput
+  reverse_customer_invoice_refund: ReverseCustomerInvoiceRefundInput
   review_assignment_removal_appeal: ReviewAssignmentRemovalAppealInput
   review_assignment_withdrawal: ReviewAssignmentWithdrawalInput
+  review_company_invoice_intake: ReviewCompanyInvoiceIntakeInput
+  review_delivery: ReviewDeliveryInput
   review_invoice: ReviewInvoiceInput
   review_organisation_contract: ReviewOrganisationContractInput
+  reviewable_courses: PortalEmptyInput
+  revise_course_series: ReviseCourseSeriesInput
+  revoke_account_api_token: RevokeAccountApiTokenInput
+  revoke_calendar_subscription: RevokeCalendarSubscriptionInput
+  revoke_company_integration_key: RevokeCompanyIntegrationKeyInput
   revoke_invoice_exception: RevokeInvoiceExceptionInput
+  revoke_invoice_series_entry: RevokeInvoiceSeriesEntryInput
+  revoke_topic_invitation: RevokeTopicInvitationInput
   save_academy_public_branding: SaveAcademyPublicBrandingInput
   save_academy_white_label: SaveAcademyWhiteLabelInput
   save_account_profile: SaveAccountProfileInput
   save_assignment_change: SaveAssignmentChangeInput
+  save_attention_preferences: SaveAttentionPreferencesInput
+  save_calendar_subscription: SaveCalendarSubscriptionInput
   save_company_dispatch_class: SaveCompanyDispatchClassInput
   save_company_dispatch_settings: SaveCompanyDispatchSettingsInput
+  save_contact_visibility_preferences: CatalogueSettingsEditInput
   save_course_lti_tool: SaveCourseLtiToolInput
+  save_course_quiz_draft: SaveCourseQuizDraftInput
   save_course_run: CourseEditorSaveInput
+  save_course_session_attendance: SaveCourseSessionAttendanceInput
+  save_course_teaching_outline: SaveCourseTeachingOutlineInput
   save_course_template: CourseEditorSaveInput
+  save_dashboard_preferences: CatalogueSettingsEditInput
+  save_delivery_draft: SaveDeliveryDraftInput
+  save_delivery_preferences: SaveDeliveryPreferencesInput
   save_document_organisation: SaveDocumentOrganisationInput
   save_internal_course_prices: SaveInternalCoursePricesInput
+  save_job_briefing: SaveJobBriefingInput
+  save_job_dispatch: SaveJobDispatchInput
   save_job_matching_requirements: SaveJobMatchingRequirementsInput
   save_job_view: SaveJobViewInput
+  save_knowledge_category: SaveKnowledgeCategoryInput
+  save_lecturer_availability: SaveLecturerAvailabilityInput
   save_lecturer_compensation: SaveLecturerCompensationInput
   save_lecturer_matching_preferences: SaveLecturerMatchingPreferencesInput
   save_mail_configuration: SaveMailConfigurationInput
+  save_managed_profile: SaveManagedProfileInput
   save_managed_profile_details: SaveManagedProfileDetailsInput
+  save_my_calendar_color_preferences: SaveMyCalendarColorPreferencesInput
+  save_notification_channel_preferences: SaveNotificationChannelPreferencesInput
+  save_notification_preferences: SaveNotificationPreferencesInput
+  save_organisation: SaveOrganisationInput
+  save_organisation_contact: SaveOrganisationContactInput
   save_own_expertise: SaveOwnExpertiseInput
+  save_person_rating: SavePersonRatingInput
   save_profile_details: SaveProfileDetailsInput
+  save_profile_topic_preferences: SaveProfileTopicPreferencesInput
   save_qualification_evidence: SaveQualificationEvidenceInput
+  save_readiness_settings: SaveReadinessSettingsInput
+  save_readiness_task: SaveReadinessTaskInput
   save_taxonomy_topic: SaveTaxonomyTopicInput
   save_teaching_preparation: SaveTeachingPreparationInput
+  save_timesheet: SaveTimesheetInput
   save_training_delivery: SaveTrainingDeliveryInput
+  save_training_operational_preset: SaveTrainingOperationalPresetInput
   save_training_venue: SaveTrainingVenueInput
+  save_ui_preferences: SaveUiPreferencesInput
   saved_job_views: JobsEmptyInput
+  send_chat_reply: SendChatReplyInput
+  send_message_with_mentions: SendMessageWithMentionsInput
   session_directory: SessionDirectoryInput
+  set_account_api_access: SetAccountApiAccessInput
   set_account_roles_checked: SetAccountRolesCheckedInput
+  set_calendar_invitation: SetCalendarInvitationInput
+  set_chat_personal_archive: SetChatPersonalArchiveInput
+  set_chat_pin: SetChatPinInput
   set_chat_retention_policy: SetChatRetentionPolicyInput
+  set_chat_topic_message_pin: SetChatTopicMessagePinInput
   set_company_lecturer: SetCompanyLecturerInput
   set_company_lecturer_block: SetCompanyLecturerBlockInput
   set_company_participant_class: SetCompanyParticipantClassInput
   set_company_participant_reference: SetCompanyParticipantReferenceInput
   set_contract_status: SetContractStatusInput
+  set_course_access_prepared: SetCourseAccessPreparedInput
   set_course_chat_protection: SetCourseChatProtectionInput
+  set_course_closeout_followup_state: CourseWorkflowTaskStateInput
   set_course_company_platform: SetCourseCompanyPlatformInput
   set_course_meeting_link: SetCourseMeetingLinkInput
   set_course_start_responsibility: SetCourseStartResponsibilityInput
+  set_course_submissions: SetCourseSubmissionsInput
+  set_favourite: SetFavouriteInput
   set_invoice_labels: SetInvoiceLabelsInput
   set_job_commission: SetJobCommissionInput
   set_job_commission_daily: SetJobCommissionDailyInput
   set_job_commission_fixed_total: SetJobCommissionFixedTotalInput
+  set_job_waitlist: SetJobWaitlistInput
   set_lecturer_expertise: SetLecturerExpertiseInput
   set_platform_lms_enabled: SetPlatformLmsEnabledInput
   set_profile_avatar: SetProfileAvatarInput
   set_takeover_exemption: SetTakeoverExemptionInput
   set_taxonomy_topic_archived: SetTaxonomyTopicArchivedInput
+  set_topic_invitation_only: SetTopicInvitationOnlyInput
+  set_training_escalation_state: CourseWorkflowTaskStateInput
   set_user_active: SetUserActiveInput
+  shared_availability: AvailabilityWindowInput
+  sign_course_lesson_log: SignCourseLessonLogInput
   staff_lecturer_finance_accounts: StaffLecturerFinanceAccountsInput
   staff_lecturer_finance_assignments: StaffLecturerFinancePeriodInput
   staff_lecturer_finance_report: StaffLecturerFinancePeriodInput
+  start_course_quiz_pool: StartCourseQuizPoolInput
   submit_assignment_removal_appeal: SubmitAssignmentRemovalAppealInput
+  submit_course_review: SubmitCourseReviewInput
+  submit_delivery: DeliveryActionRequestInput
+  submit_exception_invoice: SubmitExceptionInvoiceInput
   submit_invoice: SubmitInvoiceInput
+  submit_invoice_series_entry: SubmitInvoiceSeriesEntryInput
+  subscribe_forum_thread: SubscribeForumThreadInput
+  substitution_candidates: SubstitutionCandidatesInput
   support_context: AssistanceEmptyInput
   support_inbox: SupportInboxInput
   support_ticket: SupportTicketKeyInput
   takeover_exemption: TakeoverExemptionInput
   taxonomy_catalogue: TaxonomyCatalogueInput
   teaching_day: ReadinessEmptyInput
+  timesheet_history: TimesheetHistoryInput
+  timesheets: TimesheetsInput
   topic_invitation_inbox: TopicsEmptyInput
   topic_invitation_only: TopicsRoomInput
   topic_invitation_sent: TopicsRoomInput
@@ -585,11 +977,18 @@ export interface NativeRpcRequestMap {
   training_escalation_assignees: PortalEmptyInput
   training_offer_compensation: TrainingOfferCompensationInput
   training_offer_delivery: TrainingOfferDeliveryInput
+  training_operational_presets: WorkOrganisationInput
   training_venue_directory: WorkOrganisationInput
+  transfer_topic_group_owner: TransferTopicGroupOwnerInput
   ui_preferences: CatalogueEmptyInput
   unified_search: UnifiedSearchInput
+  update_chat_group_settings: UpdateChatGroupSettingsInput
   update_support_ticket: UpdateSupportTicketInput
   void_invoice_payment: VoidInvoicePaymentInput
+  void_invoice_series_repayment: VoidInvoiceSeriesRepaymentInput
+  wiki_page: WikiPageInput
+  withdraw_course_submission: WithdrawCourseSubmissionInput
+  withdraw_invoice_series_correction: WithdrawInvoiceSeriesCorrectionInput
 }
 
 export type NativeRpcName = keyof NativeRpcRequestMap

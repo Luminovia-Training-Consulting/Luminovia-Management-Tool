@@ -1,19 +1,24 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from '#app'
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { RouterLink, type LocationQueryRaw } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import ForumCategories from '~/components/organisms/ForumCategories.vue'
-import ForumReportsView from '~/components/organisms/ForumReportsView.vue'
 import ForumThreadList from '~/components/organisms/ForumThreadList.vue'
-import ForumThreadView from '~/components/organisms/ForumThreadView.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import { forumAction, readForum, type ForumAction, type ForumRequest } from '~/lib/forum'
 import { sessionRequest } from '~/lib/order-request'
+
+const ForumCategories = defineAsyncComponent(() => import('~/components/organisms/ForumCategories.vue'))
+const ForumReportsView = defineAsyncComponent(() => import('~/components/organisms/ForumReportsView.vue'))
+const ForumThreadView = defineAsyncComponent(() => import('~/components/organisms/ForumThreadView.vue'))
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 
 const route = useRoute()
 const router = useRouter()
@@ -32,6 +37,13 @@ const message = ref('')
 const quote = ref('')
 const busy = ref(false)
 const error = ref('')
+const deletingThread = ref(false)
+let deleteAbort = new AbortController()
+let deleteAllowed: boolean | undefined
+const deleteCtx = computed<DeletionContext | undefined>(() =>
+  client && session.value ? { client, session: session.value, signal: deleteAbort.signal } : undefined,
+)
+onScopeDispose(() => deleteAbort.abort())
 const text = (name: string) => (typeof route.query[name] === 'string' ? route.query[name] : '')
 const compose = computed(() => 'compose' in route.query)
 const reports = computed(() => route.query.reports === '1')
@@ -56,6 +68,16 @@ let request: ForumRequest | undefined
 let key = ''
 watch([message, quote], () => (key = ''))
 watch(
+  [session, authenticated, () => JSON.stringify(permissions.value)],
+  () => {
+    deleteAbort.abort()
+    deleteAbort = new AbortController()
+    deleteAllowed = undefined
+    deletingThread.value = false
+  },
+  { flush: 'sync' },
+)
+watch(
   [session, authenticated, () => JSON.stringify(permissions.value), () => JSON.stringify(route.query), retry],
   async (_v, _old, cleanup) => {
     const actor = session.value
@@ -63,6 +85,7 @@ watch(
     cleanup(() => ctrl.abort())
     request = undefined
     busy.value = false
+    deletingThread.value = false
     data.value = undefined
     state.value = 'loading'
     message.value = quote.value = title.value = error.value = ''
@@ -131,6 +154,73 @@ async function act(input: ForumAction) {
     if (current === request) busy.value = false
   }
 }
+async function bulkModerate(payload: {
+  ids: string[]
+  field: 'pinned' | 'locked' | 'archived'
+  value: boolean
+}) {
+  const current = request
+  if (!current || !context.value?.moderator || busy.value || !payload.ids.length) return
+  busy.value = true
+  error.value = ''
+  let failed = 0
+  let deniedAny = false
+  try {
+    for (const threadId of payload.ids) {
+      if (current !== request) return
+      try {
+        await current('moderate_forum_thread', {
+          p_thread_id: threadId,
+          p_locked: payload.field === 'locked' ? payload.value : null,
+          p_pinned: payload.field === 'pinned' ? payload.value : null,
+          p_archived: payload.field === 'archived' ? payload.value : null,
+        })
+      } catch (reason) {
+        if (denied(reason)) {
+          deniedAny = true
+          break
+        }
+        failed++
+      }
+    }
+    if (current !== request) return
+    if (deniedAny) {
+      state.value = 'denied'
+      data.value = undefined
+      return
+    }
+    retry.value++
+    if (failed) error.value = `${failed} Thema/Themen konnten nicht aktualisiert werden.`
+  } finally {
+    if (current === request) busy.value = false
+  }
+}
+async function requestDeleteThread() {
+  const ctx = deleteCtx.value
+  if (!ctx || !context.value?.moderator || !selected.value || busy.value) return
+  error.value = ''
+  if (deleteAllowed === undefined) {
+    busy.value = true
+    try {
+      const access = await deletionAccess(ctx)
+      if (ctx.signal.aborted) return
+      deleteAllowed = access.can_admin && access.kinds.includes('forum_thread')
+    } catch {
+      if (!ctx.signal.aborted) deleteAllowed = false
+    } finally {
+      if (!ctx.signal.aborted) busy.value = false
+    }
+  }
+  if (!deleteAllowed) {
+    error.value = 'Du hast keine Berechtigung für die endgültige Löschung von Forenthemen.'
+    return
+  }
+  deletingThread.value = true
+}
+function onThreadDeleted() {
+  deletingThread.value = false
+  void router.push({ query: directory.value })
+}
 function reply() {
   key ||= crypto.randomUUID()
   void act({ action: 'reply', message: message.value, quote: quote.value, key })
@@ -192,6 +282,7 @@ function topic() {
         @action="act"
         @topic="topic"
         @reply="reply"
+        @delete-thread="requestDeleteThread"
       />
       <template v-else>
         <ForumThreadList
@@ -202,8 +293,10 @@ function topic() {
           :unavailable="!!data?.unavailable"
           :moderator="context.moderator"
           :archive="archive"
+          :busy="busy"
           :directory="directory"
           @filter="filter"
+          @bulk-moderate="bulkModerate"
           @toggle-archive="router.push({ query: { ...directory, archived: archive ? undefined : '1' } })"
         />
         <ForumCategories
@@ -213,6 +306,16 @@ function topic() {
           @action="act"
         />
       </template>
+      <PermanentDeletionDialog
+        v-if="deletingThread && selected && deleteCtx"
+        :open="deletingThread"
+        :ctx="deleteCtx"
+        kind="forum_thread"
+        :target-id="selected.id"
+        :target-label="selected.title"
+        @update:open="(value: boolean) => (deletingThread = value)"
+        @deleted="onThreadDeleted"
+      />
     </template>
   </section>
 </template>

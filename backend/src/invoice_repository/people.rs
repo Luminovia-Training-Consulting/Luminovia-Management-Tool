@@ -38,13 +38,17 @@ struct Contact {
     p_user_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PersonRatingInput"))]
 #[serde(deny_unknown_fields)]
-struct Person {
+pub(crate) struct Person {
     p_person_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SavePersonRatingInput"))]
 #[serde(deny_unknown_fields)]
-struct Save {
+pub(crate) struct Save {
     p_person_id: String,
     p_stars: i32,
     p_comment: Option<String>,

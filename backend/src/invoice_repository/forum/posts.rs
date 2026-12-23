@@ -22,15 +22,19 @@ pub(crate) struct Add {
     p_client_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "EditForumPostInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Edit {
+pub(crate) struct Edit {
     p_post_id: String,
     p_content: Value,
     p_expected_version: Option<i32>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DeleteForumPostInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Delete {
+pub(crate) struct Delete {
     p_post_id: String,
 }
 

@@ -1,9 +1,26 @@
 <script setup lang="ts">
+import { Download } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
-import TopicLecturerAssign from '~/components/templates/TopicLecturerAssign.vue'
-import { deletionAccess } from '~/lib/entity-removal'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import DetailInspector from '~/components/organisms/DetailInspector.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Dialog from '~/components/ui/Dialog.vue'
+import Input from '~/components/ui/Input.vue'
+import Select from '~/components/ui/Select.vue'
+import Textarea from '~/components/ui/Textarea.vue'
 import { adminFailure, type AdminContext } from '~/lib/admin'
+import { downloadCsv } from '~/lib/csv-export'
+import { deletionAccess } from '~/lib/entity-removal'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import { readTopics } from '~/lib/profile'
+import { scopedRpc } from '~/lib/scoped-rpc'
 import {
   catalogue,
   archiveTopic,
@@ -13,23 +30,15 @@ import {
   topicDraft,
   type TaxonomyTopic,
 } from '~/lib/topics'
-import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
-import PageHeader from '~/components/atoms/PageHeader.vue'
-import SearchField from '~/components/atoms/SearchField.vue'
-import AsyncState from '~/components/molecules/AsyncState.vue'
-import DetailInspector from '~/components/organisms/DetailInspector.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Select from '~/components/ui/Select.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Card from '~/components/ui/Card.vue'
-import TopicTransfer from './TopicTransfer.vue'
+
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
+const TopicLecturerAssign = defineAsyncComponent(
+  () => import('~/components/templates/TopicLecturerAssign.vue'),
+)
+const TopicTransfer = defineAsyncComponent(() => import('./TopicTransfer.vue'))
+
 const props = defineProps<{ ctx: AdminContext }>()
 const assigning = shallowRef<TaxonomyTopic>()
 const canAssign = computed(
@@ -52,8 +61,11 @@ const search = ref(''),
   archived = ref(false),
   retry = ref(0),
   limit = ref(30)
-const items = shallowRef<TaxonomyTopic[]>([]),
-  state = ref<'loading' | 'unavailable' | 'denied' | 'ready'>('loading')
+const baseItems = shallowRef<TaxonomyTopic[]>([])
+const baseArchived = ref<boolean | null>(null)
+const baseComplete = ref(false)
+const items = shallowRef<TaxonomyTopic[]>([])
+const state = ref<'loading' | 'unavailable' | 'denied' | 'ready'>('loading')
 const parents = shallowRef<Awaited<ReturnType<typeof readTopics>>>([])
 const selected = shallowRef<TaxonomyTopic>(),
   draft = ref(topicDraft()),
@@ -62,34 +74,165 @@ const selected = shallowRef<TaxonomyTopic>(),
   busy = ref(false),
   notice = ref(''),
   warning = ref('')
+const selectedIds = shallowRef<string[]>([])
+const confirmBulk = ref<'archive' | 'restore' | null>(null)
+
+function filterLocally(rows: readonly TaxonomyTopic[], term: string, topicKind: string) {
+  const needle = term.trim().toLocaleLowerCase('de')
+  return rows.filter((row) => {
+    if (topicKind && row.kind !== topicKind) return false
+    if (!needle) return true
+    return [row.label_de, row.label_en, ...row.aliases, row.description_de, row.description_en].some((text) =>
+      text.toLocaleLowerCase('de').includes(needle),
+    )
+  })
+}
+
 watch(
-  [search, kind, archived, retry],
+  [archived, retry],
   (_, __, cleanup) => {
     const cancel = new AbortController()
     const ctx = { ...props.ctx, signal: AbortSignal.any([cancel.signal, props.ctx.signal]) }
+    baseItems.value = []
+    baseComplete.value = false
+    baseArchived.value = null
+    selectedIds.value = []
     state.value = 'loading'
     items.value = []
     limit.value = 30
-    const timer = setTimeout(
-      async () => {
-        try {
-          const rows = await catalogue(ctx, search.value, kind.value, archived.value)
-          if (ctx.signal.aborted) return
-          items.value = rows
-          state.value = 'ready'
-        } catch (error) {
-          if (!ctx.signal.aborted) state.value = adminFailure(error)
+    void (async () => {
+      try {
+        const rows = await catalogue(ctx, search.value, kind.value, archived.value)
+        if (ctx.signal.aborted) return
+        if (!search.value.trim() && !kind.value) {
+          baseItems.value = rows
+          baseArchived.value = archived.value
+          baseComplete.value = rows.length < 500
         }
-      },
-      search.value ? 240 : 0,
-    )
-    cleanup(() => {
-      cancel.abort()
-      clearTimeout(timer)
-    })
+        items.value = rows
+        state.value = 'ready'
+      } catch (error) {
+        if (!ctx.signal.aborted) state.value = adminFailure(error)
+      }
+    })()
+    cleanup(() => cancel.abort())
   },
   { immediate: true },
 )
+
+watch([search, kind], (_, __, cleanup) => {
+  limit.value = 30
+  selectedIds.value = []
+  if (baseComplete.value && baseArchived.value === archived.value) {
+    items.value = filterLocally(baseItems.value, search.value, kind.value)
+    state.value = 'ready'
+    return
+  }
+  const cancel = new AbortController()
+  const ctx = { ...props.ctx, signal: AbortSignal.any([cancel.signal, props.ctx.signal]) }
+  state.value = 'loading'
+  items.value = []
+  const timer = setTimeout(
+    async () => {
+      try {
+        const rows = await catalogue(ctx, search.value, kind.value, archived.value)
+        if (ctx.signal.aborted) return
+        if (!search.value.trim() && !kind.value) {
+          baseItems.value = rows
+          baseArchived.value = archived.value
+          baseComplete.value = rows.length < 500
+        }
+        items.value = rows
+        state.value = 'ready'
+      } catch (error) {
+        if (!ctx.signal.aborted) state.value = adminFailure(error)
+      }
+    },
+    search.value ? 240 : 0,
+  )
+  cleanup(() => {
+    cancel.abort()
+    clearTimeout(timer)
+  })
+})
+
+function toggleSelect(id: string, checked: boolean) {
+  if (checked) {
+    if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
+  } else {
+    selectedIds.value = selectedIds.value.filter((item) => item !== id)
+  }
+}
+
+function selectAllVisible() {
+  selectedIds.value = items.value.map((item) => item.id)
+}
+
+function clearSelection() {
+  selectedIds.value = []
+}
+
+function exportTopicsCsv() {
+  if (!items.value.length) return
+  downloadCsv(
+    'luminovia-themen.csv',
+    ['Name (DE)', 'Name (EN)', 'Art', 'Aliasse', 'Status', 'Beschreibung (DE)'],
+    items.value.map((item) => [
+      item.label_de,
+      item.label_en,
+      topicLabels[item.kind],
+      item.aliases.join(', '),
+      item.archived_at ? 'Archiviert' : 'Aktiv',
+      item.description_de,
+    ]),
+  )
+}
+
+async function runBulkArchive() {
+  const mode = confirmBulk.value
+  confirmBulk.value = null
+  if (!mode || busy.value || !manage.value) return
+  const wantArchived = mode === 'archive'
+  const idSet = new Set(selectedIds.value)
+  const targets = items.value.filter((row) => idSet.has(row.id) && Boolean(row.archived_at) !== wantArchived)
+  if (!targets.length) {
+    notice.value = wantArchived
+      ? 'Keine aktiven Einträge ausgewählt.'
+      : 'Keine archivierten Einträge ausgewählt.'
+    return
+  }
+  busy.value = true
+  notice.value = ''
+  warning.value = ''
+  let ok = 0
+  let failed = 0
+  try {
+    for (const row of targets) {
+      if (props.ctx.signal.aborted) return
+      try {
+        await scopedRpc(props.ctx, 'set_taxonomy_topic_archived', {
+          p_id: row.id,
+          p_version: row.version,
+          p_archived: wantArchived,
+        })
+        ok++
+      } catch {
+        failed++
+      }
+    }
+    invalidateQueryCache('taxonomy:')
+    selectedIds.value = []
+    notice.value = failed
+      ? `${ok} Eintrag/Einträge geändert, ${failed} fehlgeschlagen.`
+      : wantArchived
+        ? `${ok} Eintrag/Einträge archiviert.`
+        : `${ok} Eintrag/Einträge wiederhergestellt.`
+    retry.value++
+  } finally {
+    busy.value = false
+  }
+}
+
 async function show(row?: TaxonomyTopic, toggle = false) {
   if (busy.value) return
   notice.value = ''
@@ -131,6 +274,16 @@ async function submit() {
     <div class="min-w-0 flex-1 space-y-4">
       <PageHeader :level="2" accent="peach" title="Themen, Werkzeuge und Sprachen">
         <template #actions>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy || state !== 'ready' || !items.length"
+            @click="exportTopicsCsv"
+          >
+            <Download class="size-4" aria-hidden="true" />
+            CSV exportieren
+          </Button>
           <Button v-if="manage" variant="brand" shape="pill" :disabled="busy" @click="show()"
             >Eintrag hinzufügen</Button
           >
@@ -150,6 +303,48 @@ async function submit() {
         <Checkbox v-if="manage" v-model="archived">Mit Archiv</Checkbox>
       </div>
       <TopicTransfer v-if="manage" :ctx="ctx" :items="items" @changed="retry++" />
+      <div
+        v-if="manage && state === 'ready' && items.length"
+        class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+        role="region"
+        aria-label="Sammelaktionen für Themen"
+      >
+        <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
+        <Button
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="busy || selectedIds.length === items.length"
+          @click="selectAllVisible"
+        >
+          Alle auswählen
+        </Button>
+        <Button
+          v-if="selectedIds.length"
+          size="sm"
+          variant="ghost"
+          shape="pill"
+          :disabled="busy"
+          @click="clearSelection"
+        >
+          Auswahl aufheben
+        </Button>
+        <template v-if="selectedIds.length">
+          <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = 'archive'">
+            Archivieren
+          </Button>
+          <Button
+            v-if="archived"
+            size="sm"
+            variant="outline"
+            shape="pill"
+            :disabled="busy"
+            @click="confirmBulk = 'restore'"
+          >
+            Wiederherstellen
+          </Button>
+        </template>
+      </div>
       <Alert v-if="notice" tone="info">{{ notice }}</Alert>
       <AsyncState v-if="state !== 'ready'" :state="state" @retry="retry++" />
       <AsyncState v-else-if="!items.length" state="empty" message="Keine passenden Einträge." />
@@ -162,10 +357,20 @@ async function submit() {
           v-for="item in items.slice(0, limit)"
           :key="item.id"
           accent="peach"
-          class="grid gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
+          class="list-row-virtual grid gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="font-display text-base font-semibold">{{ item.label_de }} · {{ item.label_en }}</h3>
+            <div class="flex min-w-0 items-center gap-2">
+              <Checkbox
+                v-if="manage"
+                class="shrink-0"
+                :model-value="selectedIds.includes(item.id)"
+                :disabled="busy"
+                :aria-label="item.label_de + ' auswählen'"
+                @update:model-value="toggleSelect(item.id, Boolean($event))"
+              />
+              <h3 class="font-display text-base font-semibold">{{ item.label_de }} · {{ item.label_en }}</h3>
+            </div>
             <Badge :variant="item.archived_at ? 'neutral' : 'tone'"
               >{{ topicLabels[item.kind] }} {{ item.archived_at ? '· Archiv' : '' }}</Badge
             >
@@ -211,6 +416,33 @@ async function submit() {
         <InfiniteSentinel v-if="items.length > limit" :key="limit" @visible="limit += 30" />
       </template>
     </div>
+    <Dialog
+      v-if="confirmBulk"
+      :open="!!confirmBulk"
+      :title="
+        confirmBulk === 'archive' ? 'Ausgewählte Themen archivieren' : 'Ausgewählte Themen wiederherstellen'
+      "
+      :description="`${selectedIds.length} ausgewählte Einträge.`"
+      @update:open="!$event && !busy && (confirmBulk = null)"
+    >
+      <p class="text-sm text-muted-foreground">
+        {{
+          confirmBulk === 'archive'
+            ? 'Die ausgewählten aktiven Einträge werden archiviert. Bestehende Verknüpfungen bleiben erhalten.'
+            : 'Die ausgewählten archivierten Einträge werden wieder aktiviert.'
+        }}
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = null"
+            >Abbrechen</Button
+          >
+          <Button shape="pill" :disabled="busy" @click="runBulkArchive">
+            {{ confirmBulk === 'archive' ? 'Archivieren bestätigen' : 'Wiederherstellen bestätigen' }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
     <TopicLecturerAssign
       v-if="assigning"
       :open="!!assigning"

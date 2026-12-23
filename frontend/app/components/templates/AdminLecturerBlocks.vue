@@ -15,6 +15,7 @@ import {
   type ActiveCompany,
   type CompanyContext,
 } from '~/lib/company-directory'
+import { deCollator } from '~/lib/format-cache'
 import { scopedRpc } from '~/lib/scoped-rpc'
 
 const activeCtx = shallowRef<CompanyContext>()
@@ -34,7 +35,7 @@ const filtered = computed(() => {
         field?.toLocaleLowerCase('de').includes(term),
       ),
     )
-    .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+    .sort((a, b) => deCollator.compare(a.name, b.name))
 })
 
 const selectedCompany = computed(() => filtered.value.find((row) => row.id === selectedId.value))

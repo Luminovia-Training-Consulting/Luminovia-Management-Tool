@@ -12,8 +12,10 @@ pub(super) struct Outline {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "MarkCourseExamPreparedInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Exam {
+pub(crate) struct Exam {
     p_run_id: Option<String>,
     p_version: Option<i32>,
 }

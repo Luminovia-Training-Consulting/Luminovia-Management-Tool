@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ArrowUpRight, RefreshCw } from 'lucide-vue-next'
+import { ArrowUpRight, RefreshCw, UserPlus } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -18,11 +19,19 @@ defineProps<{
   state?: 'loading' | 'denied' | 'unavailable'
   loaded: boolean
   busy: boolean
+  actingId?: string
+  notice?: string
+  error?: string
+  canPropose?: boolean
 }>()
 
 const emit = defineEmits<{
   refresh: []
   retry: []
+  propose: []
+  accept: [item: JobSubstitution]
+  decline: [item: JobSubstitution]
+  withdraw: [item: JobSubstitution]
 }>()
 </script>
 
@@ -32,18 +41,34 @@ const emit = defineEmits<{
       <p class="text-sm text-muted-foreground">
         Direkte Vertretungsanfragen für deine Einsätze und bestätigten Aufträge.
       </p>
-      <Button
-        variant="outline"
-        size="sm"
-        shape="pill"
-        :disabled="busy"
-        aria-label="Vertretungen aktualisieren"
-        @click="emit('refresh')"
-      >
-        <RefreshCw aria-hidden="true" :class="{ 'animate-spin': busy }" />
-        Aktualisieren
-      </Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="canPropose"
+          variant="accent"
+          size="sm"
+          shape="pill"
+          :disabled="busy"
+          @click="emit('propose')"
+        >
+          <UserPlus aria-hidden="true" />
+          Vertretung vorschlagen
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="busy"
+          aria-label="Vertretungen aktualisieren"
+          @click="emit('refresh')"
+        >
+          <RefreshCw aria-hidden="true" :class="{ 'animate-spin': busy }" />
+          Aktualisieren
+        </Button>
+      </div>
     </div>
+
+    <Alert v-if="notice" tone="success" role="status">{{ notice }}</Alert>
+    <Alert v-if="error" tone="destructive" role="alert">{{ error }}</Alert>
 
     <AsyncState v-if="state" :state="state" @retry="emit('retry')" />
     <AsyncState
@@ -52,7 +77,7 @@ const emit = defineEmits<{
       message="Aktuell liegen keine Vertretungsanfragen vor."
     />
     <ul v-else class="grid gap-3">
-      <li v-for="item in items" :key="item.id">
+      <li v-for="item in items" :key="item.id" class="list-row-virtual">
         <Card accent="blue" class="grid gap-3 rounded-xl p-4">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div class="min-w-0">
@@ -114,6 +139,37 @@ const emit = defineEmits<{
           </ul>
 
           <div class="flex flex-wrap justify-end gap-2">
+            <template v-if="item.status === 'pending' && item.can_accept">
+              <Button
+                size="sm"
+                shape="pill"
+                :disabled="busy || actingId === item.id || !item.quote_hash"
+                @click="emit('accept', item)"
+              >
+                Annehmen
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                shape="pill"
+                class="text-danger hover:border-danger/60 hover:bg-danger/10"
+                :disabled="busy || actingId === item.id"
+                @click="emit('decline', item)"
+              >
+                Ablehnen
+              </Button>
+            </template>
+            <Button
+              v-if="item.status === 'pending' && item.can_withdraw"
+              variant="ghost"
+              size="sm"
+              shape="pill"
+              class="text-danger hover:bg-danger/10"
+              :disabled="busy || actingId === item.id"
+              @click="emit('withdraw', item)"
+            >
+              Zurückziehen
+            </Button>
             <Button variant="outline" size="sm" shape="pill" as-child>
               <RouterLink :to="{ path: '/orders', query: { job: item.job_id } }">
                 Auftrag öffnen

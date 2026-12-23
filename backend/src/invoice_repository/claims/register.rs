@@ -1,14 +1,21 @@
 use super::*;
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RegisterCustomerInvoiceInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct New {
+pub(crate) struct New {
     p_payload: Value,
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "RegisterCustomerCreditNoteInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Credit {
+pub(crate) struct Credit {
     p_invoice_id: String,
     p_payload: Value,
     p_request_id: String,

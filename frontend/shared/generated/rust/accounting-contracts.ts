@@ -162,6 +162,12 @@ export type CompanyLecturerFeedbackInput = {
   p_after: string | null
 }
 
+export type ModerateCourseReviewInput = {
+  p_review_id: string
+  p_hidden: boolean
+  p_reason: string
+}
+
 export type JobCommissionReportInput = { p_job_id: string }
 
 export type CommissionReportSnapshotInput = { p_organisation_id: string | null }
@@ -259,4 +265,191 @@ export type StaffLecturerFinancePeriodInput = {
   p_until: string
   p_after_at: string | null
   p_after_claim_id: string | null
+}
+
+export type TimesheetsInput = {
+  p_from: string
+  p_until: string
+  p_all?: boolean
+}
+
+export type MyFavouritesInput = { p_search?: string }
+
+export type SetFavouriteInput = {
+  p_kind: string
+  p_id: string
+  p_enabled: boolean
+}
+
+export type TimesheetHistoryInput = { p_id: string }
+
+export type TimesheetIntervalPayload = {
+  session_id: string
+  starts_at: string
+  ends_at: string
+  break_minutes: number
+  note: string
+}
+
+export type SaveTimesheetInput = {
+  p_id: string
+  p_expected_version?: number
+  p_payload: TimesheetIntervalPayload
+}
+
+export type ManageTimesheetInput = {
+  p_id: string
+  p_action: string
+  p_request_id: string
+  p_expected_version: number
+  p_reason?: string
+}
+
+export type DeliverySessionKeyInput = { p_session_id: string }
+
+export type DeliverySessionsInput = {
+  p_scope?: string
+  p_before_at: string | null
+  p_before_id: string | null
+  p_limit?: number
+}
+
+export type DeliveryActionRequestInput = {
+  p_session_id: string
+  p_expected_version: number
+  p_request_id: string
+}
+
+export type SaveDeliveryDraftInput = {
+  p_session_id: string
+  p_expected_version: number
+  p_request_id: string
+  p_payload: JsonValue
+}
+
+export type ReviewDeliveryInput = {
+  p_session_id: string
+  p_expected_version: number
+  p_request_id: string
+  p_action: string
+  p_note: string
+}
+
+export type CreateAccountingExportInput = {
+  p_source: AccountingInvoiceSource
+  p_invoice_ids: Array<string>
+  p_request_id: string
+}
+
+export type CompanyInvoiceIntakesInput =
+  | {
+      p_organisation_id: string | null
+      p_status: string | null
+      p_before_submitted_at: string | null
+      p_before_id: string | null
+    }
+  | {
+      p_organisation_id: string | null
+      p_status: string | null
+    }
+
+export type ReviewCompanyInvoiceIntakeInput = {
+  p_intake_id: string
+  p_expected_version: number
+  p_action: string
+  p_reason: string
+  p_request_id: string
+}
+
+export type ApplyCustomerInvoiceCreditNoteInput = {
+  p_invoice_id: string
+  p_credit_note_id: string
+  p_reason: string
+  p_request_id: string
+}
+
+export type ReverseCustomerInvoiceCreditNoteInput = {
+  p_invoice_id: string
+  p_application_id: string
+  p_reason: string
+  p_request_id: string
+}
+
+export type RecordCustomerInvoicePaymentInput = {
+  p_invoice_id: string
+  p_amount: string
+  p_paid_at: string
+  p_reference: string
+  p_request_id: string
+}
+
+export type ReverseCustomerInvoicePaymentInput = {
+  p_invoice_id: string
+  p_payment_id: string
+  p_reason: string
+  p_request_id: string
+}
+
+export type RecordCustomerInvoiceRefundInput = {
+  p_invoice_id: string
+  p_amount: string
+  p_refunded_at: string
+  p_reference: string
+  p_request_id: string
+}
+
+export type ReverseCustomerInvoiceRefundInput = {
+  p_invoice_id: string
+  p_refund_id: string
+  p_reason: string
+  p_request_id: string
+}
+
+export type RegisterCustomerInvoiceInput = {
+  p_payload: JsonValue
+  p_request_id: string
+}
+
+export type RegisterCustomerCreditNoteInput = {
+  p_invoice_id: string
+  p_payload: JsonValue
+  p_request_id: string
+}
+
+export type SubmitExceptionInvoiceInput = {
+  p_client_id: string
+  p_number: string
+  p_document_version_id: string
+  p_issued_on: string
+  p_exception_id: string
+}
+
+export type SubmitInvoiceSeriesEntryInput = {
+  p_client_id: string
+  p_number: string
+  p_document_version_id: string
+  p_issued_on: string
+  p_approval_id: string
+}
+
+export type ExpenseReceiptDownloadInput = {
+  p_expense_id: string
+  p_version_id: string
+}
+
+export type QueueMailConnectionTestInput = { p_protocol: string }
+
+export type LecturerReviewsInput = { p_user_id: string }
+
+export type SubmitCourseReviewInput = {
+  p_course_run_id: string
+  p_lecturer_id: string
+  p_rating: number
+  p_comment: string
+  p_version?: number
+}
+
+export type DeleteCourseReviewInput = {
+  p_review_id: string
+  p_version: number
 }

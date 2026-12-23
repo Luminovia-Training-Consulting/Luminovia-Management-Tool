@@ -22,8 +22,10 @@ pub(crate) struct Claim {
     p_terms_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ManualAssignJobInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Manual {
+pub(crate) struct Manual {
     p_job_id: String,
     p_lecturer_id: String,
     p_terms_version: i32,

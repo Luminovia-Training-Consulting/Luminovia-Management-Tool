@@ -2,6 +2,8 @@
 import { computed, onScopeDispose, provide, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { applyArchive, archiveRows } from '~/lib/course-archive'
 import {
   courseFailure,
   coursePage,
@@ -16,7 +18,14 @@ import {
   type CourseSortKey,
   type CourseSummary,
 } from '~/lib/course-library'
-import { deCollator } from '~/lib/format-cache'
+import {
+  buildDeletionAttempt,
+  confirmEntityDeletion,
+  deletionFailure,
+  type DeletionPlan,
+} from '~/lib/entity-removal'
+import { deCollator, getNumberFormatter } from '~/lib/format-cache'
+import { sessionRequest } from '~/lib/order-request'
 import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
 import {
   courseCardReadinessLimit,
@@ -24,6 +33,13 @@ import {
   type CourseCardReadiness,
 } from '~/lib/course-readiness'
 import CourseDirectoryCard from '~/components/organisms/CourseDirectoryCard.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Dialog from '~/components/ui/Dialog.vue'
+import Input from '~/components/ui/Input.vue'
 
 type ServerFacets = {
   lecturers: { id: string; display_name: string }[]
@@ -35,21 +51,37 @@ const serverFacetsSchema = z.object({
   companies: z.array(z.object({ id: z.uuid(), name: z.string() })).max(500),
 })
 
+const batchDeletionPlanSchema = z.object({
+  plan_id: z.uuid(),
+  id: z.uuid(),
+  kind: z.literal('course_run'),
+  label: z.string(),
+  expires_at: z.iso.datetime({ offset: true }),
+  can_confirm: z.boolean(),
+  blockers: z.array(z.object({ kind: z.string(), count: z.int().nonnegative() })),
+  counts: z.record(z.string(), z.int().nonnegative()),
+})
+const batchDeletionResponseSchema = z.array(batchDeletionPlanSchema.nullable()).max(10)
+
 const readinessKey = Symbol.for('luminovia.courseReadinessMap')
+const countFormatter = getNumberFormatter('de-DE', { maximumFractionDigits: 0 })
 
 const props = defineProps<{
   actor?: string
   selected: string
   canPlan: boolean
   refreshTick: number
+  templateFilter?: string
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   refresh: []
   select: [id: string]
+  clearTemplate: []
 }>()
 
 const portal = usePortal()
+const { session } = usePortalAuth()
 const search = ref('')
 const debouncedSearch = ref('')
 const entries = shallowRef<CourseEntry[]>([])
@@ -98,17 +130,28 @@ const selectedLecturerId = computed(() =>
 const selectedCompanyId = computed(() =>
   company.value === 'all' ? null : (companyIds.value.get(company.value) ?? null),
 )
-const filtered = computed(() =>
-  sortCourses(
-    filterCourses(entries.value, search.value, status.value, offer.value, Date.now(), {
+const normalizedTemplateFilter = computed(() => props.templateFilter?.trim().toLowerCase() ?? '')
+const templateFilterLabel = computed(() => {
+  const target = normalizedTemplateFilter.value
+  if (!target) return ''
+  const match = entries.value.find((entry) => entry.row.template_id?.toLowerCase() === target)
+  return match ? `Vorlage: ${match.title}` : `Vorlage: ${target.slice(0, 8)}…`
+})
+const filtered = computed(() => {
+  const targetTemplate = normalizedTemplateFilter.value
+  const list = targetTemplate
+    ? entries.value.filter((entry) => entry.row.template_id?.toLowerCase() === targetTemplate)
+    : entries.value
+  return sortCourses(
+    filterCourses(list, search.value, status.value, offer.value, Date.now(), {
       lecturer: lecturer.value,
       company: company.value,
       phase: phase.value,
       mine: mine.value ? props.actor : undefined,
     }),
     sort.value,
-  ),
-)
+  )
+})
 const facets = computed(() => {
   if (!serverFacets.value) return courseFacetOptions(entries.value)
   return {
@@ -298,6 +341,7 @@ watch(
     offer.value = 'all'
     lecturer.value = company.value = phase.value = 'all'
     mine.value = false
+    sort.value = 'date'
     lastFilterKey = JSON.stringify([null, null, ''])
     void loadFacets()
     void load()
@@ -325,6 +369,226 @@ onScopeDispose(() => {
 })
 
 const rows = computed<CourseSummary[]>(() => entries.value.map((entry) => entry.row))
+
+// --- Multi-select bulk actions ---
+type BulkDeleteItem = {
+  id: string
+  title: string
+  plan: DeletionPlan | null
+  status: 'pending' | 'deleted' | 'blocked' | 'denied' | 'failed'
+}
+const selectionMode = ref(false)
+const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+const bulkBusy = ref(false)
+const bulkNotice = shallowRef<{ tone: 'success' | 'warning' | 'destructive'; message: string }>()
+const bulkArchiveDialog = ref<'archive' | 'restore' | undefined>()
+const bulkDeleteOpen = ref(false)
+const bulkDeleteLoading = ref(false)
+const bulkDeleteError = ref('')
+const bulkDeleteItems = shallowRef<BulkDeleteItem[]>([])
+const bulkDeleteAck = ref(false)
+const bulkDeleteConfirmText = ref('')
+let bulkAbort: AbortController | undefined
+onScopeDispose(() => bulkAbort?.abort())
+
+const selectedRows = computed(() => rows.value.filter((row) => selectedIds.value.has(row.id)))
+const selectedActiveRows = computed(() => selectedRows.value.filter((row) => !row.archived_at))
+const selectedArchivedRows = computed(() => selectedRows.value.filter((row) => !!row.archived_at))
+const canBulkArchive = computed(
+  () => selectedActiveRows.value.length >= 2 && selectedActiveRows.value.length <= 50,
+)
+const canBulkRestore = computed(
+  () => selectedArchivedRows.value.length >= 2 && selectedArchivedRows.value.length <= 50,
+)
+const confirmableDeleteItems = computed(() =>
+  bulkDeleteItems.value.filter(
+    (item) => item.status === 'pending' && item.plan?.can_confirm && item.plan.blockers.length === 0,
+  ),
+)
+const canConfirmBulkDelete = computed(
+  () =>
+    !bulkDeleteLoading.value &&
+    !bulkBusy.value &&
+    confirmableDeleteItems.value.length > 0 &&
+    bulkDeleteAck.value &&
+    bulkDeleteConfirmText.value.trim() === 'DELETE',
+)
+
+watch(selectionMode, (enabled) => {
+  if (!enabled) clearSelection()
+})
+watch([() => props.actor, () => props.refreshTick], () => {
+  selectedIds.value = new Set()
+  bulkArchiveDialog.value = undefined
+})
+
+function toggleSelect(id: string) {
+  const next = new Set(selectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIds.value = next
+}
+function selectAllVisible() {
+  selectedIds.value = new Set(filtered.value.map((entry) => entry.row.id))
+}
+function clearSelection() {
+  selectedIds.value = new Set()
+  bulkArchiveDialog.value = undefined
+}
+function openBulkArchive(mode: 'archive' | 'restore') {
+  if (bulkBusy.value) return
+  if (mode === 'archive' && !canBulkArchive.value) return
+  if (mode === 'restore' && !canBulkRestore.value) return
+  bulkNotice.value = undefined
+  bulkArchiveDialog.value = mode
+}
+async function executeBulkArchive() {
+  const mode = bulkArchiveDialog.value
+  if (!mode || !portal || !session.value || bulkBusy.value) return
+  const archive = mode === 'archive'
+  const sourceRows = archive ? selectedActiveRows.value : selectedArchivedRows.value
+  const items = archiveRows(sourceRows, !archive, 0)
+  if (items.length < 2) {
+    bulkArchiveDialog.value = undefined
+    return
+  }
+  bulkAbort?.abort()
+  const controller = new AbortController()
+  bulkAbort = controller
+  bulkBusy.value = true
+  bulkNotice.value = undefined
+  try {
+    await applyArchive({ client: portal, session: session.value, signal: controller.signal }, items, archive)
+    if (controller.signal.aborted) return
+    bulkArchiveDialog.value = undefined
+    selectedIds.value = new Set()
+    bulkNotice.value = {
+      tone: 'success',
+      message: archive ? `${items.length} Kurse archiviert.` : `${items.length} Kurse wiederhergestellt.`,
+    }
+    emit('refresh')
+  } catch {
+    if (!controller.signal.aborted) {
+      bulkArchiveDialog.value = undefined
+      bulkNotice.value = {
+        tone: 'destructive',
+        message: archive
+          ? 'Archivierung fehlgeschlagen. Offene Aufträge oder geänderter Status können die Archivierung verhindern.'
+          : 'Wiederherstellung fehlgeschlagen. Bitte aktualisiere die Übersicht.',
+      }
+    }
+  } finally {
+    if (bulkAbort === controller) {
+      bulkAbort = undefined
+      bulkBusy.value = false
+    }
+  }
+}
+async function openBulkDeletePreview() {
+  if (!portal || !session.value || bulkBusy.value) return
+  const targetRows = selectedRows.value.slice(0, 10)
+  if (!targetRows.length) return
+  bulkAbort?.abort()
+  const controller = new AbortController()
+  bulkAbort = controller
+  bulkDeleteOpen.value = true
+  bulkDeleteLoading.value = true
+  bulkDeleteError.value = ''
+  bulkDeleteAck.value = false
+  bulkDeleteConfirmText.value = ''
+  bulkDeleteItems.value = []
+  try {
+    const raw = await sessionRequest(
+      portal,
+      session.value,
+      'preview_course_deletions',
+      { p_ids: targetRows.map((row) => row.id) },
+      controller.signal,
+    )
+    if (controller.signal.aborted) return
+    const plans = batchDeletionResponseSchema.parse(raw)
+    bulkDeleteItems.value = targetRows.map((row, index) => {
+      const plan = plans[index] ?? null
+      const title = row.course_template_summary?.title?.trim() || row.jobs[0]?.title || 'Kurs'
+      if (!plan) return { id: row.id, title, plan: null, status: 'denied' }
+      if (!plan.can_confirm || plan.blockers.length > 0) {
+        return { id: row.id, title: plan.label || title, plan, status: 'blocked' }
+      }
+      return { id: row.id, title: plan.label || title, plan, status: 'pending' }
+    })
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      bulkDeleteError.value =
+        deletionFailure(error) === 'denied'
+          ? 'Keine Berechtigung für die Löschvorschau.'
+          : 'Die Löschvorschau konnte nicht geladen werden.'
+    }
+  } finally {
+    if (bulkAbort === controller) {
+      bulkAbort = undefined
+      bulkDeleteLoading.value = false
+    }
+  }
+}
+async function executeBulkDelete() {
+  if (!portal || !session.value || !canConfirmBulkDelete.value) return
+  bulkAbort?.abort()
+  const controller = new AbortController()
+  bulkAbort = controller
+  bulkBusy.value = true
+  bulkDeleteError.value = ''
+  const nextItems = bulkDeleteItems.value.map((item) => ({ ...item }))
+  let deletedCount = 0
+  let failedCount = 0
+  try {
+    for (const item of nextItems) {
+      if (controller.signal.aborted) return
+      if (item.status !== 'pending' || !item.plan || !item.plan.can_confirm || item.plan.blockers.length) {
+        continue
+      }
+      try {
+        const attempt = buildDeletionAttempt(
+          item.plan,
+          item.id,
+          bulkDeleteAck.value,
+          bulkDeleteConfirmText.value,
+        )
+        const receipt = await confirmEntityDeletion(
+          { client: portal, session: session.value, signal: controller.signal },
+          'course_run',
+          attempt,
+        )
+        if (receipt.status === 'completed') {
+          item.status = 'deleted'
+          deletedCount++
+        } else {
+          item.status = 'failed'
+          failedCount++
+        }
+      } catch {
+        item.status = 'failed'
+        failedCount++
+      }
+    }
+    if (controller.signal.aborted) return
+    bulkDeleteItems.value = nextItems
+    bulkDeleteOpen.value = false
+    selectedIds.value = new Set()
+    bulkNotice.value = {
+      tone: failedCount === 0 ? 'success' : 'warning',
+      message:
+        failedCount === 0
+          ? `${deletedCount} ${deletedCount === 1 ? 'Durchführung' : 'Durchführungen'} endgültig gelöscht.`
+          : `${deletedCount} gelöscht, ${failedCount} fehlgeschlagen oder ausstehend.`,
+    }
+    if (deletedCount > 0) emit('refresh')
+  } finally {
+    if (bulkAbort === controller) {
+      bulkAbort = undefined
+      bulkBusy.value = false
+    }
+  }
+}
 </script>
 
 <template>
@@ -347,8 +611,25 @@ const rows = computed<CourseSummary[]>(() => entries.value.map((entry) => entry.
     :more="more"
     :failure="failure"
     :can-plan="canPlan"
-    @refresh="$emit('refresh')"
-    @select="$emit('select', $event)"
+    :template-filter="normalizedTemplateFilter"
+    :template-filter-label="templateFilterLabel"
+    :selection-mode="selectionMode"
+    :selected-ids="selectedIds"
+    :bulk-busy="bulkBusy"
+    :bulk-notice="bulkNotice"
+    :can-bulk-archive="canBulkArchive"
+    :can-bulk-restore="canBulkRestore"
+    :selected-active-count="selectedActiveRows.length"
+    :selected-archived-count="selectedArchivedRows.length"
+    @refresh="emit('refresh')"
+    @select="emit('select', $event)"
+    @clear-template="emit('clearTemplate')"
+    @toggle-selection-mode="selectionMode = !selectionMode"
+    @toggle-select="toggleSelect"
+    @select-all-visible="selectAllVisible"
+    @clear-selection="clearSelection"
+    @request-bulk-archive="openBulkArchive"
+    @request-bulk-delete-preview="openBulkDeletePreview"
     @retry="load(more)"
     @load-more="load(true)"
   >
@@ -362,4 +643,143 @@ const rows = computed<CourseSummary[]>(() => entries.value.map((entry) => entry.
       <slot name="export" :rows="rows" />
     </template>
   </CourseDirectoryCard>
+
+  <Dialog
+    :open="!!bulkArchiveDialog"
+    :title="bulkArchiveDialog === 'archive' ? 'Kurse archivieren' : 'Kurse wiederherstellen'"
+    :description="
+      bulkArchiveDialog === 'archive'
+        ? `${selectedActiveRows.length} aktive Durchführungen werden archiviert.`
+        : `${selectedArchivedRows.length} archivierte Durchführungen werden wiederhergestellt.`
+    "
+    @update:open="!$event && !bulkBusy && (bulkArchiveDialog = undefined)"
+  >
+    <div v-if="bulkArchiveDialog" class="grid gap-3 text-sm">
+      <Alert tone="warning">
+        {{
+          bulkArchiveDialog === 'archive'
+            ? 'Offene oder besetzte Aufträge können die Archivierung verhindern. Der Veröffentlichungsstatus bleibt erhalten.'
+            : 'Veröffentlichte Kurse werden wieder sichtbar.'
+        }}
+      </Alert>
+      <ul
+        class="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-hairline bg-surface-muted/40 p-3 text-xs"
+      >
+        <li
+          v-for="row in (bulkArchiveDialog === 'archive' ? selectedActiveRows : selectedArchivedRows).slice(
+            0,
+            10,
+          )"
+          :key="row.id"
+          class="truncate"
+        >
+          {{ row.course_template_summary?.title || row.jobs[0]?.title || 'Kurs' }}
+        </li>
+      </ul>
+    </div>
+    <template #footer>
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" :disabled="bulkBusy" @click="bulkArchiveDialog = undefined"
+          >Abbrechen</Button
+        >
+        <Button :disabled="bulkBusy" @click="executeBulkArchive">
+          {{ bulkArchiveDialog === 'archive' ? 'Archivieren bestätigen' : 'Wiederherstellen bestätigen' }}
+        </Button>
+      </div>
+    </template>
+  </Dialog>
+
+  <Dialog
+    :open="bulkDeleteOpen"
+    class="max-h-[90dvh] w-[min(46rem,calc(100%-2rem))]"
+    title="Löschvorschau (Sammelauswahl)"
+    description="Maximal 10 Durchführungen werden gleichzeitig geprüft. Nur ungebundene Einträge können gelöscht werden."
+    @update:open="!$event && !bulkBusy && (bulkDeleteOpen = false)"
+  >
+    <div class="grid min-w-0 gap-4 text-sm">
+      <AsyncState v-if="bulkDeleteLoading" state="loading" />
+      <Alert v-else-if="bulkDeleteError" tone="destructive">{{ bulkDeleteError }}</Alert>
+      <template v-else>
+        <ul class="grid max-h-60 gap-2 overflow-y-auto">
+          <li
+            v-for="item in bulkDeleteItems"
+            :key="item.id"
+            class="grid gap-1.5 rounded-lg border border-hairline bg-surface-muted/40 p-3"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="min-w-0 font-medium wrap-anywhere">{{ item.title }}</span>
+              <Badge
+                :variant="
+                  item.status === 'pending'
+                    ? 'warning'
+                    : item.status === 'deleted'
+                      ? 'success'
+                      : 'destructive'
+                "
+              >
+                {{
+                  item.status === 'pending'
+                    ? 'Löschbar'
+                    : item.status === 'deleted'
+                      ? 'Gelöscht'
+                      : item.status === 'blocked'
+                        ? 'Blockiert'
+                        : item.status === 'denied'
+                          ? 'Kein Zugriff'
+                          : 'Fehlgeschlagen'
+                }}
+              </Badge>
+            </div>
+            <p v-if="item.plan && Object.keys(item.plan.counts).length" class="text-xs text-muted-foreground">
+              Betroffene Einträge:
+              {{
+                Object.entries(item.plan.counts)
+                  .map(([table, count]) => `${table}: ${countFormatter.format(count)}`)
+                  .join(' · ')
+              }}
+            </p>
+            <p v-if="item.plan?.blockers.length" class="text-xs text-danger">
+              Blocker:
+              {{ item.plan.blockers.map((b) => `${b.kind} (${countFormatter.format(b.count)})`).join(', ') }}
+            </p>
+          </li>
+        </ul>
+        <div v-if="confirmableDeleteItems.length" class="grid gap-3">
+          <Alert tone="destructive">
+            {{ confirmableDeleteItems.length }}
+            {{ confirmableDeleteItems.length === 1 ? 'Durchführung wird' : 'Durchführungen werden' }}
+            unwiderruflich gelöscht.
+          </Alert>
+          <Checkbox v-model="bulkDeleteAck" :disabled="bulkBusy">
+            Ich verstehe, dass diese Löschung unwiderruflich ist.
+          </Checkbox>
+          <label class="grid gap-1 text-xs text-muted-foreground">
+            Zur Bestätigung DELETE eingeben
+            <Input
+              v-model="bulkDeleteConfirmText"
+              placeholder="DELETE"
+              autocomplete="off"
+              autocapitalize="off"
+              :spellcheck="false"
+              :disabled="bulkBusy"
+            />
+          </label>
+        </div>
+        <Alert v-else tone="info">Keine der ausgewählten Durchführungen ist derzeit löschbar.</Alert>
+      </template>
+    </div>
+    <template #footer>
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" :disabled="bulkBusy" @click="bulkDeleteOpen = false">Schließen</Button>
+        <Button
+          v-if="confirmableDeleteItems.length"
+          variant="destructive"
+          :disabled="!canConfirmBulkDelete"
+          @click="executeBulkDelete"
+        >
+          {{ confirmableDeleteItems.length }} endgültig löschen
+        </Button>
+      </div>
+    </template>
+  </Dialog>
 </template>

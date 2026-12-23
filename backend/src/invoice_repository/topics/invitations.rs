@@ -3,14 +3,18 @@ use super::*;
 mod dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InviteTopicMemberInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Invite {
+pub(crate) struct Invite {
     p_room_id: String,
     p_invitee_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RevokeTopicInvitationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Revoke {
+pub(crate) struct Revoke {
     p_id: String,
 }
 #[derive(Deserialize)]

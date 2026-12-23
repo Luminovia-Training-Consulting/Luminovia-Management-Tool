@@ -5,8 +5,10 @@ mod dao;
 pub(crate) mod devices;
 pub(super) mod reminders;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DeliveryPreferencesPayload"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Settings {
+pub(crate) struct Settings {
     email_enabled: bool,
     #[serde(deserialize_with = "nullable")]
     quiet_start: Option<String>,
@@ -60,7 +62,7 @@ pub(super) async fn preferences(db: &mut PgConnection, _: Empty) -> Result<Value
         json!({"email_enabled":p.email,"quiet_start":p.start,"quiet_end":p.end,"time_zone":p.zone,"version":p.version}),
     )
 }
-pub(super) async fn save(db: &mut PgConnection, p: Update<Settings>) -> Result<Value> {
+pub(super) async fn save(db: &mut PgConnection, p: SaveDeliveryInput) -> Result<Value> {
     let version = p.p_expected_version;
     let Settings {
         email_enabled,

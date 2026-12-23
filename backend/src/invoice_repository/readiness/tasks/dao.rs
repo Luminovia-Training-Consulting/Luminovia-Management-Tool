@@ -691,3 +691,27 @@ pub(super) async fn escalations(
     );
     Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
 }
+
+pub(super) async fn actor_is_client(db: &mut PgConnection) -> Result<Option<bool>> {
+    let (sql, args) = statement(
+        Query::select()
+            .column("client")
+            .from(("private", "start_actor")),
+    );
+    Ok(sqlx::query_scalar_with(sql, args)
+        .fetch_optional(db)
+        .await?)
+}
+
+pub(super) async fn company_manager_for_run(db: &mut PgConnection, run: &str) -> Result<bool> {
+    let (sql, args) = statement(
+        Query::select()
+            .column("company_manager")
+            .from(("private", "start_run_index_v2"))
+            .and_where(Expr::col("id").eq(uuid(run))),
+    );
+    Ok(sqlx::query_scalar_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .unwrap_or(false))
+}

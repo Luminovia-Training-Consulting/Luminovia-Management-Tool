@@ -10,6 +10,10 @@ defineProps<{
   hasRows: boolean
   selecting: boolean
   selectedCount: number
+  zipEligibleCount: number
+  canArchiveSelected: boolean
+  canLabelSelected: boolean
+  canDeleteDocs: boolean
   batchActive: boolean
   batchCount: number
 }>()
@@ -23,7 +27,12 @@ const mine = defineModel<boolean>('mine', { required: true })
 defineEmits<{
   'start-select': []
   'select-all': []
+  'clear-selection': []
   zip: []
+  'label-selected': []
+  'archive-selected': []
+  'delete-selected': []
+  'export-csv': []
   'cancel-select': []
 }>()
 </script>
@@ -50,13 +59,58 @@ defineEmits<{
       <Button v-if="!selecting && hasRows" variant="outline" shape="pill" @click="$emit('start-select')"
         >Mehrere auswählen</Button
       >
+      <Button
+        v-if="!selecting && hasRows"
+        variant="outline"
+        shape="pill"
+        :disabled="batchActive"
+        @click="$emit('export-csv')"
+        >CSV-Export</Button
+      >
       <template v-if="selecting">
         <Button variant="outline" shape="pill" :disabled="batchActive" @click="$emit('select-all')"
           >Geladene auswählen</Button
         >
-        <Button shape="pill" :disabled="!selectedCount || batchActive" @click="$emit('zip')">{{
-          batchActive ? batchCount + ' / ' + selectedCount : 'ZIP laden (' + selectedCount + ')'
+        <Button
+          v-if="selectedCount"
+          variant="ghost"
+          shape="pill"
+          :disabled="batchActive"
+          @click="$emit('clear-selection')"
+          >Auswahl leeren</Button
+        >
+        <Button shape="pill" :disabled="!zipEligibleCount || batchActive" @click="$emit('zip')">{{
+          batchActive ? batchCount + ' / ' + selectedCount : 'ZIP laden (' + zipEligibleCount + ')'
         }}</Button>
+        <Button
+          variant="outline"
+          shape="pill"
+          :disabled="!canLabelSelected || batchActive"
+          @click="$emit('label-selected')"
+          >Ordner / Tags</Button
+        >
+        <Button
+          variant="outline"
+          shape="pill"
+          :disabled="!canArchiveSelected || batchActive"
+          @click="$emit('archive-selected')"
+          >Archivieren</Button
+        >
+        <Button
+          variant="outline"
+          shape="pill"
+          :disabled="!selectedCount || batchActive"
+          @click="$emit('export-csv')"
+          >CSV-Export</Button
+        >
+        <Button
+          v-if="canDeleteDocs"
+          variant="destructive"
+          shape="pill"
+          :disabled="!selectedCount || batchActive"
+          @click="$emit('delete-selected')"
+          >Endgültig löschen</Button
+        >
         <Button variant="outline" shape="pill" @click="$emit('cancel-select')">Abbrechen</Button>
       </template>
     </div>

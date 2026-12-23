@@ -11,6 +11,7 @@ import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { parseQueryString, type ApiOperation, type ExplorerExecutionResult } from '~/lib/developer-api'
+import { deCollator } from '~/lib/format-cache'
 
 const props = withDefaults(
   defineProps<{
@@ -37,7 +38,7 @@ const extraQueryDrafts = reactive<Record<string, string>>({})
 const bodyDrafts = reactive<Record<string, string>>({})
 
 const tags = computed(() =>
-  [...new Set(props.operations.map((op) => op.tag))].sort((a, b) => a.localeCompare(b, 'de')),
+  [...new Set(props.operations.map((op) => op.tag))].sort((a, b) => deCollator.compare(a, b)),
 )
 
 const filtered = computed(() => {

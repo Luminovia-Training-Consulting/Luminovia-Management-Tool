@@ -29,7 +29,7 @@ command!(Approve as "ApproveInvoiceExceptionInput" {
     p_due_on: String,
     p_note: String
 });
-command!(Entry {
+command!(Entry as "ApproveInvoiceSeriesEntryInput" {
     p_claim_id: String,
     p_contract_id: String,
     p_amount: Number,
@@ -38,7 +38,7 @@ command!(Entry {
     p_kind: String,
     p_client_id: String
 });
-command!(Proposal {
+command!(Proposal as "ProposeInvoiceSeriesCorrectionInput" {
     p_claim_id: String,
     p_contract_id: String,
     p_reviewed_total: Number,
@@ -50,29 +50,29 @@ command!(RevokeException as "RevokeInvoiceExceptionInput" {
     p_exception_id: String,
     p_note: String
 });
-command!(RevokeEntry {
+command!(RevokeEntry as "RevokeInvoiceSeriesEntryInput" {
     p_approval_id: String,
     p_note: String
 });
-command!(Withdraw {
+command!(Withdraw as "WithdrawInvoiceSeriesCorrectionInput" {
     p_correction_id: String,
     p_note: String
 });
-command!(Accept {
+command!(Accept as "AcknowledgeInvoiceSeriesCorrectionInput" {
     p_correction_id: String
 });
-command!(Dispute {
+command!(Dispute as "DisputeInvoiceSeriesCorrectionInput" {
     p_correction_id: String,
     p_note: String
 });
-command!(Payment {
+command!(Payment as "RecordInvoiceSeriesRepaymentInput" {
     p_correction_id: String,
     p_amount: Number,
     p_received_on: String,
     p_reference: String,
     p_client_id: String
 });
-command!(Void {
+command!(Void as "VoidInvoiceSeriesRepaymentInput" {
     p_repayment_id: String,
     p_note: String
 });

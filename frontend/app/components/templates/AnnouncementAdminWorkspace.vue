@@ -1,56 +1,135 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
-import { ref, watch, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useNotices, useNoticeRevision } from '~/composables/useNotices'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
   actions,
   adminNotices,
   noticeDetail,
   noticeCommand,
   sendNotice,
+  states,
   type NoticeChange,
   type AnnouncementSummary,
   type AdminAnnouncement,
   type AnnouncementCursor,
 } from '~/lib/announcements'
+import { downloadCsv } from '~/lib/csv-export'
+import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import { requestKey, type Attempt } from '~/lib/request-key'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AnnouncementAdminFilterBar from '~/components/molecules/AnnouncementAdminFilterBar.vue'
 import AnnouncementAdminCard from '~/components/molecules/AnnouncementAdminCard.vue'
-import AnnouncementEditor from '~/components/organisms/AnnouncementEditor.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 
+const AnnouncementEditor = defineAsyncComponent(() => import('~/components/organisms/AnnouncementEditor.vue'))
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
+
+const client = usePortal()
+const { session } = usePortalAuth()
 const { request, online, failed, allowed, retry } = useNotices(true)
 const revision = useNoticeRevision()
 const page = shallowRef<Awaited<ReturnType<typeof adminNotices>>>()
 const source = shallowRef<AdminAnnouncement>()
+const duplicateDraft = shallowRef<AdminAnnouncement>()
 const cursors = shallowRef<AnnouncementCursor[]>([])
+const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
 const filter = ref('')
 const state = ref('')
 const search = ref('')
 const selected = ref('')
 const status = ref<'unavailable' | 'denied' | 'loading'>('loading')
 const action = ref<NoticeChange['action']>()
+const bulkAction = ref<'publish' | 'archive' | 'recover'>()
+const deleteQueue = shallowRef<AnnouncementSummary[]>([])
+const deleteTotal = ref(0)
+const deleteDone = ref(0)
 const error = ref('')
 const success = ref('')
 const busy = ref(false)
 let run = 0
 let attempt: Attempt | undefined
+let advancingDelete = false
+let deleteAbort = new AbortController()
+let deleteAllowed: boolean | undefined
+
+const deleteCtx = computed<DeletionContext | undefined>(() =>
+  client && session.value ? { client, session: session.value, signal: deleteAbort.signal } : undefined,
+)
+const activeDeleteTarget = computed(() => deleteQueue.value[0])
+const selectedRows = computed(() => (page.value?.items ?? []).filter((row) => selectedIds.value.has(row.id)))
+const allSelected = computed(
+  () => !!page.value?.items.length && page.value.items.every((row) => selectedIds.value.has(row.id)),
+)
+const publishableSelected = computed(() =>
+  selectedRows.value.filter((row) => row.state !== 'archived' && row.has_draft),
+)
+const archivableSelected = computed(() => selectedRows.value.filter((row) => row.state !== 'archived'))
+const recoverableSelected = computed(() => selectedRows.value.filter((row) => row.state === 'archived'))
+const bulkTargets = computed(() => {
+  if (bulkAction.value === 'publish') return publishableSelected.value
+  if (bulkAction.value === 'archive') return archivableSelected.value
+  if (bulkAction.value === 'recover') return recoverableSelected.value
+  return []
+})
+
+onScopeDispose(() => deleteAbort.abort())
 
 function reset() {
   action.value = undefined
   attempt = undefined
   source.value = undefined
+  duplicateDraft.value = undefined
   error.value = ''
+}
+
+function toggleSelect(id: string) {
+  const next = new Set(selectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIds.value = next
+}
+
+function selectAll() {
+  selectedIds.value = new Set((page.value?.items ?? []).map((row) => row.id))
+}
+
+function clearSelection() {
+  selectedIds.value = new Set()
+}
+
+function exportCsv() {
+  const targets = selectedRows.value.length ? selectedRows.value : (page.value?.items ?? [])
+  if (!targets.length) return
+  downloadCsv(
+    'ankuendigungen.csv',
+    ['ID', 'Titel (DE)', 'Titel (EN)', 'Status', 'Neuer Entwurf', 'Version', 'Aktualisiert am'],
+    targets.map((row) => [
+      row.id,
+      row.title_de,
+      row.title_en,
+      states[row.state],
+      row.has_draft ? 'Ja' : 'Nein',
+      row.version,
+      row.updated_at,
+    ]),
+  )
 }
 
 async function load() {
   const rpc = request.value
   const id = ++run
   reset()
+  clearSelection()
+  bulkAction.value = undefined
   page.value = undefined
   busy.value = false
   if (!rpc) {
@@ -69,6 +148,10 @@ async function load() {
 watch(
   request,
   () => {
+    deleteAbort.abort()
+    deleteAbort = new AbortController()
+    deleteAllowed = undefined
+    deleteQueue.value = []
     success.value = search.value = selected.value = filter.value = state.value = ''
     cursors.value = []
     void load()
@@ -110,6 +193,147 @@ async function open(mode: NoticeChange['action'], row?: AnnouncementSummary) {
   }
 }
 
+async function duplicate(row: AnnouncementSummary) {
+  const rpc = request.value
+  const id = run
+  if (!rpc || busy.value) return
+  reset()
+  success.value = ''
+  busy.value = true
+  try {
+    const item = await noticeDetail(rpc, allowed.value, row)
+    if (run !== id) return
+    source.value = undefined
+    duplicateDraft.value = {
+      ...item,
+      archived_at: null,
+      draft: {
+        ...item.draft,
+        audience_roles: item.draft.audience_roles.filter((role) => role !== 'owner'),
+      },
+    }
+    action.value = 'save'
+  } catch (reason) {
+    if (run === id && !failed(reason))
+      error.value = 'Vorlage konnte nicht geladen werden. Bitte Liste neu laden.'
+  } finally {
+    if (run === id) busy.value = false
+  }
+}
+
+async function confirmBulkAction() {
+  const mode = bulkAction.value
+  const targets = [...bulkTargets.value]
+  const rpc = request.value
+  const id = run
+  if (!mode || !targets.length || !rpc || busy.value) return
+  const skipped = selectedRows.value.length - targets.length
+  bulkAction.value = undefined
+  busy.value = true
+  error.value = ''
+  success.value = ''
+  let done = 0
+  let failedCount = 0
+  let skippedDetail = skipped
+  try {
+    for (const row of targets) {
+      if (run !== id) return
+      try {
+        const detail = await noticeDetail(rpc, allowed.value, row)
+        if (run !== id) return
+        const args = noticeCommand(allowed.value, { action: mode }, detail)
+        await sendNotice(rpc, args, crypto.randomUUID())
+        done++
+      } catch (reason) {
+        if (
+          reason instanceof Error &&
+          (reason.message === 'invalid-window' || reason.message === 'announcement_denied')
+        )
+          skippedDetail++
+        else failedCount++
+      }
+    }
+    if (run !== id) return
+    if (done) {
+      revision.value++
+      cursors.value = []
+      await load()
+      success.value = `${done} Ankündigung(en) aktualisiert${skippedDetail ? ` (${skippedDetail} übersprungen)` : ''}.`
+    } else if (skippedDetail && !failedCount) {
+      error.value =
+        'Keine der ausgewählten Ankündigungen konnte mit diesem Status/Zeitraum aktualisiert werden.'
+    }
+    if (failedCount) error.value = `${failedCount} Ankündigung(en) konnten nicht aktualisiert werden.`
+  } finally {
+    if (run === id) busy.value = false
+  }
+}
+
+async function requestPermanentDelete(rows: AnnouncementSummary[]) {
+  const ctx = deleteCtx.value
+  if (!ctx || !rows.length || busy.value) return
+  error.value = ''
+  success.value = ''
+  if (deleteAllowed === undefined) {
+    busy.value = true
+    try {
+      const access = await deletionAccess(ctx)
+      if (ctx.signal.aborted) return
+      deleteAllowed = access.can_admin && access.kinds.includes('announcement')
+    } catch {
+      if (!ctx.signal.aborted) deleteAllowed = false
+    } finally {
+      if (!ctx.signal.aborted) busy.value = false
+    }
+  }
+  if (!deleteAllowed) {
+    error.value = 'Du hast keine Berechtigung für die endgültige Löschung von Ankündigungen.'
+    return
+  }
+  deleteTotal.value = rows.length
+  deleteDone.value = 0
+  advancingDelete = false
+  deleteQueue.value = [...rows]
+}
+
+function onAnnouncementDeleted() {
+  const current = deleteQueue.value[0]
+  if (!current) return
+  advancingDelete = true
+  deleteDone.value++
+  const next = new Set(selectedIds.value)
+  next.delete(current.id)
+  selectedIds.value = next
+  const rest = deleteQueue.value.slice(1)
+  deleteQueue.value = rest
+  revision.value++
+  if (!rest.length) {
+    const finished = deleteDone.value
+    cursors.value = []
+    void load().then(() => {
+      success.value = `${finished} Ankündigung(en) endgültig gelöscht.`
+    })
+  }
+}
+
+function onDeleteDialogOpen(open: boolean) {
+  if (open) return
+  if (advancingDelete) {
+    advancingDelete = false
+    return
+  }
+  const finished = deleteDone.value
+  deleteQueue.value = []
+  deleteTotal.value = 0
+  deleteDone.value = 0
+  if (finished) {
+    cursors.value = []
+    void load().then(() => {
+      success.value = `${finished} Ankündigung(en) endgültig gelöscht.`
+    })
+  }
+}
+
 async function submit(change: NoticeChange) {
   const rpc = request.value
   const id = run
@@ -143,6 +367,9 @@ async function submit(change: NoticeChange) {
         <Button as-child variant="outline" shape="pill"
           ><RouterLink to="/announcements">Lesen</RouterLink></Button
         >
+        <Button v-if="page?.items.length" variant="outline" shape="pill" :disabled="busy" @click="exportCsv"
+          >CSV-Export</Button
+        >
         <Button v-if="page" variant="brand" shape="pill" :disabled="busy" @click="open('save')"
           >Neuer Entwurf</Button
         >
@@ -156,10 +383,69 @@ async function submit(change: NoticeChange) {
         :busy="busy"
         @filter="go(0)"
       />
+      <div v-if="page.items.length" class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="!allSelected"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="busy"
+          @click="selectAll"
+          >Alle auswählen</Button
+        >
+        <template v-if="selectedIds.size">
+          <span class="text-sm text-muted-foreground tabular-nums">{{ selectedIds.size }} ausgewählt</span>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy || !publishableSelected.length"
+            @click="bulkAction = 'publish'"
+            >Auswahl veröffentlichen</Button
+          >
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy || !archivableSelected.length"
+            @click="bulkAction = 'archive'"
+            >Auswahl archivieren</Button
+          >
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy || !recoverableSelected.length"
+            @click="bulkAction = 'recover'"
+            >Auswahl wiederherstellen</Button
+          >
+          <Button
+            variant="destructive"
+            size="sm"
+            shape="pill"
+            :disabled="busy"
+            @click="requestPermanentDelete(selectedRows)"
+            >Endgültig löschen</Button
+          >
+          <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="clearSelection"
+            >Auswahl leeren</Button
+          >
+        </template>
+      </div>
       <Alert v-if="success" tone="success">{{ success }}</Alert>
       <Alert v-if="error && !action" tone="destructive">{{ error }}</Alert>
       <AsyncState v-if="!page.items.length" state="empty" />
-      <AnnouncementAdminCard v-for="row in page.items" :key="row.id" :row="row" :busy="busy" @open="open" />
+      <AnnouncementAdminCard
+        v-for="row in page.items"
+        :key="row.id"
+        :row="row"
+        :busy="busy"
+        :selected="selectedIds.has(row.id)"
+        @toggle-select="toggleSelect"
+        @open="open"
+        @duplicate="duplicate"
+        @permanent-delete="requestPermanentDelete([$event])"
+      />
       <nav
         v-if="page.has_more || cursors.length"
         class="flex justify-between gap-2"
@@ -172,12 +458,64 @@ async function submit(change: NoticeChange) {
       <PanelDrawer
         v-if="action"
         open
-        :title="action === 'save' ? (source ? 'Entwurf bearbeiten' : 'Neuer Entwurf') : actions[action]"
+        :title="
+          action === 'save'
+            ? source
+              ? 'Entwurf bearbeiten'
+              : duplicateDraft
+                ? 'Entwurf duplizieren'
+                : 'Neuer Entwurf'
+            : actions[action]
+        "
         @update:open="!busy && reset()"
       >
-        <AnnouncementEditor :source="source" :busy="busy" :action="action" @submit="submit" />
+        <AnnouncementEditor
+          :source="duplicateDraft ?? source"
+          :busy="busy"
+          :action="action"
+          @submit="submit"
+        />
         <Alert v-if="error" tone="destructive" class="mt-4">{{ error }}</Alert>
       </PanelDrawer>
+      <Dialog
+        :open="!!bulkAction"
+        :title="bulkAction ? actions[bulkAction] + '?' : ''"
+        :description="
+          bulkTargets.length +
+          ' Ankündigung(en) werden aktualisiert.' +
+          (selectedRows.length > bulkTargets.length
+            ? ' ' + (selectedRows.length - bulkTargets.length) + ' unpassende Einträge werden übersprungen.'
+            : '')
+        "
+        @update:open="(value: boolean) => !value && (bulkAction = undefined)"
+      >
+        <template #footer>
+          <div class="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" :disabled="busy" @click="bulkAction = undefined">Abbrechen</Button>
+            <Button
+              :variant="bulkAction === 'archive' ? 'destructive' : 'default'"
+              :disabled="busy || !bulkTargets.length"
+              @click="confirmBulkAction"
+              >Bestätigen</Button
+            >
+          </div>
+        </template>
+      </Dialog>
+      <PermanentDeletionDialog
+        v-if="activeDeleteTarget && deleteCtx"
+        :key="activeDeleteTarget.id"
+        :open="true"
+        :ctx="deleteCtx"
+        kind="announcement"
+        :target-id="activeDeleteTarget.id"
+        :target-label="
+          deleteTotal > 1
+            ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.title_de}`
+            : activeDeleteTarget.title_de
+        "
+        @update:open="onDeleteDialogOpen"
+        @deleted="onAnnouncementDeleted"
+      />
     </template>
   </section>
 </template>

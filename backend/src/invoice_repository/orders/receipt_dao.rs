@@ -1,8 +1,14 @@
 //! Keep a notice only if the corresponding receipt was successfully reserved.
 use super::Result;
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, Keyword, OnConflict, Query};
+use sea_query::{Expr, ExprTrait, Keyword, OnConflict, Query};
 use sqlx::{Connection, PgConnection};
+
+fn timestamptz(value: &str) -> Expr {
+    Expr::val(value.to_owned())
+        .cast_as("text")
+        .cast_as("timestamptz")
+}
 
 pub(super) async fn reserve(
     db: &mut PgConnection,
@@ -57,21 +63,43 @@ pub(super) async fn reserve(
     Ok(inserted)
 }
 
-/// Reserve an additional confirmed-lecturer notification without creating a
+/// Reserve additional confirmed-lecturer notifications without creating a
 /// duplicate `private.customer_order_receipts` row (`claim_id` is UNIQUE).
-pub(super) async fn reserve_notice(
+pub(super) async fn reserve_notices(
     db: &mut PgConnection,
-    user: &str,
+    users: &[&str],
     kind: &str,
     key: &str,
-) -> Result<Option<(String, String)>> {
-    let (sql, args) = statement(
-        Query::insert()
-            .into_table(("private", "order_notices"))
-            .columns(["user_id", "kind", "resource_id"])
-            .values_panic([uuid(user), Expr::val(kind), uuid(key)])
-            .on_conflict(OnConflict::new().do_nothing().to_owned())
-            .returning(Query::returning().exprs([text("id"), text("created_at")])),
-    );
-    Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)
+) -> Result<Vec<(String, String)>> {
+    if users.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut query = Query::insert();
+    query
+        .into_table(("private", "order_notices"))
+        .columns(["user_id", "kind", "resource_id"])
+        .on_conflict(OnConflict::new().do_nothing().to_owned())
+        .returning(Query::returning().exprs([text("id"), text("created_at")]));
+    for user in users {
+        query.values_panic([uuid(user), Expr::val(kind), uuid(key)]);
+    }
+    let (sql, args) = statement(&query);
+    Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
+}
+
+/// Queue email notifications for all approved order notices in one INSERT.
+pub(super) async fn queue_order_mails(db: &mut PgConnection, items: &[(&str, &str)]) -> Result<()> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    let mut query = Query::insert();
+    query
+        .into_table(("private", "order_mail"))
+        .columns(["notification_id", "occurrence_at"]);
+    for (notice, at) in items {
+        query.values_panic([uuid(notice), timestamptz(at)]);
+    }
+    let (sql, args) = statement(&query);
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
 }

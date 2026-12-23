@@ -8,28 +8,46 @@ import {
 import { courseSeriesClasses } from '../../shared/courses/course-series-schema'
 import { venueSchema } from '../../shared/courses/delivery-schema'
 import { courseRpc } from './course-request'
+import { cachedRead, invalidateQueryCache } from './query-cache'
 import type { TemplateContext } from './template-library'
 
 export type Preset = OperationalPreset
 export type Selection = z.infer<typeof operationalPresetSelection>
 export type Adoption = { selection: Selection; zone?: string; delivery?: 'online' | 'onsite'; times: boolean }
 export async function readPresets(ctx: TemplateContext, company: string) {
-  const rows = z
-    .array(operationalPreset)
-    .parse(
-      await courseRpc(ctx, 'training_operational_presets', { p_organisation_id: z.uuid().parse(company) }),
-    )
-  return rows.filter((r) => !r.archived_at)
+  const orgId = z.uuid().parse(company)
+  return cachedRead(
+    { userId: ctx.session.user.id, key: 'presets:' + orgId, ttlMs: 30_000, signal: ctx.signal },
+    async (signal) => {
+      const rows = z
+        .array(operationalPreset)
+        .parse(
+          await courseRpc({ ...ctx, signal }, 'training_operational_presets', { p_organisation_id: orgId }),
+        )
+      return rows.filter((r) => !r.archived_at)
+    },
+  )
 }
 export async function readClasses(ctx: TemplateContext, company: string) {
-  return courseSeriesClasses.parse(
-    await courseRpc(ctx, 'course_series_classes', { p_organisation_id: z.uuid().parse(company) }),
+  const orgId = z.uuid().parse(company)
+  return cachedRead(
+    { userId: ctx.session.user.id, key: 'classes:' + orgId, ttlMs: 30_000, signal: ctx.signal },
+    async (signal) =>
+      courseSeriesClasses.parse(
+        await courseRpc({ ...ctx, signal }, 'course_series_classes', { p_organisation_id: orgId }),
+      ),
   )
 }
 export async function presetVenues(ctx: TemplateContext, company: string) {
-  return z
-    .array(venueSchema)
-    .parse(await courseRpc(ctx, 'training_venue_directory', { p_organisation_id: z.uuid().parse(company) }))
+  const orgId = z.uuid().parse(company)
+  // Keep under the 'venues:' prefix so venue writes invalidate it without colliding with readVenues' active-only list.
+  return cachedRead(
+    { userId: ctx.session.user.id, key: 'venues:all:' + orgId, ttlMs: 30_000, signal: ctx.signal },
+    async (signal) =>
+      z
+        .array(venueSchema)
+        .parse(await courseRpc({ ...ctx, signal }, 'training_venue_directory', { p_organisation_id: orgId })),
+  )
 }
 export function adopt(
   company: string,
@@ -100,9 +118,10 @@ export async function writePreset(
   payload: z.infer<typeof operationalPresetPayload>,
 ) {
   if (row?.archived_at || (!row && payload.archived)) throw new Error('archived')
+  const orgId = z.uuid().parse(company)
   const saved = operationalPreset.parse(
     await courseRpc(ctx, 'save_training_operational_preset', {
-      p_organisation_id: z.uuid().parse(company),
+      p_organisation_id: orgId,
       p_preset_id: row?.id ?? null,
       p_expected_revision: row?.revision ?? 0,
       p_payload: operationalPresetPayload.parse(payload),
@@ -114,5 +133,6 @@ export async function writePreset(
     !!saved.archived_at !== payload.archived
   )
     throw new Error('receipt')
+  invalidateQueryCache('presets:' + orgId)
   return saved
 }

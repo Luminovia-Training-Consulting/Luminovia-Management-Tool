@@ -1,6 +1,17 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
-import { Star } from 'lucide-vue-next'
+import { ShieldCheck, Star, Trash2 } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
+import DetailInspector from '~/components/organisms/DetailInspector.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
+import Dialog from '~/components/ui/Dialog.vue'
+import Label from '~/components/ui/Label.vue'
+import Textarea from '~/components/ui/Textarea.vue'
+import { companyFailure } from '~/lib/company-directory'
+import { getNumberFormatter } from '~/lib/format-cache'
 import {
   companyLecturers,
   companyFeedback,
@@ -8,12 +19,12 @@ import {
   type CompanyFeedback,
   type PeopleContext,
 } from '~/lib/people-details'
-import { companyFailure } from '~/lib/company-directory'
-import AsyncState from '~/components/molecules/AsyncState.vue'
-import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
-import Button from '~/components/ui/Button.vue'
-import Badge from '~/components/ui/Badge.vue'
-import DetailInspector from '~/components/organisms/DetailInspector.vue'
+import { scopedRpc } from '~/lib/scoped-rpc'
+
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
+
 const props = defineProps<{ ctx: PeopleContext; search: string }>()
 const list = shallowRef<CompanyLecturers>()
 const details = shallowRef<CompanyFeedback>()
@@ -25,17 +36,84 @@ const failure = ref<'unavailable' | 'denied'>()
 const unavailable = ref<'unavailable' | 'denied'>()
 const reload = ref(0)
 const refresh = ref(0)
+
+const isModerator = computed(() =>
+  props.ctx.roles.some((role) => role === 'admin' || role === 'owner' || role === 'management'),
+)
+const isAdmin = computed(() => props.ctx.roles.some((role) => role === 'admin' || role === 'owner'))
+const moderatingReview = shallowRef<{ id: string; score: number }>()
+const moderationReason = ref('')
+const moderationBusy = ref(false)
+const moderationError = ref('')
+const moderationNotice = ref('')
+const deletingReview = shallowRef<{ id: string; label: string }>()
+const avgFormatter = getNumberFormatter('de-DE', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+})
+
 function summarize(data: CompanyFeedback) {
   if (!data.reviews.length) return undefined
   const total = data.reviews.reduce((sum, item) => sum + item.score, 0)
   return {
-    avg: (total / data.reviews.length).toLocaleString('de-DE', {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    }),
+    avg: avgFormatter.format(total / data.reviews.length),
     count: data.reviews.length,
   }
 }
+
+function openModeration(item: { id: string; score: number }) {
+  moderationReason.value = ''
+  moderationError.value = ''
+  moderatingReview.value = item
+}
+
+function closeModeration() {
+  if (moderationBusy.value) return
+  moderatingReview.value = undefined
+  moderationReason.value = ''
+  moderationError.value = ''
+}
+
+async function submitModeration() {
+  const target = moderatingReview.value
+  const reason = moderationReason.value.trim()
+  if (!target || moderationBusy.value || !isModerator.value) return
+  if (!reason || reason.length > 1000) {
+    moderationError.value = 'Bitte eine Begründung angeben (1–1000 Zeichen).'
+    return
+  }
+  moderationBusy.value = true
+  moderationError.value = ''
+  moderationNotice.value = ''
+  try {
+    await scopedRpc(props.ctx, 'moderate_course_review', {
+      p_review_id: target.id,
+      p_hidden: false,
+      p_reason: reason,
+    })
+    if (props.ctx.signal.aborted) return
+    moderatingReview.value = undefined
+    moderationReason.value = ''
+    moderationNotice.value = 'Bewertung freigegeben.'
+    refresh.value++
+  } catch (cause) {
+    if (!props.ctx.signal.aborted) {
+      moderationError.value =
+        companyFailure(cause) === 'denied'
+          ? 'Keine Berechtigung zum Freigeben dieser Bewertung.'
+          : 'Freigabe konnte nicht bestätigt werden. Bitte versuche es erneut.'
+    }
+  } finally {
+    if (!props.ctx.signal.aborted) moderationBusy.value = false
+  }
+}
+
+function onReviewDeleted() {
+  deletingReview.value = undefined
+  moderationNotice.value = 'Bewertung endgültig gelöscht.'
+  refresh.value++
+}
+
 watch(
   () => props.search,
   () => {
@@ -52,6 +130,8 @@ watch(
     failure.value = undefined
     list.value = undefined
     selected.value = ''
+    moderatingReview.value = undefined
+    deletingReview.value = undefined
     try {
       const result = await companyLecturers(
         { ...props.ctx, signal },
@@ -69,6 +149,9 @@ watch(
   selected,
   () => {
     reviews.value = []
+    moderationNotice.value = ''
+    moderatingReview.value = undefined
+    deletingReview.value = undefined
   },
   { flush: 'sync' },
 )
@@ -153,6 +236,7 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
         </Badge>
         <LecturerDirectLinks :lecturer-id="selected" />
       </template>
+      <Alert v-if="moderationNotice" tone="success">{{ moderationNotice }}</Alert>
       <AsyncState v-if="unavailable" :state="unavailable" @retry="refresh++" />
       <AsyncState v-else-if="!details" state="loading" />
       <template v-else>
@@ -173,9 +257,39 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
           Keine Bewertungen vorhanden.
         </p>
         <ul v-else class="divide-y divide-hairline/80">
-          <li v-for="item in details.reviews" :key="item.id" class="flex justify-between gap-2 py-2 text-sm">
-            <span>{{ item.rater_role === 'company' ? 'Unternehmen' : 'Teilnehmende' }}</span>
-            <Badge variant="outline" class="tabular-nums">{{ item.score }} / 5</Badge>
+          <li v-for="item in details.reviews" :key="item.id" class="grid gap-2 py-2 text-sm">
+            <div class="flex items-center justify-between gap-2">
+              <span>{{ item.rater_role === 'company' ? 'Unternehmen' : 'Teilnehmende' }}</span>
+              <Badge variant="outline" class="tabular-nums">{{ item.score }} / 5</Badge>
+            </div>
+            <div v-if="isModerator || isAdmin" class="flex flex-wrap gap-2">
+              <Button
+                v-if="isModerator"
+                size="sm"
+                variant="outline"
+                shape="pill"
+                @click="openModeration(item)"
+              >
+                <ShieldCheck class="size-4" aria-hidden="true" />
+                Wiederherstellen / Freigeben
+              </Button>
+              <Button
+                v-if="isAdmin"
+                size="sm"
+                variant="ghost"
+                shape="pill"
+                class="text-danger hover:bg-danger/10 hover:text-danger"
+                @click="
+                  deletingReview = {
+                    id: item.id,
+                    label: `Bewertung (${item.score} / 5)`,
+                  }
+                "
+              >
+                <Trash2 class="size-4" aria-hidden="true" />
+                Endgültig löschen
+              </Button>
+            </div>
           </li>
         </ul>
         <div v-if="reviews.length || details.next" class="flex flex-wrap gap-2">
@@ -196,5 +310,52 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
         </div>
       </template>
     </DetailInspector>
+    <Dialog
+      v-if="moderatingReview"
+      :open="!!moderatingReview"
+      title="Bewertung wiederherstellen / freigeben"
+      :description="`Bewertung (${moderatingReview.score} / 5) wird mit Begründung freigegeben.`"
+      @update:open="!$event && closeModeration()"
+    >
+      <form class="grid gap-3 text-sm" @submit.prevent="submitModeration">
+        <div class="grid gap-1.5">
+          <Label for="review-moderation-reason">Begründung</Label>
+          <Textarea
+            id="review-moderation-reason"
+            v-model="moderationReason"
+            rows="3"
+            maxlength="1000"
+            required
+            placeholder="z. B. Prüfung abgeschlossen, Bewertung ist zulässig."
+            :disabled="moderationBusy"
+          />
+        </div>
+        <Alert v-if="moderationError" tone="destructive">{{ moderationError }}</Alert>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            shape="pill"
+            :disabled="moderationBusy"
+            @click="closeModeration"
+          >
+            Abbrechen
+          </Button>
+          <Button type="submit" shape="pill" :disabled="moderationBusy || !moderationReason.trim()">
+            {{ moderationBusy ? 'Wird gespeichert …' : 'Freigeben' }}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+    <PermanentDeletionDialog
+      v-if="deletingReview"
+      :open="!!deletingReview"
+      :ctx="ctx"
+      kind="course_review"
+      :target-id="deletingReview.id"
+      :target-label="deletingReview.label"
+      @update:open="!$event && (deletingReview = undefined)"
+      @deleted="onReviewDeleted"
+    />
   </div>
 </template>

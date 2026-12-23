@@ -10,6 +10,9 @@ defineProps<{
   zone: string
   unreadOnly: boolean
   busy: boolean
+  loadedCount: number
+  selectedCount: number
+  allLoadedSelected: boolean
 }>()
 
 const query = defineModel<string>('query', { required: true })
@@ -18,6 +21,9 @@ const confirm = defineModel<boolean>('confirm', { required: true })
 const emit = defineEmits<{
   refresh: []
   toggleUnread: []
+  selectAll: []
+  clearSelection: []
+  bulkMark: [read: boolean]
   action: [value: NotificationAction]
 }>()
 </script>
@@ -61,6 +67,26 @@ const emit = defineEmits<{
         @click="emit('action', { action: 'refresh' })"
         >Erinnerungen abrufen</Button
       >
+      <Button
+        v-if="loadedCount && !allLoadedSelected"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="emit('selectAll')"
+        >Alle geladenen auswählen</Button
+      >
+      <template v-if="selectedCount">
+        <Button size="sm" shape="pill" :disabled="busy" @click="emit('bulkMark', true)"
+          >Auswahl als gelesen ({{ selectedCount }})</Button
+        >
+        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('bulkMark', false)"
+          >Auswahl als ungelesen ({{ selectedCount }})</Button
+        >
+        <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="emit('clearSelection')"
+          >Auswahl leeren</Button
+        >
+      </template>
       <Button
         v-if="inbox.unread_count && !confirm"
         variant="outline"

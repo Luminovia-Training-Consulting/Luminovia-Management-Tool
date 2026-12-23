@@ -49,3 +49,41 @@ pub(super) async fn insert_labels(
     );
     sqlx::query_scalar_with(sql, args).fetch_optional(db).await
 }
+
+pub(super) async fn lock_managed(db: &mut PgConnection, key: &str) -> Result<bool, sqlx::Error> {
+    let (sql, args) = statement(
+        Query::select()
+            .column("id")
+            .from(("private", "filing_managed"))
+            .and_where(Expr::col("id").eq(uuid(key)))
+            .lock(sea_query::LockType::Update),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}
+
+pub(super) async fn update_managed(
+    db: &mut PgConnection,
+    key: &str,
+    name: Option<&str>,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error> {
+    let mut query = Query::update();
+    query
+        .table(("private", "filing_managed"))
+        .and_where(Expr::col("id").eq(uuid(key)))
+        .and_where(Expr::col("deleted_at").is_null());
+    if let Some(name) = name {
+        query.value("original_name", Expr::val(name));
+    } else {
+        query.value(
+            "deleted_at",
+            Expr::val(jiff::Timestamp::now().to_string())
+                .cast_as("text")
+                .cast_as("timestamptz"),
+        );
+    }
+    let (sql, args) = statement(&query);
+    sqlx::query_with(sql, args).execute(db).await
+}

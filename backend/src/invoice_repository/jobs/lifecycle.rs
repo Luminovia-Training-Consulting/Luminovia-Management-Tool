@@ -14,7 +14,8 @@ use std::collections::BTreeSet;
 mod copy;
 mod dao;
 mod edit;
-pub(super) use copy::{CopyRun, copy_run};
+pub(crate) use copy::CopyRun;
+pub(super) use copy::copy_run;
 
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]

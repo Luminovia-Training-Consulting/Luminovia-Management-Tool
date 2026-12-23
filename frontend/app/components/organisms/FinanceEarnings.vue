@@ -89,7 +89,7 @@ function reviewVariant(status: Earning['invoice_review_status']) {
         <li
           v-for="row in rows.slice(0, limit)"
           :key="row.claim_id"
-          class="space-y-2 py-3 text-sm wrap-anywhere"
+          class="list-row-virtual space-y-2 py-3 text-sm wrap-anywhere"
         >
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <strong v-if="staff">{{ row.title }} · {{ row.lecturer_name }}</strong>

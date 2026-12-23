@@ -7,16 +7,26 @@ use crate::invoice_repository::{
     training::{delivery_plan, venues},
 };
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SaveTrainingOperationalPresetInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_organisation_id: String,
     p_preset_id: Option<String>,
     p_expected_revision: i32,
     p_payload: Payload,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "TrainingOperationalPresetPayload")
+)]
 #[serde(deny_unknown_fields)]
-struct Payload {
+pub(crate) struct Payload {
     name: String,
     archived: bool,
     config: Option<Value>,

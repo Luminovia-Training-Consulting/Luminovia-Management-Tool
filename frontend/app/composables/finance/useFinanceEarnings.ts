@@ -5,7 +5,7 @@ import { downloadCourseDocument } from '~/lib/document-download'
 import { financeError, type FinanceError, type FinanceMode } from '~/lib/finance'
 import { reconciliation } from '~/lib/finance-assignment'
 import { earningRequest, parseEarnings, type Earning } from '~/lib/finance-details'
-import { sessionRequest } from '~/lib/order-request'
+import { createScopedSessionRpc, sessionRequest } from '~/lib/order-request'
 
 export interface FinanceEarningsDeps {
   client: SupabaseClient | null
@@ -98,18 +98,9 @@ export function useFinanceEarnings(deps: FinanceEarningsDeps) {
       reconciliationReport.value = undefined
       reconciliationError.value = undefined
       reconciliationLoading.value = true
+      const activeClient = deps.client
       try {
-        const report = await reconciliation(
-          (method, ...args) =>
-            sessionRequest(
-              deps.client!,
-              owner,
-              method,
-              (args[0] ?? {}) as import('~/lib/order-request').SessionRpcArgs<typeof method>,
-              signal,
-            ),
-          row.claim_id,
-        )
+        const report = await reconciliation(createScopedSessionRpc(activeClient, owner, signal), row.claim_id)
         if (!signal.aborted) reconciliationReport.value = report
       } catch (error) {
         if (!signal.aborted) reconciliationError.value = financeError(error)

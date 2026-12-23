@@ -13,8 +13,10 @@ pub use dao::{
 };
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademySetMemberRoleInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Change {
+pub(crate) struct Change {
     p_user_id: Option<String>,
     p_role: Option<Role>,
     p_organisation_id: Option<String>,
@@ -23,8 +25,10 @@ pub(super) struct Change {
 }
 
 #[derive(Clone, Copy, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademyMemberRole"))]
 #[serde(rename_all = "snake_case")]
-enum Role {
+pub(crate) enum Role {
     Management,
     Client,
     Lecturer,

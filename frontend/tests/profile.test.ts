@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { evidenceApi } from '../app/lib/profile-evidence'
 import { uploadProfileFile } from '../app/lib/profile-upload'
+import { clearQueryCache } from '../app/lib/query-cache'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import {
   editableProfile,
@@ -148,7 +149,10 @@ it('preserves microseconds at the document page boundary', async () => {
   ])
 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  clearQueryCache()
+  vi.unstubAllGlobals()
+})
 
 it('limits personal files to operational accounts', () => {
   expect(hasProfileDocuments(['guest', 'participant'])).toBe(false)

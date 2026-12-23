@@ -15,6 +15,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import Input from '~/components/ui/Input.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Button from '~/components/ui/Button.vue'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 const props = defineProps<{ run: string; disabled?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const open = ref(false)
@@ -58,15 +59,11 @@ function submit() {
   }, 'Die Serie konnte nicht bestätigt werden. Bitte vor einem neuen Versuch den Stand aktualisieren.')
 }
 function format(slot: { starts_at: string; ends_at: string }) {
-  const options = {
+  return getDateTimeFormatter('de-DE', {
     timeZone: value.value?.time_zone,
-    timeStyle: 'short' as const,
-    dateStyle: 'medium' as const,
-  }
-  return new Intl.DateTimeFormat('de-DE', options).formatRange(
-    new Date(slot.starts_at),
-    new Date(slot.ends_at),
-  )
+    timeStyle: 'short',
+    dateStyle: 'medium',
+  }).formatRange(new Date(slot.starts_at), new Date(slot.ends_at))
 }
 </script>
 <template>

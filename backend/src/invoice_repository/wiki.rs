@@ -27,8 +27,10 @@ super::api_routes::api_routes! {
  Attach(write::Attach),"manage_wiki_attachment",true,write::attach;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "WikiPageInput"))]
 #[serde(deny_unknown_fields)]
-struct Key {
+pub(crate) struct Key {
     p_id: String,
 }
 pub(super) const LINK_LIMIT: i64 = 20;

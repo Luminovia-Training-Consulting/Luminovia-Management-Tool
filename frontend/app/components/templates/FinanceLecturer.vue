@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { DateTime } from 'luxon'
-import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { financeError, money, type FinanceError } from '~/lib/finance'
+import { formatDateDe } from '~/lib/format-cache'
 import {
   financeAccounts,
   lecturerDetails,
@@ -29,7 +30,7 @@ function stateBadgeVariant(state: 'upcoming' | 'in_progress' | 'completed') {
   if (state === 'in_progress') return 'info'
   return 'secondary'
 }
-const accounts = ref<Awaited<ReturnType<typeof financeAccounts>>>([])
+const accounts = shallowRef<Awaited<ReturnType<typeof financeAccounts>>>([])
 const selected = ref(''),
   search = ref(''),
   busy = ref(false),
@@ -42,6 +43,12 @@ const labels = { upcoming: 'Anstehend', in_progress: 'Laufend', completed: 'Abge
 const active = ref('')
 const selection = computed(() => JSON.stringify([period.from, period.through, selected.value]))
 const visible = computed(() => (selection.value === active.value ? result.value : undefined))
+let requestController: AbortController | undefined
+function abortActive() {
+  requestController?.abort()
+  requestController = undefined
+}
+onScopeDispose(abortActive)
 function applyPreset(preset: LecturerPreset) {
   Object.assign(
     period,
@@ -49,18 +56,26 @@ function applyPreset(preset: LecturerPreset) {
   )
 }
 async function find() {
-  if (busy.value) return
+  abortActive()
+  const ctrl = new AbortController()
+  requestController = ctrl
   busy.value = true
   failure.value = undefined
   selected.value = ''
   accounts.value = []
   result.value = undefined
+  active.value = ''
   try {
-    accounts.value = await financeAccounts(props.request, search.value)
+    const nextAccounts = await financeAccounts(props.request, search.value)
+    if (ctrl.signal.aborted) return
+    accounts.value = nextAccounts
   } catch (error) {
-    failure.value = financeError(error)
+    if (!ctrl.signal.aborted) failure.value = financeError(error)
   } finally {
-    busy.value = false
+    if (requestController === ctrl) {
+      requestController = undefined
+      if (!ctrl.signal.aborted) busy.value = false
+    }
   }
 }
 async function load(command: 'load' | 'more' | 'csv' | 'json' = 'load') {
@@ -73,6 +88,9 @@ async function load(command: 'load' | 'more' | 'csv' | 'json' = 'load') {
     return
   const previous = command === 'more' ? visible.value?.assignments : undefined
   const download = command === 'csv' || command === 'json'
+  abortActive()
+  const ctrl = new AbortController()
+  requestController = ctrl
   busy.value = true
   failure.value = undefined
   result.value = undefined
@@ -85,20 +103,33 @@ async function load(command: 'load' | 'more' | 'csv' | 'json' = 'load') {
       download,
       previous,
     )
+    if (ctrl.signal.aborted) return
     if (download) saveLecturerFinance(current.report, current.assignments, { ...period }, command)
     result.value = current
     active.value = selection.value
   } catch (error) {
+    if (ctrl.signal.aborted) return
     failure.value = financeError(error)
     if (failure.value === 'denied') {
       accounts.value = []
       selected.value = ''
     }
   } finally {
-    busy.value = false
+    if (requestController === ctrl) {
+      requestController = undefined
+      if (!ctrl.signal.aborted) busy.value = false
+    }
   }
 }
-onMounted(find)
+watch(
+  () => props.request,
+  () => {
+    void find()
+  },
+)
+onMounted(() => {
+  void find()
+})
 </script>
 <template>
   <section class="space-y-4" aria-label="Abrechnung je Lehrkraft">
@@ -177,16 +208,16 @@ onMounted(find)
         v-for="item in visible.assignments.items"
         :key="item.claim_id"
         accent="yellow"
-        class="space-y-1.5 rounded-2xl wrap-anywhere"
+        class="list-row-virtual space-y-1.5 rounded-2xl wrap-anywhere"
       >
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="font-display font-semibold tracking-tight">{{ item.title }}</h3>
           <Badge :variant="stateBadgeVariant(item.state)">{{ labels[item.state] }}</Badge>
         </div>
         <p>
-          {{ new Date(item.starts_at).toLocaleDateString('de-DE', { timeZone: visible.report.time_zone }) }} –
-          {{ new Date(item.ends_at).toLocaleDateString('de-DE', { timeZone: visible.report.time_zone }) }} ·
-          {{ item.sessions }} Termine · {{ item.teaching_minutes }} Min.
+          {{ formatDateDe(item.starts_at, visible.report.time_zone) }} –
+          {{ formatDateDe(item.ends_at, visible.report.time_zone) }} · {{ item.sessions }} Termine ·
+          {{ item.teaching_minutes }} Min.
         </p>
         <p class="tabular-nums">
           Honorar {{ money(item.confirmed_fee, item.currency) }}

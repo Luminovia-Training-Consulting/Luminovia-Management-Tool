@@ -1,6 +1,7 @@
 import { computed, ref, watch, type ComputedRef, type ShallowRef } from 'vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { chatFacets, facetIndex, filterRooms, type ChatRoom } from '~/lib/chat-history'
+import { deCollator } from '~/lib/format-cache'
 
 /** Manages search, archive/unread toggles, and facet filter state for the chat room directory. */
 export function useChatFilters(rooms: ShallowRef<ChatRoom[]>, scope: ComputedRef<string>) {
@@ -34,7 +35,7 @@ export function useChatFilters(rooms: ShallowRef<ChatRoom[]>, scope: ComputedRef
           .filter((row) => row.category === category.value)
           .map((row) => [row.facet_key, row.label]),
       ).entries(),
-    ].sort((a, b) => a[1].localeCompare(b[1], 'de')),
+    ].sort((a, b) => deCollator.compare(a[1], b[1])),
   )
 
   const filtered = computed(() =>

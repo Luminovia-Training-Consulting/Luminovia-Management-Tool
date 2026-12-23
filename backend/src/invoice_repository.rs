@@ -11,7 +11,7 @@ mod row_dao;
 pub use pricing::{PRICING_ROUTES, PricingRequest, commission_quote_signatures};
 mod academy_activity_dao;
 pub use academy_activity_dao::{AcademyWrite, academy_write_hooks};
-mod academy;
+pub(crate) mod academy;
 pub use academy::academy_manage_delegation_hooks;
 pub use academy::{
     academy_assignment_signatures, academy_enrolment_signature, academy_removal_signature,
@@ -104,8 +104,8 @@ mod api_routes {
 }
     pub(super) use api_routes;
 }
-mod archives;
-mod assessments;
+pub(crate) mod archives;
+pub(crate) mod assessments;
 mod assignment_snapshot;
 pub use assignment_snapshot::assignment_snapshot_signatures;
 pub(crate) mod assistance;
@@ -184,19 +184,19 @@ mod capabilities;
 mod chat;
 mod chat_effects;
 pub(crate) mod chat_history;
-mod chat_write;
+pub(crate) mod chat_write;
 mod claim_rules;
 pub use claim_rules::{job_lock_statement, windows_statement};
 pub(crate) mod claims;
 pub use claims::commerce_signature;
-mod comments;
+pub(crate) mod comments;
 mod course_hooks;
 mod course_state_dao;
 pub use course_state_dao::course_state_statements;
 mod course_ownership;
 pub(crate) mod course_series;
 pub use course_series::{copy_template_hooks, course_slot_hooks};
-mod coursework;
+pub(crate) mod coursework;
 pub use coursework::{submission_intake_hooks, withdraw_submission_signature};
 mod deletion_index;
 pub(crate) mod deletion_review;
@@ -209,7 +209,7 @@ mod exam_write_dao;
 pub use exam_write_dao::{exam_requirement_signature, exam_write_hooks, timed_setting_signature};
 mod support_changes_dao;
 pub use support_changes_dao::support_change_hooks;
-mod exams;
+pub(crate) mod exams;
 pub use exams::settings_activity_hooks;
 pub(crate) mod files_admin;
 pub(crate) mod forum;
@@ -217,7 +217,7 @@ pub use forum::{
     answer_signature, forum_cleanup_signature, forum_creation_hooks, forum_edit_hooks,
     metadata_activity_hooks, moderation_signature,
 };
-mod grading;
+pub(crate) mod grading;
 mod handover;
 pub(crate) mod import_orders;
 pub use import_orders::import_offer_statement;
@@ -225,7 +225,7 @@ pub use learning_files::{material_restore_statement, material_statements};
 pub use package_upload::upload_submission_statement;
 pub use submission::{invoice_create_statement, invoice_item_statement};
 pub mod integration_worker;
-mod integrations;
+pub(crate) mod integrations;
 mod invoice_item {
     //! Authority for a live lecturer invoice line. Submissions bind the locked,
     //! lecturer-owned claim/approval. Reviews read only the same invoice's
@@ -336,7 +336,7 @@ mod learning_remaining;
 mod learning_scan;
 pub(crate) mod lti;
 pub mod mail_worker;
-mod materials;
+pub(crate) mod materials;
 pub(crate) mod messaging;
 mod nested;
 pub mod notice_policy;
@@ -510,7 +510,7 @@ mod schedule_webhooks;
 mod storage_usage;
 pub mod webhook_worker;
 pub use learning_scan::worker as learning_worker;
-mod edge_users;
+pub(crate) mod edge_users;
 pub mod entry_worker;
 pub mod file_worker;
 pub mod identity_worker;
@@ -550,7 +550,7 @@ mod role_authority {
 pub(crate) mod search;
 mod staff_accounts;
 pub use staff_accounts::account_membership_hooks;
-mod staff_api;
+pub(crate) mod staff_api;
 pub use staff_api::clock_hooks;
 pub(crate) mod submission;
 mod swap_dao;
@@ -586,9 +586,9 @@ mod token_meter {
     }
 }
 pub(crate) mod topics;
-mod wiki;
+pub(crate) mod wiki;
 pub use wiki::wiki_activity_hooks;
-mod workflow;
+pub(crate) mod workflow;
 pub use swap_dao::swap_hooks;
 mod workflow_activity_dao;
 pub use workflow_activity_dao::{closeout_statements, policy_pin_statements, workflow_hooks};

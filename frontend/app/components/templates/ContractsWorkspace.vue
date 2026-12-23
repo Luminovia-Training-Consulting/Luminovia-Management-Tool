@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { FilePlus2 } from 'lucide-vue-next'
+import { Download, FilePlus2 } from 'lucide-vue-next'
 import { useRoute, useRuntimeConfig } from '#app'
-import { ref, computed, shallowRef, watch } from 'vue'
+import { ref, computed, defineAsyncComponent, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -9,12 +9,10 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import ContractCard from '~/components/molecules/ContractCard.vue'
 import ContractFilesCard from '~/components/molecules/ContractFilesCard.vue'
 import ContractToolbar from '~/components/molecules/ContractToolbar.vue'
-import ContractRegistration from '~/components/templates/ContractRegistration.vue'
-import CompanyContracts from '~/components/templates/CompanyContracts.vue'
-import PermanentDeletionDialog from '~/components/templates/PermanentDeletionDialog.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { companyFailure, type CompanyContext } from '~/lib/company-directory'
@@ -28,11 +26,21 @@ import {
   type Contract,
   type ContractFile,
 } from '~/lib/contracts'
+import { downloadCsv } from '~/lib/csv-export'
 import { downloadContract, downloadDocument } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { deletionAccess } from '~/lib/entity-removal'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import { readProfileRoles } from '~/lib/profile'
 import { scopedRpc } from '~/lib/scoped-rpc'
+
+const CompanyContracts = defineAsyncComponent(() => import('~/components/templates/CompanyContracts.vue'))
+const ContractRegistration = defineAsyncComponent(
+  () => import('~/components/templates/ContractRegistration.vue'),
+)
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 
 const route = useRoute()
 const client = usePortal()
@@ -55,6 +63,8 @@ const busy = ref(false)
 const registration = ref(false)
 const canDeleteContract = ref(false)
 const deletingContract = shallowRef<Contract>()
+const selectedIds = shallowRef<string[]>([])
+const confirmBulk = ref<'activate' | 'deactivate' | null>(null)
 const query = ref('')
 const limit = ref(25)
 const mine = ref(false)
@@ -72,6 +82,9 @@ const filtered = computed(() => {
       [row.title, row.user_name].some((value) => value?.toLocaleLowerCase('de').includes(term)),
   )
 })
+watch([query, mine], () => {
+  selectedIds.value = []
+})
 watch(
   [session, permissions, () => route.fullPath, retry],
   async (_, __, cleanup) => {
@@ -81,6 +94,8 @@ watch(
     ctx.value = undefined
     records.value = files.value = undefined
     companies.value = []
+    selectedIds.value = []
+    confirmBulk.value = null
     failure.value = undefined
     registration.value =
       busy.value =
@@ -162,6 +177,72 @@ async function run(action: (ctx: CompanyContext) => Promise<void>) {
   } finally {
     if (!context.signal.aborted) busy.value = false
   }
+}
+function toggleSelect(contractId: string, checked: boolean) {
+  if (checked) {
+    if (!selectedIds.value.includes(contractId)) selectedIds.value = [...selectedIds.value, contractId]
+  } else {
+    selectedIds.value = selectedIds.value.filter((item) => item !== contractId)
+  }
+}
+function selectAllVisible() {
+  selectedIds.value = filtered.value.map((row) => row.id)
+}
+function clearSelection() {
+  selectedIds.value = []
+}
+function exportContractsCsv() {
+  if (!filtered.value.length) return
+  downloadCsv(
+    'luminovia-vertraege.csv',
+    ['Titel', 'Person', 'Typ', 'Version', 'Status', 'Gültig ab', 'Gültig bis', 'Empfang bestätigt'],
+    filtered.value.map((row) => [
+      row.title,
+      row.user_name ?? '',
+      row.kind === 'master' ? 'Hauptvertrag' : 'Nachtrag',
+      row.version,
+      row.status,
+      formatDateTimeDe(row.effective_from),
+      row.expires_at ? formatDateTimeDe(row.expires_at) : 'Unbefristet',
+      row.acknowledged_at ? formatDateTimeDe(row.acknowledged_at) : '',
+    ]),
+  )
+}
+function runBulkStatus() {
+  const mode = confirmBulk.value
+  confirmBulk.value = null
+  if (!mode || !manager.value || mine.value) return
+  const wantActive = mode === 'activate'
+  const idSet = new Set(selectedIds.value)
+  const targets = filtered.value.filter(
+    (row) => idSet.has(row.id) && (row.status === 'active') !== wantActive,
+  )
+  if (!targets.length) {
+    error.value = wantActive ? 'Keine inaktiven Verträge ausgewählt.' : 'Keine aktiven Verträge ausgewählt.'
+    return
+  }
+  void run(async (context) => {
+    let ok = 0
+    let failed = 0
+    for (const row of targets) {
+      if (context.signal.aborted) return
+      try {
+        await setContractStatus(context, row)
+        ok++
+      } catch {
+        failed++
+      }
+    }
+    if (!context.signal.aborted) {
+      selectedIds.value = []
+      nextNotice = failed
+        ? `${ok} Vertrag/Verträge aktualisiert, ${failed} fehlgeschlagen (ggf. abgelaufen oder geändert).`
+        : wantActive
+          ? `${ok} Vertrag/Verträge aktiviert.`
+          : `${ok} Vertrag/Verträge beendet.`
+      retry.value++
+    }
+  })
 }
 function update(row: Contract, action: 'status' | 'receipt') {
   const key = action + row.id
@@ -269,8 +350,18 @@ function onContractDeleted() {
           : 'Eigene Verträge, Vertragsdateien und Rahmenverträge einsehen.'
       "
     >
-      <template v-if="manager && !registration" #actions>
-        <Button variant="brand" shape="pill" :disabled="busy" @click="registration = true"
+      <template v-if="!registration" #actions>
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="busy || !filtered.length"
+          @click="exportContractsCsv"
+        >
+          <Download class="size-4" aria-hidden="true" />
+          CSV exportieren
+        </Button>
+        <Button v-if="manager" variant="brand" shape="pill" :disabled="busy" @click="registration = true"
           ><FilePlus2 aria-hidden="true" />Vertrag registrieren</Button
         >
       </template>
@@ -296,6 +387,47 @@ function onContractDeleted() {
         @toggle-mine="mine = !mine"
         @retry="retry++"
       />
+      <div
+        v-if="manager && !mine && !registration && filtered.length"
+        class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+        role="region"
+        aria-label="Sammelaktionen für Verträge"
+      >
+        <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
+        <Button
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="busy || selectedIds.length === filtered.length"
+          @click="selectAllVisible"
+        >
+          Alle auswählen
+        </Button>
+        <Button
+          v-if="selectedIds.length"
+          size="sm"
+          variant="ghost"
+          shape="pill"
+          :disabled="busy"
+          @click="clearSelection"
+        >
+          Auswahl aufheben
+        </Button>
+        <template v-if="selectedIds.length">
+          <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = 'activate'">
+            Aktivieren
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            shape="pill"
+            :disabled="busy"
+            @click="confirmBulk = 'deactivate'"
+          >
+            Beenden
+          </Button>
+        </template>
+      </div>
       <Alert v-if="error" tone="destructive">{{ error }}</Alert>
       <Alert v-if="notice" tone="success">{{ notice }}</Alert>
     </Card>
@@ -330,13 +462,46 @@ function onContractDeleted() {
         :busy="busy"
         :confirm-key="confirm"
         :deletable="canDeleteContract && !mine"
+        :selectable="manager && !mine"
+        :selected="selectedIds.includes(row.id)"
         @download="download"
         @update="update"
         @cancel-confirm="confirm = ''"
         @remove="openContractDeletion"
+        @toggle-select="toggleSelect"
       />
       <InfiniteSentinel v-if="filtered.length > limit" @visible="limit += 25" />
     </template>
+    <Dialog
+      v-if="confirmBulk"
+      :open="!!confirmBulk"
+      :title="confirmBulk === 'activate' ? 'Ausgewählte Verträge aktivieren' : 'Ausgewählte Verträge beenden'"
+      :description="`${selectedIds.length} ausgewählte Verträge.`"
+      @update:open="!$event && !busy && (confirmBulk = null)"
+    >
+      <p class="text-sm text-muted-foreground">
+        {{
+          confirmBulk === 'activate'
+            ? 'Nicht abgelaufene inaktive Verträge in der Auswahl werden aktiviert.'
+            : 'Die ausgewählten aktiven Verträge werden auf „Abgelaufen“ gesetzt.'
+        }}
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = null"
+            >Abbrechen</Button
+          >
+          <Button
+            :variant="confirmBulk === 'activate' ? 'default' : 'destructive'"
+            shape="pill"
+            :disabled="busy"
+            @click="runBulkStatus"
+          >
+            {{ confirmBulk === 'activate' ? 'Aktivieren bestätigen' : 'Beenden bestätigen' }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
     <PermanentDeletionDialog
       v-if="ctx && deletingContract"
       :open="!!deletingContract"

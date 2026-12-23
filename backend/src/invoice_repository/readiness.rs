@@ -476,7 +476,7 @@ mod checklist {
         Ok(view)
     }
 }
-mod confirmations;
+pub(crate) mod confirmations;
 mod facts {
     //! Construct API and journal snapshots from a fixed set of authorized facts.
     //! Explicit field lists keep later storage-only columns out of responses.

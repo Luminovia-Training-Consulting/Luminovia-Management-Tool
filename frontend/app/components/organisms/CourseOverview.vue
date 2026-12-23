@@ -24,6 +24,7 @@ import {
 } from '~/lib/course-library'
 import { featureAccent } from '~/lib/feature-accents'
 import { cn } from '~/lib/utils'
+import { useInstallation } from '~/composables/useInstallation'
 
 const CourseLecturerFeedbackCard = defineAsyncComponent(
   () => import('~/components/organisms/CourseLecturerFeedbackCard.vue'),
@@ -31,6 +32,10 @@ const CourseLecturerFeedbackCard = defineAsyncComponent(
 
 const props = defineProps<{ course: CourseDetail; canOpenJob: boolean }>()
 defineEmits<{ openJobs: [] }>()
+const { capabilities } = useInstallation()
+const lmsAvailable = computed(
+  () => !capabilities.value || capabilities.value.academy || capabilities.value.lms,
+)
 const offer = computed(() => courseOfferBadge(props.course))
 const statusLabel = computed(() => courseStatus(props.course))
 const showStatus = computed(() => showCourseStatusBadge(props.course, offer.value))
@@ -168,7 +173,7 @@ const deliveryLabel = computed(() =>
         <ListChecks class="size-4" aria-hidden="true" />
         Aufträge ansehen ({{ course.jobs.length }})
       </Button>
-      <Button variant="outline" shape="pill" as-child>
+      <Button v-if="lmsAvailable" variant="outline" shape="pill" as-child>
         <NuxtLink to="/my-reviews">
           <MessageSquare class="size-4" aria-hidden="true" />
           Bewertungen &amp; Rückmeldungen

@@ -5,14 +5,24 @@ use super::*;
 use std::collections::BTreeSet;
 
 #[derive(Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "PersonalCalendarEventOccurrence")
+)]
 #[serde(deny_unknown_fields)]
-struct Occurrence {
+pub(crate) struct Occurrence {
     starts_at: String,
     ends_at: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CreateMyPersonalEventSeriesInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Create {
+pub(crate) struct Create {
     p_request_id: String,
     p_title: String,
     p_description: String,
@@ -21,12 +31,19 @@ pub(in super::super) struct Create {
     p_occurrences: Vec<Occurrence>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CancelMyFuturePersonalEventsInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Cancel {
+pub(crate) struct Cancel {
     p_series_id: String,
 }
 #[derive(Deserialize)]
-struct ImportEvent {
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PersonalCalendarImportEvent"))]
+pub(crate) struct ImportEvent {
     uid: String,
     title: String,
     description: Option<String>,
@@ -35,8 +52,10 @@ struct ImportEvent {
     time_zone: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ImportMyCalendarInput"))]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Import {
+pub(crate) struct Import {
     p_events: Vec<ImportEvent>,
 }
 

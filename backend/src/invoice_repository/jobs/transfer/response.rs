@@ -2,13 +2,16 @@ use super::*;
 #[path = "waiting_dao.rs"]
 mod waiting_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RespondJobSubstitutionInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Response {
+pub(crate) struct Response {
     p_offer_id: String,
     p_action: String,
     p_quote_hash: Option<String>,
     p_request_id: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_accept_terms: bool,
 }
 fn status(s: &str) -> Value {

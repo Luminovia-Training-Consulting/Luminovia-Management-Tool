@@ -17,6 +17,7 @@ import {
   type CompanySetup,
 } from '~/lib/company-directory'
 import { freshFields, saveCompanyFields } from '~/lib/company-edits'
+import { deCollator } from '~/lib/format-cache'
 
 function pager<T>() {
   const rows = shallowRef<T[]>([])
@@ -73,12 +74,30 @@ export function useCompanyDirectory() {
   const notice = ref('')
   const blocking = ref(false)
   const blockError = ref('')
+  const selectedIds = shallowRef<string[]>([])
+  const bulkBusy = ref(false)
   const canView = computed(() => !!client && !!session.value && companyAccess(permissions.value))
   const canViewMembers = computed(() => canView.value && rosterAccess(permissions.value))
   const states = ref<Record<string, CompanySetup>>({})
   const busy = ref('')
   const directory = shallowRef<CompanyContext>()
   const detail = shallowRef<CompanyContext>()
+
+  function clearSelection() {
+    selectedIds.value = []
+  }
+
+  function toggleSelect(id: string, checked: boolean) {
+    if (checked) {
+      if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
+    } else {
+      selectedIds.value = selectedIds.value.filter((item) => item !== id)
+    }
+  }
+
+  function selectAllVisible() {
+    selectedIds.value = filtered.value.map((row) => row.id)
+  }
 
   function closeEdit() {
     create.value = edit.value = false
@@ -93,6 +112,7 @@ export function useCompanyDirectory() {
       loadContacts()
     } else {
       selected.value = undefined
+      selectedIds.value = []
       companies.clear()
       search.value = ''
       await loadCompanies()
@@ -118,7 +138,7 @@ export function useCompanyDirectory() {
           field?.toLocaleLowerCase('de').includes(term),
         )
       })
-      .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+      .sort((a, b) => deCollator.compare(a.name, b.name))
   })
 
   async function loadCompanies() {
@@ -152,7 +172,7 @@ export function useCompanyDirectory() {
 
   async function toggleCompanyBlock(company: Company) {
     const ctx = directory.value
-    if (!ctx || blocking.value) return
+    if (!ctx || blocking.value || bulkBusy.value) return
     blocking.value = true
     blockError.value = ''
     try {
@@ -162,6 +182,7 @@ export function useCompanyDirectory() {
       if (ctx.signal.aborted) return
       notice.value = company.archived_at ? 'Unternehmen entsperrt.' : 'Unternehmen gesperrt.'
       selected.value = undefined
+      selectedIds.value = []
       companies.clear()
       await loadCompanies()
     } catch (error) {
@@ -175,15 +196,66 @@ export function useCompanyDirectory() {
     }
   }
 
+  async function bulkSetArchived(archive: boolean) {
+    const ctx = directory.value
+    if (!ctx || blocking.value || bulkBusy.value || !selectedIds.value.length) return
+    const idSet = new Set(selectedIds.value)
+    const targets = filtered.value.filter((row) => idSet.has(row.id) && Boolean(row.archived_at) !== archive)
+    if (!targets.length) {
+      notice.value = ''
+      blockError.value = archive
+        ? 'Keine aktiven Unternehmen ausgewählt.'
+        : 'Keine gesperrten Unternehmen ausgewählt.'
+      return
+    }
+    bulkBusy.value = true
+    blocking.value = true
+    notice.value = ''
+    blockError.value = ''
+    let succeeded = 0
+    let failed = 0
+    try {
+      for (const company of targets) {
+        if (ctx.signal.aborted) return
+        try {
+          const original = await freshFields(ctx, company)
+          if (ctx.signal.aborted) return
+          await saveCompanyFields(ctx, { ...original, archived: archive }, original, company)
+          succeeded++
+        } catch {
+          failed++
+        }
+      }
+      if (ctx.signal.aborted) return
+      selected.value = undefined
+      selectedIds.value = []
+      companies.clear()
+      await loadCompanies()
+      if (succeeded) {
+        notice.value = archive ? `${succeeded} Unternehmen gesperrt.` : `${succeeded} Unternehmen entsperrt.`
+      }
+      if (failed) {
+        blockError.value = `${failed} Statusänderung(en) konnten nicht bestätigt werden. Bitte prüfe den aktuellen Stand.`
+      }
+    } finally {
+      if (!ctx.signal.aborted) {
+        bulkBusy.value = false
+        blocking.value = false
+      }
+    }
+  }
+
   watch(
     [() => session.value?.user.id, () => session.value?.access_token, () => permissions.value.join(',')],
     (_, __, cleanup) => {
       selected.value = undefined
+      selectedIds.value = []
       directory.value = undefined
       closeEdit()
       notice.value = ''
       blockError.value = ''
       blocking.value = false
+      bulkBusy.value = false
       search.value = ''
       statusFilter.value = 'all'
       companies.clear()
@@ -200,6 +272,9 @@ export function useCompanyDirectory() {
     },
     { immediate: true, flush: 'sync' },
   )
+  watch(statusFilter, () => {
+    selectedIds.value = []
+  })
   watch(
     selected,
     (row, _, cleanup) => {
@@ -243,11 +318,13 @@ export function useCompanyDirectory() {
     statusFilter,
     blockedCount,
     selected,
+    selectedIds,
     create,
     edit,
     contact,
     notice,
     blocking,
+    bulkBusy,
     blockError,
     canView,
     canViewMembers,
@@ -267,6 +344,10 @@ export function useCompanyDirectory() {
     loadContacts,
     loadMembers,
     toggleCompanyBlock,
+    bulkSetArchived,
+    toggleSelect,
+    selectAllVisible,
+    clearSelection,
     setup,
   }
 }

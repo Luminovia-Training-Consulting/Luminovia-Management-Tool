@@ -13,16 +13,26 @@ mod dao;
 mod release_dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AcademyAssignCourseInstructorInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Assign {
+pub(crate) struct Assign {
     p_course_id: Option<String>,
     p_instructor_id: Option<String>,
     p_request_id: Option<String>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AcademyReleaseCourseInstructorInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Release {
+pub(crate) struct Release {
     p_course_id: Option<String>,
     p_claim_id: Option<String>,
     p_reason: Option<String>,

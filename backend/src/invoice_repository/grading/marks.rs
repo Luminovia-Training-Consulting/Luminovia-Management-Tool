@@ -4,26 +4,35 @@ fn limit() -> i32 {
     20
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseGradebookInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
     p_run_id: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_offset: i32,
     #[serde(default = "limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_limit: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseGradebookHistoryInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct History {
+pub(crate) struct History {
     p_run_id: String,
     p_user_id: Option<String>,
     p_before_revision: Option<i32>,
     #[serde(default = "limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_limit: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseGradebookExportInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Course {
+pub(crate) struct Course {
     p_run_id: String,
 }
 

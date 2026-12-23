@@ -5,8 +5,10 @@ use super::*;
 mod dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "MyJobAllocationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Detail {
+pub(crate) struct Detail {
     p_actor: String,
     p_job_id: String,
 }
@@ -81,9 +83,12 @@ pub(super) async fn detail(db: &mut PgConnection, p: Detail) -> Result<Value> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AssignmentCaseRowsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Cases {
+pub(crate) struct Cases {
     p_actor: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_page: Option<u32>,
 }
 

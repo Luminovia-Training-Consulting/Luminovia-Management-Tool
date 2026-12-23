@@ -8,31 +8,40 @@ pub use wire_read_dao::{
 };
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "EditForumThreadMetadataInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Metadata {
+pub(crate) struct Metadata {
     p_thread_id: String,
     p_title: String,
     p_category_id: String,
     p_expected_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ModerateForumThreadInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Moderate {
+pub(crate) struct Moderate {
     p_thread_id: String,
     p_locked: Option<bool>,
     p_pinned: Option<bool>,
     p_archived: Option<bool>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcceptForumAnswerInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Answer {
+pub(crate) struct Answer {
     p_thread_id: String,
     // Explicit null clears the selected answer. An omitted key must not clear it.
+    #[cfg_attr(feature = "ts-bindings", ts(type = "string | null"))]
     p_post_id: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SubscribeForumThreadInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Subscribe {
+pub(crate) struct Subscribe {
     p_thread_id: String,
     p_subscribed: Option<bool>,
 }

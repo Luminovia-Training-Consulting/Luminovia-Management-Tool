@@ -5,8 +5,10 @@ use std::collections::BTreeMap;
 mod dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseCompletionStatusInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Key {
+pub(crate) struct Key {
     p_run_id: String,
     p_user_id: Option<String>,
 }

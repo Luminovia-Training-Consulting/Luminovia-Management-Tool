@@ -8,21 +8,28 @@ use sqlx::postgres::PgRow;
 mod wire_read_dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TimesheetHistoryInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct History {
+pub(crate) struct History {
     p_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveTimesheetInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_id: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_expected_version: i32,
     p_payload: Interval,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TimesheetIntervalPayload"))]
 #[serde(deny_unknown_fields)]
-struct Interval {
+pub(crate) struct Interval {
     session_id: String,
     starts_at: String,
     ends_at: String,
@@ -30,13 +37,16 @@ struct Interval {
     note: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ManageTimesheetInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Manage {
+pub(crate) struct Manage {
     p_id: String,
     p_action: String,
     p_request_id: String,
     p_expected_version: i32,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_reason: String,
 }
 

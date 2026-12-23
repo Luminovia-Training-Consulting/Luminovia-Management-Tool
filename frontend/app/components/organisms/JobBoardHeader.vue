@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RefreshCw } from 'lucide-vue-next'
+import { CheckSquare, Download, RefreshCw } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -12,9 +12,11 @@ defineProps<{
   loading: boolean
 }>()
 const query = defineModel<string>('query', { required: true })
+const bulkMode = defineModel<boolean>('bulkMode', { default: false })
 const emit = defineEmits<{
   openRequests: []
   reload: []
+  exportCsv: []
 }>()
 </script>
 <template>
@@ -29,6 +31,29 @@ const emit = defineEmits<{
       <template #actions>
         <Button v-if="showActions" variant="outline" shape="pill" as-child>
           <RouterLink :to="{ query: { view: 'appeals' } }">Einsprüche</RouterLink>
+        </Button>
+        <Button
+          v-if="showActions"
+          :variant="bulkMode ? 'brand' : 'outline'"
+          size="sm"
+          shape="pill"
+          :disabled="busy || hasDraft"
+          :aria-pressed="bulkMode"
+          @click="bulkMode = !bulkMode"
+        >
+          <CheckSquare aria-hidden="true" />
+          Mehrfachauswahl
+        </Button>
+        <Button
+          v-if="showActions"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="busy || loading"
+          @click="emit('exportCsv')"
+        >
+          <Download aria-hidden="true" />
+          CSV-Export
         </Button>
         <Button
           v-if="showActions"

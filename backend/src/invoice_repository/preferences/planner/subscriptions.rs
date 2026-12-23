@@ -1,8 +1,10 @@
 use super::*;
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveCalendarSubscriptionInput"))]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Save {
+pub(crate) struct Save {
     p_id: Option<String>,
     p_label: String,
     p_include_private: bool,
@@ -11,8 +13,13 @@ pub(in super::super) struct Save {
     p_client_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "RevokeCalendarSubscriptionInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Revoke {
+pub(crate) struct Revoke {
     p_id: String,
     p_expected_version: i32,
 }

@@ -1,15 +1,19 @@
 use super::*;
 mod dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "MarkCourseDayPreparedInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Day {
+pub(crate) struct Day {
     p_run_id: String,
     p_day: String,
     p_schedule_key: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetCourseAccessPreparedInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Access {
+pub(crate) struct Access {
     p_run_id: String,
     p_access_key: String,
     p_prepared: bool,

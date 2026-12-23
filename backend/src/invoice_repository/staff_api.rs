@@ -9,9 +9,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 mod clock_dao;
-mod favourites;
+pub(crate) mod favourites;
 mod service;
-mod time_actions;
+pub(crate) mod time_actions;
 pub use clock_dao::clock_hooks;
 mod time_dao;
 mod timesheets;
@@ -59,11 +59,14 @@ async fn tickets(db: &mut PgConnection, p: Tickets) -> Result<Value> {
     assistance::tickets::inbox(db, serde_json::from_value(visible).map_err(|_| BAD)?).await
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TimesheetsInput"))]
 #[serde(deny_unknown_fields)]
-struct Period {
+pub(crate) struct Period {
     p_from: String,
     p_until: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_all: bool,
 }
 fn day(s: &str) -> Result<Date> {
@@ -74,8 +77,10 @@ fn day(s: &str) -> Result<Date> {
     Ok(date)
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "QueueMailConnectionTestInput"))]
 #[serde(deny_unknown_fields)]
-struct Mail {
+pub(crate) struct Mail {
     p_protocol: String,
 }
 async fn mail(db: &mut PgConnection, p: Mail) -> Result<Value> {

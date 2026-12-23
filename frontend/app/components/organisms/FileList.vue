@@ -22,13 +22,13 @@ defineEmits<{
 <template>
   <Card accent="pink" class="min-w-0 overflow-hidden rounded-2xl p-0">
     <ul class="divide-y divide-hairline/80">
-      <li v-for="row in rows" :key="row.id">
+      <li v-for="row in rows" :key="row.id" class="list-row-virtual">
         <Button
           variant="ghost"
           shape="square"
           class="h-auto w-full justify-start gap-3 rounded-none p-4 text-left whitespace-normal"
           :aria-pressed="selecting ? selection.has(row.id) : selectedId === row.id"
-          :disabled="selecting && (batchActive || row.status !== 'clean' || !row.current_version_id)"
+          :disabled="selecting && batchActive"
           @click="selecting ? $emit('toggle', row) : $emit('inspect', row)"
         >
           <Badge v-if="selecting && selection.has(row.id)">Ausgewählt</Badge>

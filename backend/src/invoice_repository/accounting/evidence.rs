@@ -4,8 +4,10 @@ mod dao;
 use crate::invoice_repository::ordered_rows::InvoiceRank;
 use crate::invoice_repository::period::{elapsed, stamp};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DeliverySessionKeyInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Key {
+pub(crate) struct Key {
     p_session_id: String,
 }
 fn own() -> String {
@@ -15,13 +17,17 @@ fn limit() -> i64 {
     50
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DeliverySessionsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct List {
+pub(crate) struct List {
     #[serde(default = "own")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_scope: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 fn text<'a>(r: &'a PgRow, k: &str) -> Result<&'a str> {
@@ -139,7 +145,7 @@ pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
         json!({"items":rows.iter().map(|row| render(row,&selected)).collect::<Result<Vec<_>>>()?,"has_more":more}),
     )
 }
-pub(super) mod write;
+pub(crate) mod write;
 pub(super) async fn history(db: &mut PgConnection, p: Key) -> Result<Value> {
     let key = id(&p.p_session_id)?;
     load(db, &key).await?;

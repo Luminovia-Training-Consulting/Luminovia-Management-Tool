@@ -7,11 +7,15 @@ use sqlx::{PgConnection, Row};
 mod dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademyTimetableInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Window {
+pub(crate) struct Window {
     p_from: String,
     p_until: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_after_start: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_after_id: Option<String>,
 }
 

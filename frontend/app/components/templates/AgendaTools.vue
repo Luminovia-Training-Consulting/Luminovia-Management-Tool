@@ -12,6 +12,7 @@ const AgendaTransfer = defineAsyncComponent(() => import('./AgendaTransfer.vue')
 const AgendaFeeds = defineAsyncComponent(() => import('./AgendaFeeds.vue'))
 const AgendaEvents = defineAsyncComponent(() => import('./AgendaEvents.vue'))
 const AgendaInvites = defineAsyncComponent(() => import('./AgendaInvites.vue'))
+const AgendaAvailability = defineAsyncComponent(() => import('./AgendaAvailability.vue'))
 defineProps<{ day: string; from: Date; to: Date }>()
 defineEmits<{ changed: []; colors: [palette: Palette] }>()
 const zone = defineModel<string>('zone', { required: true })
@@ -19,6 +20,7 @@ const { permissions } = usePortalAuth()
 const labels = {
   events: 'Veranstaltungen verwalten',
   invitations: 'Meine Einladungen',
+  availability: 'Verfügbarkeiten',
   transfer: 'Import und Export',
   feeds: 'Kalenderabos',
   colors: 'Kalenderfarben',
@@ -89,6 +91,13 @@ const zones = [
       <AgendaInvites :key="direct" :direct="direct" />
     </template>
     <AgendaTransfer v-else-if="panel === 'transfer'" :day="day" :zone="zone" @changed="$emit('changed')" />
+    <AgendaAvailability
+      v-else-if="panel === 'availability'"
+      :from="from"
+      :to="to"
+      :zone="zone"
+      @changed="$emit('changed')"
+    />
     <AgendaFeeds v-else-if="panel === 'feeds'" />
     <AgendaColors v-else-if="panel === 'colors'" @saved="$emit('colors', $event)" />
   </PanelDrawer>

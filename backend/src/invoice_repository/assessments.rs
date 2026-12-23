@@ -68,7 +68,7 @@ pub(super) mod layout {
             .collect()
     }
 }
-mod quiz;
+pub(crate) mod quiz;
 pub(super) use quiz::quiz_slot_signatures;
 mod wire_read_dao;
 mod written;

@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, onMounted, onUnmounted } from 'vue'
-import { DateTime } from 'luxon'
+import { computed, onMounted, onScopeDispose, onUnmounted, ref, shallowRef } from 'vue'
 import { RotateCcw, Trash2 } from 'lucide-vue-next'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import {
@@ -13,6 +12,8 @@ import {
   auditRange,
   type AuditPage,
 } from '~/lib/admin-audit'
+import { downloadCsv } from '~/lib/csv-export'
+import { deCollator, getDateTimeFormatter } from '~/lib/format-cache'
 import type { DocumentCursor } from '~/lib/profile'
 import { saveBlob } from '~/lib/document-download'
 import Alert from '~/components/ui/Alert.vue'
@@ -23,6 +24,7 @@ import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import Card from '~/components/ui/Card.vue'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -42,6 +44,28 @@ const clearOpen = ref(false)
 const clearConfirmed = ref(false)
 const clearing = ref(false)
 const clearError = ref('')
+let activeController: AbortController | undefined
+let activeKind: 'silent' | 'user' | 'export' | undefined
+
+function abortActive() {
+  activeController?.abort()
+  activeController = undefined
+  activeKind = undefined
+}
+onScopeDispose(abortActive)
+
+const auditTimeFormatter = computed(() =>
+  getDateTimeFormatter('de-DE', {
+    dateStyle: 'medium',
+    timeStyle: 'medium',
+    timeZone: applied.value.zone,
+  }),
+)
+
+function formatTimestamp(iso: string): string {
+  const ms = Date.parse(iso)
+  return Number.isNaN(ms) ? iso : auditTimeFormatter.value.format(new Date(ms))
+}
 
 const activeFilterCount = computed(() => {
   let count = 0
@@ -55,13 +79,13 @@ const activeFilterCount = computed(() => {
 const actionOptions = computed(() =>
   knownActions.value
     .map((name) => ({ value: name, ...formatAuditAction(name) }))
-    .sort((a, b) => a.label.localeCompare(b.label, 'de')),
+    .sort((a, b) => deCollator.compare(a.label, b.label)),
 )
 
 function mergeActions(incoming: string[]) {
   if (!incoming.length) return
   const merged = new Set([...knownActions.value, ...incoming])
-  knownActions.value = [...merged].sort()
+  knownActions.value = [...merged].sort((a, b) => deCollator.compare(a, b))
 }
 
 function resetFilters() {
@@ -70,7 +94,8 @@ function resetFilters() {
 }
 
 async function load(cursors: DocumentCursor[] = stack.value, change = false, silent = false) {
-  if (busy.value || clearing.value) return
+  if (clearing.value) return
+  if (silent && activeController) return
   const filter = change ? { ...draft.value } : applied.value
   warning.value = ''
   if (!silent) notice.value = ''
@@ -80,20 +105,25 @@ async function load(cursors: DocumentCursor[] = stack.value, change = false, sil
     warning.value = 'Bitte wähle einen gültigen Zeitraum bis 93 Tage.'
     return
   }
+  abortActive()
+  const ctrl = new AbortController()
+  activeController = ctrl
+  activeKind = silent ? 'silent' : 'user'
+  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
   busy.value = true
   if (!silent) {
     error.value = undefined
   }
   try {
-    const result = await auditPage(props.ctx, auditRange(filter), cursors.at(-1))
-    if (props.ctx.signal.aborted) return
+    const result = await auditPage({ ...props.ctx, signal }, auditRange(filter), cursors.at(-1))
+    if (signal.aborted) return
     data.value = result
     mergeActions(result.actions)
     canClear.value = result.can_clear
     applied.value = filter
     stack.value = cursors
   } catch (cause) {
-    if (props.ctx.signal.aborted) return
+    if (signal.aborted) return
     const kind = adminFailure(cause)
     if (kind === 'denied') {
       data.value = undefined
@@ -104,11 +134,20 @@ async function load(cursors: DocumentCursor[] = stack.value, change = false, sil
       error.value = kind
     }
   } finally {
-    busy.value = false
+    if (activeController === ctrl) {
+      activeController = undefined
+      activeKind = undefined
+      busy.value = false
+    }
   }
 }
 function refresh() {
-  if (!busy.value && !clearing.value && document.visibilityState === 'visible') {
+  if (
+    !clearing.value &&
+    activeKind !== 'user' &&
+    activeKind !== 'export' &&
+    document.visibilityState === 'visible'
+  ) {
     void load(stack.value, false, true)
   }
 }
@@ -119,6 +158,7 @@ function openClearDialog() {
 }
 async function confirmClear() {
   if (clearing.value || !canClear.value || !clearConfirmed.value) return
+  abortActive()
   clearing.value = true
   clearError.value = ''
   notice.value = ''
@@ -158,18 +198,57 @@ onMounted(() => {
   window.addEventListener('focus', refresh)
 })
 onUnmounted(() => window.removeEventListener('focus', refresh))
-async function download() {
-  if (busy.value || clearing.value || !data.value) return
+async function download(format: 'json' | 'csv') {
+  if (clearing.value || !data.value || activeKind === 'export') return
+  abortActive()
+  const ctrl = new AbortController()
+  activeController = ctrl
+  activeKind = 'export'
+  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
   busy.value = true
   warning.value = ''
   try {
-    const result = await auditExport(props.ctx, auditRange(applied.value))
-    if (!props.ctx.signal.aborted)
+    const result = await auditExport({ ...props.ctx, signal }, auditRange(applied.value))
+    if (signal.aborted) return
+    if (format === 'json') {
       saveBlob(
         new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }),
         'Aktivitaeten-' + applied.value.from + '.json',
       )
+    } else {
+      downloadCsv(
+        'Aktivitaeten-' + applied.value.from + '.csv',
+        [
+          'Zeitpunkt',
+          'Akteur',
+          'Aktion',
+          'Kategorie',
+          'Technischer Schlüssel',
+          'Ressourcentyp',
+          'Ressourcen-ID',
+          'Geänderte Felder',
+          'Betrag',
+          'Währung',
+        ],
+        result.items.map((item) => {
+          const meta = formatAuditAction(item.action)
+          return [
+            formatTimestamp(item.created_at),
+            item.actor_name || '',
+            meta.label,
+            meta.category,
+            item.action,
+            formatResourceKind(item.resource_kind),
+            item.resource_id ?? '',
+            item.changed_fields?.filter(Boolean).join(', ') ?? '',
+            item.payment?.amount ?? '',
+            item.payment?.currency ?? '',
+          ]
+        }),
+      )
+    }
   } catch (cause) {
+    if (signal.aborted) return
     if (adminFailure(cause) === 'denied') {
       data.value = undefined
       knownActions.value = []
@@ -181,7 +260,11 @@ async function download() {
           ? 'Mehr als 1.000 Einträge. Bitte schränke den Filter ein.'
           : 'Export konnte nicht geladen werden.'
   } finally {
-    busy.value = false
+    if (activeController === ctrl) {
+      activeController = undefined
+      activeKind = undefined
+      busy.value = false
+    }
   }
 }
 </script>
@@ -250,12 +333,17 @@ async function download() {
           <Badge v-if="activeFilterCount > 0" variant="info" class="tabular-nums">
             {{ activeFilterCount }} Filter aktiv
           </Badge>
-          <Button
-            variant="outline"
-            shape="pill"
+          <ExportButton
+            format="json"
             :disabled="busy || clearing || !data?.items.length"
-            @click="download"
-            >Gefiltertes JSON laden</Button
+            @click="download('json')"
+            >Gefiltertes JSON laden</ExportButton
+          >
+          <ExportButton
+            format="csv"
+            :disabled="busy || clearing || !data?.items.length"
+            @click="download('csv')"
+            >CSV exportieren</ExportButton
           >
         </div>
       </form>
@@ -285,7 +373,11 @@ async function download() {
       />
       <Card v-else accent="lilac" class="min-w-0 overflow-hidden rounded-2xl p-0"
         ><ol class="divide-y divide-hairline/80" :aria-busy="busy">
-          <li v-for="item in data.items" :key="item.id" class="grid gap-1.5 p-4 text-sm wrap-anywhere">
+          <li
+            v-for="item in data.items"
+            :key="item.id"
+            class="list-row-virtual grid gap-1.5 p-4 text-sm wrap-anywhere"
+          >
             <div class="flex flex-wrap items-center gap-2">
               <strong>{{ formatAuditAction(item.action).label }}</strong>
               <Badge :variant="formatAuditAction(item.action).variant">
@@ -298,10 +390,7 @@ async function download() {
               >
             </div>
             <span class="tabular-nums"
-              >{{ item.actor_name || '–' }} ·
-              {{
-                DateTime.fromISO(item.created_at).setZone(applied.zone).toFormat('dd.MM.yyyy HH:mm:ss')
-              }}</span
+              >{{ item.actor_name || '–' }} · {{ formatTimestamp(item.created_at) }}</span
             >
             <span v-if="item.resource_id" class="flex flex-wrap items-center gap-1.5 text-muted-foreground">
               <span v-if="item.resource_kind">{{ formatResourceKind(item.resource_kind) }}</span>

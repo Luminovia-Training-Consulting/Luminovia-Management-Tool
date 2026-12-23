@@ -6,10 +6,15 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 const FinanceInvoiceEditor = defineAsyncComponent(
   () => import('~/components/organisms/FinanceInvoiceEditor.vue'),
 )
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 import FinanceInvoiceReview from '~/components/organisms/FinanceInvoiceReview.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Button from '~/components/ui/Button.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import { financeError, type FinanceMode, type FinanceInvoice, type FinanceError } from '~/lib/finance'
 import {
   invoiceChoices,
@@ -47,6 +52,9 @@ const failure = ref<FinanceError | 'loading' | undefined>('loading')
 const error = ref('')
 const busy = ref(false)
 const uploading = ref(false)
+const canDeleteInvoice = ref(false)
+const deletingOpen = ref(false)
+const deletionCtx = shallowRef<DeletionContext>()
 const now = new Date()
 const draft = ref<InvoiceDraft>({
   claims: [],
@@ -69,10 +77,24 @@ function context(): FinanceContext {
 }
 async function load() {
   failure.value = 'loading'
+  canDeleteInvoice.value = false
+  deletionCtx.value = undefined
   try {
     const ctx = context()
-    if (props.invoiceId) record.value = await currentInvoice(ctx, props.mode, props.invoiceId)
-    else {
+    if (props.invoiceId) {
+      record.value = await currentInvoice(ctx, props.mode, props.invoiceId)
+      if (props.mode === 'staff' && !signal.aborted) {
+        try {
+          const access = await deletionAccess({ client: ctx.client, session: ctx.session, signal })
+          if (!signal.aborted && access.can_admin && access.kinds.includes('invoice')) {
+            canDeleteInvoice.value = true
+            deletionCtx.value = { client: ctx.client, session: ctx.session, signal }
+          }
+        } catch {
+          canDeleteInvoice.value = false
+        }
+      }
+    } else {
       if (props.mode !== 'personal') throw new Error('session_changed')
       choices.value = await invoiceChoices(ctx)
       if (props.claim && choices.value.some((item) => item.claim_id === props.claim))
@@ -221,7 +243,28 @@ onScopeDispose(() => controller.abort())
       @upload="upload"
       @submit="submit"
     />
+    <div v-if="record && canDeleteInvoice" class="mt-4 border-t border-hairline/80 pt-4">
+      <Button
+        variant="outline"
+        shape="pill"
+        class="text-danger"
+        :disabled="busy"
+        @click="deletingOpen = true"
+      >
+        Rechnung endgültig löschen
+      </Button>
+    </div>
     <Alert v-if="busy" tone="info" class="mt-4">Vorgang läuft …</Alert>
     <Alert v-if="error" tone="destructive" class="mt-4">{{ error }}</Alert>
+    <PermanentDeletionDialog
+      v-if="record && deletionCtx && deletingOpen"
+      :open="deletingOpen"
+      :ctx="deletionCtx"
+      kind="invoice"
+      :target-id="record.id"
+      :target-label="record.number"
+      @update:open="deletingOpen = $event"
+      @deleted="emit('saved', 'Rechnung ' + record.number + ' endgültig gelöscht.')"
+    />
   </PanelDrawer>
 </template>

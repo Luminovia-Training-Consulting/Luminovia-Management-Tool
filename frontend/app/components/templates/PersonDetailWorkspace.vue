@@ -9,6 +9,7 @@ import {
   MessageSquare,
   MoreHorizontal,
   Pencil,
+  Star,
   Trash2,
   UserCog,
 } from 'lucide-vue-next'
@@ -17,15 +18,20 @@ import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PeopleEvidence from '~/components/templates/PeopleEvidence.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
+import Label from '~/components/ui/Label.vue'
+import Textarea from '~/components/ui/Textarea.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadDocument } from '~/lib/document-download'
 import { deletionAccess } from '~/lib/entity-removal'
 import { editProfileAllowed } from '~/lib/managed-account'
+import { sessionRequest } from '~/lib/order-request'
 import { readAccounts, type Person } from '~/lib/people-directory'
 import { evidenceAllowed, type PeopleContext, type PersonDetails } from '~/lib/people-details'
 import { readProfileRoles } from '~/lib/profile'
@@ -38,6 +44,25 @@ const PermanentDeletionDialog = defineAsyncComponent(
 const PeopleManaged = defineAsyncComponent(() => import('~/components/templates/PeopleManaged.vue'))
 
 type ProfileDocumentRef = { id: string; current_version_id: string; name: string }
+
+const receivedRatingSchema = z.object({
+  id: z.string(),
+  stars: z.number().int().min(1).max(5),
+  comment: z.string(),
+})
+const personRatingSchema = z.union([
+  z.null(),
+  z.object({
+    stars: z.number().int().min(1).max(5).nullable(),
+    comment: z.string(),
+    received: z.array(receivedRatingSchema).optional(),
+  }),
+])
+const savedRatingSchema = z.object({
+  stars: z.number().int().min(1).max(5),
+  comment: z.string(),
+})
+type PersonRatingState = z.infer<typeof personRatingSchema>
 
 const route = useRoute()
 const config = useRuntimeConfig().public
@@ -55,7 +80,29 @@ const canDeleteAccount = ref(false)
 const deleteDialogOpen = ref(false)
 const profileDialogOpen = ref(false)
 const profileBusy = ref(false)
+const ratingOpen = ref(false)
+const ratingLoaded = ref(false)
+const ratingLoading = ref(false)
+const ratingSaving = ref(false)
+const ratingError = ref<'denied' | 'unavailable'>()
+const ratingFeedback = ref<{ tone: 'success' | 'destructive'; text: string }>()
+const ratingData = shallowRef<PersonRatingState>()
+const ratingDraftStars = ref<number>(0)
+const ratingDraftComment = ref('')
 const isSelf = computed(() => Boolean(user.value && user.value === session.value?.user.id))
+const canShowRating = computed(
+  () =>
+    isSelf.value ||
+    permissions.value.includes('users.manage') ||
+    Boolean(ctx.value?.roles.some((role) => role === 'admin' || role === 'owner' || role === 'management')),
+)
+const ratingChanged = computed(() => {
+  const current = ratingData.value
+  if (!current || ratingDraftStars.value < 1 || ratingDraftStars.value > 5) return false
+  return (
+    current.stars !== ratingDraftStars.value || current.comment.trim() !== ratingDraftComment.value.trim()
+  )
+})
 
 const profileCertificates = computed<ProfileDocumentRef[]>(() => {
   const value = loadedDetails.value
@@ -112,6 +159,15 @@ watch(
     deleteDialogOpen.value = false
     profileDialogOpen.value = false
     profileBusy.value = false
+    ratingOpen.value = false
+    ratingLoaded.value = false
+    ratingLoading.value = false
+    ratingSaving.value = false
+    ratingError.value = undefined
+    ratingFeedback.value = undefined
+    ratingData.value = undefined
+    ratingDraftStars.value = 0
+    ratingDraftComment.value = ''
     user.value = z.uuid().safeParse(route.params.id).data
     if (!session.value || !client || !user.value) return
     if (
@@ -183,6 +239,96 @@ watch(
   },
   { immediate: true, flush: 'sync' },
 )
+
+async function loadPersonRating() {
+  const active = ctx.value
+  const targetId = user.value
+  if (!active || !targetId || active.signal.aborted || ratingLoading.value) return
+  ratingLoading.value = true
+  ratingError.value = undefined
+  ratingFeedback.value = undefined
+  try {
+    const raw = await sessionRequest(
+      active.client,
+      active.session,
+      'person_rating',
+      { p_person_id: targetId },
+      active.signal,
+    )
+    if (active.signal.aborted || user.value !== targetId) return
+    const parsed = personRatingSchema.parse(raw)
+    ratingData.value = parsed
+    ratingLoaded.value = true
+    if (parsed && !isSelf.value) {
+      ratingDraftStars.value = parsed.stars ?? 0
+      ratingDraftComment.value = parsed.comment
+    }
+  } catch (cause) {
+    if (active.signal.aborted || user.value !== targetId) return
+    const status =
+      typeof cause === 'object' && cause !== null && 'status' in cause ? Number(cause.status) : undefined
+    const code = typeof cause === 'object' && cause !== null && 'code' in cause ? String(cause.code) : ''
+    ratingError.value = status === 401 || status === 403 || code === '42501' ? 'denied' : 'unavailable'
+  } finally {
+    if (!active.signal.aborted) ratingLoading.value = false
+  }
+}
+
+function onRatingToggle(open: boolean) {
+  ratingOpen.value = open
+  if (open && !ratingLoaded.value && !ratingLoading.value) void loadPersonRating()
+}
+
+async function savePersonRating() {
+  const active = ctx.value
+  const targetId = user.value
+  if (!active || !targetId || isSelf.value || active.signal.aborted || ratingSaving.value) return
+  if (ratingDraftStars.value < 1 || ratingDraftStars.value > 5) {
+    ratingFeedback.value = { tone: 'destructive', text: 'Bitte wähle 1 bis 5 Sterne.' }
+    return
+  }
+  const comment = ratingDraftComment.value.trim()
+  if (comment.length > 2000 || comment.includes('\0')) {
+    ratingFeedback.value = {
+      tone: 'destructive',
+      text: 'Die Notiz darf höchstens 2.000 Zeichen ohne Nullzeichen enthalten.',
+    }
+    return
+  }
+  ratingSaving.value = true
+  ratingFeedback.value = undefined
+  try {
+    const raw = await sessionRequest(
+      active.client,
+      active.session,
+      'save_person_rating',
+      { p_person_id: targetId, p_stars: ratingDraftStars.value, p_comment: comment || null },
+      active.signal,
+    )
+    if (active.signal.aborted || user.value !== targetId) return
+    const saved = savedRatingSchema.parse(raw)
+    ratingData.value = saved
+    ratingDraftStars.value = saved.stars
+    ratingDraftComment.value = saved.comment
+    ratingFeedback.value = { tone: 'success', text: 'Interne Bewertung gespeichert.' }
+  } catch (cause) {
+    if (active.signal.aborted || user.value !== targetId) return
+    const status =
+      typeof cause === 'object' && cause !== null && 'status' in cause ? Number(cause.status) : undefined
+    const code = typeof cause === 'object' && cause !== null && 'code' in cause ? String(cause.code) : ''
+    ratingFeedback.value = {
+      tone: 'destructive',
+      text:
+        status === 401 || status === 403 || code === '42501'
+          ? 'Keine Berechtigung zum Speichern dieser Bewertung.'
+          : status === 400
+            ? 'Bewertung ungültig. Bitte prüfe Sterne (1–5) und Notiz (max. 2.000 Zeichen).'
+            : 'Bewertung konnte nicht gespeichert werden.',
+    }
+  } finally {
+    if (!active.signal.aborted) ratingSaving.value = false
+  }
+}
 
 function onLoaded(details: PersonDetails) {
   loadedDetails.value = details
@@ -354,6 +500,109 @@ function onAccountDeleted() {
       </div>
       <PeopleEvidence :ctx="ctx" :person="accountPerson" hide-heading />
     </Card>
+    <Disclosure
+      v-if="canShowRating"
+      label="Interne Bewertung & Notiz"
+      :open="ratingOpen"
+      @update:open="onRatingToggle"
+    >
+      <template #icon>
+        <Star class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </template>
+      <div class="grid min-w-0 gap-4">
+        <AsyncState v-if="ratingLoading" state="loading" />
+        <AsyncState v-else-if="ratingError" :state="ratingError" @retry="loadPersonRating" />
+        <template v-else-if="isSelf">
+          <p v-if="!ratingData?.received?.length" class="text-sm text-muted-foreground">
+            Noch keine Bewertungen erhalten.
+          </p>
+          <ul v-else class="divide-y divide-hairline">
+            <li
+              v-for="item in ratingData.received"
+              :key="item.id"
+              class="grid gap-1.5 py-3 first:pt-0 last:pb-0"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <Badge variant="warning" class="tabular-nums">{{ item.stars }} / 5</Badge>
+                <div class="flex items-center gap-0.5" :aria-label="`${item.stars} von 5 Sternen`">
+                  <Star
+                    v-for="n in 5"
+                    :key="n"
+                    class="size-3.5"
+                    :class="n <= item.stars ? 'fill-current text-warning' : 'text-muted-foreground/40'"
+                    aria-hidden="true"
+                  />
+                </div>
+              </div>
+              <p v-if="item.comment" class="text-sm wrap-anywhere">{{ item.comment }}</p>
+              <p v-else class="text-xs text-muted-foreground">Keine Notiz hinterlegt.</p>
+            </li>
+          </ul>
+        </template>
+        <p v-else-if="ratingData === null" class="text-sm text-muted-foreground">
+          Du bist für eine interne Bewertung dieses Profils nicht freigegeben.
+        </p>
+        <form v-else-if="ratingData" class="grid min-w-0 gap-4" @submit.prevent="savePersonRating">
+          <div class="grid gap-2">
+            <Label>Bewertung (1–5 Sterne)</Label>
+            <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sternebewertung">
+              <Button
+                v-for="n in 5"
+                :key="n"
+                type="button"
+                size="icon-sm"
+                shape="pill"
+                :variant="ratingDraftStars === n ? 'default' : 'outline'"
+                :aria-label="`${n} von 5 Sternen`"
+                :aria-pressed="ratingDraftStars === n"
+                :disabled="ratingSaving"
+                @click="ratingDraftStars = n"
+              >
+                <Star
+                  class="size-4"
+                  :class="n <= ratingDraftStars ? 'fill-current' : ''"
+                  aria-hidden="true"
+                />
+              </Button>
+              <span v-if="ratingDraftStars" class="ms-2 text-sm text-muted-foreground tabular-nums">
+                {{ ratingDraftStars }} / 5
+              </span>
+            </div>
+          </div>
+          <div class="grid gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <Label for="person-internal-rating-note">Interne Notiz</Label>
+              <span class="text-xs text-muted-foreground tabular-nums">
+                {{ ratingDraftComment.length }} / 2000
+              </span>
+            </div>
+            <Textarea
+              id="person-internal-rating-note"
+              v-model="ratingDraftComment"
+              maxlength="2000"
+              placeholder="Interne Beobachtungen oder Hinweise erfassen …"
+              :disabled="ratingSaving"
+            />
+          </div>
+          <Alert v-if="ratingFeedback" :tone="ratingFeedback.tone">{{ ratingFeedback.text }}</Alert>
+          <div class="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              shape="pill"
+              :disabled="
+                ratingSaving ||
+                ratingDraftStars < 1 ||
+                ratingDraftStars > 5 ||
+                ratingDraftComment.trim().length > 2000 ||
+                !ratingChanged
+              "
+            >
+              {{ ratingSaving ? 'Wird gespeichert …' : 'Bewertung speichern' }}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </Disclosure>
     <Dialog
       v-if="accountPerson && profileDialogOpen"
       :open="profileDialogOpen"
@@ -367,6 +616,7 @@ function onAccountDeleted() {
         :person="accountPerson"
         @busy="profileBusy = $event"
         @saved="onProfileSaved"
+        @cancel="profileDialogOpen = false"
       />
     </Dialog>
     <PermanentDeletionDialog

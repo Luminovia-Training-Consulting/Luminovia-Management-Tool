@@ -4,13 +4,14 @@ import AgendaSummary from '~/components/molecules/AgendaSummary.vue'
 import Button from '~/components/ui/Button.vue'
 import type { Appointment } from '~/lib/agenda'
 import { tone, tones, type Palette } from '~/lib/agenda-display'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 const props = defineProps<{ items: Appointment[]; zone?: string; palette?: Palette }>()
 defineEmits<{ select: [Appointment] }>()
-const endDate = computed(
-  () => new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', timeZone: props.zone }),
+const endDate = computed(() =>
+  getDateTimeFormatter('de-DE', { day: 'numeric', month: 'short', timeZone: props.zone }),
 )
-const time = computed(() => new Intl.DateTimeFormat('de-DE', { timeStyle: 'short', timeZone: props.zone }))
-const day = computed(() => new Intl.DateTimeFormat('de-DE', { dateStyle: 'full', timeZone: props.zone }))
+const time = computed(() => getDateTimeFormatter('de-DE', { timeStyle: 'short', timeZone: props.zone }))
+const day = computed(() => getDateTimeFormatter('de-DE', { dateStyle: 'full', timeZone: props.zone }))
 const groups = computed(() => Object.groupBy(props.items, (x) => day.value.format(new Date(x.start))))
 function colours(item: Appointment) {
   return tones[tone(item, props.palette)]

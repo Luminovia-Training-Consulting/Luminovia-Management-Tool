@@ -27,8 +27,10 @@ super::api_routes::api_routes! {
  Receipt(Receipt),"expense_receipt_download",false,receipt;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ExpenseReceiptDownloadInput"))]
 #[serde(deny_unknown_fields)]
-struct Receipt {
+pub(crate) struct Receipt {
     p_expense_id: String,
     p_version_id: String,
 }
@@ -64,13 +66,6 @@ fn date(s: &str) -> Result<Date> {
     Ok(date)
 }
 
-macro_rules! submission_args{
- ($name:ident,$($field:ident:$ty:ty),+)=>{
- #[derive(Deserialize)]
- #[serde(deny_unknown_fields)]
- struct $name{p_client_id:String,p_number:String,p_document_version_id:String,p_issued_on:String,$($field:$ty),+}
- }
-}
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts-bindings", ts(rename = "SubmitInvoiceInput"))]
@@ -84,8 +79,28 @@ pub(crate) struct Standard {
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_due_on: Option<String>,
 }
-submission_args!(Exception,p_exception_id:String);
-submission_args!(Series,p_approval_id:String);
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SubmitExceptionInvoiceInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Exception {
+    p_client_id: String,
+    p_number: String,
+    p_document_version_id: String,
+    p_issued_on: String,
+    p_exception_id: String,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SubmitInvoiceSeriesEntryInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Series {
+    p_client_id: String,
+    p_number: String,
+    p_document_version_id: String,
+    p_issued_on: String,
+    p_approval_id: String,
+}
 
 enum Source {
     Claims { ids: Vec<String>, due: String },

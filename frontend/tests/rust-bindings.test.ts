@@ -240,7 +240,7 @@ describe('generated ts-rs 12.0.1 Rust contracts', () => {
     expect(taxonomy.p_include_archived).toBe(false)
   })
 
-  it('covers every literal frontend .rpc, scopedRpc, sessionRequest, and exchangeRpc name in NativeRpcRequestMap', async () => {
+  it('covers every literal frontend .rpc and wrapper RPC name in NativeRpcRequestMap', async () => {
     const { readdir, readFile } = await import('node:fs/promises')
     const { join } = await import('node:path')
     const root = new URL('..', import.meta.url).pathname
@@ -262,17 +262,33 @@ describe('generated ts-rs 12.0.1 Rust contracts', () => {
       return files
     }
 
+    const arg = String.raw`(?:\{[^}]*\}|[^,]+)`
     const patterns = [
       /\.rpc\(\s*['"]([a-z0-9_]+)['"]/g,
-      /\bscopedRpc\(\s*[^,]+,\s*['"]([a-z0-9_]+)['"]/g,
-      /\bsessionRequest\(\s*[^,]+,\s*[^,]+,\s*['"]([a-z0-9_]+)['"]/g,
-      /\bexchangeRpc\(\s*[^,]+,\s*['"]([a-z0-9_]+)['"]/g,
+      new RegExp(String.raw`\bscopedRpc\(\s*${arg},\s*['"]([a-z0-9_]+)['"]`, 'g'),
+      new RegExp(String.raw`\bsessionRequest\(\s*${arg},\s*${arg},\s*['"]([a-z0-9_]+)['"]`, 'g'),
+      new RegExp(String.raw`\bexchangeRpc\(\s*${arg},\s*['"]([a-z0-9_]+)['"]`, 'g'),
+      new RegExp(String.raw`\bcourseRpc\(\s*${arg},\s*['"]([a-z0-9_]+)['"]`, 'g'),
+      new RegExp(String.raw`\bacademyRpc\(\s*${arg},\s*['"]([a-z0-9_]+)['"]`, 'g'),
+      new RegExp(String.raw`\bportalRpc\(\s*${arg},\s*['"]([a-z0-9_]+)['"]`, 'g'),
+      new RegExp(String.raw`\bworkspaceRpc\(\s*${arg},\s*['"]([a-z0-9_]+)['"]`, 'g'),
+      new RegExp(String.raw`\brpcCall\(\s*${arg},\s*['"]([a-z0-9_]+)['"]`, 'g'),
     ]
+    const localLibWrapperPattern = new RegExp(
+      String.raw`\b(?:rpc|request)\(\s*(?:${arg},\s*)?['"]([a-z0-9_]+)['"]`,
+      'g',
+    )
+    const libRoot = join(root, 'app/lib')
     const discovered = new Set<string>()
     for (const file of [...(await walk(join(root, 'app'))), ...(await walk(join(root, 'shared')))]) {
       const source = await readFile(file, 'utf8')
       for (const pattern of patterns) {
         for (const match of source.matchAll(pattern)) {
+          if (match[1]) discovered.add(match[1])
+        }
+      }
+      if (file.startsWith(libRoot) && /\.rpc\(/.test(source)) {
+        for (const match of source.matchAll(localLibWrapperPattern)) {
           if (match[1]) discovered.add(match[1])
         }
       }

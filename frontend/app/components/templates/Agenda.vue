@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, defineAsyncComponent, watch } from 'vue'
 import { useRoute, useRouter } from '#app'
+import { CalendarClock } from 'lucide-vue-next'
 import { z } from 'zod'
 import { DateTime } from 'luxon'
 import { getDateTimeFormatter } from '~/lib/format-cache'
@@ -24,6 +25,8 @@ import {
   type Appointment,
 } from '~/lib/agenda'
 import Alert from '~/components/ui/Alert.vue'
+import Button from '~/components/ui/Button.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import DateToolbar from '~/components/molecules/DateToolbar.vue'
 import AgendaSearchBar from '~/components/molecules/AgendaSearchBar.vue'
 import AgendaCompactHeader from '~/components/molecules/AgendaCompactHeader.vue'
@@ -34,8 +37,10 @@ import { useCourseQuery } from '~/composables/useCourseQuery'
 
 const AppointmentEditor = defineAsyncComponent(() => import('~/components/templates/AppointmentEditor.vue'))
 const AgendaTools = defineAsyncComponent(() => import('./AgendaTools.vue'))
+const AgendaAvailability = defineAsyncComponent(() => import('./AgendaAvailability.vue'))
 
 const props = defineProps<{ compact?: boolean }>()
+const availabilityOpen = ref(false)
 const client = usePortal()
 const { session, authenticated, permissions } = usePortalAuth()
 const route = useRoute()
@@ -268,6 +273,10 @@ watch(
           @refresh="refresh++"
           @clear-run="navigate(day, true, '')"
         >
+          <Button variant="outline" shape="pill" class="shrink-0" @click="availabilityOpen = true">
+            <CalendarClock class="size-4" aria-hidden="true" />
+            Verfügbarkeit &amp; Team
+          </Button>
           <AgendaTools
             :key="session?.user.id"
             v-model:zone="zone"
@@ -317,5 +326,20 @@ watch(
       @close="editor = undefined"
       @saved="completed"
     />
+    <Dialog
+      v-if="!props.compact"
+      v-model:open="availabilityOpen"
+      class="max-h-[92dvh] w-[min(64rem,calc(100%-2rem))]"
+      title="Verfügbarkeit & Team"
+      description="Eigene Verfügbarkeiten pflegen und freigegebene Team-Kapazitäten einsehen."
+    >
+      <AgendaAvailability
+        v-if="availabilityOpen"
+        :from="range.start"
+        :to="range.end"
+        :zone="zone"
+        @changed="toolsChanged"
+      />
+    </Dialog>
   </div>
 </template>

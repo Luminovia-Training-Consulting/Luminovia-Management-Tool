@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { JsonValue } from '../../shared/generated/rust'
 import type { TemplateContext } from './template-library'
 import type { CourseWorkspace } from './course-workspace'
 import { courseRpc } from './course-request'
@@ -139,11 +140,12 @@ export async function changeStudio(
   change: StudioChange,
 ) {
   if (!mayEdit(room, data, change.kind)) throw new Error('denied')
-  const payload: Record<string, unknown> = {
+  const payload: { [key: string]: JsonValue } = {
     published_version: data.published_version,
     draft_version: data.draft_version,
   }
-  if (change.kind === 'save_draft') payload.content = curriculum.parse(change.content)
+  if (change.kind === 'save_draft')
+    payload.content = JSON.parse(JSON.stringify(curriculum.parse(change.content))) as JsonValue
   if (change.kind === 'restore') {
     if (!data.versions.some((item) => item.version === change.source)) throw new Error('denied')
     payload.source_version = change.source

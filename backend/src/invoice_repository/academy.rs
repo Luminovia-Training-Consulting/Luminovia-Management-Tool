@@ -13,13 +13,13 @@ enum Relation {
     StaffChat,
 }
 
-mod administration;
+pub(crate) mod administration;
 pub use administration::academy_manage_delegation_hooks;
 mod chat;
-mod course_write;
-mod courses;
-mod instructors;
-mod member_roles;
+pub(crate) mod course_write;
+pub(crate) mod courses;
+pub(crate) mod instructors;
+pub(crate) mod member_roles;
 pub use member_roles::{
     academy_assignment_signatures, academy_enrolment_signature, academy_removal_signature,
     academy_role_hooks,
@@ -27,7 +27,7 @@ pub use member_roles::{
 mod reporting;
 pub(super) mod seat_revision;
 pub(super) mod seats;
-mod timetable;
+pub(crate) mod timetable;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -84,12 +84,16 @@ super::api_routes::api_routes! {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademyEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademyCourseInput"))]
 #[serde(deny_unknown_fields)]
-struct Course {
+pub(crate) struct Course {
     p_course_id: Option<String>,
 }
 

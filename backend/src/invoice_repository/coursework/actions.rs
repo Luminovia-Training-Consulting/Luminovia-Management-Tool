@@ -3,8 +3,10 @@ use crate::invoice_repository::learning_notices::Notice;
 #[path = "actions/dao.rs"]
 mod dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseAssignmentActionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Input {
+pub(crate) struct Input {
     p_run_id: String,
     p_assignment_id: String,
     p_action: String,

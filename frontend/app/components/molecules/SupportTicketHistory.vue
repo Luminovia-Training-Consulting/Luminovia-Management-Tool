@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import { actions, type Action, type SupportTicket } from '~/lib/support'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
@@ -25,13 +26,13 @@ const emit = defineEmits<{
       :key="entry.id"
       :accent="entry.internal ? 'yellow' : 'blue'"
       :surface="entry.internal ? 'tinted' : 'default'"
-      class="grid min-w-0 gap-1.5 rounded-2xl p-4 wrap-anywhere"
+      class="list-row-virtual grid min-w-0 gap-1.5 rounded-2xl p-4 wrap-anywhere"
     >
       <div v-if="entry.internal">
         <Badge variant="warning">Interne Notiz</Badge>
       </div>
       <span class="text-sm text-muted-foreground tabular-nums"
-        >{{ entry.author_name }} · {{ new Date(entry.created_at).toLocaleString('de') }}</span
+        >{{ entry.author_name }} · {{ formatDateTimeDe(entry.created_at) }}</span
       >
       <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ entry.body }}</p></Card
     >
@@ -52,8 +53,8 @@ const emit = defineEmits<{
   </div>
   <Disclosure v-if="events.length" label="Änderungshistorie">
     <ul class="grid gap-2 py-2 text-sm">
-      <li v-for="event in events" :key="event.id" class="tabular-nums wrap-anywhere">
-        {{ new Date(event.created_at).toLocaleString('de') }} · {{ event.actor_name }} ·
+      <li v-for="event in events" :key="event.id" class="list-row-virtual tabular-nums wrap-anywhere">
+        {{ formatDateTimeDe(event.created_at) }} · {{ event.actor_name }} ·
         {{ actions[event.action as Action] ?? event.action }} {{ event.new_status }} {{ event.reason }}
       </li>
     </ul>

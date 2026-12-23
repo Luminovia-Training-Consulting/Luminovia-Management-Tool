@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Building2, CalendarPlus, ReceiptText, Trash2 } from 'lucide-vue-next'
+import { Building2, CalendarPlus, Copy, ReceiptText, Trash2 } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { budgetUnits } from '~/lib/course-planning'
 import { formatCurrencyDe } from '~/lib/format-cache'
@@ -18,6 +18,7 @@ const props = withDefaults(
     reviewing: boolean
     removable: boolean
     saving: boolean
+    duplicating?: boolean
     checking: boolean
     plan?: TemplatePlan
     linked: { id: string }[]
@@ -27,6 +28,7 @@ const props = withDefaults(
     canPlan: false,
     ownerName: '',
     budget: null,
+    duplicating: false,
   },
 )
 
@@ -35,6 +37,7 @@ const confirmation = defineModel<string>('confirmation', { required: true })
 
 defineEmits<{
   edit: []
+  duplicate: [row: CourseTemplate]
   plan: [mode: 'single' | 'series']
   confirm: []
   cancelReview: []
@@ -54,6 +57,16 @@ const budgetText = computed(() => {
     <Button v-if="showActions" variant="outline" shape="pill" :disabled="saving" @click="$emit('edit')"
       >Vorlage bearbeiten</Button
     >
+    <Button
+      v-if="showActions && !reviewing"
+      variant="outline"
+      shape="pill"
+      :disabled="saving || duplicating"
+      @click="$emit('duplicate', selected)"
+    >
+      <Copy class="size-4" aria-hidden="true" />
+      {{ duplicating ? 'Wird dupliziert …' : 'Duplizieren' }}
+    </Button>
     <template v-if="canPlan && showActions && !selected.archived_at">
       <Button shape="pill" :disabled="saving" @click="$emit('plan', 'single')">Durchführung planen</Button>
       <Button variant="tinted" shape="pill" :disabled="saving" @click="$emit('plan', 'series')">

@@ -427,6 +427,7 @@ mod tests {
             "deletion_review/authority",
             "deletion_review/entities",
             "deletion_review/platform",
+            "oversight/system",
         ] {
             let file = Path::new(module).with_extension("rs");
             inspect(&file, &fs::read_to_string(root.join(&file))?)?;
@@ -1130,6 +1131,7 @@ mod tests {
             ("vacancies/dao.rs", 0),
             ("wiki/write/dao.rs", 0),
             ("workspace/state_dao.rs", 0),
+            ("oversight/system/dao.rs", 0),
         ] {
             let path = root.join(file);
             let source = fs::read_to_string(&path)?;

@@ -4,8 +4,10 @@ mod wire_read_dao;
 use crate::invoice_repository::chat_effects::Hide as ArchiveHide;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CreateDmInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Direct {
+pub(crate) struct Direct {
     p_user_id: String,
 }
 
@@ -61,8 +63,10 @@ pub(super) async fn general(db: &mut PgConnection, _: Empty) -> Result<Value> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "UpdateChatGroupSettingsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Settings {
+pub(crate) struct Settings {
     p_room_id: String,
     p_title: String,
     p_description: String,
@@ -176,11 +180,14 @@ pub(super) async fn retention(db: &mut PgConnection, p: Retention) -> Result<Val
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReactToMessageInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Reaction {
+pub(crate) struct Reaction {
     p_message_id: String,
     p_emoji: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_remove: bool,
 }
 
@@ -198,8 +205,10 @@ pub(super) async fn react(db: &mut PgConnection, p: Reaction) -> Result<Value> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "HideChatMessageInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Hide {
+pub(crate) struct Hide {
     p_message_id: String,
 }
 

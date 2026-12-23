@@ -55,7 +55,7 @@ const managedDetailsSchema = z.object({
 })
 
 const { ctx, person } = defineProps<{ ctx: PeopleContext; person: Person }>()
-const emit = defineEmits<{ busy: [value: boolean]; saved: [] }>()
+const emit = defineEmits<{ busy: [value: boolean]; saved: []; cancel: [] }>()
 
 const fieldId = useId()
 const zones = Intl.supportedValuesOf('timeZone')
@@ -376,6 +376,11 @@ function resetDraft() {
   noticeMessage.value = ''
 }
 
+function cancelEdit() {
+  resetDraft()
+  emit('cancel')
+}
+
 onMounted(() => void load())
 </script>
 
@@ -613,7 +618,9 @@ onMounted(() => void load())
           <Save aria-hidden="true" />Speichern
         </Button>
         <Button variant="outline" shape="pill" :disabled="busy" @click="load()">Neu laden</Button>
-        <Button variant="outline" shape="pill" :disabled="busy" @click="resetDraft">Abbrechen</Button>
+        <Button type="button" variant="outline" shape="pill" :disabled="busy" @click="cancelEdit"
+          >Abbrechen</Button
+        >
       </div>
     </form>
   </Card>

@@ -3,8 +3,10 @@
 use super::*;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "MarkChatReadInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Read {
+pub(crate) struct Read {
     p_room_id: String,
     p_message_id: Option<String>,
     p_muted: Option<bool>,

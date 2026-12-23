@@ -1,24 +1,39 @@
 use super::*;
 use crate::invoice_repository::settlement::{Entry, Position};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ApplyCustomerInvoiceCreditNoteInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Apply {
+pub(crate) struct Apply {
     p_invoice_id: String,
     p_credit_note_id: String,
     p_reason: String,
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ReverseCustomerInvoiceCreditNoteInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Unapply {
+pub(crate) struct Unapply {
     p_invoice_id: String,
     p_application_id: String,
     p_reason: String,
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "RecordCustomerInvoicePaymentInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Pay {
+pub(crate) struct Pay {
     p_invoice_id: String,
     p_amount: String,
     p_paid_at: String,
@@ -26,16 +41,26 @@ pub(super) struct Pay {
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ReverseCustomerInvoicePaymentInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Reverse {
+pub(crate) struct Reverse {
     p_invoice_id: String,
     p_payment_id: String,
     p_reason: String,
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "RecordCustomerInvoiceRefundInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Refund {
+pub(crate) struct Refund {
     p_invoice_id: String,
     p_amount: String,
     p_refunded_at: String,
@@ -43,8 +68,13 @@ pub(super) struct Refund {
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ReverseCustomerInvoiceRefundInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Cancel {
+pub(crate) struct Cancel {
     p_invoice_id: String,
     p_refund_id: String,
     p_reason: String,

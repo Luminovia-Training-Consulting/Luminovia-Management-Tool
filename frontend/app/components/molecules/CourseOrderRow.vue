@@ -42,7 +42,7 @@ const statuses: Record<string, string> = {
 </script>
 
 <template>
-  <li class="space-y-2 rounded-lg border p-3">
+  <li class="list-row-virtual space-y-2 rounded-lg border p-3">
     <h4 class="text-sm font-medium wrap-anywhere">{{ order.title }}</h4>
     <div class="flex flex-wrap items-center gap-2">
       <Badge variant="secondary">{{ statuses[order.status] ?? order.status }}</Badge>

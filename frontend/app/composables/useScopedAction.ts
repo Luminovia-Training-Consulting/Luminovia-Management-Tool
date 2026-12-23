@@ -2,7 +2,7 @@ import { shallowRef, watch, ref } from 'vue'
 import { usePortal } from './usePortal'
 import { usePortalAuth } from './usePortalAuth'
 import type { ScopedRpc, RequestContext } from '~/lib/scoped-rpc'
-import { sessionRequest } from '~/lib/order-request'
+import { createScopedSessionRpc } from '~/lib/order-request'
 import { accessDenied } from '~/lib/scoped-rpc'
 import { retries } from '~/lib/request-key'
 export function useScopedAction<T>(
@@ -43,14 +43,7 @@ export function useScopedAction<T>(
       const controller = new AbortController()
       const { signal } = controller
       cleanup(() => controller.abort())
-      request = (route, ...args) =>
-        sessionRequest(
-          client,
-          actor,
-          route,
-          (args[0] ?? {}) as import('~/lib/order-request').SessionRpcArgs<typeof route>,
-          signal,
-        )
+      request = createScopedSessionRpc(client, actor, signal)
       try {
         const value = await load(request, { client, session: actor, signal, permissions: permissions.value })
         if (!signal.aborted) data.value = value

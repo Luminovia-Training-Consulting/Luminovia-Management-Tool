@@ -3,24 +3,31 @@
 use super::*;
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SubmitCourseReviewInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Submit {
+pub(crate) struct Submit {
     p_course_run_id: String,
     p_lecturer_id: String,
     p_rating: i32,
     p_comment: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DeleteCourseReviewInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Delete {
+pub(crate) struct Delete {
     p_review_id: String,
     p_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ModerateCourseReviewInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Moderate {
+pub(crate) struct Moderate {
     p_review_id: String,
     p_hidden: bool,
     p_reason: String,

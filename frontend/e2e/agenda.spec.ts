@@ -142,6 +142,12 @@ test('private appointment, course detail and calendar round trip', async ({ page
       }
       case 'course_card_readiness':
         return reply([])
+      case 'dashboard_preferences':
+        return reply({
+          widget_order: ['teaching_day', 'activity', 'contracts', 'files', 'followups'],
+          hidden_widgets: [],
+          version: 0,
+        })
       case 'access':
         return reply({ can_admin: false, kinds: [] })
       default:

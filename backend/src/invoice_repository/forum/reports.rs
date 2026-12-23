@@ -2,14 +2,18 @@ use super::*;
 use crate::invoice_repository::write_limits::Rate;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReportForumPostInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Report {
+pub(crate) struct Report {
     p_post_id: String,
     p_reason: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ResolveForumReportInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Resolve {
+pub(crate) struct Resolve {
     p_report_id: String,
     p_resolved: Option<bool>,
 }

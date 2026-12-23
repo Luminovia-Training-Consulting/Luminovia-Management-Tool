@@ -8,7 +8,7 @@ import {
   RefreshCw,
   UsersRound,
 } from 'lucide-vue-next'
-import { ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -49,6 +49,8 @@ const emit = defineEmits<{
   'open-directory': []
   'open-lounge': []
   remove: [ids: string[]]
+  'archive-many': [ids: string[], archived: boolean]
+  'mark-read-many': [ids: string[]]
   'open-contacts': []
   refresh: []
   'toggle-filters': []
@@ -58,16 +60,44 @@ const emit = defineEmits<{
 }>()
 
 const selecting = ref(false)
-const picked = ref<string[]>([])
-const pending = ref<string[]>([])
+const picked = shallowRef<string[]>([])
+const pending = shallowRef<string[]>([])
+const archivablePicked = computed(() =>
+  picked.value.filter((roomId) => {
+    const item = props.rooms.find((room) => room.id === roomId)
+    return item && (item.kind === 'dm' || item.kind === 'topic') && item.archived !== !archive.value
+  }),
+)
+const unreadPicked = computed(() =>
+  picked.value.filter((roomId) => props.rooms.some((room) => room.id === roomId && room.unread)),
+)
 function toggle(roomId: string) {
   picked.value = picked.value.includes(roomId)
     ? picked.value.filter((key) => key !== roomId)
     : [...picked.value, roomId]
 }
+function selectAllVisible() {
+  picked.value = props.visible.map((room) => room.id)
+}
+function clearPicked() {
+  picked.value = []
+}
 function stopSelecting() {
   selecting.value = false
   picked.value = []
+}
+function applyArchive() {
+  const ids = archivablePicked.value
+  if (!ids.length) return
+  const target = !archive.value
+  stopSelecting()
+  emit('archive-many', ids, target)
+}
+function applyMarkRead() {
+  const ids = unreadPicked.value
+  if (!ids.length) return
+  stopSelecting()
+  emit('mark-read-many', ids)
 }
 watch([search, archive], () => {
   if (selecting.value && picked.value.length) picked.value = []
@@ -153,16 +183,55 @@ function pendingTitle() {
         >
           <GraduationCap aria-hidden="true" /> Dozierenden-Lounge
         </Button>
-        <div v-if="selecting" class="flex flex-wrap items-center justify-between gap-2" role="status">
-          <span class="text-sm">{{ picked.length }} ausgewählt</span>
-          <Button
-            size="sm"
-            variant="destructive"
-            shape="pill"
-            :disabled="!picked.length || actionBusy"
-            @click="pending = picked"
-            >Für mich löschen</Button
-          >
+        <div v-if="selecting" class="grid gap-2" role="status">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm">{{ picked.length }} ausgewählt</span>
+            <div class="flex flex-wrap gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                shape="pill"
+                :disabled="!visible.length || actionBusy"
+                @click="selectAllVisible"
+                >Alle auswählen</Button
+              >
+              <Button
+                v-if="picked.length"
+                size="sm"
+                variant="ghost"
+                shape="pill"
+                :disabled="actionBusy"
+                @click="clearPicked"
+                >Auswahl leeren</Button
+              >
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              shape="pill"
+              :disabled="!unreadPicked.length || actionBusy"
+              @click="applyMarkRead"
+              >Als gelesen markieren</Button
+            >
+            <Button
+              size="sm"
+              variant="outline"
+              shape="pill"
+              :disabled="!archivablePicked.length || actionBusy"
+              @click="applyArchive"
+              >{{ archive ? 'Aus Archiv holen' : 'Archivieren' }}</Button
+            >
+            <Button
+              size="sm"
+              variant="destructive"
+              shape="pill"
+              :disabled="!picked.length || actionBusy"
+              @click="pending = picked"
+              >Für mich löschen</Button
+            >
+          </div>
         </div>
         <SearchField v-model="search" label="Chats durchsuchen" placeholder="Name oder Chat suchen" />
         <div class="flex flex-wrap gap-1.5">

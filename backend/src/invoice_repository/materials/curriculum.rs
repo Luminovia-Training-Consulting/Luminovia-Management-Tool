@@ -9,8 +9,10 @@ mod review_dao;
 mod wire_read_dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseContentActionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Change {
+pub(crate) struct Change {
     p_run_id: String,
     p_action: String,
     p_payload: Value,

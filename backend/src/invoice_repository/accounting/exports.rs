@@ -13,8 +13,10 @@ pub(crate) struct Read {
     p_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CreateAccountingExportInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Create {
+pub(crate) struct Create {
     p_source: Source,
     p_invoice_ids: Vec<String>,
     p_request_id: String,

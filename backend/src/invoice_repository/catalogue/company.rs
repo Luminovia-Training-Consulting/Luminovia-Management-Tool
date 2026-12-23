@@ -10,8 +10,10 @@ pub(super) struct Policy {
     p_expected_revision: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveOrganisationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     #[serde(deserialize_with = "nullable_id")]
     p_id: Option<String>,
     p_payload: Value,
@@ -212,8 +214,10 @@ pub(super) async fn store(db: &mut PgConnection, key: &str, v: &Value, create: b
     audit(db, key, "organisation.saved", json!({"created":create})).await
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveOrganisationContactInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Contact {
+pub(crate) struct Contact {
     #[serde(deserialize_with = "nullable_id")]
     p_id: Option<String>,
     p_organisation_id: String,

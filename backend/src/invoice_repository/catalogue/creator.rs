@@ -16,14 +16,18 @@ pub(crate) struct Template {
     p_template_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DuplicateCourseTemplateInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Copy {
+pub(crate) struct Copy {
     p_id: String,
     p_title: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseCreatorDraftsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Selector {
+pub(crate) struct Selector {
     p_draft_id: Option<String>,
 }
 pub(super) async fn budget(db: &mut PgConnection, p: Template) -> Result<Value> {

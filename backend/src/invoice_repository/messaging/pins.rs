@@ -3,22 +3,28 @@
 use super::*;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetChatPinInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Pin {
+pub(crate) struct Pin {
     p_room_id: String,
     p_pinned: bool,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ChatPinMoveDirection"))]
 #[serde(rename_all = "lowercase")]
-enum Direction {
+pub(crate) enum Direction {
     Up,
     Down,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "MoveChatPinInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Move {
+pub(crate) struct Move {
     p_room_id: String,
     p_direction: Direction,
     p_expected_order: Vec<String>,

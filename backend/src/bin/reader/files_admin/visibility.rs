@@ -575,15 +575,24 @@ fn filing_visible_scopes_booked_company_cv_access() {
     ] {
         assert!(sql.contains(marker), "missing {marker} in {sql}");
     }
-    let cert_branch = sql
-        .split_once(r#"WHEN "d"."scope" = 'personal' AND "d"."kind" = 'certificate'"#)
-        .and_then(|(_, rest)| rest.split_once("THEN TRUE"))
-        .expect("certificate visibility branch")
-        .0;
+    let (cert_branch, cert_result) = sql
+        .split("WHEN ")
+        .find(|part| part.contains("filing_certificate_targets"))
+        .and_then(|part| part.split_once(" THEN "))
+        .expect("certificate visibility branch");
     assert!(
-        cert_branch.contains("filing_certificate_targets"),
+        cert_branch.contains(r#""d"."scope" = 'personal'"#)
+            && cert_branch.contains(r#""d"."kind" = 'certificate'"#)
+            && cert_branch.contains("filing_certificate_targets"),
         "{cert_branch}"
     );
     assert!(!cert_branch.contains("uploaded_by"), "{cert_branch}");
+    assert!(
+        cert_result
+            .trim_start()
+            .to_ascii_uppercase()
+            .starts_with("TRUE"),
+        "{cert_result}"
+    );
     assert_eq!(sql.matches("company_lecturer_blocks").count(), 2, "{sql}");
 }

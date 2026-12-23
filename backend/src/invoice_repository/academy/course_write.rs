@@ -10,15 +10,19 @@ use std::collections::HashSet;
 mod dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademyPublishCourseInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Publish {
+pub(crate) struct Publish {
     p_course_id: Option<String>,
     p_capacity: Option<i32>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademySetCourseCapacityInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Capacity {
+pub(crate) struct Capacity {
     p_course_id: Option<String>,
     p_expected_capacity: Option<i32>,
     p_capacity: Option<i32>,
@@ -135,8 +139,10 @@ async fn audit(
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademySaveDraftScheduleInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Schedule {
+pub(crate) struct Schedule {
     p_course_id: Option<String>,
     p_expected_revision: Option<i32>,
     p_payload: Value,

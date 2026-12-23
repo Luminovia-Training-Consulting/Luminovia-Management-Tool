@@ -3,15 +3,23 @@
 use super::*;
 use std::collections::BTreeSet;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CalendarCourseRunsInput"))]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Window {
+pub(crate) struct Window {
     p_from: String,
     p_to: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_after_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AssignmentCalendarMetadataInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Metadata {
+pub(crate) struct Metadata {
     p_job_ids: Vec<String>,
 }
 use super::course_dao::PAGE;

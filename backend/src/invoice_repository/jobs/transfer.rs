@@ -126,22 +126,29 @@ mod offer {
 mod response;
 mod wire_read_dao;
 pub(super) use offer::Quote;
-pub(super) use response::{Response, respond};
+pub(crate) use response::Response;
+pub(super) use response::respond;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SubstitutionCandidatesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Search {
+pub(crate) struct Search {
     p_claim_id: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
     #[serde(default = "size")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<usize>", optional))]
     p_limit: usize,
 }
 fn size() -> usize {
     30
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ProposeJobSubstitutionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Proposal {
+pub(crate) struct Proposal {
     p_claim_id: String,
     p_target_user_id: String,
     p_request_id: String,

@@ -1,24 +1,42 @@
 <script setup lang="ts">
 import { states, type AnnouncementSummary, type NoticeChange } from '~/lib/announcements'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 
-defineProps<{ row: AnnouncementSummary; busy: boolean }>()
-const emit = defineEmits<{ open: [mode: NoticeChange['action'], row: AnnouncementSummary] }>()
+defineProps<{
+  row: AnnouncementSummary
+  busy: boolean
+  selected?: boolean
+}>()
+const emit = defineEmits<{
+  open: [mode: NoticeChange['action'], row: AnnouncementSummary]
+  'toggle-select': [id: string]
+  duplicate: [row: AnnouncementSummary]
+  'permanent-delete': [row: AnnouncementSummary]
+}>()
 </script>
 <template>
   <Card
     :accent="row.state === 'published' ? 'mint' : row.state === 'archived' ? 'slate' : 'peach'"
-    class="space-y-3 rounded-2xl wrap-anywhere"
+    class="list-row-virtual space-y-3 rounded-2xl wrap-anywhere"
   >
     <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      <Checkbox
+        :model-value="!!selected"
+        :disabled="busy"
+        :aria-label="'Ankündigung auswählen: ' + row.title_de"
+        class="shrink-0"
+        @update:model-value="emit('toggle-select', row.id)"
+      />
       <Badge
         :variant="row.state === 'published' ? 'success' : row.state === 'archived' ? 'neutral' : 'warning'"
         >{{ states[row.state] }}</Badge
       >
       <Badge v-if="row.state === 'published' && row.has_draft" variant="info">neuer Entwurf</Badge>
-      <span class="tabular-nums">{{ new Date(row.updated_at).toLocaleString('de-DE') }}</span>
+      <span class="tabular-nums">{{ formatDateTimeDe(row.updated_at) }}</span>
     </div>
     <h3 class="font-display text-lg font-semibold">{{ row.title_de }}</h3>
     <div class="flex flex-wrap gap-2">
@@ -46,6 +64,18 @@ const emit = defineEmits<{ open: [mode: NoticeChange['action'], row: Announcemen
         :disabled="busy"
         @click="emit('open', 'recover', row)"
         >Wiederherstellen</Button
+      >
+      <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('duplicate', row)"
+        >Duplizieren</Button
+      >
+      <Button
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        class="text-destructive"
+        :disabled="busy"
+        @click="emit('permanent-delete', row)"
+        >Endgültig löschen</Button
       >
     </div>
   </Card>

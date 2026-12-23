@@ -75,8 +75,10 @@ pub(super) async fn read(db: &mut PgConnection, _: Empty) -> Result<Value> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademyMemberRolesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Member {
+pub(crate) struct Member {
     p_user_id: Option<String>,
 }
 
@@ -113,8 +115,10 @@ pub(super) async fn role_state(db: &mut PgConnection, writable: bool) -> Result<
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademyCreateOrganisationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Organisation {
+pub(crate) struct Organisation {
     p_request_id: Option<String>,
     p_name: Option<String>,
     p_time_zone: Option<String>,
@@ -166,8 +170,10 @@ pub(super) async fn create_organisation(
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademySetManagementInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Delegation {
+pub(crate) struct Delegation {
     p_user_id: Option<String>,
     p_enabled: Option<bool>,
     p_expected_version: Option<i32>,
@@ -238,8 +244,10 @@ pub(super) async fn set_management(db: &mut PgConnection, input: Delegation) -> 
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademySetMemberActiveInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Activation {
+pub(crate) struct Activation {
     p_user_id: Option<String>,
     p_active: Option<bool>,
     p_expected_active: Option<bool>,

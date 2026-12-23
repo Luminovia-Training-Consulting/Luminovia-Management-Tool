@@ -8,11 +8,13 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { boardTarget, decideWithdrawal, type WithdrawalCase } from '~/lib/job-board'
 import { jobCustomer, jobId } from '~/lib/jobs'
-import JobStaffing from '~/components/templates/JobStaffing.vue'
-import JobPublication from '~/components/templates/JobPublication.vue'
-import JobRequirements from '~/components/templates/JobRequirements.vue'
-import JobBriefing from '~/components/templates/JobBriefing.vue'
-import PermanentDeletionDialog from '~/components/templates/PermanentDeletionDialog.vue'
+const JobStaffing = defineAsyncComponent(() => import('~/components/templates/JobStaffing.vue'))
+const JobPublication = defineAsyncComponent(() => import('~/components/templates/JobPublication.vue'))
+const JobRequirements = defineAsyncComponent(() => import('~/components/templates/JobRequirements.vue'))
+const JobBriefing = defineAsyncComponent(() => import('~/components/templates/JobBriefing.vue'))
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 import JobOverview from '~/components/organisms/JobOverview.vue'
 import JobWithdrawals from '~/components/organisms/JobWithdrawals.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'

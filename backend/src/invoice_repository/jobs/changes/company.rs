@@ -10,8 +10,13 @@ pub(in crate::invoice_repository::jobs) struct Proposal {
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "DecideCompanyAssignmentChangeInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Decision {
+pub(crate) struct Decision {
     p_id: String,
     p_action: String,
     p_expected_version: i32,

@@ -41,7 +41,7 @@ const filtered = computed(() =>
     <AsyncState v-else-if="!filtered.length" state="empty" message="Kein verfügbarer Kontakt." />
     <template v-else>
       <ul class="divide-y">
-        <li v-for="person in filtered.slice(0, limit)" :key="person.id">
+        <li v-for="person in filtered.slice(0, limit)" :key="person.id" class="list-row-virtual">
           <Button
             class="h-auto w-full justify-start rounded-none p-3"
             variant="ghost"

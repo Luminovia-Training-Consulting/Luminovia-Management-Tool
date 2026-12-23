@@ -4,20 +4,26 @@ use super::*;
 mod dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PersonalCalendarWindowKind"))]
 #[serde(rename_all = "snake_case")]
-enum Kind {
+pub(crate) enum Kind {
     Personal,
     Assignments,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PersonalCalendarWindowInput"))]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Page {
+pub(crate) struct Page {
     p_actor: String,
     p_kind: Kind,
     p_from: String,
     p_to: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_after_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_after_id: Option<String>,
 }
 

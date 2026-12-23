@@ -1,10 +1,13 @@
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { membershipCompanies } from '~/lib/company-contracts'
 import { companyLimit } from '~/lib/company-directory'
 import { canManageTemplates, mayPlan, planCompanies } from '~/lib/course-planning'
+import { deCollator } from '~/lib/format-cache'
+import { sessionRequest } from '~/lib/order-request'
 import {
   readTemplates,
   templateLimit,
@@ -34,7 +37,14 @@ const explanations = {
   unavailable: 'Der Löschdienst ist momentan nicht verfügbar.',
 }
 
-/** Manages course template listing, filtering, selection, and guarded deletion workflows. */
+export type BulkTemplateDeleteItem = {
+  row: CourseTemplate
+  plan?: TemplatePlan
+  linkedCount: number
+  status: 'pending' | 'blocked' | 'deleted' | 'denied' | 'failed'
+}
+
+/** Manages course template listing, filtering, selection, duplication, and guarded deletion workflows. */
 export function useTemplateDirectory(initialSearch?: () => string) {
   const client = usePortal()
   const { session, permissions } = usePortalAuth()
@@ -52,6 +62,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
   const reviewing = ref(false)
   const checking = ref(false)
   const saving = ref(false)
+  const duplicating = ref(false)
   const acknowledged = ref(false)
   const confirmation = ref('')
   const plan = shallowRef<TemplatePlan>()
@@ -65,15 +76,18 @@ export function useTemplateDirectory(initialSearch?: () => string) {
   let usedInitialSearch = false
   let context: TemplateContext | undefined
   let previewRequest: AbortController | undefined
+  let duplicateRequest: AbortController | undefined
+  onScopeDispose(() => duplicateRequest?.abort())
 
   const canPlan = computed(() => mayPlan(permissions.value))
   const canManage = computed(() => canManageTemplates(permissions.value, roles.value))
+  const isAdmin = computed(() => Boolean(authority.value?.can_admin))
 
   const visible = computed(() => {
     const term = search.value.trim().toLocaleLowerCase('de')
     return rows.value
       .filter((row) => templateName(row).toLocaleLowerCase('de').includes(term))
-      .sort((a, b) => templateName(a).localeCompare(templateName(b), 'de'))
+      .sort((a, b) => deCollator.compare(templateName(a), templateName(b)))
   })
   const listItems = computed(() => visible.value.map((row) => ({ row, removable: removable(row) })))
   const canShowActions = computed(() => {
@@ -261,11 +275,125 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     }
   }
 
+  async function duplicateTemplate(row: CourseTemplate, title: string): Promise<boolean> {
+    const ctx = context
+    const trimmed = title.trim()
+    if (!ctx || saving.value || duplicating.value || !trimmed || trimmed.length > 200) return false
+    duplicateRequest?.abort()
+    const controller = new AbortController()
+    duplicateRequest = controller
+    duplicating.value = true
+    success.value = operationError.value = ''
+    try {
+      const raw = await sessionRequest(
+        ctx.client,
+        ctx.session,
+        'duplicate_course_template',
+        { p_id: row.id, p_title: trimmed },
+        AbortSignal.any([ctx.signal, controller.signal]),
+      )
+      if (ctx.signal.aborted || controller.signal.aborted) return false
+      z.uuid().parse(raw)
+      select()
+      retry.value++
+      success.value = 'Kursvorlage dupliziert.'
+      return true
+    } catch (error) {
+      if (!ctx.signal.aborted && !controller.signal.aborted) {
+        operationError.value =
+          templateFailure(error) === 'denied'
+            ? 'Keine Berechtigung zum Duplizieren dieser Vorlage.'
+            : 'Kursvorlage konnte nicht dupliziert werden.'
+      }
+      return false
+    } finally {
+      if (duplicateRequest === controller) {
+        duplicateRequest = undefined
+        duplicating.value = false
+      }
+    }
+  }
+
+  async function reviewBulkTemplates(targets: readonly CourseTemplate[]): Promise<BulkTemplateDeleteItem[]> {
+    const ctx = context
+    if (!ctx || !isAdmin.value || !targets.length) return []
+    const results: BulkTemplateDeleteItem[] = []
+    for (const row of targets) {
+      if (ctx.signal.aborted) break
+      if (!removable(row)) {
+        results.push({ row, linkedCount: 0, status: 'denied' })
+        continue
+      }
+      try {
+        const result = await reviewTemplate(ctx, row, mayPlan(permissions.value))
+        if (result.linked.length > 0) {
+          results.push({ row, linkedCount: result.linked.length, status: 'blocked' })
+        } else if (!result.plan || !result.plan.can_confirm || result.plan.blockers.length > 0) {
+          results.push({ row, plan: result.plan, linkedCount: 0, status: 'blocked' })
+        } else {
+          results.push({ row, plan: result.plan, linkedCount: 0, status: 'pending' })
+        }
+      } catch (error) {
+        results.push({
+          row,
+          linkedCount: 0,
+          status: templateFailure(error) === 'denied' ? 'denied' : 'failed',
+        })
+      }
+    }
+    return results
+  }
+
+  async function confirmBulkTemplates(
+    items: readonly BulkTemplateDeleteItem[],
+    acknowledgedFlag: boolean,
+    confirmText: string,
+  ): Promise<{ deleted: number; failed: number; items: BulkTemplateDeleteItem[] }> {
+    const ctx = context
+    if (!ctx || saving.value) return { deleted: 0, failed: 0, items: [...items] }
+    saving.value = true
+    success.value = operationError.value = ''
+    const next = items.map((item) => ({ ...item }))
+    const deletedIds = new Set<string>()
+    let deleted = 0
+    let failed = 0
+    try {
+      for (const item of next) {
+        if (ctx.signal.aborted) break
+        if (item.status !== 'pending' || !item.plan) continue
+        try {
+          const attempt = templateAttempt(item.plan, item.row.id, acknowledgedFlag, confirmText.trim())
+          const receipt = await confirmTemplate(ctx, attempt)
+          if (receipt.status === 'completed') {
+            item.status = 'deleted'
+            deletedIds.add(item.row.id)
+            deleted++
+          } else {
+            item.status = 'failed'
+            failed++
+          }
+        } catch {
+          item.status = 'failed'
+          failed++
+        }
+      }
+      if (!ctx.signal.aborted && deletedIds.size > 0) {
+        rows.value = rows.value.filter((row) => !deletedIds.has(row.id))
+        if (selected.value && deletedIds.has(selected.value.id)) select()
+        success.value = `${deleted} ${deleted === 1 ? 'Kursvorlage' : 'Kursvorlagen'} endgültig gelöscht.`
+      }
+      return { deleted, failed, items: next }
+    } finally {
+      if (!ctx.signal.aborted) saving.value = false
+    }
+  }
+
   return {
     permissions,
     roles,
     canPlan,
     canManage,
+    isAdmin,
     editor,
     search,
     rows,
@@ -278,6 +406,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     reviewing,
     checking,
     saving,
+    duplicating,
     acknowledged,
     confirmation,
     plan,
@@ -288,6 +417,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     accessError,
     retry,
     owners,
+    visible,
     listItems,
     canShowActions,
     saved,
@@ -298,5 +428,8 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     preview,
     confirm,
     execute,
+    duplicateTemplate,
+    reviewBulkTemplates,
+    confirmBulkTemplates,
   }
 }

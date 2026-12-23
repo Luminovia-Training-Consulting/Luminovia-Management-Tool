@@ -5,6 +5,7 @@ import Disclosure from '~/components/ui/Disclosure.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import type { Contract } from '~/lib/contracts'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 
@@ -16,6 +17,8 @@ const props = defineProps<{
   busy: boolean
   confirmKey: string
   deletable?: boolean
+  selectable?: boolean
+  selected?: boolean
   timeZone?: string
 }>()
 const emit = defineEmits<{
@@ -23,6 +26,7 @@ const emit = defineEmits<{
   update: [contract: Contract, action: 'status' | 'receipt']
   cancelConfirm: []
   remove: [contract: Contract]
+  toggleSelect: [id: string, checked: boolean]
 }>()
 
 const resolvedTimeZone = computed(
@@ -67,10 +71,20 @@ function statusVariant(status: string) {
 <template>
   <Card
     :accent="contract.status === 'active' ? 'mint' : 'slate'"
-    class="grid min-w-0 gap-2 rounded-2xl text-sm"
+    class="list-row-virtual grid min-w-0 gap-2 rounded-2xl text-sm"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="font-display font-semibold wrap-anywhere">{{ contract.title }}</h3>
+      <div class="flex min-w-0 items-center gap-2">
+        <Checkbox
+          v-if="selectable"
+          class="shrink-0"
+          :model-value="Boolean(selected)"
+          :disabled="busy"
+          :aria-label="contract.title + ' auswählen'"
+          @update:model-value="emit('toggleSelect', contract.id, Boolean($event))"
+        />
+        <h3 class="font-display font-semibold wrap-anywhere">{{ contract.title }}</h3>
+      </div>
       <Badge :variant="statusVariant(contract.status)">{{ statusLabel(contract.status) }}</Badge>
     </div>
     <p v-if="manager" class="font-medium wrap-anywhere">{{ contract.user_name }}</p>

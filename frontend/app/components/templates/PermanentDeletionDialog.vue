@@ -11,6 +11,7 @@ import Input from '~/components/ui/Input.vue'
 import {
   buildDeletionAttempt,
   confirmEntityDeletion,
+  deletableKindLabels,
   deletionFailure,
   previewEntityDeletion,
   resumeEntityDeletion,
@@ -20,6 +21,7 @@ import {
   type DeletionPlan,
   type DeletionReceipt,
 } from '~/lib/entity-removal'
+import { getNumberFormatter } from '~/lib/format-cache'
 
 const props = defineProps<{
   open: boolean
@@ -35,14 +37,30 @@ const emit = defineEmits<{
 
 const titles: Record<DeletableKind, string> = {
   account: 'Account endgültig löschen',
+  announcement: 'Ankündigung endgültig löschen',
+  assignment: 'Einsatz endgültig löschen',
+  availability: 'Verfügbarkeit endgültig löschen',
+  building_block: 'Baustein endgültig löschen',
+  chat_room: 'Chatraum endgültig löschen',
   contract: 'Vertrag endgültig löschen',
+  course_review: 'Kursbewertung endgültig löschen',
   course_run: 'Durchführung endgültig löschen',
+  course_session: 'Unterrichtstermin endgültig löschen',
   course_template: 'Kursvorlage endgültig löschen',
   document: 'Dokument endgültig löschen',
+  forum_post: 'Forenbeitrag endgültig löschen',
+  forum_thread: 'Forendiskussion endgültig löschen',
+  global_event: 'Globalen Termin endgültig löschen',
+  invoice: 'Rechnung endgültig löschen',
   job: 'Auftrag endgültig löschen',
+  message: 'Nachricht endgültig löschen',
   organisation: 'Unternehmen endgültig löschen',
-  topic: 'Thema endgültig löschen',
   organisation_contact: 'Ansprechperson endgültig löschen',
+  personal_event: 'Persönlichen Termin endgültig löschen',
+  resource_comment: 'Kommentar endgültig löschen',
+  saved_job_view: 'Gespeicherte Ansicht endgültig löschen',
+  topic: 'Thema endgültig löschen',
+  wiki_page: 'Wikiseite endgültig löschen',
 }
 const failureMessages = {
   session: 'Deine Sitzung hat sich geändert. Bitte melde dich erneut an.',
@@ -50,7 +68,7 @@ const failureMessages = {
   changed: 'Die Löschvorschau ist abgelaufen oder der Datensatz wurde geändert. Bitte prüfe erneut.',
   unavailable: 'Der Löschdienst ist derzeit nicht erreichbar. Bitte versuche es erneut.',
 } as const
-const countFormatter = new Intl.NumberFormat('de')
+const countFormatter = getNumberFormatter('de', {})
 
 const plan = shallowRef<DeletionPlan>()
 const attempt = shallowRef<DeletionAttempt>()
@@ -220,7 +238,7 @@ async function resume() {
       <template v-else-if="plan">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <p class="min-w-0 font-semibold wrap-anywhere">{{ plan.label || props.targetLabel }}</p>
-          <Badge variant="outline">{{ props.kind }}</Badge>
+          <Badge variant="outline" :title="props.kind">{{ deletableKindLabels[props.kind] }}</Badge>
         </div>
 
         <Alert tone="destructive">

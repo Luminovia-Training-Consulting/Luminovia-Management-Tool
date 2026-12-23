@@ -2,11 +2,14 @@ use super::*;
 mod wire_read_dao;
 use crate::invoice_repository::submission_policy::{assignment_due, may_attempt};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseAssignmentsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Read {
+pub(crate) struct Read {
     p_run_id: String,
     p_assignment_id: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_offset: i32,
 }
 

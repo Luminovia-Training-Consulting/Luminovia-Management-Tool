@@ -34,6 +34,7 @@ defineEmits<{
   action: [input: ForumAction]
   topic: []
   reply: []
+  'delete-thread': []
 }>()
 </script>
 
@@ -82,6 +83,15 @@ defineEmits<{
           :disabled="busy"
           @click="$emit('action', { action: 'archived' })"
           >{{ context.selected.archived ? 'Wiederherstellen' : 'Archivieren' }}</Button
+        >
+        <Button
+          variant="ghost"
+          size="sm"
+          shape="pill"
+          class="text-destructive"
+          :disabled="busy"
+          @click="$emit('delete-thread')"
+          >Endgültig löschen</Button
         >
       </template>
     </div>

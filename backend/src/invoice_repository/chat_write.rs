@@ -6,8 +6,8 @@ use sqlx::PgConnection;
 
 mod dao;
 mod mentions;
-mod mutate;
-mod send;
+pub(crate) mod mutate;
+pub(crate) mod send;
 
 pub(super) use send::send_message;
 type Result<T> = std::result::Result<T, ReadError>;

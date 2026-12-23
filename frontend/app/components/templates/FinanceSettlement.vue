@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
-import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import FinanceSettlementJournalForm from '~/components/organisms/FinanceSettlementJournalForm.vue'
 import FinanceSettlementSummary from '~/components/organisms/FinanceSettlementSummary.vue'
-import FinanceRegister from '~/components/templates/FinanceRegister.vue'
+const FinanceRegister = defineAsyncComponent(() => import('~/components/templates/FinanceRegister.vue'))
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadIntakePdf as downloadPinnedInvoicePdf, downloadVersion } from '~/lib/document-download'

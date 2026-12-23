@@ -1,10 +1,16 @@
 import type { TemplateContext } from './template-library'
-import { sessionRequest, type SessionRpcArgs } from './order-request'
+import { sessionRequestRaw } from './order-request'
 import type { ScopedRpcArgTuple } from './scoped-rpc'
+
 export function courseRpc<R extends string>(
-  { client, session, signal }: TemplateContext,
+  ctx: TemplateContext,
   name: R,
   ...rest: ScopedRpcArgTuple<R>
-) {
-  return sessionRequest(client, session, name, (rest[0] ?? {}) as SessionRpcArgs<R>, signal)
+): Promise<unknown>
+export function courseRpc(
+  { client, session, signal }: TemplateContext,
+  name: string,
+  args?: Record<string, unknown>,
+): Promise<unknown> {
+  return sessionRequestRaw(client, session, name, args ?? {}, signal)
 }

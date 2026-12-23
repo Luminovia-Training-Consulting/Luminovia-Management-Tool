@@ -14,7 +14,7 @@ mod dao;
 mod drafts;
 mod export;
 mod import;
-mod saved;
+pub(crate) mod saved;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const INVALID: ReadError = ReadError::Invalid;
@@ -34,8 +34,10 @@ super::api_routes::api_routes! {
  Delete(saved::Delete),"delete_chat_archive",true,saved::remove;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ArchivesRoomInput"))]
 #[serde(deny_unknown_fields)]
-struct Room {
+pub(crate) struct Room {
     p_room_id: String,
 }
 fn uuid(s: &str) -> Result<String> {

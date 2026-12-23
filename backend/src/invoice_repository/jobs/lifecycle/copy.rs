@@ -2,8 +2,10 @@ use crate::invoice_repository::jobs::activity_dao as writes;
 mod wire_read_dao;
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DuplicateCourseRunInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct CopyRun {
+pub(crate) struct CopyRun {
     p_id: String,
 }
 

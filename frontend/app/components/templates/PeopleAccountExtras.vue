@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import LecturerCompensation from '~/components/templates/LecturerCompensation.vue'
-import PeopleApi from '~/components/templates/PeopleApi.vue'
-import PeopleEvidence from '~/components/templates/PeopleEvidence.vue'
-import PeopleManaged from '~/components/templates/PeopleManaged.vue'
-import PeopleRoles from '~/components/templates/PeopleRoles.vue'
-import TakeoverExemption from '~/components/templates/TakeoverExemption.vue'
+import { defineAsyncComponent } from 'vue'
 import type { PeopleContext } from '~/lib/people-details'
 import type { Person } from '~/lib/people-directory'
 import { canManageTakeover } from '~/lib/takeover'
+
+const LecturerCompensation = defineAsyncComponent(
+  () => import('~/components/templates/LecturerCompensation.vue'),
+)
+const PeopleApi = defineAsyncComponent(() => import('~/components/templates/PeopleApi.vue'))
+const PeopleEvidence = defineAsyncComponent(() => import('~/components/templates/PeopleEvidence.vue'))
+const PeopleManaged = defineAsyncComponent(() => import('~/components/templates/PeopleManaged.vue'))
+const PeopleRoles = defineAsyncComponent(() => import('~/components/templates/PeopleRoles.vue'))
+const TakeoverExemption = defineAsyncComponent(() => import('~/components/templates/TakeoverExemption.vue'))
 
 defineProps<{
   ctx: PeopleContext
@@ -45,6 +49,7 @@ defineEmits<{
     :person="person"
     @busy="$emit('busy', $event)"
     @saved="$emit('saved')"
+    @cancel="$emit('close')"
   />
   <PeopleApi
     v-if="editing === 'api-' + person.id"

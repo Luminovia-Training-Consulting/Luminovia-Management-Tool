@@ -1,11 +1,17 @@
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CompanyInvoiceIntakesInput"))]
 #[serde(untagged, deny_unknown_fields)]
-pub(super) enum List {
+pub(crate) enum List {
     Page {
+        #[cfg_attr(feature = "ts-bindings", ts(type = "string | null"))]
         p_organisation_id: Value,
+        #[cfg_attr(feature = "ts-bindings", ts(type = "string | null"))]
         p_status: Value,
+        #[cfg_attr(feature = "ts-bindings", ts(type = "string | null"))]
         p_before_submitted_at: Value,
+        #[cfg_attr(feature = "ts-bindings", ts(type = "string | null"))]
         p_before_id: Value,
     },
     Legacy {
@@ -21,8 +27,13 @@ pub(super) struct Submit {
     p_payload: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ReviewCompanyInvoiceIntakeInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Review {
+pub(crate) struct Review {
     p_intake_id: String,
     p_expected_version: i32,
     p_action: String,

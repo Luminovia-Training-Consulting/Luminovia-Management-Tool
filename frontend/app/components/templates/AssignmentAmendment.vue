@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft } from 'lucide-vue-next'
-import { ref, shallowRef, watch, computed } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useRouter } from '#app'
 import { RouterLink } from 'vue-router'
 import { useScopedRpc } from '~/composables/useScopedRpc'
@@ -19,7 +19,7 @@ import {
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AssignmentDecision from '~/components/organisms/AssignmentDecision.vue'
 import AssignmentComparison from '~/components/organisms/AssignmentComparison.vue'
-import AssignmentEditor from '~/components/organisms/AssignmentEditor.vue'
+const AssignmentEditor = defineAsyncComponent(() => import('~/components/organisms/AssignmentEditor.vue'))
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'

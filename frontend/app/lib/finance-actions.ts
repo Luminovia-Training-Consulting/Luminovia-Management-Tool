@@ -29,10 +29,12 @@ export async function financeGuard(ctx: FinanceContext, mode: FinanceMode, submi
     ),
     sessionRequest(client, session, 'commercial_access', {}, signal),
   ])
-  if (
-    !financeModes(roles, access, permissions).includes(mode) ||
-    (submit && access?.can_submit_invoice !== true)
-  )
+  const canSubmitInvoice =
+    typeof access === 'object' &&
+    access !== null &&
+    'can_submit_invoice' in access &&
+    access.can_submit_invoice === true
+  if (!financeModes(roles, access, permissions).includes(mode) || (submit && !canSubmitInvoice))
     throw denied()
 }
 export function readyInvoices(rows: Earning[], series: unknown, actor: string, now = Date.now()) {

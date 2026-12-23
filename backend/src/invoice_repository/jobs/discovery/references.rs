@@ -6,10 +6,13 @@ mod confirmation {
     use super::*;
     use sha2::{Digest, Sha256};
     #[derive(Deserialize)]
+    #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+    #[cfg_attr(feature = "ts-bindings", ts(rename = "AssignmentConfirmationInput"))]
     #[serde(deny_unknown_fields)]
-    pub(in crate::invoice_repository::jobs) struct Confirmation {
+    pub(crate) struct Confirmation {
         p_claim_id: String,
         #[serde(default)]
+        #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
         p_render_lines: bool,
         p_render_locale: Option<String>,
     }
@@ -130,13 +133,14 @@ mod confirmation {
         Ok(result)
     }
 }
-pub(in crate::invoice_repository::jobs) use confirmation::{
-    Confirmation, accepted_fee, confirmation,
-};
+pub(crate) use confirmation::Confirmation;
+pub(in crate::invoice_repository::jobs) use confirmation::{accepted_fee, confirmation};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AssignmentJobTitlesInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Titles {
+pub(crate) struct Titles {
     p_job_ids: Vec<String>,
 }
 pub(in crate::invoice_repository::jobs) async fn titles(

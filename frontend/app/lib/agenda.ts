@@ -89,10 +89,16 @@ const metadata = z
 const BUSY_RETRY_DELAYS_MS = [250, 750, 1500] as const
 const REQUEST_TIMEOUT_MS = 20_000
 
-async function request<R extends string>(
+function request<R extends string>(
   client: SupabaseClient,
   name: R,
   params: ScopedRpcArgTuple<R>[0],
+  signal: AbortSignal,
+): Promise<unknown>
+async function request(
+  client: SupabaseClient,
+  name: string,
+  params: Record<string, unknown> | undefined,
   signal: AbortSignal,
 ): Promise<unknown> {
   signal.throwIfAborted()

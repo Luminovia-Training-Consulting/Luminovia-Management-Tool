@@ -11,6 +11,7 @@ import {
   type PeopleContext,
 } from '~/lib/people-details'
 import {
+  canResend,
   peopleAccess,
   readAccounts,
   readPeople,
@@ -57,17 +58,40 @@ export function usePeopleDirectory() {
     return rows.value.filter((row) => row.account?.active === wantActive)
   })
   const blockedCount = computed(() => rows.value.filter((row) => row.account && !row.account.active).length)
+  const selectedIds = shallowRef<string[]>([])
+  const bulkBusy = ref(false)
+  const bulkNotice = ref('')
+  const bulkError = ref('')
   const loading = ref(false)
   const failure = ref<'unavailable' | 'denied'>()
   const sending = ref('')
   const changing = ref('')
   const activationErrors = ref<Record<string, string>>({})
-  const blocked = computed(() => !!sending.value || !!changing.value || roleBusy.value)
+  const blocked = computed(() => !!sending.value || !!changing.value || roleBusy.value || bulkBusy.value)
   const status = ref<Record<string, SendResult>>({})
   let controller: AbortController | undefined
   let probeController: AbortController | undefined
   let probedDeletionKey = ''
   let timer: ReturnType<typeof setTimeout> | undefined
+
+  function clearSelection() {
+    selectedIds.value = []
+  }
+
+  function toggleSelect(id: string, checked: boolean) {
+    if (id === actor.value) return
+    if (checked) {
+      if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
+    } else {
+      selectedIds.value = selectedIds.value.filter((item) => item !== id)
+    }
+  }
+
+  function selectAllVisible() {
+    selectedIds.value = filteredRows.value
+      .filter((person) => person.id !== actor.value && person.account)
+      .map((person) => person.id)
+  }
 
   function resetDeletionProbe() {
     probeController?.abort()
@@ -81,11 +105,13 @@ export function usePeopleDirectory() {
     controller?.abort()
     ctx.value = undefined
     selected.value = ''
+    selectedIds.value = []
     sending.value = ''
     changing.value = ''
     editing.value = ''
     deletingAccount.value = undefined
     roleBusy.value = false
+    bulkBusy.value = false
     activationErrors.value = {}
   }
 
@@ -186,6 +212,9 @@ export function usePeopleDirectory() {
       roles.value = undefined
       resetDeletionProbe()
       notice.value = ''
+      bulkNotice.value = ''
+      bulkError.value = ''
+      selectedIds.value = []
       statusFilter.value = 'all'
       topicFilter.value = ''
       accounts.value =
@@ -207,12 +236,16 @@ export function usePeopleDirectory() {
     loading.value = true
     void load()
   })
+  watch(statusFilter, () => {
+    selectedIds.value = []
+  })
   watch(
     [session, accounts],
-    () => {
+    (_, __, cleanup) => {
       topicOptions.value = []
       if (!client || !session.value || accounts.value) return
       const ctrl = new AbortController()
+      cleanup(() => ctrl.abort())
       void readTopics(client, session.value, ctrl.signal)
         .then((items) => {
           if (!ctrl.signal.aborted)
@@ -244,6 +277,8 @@ export function usePeopleDirectory() {
     status.value = Object.fromEntries(
       Object.entries(status.value).filter(([, state]) => state === 'requested'),
     )
+    bulkNotice.value = ''
+    bulkError.value = ''
     roles.value = undefined
     void load()
   }
@@ -251,12 +286,18 @@ export function usePeopleDirectory() {
     accounts.value = !accounts.value
     statusFilter.value = 'all'
     notice.value = ''
+    bulkNotice.value = ''
+    bulkError.value = ''
+    selectedIds.value = []
     page(0)
   }
   function openBlockedAccounts() {
     accounts.value = true
     statusFilter.value = 'blocked'
     notice.value = ''
+    bulkNotice.value = ''
+    bulkError.value = ''
+    selectedIds.value = []
     offset.value = 0
     void load()
   }
@@ -284,6 +325,100 @@ export function usePeopleDirectory() {
             : 'Änderung nicht bestätigt. Bitte aktualisiere die Liste.'
     } finally {
       if (!context.signal.aborted) changing.value = ''
+    }
+  }
+  async function bulkChangeActivation(targetActive: boolean) {
+    const context = ctx.value
+    if (!context || blocked.value || !accounts.value || !selectedIds.value.length) return
+    const idSet = new Set(selectedIds.value)
+    const targets = filteredRows.value.filter(
+      (person) =>
+        idSet.has(person.id) &&
+        person.id !== actor.value &&
+        person.account &&
+        person.account.active !== targetActive &&
+        activationAllowed(context, person),
+    )
+    if (!targets.length) {
+      bulkNotice.value = ''
+      bulkError.value = targetActive
+        ? 'Keine auswählbaren gesperrten Konten markiert.'
+        : 'Keine auswählbaren aktiven Konten markiert.'
+      return
+    }
+    bulkBusy.value = true
+    bulkNotice.value = ''
+    bulkError.value = ''
+    let succeeded = 0
+    let failed = 0
+    try {
+      for (const person of targets) {
+        if (context.signal.aborted) return
+        try {
+          await changeActivation(context, person)
+          delete status.value[person.id]
+          succeeded++
+        } catch {
+          failed++
+        }
+      }
+      if (context.signal.aborted) return
+      await load()
+      if (succeeded) {
+        bulkNotice.value = targetActive
+          ? `${succeeded} Konto/Konten aktiviert.`
+          : `${succeeded} Konto/Konten deaktiviert.`
+      }
+      if (failed) {
+        bulkError.value = `${failed} Änderung(en) konnten nicht bestätigt werden. Bitte prüfe den aktuellen Stand.`
+      }
+    } finally {
+      if (!context.signal.aborted) bulkBusy.value = false
+    }
+  }
+  async function bulkResendSetup() {
+    const signal = controller?.signal
+    if (!access.value.resend || !client || !session.value || !signal || signal.aborted || blocked.value)
+      return
+    const idSet = new Set(selectedIds.value)
+    const targets = filteredRows.value.filter(
+      (person) =>
+        idSet.has(person.id) &&
+        person.id !== actor.value &&
+        canResend(person, actor.value, permissions.value) &&
+        status.value[person.id] !== 'requested',
+    )
+    if (!targets.length) {
+      bulkNotice.value = ''
+      bulkError.value = 'Für die ausgewählten Konten ist kein erneuter Einrichtungsversand möglich.'
+      return
+    }
+    bulkBusy.value = true
+    bulkNotice.value = ''
+    bulkError.value = ''
+    let requested = 0
+    let failed = 0
+    try {
+      for (const person of targets) {
+        if (signal.aborted) return
+        const result = await resendSetup(
+          client,
+          session.value,
+          permissions.value,
+          person,
+          search.value,
+          signal,
+        )
+        if (signal.aborted) return
+        status.value[person.id] = result
+        if (result === 'requested') requested++
+        else failed++
+      }
+      if (requested) bulkNotice.value = `${requested} Einrichtungslink(s) erneut angefordert.`
+      if (failed) bulkError.value = `${failed} Versandversuch(e) konnten nicht bestätigt werden.`
+      selectedIds.value = []
+    } finally {
+      if (!signal.aborted) bulkBusy.value = false
     }
   }
   async function resend(person: Person) {
@@ -314,6 +449,7 @@ export function usePeopleDirectory() {
     inspect,
     ctx,
     selected,
+    selectedIds,
     accounts,
     statusFilter,
     topicFilter,
@@ -323,6 +459,9 @@ export function usePeopleDirectory() {
     deletingAccount,
     canDeleteAccounts,
     notice,
+    bulkBusy,
+    bulkNotice,
+    bulkError,
     companyId,
     canManage,
     offset,
@@ -345,5 +484,10 @@ export function usePeopleDirectory() {
     onAccountDeleted,
     activate,
     resend,
+    toggleSelect,
+    selectAllVisible,
+    clearSelection,
+    bulkChangeActivation,
+    bulkResendSetup,
   }
 }

@@ -1,0 +1,858 @@
+<script setup lang="ts">
+import { DateTime } from 'luxon'
+import { Download, Trash2 } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import {
+  readMyAvailability,
+  readSharedAvailability,
+  removeAvailability,
+  saveAvailability,
+  summarizeAvailability,
+  type AvailabilityEntry,
+  type AvailabilityKind,
+  type SharedAvailabilityEntry,
+} from '~/lib/availability'
+import { downloadCsv } from '~/lib/csv-export'
+import { deCollator, formatDateTimeDe, getNumberFormatter } from '~/lib/format-cache'
+import { accessDenied } from '~/lib/scoped-rpc'
+import FieldLabel from '~/components/atoms/FieldLabel.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Input from '~/components/ui/Input.vue'
+import Select from '~/components/ui/Select.vue'
+import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
+import Textarea from '~/components/ui/Textarea.vue'
+
+type LoadState = 'loading' | 'ready' | 'empty' | 'denied' | 'unavailable'
+type TeamKindFilter = 'all' | AvailabilityKind
+
+const MAX_SHARED_DAYS = 90
+const DAY_MS = 86_400_000
+
+const props = defineProps<{ from: Date; to: Date; zone: string }>()
+const emit = defineEmits<{ changed: [] }>()
+
+const client = usePortal()
+const { session, permissions } = usePortalAuth()
+
+const canViewTeam = computed(
+  () => permissions.value.includes('jobs.manage') || permissions.value.includes('courses.manage'),
+)
+
+const tabItems = computed<TabItem[]>(() => {
+  const items: TabItem[] = [{ value: 'mine', label: 'Meine Verfügbarkeiten' }]
+  if (canViewTeam.value) {
+    items.push({ value: 'team', label: 'Team-Übersicht' })
+  }
+  return items
+})
+
+const activeTab = ref('mine')
+watch(canViewTeam, (allowed) => {
+  if (!allowed && activeTab.value === 'team') activeTab.value = 'mine'
+})
+
+const zones = computed(() => [
+  ...new Set([
+    props.zone || 'UTC',
+    Intl.DateTimeFormat().resolvedOptions().timeZone,
+    'UTC',
+    ...Intl.supportedValuesOf('timeZone'),
+  ]),
+])
+
+const hourFormatter = getNumberFormatter('de-DE', {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 1,
+})
+
+function formatHours(hours: number): string {
+  return `${hourFormatter.format(hours)} Std.`
+}
+
+function isoToLocalInput(iso: string, zone: string): string {
+  const dt = DateTime.fromISO(iso, { zone: zone || 'UTC' })
+  return dt.isValid ? dt.toFormat("yyyy-MM-dd'T'HH:mm") : ''
+}
+
+function defaultStartEnd(base: Date, zone: string): { starts_at: string; ends_at: string } {
+  const safeZone = zone || 'UTC'
+  const candidate = DateTime.fromJSDate(base, { zone: safeZone })
+  const day = candidate.isValid ? candidate : DateTime.now().setZone(safeZone)
+  return {
+    starts_at: day.set({ hour: 9, minute: 0, second: 0, millisecond: 0 }).toFormat("yyyy-MM-dd'T'HH:mm"),
+    ends_at: day.set({ hour: 17, minute: 0, second: 0, millisecond: 0 }).toFormat("yyyy-MM-dd'T'HH:mm"),
+  }
+}
+
+function isAbortError(reason: unknown, signal: AbortSignal): boolean {
+  return signal.aborted || (reason instanceof DOMException && reason.name === 'AbortError')
+}
+
+function describeError(reason: unknown, action: 'load' | 'save' | 'remove'): string {
+  if (reason instanceof Error) {
+    if (reason.message === 'invalid_window') {
+      return 'Der gewählte Zeitraum ist ungültig oder überschreitet das zulässige Limit.'
+    }
+    if (reason.message === 'invalid_time') {
+      return 'Bitte prüfe Start- und Endzeit. Die Endzeit muss nach der Startzeit liegen.'
+    }
+    if (reason.message === 'availability_overlap') {
+      return 'Der Zeitraum überschneidet sich mit einer bestätigten Buchung. Blockierte Zeiten dürfen keine bestätigten Einsätze überlagern.'
+    }
+    if (reason.message === 'stale') {
+      return 'Dieser Eintrag wurde zwischenzeitlich geändert. Bitte lade die Liste neu.'
+    }
+  }
+  const meta = typeof reason === 'object' && reason !== null ? (reason as Record<string, unknown>) : {}
+  const code = typeof meta.code === 'string' ? meta.code : ''
+  const status = typeof meta.status === 'number' ? meta.status : undefined
+  const message = typeof meta.message === 'string' ? meta.message : ''
+  if (code === 'availability_overlap' || message.includes('availability_overlap') || code === '23P01') {
+    return 'Der Zeitraum überschneidet sich mit einer bestätigten Buchung. Blockierte Zeiten dürfen keine bestätigten Einsätze überlagern.'
+  }
+  if (
+    status === 409 ||
+    code === '409' ||
+    code === 'PT409' ||
+    code === '40001' ||
+    code === 'stale' ||
+    code === 'conflict' ||
+    message.includes('stale')
+  ) {
+    return action === 'save'
+      ? 'Konflikt: Der Eintrag wurde zwischenzeitlich geändert oder die blockierte Zeit überschneidet sich mit einer bestätigten Buchung. Bitte aktualisiere die Liste.'
+      : 'Konflikt: Dieser Eintrag wurde zwischenzeitlich geändert. Bitte lade die Liste neu.'
+  }
+  if (accessDenied(reason)) {
+    return 'Du hast keine Berechtigung für diese Aktion.'
+  }
+  if (status === 400 || code === '22P02' || code === 'PT400') {
+    return 'Ungültige Eingaben. Bitte prüfe Zeitraum, Zeitzone und Notiz.'
+  }
+  if (action === 'load') return 'Verfügbarkeiten konnten nicht geladen werden.'
+  if (action === 'remove') return 'Verfügbarkeit konnte nicht gelöscht werden.'
+  return 'Verfügbarkeit konnte nicht gespeichert werden.'
+}
+
+// --- Mine tab state ---
+const myEntries = shallowRef<AvailabilityEntry[]>([])
+const myLoadState = ref<LoadState>('loading')
+const myNotice = ref('')
+const myError = ref('')
+const myBusy = ref(false)
+const confirmDeleteId = ref('')
+const bulkSelectMode = ref(false)
+const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+const bulkDeleteConfirm = ref(false)
+let mineController: AbortController | null = null
+let writeController: AbortController | null = null
+
+const selectedEntries = computed(() => myEntries.value.filter((entry) => selectedIds.value.has(entry.id)))
+watch(bulkSelectMode, (enabled) => {
+  if (!enabled) {
+    selectedIds.value = new Set()
+    bulkDeleteConfirm.value = false
+  }
+})
+function toggleSelectEntry(id: string) {
+  const next = new Set(selectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIds.value = next
+  bulkDeleteConfirm.value = false
+}
+function selectAllEntries() {
+  selectedIds.value = new Set(sortedMyEntries.value.map((entry) => entry.id))
+  bulkDeleteConfirm.value = false
+}
+function clearSelectedEntries() {
+  selectedIds.value = new Set()
+  bulkDeleteConfirm.value = false
+}
+async function deleteSelectedEntries() {
+  if (myBusy.value || !selectedEntries.value.length) return
+  const activeClient = client
+  const activeSession = session.value
+  if (!activeClient || !activeSession) {
+    myError.value = 'Bitte melde dich erneut an.'
+    return
+  }
+  const targets = [...selectedEntries.value]
+  writeController?.abort()
+  const controller = new AbortController()
+  writeController = controller
+  myBusy.value = true
+  myError.value = ''
+  myNotice.value = ''
+  let removed = 0
+  let failed = 0
+  try {
+    for (const entry of targets) {
+      if (controller.signal.aborted) return
+      try {
+        await removeAvailability(
+          { client: activeClient, session: activeSession, signal: controller.signal },
+          entry.id,
+          entry.version,
+        )
+        if (form.id === entry.id) resetForm()
+        removed++
+      } catch (reason) {
+        if (isAbortError(reason, controller.signal)) return
+        failed++
+      }
+    }
+    if (controller.signal.aborted) return
+    selectedIds.value = new Set()
+    bulkDeleteConfirm.value = false
+    if (failed === 0) {
+      myNotice.value = `${removed} ${removed === 1 ? 'Verfügbarkeit' : 'Verfügbarkeiten'} gelöscht.`
+      bulkSelectMode.value = false
+    } else {
+      myError.value = `${removed} gelöscht, ${failed} fehlgeschlagen. Bitte aktualisiere die Liste.`
+    }
+    emit('changed')
+    await loadMine(true)
+    if (canViewTeam.value && (activeTab.value === 'team' || teamLoaded.value)) {
+      await loadTeam(true)
+    }
+  } finally {
+    if (writeController === controller) myBusy.value = false
+  }
+}
+function exportTeamCsv() {
+  const rows: (string | number)[][] = []
+  for (const group of groupedTeam.value) {
+    for (const entry of group.entries) {
+      rows.push([
+        group.displayName,
+        entry.kind === 'available' ? 'Verfügbar' : 'Blockiert',
+        formatDateTimeDe(entry.starts_at, props.zone),
+        formatDateTimeDe(entry.ends_at, props.zone),
+        entry.time_zone,
+      ])
+    }
+  }
+  downloadCsv('luminovia-team-verfuegbarkeit.csv', ['Dozent', 'Status', 'Beginn', 'Ende', 'Zeitzone'], rows)
+}
+
+const initialWindow = defaultStartEnd(props.from, props.zone)
+const form = reactive({
+  id: '',
+  version: 0,
+  kind: 'available' as AvailabilityKind,
+  starts_at: initialWindow.starts_at,
+  ends_at: initialWindow.ends_at,
+  time_zone: props.zone || 'UTC',
+  notes: '',
+  share_with_management: false,
+})
+
+const isEditing = computed(() => form.id.length > 0)
+const formKindModel = computed<string>({
+  get: () => form.kind,
+  set: (value) => {
+    form.kind = value === 'unavailable' ? 'unavailable' : 'available'
+  },
+})
+const summary = computed(() => summarizeAvailability(myEntries.value))
+const sortedMyEntries = computed(() =>
+  [...myEntries.value].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
+)
+
+function resetForm() {
+  const window = defaultStartEnd(props.from, props.zone)
+  form.id = ''
+  form.version = 0
+  form.kind = 'available'
+  form.starts_at = window.starts_at
+  form.ends_at = window.ends_at
+  form.time_zone = props.zone || 'UTC'
+  form.notes = ''
+  form.share_with_management = false
+}
+
+function startEdit(entry: AvailabilityEntry) {
+  myError.value = ''
+  myNotice.value = ''
+  confirmDeleteId.value = ''
+  form.id = entry.id
+  form.version = entry.version
+  form.kind = entry.kind
+  form.starts_at = isoToLocalInput(entry.starts_at, entry.time_zone)
+  form.ends_at = isoToLocalInput(entry.ends_at, entry.time_zone)
+  form.time_zone = entry.time_zone
+  form.notes = entry.notes
+  form.share_with_management = entry.share_with_management
+}
+
+function cancelEdit() {
+  myError.value = ''
+  resetForm()
+}
+
+async function loadMine(force = false) {
+  mineController?.abort()
+  const activeClient = client
+  const activeSession = session.value
+  if (!activeClient || !activeSession) {
+    myEntries.value = []
+    myLoadState.value = 'denied'
+    return
+  }
+  const controller = new AbortController()
+  mineController = controller
+  myLoadState.value = 'loading'
+  myError.value = ''
+  try {
+    const items = await readMyAvailability(
+      { client: activeClient, session: activeSession, signal: controller.signal },
+      props.from.toISOString(),
+      props.to.toISOString(),
+      force,
+    )
+    if (controller.signal.aborted) return
+    myEntries.value = items
+    myLoadState.value = items.length ? 'ready' : 'empty'
+  } catch (reason) {
+    if (isAbortError(reason, controller.signal)) return
+    myEntries.value = []
+    myLoadState.value = accessDenied(reason) ? 'denied' : 'unavailable'
+    myError.value = describeError(reason, 'load')
+  }
+}
+
+async function submitEntry() {
+  if (myBusy.value) return
+  myError.value = ''
+  myNotice.value = ''
+  const activeClient = client
+  const activeSession = session.value
+  if (!activeClient || !activeSession) {
+    myError.value = 'Bitte melde dich erneut an.'
+    return
+  }
+  const startDt = DateTime.fromISO(form.starts_at, { zone: form.time_zone })
+  const endDt = DateTime.fromISO(form.ends_at, { zone: form.time_zone })
+  if (!startDt.isValid || !endDt.isValid) {
+    myError.value = 'Bitte gib gültige Start- und Endzeiten sowie eine gültige Zeitzone an.'
+    return
+  }
+  const startsIso = startDt.toISO()
+  const endsIso = endDt.toISO()
+  if (!startsIso || !endsIso || endDt.toMillis() <= startDt.toMillis()) {
+    myError.value = 'Die Endzeit muss nach der Startzeit liegen.'
+    return
+  }
+  if ([...form.notes].length > 2000) {
+    myError.value = 'Die Notiz darf maximal 2.000 Zeichen lang sein.'
+    return
+  }
+
+  writeController?.abort()
+  const controller = new AbortController()
+  writeController = controller
+  myBusy.value = true
+  try {
+    await saveAvailability(
+      { client: activeClient, session: activeSession, signal: controller.signal },
+      {
+        id: form.id,
+        version: form.version,
+        kind: form.kind,
+        starts_at: startsIso,
+        ends_at: endsIso,
+        time_zone: form.time_zone,
+        notes: form.notes,
+        share_with_management: form.share_with_management,
+      },
+    )
+    if (controller.signal.aborted) return
+    const wasEdit = isEditing.value
+    resetForm()
+    myNotice.value = wasEdit ? 'Verfügbarkeit aktualisiert.' : 'Verfügbarkeit gespeichert.'
+    emit('changed')
+    await loadMine(true)
+    if (canViewTeam.value && (activeTab.value === 'team' || teamLoaded.value)) {
+      await loadTeam(true)
+    }
+  } catch (reason) {
+    if (isAbortError(reason, controller.signal)) return
+    myError.value = describeError(reason, 'save')
+  } finally {
+    if (writeController === controller) {
+      myBusy.value = false
+    }
+  }
+}
+
+async function deleteEntry(entry: AvailabilityEntry) {
+  if (myBusy.value) return
+  myError.value = ''
+  myNotice.value = ''
+  const activeClient = client
+  const activeSession = session.value
+  if (!activeClient || !activeSession) {
+    myError.value = 'Bitte melde dich erneut an.'
+    return
+  }
+  writeController?.abort()
+  const controller = new AbortController()
+  writeController = controller
+  myBusy.value = true
+  try {
+    await removeAvailability(
+      { client: activeClient, session: activeSession, signal: controller.signal },
+      entry.id,
+      entry.version,
+    )
+    if (controller.signal.aborted) return
+    if (form.id === entry.id) resetForm()
+    confirmDeleteId.value = ''
+    myNotice.value = 'Verfügbarkeit gelöscht.'
+    emit('changed')
+    await loadMine(true)
+    if (canViewTeam.value && (activeTab.value === 'team' || teamLoaded.value)) {
+      await loadTeam(true)
+    }
+  } catch (reason) {
+    if (isAbortError(reason, controller.signal)) return
+    confirmDeleteId.value = ''
+    myError.value = describeError(reason, 'remove')
+  } finally {
+    if (writeController === controller) {
+      myBusy.value = false
+    }
+  }
+}
+
+// --- Team tab state ---
+const teamEntries = shallowRef<SharedAvailabilityEntry[]>([])
+const teamLoadState = ref<LoadState>('loading')
+const teamLoaded = ref(false)
+const teamError = ref('')
+const teamSearch = ref('')
+const teamKindFilter = ref<TeamKindFilter>('all')
+const teamKindModel = computed<string>({
+  get: () => teamKindFilter.value,
+  set: (value) => {
+    teamKindFilter.value = value === 'available' || value === 'unavailable' ? value : 'all'
+  },
+})
+let teamController: AbortController | null = null
+
+const teamWindowClamped = computed(() => props.to.getTime() - props.from.getTime() > MAX_SHARED_DAYS * DAY_MS)
+const teamWindowTo = computed(
+  () => new Date(Math.min(props.to.getTime(), props.from.getTime() + MAX_SHARED_DAYS * DAY_MS)),
+)
+
+const groupedTeam = computed(() => {
+  const needle = teamSearch.value.trim().toLocaleLowerCase('de-DE')
+  const kindFilter = teamKindFilter.value
+  const map = new Map<string, { userId: string; displayName: string; entries: SharedAvailabilityEntry[] }>()
+  for (const entry of teamEntries.value) {
+    if (kindFilter !== 'all' && entry.kind !== kindFilter) continue
+    if (needle && !entry.display_name.toLocaleLowerCase('de-DE').includes(needle)) continue
+    let group = map.get(entry.user_id)
+    if (!group) {
+      group = { userId: entry.user_id, displayName: entry.display_name, entries: [] }
+      map.set(entry.user_id, group)
+    }
+    group.entries.push(entry)
+  }
+  const groups = [...map.values()]
+  for (const group of groups) {
+    group.entries.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
+  }
+  groups.sort((a, b) => deCollator.compare(a.displayName, b.displayName))
+  return groups
+})
+
+async function loadTeam(force = false) {
+  teamController?.abort()
+  if (!canViewTeam.value) return
+  const activeClient = client
+  const activeSession = session.value
+  if (!activeClient || !activeSession) {
+    teamEntries.value = []
+    teamLoadState.value = 'denied'
+    return
+  }
+  const controller = new AbortController()
+  teamController = controller
+  teamLoadState.value = 'loading'
+  teamError.value = ''
+  try {
+    const items = await readSharedAvailability(
+      { client: activeClient, session: activeSession, signal: controller.signal },
+      props.from.toISOString(),
+      teamWindowTo.value.toISOString(),
+      force,
+    )
+    if (controller.signal.aborted) return
+    teamEntries.value = items
+    teamLoaded.value = true
+    teamLoadState.value = items.length ? 'ready' : 'empty'
+  } catch (reason) {
+    if (isAbortError(reason, controller.signal)) return
+    teamEntries.value = []
+    teamLoadState.value = accessDenied(reason) ? 'denied' : 'unavailable'
+    teamError.value = describeError(reason, 'load')
+  }
+}
+
+watch(
+  [() => props.from.getTime(), () => props.to.getTime(), () => session.value?.user.id ?? ''],
+  ([, , nextUser], oldValue) => {
+    const prevUser = oldValue?.[2]
+    if (prevUser !== undefined && nextUser !== prevUser) {
+      resetForm()
+      confirmDeleteId.value = ''
+      bulkSelectMode.value = false
+      selectedIds.value = new Set()
+      bulkDeleteConfirm.value = false
+      teamLoaded.value = false
+      teamEntries.value = []
+    }
+    void loadMine(false)
+    if (canViewTeam.value && activeTab.value === 'team') {
+      void loadTeam(false)
+    }
+  },
+  { immediate: true },
+)
+
+watch(activeTab, (tab) => {
+  if (tab === 'team' && canViewTeam.value && !teamLoaded.value) {
+    void loadTeam(false)
+  }
+})
+
+watch(
+  () => session.value?.access_token,
+  (token) => {
+    if (!token) {
+      mineController?.abort()
+      teamController?.abort()
+      writeController?.abort()
+      myEntries.value = []
+      teamEntries.value = []
+      teamLoaded.value = false
+      resetForm()
+      confirmDeleteId.value = ''
+      bulkSelectMode.value = false
+      selectedIds.value = new Set()
+      bulkDeleteConfirm.value = false
+      myLoadState.value = 'denied'
+      teamLoadState.value = 'denied'
+    }
+  },
+)
+
+onBeforeUnmount(() => {
+  mineController?.abort()
+  teamController?.abort()
+  writeController?.abort()
+})
+</script>
+
+<template>
+  <Tabs v-model="activeTab" :items="tabItems" label="Verfügbarkeiten">
+    <template #mine>
+      <div class="grid gap-4 text-sm">
+        <div class="grid gap-3 sm:grid-cols-2">
+          <Card surface="tile" accent="mint" class="grid gap-1 p-4">
+            <span class="text-xs font-medium text-muted-foreground">Verfügbar</span>
+            <p class="text-xl font-semibold tabular-nums">{{ summary.availableCount }} Einträge</p>
+            <p class="text-xs text-muted-foreground tabular-nums">
+              {{ formatHours(summary.availableHours) }}
+            </p>
+          </Card>
+          <Card surface="tile" accent="pink" class="grid gap-1 p-4">
+            <span class="text-xs font-medium text-muted-foreground">Blockiert</span>
+            <p class="text-xl font-semibold tabular-nums">{{ summary.unavailableCount }} Einträge</p>
+            <p class="text-xs text-muted-foreground tabular-nums">
+              {{ formatHours(summary.unavailableHours) }}
+            </p>
+          </Card>
+        </div>
+
+        <Alert v-if="myNotice" tone="success" role="status">{{ myNotice }}</Alert>
+        <Alert v-if="myError" tone="destructive" role="alert">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span>{{ myError }}</span>
+            <Button variant="outline" size="sm" @click="loadMine(true)">Neu laden</Button>
+          </div>
+        </Alert>
+
+        <Card class="p-4">
+          <form class="grid gap-3" @submit.prevent="submitEntry">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="font-semibold">
+                {{ isEditing ? 'Verfügbarkeit bearbeiten' : 'Neue Verfügbarkeit eintragen' }}
+              </h3>
+              <Button v-if="isEditing" type="button" variant="ghost" size="sm" @click="cancelEdit">
+                Abbrechen
+              </Button>
+            </div>
+
+            <fieldset :disabled="myBusy" class="grid min-w-0 gap-3">
+              <div class="grid gap-3 sm:grid-cols-2">
+                <FieldLabel label="Art">
+                  <Select v-model="formKindModel">
+                    <option value="available">Verfügbar</option>
+                    <option value="unavailable">Blockiert</option>
+                  </Select>
+                </FieldLabel>
+
+                <FieldLabel label="Zeitzone">
+                  <Select v-model="form.time_zone">
+                    <option v-for="name in zones" :key="name" :value="name">{{ name }}</option>
+                  </Select>
+                </FieldLabel>
+              </div>
+
+              <div class="grid gap-3 sm:grid-cols-2">
+                <FieldLabel label="Beginn">
+                  <Input v-model="form.starts_at" type="datetime-local" required />
+                </FieldLabel>
+
+                <FieldLabel label="Ende">
+                  <Input v-model="form.ends_at" type="datetime-local" required />
+                </FieldLabel>
+              </div>
+
+              <FieldLabel
+                label="Notiz (privat)"
+                :hint="`${[...form.notes].length} / 2.000 Zeichen · Nur für dich sichtbar`"
+              >
+                <Textarea v-model="form.notes" maxlength="2000" rows="3" placeholder="Optionale Notiz" />
+              </FieldLabel>
+
+              <Checkbox v-model="form.share_with_management">
+                Für Management &amp; Disposition freigeben
+              </Checkbox>
+
+              <div class="flex flex-wrap gap-2">
+                <Button type="submit">
+                  {{ isEditing ? 'Änderungen speichern' : 'Verfügbarkeit speichern' }}
+                </Button>
+                <Button v-if="isEditing" type="button" variant="outline" @click="cancelEdit">
+                  Bearbeitung verwerfen
+                </Button>
+              </div>
+            </fieldset>
+          </form>
+        </Card>
+
+        <section class="grid gap-3" aria-label="Eigene Einträge">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-semibold">Einträge im Zeitraum</h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <Button
+                v-if="sortedMyEntries.length"
+                :variant="bulkSelectMode ? 'brand' : 'outline'"
+                size="sm"
+                :disabled="myBusy"
+                :aria-pressed="bulkSelectMode"
+                @click="bulkSelectMode = !bulkSelectMode"
+              >
+                Mehrfachauswahl
+              </Button>
+              <Button variant="ghost" size="sm" :disabled="myBusy" @click="loadMine(true)">
+                Aktualisieren
+              </Button>
+            </div>
+          </div>
+
+          <div
+            v-if="bulkSelectMode && sortedMyEntries.length"
+            role="region"
+            aria-label="Mehrfachauswahl-Aktionen"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-surface-muted/40 px-3 py-2"
+          >
+            <span class="text-xs font-semibold tabular-nums">{{ selectedIds.size }} ausgewählt</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" :disabled="myBusy" @click="selectAllEntries">
+                Alle auswählen
+              </Button>
+              <template v-if="bulkDeleteConfirm && selectedIds.size > 0">
+                <Button variant="destructive" size="sm" :disabled="myBusy" @click="deleteSelectedEntries">
+                  {{ selectedIds.size }} wirklich löschen
+                </Button>
+                <Button variant="ghost" size="sm" :disabled="myBusy" @click="bulkDeleteConfirm = false">
+                  Abbrechen
+                </Button>
+              </template>
+              <Button
+                v-else
+                variant="outline"
+                size="sm"
+                class="text-danger hover:border-danger/60 hover:bg-danger/10"
+                :disabled="myBusy || selectedIds.size === 0"
+                @click="bulkDeleteConfirm = true"
+              >
+                <Trash2 class="size-4" aria-hidden="true" />
+                Löschen ({{ selectedIds.size }})
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                :disabled="myBusy || selectedIds.size === 0"
+                @click="clearSelectedEntries"
+              >
+                Auswahl leeren
+              </Button>
+            </div>
+          </div>
+
+          <AsyncState v-if="myLoadState !== 'ready'" :state="myLoadState" @retry="loadMine(true)" />
+
+          <div v-else class="grid gap-3">
+            <Card v-for="entry in sortedMyEntries" :key="entry.id" class="list-row-virtual grid gap-2 p-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <Checkbox
+                    v-if="bulkSelectMode"
+                    :model-value="selectedIds.has(entry.id)"
+                    :disabled="myBusy"
+                    aria-label="Verfügbarkeit auswählen"
+                    class="min-h-6 gap-0"
+                    @update:model-value="toggleSelectEntry(entry.id)"
+                  />
+                  <Badge :variant="entry.kind === 'available' ? 'success' : 'danger'">
+                    {{ entry.kind === 'available' ? 'Verfügbar' : 'Blockiert' }}
+                  </Badge>
+                  <Badge :variant="entry.share_with_management ? 'info' : 'neutral'">
+                    {{ entry.share_with_management ? 'Freigegeben' : 'Privat' }}
+                  </Badge>
+                </div>
+                <span class="text-xs text-muted-foreground">{{ entry.time_zone }}</span>
+              </div>
+
+              <p class="font-medium tabular-nums">
+                {{ formatDateTimeDe(entry.starts_at, props.zone) }} –
+                {{ formatDateTimeDe(entry.ends_at, props.zone) }}
+              </p>
+
+              <p v-if="entry.notes" class="whitespace-pre-wrap text-xs text-muted-foreground wrap-anywhere">
+                {{ entry.notes }}
+              </p>
+
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <Button variant="outline" size="sm" :disabled="myBusy" @click="startEdit(entry)">
+                  Bearbeiten
+                </Button>
+
+                <template v-if="confirmDeleteId === entry.id">
+                  <Button variant="destructive" size="sm" :disabled="myBusy" @click="deleteEntry(entry)">
+                    Wirklich löschen
+                  </Button>
+                  <Button variant="ghost" size="sm" :disabled="myBusy" @click="confirmDeleteId = ''">
+                    Abbrechen
+                  </Button>
+                </template>
+                <Button
+                  v-else
+                  variant="ghost"
+                  size="sm"
+                  :disabled="myBusy"
+                  @click="confirmDeleteId = entry.id"
+                >
+                  Löschen
+                </Button>
+              </div>
+            </Card>
+          </div>
+        </section>
+      </div>
+    </template>
+
+    <template v-if="canViewTeam" #team>
+      <div class="grid gap-4 text-sm">
+        <Alert v-if="teamWindowClamped" tone="info" role="status">
+          Die Team-Übersicht ist auf maximal 90 Tage ab dem Startdatum begrenzt (bis
+          {{ formatDateTimeDe(teamWindowTo, props.zone) }}).
+        </Alert>
+
+        <Alert v-if="teamError" tone="destructive" role="alert">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span>{{ teamError }}</span>
+            <Button variant="outline" size="sm" @click="loadTeam(true)">Neu laden</Button>
+          </div>
+        </Alert>
+
+        <div class="grid gap-3 sm:grid-cols-2">
+          <FieldLabel label="Dozent filtern">
+            <SearchField v-model="teamSearch" label="Nach Dozent suchen" placeholder="Name eingeben…" />
+          </FieldLabel>
+
+          <FieldLabel label="Status">
+            <Select v-model="teamKindModel">
+              <option value="all">Alle Status</option>
+              <option value="available">Nur Verfügbar</option>
+              <option value="unavailable">Nur Blockiert</option>
+            </Select>
+          </FieldLabel>
+        </div>
+
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="!groupedTeam.length"
+            @click="exportTeamCsv"
+          >
+            <Download class="size-4" aria-hidden="true" />
+            CSV-Export
+          </Button>
+        </div>
+
+        <AsyncState v-if="teamLoadState !== 'ready'" :state="teamLoadState" @retry="loadTeam(true)" />
+
+        <AsyncState
+          v-else-if="!groupedTeam.length"
+          state="empty"
+          message="Keine passenden freigegebenen Einträge gefunden."
+        />
+
+        <div v-else class="grid gap-3">
+          <Card v-for="group in groupedTeam" :key="group.userId" class="grid gap-3 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="font-semibold">{{ group.displayName }}</h3>
+              <Badge variant="secondary">{{ group.entries.length }} Einträge</Badge>
+            </div>
+
+            <div class="grid gap-2">
+              <div
+                v-for="entry in group.entries"
+                :key="entry.id"
+                class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2"
+              >
+                <div class="flex flex-wrap items-center gap-2">
+                  <Badge :variant="entry.kind === 'available' ? 'success' : 'danger'">
+                    {{ entry.kind === 'available' ? 'Verfügbar' : 'Blockiert' }}
+                  </Badge>
+                  <span class="tabular-nums">
+                    {{ formatDateTimeDe(entry.starts_at, props.zone) }} –
+                    {{ formatDateTimeDe(entry.ends_at, props.zone) }}
+                  </span>
+                </div>
+                <span class="text-xs text-muted-foreground">{{ entry.time_zone }}</span>
+              </div>
+            </div>
+          </Card>
+        </div>
+      </div>
+    </template>
+  </Tabs>
+</template>

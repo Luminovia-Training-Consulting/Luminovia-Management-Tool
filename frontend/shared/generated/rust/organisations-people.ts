@@ -146,6 +146,20 @@ export type QualificationReviewInput = {
   p_topic_id: string
 }
 
+export type QualificationHistoryInput = {
+  p_user_id: string
+  p_topic_id: string
+  p_before_at: string | null
+  p_before_id: string | null
+  p_limit?: number
+}
+
+export type OwnQualificationPassportInput = {
+  p_locale: string
+  p_as_of: string
+  p_render_lines?: boolean
+}
+
 export type SaveQualificationEvidenceInput = {
   p_topic_id: string
   p_version_id: string | null
@@ -289,4 +303,104 @@ export type AssignCompanyParticipantCoursesInput = {
   p_organisation_id: string
   p_user_id: string
   p_run_ids: Array<string>
+}
+
+export type AcademyEmptyInput = Record<symbol, never>
+
+export type AcademyMemberRolesInput = { p_user_id: string | null }
+
+export type AcademyCreateOrganisationInput = {
+  p_request_id: string | null
+  p_name: string | null
+  p_time_zone: string | null
+}
+
+export type AcademySetManagementInput = {
+  p_user_id: string | null
+  p_enabled: boolean | null
+  p_expected_version: number | null
+}
+
+export type AcademySetMemberActiveInput = {
+  p_user_id: string | null
+  p_active: boolean | null
+  p_expected_active: boolean | null
+}
+
+export type AcademyMemberRole = 'management' | 'client' | 'lecturer' | 'participant'
+
+export type AcademySetMemberRoleInput = {
+  p_user_id: string | null
+  p_role: AcademyMemberRole | null
+  p_organisation_id: string | null
+  p_enabled: boolean | null
+  p_expected_revision: string | null
+}
+
+export type SaveProfileTopicPreferencesInput = {
+  p_expected_version: number
+  p_visible: boolean
+}
+
+export type SaveOrganisationInput = {
+  p_id: string | null
+  p_payload: JsonValue
+}
+
+export type SaveOrganisationContactInput = {
+  p_id: string | null
+  p_organisation_id: string
+  p_payload: JsonValue
+}
+
+export type SaveKnowledgeCategoryInput = {
+  p_id: string | null
+  p_kind: string
+  p_slug: string
+  p_label_de: string
+  p_label_en: string
+  p_archived?: boolean
+}
+
+export type ManagedProfileInput = { p_user_id: string }
+
+export type SaveManagedProfileInput = {
+  p_user_id: string
+  p_payload: JsonValue
+  p_expected: JsonValue
+}
+
+export type SaveUiPreferencesInput = { p_patch: JsonValue }
+
+export type CatalogueSettingsEditInput = {
+  p_expected_version: number
+  p_payload: JsonValue
+}
+
+export type AccountApiAccessInput = { p_user_id: string }
+
+export type SetAccountApiAccessInput = {
+  p_user_id: string
+  p_scopes: Array<string>
+  p_expected_scopes: Array<string> | null
+}
+
+export type IssueAccountApiTokenInput = {
+  p_user_id: string
+  p_scopes: Array<string>
+  p_days: number
+  p_label: string
+}
+
+export type RevokeAccountApiTokenInput = {
+  p_user_id: string
+  p_token_id: string
+}
+
+export type PersonRatingInput = { p_person_id: string }
+
+export type SavePersonRatingInput = {
+  p_person_id: string
+  p_stars: number
+  p_comment: string | null
 }

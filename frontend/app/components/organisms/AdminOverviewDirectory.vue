@@ -86,7 +86,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
       <li
         v-for="row in accounts.slice(0, limit)"
         :key="row.id"
-        class="flex flex-wrap items-center justify-between gap-3 py-4"
+        class="list-row-virtual flex flex-wrap items-center justify-between gap-3 py-4"
       >
         <div class="min-w-0">
           <h3 class="font-medium wrap-anywhere">{{ row.display_name }}</h3>
@@ -128,7 +128,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
       <li
         v-for="row in organisations.slice(0, limit)"
         :key="row.id"
-        class="flex flex-wrap justify-between gap-2 py-4"
+        class="list-row-virtual flex flex-wrap justify-between gap-2 py-4"
       >
         <span class="font-medium wrap-anywhere">{{ row.name }}</span><span class="text-muted-foreground">{{
           row.time_zone

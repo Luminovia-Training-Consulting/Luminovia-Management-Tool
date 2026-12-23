@@ -1,6 +1,7 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
+import { cachedRead } from './query-cache'
 import {
   canManageSetup,
   canResend,
@@ -176,14 +177,26 @@ async function rpc<K extends CompanyRpcName>(
   return data
 }
 
-export async function readCompanies(ctx: CompanyContext, after?: string) {
-  return companyPage(
-    await rpc(ctx, 'organisation_directory', {
-      p_lookup: 'companies',
-      active: false,
-      after: after && id.parse(after),
-    }),
-    after,
+export async function readCompanies(ctx: CompanyContext, after?: string, force = false) {
+  if (!companyAccess(ctx.permissions)) throw new Error('denied')
+  const cursor = after ? id.parse(after) : undefined
+  return cachedRead(
+    {
+      userId: ctx.session.user.id,
+      key: 'companies:' + (cursor ?? ''),
+      ttlMs: 30_000,
+      force,
+      signal: ctx.signal,
+    },
+    async (signal) =>
+      companyPage(
+        await rpc({ ...ctx, signal }, 'organisation_directory', {
+          p_lookup: 'companies',
+          active: false,
+          after: cursor,
+        }),
+        cursor,
+      ),
   )
 }
 export async function readCompanyContacts(ctx: CompanyContext, companyId: string, after?: string) {

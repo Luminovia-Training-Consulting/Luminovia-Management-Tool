@@ -12,8 +12,10 @@ pub(crate) struct Query {
     p_after: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "LecturerReviewsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Profile {
+pub(crate) struct Profile {
     p_user_id: String,
 }
 

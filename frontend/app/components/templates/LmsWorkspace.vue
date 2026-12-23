@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import { useRoute } from '#app'
 import {
   ArrowLeft,
@@ -13,8 +13,8 @@ import {
 } from 'lucide-vue-next'
 import { z } from 'zod'
 import LearningDirectory from '~/components/templates/LearningDirectory.vue'
-import CourseRoom from '~/components/templates/CourseRoom.vue'
-import CourseReviews from '~/components/templates/CourseReviews.vue'
+const CourseRoom = defineAsyncComponent(() => import('~/components/templates/CourseRoom.vue'))
+const CourseReviews = defineAsyncComponent(() => import('~/components/templates/CourseReviews.vue'))
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'

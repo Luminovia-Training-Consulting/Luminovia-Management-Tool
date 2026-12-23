@@ -195,6 +195,8 @@ test('versioned board changes and isolated PDF submission, approval and payment'
         invoice.paid_amount = 155
         invoice.status = 'paid'
         return reply(version)
+      case 'access':
+        return reply({ can_admin: false, kinds: [] })
     }
     errors.push('Unexpected request ' + name)
     return reply(null)

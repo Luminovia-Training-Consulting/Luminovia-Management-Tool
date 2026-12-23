@@ -23,6 +23,9 @@ import CompanyParticipantInviteForm from '~/components/molecules/CompanyParticip
 import CompanyParticipantRow from '~/components/organisms/CompanyParticipantRow.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Dialog from '~/components/ui/Dialog.vue'
+import Select from '~/components/ui/Select.vue'
 
 type CourseBucket = {
   items: AssignableCourse[]
@@ -40,7 +43,16 @@ const { capabilities } = useInstallation()
 const lmsEnabled = computed(() => Boolean(capabilities.value?.lms))
 const rows = shallowRef<ManagedParticipant[]>()
 const classes = shallowRef<ParticipantClassOption[]>([])
-const courseBuckets = ref<Record<string, CourseBucket>>({})
+const courseBuckets = shallowRef<Record<string, CourseBucket>>({})
+const selectedIds = shallowRef<string[]>([])
+const bulkClassId = ref('')
+const bulkCoursesOpen = ref(false)
+const bulkCourseSearch = ref('')
+const bulkCourses = shallowRef<AssignableCourse[]>([])
+const bulkCoursesMore = ref(false)
+const bulkCoursesLoading = ref(false)
+const bulkSelectedRuns = shallowRef<string[]>([])
+const confirmBulkRemove = ref(false)
 const open = ref(false)
 const failed = ref<'unavailable' | 'denied'>()
 const search = ref('')
@@ -60,6 +72,27 @@ const visible = computed(() => {
   )
 })
 
+const selectedParticipants = computed(() => {
+  const idSet = new Set(selectedIds.value)
+  return (rows.value ?? []).filter((row) => idSet.has(row.user_id))
+})
+
+function toggleSelect(userId: string, checked: boolean) {
+  if (checked) {
+    if (!selectedIds.value.includes(userId)) selectedIds.value = [...selectedIds.value, userId]
+  } else {
+    selectedIds.value = selectedIds.value.filter((item) => item !== userId)
+  }
+}
+
+function selectAllVisible() {
+  selectedIds.value = visible.value.map((row) => row.user_id)
+}
+
+function clearSelection() {
+  selectedIds.value = []
+}
+
 let controller: AbortController | undefined
 function getSignal() {
   controller?.abort()
@@ -72,6 +105,12 @@ function close() {
   rows.value = undefined
   classes.value = []
   courseBuckets.value = {}
+  selectedIds.value = []
+  bulkClassId.value = ''
+  bulkCoursesOpen.value = false
+  bulkCourses.value = []
+  bulkSelectedRuns.value = []
+  confirmBulkRemove.value = false
   search.value = ''
   notice.value = ''
   actionError.value = ''
@@ -102,6 +141,8 @@ async function load(keepFeedback = false) {
     if (signal.aborted) return
     rows.value = result
     classes.value = classOptions
+    const validIds = new Set(result.map((row) => row.user_id))
+    selectedIds.value = selectedIds.value.filter((item) => validIds.has(item))
   } catch (error) {
     if (!signal.aborted) {
       const kind = classifyParticipantError(error)
@@ -142,6 +183,119 @@ function updateClass(person: ManagedParticipant, classId: string | null) {
   void mutate(async (signal) => {
     await setParticipantClass({ ...props.ctx, signal }, props.company, person, classId)
     return 'Klassenzuordnung gespeichert.'
+  })
+}
+
+function applyBulkClass() {
+  const targets = [...selectedParticipants.value]
+  if (!targets.length) return
+  const targetClassId = bulkClassId.value || null
+  void mutate(async (signal) => {
+    let ok = 0
+    let failedCount = 0
+    for (const person of targets) {
+      if (signal.aborted) return ''
+      try {
+        await setParticipantClass({ ...props.ctx, signal }, props.company, person, targetClassId)
+        ok++
+      } catch {
+        failedCount++
+      }
+    }
+    selectedIds.value = []
+    if (failedCount) {
+      actionError.value = `${failedCount} Klassenzuordnung(en) konnten nicht gespeichert werden.`
+    }
+    return `${ok} Klassenzuordnung(en) gespeichert.`
+  })
+}
+
+async function loadBulkCourses(query = bulkCourseSearch.value, append = false) {
+  const first = selectedParticipants.value[0]
+  if (!first || bulkCoursesLoading.value) return
+  bulkCoursesLoading.value = true
+  actionError.value = ''
+  const offset = append ? bulkCourses.value.length : 0
+  const signal = AbortSignal.any([controller?.signal ?? new AbortController().signal, props.ctx.signal])
+  try {
+    const page = await readAssignableCourses(
+      { ...props.ctx, signal },
+      props.company,
+      first.user_id,
+      query,
+      offset,
+    )
+    if (signal.aborted) return
+    bulkCourses.value = append ? [...bulkCourses.value, ...page.items] : page.items
+    bulkCoursesMore.value = page.has_more
+  } catch (error) {
+    if (!signal.aborted) actionError.value = errorText(classifyParticipantError(error))
+  } finally {
+    if (!signal.aborted) bulkCoursesLoading.value = false
+  }
+}
+
+function openBulkCourses() {
+  if (!selectedParticipants.value.length) return
+  bulkCoursesOpen.value = true
+  bulkCourseSearch.value = ''
+  bulkSelectedRuns.value = []
+  bulkCourses.value = []
+  bulkCoursesMore.value = false
+  void loadBulkCourses('', false)
+}
+
+function toggleBulkCourse(runId: string, checked: boolean) {
+  if (checked) {
+    if (!bulkSelectedRuns.value.includes(runId)) bulkSelectedRuns.value = [...bulkSelectedRuns.value, runId]
+  } else {
+    bulkSelectedRuns.value = bulkSelectedRuns.value.filter((item) => item !== runId)
+  }
+}
+
+function applyBulkCourses() {
+  const targets = [...selectedParticipants.value]
+  const runIds = [...bulkSelectedRuns.value]
+  if (!targets.length || !runIds.length) return
+  bulkCoursesOpen.value = false
+  void mutate(async (signal) => {
+    let ok = 0
+    let failedCount = 0
+    for (const person of targets) {
+      if (signal.aborted) return ''
+      try {
+        await assignParticipantCourses({ ...props.ctx, signal }, props.company, person.user_id, runIds)
+        ok++
+      } catch {
+        failedCount++
+      }
+    }
+    selectedIds.value = []
+    bulkSelectedRuns.value = []
+    if (failedCount) actionError.value = `${failedCount} Zuweisung(en) fehlgeschlagen.`
+    return `Kurse für ${ok} Person(en) verarbeitet.`
+  })
+}
+
+function applyBulkRemove() {
+  const targets = [...selectedParticipants.value]
+  confirmBulkRemove.value = false
+  if (!targets.length) return
+  void mutate(async (signal) => {
+    let ok = 0
+    let failedCount = 0
+    for (const person of targets) {
+      if (signal.aborted) return ''
+      try {
+        await removeParticipant({ ...props.ctx, signal }, props.company, person)
+        ok++
+      } catch {
+        failedCount++
+      }
+    }
+    selectedIds.value = []
+    if (failedCount) actionError.value = `${failedCount} Person(en) konnten nicht entfernt werden.`
+    return `${ok} Person(en) aus dem Unternehmen entfernt.`
   })
 }
 
@@ -265,6 +419,66 @@ onMounted(() => {
           {{ visible.length }} von {{ rows.length }} Personen
         </p>
 
+        <div
+          v-if="visible.length"
+          class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 p-2.5 text-xs"
+          role="region"
+          aria-label="Sammelaktionen für Teilnehmende"
+        >
+          <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
+          <Button
+            size="sm"
+            variant="outline"
+            shape="pill"
+            :disabled="busy || selectedIds.length === visible.length"
+            @click="selectAllVisible"
+          >
+            Alle auswählen
+          </Button>
+          <Button
+            v-if="selectedIds.length"
+            size="sm"
+            variant="ghost"
+            shape="pill"
+            :disabled="busy"
+            @click="clearSelection"
+          >
+            Auswahl aufheben
+          </Button>
+          <template v-if="selectedIds.length">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <Select v-model="bulkClassId" class="w-40" aria-label="Klasse für Auswahl" :disabled="busy">
+                <option value="">Keine Klasse</option>
+                <option v-for="option in classes" :key="option.id" :value="option.id">
+                  {{ option.name }}
+                </option>
+              </Select>
+              <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="applyBulkClass">
+                Klasse setzen
+              </Button>
+            </div>
+            <Button
+              v-if="lmsEnabled"
+              size="sm"
+              variant="outline"
+              shape="pill"
+              :disabled="busy"
+              @click="openBulkCourses"
+            >
+              Kurse zuweisen
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              shape="pill"
+              :disabled="busy"
+              @click="confirmBulkRemove = true"
+            >
+              Entfernen
+            </Button>
+          </template>
+        </div>
+
         <AsyncState
           v-if="!rows.length"
           state="empty"
@@ -275,26 +489,119 @@ onMounted(() => {
           state="empty"
           message="Keine passenden Teilnehmenden für diese Suche."
         />
-        <ul v-else class="divide-y">
-          <CompanyParticipantRow
+        <div v-else class="divide-y" role="list">
+          <div
             v-for="person in visible.slice(0, limit)"
             :key="person.user_id"
-            :participant="person"
-            :classes="classes"
-            :busy="busy"
-            :lms-enabled="lmsEnabled"
-            :courses="courseBuckets[person.user_id]?.items"
-            :courses-loading="Boolean(courseBuckets[person.user_id]?.loading)"
-            :courses-has-more="Boolean(courseBuckets[person.user_id]?.hasMore)"
-            @set-class="updateClass(person, $event)"
-            @set-reference="updateReference(person, $event)"
-            @load-courses="(q, append) => loadCourses(person.user_id, q, append)"
-            @assign-courses="assignCourses(person, $event)"
-            @remove="removePerson(person)"
-          />
-        </ul>
+            class="flex min-w-0 items-start gap-2"
+          >
+            <Checkbox
+              class="mt-3 shrink-0"
+              :model-value="selectedIds.includes(person.user_id)"
+              :disabled="busy"
+              :aria-label="person.display_name + ' auswählen'"
+              @update:model-value="toggleSelect(person.user_id, Boolean($event))"
+            />
+            <CompanyParticipantRow
+              class="min-w-0 flex-1"
+              :participant="person"
+              :classes="classes"
+              :busy="busy"
+              :lms-enabled="lmsEnabled"
+              :courses="courseBuckets[person.user_id]?.items"
+              :courses-loading="Boolean(courseBuckets[person.user_id]?.loading)"
+              :courses-has-more="Boolean(courseBuckets[person.user_id]?.hasMore)"
+              @set-class="updateClass(person, $event)"
+              @set-reference="updateReference(person, $event)"
+              @load-courses="(q, append) => loadCourses(person.user_id, q, append)"
+              @assign-courses="assignCourses(person, $event)"
+              @remove="removePerson(person)"
+            />
+          </div>
+        </div>
         <InfiniteSentinel v-if="limit < visible.length" @visible="limit += 25" />
       </template>
     </template>
+
+    <Dialog
+      v-if="bulkCoursesOpen"
+      :open="bulkCoursesOpen"
+      title="Kurse für Auswahl zuweisen"
+      :description="`${selectedIds.length} ausgewählte Teilnehmende.`"
+      @update:open="!$event && (bulkCoursesOpen = false)"
+    >
+      <div class="grid gap-3 text-sm">
+        <form
+          class="flex flex-wrap items-end gap-2"
+          @submit.prevent="loadBulkCourses(bulkCourseSearch, false)"
+        >
+          <SearchField
+            v-model="bulkCourseSearch"
+            class="min-w-48 flex-1"
+            label="Kurse suchen"
+            placeholder="Kurstitel"
+            :disabled="busy || bulkCoursesLoading"
+          />
+          <Button type="submit" size="sm" variant="outline" :disabled="busy || bulkCoursesLoading">
+            Suchen
+          </Button>
+        </form>
+        <AsyncState v-if="bulkCoursesLoading && !bulkCourses.length" state="loading" />
+        <p v-else-if="!bulkCourses.length" class="text-xs text-muted-foreground">
+          Keine verfügbaren Kurse gefunden.
+        </p>
+        <ul v-else class="divide-y rounded-lg border border-hairline px-3">
+          <li v-for="course in bulkCourses" :key="course.run_id" class="py-2">
+            <Checkbox
+              :model-value="bulkSelectedRuns.includes(course.run_id)"
+              :disabled="busy"
+              @update:model-value="toggleBulkCourse(course.run_id, Boolean($event))"
+            >
+              <span class="font-medium wrap-anywhere">{{ course.title }}</span>
+            </Checkbox>
+          </li>
+        </ul>
+        <Button
+          v-if="bulkCoursesMore"
+          size="sm"
+          variant="outline"
+          class="justify-self-start"
+          :disabled="bulkCoursesLoading"
+          @click="loadBulkCourses(bulkCourseSearch, true)"
+        >
+          Weitere Kurse laden
+        </Button>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" @click="bulkCoursesOpen = false">Abbrechen</Button>
+          <Button shape="pill" :disabled="busy || !bulkSelectedRuns.length" @click="applyBulkCourses">
+            Zuweisen ({{ bulkSelectedRuns.length }})
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+
+    <Dialog
+      v-if="confirmBulkRemove"
+      :open="confirmBulkRemove"
+      title="Ausgewählte Teilnehmende entfernen"
+      :description="`${selectedIds.length} ausgewählte Personen.`"
+      @update:open="!$event && (confirmBulkRemove = false)"
+    >
+      <p class="text-sm text-muted-foreground">
+        Die Verknüpfung dieser Personen mit {{ company.name }} wird aufgehoben.
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulkRemove = false">
+            Abbrechen
+          </Button>
+          <Button variant="destructive" shape="pill" :disabled="busy" @click="applyBulkRemove">
+            Entfernen bestätigen
+          </Button>
+        </div>
+      </template>
+    </Dialog>
   </section>
 </template>

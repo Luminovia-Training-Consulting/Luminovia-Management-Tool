@@ -14,8 +14,13 @@ pub(super) struct Name {
     p_display_name: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SaveProfileTopicPreferencesInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Choice {
+pub(crate) struct Choice {
     p_expected_version: i32,
     p_visible: bool,
 }

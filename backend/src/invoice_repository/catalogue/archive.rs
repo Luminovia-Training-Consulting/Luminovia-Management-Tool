@@ -4,8 +4,10 @@ use super::*;
 use crate::invoice_repository::{period::stamp, schedule_webhooks as webhooks};
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ArchiveCourseRunsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Batch {
+pub(crate) struct Batch {
     p_items: Vec<Value>,
     p_archive: bool,
 }

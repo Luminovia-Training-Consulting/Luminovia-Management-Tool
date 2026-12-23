@@ -495,6 +495,7 @@ Each switch uses the `PORTAL_RUST_` prefix. All switches in a row must be enable
 | `/rest/v1/rpc/manage_wiki_attachment` | POST | `rustPricing` | `FINANCE`, `PRICING` | — |
 | `/rest/v1/rpc/manage_wiki_course_template` | POST | `rustPricing` | `FINANCE`, `PRICING` | — |
 | `/rest/v1/rpc/managed_profile` | POST | `rustFinance` | `FINANCE` | — |
+| `/rest/v1/rpc/managed_profile_details` | POST | `rustFinance` | `FINANCE` | — |
 | `/rest/v1/rpc/manual_assign_job` | POST | `rustPricing` | `FINANCE`, `PRICING` | — |
 | `/rest/v1/rpc/manual_assign_job_with_exception` | POST | `rustPricing` | `FINANCE`, `PRICING` | — |
 | `/rest/v1/rpc/manual_assignment_candidates` | POST | `rustFinance` | `FINANCE` | — |
@@ -539,6 +540,7 @@ Each switch uses the `PORTAL_RUST_` prefix. All switches in a row must be enable
 | `/rest/v1/rpc/platform_json_plan` | POST | `rustPlans` | `PLANS`, `FINANCE`, `PRICING` | — |
 | `/rest/v1/rpc/platform_json_targets` | POST | `rustFinance` | `FINANCE` | — |
 | `/rest/v1/rpc/platform_lms_settings` | POST | `rustFinance` | `FINANCE` | — |
+| `/rest/v1/rpc/platform_system_overview` | POST | `rustFinance` | `FINANCE` | — |
 | `/rest/v1/rpc/portal_access` | GET HEAD POST | `rustBootstrap` | `FINANCE` | — |
 | `/rest/v1/rpc/portal_access` | POST | `rustFinance` | `FINANCE` | — |
 | `/rest/v1/rpc/prepare_lti_launch` | POST | `rustPricing` | `FINANCE`, `PRICING` | — |
@@ -688,6 +690,7 @@ Each switch uses the `PORTAL_RUST_` prefix. All switches in a row must be enable
 | `/rest/v1/rpc/save_lecturer_matching_preferences` | POST | `rustPricing` | `FINANCE`, `PRICING` | — |
 | `/rest/v1/rpc/save_mail_configuration` | POST | `rustMailWriter` | `MAIL`, `FINANCE`, `PRICING` | — |
 | `/rest/v1/rpc/save_managed_profile` | POST | `rustPricing` | `FINANCE`, `PRICING` | — |
+| `/rest/v1/rpc/save_managed_profile_details` | POST | `rustPricing` | `FINANCE`, `PRICING` | — |
 | `/rest/v1/rpc/save_my_calendar_color_preferences` | POST | `rustPricing` | `FINANCE`, `PRICING` | — |
 | `/rest/v1/rpc/save_notification_channel_preferences` | POST | `rustPricing` | `FINANCE`, `PRICING` | — |
 | `/rest/v1/rpc/save_notification_preferences` | POST | `rustPricing` | `FINANCE`, `PRICING` | — |

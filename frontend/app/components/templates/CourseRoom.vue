@@ -4,14 +4,14 @@ import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import { useRoute, useRuntimeConfig } from '#app'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import type { Installation } from '~/lib/installation'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import CourseAssignments from './CourseAssignments.vue'
-import CourseLtiTools from './CourseLtiTools.vue'
-import CourseSubmissions from './CourseSubmissions.vue'
-import CourseRoomTeaching from './CourseRoomTeaching.vue'
-import CourseRoomMaterials from './CourseRoomMaterials.vue'
+const CourseAssignments = defineAsyncComponent(() => import('./CourseAssignments.vue'))
+const CourseLtiTools = defineAsyncComponent(() => import('./CourseLtiTools.vue'))
+const CourseSubmissions = defineAsyncComponent(() => import('./CourseSubmissions.vue'))
+const CourseRoomTeaching = defineAsyncComponent(() => import('./CourseRoomTeaching.vue'))
+const CourseRoomMaterials = defineAsyncComponent(() => import('./CourseRoomMaterials.vue'))
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'

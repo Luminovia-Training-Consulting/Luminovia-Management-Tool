@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useRuntimeConfig } from '#app'
 import type { CompanyContext, Company, CompanyContact } from '~/lib/company-directory'
 import {
@@ -13,8 +13,8 @@ import {
   pageSize,
 } from '~/lib/company-transfer'
 import Button from '~/components/ui/Button.vue'
-import TableTransfer from './TableTransfer.vue'
-import TakeoverExemption from './TakeoverExemption.vue'
+const TableTransfer = defineAsyncComponent(() => import('./TableTransfer.vue'))
+const TakeoverExemption = defineAsyncComponent(() => import('./TakeoverExemption.vue'))
 const props = defineProps<{ ctx: CompanyContext; company?: Company; contacts?: CompanyContact[] }>()
 defineEmits<{ changed: [] }>()
 const config = useRuntimeConfig().public

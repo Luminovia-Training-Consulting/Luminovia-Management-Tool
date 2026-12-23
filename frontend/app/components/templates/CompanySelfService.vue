@@ -3,12 +3,12 @@ import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { BookOpen, FileJson, FileSignature, Wallet } from 'lucide-vue-next'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import CompanyContracts from '~/components/templates/CompanyContracts.vue'
-import CompanyDispatch from '~/components/templates/CompanyDispatch.vue'
+const CompanyContracts = defineAsyncComponent(() => import('~/components/templates/CompanyContracts.vue'))
+const CompanyDispatch = defineAsyncComponent(() => import('~/components/templates/CompanyDispatch.vue'))
 const CompanyParticipants = defineAsyncComponent(
   () => import('~/components/templates/CompanyParticipants.vue'),
 )
-import CompanyRoster from '~/components/templates/CompanyRoster.vue'
+const CompanyRoster = defineAsyncComponent(() => import('~/components/templates/CompanyRoster.vue'))
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'

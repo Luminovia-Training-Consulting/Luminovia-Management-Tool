@@ -100,14 +100,7 @@ async fn company_managed_runs(db: &mut PgConnection, runs: &[PgRow]) -> Result<B
     if ids.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let (sql, args) = crate::invoice_repository::builder::statement(
-        sea_query::Query::select()
-            .expr_as(crate::invoice_repository::builder::text("id"), "id")
-            .from(("private", "start_run_index_v2"))
-            .and_where(crate::invoice_repository::builder::uuid_set("id", &ids))
-            .and_where(sea_query::Expr::col("company_manager")),
-    );
-    let matched: Vec<String> = sqlx::query_scalar_with(sql, args).fetch_all(db).await?;
+    let matched = dao::company_managed_runs(db, &ids).await?;
     Ok(matched.into_iter().collect())
 }
 pub(super) async fn read(db: &mut PgConnection, p: Course) -> Result<Value> {

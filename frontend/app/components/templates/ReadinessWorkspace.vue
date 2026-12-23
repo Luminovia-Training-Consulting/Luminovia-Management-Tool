@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import { useRoute } from '#app'
 import { z } from 'zod'
 import { ArrowLeft } from 'lucide-vue-next'
 import ReadinessList from '~/components/templates/ReadinessList.vue'
-import ReadinessCourse from '~/components/templates/ReadinessCourse.vue'
+const ReadinessCourse = defineAsyncComponent(() => import('~/components/templates/ReadinessCourse.vue'))
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'

@@ -100,3 +100,36 @@ pub(super) async fn slots(
     );
     sqlx::query_as_with(sql, args).fetch_all(db).await
 }
+
+pub(super) async fn is_company_manager(
+    db: &mut PgConnection,
+    organisation_id: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    let Some(org_id) = organisation_id else {
+        return Ok(false);
+    };
+    let (sql, args) = statement(
+        Query::select().expr(Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as(("private", "dashboard_memberships"), "m")
+                .and_where(Expr::col(("m", "organisation_id")).eq(uuid(org_id)))
+                .and_where(Expr::exists(
+                    Query::select()
+                        .expr(Expr::val(1))
+                        .from(("private", "reader_roles"))
+                        .and_where(Expr::col("role").eq("client"))
+                        .take(),
+                ))
+                .and_where(Expr::exists(
+                    Query::select()
+                        .expr(Expr::val(1))
+                        .from(("private", "installation_identity"))
+                        .and_where(Expr::col("edition").eq("internal"))
+                        .take(),
+                ))
+                .take(),
+        )),
+    );
+    sqlx::query_scalar_with(sql, args).fetch_one(db).await
+}

@@ -21,6 +21,7 @@ const props = defineProps<{
   reviewing: boolean
   removable: boolean
   saving: boolean
+  duplicating?: boolean
   checking: boolean
   plan?: TemplatePlan
   linked: { id: string }[]
@@ -36,6 +37,7 @@ const emit = defineEmits<{
   confirm: []
   cancelReview: []
   preview: [row: CourseTemplate]
+  duplicate: [row: CourseTemplate]
   saved: []
 }>()
 
@@ -116,11 +118,13 @@ function planned(ids: string[]) {
         :reviewing="reviewing"
         :removable="removable"
         :saving="saving"
+        :duplicating="duplicating"
         :checking="checking"
         :plan="plan"
         :linked="linked"
         :review-error="reviewError"
         @edit="editor = 'edit'"
+        @duplicate="$emit('duplicate', $event)"
         @plan="editor = $event"
         @confirm="$emit('confirm')"
         @cancel-review="$emit('cancelReview')"

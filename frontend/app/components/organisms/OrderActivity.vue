@@ -4,11 +4,12 @@ import { withdrawalLabels, validReason, type OrderContext, type Withdrawal } fro
 import Alert from '~/components/ui/Alert.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import Button from '~/components/ui/Button.vue'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 defineProps<{ context?: OrderContext; withdrawal?: Withdrawal; busy: boolean; failure: boolean }>()
 defineEmits<{ retry: []; withdraw: [reason: string] }>()
 const active = ref(false)
 const reason = ref('')
-const format = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
+const format = getDateTimeFormatter('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
 </script>
 <template>
   <section class="space-y-3 border-t pt-4 text-sm wrap-anywhere">

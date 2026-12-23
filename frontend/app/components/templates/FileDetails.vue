@@ -6,9 +6,9 @@ import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
-import FileTransfer from '~/components/templates/FileTransfer.vue'
 import { downloadDocument, downloadVersion, readDocument } from '~/lib/document-download'
 import { deletionAccess } from '~/lib/entity-removal'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import { assertCurrent } from '~/lib/portal-setup'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import {
@@ -28,6 +28,7 @@ import {
   type FileVersion,
 } from '~/lib/files'
 
+const FileTransfer = defineAsyncComponent(() => import('~/components/templates/FileTransfer.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
@@ -167,7 +168,7 @@ function save() {
       <strong>{{ item.original_name }}</strong>
       <span>{{ kinds[item.kind as keyof typeof kinds] ?? item.kind }} · {{ scopes[item.scope] }}</span>
       <span>{{ statuses[item.status] ?? item.status }} · {{ fileSize(item.size_bytes) }}</span>
-      <span>{{ item.mime_type }} · {{ new Date(item.created_at).toLocaleString('de') }}</span>
+      <span>{{ item.mime_type }} · {{ formatDateTimeDe(item.created_at) }}</span>
       <span v-if="item.personal_folder">{{ item.personal_folder }}</span>
       <span v-if="item.personal_tags?.length">{{ item.personal_tags.join(' · ') }}</span>
     </div>
@@ -241,10 +242,10 @@ function save() {
         <article
           v-for="entry in history"
           :key="entry.id"
-          class="grid min-w-0 gap-1 border-t pt-2 wrap-anywhere"
+          class="list-row-virtual grid min-w-0 gap-1 border-t pt-2 wrap-anywhere"
         >
           <span>Version {{ entry.version }} · {{ statuses[entry.status] ?? entry.status }}</span>
-          <span>{{ entry.original_name }} · {{ new Date(entry.created_at).toLocaleString('de') }}</span>
+          <span>{{ entry.original_name }} · {{ formatDateTimeDe(entry.created_at) }}</span>
           <small v-if="entry.sha256">SHA-256 {{ entry.sha256 }}</small>
           <Button
             v-if="entry.status === 'clean' && entry.sha256"

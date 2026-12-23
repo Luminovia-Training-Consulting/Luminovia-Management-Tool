@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { DateTime } from 'luxon'
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
 import { Plus, Wallet } from 'lucide-vue-next'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
-import FinanceExpenseEditor from '~/components/organisms/FinanceExpenseEditor.vue'
+const FinanceExpenseEditor = defineAsyncComponent(
+  () => import('~/components/organisms/FinanceExpenseEditor.vue'),
+)
 import FinanceExpenseFilterBar from '~/components/organisms/FinanceExpenseFilterBar.vue'
-import FinanceExpenseList from '~/components/organisms/FinanceExpenseList.vue'
+import FinanceExpenseList, { type BulkExpenseAction } from '~/components/organisms/FinanceExpenseList.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -219,6 +221,65 @@ function save() {
     },
   )
 }
+function bulkAction(payload: BulkExpenseAction) {
+  if (props.mode !== 'staff' || !payload.rows.length || busy.value) return
+  saved.value = ''
+  void run(
+    async (rpc, { ctx, actor, mode }, key) => {
+      await financeGuard(ctx, mode, false)
+      let succeeded = 0
+      const failed: string[] = []
+      for (const row of payload.rows) {
+        if (ctx.signal.aborted) break
+        const actions = expenseActions(mode, actor, row)
+        if (!actions.includes(payload.action)) {
+          failed.push(row.title)
+          continue
+        }
+        const editorState: ExpenseEditor = {
+          row,
+          actions,
+          options: [],
+          invoices: [],
+          draft: {
+            action: payload.action,
+            claim: row.claim_id,
+            session: row.session_id ?? '',
+            category: row.category,
+            spent: row.spent_on,
+            currency: row.currency,
+            description: row.description,
+            amount: payload.action === 'approve' ? row.requested_amount : '',
+            receipt: row.receipt_version_id ?? '',
+            name: row.receipt_name ?? '',
+            note: payload.action === 'reimburse' ? '' : payload.note,
+            invoice: '',
+            paid: payload.action === 'reimburse' ? payload.paidOn : '',
+            reference: payload.action === 'reimburse' ? payload.reference : '',
+          },
+        }
+        try {
+          await saveExpense(rpc, editorState, key)
+          succeeded++
+        } catch {
+          failed.push(row.title)
+        }
+      }
+      return { succeeded, failed }
+    },
+    ({ succeeded, failed }) => {
+      const label =
+        payload.action === 'approve'
+          ? 'freigegeben'
+          : payload.action === 'rejected'
+            ? 'abgelehnt'
+            : 'als erstattet markiert'
+      if (succeeded > 0) saved.value = `${succeeded} Auslage(n) ${label}.`
+      if (failed.length) error.value = `Nicht aktualisiert: ${failed.join(', ')}.`
+      retry.value++
+    },
+  )
+}
 function close() {
   if (!busy.value) {
     editor.value = undefined
@@ -277,6 +338,7 @@ function close() {
         @download="download"
         @edit="edit"
         @more="limit += 25"
+        @bulk-action="bulkAction"
       />
       <PanelDrawer
         v-if="editor"

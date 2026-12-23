@@ -18,8 +18,13 @@ pub(crate) struct Change {
     p_expected_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ResolveParticipantChatOriginInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Origin {
+pub(crate) struct Origin {
     p_room: String,
     p_user: String,
     p_independent: bool,

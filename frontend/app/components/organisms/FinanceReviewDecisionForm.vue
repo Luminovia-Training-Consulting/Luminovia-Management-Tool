@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import FinanceWorksheet from '~/components/organisms/FinanceWorksheet.vue'
+const FinanceWorksheet = defineAsyncComponent(() => import('~/components/organisms/FinanceWorksheet.vue'))
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { invoiceDate, money, type financeCurrencies } from '~/lib/finance'
+import { formatDateDe } from '~/lib/format-cache'
 import type { Decision, ExceptionOptions } from '~/lib/finance-review'
 import type { WorksheetSummary } from '~/lib/finance-worksheet'
 
@@ -48,7 +50,7 @@ const emit = defineEmits<{
               <option value="">Bitte wählen</option>
               <option v-for="row in terms.contracts" :key="row.id" :value="row.id">
                 {{ row.kind === 'master' ? 'Rahmenvertrag' : 'Nachtrag' }} v{{ row.version }} ·
-                {{ new Date(row.effective_from).toLocaleDateString('de-DE') }}
+                {{ formatDateDe(row.effective_from) }}
               </option>
             </Select>
           </label>

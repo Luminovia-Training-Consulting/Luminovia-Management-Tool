@@ -3,13 +3,17 @@
 use super::{account::Empty, *};
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveUiPreferencesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Patch {
+pub(crate) struct Patch {
     p_patch: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CatalogueSettingsEditInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Edit {
+pub(crate) struct Edit {
     p_expected_version: i32,
     p_payload: Value,
 }

@@ -2,8 +2,10 @@ use super::*;
 mod wire_read_dao;
 pub use wire_read_dao::{submission_intake_hooks, withdraw_submission_signature};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseSubmissionsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Read {
+pub(crate) struct Read {
     p_run_id: String,
     p_after: Option<String>,
 }
@@ -39,8 +41,10 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     )
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetCourseSubmissionsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Settings {
+pub(crate) struct Settings {
     p_run_id: String,
     p_enabled: bool,
 }
@@ -67,8 +71,10 @@ pub(super) async fn set(db: &mut PgConnection, p: Settings) -> Result<Value> {
     Ok(json!(p.p_enabled))
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "WithdrawCourseSubmissionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Withdraw {
+pub(crate) struct Withdraw {
     p_run_id: String,
     p_version_id: String,
 }

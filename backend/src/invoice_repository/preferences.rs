@@ -6,15 +6,15 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeMap;
-mod attention;
-mod availability;
+pub(crate) mod attention;
+pub(crate) mod availability;
 mod calendar_dao;
 mod calendar_effects;
 pub use calendar_dao::{CalendarCommand, calendar_hooks};
 pub(crate) mod channels;
 mod dao;
 pub(crate) mod inbox;
-mod invitations;
+pub(crate) mod invitations;
 pub use invitations::invitation_edit_activity_hooks;
 pub(crate) mod planner;
 pub(crate) mod series;
@@ -30,14 +30,51 @@ const INVALID: ReadError = ReadError::Invalid;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Empty {}
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveDeliveryPreferencesInput"))]
 #[serde(deny_unknown_fields)]
-struct Update<T> {
-    p_payload: T,
+pub(crate) struct SaveDeliveryInput {
+    p_payload: channels::Settings,
     p_expected_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveAttentionPreferencesInput"))]
 #[serde(deny_unknown_fields)]
-struct Palette {
+pub(crate) struct SaveAttentionInput {
+    p_payload: attention::Quiet,
+    p_expected_version: i32,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SaveNotificationPreferencesInput")
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SaveNotificationPreferencesInput {
+    p_payload: BTreeMap<String, bool>,
+    p_expected_version: i32,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SaveNotificationChannelPreferencesInput")
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SaveNotificationChannelPreferencesInput {
+    p_payload: Delivery,
+    p_expected_version: i32,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SaveMyCalendarColorPreferencesInput")
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Palette {
     p_expected_version: i32,
     p_personal_event_color: String,
     p_assignment_event_color: String,
@@ -62,7 +99,7 @@ super::api_routes::api_routes! {
     CreateSeries(planner::personal::Create),"create_my_personal_event_series",true,planner::personal::create;
     CancelSeries(planner::personal::Cancel),"cancel_my_future_personal_events",true,planner::personal::cancel;
     DeliveryOptions(Empty),"delivery_preferences",false,channels::preferences;
-    SaveDeliveryOptions(Update<channels::Settings>),"save_delivery_preferences",true,channels::save;
+    SaveDeliveryOptions(SaveDeliveryInput),"save_delivery_preferences",true,channels::save;
     Devices(Empty),"my_push_devices",false,channels::devices::list;
     Register(channels::devices::Registration),"register_push_device",true,channels::devices::register;
     RemoveDevice(channels::devices::Removal),"remove_push_device",true,channels::devices::remove;
@@ -70,7 +107,7 @@ super::api_routes::api_routes! {
     Inbox(inbox::Page),"notification_inbox",false,inbox::page;
     Mark(inbox::Mark),"mark_notifications",true,inbox::mark;
     Quiet(Empty),"attention_preferences",false,attention::read;
-    SaveQuiet(Update<attention::Quiet>),"save_attention_preferences",true,attention::save;
+    SaveQuiet(SaveAttentionInput),"save_attention_preferences",true,attention::save;
     Approve(series::write::Approve),"approve_invoice_exception",true,series::write::approve;
     Entry(series::write::Entry),"approve_invoice_series_entry",true,series::write::entry;
     Proposal(series::write::Proposal),"propose_invoice_series_correction",true,series::write::propose;
@@ -91,9 +128,9 @@ super::api_routes::api_routes! {
     Invite(invitations::Invite),"set_calendar_invitation",true,invitations::invite;
     Reply(invitations::Reply),"reply_calendar_invitation",true,invitations::reply;
     Preferences(Empty),"notification_preferences",false,preferences;
-    Update(Update<BTreeMap<String,bool>>),"save_notification_preferences",true,update;
+    Update(SaveNotificationPreferencesInput),"save_notification_preferences",true,update;
     Channels(Empty),"notification_channel_preferences",false,channels;
-    Delivery(Update<BTreeMap<String,BTreeMap<String,bool>>>),"save_notification_channel_preferences",true,delivery;
+    Delivery(SaveNotificationChannelPreferencesInput),"save_notification_channel_preferences",true,delivery;
     Colors(Empty),"get_my_calendar_color_preferences",false,colors;
     Palette(Palette),"save_my_calendar_color_preferences",true,palette;
     Mine(availability::Window),"my_availability",false,availability::mine;
@@ -122,7 +159,7 @@ async fn preferences(db: &mut PgConnection, _: Empty) -> Result<Value> {
     }
     Ok(result)
 }
-async fn update(db: &mut PgConnection, input: Update<BTreeMap<String, bool>>) -> Result<Value> {
+async fn update(db: &mut PgConnection, input: SaveNotificationPreferencesInput) -> Result<Value> {
     let payload = input.p_payload;
     if payload.keys().any(|k| !GROUPS.contains(&k.as_str()))
         || GROUPS[..4].iter().any(|k| !payload.contains_key(*k))
@@ -178,7 +215,10 @@ async fn channels(db: &mut PgConnection, _: Empty) -> Result<Value> {
     Ok(result)
 }
 type Delivery = BTreeMap<String, BTreeMap<String, bool>>;
-async fn delivery(db: &mut PgConnection, input: Update<Delivery>) -> Result<Value> {
+async fn delivery(
+    db: &mut PgConnection,
+    input: SaveNotificationChannelPreferencesInput,
+) -> Result<Value> {
     let version = input.p_expected_version;
     let config = input.p_payload;
     if version < 0 || config.len() != 2 {

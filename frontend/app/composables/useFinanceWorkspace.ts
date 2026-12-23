@@ -1,5 +1,6 @@
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { z } from 'zod'
 import { useFinanceEarnings } from '~/composables/finance/useFinanceEarnings'
 import { useFinanceHistory } from '~/composables/finance/useFinanceHistory'
 import { useFinancePayments } from '~/composables/finance/useFinancePayments'
@@ -153,11 +154,12 @@ export function useFinanceWorkspace() {
     directory = new AbortController()
     const { signal } = directory
     try {
-      const [roles, access] = await Promise.all([
+      const [rawRoles, access] = await Promise.all([
         sessionRequest(client, ownSession, 'session_directory', { p_lookup: 'roles', user: owner }, signal),
         sessionRequest(client, ownSession, 'commercial_access', {}, signal),
       ])
       if (signal.aborted) return
+      const roles = z.array(z.string()).parse(rawRoles)
       const allowed = financeModes(roles, access, permissions.value)
       if (
         (!allowed.length && !requested && route.path === '/finance' && route.query.claim === undefined) ||
@@ -185,7 +187,12 @@ export function useFinanceWorkspace() {
         failure.value = 'denied'
         return
       }
-      canSubmit.value = current === 'personal' && access?.can_submit_invoice === true
+      canSubmit.value =
+        current === 'personal' &&
+        typeof access === 'object' &&
+        access !== null &&
+        'can_submit_invoice' in access &&
+        access.can_submit_invoice === true
       rolesForNavigation.value = roles
       modes.value = allowed
       mode.value = current

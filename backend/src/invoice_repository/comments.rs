@@ -4,7 +4,7 @@ use crate::identifiers::uuid_lower;
 use sqlx::PgConnection;
 
 mod discussion;
-mod teaching;
+pub(crate) mod teaching;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;

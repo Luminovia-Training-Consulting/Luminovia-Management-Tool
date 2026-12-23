@@ -4,7 +4,7 @@ use crate::identifiers::parse_uuid_bytes;
 use sqlx::PgConnection;
 
 mod dao;
-mod tasks {
+pub(crate) mod tasks {
     use super::{BAD, DENIED, INVALID, Result, STALE, context, id, lock, save_task};
     use crate::invoice_repository::{
         records::instant,
@@ -21,8 +21,10 @@ mod tasks {
     }
 
     #[derive(Deserialize)]
+    #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+    #[cfg_attr(feature = "ts-bindings", ts(rename = "CourseWorkflowTaskStateInput"))]
     #[serde(deny_unknown_fields)]
-    pub(super) struct State {
+    pub(crate) struct State {
         p_task_id: Option<String>,
         p_state: Option<String>,
         p_version: Option<i32>,

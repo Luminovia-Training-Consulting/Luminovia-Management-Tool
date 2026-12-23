@@ -1,8 +1,10 @@
 use super::*;
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CompanyIntegrationKeysInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Company {
+pub(crate) struct Company {
     p_organisation_id: String,
 }
 fn date(r: &PgRow, k: &str) -> Result<Option<String>> {
@@ -41,8 +43,13 @@ fn nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     Option::<T>::deserialize(d)
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "IssueCompanyIntegrationKeyInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Issue {
+pub(crate) struct Issue {
     p_organisation_id: String,
     p_label: String,
     #[serde(deserialize_with = "nullable")]
@@ -53,8 +60,13 @@ pub(super) struct Issue {
     p_expected_version: Option<i32>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "IssueScopedCompanyIntegrationKeyInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Scoped {
+pub(crate) struct Scoped {
     p_organisation_id: String,
     p_label: String,
     p_scope: String,
@@ -157,8 +169,13 @@ pub(super) async fn scoped(db: &mut PgConnection, p: Scoped) -> Result<Value> {
     Ok(json!({"id":key,"version":version,"credential":format!("lvi_{key}_{token}")}))
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "RevokeCompanyIntegrationKeyInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Revoke {
+pub(crate) struct Revoke {
     p_id: String,
     p_expected_version: i32,
 }

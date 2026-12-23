@@ -4,13 +4,17 @@ mod profile_dao;
 mod wire_read_dao;
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ManagedProfileInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Target {
+pub(crate) struct Target {
     p_user_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveManagedProfileInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Update {
+pub(crate) struct Update {
     p_user_id: String,
     p_payload: Value,
     p_expected: Value,

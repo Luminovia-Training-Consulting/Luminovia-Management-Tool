@@ -223,7 +223,9 @@ fn board_lecturers_query() -> sea_query::SelectStatement {
         )
         .and_where(Expr::col(("b", "status")).eq("confirmed"))
         .and_where(Expr::col(("b", "display_name")).is_not_null())
-        .and_where(Expr::from(Func::cust("btrim").arg(Expr::col(("b", "display_name")))).ne(""))
+        .and_where(
+            Expr::from(Func::cust("pg_catalog.btrim").arg(Expr::col(("b", "display_name")))).ne(""),
+        )
         .order_by("sort_key", Order::Asc)
         .order_by("display_name", Order::Asc)
         .order_by("id", Order::Asc)
@@ -769,7 +771,7 @@ pub(super) async fn company_jobs(db: &mut PgConnection) -> Result<Vec<PgRow>> {
 #[cfg(test)]
 #[test]
 fn company_jobs_selects_course_run_id_from_discovery_customers() {
-    let sql = company_jobs_query().to_string(sea_query::PostgresQueryBuilder);
+    let sql = statement(&company_jobs_query()).0.0;
     assert!(
         sql.contains(r#"CAST("c"."course_run_id" AS text) AS "course_run_id""#),
         "{sql}"
@@ -826,11 +828,7 @@ fn board_page_and_lecturers_queries_filter_and_bound_safely() {
     assert!(filtered_sql.0.contains("LIMIT"), "{}", filtered_sql.0);
 
     let (lecturers_sql, _) = statement(&board_lecturers_query());
-    assert!(
-        lecturers_sql.0.contains("SELECT DISTINCT"),
-        "{}",
-        lecturers_sql.0
-    );
+    assert!(lecturers_sql.0.contains("DISTINCT"), "{}", lecturers_sql.0);
     assert!(
         lecturers_sql.0.contains(r#""sort_key""#),
         "{}",

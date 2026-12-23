@@ -1,17 +1,28 @@
 mod wire_read_dao;
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CompanyCourseWebhookSubscribeInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Course {
+pub(crate) struct Course {
     p_organisation: String,
     p_integration: String,
     p_destination: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_premium_events: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CompanyAccountingWebhookSubscribeInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Accounting {
+pub(crate) struct Accounting {
     p_organisation: String,
     p_integration: String,
     p_destination: String,
@@ -23,8 +34,13 @@ pub(super) struct Academy {
     p_destination: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CompanyCourseWebhookRevokeInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Cancel {
+pub(crate) struct Cancel {
     p_organisation: String,
     p_subscription: String,
 }

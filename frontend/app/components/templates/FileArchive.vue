@@ -2,6 +2,7 @@
 import { ref, shallowRef, onScopeDispose } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import { archivePage, restoreFile, type ArchivedFile } from '~/lib/files'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -57,11 +58,9 @@ void perform()
     <article
       v-for="row in rows"
       :key="row.id"
-      class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-2"
+      class="list-row-virtual flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-2"
     >
-      <span class="wrap-anywhere"
-        >{{ row.original_name }} · {{ new Date(row.archived_at).toLocaleString('de') }}</span
-      >
+      <span class="wrap-anywhere">{{ row.original_name }} · {{ formatDateTimeDe(row.archived_at) }}</span>
       <div v-if="selected === row.id" class="flex flex-wrap gap-2">
         <Button size="sm" shape="pill" :disabled="busy" @click="perform(row)"
           >Wiederherstellung bestätigen</Button

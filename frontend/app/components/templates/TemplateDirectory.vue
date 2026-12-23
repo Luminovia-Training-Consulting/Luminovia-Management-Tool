@@ -1,19 +1,35 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
-import { FileJson, Plus } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
+import { CheckSquare, Download, FileJson, Plus, Trash2 } from 'lucide-vue-next'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
 import TemplateRemovalNotices from '~/components/molecules/TemplateRemovalNotices.vue'
 import TemplateDirectoryList from '~/components/organisms/TemplateDirectoryList.vue'
-import TemplateDirectoryInspector from '~/components/templates/TemplateDirectoryInspector.vue'
+const TemplateDirectoryInspector = defineAsyncComponent(
+  () => import('~/components/templates/TemplateDirectoryInspector.vue'),
+)
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
-import { useTemplateDirectory } from '~/composables/templates/useTemplateDirectory'
+import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Dialog from '~/components/ui/Dialog.vue'
+import Input from '~/components/ui/Input.vue'
+import {
+  useTemplateDirectory,
+  type BulkTemplateDeleteItem,
+} from '~/composables/templates/useTemplateDirectory'
+import { downloadCsv } from '~/lib/csv-export'
+import { templateName, type CourseTemplate } from '~/lib/template-library'
 
 const route = useRoute()
 
 const {
   canPlan,
   canManage,
+  isAdmin,
   roles,
   editor,
   search,
@@ -27,6 +43,7 @@ const {
   reviewing,
   checking,
   saving,
+  duplicating,
   acknowledged,
   confirmation,
   plan,
@@ -37,6 +54,7 @@ const {
   accessError,
   retry,
   owners,
+  visible,
   listItems,
   canShowActions,
   saved,
@@ -47,7 +65,119 @@ const {
   preview,
   confirm,
   execute,
+  duplicateTemplate,
+  reviewBulkTemplates,
+  confirmBulkTemplates,
 } = useTemplateDirectory(() => (typeof route.query.search === 'string' ? route.query.search : ''))
+
+// --- Duplicate template prompt ---
+const duplicateTarget = shallowRef<CourseTemplate>()
+const duplicateTitle = ref('')
+const duplicateError = ref('')
+
+function openDuplicate(row: CourseTemplate) {
+  duplicateTarget.value = row
+  duplicateTitle.value = `${templateName(row)} (Kopie)`.slice(0, 200)
+  duplicateError.value = ''
+}
+
+async function submitDuplicate() {
+  const target = duplicateTarget.value
+  const title = duplicateTitle.value.trim()
+  if (!target || duplicating.value) return
+  if (!title || title.length > 200) {
+    duplicateError.value = 'Bitte einen gültigen Titel (1–200 Zeichen) eingeben.'
+    return
+  }
+  duplicateError.value = ''
+  const ok = await duplicateTemplate(target, title)
+  if (ok) duplicateTarget.value = undefined
+}
+
+// --- CSV export ---
+function exportTemplatesCsv() {
+  const data = visible.value.map((row) => [
+    templateName(row),
+    row.owner_organisation_id ? (owners.value.get(row.owner_organisation_id) ?? 'Unternehmen') : 'Plattform',
+    row.archived_at ? 'Archiviert' : 'Aktiv',
+    row.exam_required ? 'Mit Prüfung' : 'Ohne Prüfung',
+    row.id,
+  ])
+  downloadCsv('luminovia-kursvorlagen.csv', ['Titel', 'Eigentümer', 'Status', 'Prüfung', 'Vorlagen-ID'], data)
+}
+
+// --- Multi-select bulk delete (admin) ---
+const canBulkDelete = computed(() => isAdmin.value && listItems.value.some((item) => item.removable))
+const bulkMode = ref(false)
+const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+const bulkDialogOpen = ref(false)
+const bulkLoading = ref(false)
+const bulkItems = shallowRef<BulkTemplateDeleteItem[]>([])
+const bulkAck = ref(false)
+const bulkConfirmText = ref('')
+const bulkNotice = ref('')
+
+const removableVisibleItems = computed(() => listItems.value.filter((item) => item.removable))
+const confirmableBulkItems = computed(() =>
+  bulkItems.value.filter((item) => item.status === 'pending' && item.plan),
+)
+const canConfirmBulk = computed(
+  () =>
+    !bulkLoading.value &&
+    !saving.value &&
+    confirmableBulkItems.value.length > 0 &&
+    bulkAck.value &&
+    bulkConfirmText.value.trim() === 'DELETE',
+)
+
+watch(bulkMode, (enabled) => {
+  if (!enabled) selectedIds.value = new Set()
+})
+watch(retry, () => {
+  selectedIds.value = new Set()
+})
+
+function toggleSelect(id: string) {
+  const next = new Set(selectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIds.value = next
+}
+function selectAllRemovable() {
+  selectedIds.value = new Set(removableVisibleItems.value.map((item) => item.row.id))
+}
+function clearSelection() {
+  selectedIds.value = new Set()
+}
+async function openBulkDelete() {
+  const targets = removableVisibleItems.value
+    .filter((item) => selectedIds.value.has(item.row.id))
+    .map((item) => item.row)
+  if (!targets.length || saving.value) return
+  bulkDialogOpen.value = true
+  bulkLoading.value = true
+  bulkAck.value = false
+  bulkConfirmText.value = ''
+  bulkNotice.value = ''
+  bulkItems.value = []
+  try {
+    bulkItems.value = await reviewBulkTemplates(targets)
+  } finally {
+    bulkLoading.value = false
+  }
+}
+async function executeBulkDelete() {
+  if (!canConfirmBulk.value) return
+  const result = await confirmBulkTemplates(bulkItems.value, bulkAck.value, bulkConfirmText.value)
+  bulkItems.value = result.items
+  if (result.failed === 0) {
+    bulkDialogOpen.value = false
+    selectedIds.value = new Set()
+    bulkMode.value = false
+  } else {
+    bulkNotice.value = `${result.deleted} gelöscht, ${result.failed} fehlgeschlagen.`
+  }
+}
 </script>
 
 <template>
@@ -59,16 +189,40 @@ const {
         title="Kursvorlagen"
         description="Vorlagen anlegen, strukturieren und für neue Durchführungen wiederverwenden."
       >
-        <template v-if="canManage" #actions>
-          <Button shape="pill" :disabled="saving || reviewing" @click="editor = 'new'">
-            <Plus aria-hidden="true" />
-            Vorlage anlegen
+        <template #actions>
+          <template v-if="canManage">
+            <Button shape="pill" :disabled="saving || reviewing" @click="editor = 'new'">
+              <Plus aria-hidden="true" />
+              Vorlage anlegen
+            </Button>
+            <Button variant="outline" shape="pill" as-child>
+              <NuxtLink to="/courses/exchange">
+                <FileJson aria-hidden="true" />
+                JSON-Import / Export
+              </NuxtLink>
+            </Button>
+          </template>
+          <Button
+            v-if="canBulkDelete"
+            :variant="bulkMode ? 'brand' : 'outline'"
+            size="sm"
+            shape="pill"
+            :disabled="saving || reviewing"
+            :aria-pressed="bulkMode"
+            @click="bulkMode = !bulkMode"
+          >
+            <CheckSquare aria-hidden="true" />
+            Mehrfachauswahl
           </Button>
-          <Button variant="outline" shape="pill" as-child>
-            <NuxtLink to="/courses/exchange">
-              <FileJson aria-hidden="true" />
-              JSON-Import / Export
-            </NuxtLink>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="!visible.length"
+            @click="exportTemplatesCsv"
+          >
+            <Download aria-hidden="true" />
+            CSV-Export
           </Button>
         </template>
       </PageHeader>
@@ -88,7 +242,79 @@ const {
         @retry-attempt="execute()"
         @resume="execute"
       />
+      <div
+        v-if="bulkMode"
+        role="region"
+        aria-label="Mehrfachauswahl-Aktionen"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-card px-4 py-3 shadow-xs"
+      >
+        <span class="text-sm font-semibold tabular-nums">
+          {{ selectedIds.size }} {{ selectedIds.size === 1 ? 'Vorlage' : 'Vorlagen' }} ausgewählt
+        </span>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="saving || !removableVisibleItems.length"
+            @click="selectAllRemovable"
+          >
+            Alle auswählen
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            class="text-danger hover:border-danger/60 hover:bg-danger/10"
+            :disabled="saving || selectedIds.size === 0"
+            @click="openBulkDelete"
+          >
+            <Trash2 aria-hidden="true" />
+            Löschen ({{ selectedIds.size }})
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            :disabled="saving || selectedIds.size === 0"
+            @click="clearSelection"
+          >
+            Auswahl leeren
+          </Button>
+        </div>
+      </div>
+      <Card
+        v-if="bulkMode"
+        accent="lilac"
+        class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0"
+      >
+        <div
+          v-for="item in listItems"
+          :key="item.row.id"
+          class="list-row-virtual flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+        >
+          <Checkbox
+            :model-value="selectedIds.has(item.row.id)"
+            :disabled="saving || !item.removable"
+            @update:model-value="toggleSelect(item.row.id)"
+          >
+            <span class="font-medium wrap-anywhere">{{ templateName(item.row) }}</span>
+          </Checkbox>
+          <div class="flex flex-wrap gap-1.5">
+            <Badge :variant="item.row.owner_organisation_id ? 'info' : 'secondary'">
+              {{
+                item.row.owner_organisation_id
+                  ? owners.get(item.row.owner_organisation_id) || 'Unternehmen'
+                  : 'Plattform'
+              }}
+            </Badge>
+            <Badge v-if="item.row.archived_at" variant="outline">Archiviert</Badge>
+            <Badge v-if="!item.removable" variant="outline">Gesperrt</Badge>
+          </div>
+        </div>
+      </Card>
       <TemplateDirectoryList
+        v-else
         :total="rows.length"
         :items="listItems"
         :selected-id="selected?.id"
@@ -114,6 +340,7 @@ const {
       :reviewing="reviewing"
       :removable="selected ? removable(selected) : false"
       :saving="saving"
+      :duplicating="duplicating"
       :checking="checking"
       :plan="plan"
       :linked="linked"
@@ -122,7 +349,121 @@ const {
       @confirm="confirm"
       @cancel-review="cancelReview"
       @preview="preview"
+      @duplicate="openDuplicate"
       @saved="saved"
     />
+
+    <Dialog
+      :open="!!duplicateTarget"
+      title="Vorlage duplizieren"
+      :description="duplicateTarget ? templateName(duplicateTarget) : undefined"
+      @update:open="!$event && !duplicating && (duplicateTarget = undefined)"
+    >
+      <form class="grid gap-3 text-sm" @submit.prevent="submitDuplicate">
+        <label class="grid gap-1.5 font-medium">
+          Titel der neuen Vorlage
+          <Input v-model="duplicateTitle" maxlength="200" required :disabled="duplicating" />
+        </label>
+        <Alert v-if="duplicateError" tone="destructive">{{ duplicateError }}</Alert>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            :disabled="duplicating"
+            @click="duplicateTarget = undefined"
+          >
+            Abbrechen
+          </Button>
+          <Button type="submit" :disabled="duplicating || !duplicateTitle.trim()">
+            {{ duplicating ? 'Wird dupliziert …' : 'Duplizieren' }}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+
+    <Dialog
+      :open="bulkDialogOpen"
+      class="max-h-[90dvh] w-[min(46rem,calc(100%-2rem))]"
+      title="Kursvorlagen endgültig löschen"
+      description="Prüfung verknüpfter Durchführungen und schrittweise Löschung."
+      @update:open="!$event && !saving && (bulkDialogOpen = false)"
+    >
+      <div class="grid gap-4 text-sm">
+        <AsyncState v-if="bulkLoading" state="loading" />
+        <template v-else>
+          <Alert v-if="bulkNotice" tone="warning">{{ bulkNotice }}</Alert>
+          <ul class="grid max-h-60 gap-2 overflow-y-auto">
+            <li
+              v-for="item in bulkItems"
+              :key="item.row.id"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-surface-muted/40 p-3"
+            >
+              <div class="min-w-0">
+                <p class="font-medium wrap-anywhere">{{ templateName(item.row) }}</p>
+                <p v-if="item.linkedCount > 0" class="text-xs text-muted-foreground">
+                  {{ item.linkedCount }} verknüpfte Durchführung(en) verhindern die Löschung.
+                </p>
+              </div>
+              <Badge
+                :variant="
+                  item.status === 'pending'
+                    ? 'warning'
+                    : item.status === 'deleted'
+                      ? 'success'
+                      : 'destructive'
+                "
+              >
+                {{
+                  item.status === 'pending'
+                    ? 'Löschbar'
+                    : item.status === 'deleted'
+                      ? 'Gelöscht'
+                      : item.status === 'blocked'
+                        ? 'Blockiert'
+                        : item.status === 'denied'
+                          ? 'Kein Zugriff'
+                          : 'Fehlgeschlagen'
+                }}
+              </Badge>
+            </li>
+          </ul>
+          <div v-if="confirmableBulkItems.length" class="grid gap-3">
+            <Alert tone="destructive">
+              {{ confirmableBulkItems.length }}
+              {{ confirmableBulkItems.length === 1 ? 'Vorlage wird' : 'Vorlagen werden' }}
+              unwiderruflich gelöscht.
+            </Alert>
+            <Checkbox v-model="bulkAck" :disabled="saving">
+              Ich verstehe, dass diese Löschung unwiderruflich ist.
+            </Checkbox>
+            <label class="grid gap-1 text-xs text-muted-foreground">
+              Zur Bestätigung DELETE eingeben
+              <Input
+                v-model="bulkConfirmText"
+                placeholder="DELETE"
+                autocomplete="off"
+                autocapitalize="off"
+                :spellcheck="false"
+                :disabled="saving"
+              />
+            </label>
+          </div>
+          <Alert v-else tone="info">Keine der ausgewählten Vorlagen ist derzeit löschbar.</Alert>
+        </template>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" :disabled="saving" @click="bulkDialogOpen = false">Schließen</Button>
+          <Button
+            v-if="confirmableBulkItems.length"
+            variant="destructive"
+            :disabled="!canConfirmBulk"
+            @click="executeBulkDelete"
+          >
+            {{ confirmableBulkItems.length }} endgültig löschen
+          </Button>
+        </div>
+      </template>
+    </Dialog>
   </div>
 </template>

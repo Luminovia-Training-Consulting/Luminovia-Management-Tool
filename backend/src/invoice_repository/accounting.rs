@@ -50,7 +50,7 @@ mod customer_links {
     }
 }
 mod dao;
-pub(super) mod evidence;
+pub(crate) mod evidence;
 pub(crate) mod expenses;
 pub(crate) mod exports;
 pub(crate) mod journal;

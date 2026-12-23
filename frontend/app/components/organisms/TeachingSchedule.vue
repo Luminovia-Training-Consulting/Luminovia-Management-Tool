@@ -3,6 +3,7 @@ import { FileDown, ExternalLink, ClipboardCheck } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { preparationIds, checklist, type Lesson, type TeachingDay, type PreparationId } from '~/lib/dashboard'
 import { meetingHref } from '~/lib/agenda-command'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -12,14 +13,13 @@ defineEmits<{
   change: [lesson: Lesson, item: PreparationId, done: boolean]
   download: [lesson: Lesson, kind: 'document' | 'resource', id: string]
 }>()
-const format = computed(
-  () =>
-    new Intl.DateTimeFormat('de-DE', {
-      timeZone: props.day.time_zone,
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZoneName: 'shortOffset',
-    }),
+const format = computed(() =>
+  getDateTimeFormatter('de-DE', {
+    timeZone: props.day.time_zone,
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'shortOffset',
+  }),
 )
 const lessons = computed(() =>
   props.day.sessions.map((session) => ({

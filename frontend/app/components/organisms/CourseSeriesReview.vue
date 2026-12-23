@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SeriesDraft, SeriesResult } from '~/lib/course-planning'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 
 const props = defineProps<{
   review: { body: SeriesDraft; request: string; result: SeriesResult }
@@ -7,7 +8,7 @@ const props = defineProps<{
 }>()
 
 const reasons = { session: 'Zeitüberschneidung', class: 'Klasse belegt', room: 'Raum belegt' }
-const format = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
+const format = getDateTimeFormatter('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
 </script>
 
 <template>

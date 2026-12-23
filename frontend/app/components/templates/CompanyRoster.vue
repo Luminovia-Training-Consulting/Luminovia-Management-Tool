@@ -42,9 +42,15 @@ const pending = ref(''),
   notice = ref(''),
   noticeTone = ref<'info' | 'success' | 'destructive'>('info')
 const blockedCount = computed(() => list.value?.rows.filter((row) => row.blocked).length ?? 0)
+const clientFilterActive = computed(() => Boolean(list.value && !list.value.more && !applied.value.trim()))
 const visibleRows = computed(() => {
   const rows = list.value?.rows ?? []
-  return blockedOnly.value ? rows.filter((row) => row.blocked) : rows
+  const term = clientFilterActive.value ? search.value.trim().toLocaleLowerCase('de') : ''
+  return rows.filter((row) => {
+    if (blockedOnly.value && !row.blocked) return false
+    if (term && !row.display_name.toLocaleLowerCase('de').includes(term)) return false
+    return true
+  })
 })
 async function request(action: () => Promise<void>, mutation = false, onConflict?: () => Promise<void>) {
   if (busy.value) return
@@ -117,7 +123,7 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined
 onScopeDispose(() => clearTimeout(searchTimer))
 watch(search, (value) => {
   clearTimeout(searchTimer)
-  if (!list.value || value === applied.value) return
+  if (!list.value || value === applied.value || clientFilterActive.value) return
   searchTimer = setTimeout(() => {
     if (busy.value) return
     void request(loadList)
@@ -148,7 +154,7 @@ onMounted(() => {
           <li
             v-for="row in roster.members"
             :key="row.id"
-            class="flex flex-wrap items-center justify-between gap-2 py-2.5 wrap-anywhere"
+            class="list-row-virtual flex flex-wrap items-center justify-between gap-2 py-2.5 wrap-anywhere"
           >
             <span class="font-medium">{{ row.display_name }}</span>
             <div v-if="pending === row.id" class="flex flex-wrap items-center gap-2">
@@ -239,7 +245,11 @@ onMounted(() => {
           message="Keine gesperrten Lehrkräfte in dieser Auswahl."
         />
         <ul v-else class="divide-y divide-hairline/80">
-          <li v-for="row in visibleRows" :key="row.lecturer_id" class="grid gap-2 py-2.5 wrap-anywhere">
+          <li
+            v-for="row in visibleRows"
+            :key="row.lecturer_id"
+            class="list-row-virtual grid gap-2 py-2.5 wrap-anywhere"
+          >
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
                 <strong>{{ row.display_name }}</strong>

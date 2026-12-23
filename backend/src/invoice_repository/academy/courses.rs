@@ -6,8 +6,10 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademyCourseArchiveRunsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Archive {
+pub(crate) struct Archive {
     p_archived: Option<bool>,
     p_offset: Option<i32>,
 }
@@ -40,11 +42,15 @@ pub(super) async fn archive(db: &mut PgConnection, input: Archive) -> Result<Val
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademyCourseDraftOptionsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Search {
+pub(crate) struct Search {
     #[serde(default = "empty_search")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_organisation_query: Option<String>,
     #[serde(default = "empty_search")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_template_query: Option<String>,
 }
 
@@ -143,10 +149,16 @@ pub(super) async fn publication(db: &mut PgConnection, input: Course) -> Result<
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AcademyCourseInstructorCandidatesInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct CandidateSearch {
+pub(crate) struct CandidateSearch {
     p_course_id: Option<String>,
     #[serde(default = "empty_search")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_search: Option<String>,
 }
 

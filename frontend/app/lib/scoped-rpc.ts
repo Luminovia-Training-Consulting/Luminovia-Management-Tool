@@ -18,7 +18,7 @@ export type NativeRpcArgs<K extends NativeRpcName> = NormalizeEmpty<NativeRpcReq
 
 type AllowsEmptyArgs<T> = Record<string, never> extends T ? true : false
 
-export type ScopedRpcArgTuple<R extends string> = R extends NativeRpcName
+export type ScopedRpcArgTuple<R extends string> = [R] extends [NativeRpcName]
   ? AllowsEmptyArgs<NativeRpcArgs<R>> extends true
     ? [args?: NativeRpcArgs<R>]
     : [args: NativeRpcArgs<R>]
@@ -60,12 +60,16 @@ export function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-export async function scopedRpc<R extends string>(
+export function scopedRpc<R extends string>(
   ctx: RequestContext,
   route: R,
   ...rest: ScopedRpcArgTuple<R>
+): Promise<unknown>
+export async function scopedRpc(
+  ctx: RequestContext,
+  route: string,
+  args: Record<string, unknown> = {},
 ): Promise<unknown> {
-  const args = (rest[0] ?? {}) as Record<string, unknown>
   const { client, session, signal } = ctx
   await assertCurrent(client, session)
   signal.throwIfAborted()

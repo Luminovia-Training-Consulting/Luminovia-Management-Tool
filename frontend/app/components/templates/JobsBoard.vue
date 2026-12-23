@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
-import { ArrowLeft, FolderOpen } from 'lucide-vue-next'
+import { ArrowLeft, Download, FolderOpen, Sparkles } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { z } from 'zod'
@@ -21,6 +21,7 @@ const JobCommission = defineAsyncComponent(() => import('~/components/templates/
 const JobLinks = defineAsyncComponent(() => import('~/components/templates/JobLinks.vue'))
 const JobPublication = defineAsyncComponent(() => import('~/components/templates/JobPublication.vue'))
 const JobRequirements = defineAsyncComponent(() => import('~/components/templates/JobRequirements.vue'))
+const JobsPersonalHub = defineAsyncComponent(() => import('~/components/templates/JobsPersonalHub.vue'))
 const JobSickDay = defineAsyncComponent(() => import('~/components/templates/JobSickDay.vue'))
 const JobStaffing = defineAsyncComponent(() => import('~/components/templates/JobStaffing.vue'))
 const JobViews = defineAsyncComponent(() => import('~/components/templates/JobViews.vue'))
@@ -31,6 +32,7 @@ import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
 import Select from '~/components/ui/Select.vue'
@@ -41,6 +43,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { membershipCompanies } from '~/lib/company-contracts'
+import { downloadCsv } from '~/lib/csv-export'
 import { downloadDocument } from '~/lib/document-download'
 import { acceptedFiles, uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { scopes, type LibraryFile } from '~/lib/files'
@@ -55,7 +58,7 @@ import {
   type ReplacementOffer,
   type ReplacementRequestInput,
 } from '~/lib/job-replacements'
-import { jobCustomer, jobMode, jobStatus } from '~/lib/jobs'
+import { jobCustomer, jobMode, jobStatus, jobTime } from '~/lib/jobs'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import { hasJobStaffRole } from '../../../shared/auth/internal-capabilities'
 
@@ -93,6 +96,7 @@ const deletionCtx = computed(() =>
 )
 const route = useRoute()
 const router = useRouter()
+const personalHubOpen = ref(false)
 const replacementsOpen = ref(route.query.view === 'replacements')
 const replacementNotice = ref('')
 const replacementAlert = ref('')
@@ -231,6 +235,11 @@ const {
   toggleHistory,
   accept,
 } = useJobsBoard()
+
+function openFromHub(id: string) {
+  personalHubOpen.value = false
+  select(id)
+}
 
 const { roles, loaded: rolesLoaded } = useSessionRoles(() => inspectorOpen.value)
 const isCompanyViewer = computed(
@@ -424,6 +433,36 @@ async function submitJobFile(jobId: string) {
   }
 }
 
+function exportJobsCsv() {
+  downloadCsv(
+    'luminovia-auftraege.csv',
+    [
+      'Titel',
+      'Unternehmen',
+      'Status',
+      'Modus',
+      'Ort',
+      'Start',
+      'Termine',
+      'Betrag',
+      'Währung',
+      'Auftrags-ID',
+    ],
+    items.value.map((row) => [
+      row.title,
+      jobCustomer(row),
+      jobStatus[row.status],
+      jobMode(row),
+      row.location,
+      row.first_starts_at ? jobTime(row.time_zone, row.first_starts_at) : '',
+      row.session_count,
+      row.total_amount ?? '',
+      row.currency,
+      row.id,
+    ]),
+  )
+}
+
 let listScroll = 0
 watch(inspectorOpen, (open, wasOpen) => {
   if (typeof window === 'undefined' || open === wasOpen) return
@@ -452,6 +491,31 @@ watch(inspectorOpen, (open, wasOpen) => {
         :history="history"
         @apply="restore"
       />
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="!items.length"
+          @click="exportJobsCsv"
+        >
+          <Download aria-hidden="true" />
+          CSV-Export
+        </Button>
+        <Button
+          v-if="capabilities?.edition === 'internal'"
+          type="button"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="border-primary/30 bg-primary/5 text-primary hover:bg-primary/10"
+          @click="personalHubOpen = true"
+        >
+          <Sparkles aria-hidden="true" />
+          Empfehlungen & Favoriten
+        </Button>
+      </div>
       <JobReplacementPanel
         :open="replacementsOpen"
         :offers="replacementData?.offers ?? []"
@@ -683,5 +747,14 @@ watch(inspectorOpen, (open, wasOpen) => {
         @retry="refresh++"
       />
     </article>
+    <Dialog
+      v-if="capabilities?.edition === 'internal'"
+      v-model:open="personalHubOpen"
+      title="Empfehlungen, Favoriten & Warteliste"
+      description="Passende offene Aufträge, deine gespeicherten Favoriten und aktive Wartelisteneinträge."
+      class="w-[min(48rem,calc(100%-2rem))]"
+    >
+      <JobsPersonalHub v-if="personalHubOpen" @select="openFromHub" />
+    </Dialog>
   </div>
 </template>

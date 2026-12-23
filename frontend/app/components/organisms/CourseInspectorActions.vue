@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Trash2 } from 'lucide-vue-next'
+import { Copy, Trash2 } from 'lucide-vue-next'
 import { courseTitle, type CourseDetail } from '~/lib/course-library'
 import type { RunPlan } from '~/lib/template-removal'
 import TemplateReview from '~/components/organisms/TemplateReview.vue'
@@ -12,6 +12,7 @@ defineProps<{
   reviewing: boolean
   allowed: boolean
   saving: boolean
+  duplicating?: boolean
   checking: boolean
   hasAttempt: boolean
   hasPendingSelected: boolean
@@ -25,6 +26,7 @@ const confirmation = defineModel<string>('confirmation', { required: true })
 
 defineEmits<{
   edit: [run: CourseDetail]
+  duplicate: [run: CourseDetail]
   cancel: []
   confirm: []
   review: []
@@ -71,6 +73,15 @@ defineEmits<{
     <p v-else-if="canPlan && course?.jobs.length" class="text-sm text-muted-foreground">
       Änderungen an verknüpften Durchführungen erfordern eine Prüfung der Aufträge.
     </p>
+    <Button
+      v-if="!reviewing && canPlan && course"
+      variant="outline"
+      :disabled="saving || duplicating || hasAttempt || hasPendingSelected"
+      @click="$emit('duplicate', course)"
+    >
+      <Copy class="size-4" aria-hidden="true" />
+      {{ duplicating ? 'Wird dupliziert …' : 'Duplizieren' }}
+    </Button>
     <Button v-if="!reviewing && canPlan && course?.template_id" variant="outline" as-child>
       <NuxtLink :to="{ path: '/templates', query: { search: courseTitle(course) } }">
         Kursvorlagen verwalten

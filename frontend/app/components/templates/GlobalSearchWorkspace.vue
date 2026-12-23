@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useState } from '#app'
 import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -13,6 +13,7 @@ import { useScopedRpc } from '~/composables/useScopedRpc'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { hasAdminAccess } from '~/lib/navigation'
 import {
+  cachedSearchPortal,
   categories,
   mergeResults,
   searchPortal,
@@ -20,10 +21,13 @@ import {
   type Criteria,
   type SearchPage,
 } from '~/lib/portal-search'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import { accessDenied } from '~/lib/scoped-rpc'
+import { toneAt, toneClass } from '~/lib/tones'
 
+const MAX_RECENT_SEARCHES = 6
 const participantCategories = ['courses', 'chats'] as const satisfies readonly (keyof typeof categories)[]
-const { permissions } = usePortalAuth()
+const { permissions, session } = usePortalAuth()
 const { roles, loaded: rolesLoaded } = useSessionRoles(() => !hasAdminAccess(permissions.value))
 const participantOnly = computed(() => {
   if (hasAdminAccess(permissions.value)) return false
@@ -38,9 +42,44 @@ const term = ref('')
 const category = ref('')
 const applied = shallowRef<Criteria>()
 const result = shallowRef<SearchPage>()
+const recentSearches = shallowRef<string[]>([])
 const error = ref<'unavailable' | 'denied'>()
 const busy = ref(false)
 const { request, online, refresh } = useScopedRpc()
+
+const breakdown = computed(() => {
+  if (category.value !== '' || !result.value?.items.length || result.value.limited) return []
+  const counts = new Map<keyof typeof categories, number>()
+  for (const item of result.value.items) {
+    counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1)
+  }
+  return [...counts.entries()].map(([kind, count]) => ({
+    kind,
+    label: categories[kind],
+    count,
+  }))
+})
+
+function recordRecent(value: string) {
+  const trimmed = value.trim()
+  if (!trimmed) return
+  recentSearches.value = [trimmed, ...recentSearches.value.filter((entry) => entry !== trimmed)].slice(
+    0,
+    MAX_RECENT_SEARCHES,
+  )
+}
+
+async function selectRecent(value: string) {
+  term.value = value
+  await nextTick()
+  void run()
+}
+
+async function selectCategory(kind: keyof typeof categories) {
+  category.value = kind
+  await nextTick()
+  void run()
+}
 
 let controller: AbortController | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -57,6 +96,7 @@ watch(
   () => {
     cancel()
     result.value = applied.value = error.value = undefined
+    recentSearches.value = []
     term.value = ''
     category.value = participantOnly.value ? 'courses' : ''
   },
@@ -79,7 +119,7 @@ function current(): Criteria {
       : category.value
   return { term: term.value.trim(), category: effectiveCategory }
 }
-async function run(next = false) {
+async function run(next = false, force = false) {
   const rpc = request.value
   const criteria = next ? applied.value : current()
   const old = next ? result.value : undefined
@@ -87,17 +127,26 @@ async function run(next = false) {
   clearTimeout(timer)
   controller?.abort()
   const mine = (controller = new AbortController())
+  const userId = session.value?.user.id
   busy.value = true
   applied.value = criteria
   error.value = undefined
   try {
-    const page = await searchPortal(rpc, criteria, old?.cursor)
-    if (request.value === rpc && !mine.signal.aborted)
+    // Explicit submit/retry must hit the backend so access revocation is never masked by cached results.
+    if (force && userId) invalidateQueryCache('search:')
+    const page = userId
+      ? await cachedSearchPortal(userId, rpc, criteria, old?.cursor, mine.signal)
+      : await searchPortal(rpc, criteria, old?.cursor)
+    if (request.value === rpc && !mine.signal.aborted) {
       result.value = old && !page.limited ? { ...page, items: mergeResults(old.items, page.items) } : page
+      if (!next) recordRecent(criteria.term)
+    }
   } catch (reason) {
     if (request.value !== rpc || mine.signal.aborted) return
     result.value = undefined
-    error.value = accessDenied(reason) ? 'denied' : 'unavailable'
+    const denied = accessDenied(reason)
+    if (denied) invalidateQueryCache('search:')
+    error.value = denied ? 'denied' : 'unavailable'
   } finally {
     if (request.value === rpc && !mine.signal.aborted) busy.value = false
   }
@@ -151,8 +200,27 @@ watch(
         v-model:category="category"
         :busy="busy"
         :allowed-categories="allowedCategories"
-        @submit="run()"
+        @submit="run(false, true)"
       />
+      <div
+        v-if="recentSearches.length"
+        class="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline/70 pt-3"
+        role="group"
+        aria-label="Letzte Suchen"
+      >
+        <span class="text-xs font-medium text-muted-foreground">Letzte Suchen</span>
+        <Button
+          v-for="recent in recentSearches"
+          :key="recent"
+          type="button"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          @click="selectRecent(recent)"
+        >
+          {{ recent }}
+        </Button>
+      </div>
     </Card>
     <AsyncState
       v-if="!request"
@@ -160,7 +228,7 @@ watch(
       :message="online ? undefined : 'Die Suche benötigt eine Internetverbindung.'"
       @retry="refresh"
     />
-    <AsyncState v-else-if="error" :state="error" @retry="run()" />
+    <AsyncState v-else-if="error" :state="error" @retry="run(false, true)" />
     <AsyncState v-else-if="busy && !result" state="loading" />
     <Card
       v-else-if="result?.limited"
@@ -175,13 +243,32 @@ watch(
       </p>
       <Button as-child variant="tinted" shape="pill"><RouterLink to="/chat">Chats öffnen</RouterLink></Button>
     </Card>
-    <PortalSearchResults
-      v-else-if="result?.items.length"
-      :items="result.items"
-      :more="!!result.cursor"
-      :busy="busy"
-      @more="run(true)"
-    />
+    <template v-else-if="result?.items.length">
+      <div
+        v-if="breakdown.length"
+        class="flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label="Treffer nach Bereich"
+      >
+        <Button
+          v-for="(entry, index) in breakdown"
+          :key="entry.kind"
+          type="button"
+          variant="ghost"
+          size="sm"
+          shape="pill"
+          class="gap-1.5 border border-tone/35 bg-tone/10 text-tone tabular-nums hover:border-tone/60 hover:bg-tone/20"
+          :class="toneClass[toneAt(index)]"
+          @click="selectCategory(entry.kind)"
+        >
+          <span>{{ entry.label }}</span>
+          <span class="rounded-full bg-tone/20 px-1.5 py-0.5 text-[11px] leading-none font-bold">
+            {{ entry.count }}
+          </span>
+        </Button>
+      </div>
+      <PortalSearchResults :items="result.items" :more="!!result.cursor" :busy="busy" @more="run(true)" />
+    </template>
     <AsyncState v-else-if="result" state="empty" message="Keine Treffer. Versuche ein anderes Stichwort." />
   </div>
 </template>

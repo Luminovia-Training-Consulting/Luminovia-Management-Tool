@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { money } from '~/lib/finance'
+import { getNumberFormatter } from '~/lib/format-cache'
 import { kinds } from '~/lib/compensation'
 import type { CompensationProjection } from '../../../shared/courses/training-commercial-types'
 import Badge from '~/components/ui/Badge.vue'
 defineProps<{ value: CompensationProjection; label: string }>()
-const units = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 4 })
+const units = getNumberFormatter('de-DE', { maximumFractionDigits: 4 })
 </script>
 <template>
   <section class="grid min-w-0 gap-3 rounded-lg bg-muted/50 p-3 text-sm">

@@ -76,6 +76,29 @@ const { session } = usePortalAuth()
 const controller = new AbortController()
 onScopeDispose(() => controller.abort())
 const downloadFailed = ref(false)
+const accessCache = new WeakMap<FinanceRequest, Map<string, { value: unknown; expiresAt: number }>>()
+const ACCESS_TTL_MS = 60_000
+
+async function getCachedAccess(
+  request: FinanceRequest,
+  key: 'analytics_access' | 'learning_analytics_access',
+) {
+  const now = Date.now()
+  let map = accessCache.get(request)
+  if (!map) {
+    map = new Map()
+    accessCache.set(request, map)
+  }
+  const cached = map.get(key)
+  if (cached && cached.expiresAt > now) {
+    return cached.value
+  }
+  const value = await request(key)
+  if (!controller.signal.aborted) {
+    map.set(key, { value, expiresAt: Date.now() + ACCESS_TTL_MS })
+  }
+  return value
+}
 
 function applyPreset(preset: AnalyticsPreset) {
   const zone = report.value?.analytics?.time_zone ?? report.value?.learning?.time_zone ?? 'UTC'
@@ -89,12 +112,16 @@ function updateFilter(patch: Partial<typeof filter>) {
 async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
   if (format && (!props.allowExport || modified.value || !report.value || next !== page.value)) return
   downloadFailed.value = false
-  if (busy.value || !valid.value) return
+  if (busy.value || !valid.value || controller.signal.aborted) return
   busy.value = true
   failure.value = undefined
   report.value = undefined
   try {
-    const access = await props.request(props.learning ? 'learning_analytics_access' : 'analytics_access')
+    const access = await getCachedAccess(
+      props.request,
+      props.learning ? 'learning_analytics_access' : 'analytics_access',
+    )
+    if (controller.signal.aborted) return
     orgs.value = reportOrganisations(props.scope, props.learning, access)
     if (props.scope === 'company' && !filter.organisation) filter.organisation = orgs.value[0]!.id
     if (filter.organisation && !orgs.value.some((o) => o.id === filter.organisation)) {
@@ -102,7 +129,7 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
       failure.value = 'denied'
       return
     }
-    report.value = await fetchReport(
+    const nextReport = await fetchReport(
       props.request,
       props.scope,
       props.learning,
@@ -110,6 +137,8 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
       filter,
       next,
     )
+    if (controller.signal.aborted) return
+    report.value = nextReport
     active.value = JSON.stringify(filter)
     page.value = next
     if (format) {
@@ -125,12 +154,14 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
                   await import('../../../shared/spreadsheet')
                 ).spreadsheetXlsxTemplate(table.headers, table.rows, 'LMS')
               : null
+          if (controller.signal.aborted) return
           if (!book) {
             busy.value = false
             await nextTick()
+            if (controller.signal.aborted) return
           }
           await assertCurrent(client, owner)
-          controller.signal.throwIfAborted()
+          if (controller.signal.aborted) return
           if (!navigator.onLine || modified.value || report.value?.learning !== current)
             throw new Error('report_changed')
           if (book) saveBlob(book, 'lms-' + filter.from + '-' + filter.through + '-' + page.value + '.xlsx')
@@ -147,13 +178,13 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
             format,
           )
       } catch {
-        downloadFailed.value = true
+        if (!controller.signal.aborted) downloadFailed.value = true
       }
     }
   } catch (error) {
-    failure.value = financeError(error)
+    if (!controller.signal.aborted) failure.value = financeError(error)
   } finally {
-    busy.value = false
+    if (!controller.signal.aborted) busy.value = false
   }
 }
 

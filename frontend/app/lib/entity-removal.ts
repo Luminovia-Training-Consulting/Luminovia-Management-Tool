@@ -1,18 +1,69 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
+import { cachedRead } from './query-cache'
 
-const deletableKindSchema = z.enum([
+export const deletableKinds = [
   'account',
+  'announcement',
+  'assignment',
+  'availability',
+  'building_block',
+  'chat_room',
   'contract',
+  'course_review',
   'course_run',
+  'course_session',
   'course_template',
   'document',
+  'forum_post',
+  'forum_thread',
+  'global_event',
+  'invoice',
   'job',
+  'message',
   'organisation',
   'organisation_contact',
+  'personal_event',
+  'resource_comment',
+  'saved_job_view',
   'topic',
-])
+  'wiki_page',
+] as const
+
+export const deletableKindSchema = z.enum(deletableKinds)
+export const deletableKindLabels: Record<DeletableKind, string> = {
+  account: 'Konto',
+  announcement: 'Ankündigung',
+  assignment: 'Einsatz',
+  availability: 'Verfügbarkeit',
+  building_block: 'Baustein',
+  chat_room: 'Chatraum',
+  contract: 'Vertrag',
+  course_review: 'Kursbewertung',
+  course_run: 'Kursdurchführung',
+  course_session: 'Unterrichtstermin',
+  course_template: 'Kursvorlage',
+  document: 'Dokument',
+  forum_post: 'Forenbeitrag',
+  forum_thread: 'Forendiskussion',
+  global_event: 'Globaler Termin',
+  invoice: 'Rechnung',
+  job: 'Auftrag',
+  message: 'Nachricht',
+  organisation: 'Unternehmen',
+  organisation_contact: 'Ansprechperson',
+  personal_event: 'Persönlicher Termin',
+  resource_comment: 'Kommentar',
+  saved_job_view: 'Gespeicherte Ansicht',
+  topic: 'Thema',
+  wiki_page: 'Wikiseite',
+}
+
+export function isDeletableKind(kind: string): kind is DeletableKind {
+  return deletableKindSchema.safeParse(kind).success
+}
+
 const idSchema = z.uuid()
 const countSchema = z.int().nonnegative()
 const accessSchema = z.object({ can_admin: z.boolean(), kinds: z.array(z.string()) })
@@ -98,7 +149,15 @@ async function request(
 }
 
 export async function deletionAccess(ctx: DeletionContext): Promise<DeletionAccess> {
-  return accessSchema.parse(await request(ctx, 'access'))
+  return cachedRead(
+    {
+      userId: ctx.session.user.id,
+      key: 'deletion:access',
+      ttlMs: 60_000,
+      signal: ctx.signal,
+    },
+    async (sharedSignal) => accessSchema.parse(await request({ ...ctx, signal: sharedSignal }, 'access')),
+  )
 }
 
 export async function previewEntityDeletion(

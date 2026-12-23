@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { DateTime } from 'luxon'
 import { dayKey, type Appointment } from '~/lib/agenda'
 import { tone, tones, type Palette } from '~/lib/agenda-display'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import Button from '~/components/ui/Button.vue'
 const props = defineProps<{
   days: string[]
@@ -12,7 +13,7 @@ const props = defineProps<{
 }>()
 defineEmits<{ select: [item: Appointment] }>()
 const today = dayKey(new Date())
-const time = computed(() => new Intl.DateTimeFormat('de-DE', { timeStyle: 'short', timeZone: props.zone }))
+const time = computed(() => getDateTimeFormatter('de-DE', { timeStyle: 'short', timeZone: props.zone }))
 const columns = computed(() =>
   props.days.map((key) => {
     const date = DateTime.fromISO(key, { zone: 'UTC' }).setLocale('de')

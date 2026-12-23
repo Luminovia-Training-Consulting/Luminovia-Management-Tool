@@ -157,17 +157,26 @@ pub async fn rehearse_course_handover(
     rpc("academy_learning_action", outside, &attempt, 403).await?;
     rpc("academy_learning_action", learner, &attempt, 400).await?;
 
-    let update_session_sql = format!(
-        "with updated as ({}) select count(*) from updated",
-        Query::update()
-            .table(("public", "course_sessions"))
-            .value("starts_at", Expr::cust("now() - interval '5 minutes'"))
-            .value("ends_at", Expr::cust("now() + interval '55 minutes'"))
-            .and_where(Expr::col("course_run_id").eq(Expr::val(course.as_str()).cast_as("uuid")))
-            .returning_col("id")
-            .to_string(PostgresQueryBuilder)
-    );
-    if run_psql(&stack.project, &update_session_sql).await? != "1" {
+    let update_session_sql = Query::update()
+        .table(("public", "course_sessions"))
+        .value(
+            "starts_at",
+            Expr::from(Func::cust("now")).sub(Expr::val("5 minutes").cast_as("interval")),
+        )
+        .value(
+            "ends_at",
+            Expr::from(Func::cust("now")).add(Expr::val("55 minutes").cast_as("interval")),
+        )
+        .and_where(Expr::col("course_run_id").eq(Expr::val(course.as_str()).cast_as("uuid")))
+        .returning_col("id")
+        .to_string(PostgresQueryBuilder);
+    if run_psql(&stack.project, &update_session_sql)
+        .await?
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .count()
+        != 1
+    {
         return Err(CliError::new("Only the fictional session should start"));
     }
     let recorded = rpc("academy_learning_action", learner, &attempt, 200).await?;

@@ -18,7 +18,7 @@ defineEmits<{ more: [] }>()
         v-for="item in items"
         :key="item.kind + ':' + item.id"
         :to="item.url"
-        class="flex items-center gap-3 p-4 transition-colors hover:bg-accent/70"
+        class="list-row-virtual flex items-center gap-3 p-4 transition-colors hover:bg-accent/70"
       >
         <span class="flex min-w-0 flex-1 flex-col items-start gap-1 wrap-anywhere">
           <Badge variant="tone">{{ categories[item.kind] }}</Badge>

@@ -9,8 +9,10 @@ pub(super) struct Page {
     p_after_user_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseSessionRegisterInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Session {
+pub(crate) struct Session {
     p_run_id: String,
     p_session_id: String,
 }

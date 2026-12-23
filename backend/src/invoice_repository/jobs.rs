@@ -12,7 +12,7 @@ pub use activity_dao::{JobWrite, job_write_hooks};
 pub use decision_dao::{job_decision_hooks, job_decision_signatures};
 pub(crate) mod allocate;
 use super::amendments;
-mod briefing;
+pub(crate) mod briefing;
 pub(crate) mod candidates;
 mod change_activity_dao;
 pub use change_activity_dao::{job_change_hooks, replanned_course_signatures};

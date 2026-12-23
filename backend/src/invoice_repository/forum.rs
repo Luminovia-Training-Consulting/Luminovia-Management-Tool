@@ -223,8 +223,8 @@ pub(super) mod document {
 pub(crate) mod posts;
 pub use posts::{forum_creation_hooks, forum_edit_hooks};
 pub(crate) mod read;
-mod reports;
-mod threads;
+pub(crate) mod reports;
+pub(crate) mod threads;
 pub use threads::{
     answer_signature, forum_cleanup_signature, metadata_activity_hooks, moderation_signature,
 };

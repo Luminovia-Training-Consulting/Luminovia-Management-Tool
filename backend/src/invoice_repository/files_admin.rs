@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 mod catalogue_dao;
-mod course;
+pub(crate) mod course;
 mod delivery;
 pub(crate) mod index;
 pub(crate) mod personal;

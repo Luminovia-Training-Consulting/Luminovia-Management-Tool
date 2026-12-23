@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Award } from 'lucide-vue-next'
+import { Award, FileJson, History } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileTopicPicker from '~/components/molecules/ProfileTopicPicker.vue'
 import ProfileEvidence from '~/components/organisms/ProfileEvidence.vue'
@@ -7,6 +7,7 @@ import Badge from '~/components/ui/Badge.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import type { Qualification } from '~/lib/profile'
 import type { Certificate, Review } from '~/lib/profile-evidence'
 
@@ -24,6 +25,8 @@ defineProps<{
   proofBusy: boolean
   proofNotice: string
   proofError: string
+  showPassport?: boolean
+  showHistory?: boolean
 }>()
 
 defineEmits<{
@@ -35,9 +38,11 @@ defineEmits<{
   'remove-topic': [id: string]
   'select-topic': [id: string]
   'retry-topics': []
+  'open-passport': []
+  'open-history': [id: string]
 }>()
 
-const date = new Intl.DateTimeFormat('de', { dateStyle: 'medium' })
+const date = getDateTimeFormatter('de', { dateStyle: 'medium' })
 function verification(row: Qualification) {
   if (!row.verified) return 'Nicht bestätigt'
   if (row.validUntil && Date.parse(row.validUntil) <= Date.now()) return 'Abgelaufen'
@@ -52,11 +57,24 @@ function verificationVariant(row: Qualification) {
 
 <template>
   <Card accent="yellow" class="min-w-0 space-y-4 rounded-2xl">
-    <div class="flex items-center gap-3">
-      <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
-        <Award class="size-5" aria-hidden="true" />
-      </span>
-      <h2 class="font-display text-lg font-semibold tracking-tight">Qualifikationen</h2>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
+          <Award class="size-5" aria-hidden="true" />
+        </span>
+        <h2 class="font-display text-lg font-semibold tracking-tight">Qualifikationen</h2>
+      </div>
+      <Button
+        v-if="showPassport"
+        type="button"
+        size="sm"
+        variant="outline"
+        shape="pill"
+        @click="$emit('open-passport')"
+      >
+        <FileJson class="size-4" aria-hidden="true" />
+        Qualifikationspass
+      </Button>
     </div>
     <AsyncState v-if="failed" state="unavailable" @retry="$emit('retry')" />
     <AsyncState v-else-if="!qualifications" state="loading" />
@@ -73,17 +91,30 @@ function verificationVariant(row: Qualification) {
             <Badge :variant="verificationVariant(row)" class="w-fit sm:justify-self-start">
               {{ verification(row) }}
             </Badge>
-            <Button
-              size="sm"
-              variant="outline"
-              shape="pill"
-              class="sm:w-full"
-              :disabled="proofBusy || uploading || editingTopics"
-              :aria-expanded="proofTopic === row.id"
-              @click="$emit('open-evidence', proofTopic === row.id ? '' : row.id)"
-            >
-              {{ proofTopic === row.id ? 'Schließen' : 'Nachweis' }}
-            </Button>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <Button
+                v-if="showHistory"
+                type="button"
+                size="sm"
+                variant="ghost"
+                shape="pill"
+                :aria-label="'Verlauf für ' + row.title"
+                @click="$emit('open-history', row.id)"
+              >
+                <History class="size-4" aria-hidden="true" />
+                Verlauf
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                shape="pill"
+                :disabled="proofBusy || uploading || editingTopics"
+                :aria-expanded="proofTopic === row.id"
+                @click="$emit('open-evidence', proofTopic === row.id ? '' : row.id)"
+              >
+                {{ proofTopic === row.id ? 'Schließen' : 'Nachweis' }}
+              </Button>
+            </div>
           </div>
         </div>
         <ProfileEvidence

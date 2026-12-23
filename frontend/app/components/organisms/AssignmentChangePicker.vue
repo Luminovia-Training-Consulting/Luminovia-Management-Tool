@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import AssignmentEditor from '~/components/organisms/AssignmentEditor.vue'
+const AssignmentEditor = defineAsyncComponent(() => import('~/components/organisms/AssignmentEditor.vue'))
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import type { ChangeCandidate, ChangeForm } from '~/lib/assignment-changes'

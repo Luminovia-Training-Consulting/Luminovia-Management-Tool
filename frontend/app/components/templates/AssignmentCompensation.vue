@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { money } from '~/lib/finance'
+import { getNumberFormatter } from '~/lib/format-cache'
 import { kinds, readAcceptedBreakdown } from '~/lib/compensation'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
@@ -17,7 +18,7 @@ watch(
 )
 const { request, online } = useScopedRpc(() => open.value)
 const { value, state, reload } = useScopedRead(request, () => props.claim, readAcceptedBreakdown, 60000)
-const units = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 4 })
+const units = getNumberFormatter('de-DE', { maximumFractionDigits: 4 })
 </script>
 <template>
   <Disclosure v-model:open="open" label="Vereinbarte Honorarbestandteile">

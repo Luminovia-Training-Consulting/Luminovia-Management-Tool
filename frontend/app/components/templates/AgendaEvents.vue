@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { Trash2 } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
+import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AgendaInvites from './AgendaInvites.vue'
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 import type { GlobalEvent } from '../../../shared/calendar/publications-schema'
 import {
   managedEvents,
@@ -21,7 +27,24 @@ import {
 import { courseTime } from '~/lib/course-library'
 const props = defineProps<{ day: string; from: Date; to: Date; zone: string }>()
 const emit = defineEmits<{ changed: [] }>()
-const { permissions } = usePortalAuth()
+const portal = usePortal()
+const { session, permissions } = usePortalAuth()
+const { roles } = useSessionRoles(() => permissions.value.includes('courses.manage'))
+const isAdmin = computed(() => roles.value.includes('admin') || roles.value.includes('owner'))
+const deleteTarget = shallowRef<GlobalEvent>()
+const deletionAbort = new AbortController()
+onScopeDispose(() => deletionAbort.abort())
+const deletionCtx = computed(() =>
+  portal && session.value
+    ? { client: portal, session: session.value, signal: deletionAbort.signal }
+    : undefined,
+)
+function onEventDeleted() {
+  deleteTarget.value = undefined
+  notice.value = 'Veranstaltung endgültig gelöscht.'
+  reload()
+  emit('changed')
+}
 const query = ref(''),
   filter = ref('')
 const pages = shallowRef<Cursor[]>([])
@@ -140,6 +163,16 @@ function replay() {
               >
               <Button variant="ghost" size="sm" @click="choose('archive', row)">Archivieren</Button></template
             >
+            <Button
+              v-if="isAdmin && deletionCtx"
+              variant="ghost"
+              size="sm"
+              class="text-danger hover:bg-danger/10"
+              @click="deleteTarget = row"
+            >
+              <Trash2 class="size-4" aria-hidden="true" />
+              Endgültig löschen
+            </Button>
           </div>
         </article>
         <Button v-if="pages.length" variant="outline" @click="pages = pages.slice(0, -1)">Zurück</Button>
@@ -148,5 +181,15 @@ function replay() {
         >
       </template>
     </fieldset>
+    <PermanentDeletionDialog
+      v-if="deleteTarget && deletionCtx"
+      :open="!!deleteTarget"
+      :ctx="deletionCtx"
+      kind="global_event"
+      :target-id="deleteTarget.id"
+      :target-label="deleteTarget.title"
+      @update:open="!$event && (deleteTarget = undefined)"
+      @deleted="onEventDeleted"
+    />
   </div>
 </template>

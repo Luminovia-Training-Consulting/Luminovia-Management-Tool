@@ -5,8 +5,10 @@ mod calendar;
 mod group;
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AssignmentChangeActionInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Action {
+pub(crate) struct Action {
     p_id: String,
     p_action: String,
     p_expected_version: i32,

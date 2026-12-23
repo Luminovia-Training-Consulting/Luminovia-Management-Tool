@@ -14,6 +14,7 @@ defineProps<{
   busy: boolean
   exportsOnly: boolean
   selectedCount: number
+  loadedCount?: number
   success: string
   errorText: string
 }>()
@@ -22,6 +23,8 @@ const emit = defineEmits<{
   switchSource: [value?: string]
   searchSubmit: []
   export: [format: 'csv' | 'json']
+  selectAll: []
+  clearSelection: []
 }>()
 </script>
 <template>
@@ -52,6 +55,24 @@ const emit = defineEmits<{
       Steueranteile sind nicht erfasst.
     </p>
     <div class="flex flex-wrap gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy || (loadedCount !== undefined && loadedCount === 0)"
+        @click="emit('selectAll')"
+      >
+        Alle geladenen auswählen (max. 100)
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        :disabled="busy || !selectedCount"
+        @click="emit('clearSelection')"
+      >
+        Auswahl aufheben
+      </Button>
       <ExportButton
         format="csv"
         variant="default"

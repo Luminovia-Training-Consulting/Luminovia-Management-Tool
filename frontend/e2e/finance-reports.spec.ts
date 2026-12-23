@@ -79,7 +79,7 @@ test('mixed roles keep company exports and learning separate from staff intake d
   await expect(page.getByRole('heading', { name: 'R-100', exact: true })).toBeVisible()
   await expect(page.getByText('Erfasst', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Exporte', exact: true }).click()
-  await page.getByRole('button', { name: 'Auswählen' }).click()
+  await page.getByRole('button', { name: 'Auswählen', exact: true }).click()
   await expect(page.getByText('2026-03 · 3 Zusagen')).toBeVisible()
   expect(exports).toEqual([])
   const download = page.waitForEvent('download')

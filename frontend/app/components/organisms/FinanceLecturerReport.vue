@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { money } from '~/lib/finance'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import { monthLabel, type ChartSeries } from '~/lib/finance-charts'
 import {
   lecturerCurrencies,
@@ -17,7 +18,7 @@ import Disclosure from '~/components/ui/Disclosure.vue'
 import Select from '~/components/ui/Select.vue'
 
 const props = defineProps<{ report: StaffLecturerFinanceReport }>()
-const monthFormatter = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const monthFormatter = getDateTimeFormatter('de-DE', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 function formatMonth(value: string) {
   const key = value.slice(0, 7)
   const parsed = new Date(key + '-01T00:00:00Z')

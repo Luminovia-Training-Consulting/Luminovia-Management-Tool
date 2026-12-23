@@ -15,6 +15,7 @@ import {
   type DeletionPlan,
   type DeletionReceipt,
 } from '~/lib/entity-removal'
+import { clearQueryCache } from '~/lib/query-cache'
 
 const targetId = 'a1000000-0000-4000-8000-000000000001'
 const planId = 'a1000000-0000-4000-8000-000000000002'
@@ -65,6 +66,7 @@ function track<T extends { unmount: () => void }>(wrapper: T): T {
 afterEach(() => {
   while (mounted.length) mounted.pop()?.unmount()
   document.body.innerHTML = ''
+  clearQueryCache()
 })
 
 describe('entity removal helpers', () => {

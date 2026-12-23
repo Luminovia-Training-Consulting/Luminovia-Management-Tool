@@ -180,7 +180,12 @@ onMounted(() => load())
     <template v-else>
       <Alert v-if="message" tone="success">{{ message }}</Alert>
       <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
-      <Card v-for="row in rows" :key="row.id" accent="peach" class="space-y-3 rounded-2xl wrap-anywhere">
+      <Card
+        v-for="row in rows"
+        :key="row.id"
+        accent="peach"
+        class="list-row-virtual space-y-3 rounded-2xl wrap-anywhere"
+      >
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="font-display font-semibold tracking-tight">
             {{ row.organisation_name }} · {{ row.number }}

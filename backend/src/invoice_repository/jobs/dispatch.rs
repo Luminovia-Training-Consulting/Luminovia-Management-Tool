@@ -25,8 +25,10 @@ pub(crate) struct Options {
     p_organisation_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveJobDispatchInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_job_id: String,
     p_class_id: Option<String>,
     p_expected_version: i32,

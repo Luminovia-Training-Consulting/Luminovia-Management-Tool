@@ -1,5 +1,5 @@
 import { z } from 'zod'
-
+import { formatCurrencyDe, getNumberFormatter } from './format-cache'
 import { currencyCodes as financeCurrencies } from '../../shared/courses/currencies'
 export { financeCurrencies }
 const currency = z.enum(financeCurrencies)
@@ -133,16 +133,10 @@ export function invoicePage(
   return page
 }
 
-const formats = new Map(
-  financeCurrencies.map((code) => [
-    code,
-    new Intl.NumberFormat('de-DE', { style: 'currency', currency: code }),
-  ]),
-)
 export function money(value: number | string, code: (typeof financeCurrencies)[number]) {
-  const fmt = formats.get(code)!
-  if (typeof value === 'number') return fmt.format(value)
+  if (typeof value === 'number') return formatCurrencyDe(value, code)
   // Preserve the exact string totals even above the JavaScript safe integer range.
+  const fmt = getNumberFormatter('de-DE', { style: 'currency', currency: code })
   const [whole, fraction = ''] = value.split('.')
   return fmt
     .formatToParts(whole === '-0' ? -0 : BigInt(whole!))

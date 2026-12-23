@@ -1,9 +1,4 @@
-import {
-  hydrateWorkerReadPayload,
-  inspectPackages,
-  type ReadResult,
-  type WorkerReadPayload,
-} from './exchange-inspect'
+import type { ReadResult, WorkerReadPayload } from './exchange-inspect'
 
 export const archiveWorkerTimeoutMs = 45_000
 
@@ -15,7 +10,10 @@ export async function inspectInBrowser(
   timeoutMs: number = archiveWorkerTimeoutMs,
 ): Promise<ReadResult> {
   signal.throwIfAborted()
-  if (typeof Worker === 'undefined') return inspectPackages(files, signal)
+  if (typeof Worker === 'undefined') {
+    const { inspectPackages } = await import('./exchange-inspect')
+    return inspectPackages(files, signal)
+  }
   const worker = new Worker(new URL('../workers/course-archive.worker.ts', import.meta.url), {
     type: 'module',
   })
@@ -37,7 +35,13 @@ export async function inspectInBrowser(
       worker.onmessage = (event: MessageEvent<WorkerReadPayload | ReadResult>) => {
         cleanup()
         const data = event.data
-        resolve('result' in data ? hydrateWorkerReadPayload(data) : data)
+        if ('result' in data) {
+          import('./exchange-inspect').then(({ hydrateWorkerReadPayload }) => {
+            resolve(hydrateWorkerReadPayload(data))
+          }, reject)
+        } else {
+          resolve(data)
+        }
       }
       worker.onerror = (event) => {
         event.preventDefault()

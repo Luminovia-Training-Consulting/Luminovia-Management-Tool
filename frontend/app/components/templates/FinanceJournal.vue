@@ -15,6 +15,7 @@ import {
   type SettlementJournalFile,
 } from '../../../shared/finance/settlement-journal'
 import { invoiceDate, financeCurrencies, money } from '~/lib/finance'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import { saveBlob } from '~/lib/document-download'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
@@ -146,7 +147,7 @@ function close() {
         <article
           v-for="row in report.items.slice(0, limit)"
           :key="row.kind + row.id + row.reverses_id"
-          class="space-y-1.5 border-t border-hairline/80 pt-3 wrap-anywhere"
+          class="list-row-virtual space-y-1.5 border-t border-hairline/80 pt-3 wrap-anywhere"
         >
           <div class="flex flex-wrap items-center gap-2">
             <h3 class="font-medium">{{ labels[row.kind] }} · {{ invoiceDate(row.effective_on) }}</h3>
@@ -160,7 +161,7 @@ function close() {
             <p>Vorgang {{ row.subject_id }}</p>
             <p>Buchung {{ row.id }}</p>
             <p v-if="row.reverses_id">Storno zu {{ row.reverses_id }}</p>
-            <p>{{ new Date(row.recorded_at).toLocaleString('de-DE') }}</p>
+            <p>{{ formatDateTimeDe(row.recorded_at) }}</p>
           </Disclosure>
         </article>
         <InfiniteSentinel v-if="limit < report.items.length" @visible="limit += 20" />

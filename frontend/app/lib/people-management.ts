@@ -1,7 +1,9 @@
 import { z } from 'zod'
+import { deCollator } from './format-cache'
 import type { PeopleContext } from './people-details'
 import { peopleAccess, type Person } from './people-directory'
 import { assertCurrent } from './portal-setup'
+import { invalidateQueryCache } from './query-cache'
 import { scopedRpc, type RequestContext } from './scoped-rpc'
 export const roleNames: Record<string, string> = {
   admin: 'Administration',
@@ -121,7 +123,7 @@ export async function activeCompanies(ctx: RequestContext) {
       rows.push(row)
       after = row.id
     }
-    if (page.length < 250) return rows.sort((a, b) => a.name.localeCompare(b.name, 'de'))
+    if (page.length < 250) return rows.sort((a, b) => deCollator.compare(a.name, b.name))
   }
 }
 export async function provisionCompany(ctx: PeopleContext, name: string, request: string) {
@@ -164,6 +166,7 @@ export async function roleChange(ctx: PeopleContext, row: Person, draft: string[
       ...(companyId && { organisation_id: companyId }),
     })
   }
+  invalidateQueryCache('profile:roles')
 }
 export async function invitePerson(
   ctx: PeopleContext,

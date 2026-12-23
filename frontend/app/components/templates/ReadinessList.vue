@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CalendarDays, ClipboardCheck, ExternalLink, Hourglass } from 'lucide-vue-next'
+import { CalendarDays, ClipboardCheck, Download, ExternalLink, Hourglass } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { usePortal } from '~/composables/usePortal'
@@ -12,6 +12,7 @@ import {
   type ReadinessOverviewItem,
 } from '~/lib/course-readiness'
 import { coursePage, courseRequest, courseTime, courseTitle, type CourseSummary } from '~/lib/course-library'
+import { downloadCsv } from '~/lib/csv-export'
 import { accentCardClass, featureAccent } from '~/lib/feature-accents'
 import { cn } from '~/lib/utils'
 import ProgressRing from '~/components/atoms/ProgressRing.vue'
@@ -80,6 +81,40 @@ const filteredFallbackRuns = computed(() => {
     [courseTitle(run), run.organisations?.name ?? ''].join(' ').toLowerCase().includes(needle),
   )
 })
+const hasExportableRows = computed(() =>
+  Boolean(rows.value?.length || (isClient.value && filteredFallbackRuns.value.length)),
+)
+function exportReadinessCsv() {
+  if (rows.value?.length) {
+    downloadCsv(
+      'luminovia-kursvorbereitung.csv',
+      ['Kurs', 'Unternehmen', 'Status', 'Fortschritt (%)', 'Erledigt', 'Erforderlich', 'Start', 'Frist'],
+      rows.value.map((row) => [
+        row.title,
+        row.organisation_name ?? '',
+        progressLabels[row.status],
+        row.percentage,
+        row.completed_count,
+        row.applicable_count,
+        row.starts_at ? courseTime(row.starts_at, row.time_zone) : '',
+        row.preparation_deadline ? courseTime(row.preparation_deadline, row.time_zone) : '',
+      ]),
+    )
+    return
+  }
+  if (isClient.value && filteredFallbackRuns.value.length) {
+    downloadCsv(
+      'luminovia-kursvorbereitung.csv',
+      ['Kurs', 'Unternehmen', 'Status', 'Start'],
+      filteredFallbackRuns.value.map((run) => [
+        courseTitle(run),
+        run.organisations?.name ?? '',
+        run.archived_at ? 'Archiviert' : run.published ? 'Veröffentlicht' : 'Entwurf',
+        run.course_sessions[0] ? courseTime(run.course_sessions[0].starts_at, run.time_zone) : '',
+      ]),
+    )
+  }
+}
 const responsibilities = {
   management: 'Verwaltung',
   company: 'Unternehmen',
@@ -109,6 +144,16 @@ function openChecks(row: ReadinessOverviewItem) {
       placeholder="Kurs oder Firma suchen"
     /><Checkbox v-model="own">Meine Kurse</Checkbox
     ><Checkbox v-model="past">Vergangene einschließen</Checkbox>
+    <Button
+      variant="outline"
+      size="sm"
+      shape="pill"
+      :disabled="!hasExportableRows"
+      @click="exportReadinessCsv"
+    >
+      <Download aria-hidden="true" />
+      CSV-Export
+    </Button>
   </Card>
   <AsyncState
     v-if="!rows || (needsFallback && fallbackLoading)"
@@ -120,7 +165,7 @@ function openChecks(row: ReadinessOverviewItem) {
       {{ filteredFallbackRuns.length }} {{ filteredFallbackRuns.length === 1 ? 'Kurs' : 'Kurse' }}
     </p>
     <ul class="grid gap-4 md:grid-cols-2">
-      <li v-for="run in filteredFallbackRuns" :key="run.id" class="min-w-0">
+      <li v-for="run in filteredFallbackRuns" :key="run.id" class="list-row-virtual min-w-0">
         <article
           :class="
             cn(
@@ -170,7 +215,7 @@ function openChecks(row: ReadinessOverviewItem) {
       {{ rows.length }} {{ rows.length === 1 ? 'Kurs' : 'Kurse' }}
     </p>
     <ul class="grid gap-4 md:grid-cols-2">
-      <li v-for="row in rows" :key="row.id" class="min-w-0">
+      <li v-for="row in rows" :key="row.id" class="list-row-virtual min-w-0">
         <NuxtLink
           :to="'/readiness/' + row.id"
           :class="

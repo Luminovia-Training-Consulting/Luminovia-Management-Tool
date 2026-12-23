@@ -133,7 +133,7 @@ void load()
           v-for="row in page.items"
           :key="row.id"
           :to="{ path: '/workbench', query: { task: row.id } }"
-          class="flex flex-wrap items-start justify-between gap-3 px-5 py-4 text-sm transition-colors hover:bg-surface-muted/60 wrap-anywhere"
+          class="list-row-virtual flex flex-wrap items-start justify-between gap-3 px-5 py-4 text-sm transition-colors hover:bg-surface-muted/60 wrap-anywhere"
         >
           <div class="grid min-w-0 gap-1">
             <strong class="font-medium">{{ row.title }}</strong>

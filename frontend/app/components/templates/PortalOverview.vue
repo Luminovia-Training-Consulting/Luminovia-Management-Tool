@@ -7,6 +7,7 @@ import { useScopedRpc } from '~/composables/useScopedRpc'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import { hasAdminAccess } from '~/lib/navigation'
 import {
   assignmentPreview,
@@ -128,7 +129,7 @@ function search(term: string) {
   pendingSearch.value = term
   void router.push('/search')
 }
-const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new Date())
+const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date())
 </script>
 <template>
   <div class="mx-auto grid min-w-0 max-w-screen-2xl gap-5">

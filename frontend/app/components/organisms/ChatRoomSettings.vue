@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
-import { ref } from 'vue'
+import { inject, ref, watch, type Ref } from 'vue'
 import { type RoomChange, type RoomDetails } from '~/lib/chat-management'
 import { type ChatRoom, chatTime } from '~/lib/chat-history'
 import Button from '~/components/ui/Button.vue'
@@ -15,6 +15,18 @@ const props = defineProps<{
   busy: boolean
 }>()
 const emit = defineEmits<{ apply: [value: RoomChange]; jump: [value: string] }>()
+const chatRoomDelete = inject<{
+  canDelete: Readonly<Ref<boolean>>
+  requestAccess: (room: ChatRoom) => void
+  openDelete: (room: ChatRoom) => void
+}>('luminovia-chat-room-delete')
+watch(
+  () => props.room,
+  (room) => {
+    if (room.kind !== 'dm' && room.kind !== 'general') chatRoomDelete?.requestAccess(room)
+  },
+  { immediate: true },
+)
 const title = ref(props.details.settings?.title ?? ''),
   description = ref(props.details.settings?.description ?? ''),
   target = ref('')
@@ -89,7 +101,11 @@ function ask(label: string, value: RoomChange) {
     </template>
     <Disclosure v-if="details.members.length">
       <template #summary>Mitglieder ({{ details.members.length }})</template>
-      <div v-for="member in details.members" :key="member.user_id" class="mt-3 space-y-2 border-t pt-2">
+      <div
+        v-for="member in details.members"
+        :key="member.user_id"
+        class="list-row-virtual mt-3 space-y-2 border-t pt-2"
+      >
         <p>{{ member.display_name }} {{ room.owner_id === member.user_id ? '· Gruppenleitung' : '' }}</p>
         <div
           v-if="
@@ -191,6 +207,18 @@ function ask(label: string, value: RoomChange) {
       :disabled="busy"
       @click="ask('Gespräch und bisherige Nachrichten nur für dich entfernen?', { action: 'clear' })"
       >Gespräch für mich entfernen</Button
+    >
+    <Button
+      v-if="
+        room.kind !== 'dm' &&
+        room.kind !== 'general' &&
+        (details.owned || details.manager) &&
+        chatRoomDelete?.canDelete.value
+      "
+      variant="destructive"
+      :disabled="busy"
+      @click="chatRoomDelete.openDelete(room)"
+      >Chatraum endgültig löschen</Button
     >
   </div>
 </template>

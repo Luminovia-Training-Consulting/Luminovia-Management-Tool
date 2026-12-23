@@ -14,14 +14,17 @@ pub(crate) struct Kind {
     p_kind: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveKnowledgeCategoryInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_id: Option<String>,
     p_kind: String,
     p_slug: String,
     p_label_de: String,
     p_label_en: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_archived: bool,
 }
 #[derive(Deserialize)]

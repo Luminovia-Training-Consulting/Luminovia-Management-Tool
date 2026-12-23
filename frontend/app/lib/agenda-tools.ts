@@ -21,7 +21,6 @@ import {
   calendarJsonLimit,
 } from '../../shared/calendar/schema'
 import { calendarFile } from '../../shared/calendar/ical'
-import { previewCalendarImport } from '../../shared/calendar/import-ical-preview'
 import { courseRpc } from './course-request'
 import type { TemplateContext } from './template-library'
 
@@ -64,6 +63,7 @@ export async function parseImport(
   agendaRange(from, through, zone)
   const contents = await file.text()
   signal.throwIfAborted()
+  const { previewCalendarImport } = await import('../../shared/calendar/import-ical-preview')
   const p_events = await previewCalendarImport([contents, zone, from, through, 'Ohne Titel', json], signal)
   return calendarImportJson.parse({ p_events })
 }

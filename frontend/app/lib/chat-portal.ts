@@ -16,12 +16,12 @@ async function current({ client, session, signal }: Context) {
   signal.throwIfAborted()
 }
 
-async function request<R extends string>(
+function request<R extends string>(ctx: Context, name: R, ...rest: ScopedRpcArgTuple<R>): Promise<unknown>
+async function request(
   { client, session, signal }: Context,
-  name: R,
-  ...rest: ScopedRpcArgTuple<R>
-) {
-  const args = (rest[0] ?? {}) as Record<string, unknown>
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<unknown> {
   const { data, error, status } = await client
     .rpc(name, args)
     .setHeader('Authorization', 'Bearer ' + session.access_token)

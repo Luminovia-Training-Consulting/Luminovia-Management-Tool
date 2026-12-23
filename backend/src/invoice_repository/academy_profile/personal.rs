@@ -6,8 +6,10 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademySaveAppearanceInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Appearance {
+pub(crate) struct Appearance {
     p_patch: Value,
 }
 

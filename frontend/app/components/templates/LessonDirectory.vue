@@ -127,7 +127,7 @@ function page(next: boolean) {
         v-for="row in value.items"
         :key="row.session_id"
         :to="{ path: '/delivery', query: evidence ? { session: row.session_id } : { log: row.session_id } }"
-        class="flex flex-wrap items-center justify-between gap-2 px-5 py-4 text-sm transition-colors hover:bg-surface-muted/60 hover:text-primary"
+        class="list-row-virtual flex flex-wrap items-center justify-between gap-2 px-5 py-4 text-sm transition-colors hover:bg-surface-muted/60 hover:text-primary"
       >
         <div class="min-w-0 wrap-anywhere">
           <h3 class="font-semibold">{{ row.title }}</h3>

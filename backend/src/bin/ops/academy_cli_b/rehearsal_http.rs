@@ -202,7 +202,9 @@ pub async fn run_course_material_http_check(
                     .column("luminovia_user_id")
                     .column("id")
                     .expr(Expr::val("accepted"))
-                    .expr(Expr::cust("now() + interval '1 day'"))
+                    .expr(
+                        Expr::from(Func::cust("now")).add(Expr::val("1 day").cast_as("interval")),
+                    )
                     .from(("public", "profiles"))
                     .and_where(Expr::col("id").eq(Expr::val(learner.id.as_str()).cast_as("uuid")))
                     .take(),
@@ -225,7 +227,7 @@ pub async fn run_course_material_http_check(
                 "active".into(),
                 Expr::val(consent.as_str()).cast_as("uuid"),
                 Expr::val(admin.id.as_str()).cast_as("uuid"),
-                Expr::cust("now()"),
+                Func::cust("now").into(),
             ])
             .map_err(|_| CliError::new("sql_build_failed"))?
             .on_conflict(OnConflict::new().do_nothing().to_owned())

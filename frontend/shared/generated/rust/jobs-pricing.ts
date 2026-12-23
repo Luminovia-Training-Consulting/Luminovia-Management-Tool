@@ -149,6 +149,11 @@ export type JobDispatchOptionsInput = {
 
 export type JobSubstitutionsInput = { p_job_id: string | null }
 
+export type SetJobWaitlistInput = {
+  p_job_id: string
+  p_join: boolean
+}
+
 export type JobPublicationActionInput = {
   p_job_id: string
   p_request_id: string
@@ -261,6 +266,27 @@ export type JobReplacementCandidatesInput = {
   p_search?: string
 }
 
+export type SubstitutionCandidatesInput = {
+  p_claim_id: string
+  p_search?: string
+  p_limit?: number
+}
+
+export type ProposeJobSubstitutionInput = {
+  p_claim_id: string
+  p_target_user_id: string
+  p_request_id: string
+  p_reason: string
+}
+
+export type RespondJobSubstitutionInput = {
+  p_offer_id: string
+  p_action: string
+  p_quote_hash: string | null
+  p_request_id: string
+  p_accept_terms?: boolean
+}
+
 export type RequestReplacementInput = {
   p_claim_id: string
   p_reason: string
@@ -305,6 +331,8 @@ export type ManageJobOfferInput = {
   p_payload?: JsonValue
 }
 
+export type DuplicateCourseRunInput = { p_id: string }
+
 export type MyAssignmentFeesInput = {
   p_actor: string
   p_job_ids: Array<string>
@@ -334,4 +362,68 @@ export type SaveJobMatchingRequirementsInput = {
   p_job_id: string
   p_expected_version: number
   p_payload: JobMatchingRequirementsPayload
+}
+
+export type MyJobAllocationInput = {
+  p_actor: string
+  p_job_id: string
+}
+
+export type AssignmentCaseRowsInput = {
+  p_actor: string
+  p_page?: number
+}
+
+export type AssignmentChangeActionInput = {
+  p_id: string
+  p_action: string
+  p_expected_version: number
+  p_note: string
+  p_request_id: string
+}
+
+export type DecideCompanyAssignmentChangeInput = {
+  p_id: string
+  p_action: string
+  p_expected_version: number
+  p_note: string
+  p_request_id: string
+}
+
+export type AssignmentConfirmationInput = {
+  p_claim_id: string
+  p_render_lines?: boolean
+  p_render_locale: string | null
+}
+
+export type AssignmentJobTitlesInput = { p_job_ids: Array<string> }
+
+export type ManualAssignJobInput = {
+  p_job_id: string
+  p_lecturer_id: string
+  p_terms_version: number
+  p_expected_job_version: number
+  p_request_id: string
+}
+
+export type ReplaceJobLecturerInput = {
+  p_claim_id: string
+  p_lecturer_id: string
+  p_terms_version: number
+  p_expected_job_version: number
+  p_request_id: string
+  p_reason: string
+}
+
+export type SaveJobBriefingInput = {
+  p_job_id: string
+  p_request_id: string
+  p_expected_version: number
+  p_payload: { [key in string]: string }
+}
+
+export type SaveJobDispatchInput = {
+  p_job_id: string
+  p_class_id: string | null
+  p_expected_version: number
 }

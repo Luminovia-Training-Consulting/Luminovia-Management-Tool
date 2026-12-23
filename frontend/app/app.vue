@@ -64,8 +64,12 @@ useHead({ title: documentTitle })
 const accessible = computed(() => capabilities.value && editionAllows(capabilities.value, path.value))
 const portalSearch = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
 const pendingSearch = useState<string>('portal-header-search', () => '')
+const unreadNotifications = useState<number>('luminovia-unread-notifications', () => 0)
 watch(authenticated, (ok) => {
-  if (!ok) pendingSearch.value = ''
+  if (!ok) {
+    pendingSearch.value = ''
+    unreadNotifications.value = 0
+  }
 })
 function search(term: string) {
   pendingSearch.value = term
@@ -87,14 +91,34 @@ function search(term: string) {
     :search="portalSearch"
     :signing-out="busy"
     show-sign-out
+    @navigate="(to) => void router.push(to)"
     @search="search"
     @sign-out="signOut()"
   >
     <template #user>
-      <Button as-child variant="tinted" size="icon" class="rounded-xl [&_svg]:size-5">
-        <RouterLink to="/notifications" aria-label="Benachrichtigungen" title="Benachrichtigungen"
-          ><Bell aria-hidden="true"
-        /></RouterLink>
+      <Button as-child variant="tinted" size="icon" class="relative rounded-xl [&_svg]:size-5">
+        <RouterLink
+          to="/notifications"
+          :aria-label="
+            unreadNotifications > 0
+              ? `Benachrichtigungen (${unreadNotifications} ungelesen)`
+              : 'Benachrichtigungen'
+          "
+          :title="
+            unreadNotifications > 0
+              ? `Benachrichtigungen (${unreadNotifications} ungelesen)`
+              : 'Benachrichtigungen'
+          "
+        >
+          <Bell aria-hidden="true" />
+          <span
+            v-if="unreadNotifications > 0"
+            aria-hidden="true"
+            class="absolute -end-1 -top-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-destructive px-1 text-[0.625rem] font-semibold leading-none text-destructive-foreground ring-2 ring-surface"
+          >
+            {{ unreadNotifications > 99 ? '99+' : unreadNotifications }}
+          </span>
+        </RouterLink>
       </Button>
       <UserAccountMenu
         :logo="brandLogo"

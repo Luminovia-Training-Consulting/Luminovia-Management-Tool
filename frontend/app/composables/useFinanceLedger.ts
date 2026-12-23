@@ -147,6 +147,24 @@ export function useFinanceLedger(props: {
     if (selected.value.includes(id)) selected.value = selected.value.filter((item) => item !== id)
     else if (selected.value.length < 100) selected.value = [...selected.value, id]
   }
+  function selectAllLoaded() {
+    if (busy.value || !props.exportsOnly) return
+    success.value = ''
+    const unique: string[] = []
+    const seen = new Set<string>()
+    for (const row of rows.value) {
+      if (seen.has(row.id)) continue
+      seen.add(row.id)
+      unique.push(row.id)
+      if (unique.length >= 100) break
+    }
+    selected.value = unique
+  }
+  function clearSelection() {
+    if (busy.value) return
+    success.value = ''
+    selected.value = []
+  }
   async function exportSelection(format: 'csv' | 'json') {
     const current = source.value
     if (
@@ -228,6 +246,8 @@ export function useFinanceLedger(props: {
     load,
     switchSource,
     toggle,
+    selectAllLoaded,
+    clearSelection,
     exportSelection,
     pdf,
   }

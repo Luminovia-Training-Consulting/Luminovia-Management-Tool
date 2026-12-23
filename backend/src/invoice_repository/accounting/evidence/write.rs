@@ -7,23 +7,29 @@ use jiff::{Timestamp, tz::TimeZone};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 const STALE: ReadError = ReadError::Conflict;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DeliveryActionRequestInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::accounting) struct Request {
+pub(crate) struct Request {
     p_session_id: String,
     p_expected_version: i32,
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveDeliveryDraftInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::accounting) struct Draft {
+pub(crate) struct Draft {
     p_session_id: String,
     p_expected_version: i32,
     p_request_id: String,
     p_payload: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReviewDeliveryInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::accounting) struct Review {
+pub(crate) struct Review {
     p_session_id: String,
     p_expected_version: i32,
     p_request_id: String,

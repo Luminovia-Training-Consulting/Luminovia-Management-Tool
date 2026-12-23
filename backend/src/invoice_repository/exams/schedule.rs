@@ -24,8 +24,10 @@ pub(super) struct Extra {
     p_expected_revision: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ConfirmCourseWithoutExamInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Without {
+pub(crate) struct Without {
     p_run_id: String,
     p_expected_version: i32,
 }

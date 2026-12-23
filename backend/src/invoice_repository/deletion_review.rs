@@ -455,8 +455,10 @@ pub const DELETION_REVIEW_ROUTES: &[&str] = &[
 #[serde(deny_unknown_fields)]
 struct Empty {}
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PreviewCourseDeletionsInput"))]
 #[serde(deny_unknown_fields)]
-struct Selection {
+pub(crate) struct Selection {
     p_ids: Vec<String>,
 }
 #[derive(Deserialize)]

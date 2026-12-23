@@ -59,7 +59,7 @@ function onAssigneeChange(value: string) {
 }
 </script>
 <template>
-  <Card accent="blue" class="min-w-0 space-y-3 rounded-2xl">
+  <Card accent="blue" class="list-row-virtual min-w-0 space-y-3 rounded-2xl">
     <header class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0 flex-1 basis-64">
         <p class="break-all font-mono text-xs text-muted-foreground">

@@ -6,6 +6,7 @@ import Card from '~/components/ui/Card.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref } from 'vue'
 import { initialDraft, type Quiz, type QuizAction } from '~/lib/course-quiz'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 const props = defineProps<{ quiz: Quiz; disabled: boolean }>()
@@ -28,7 +29,7 @@ function formatChangeDate(value: string): string {
   const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T00:00:00Z' : value
   const time = Date.parse(iso)
   if (!Number.isFinite(time)) return value
-  return new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(time))
+  return getDateTimeFormatter('de-DE', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(time))
 }
 function respond(kind: 'save' | 'submit') {
   emit('action', {

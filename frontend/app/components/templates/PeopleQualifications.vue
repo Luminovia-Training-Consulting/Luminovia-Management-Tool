@@ -1,13 +1,19 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
+import { History } from 'lucide-vue-next'
 import { ref, shallowRef, watch } from 'vue'
+import { z } from 'zod'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileTopicPicker from '~/components/molecules/ProfileTopicPicker.vue'
 import PeopleQualificationReview from '~/components/organisms/PeopleQualificationReview.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
 import { companyFailure } from '~/lib/company-directory'
 import { downloadQualification } from '~/lib/document-download'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import {
   attestQualification,
   changeManagedTopic,
@@ -18,6 +24,38 @@ import {
 import type { Person } from '~/lib/people-directory'
 import type { Qualification } from '~/lib/profile'
 import type { Review } from '~/lib/profile-evidence'
+import { scopedRpc } from '~/lib/scoped-rpc'
+
+const historyItemSchema = z.object({
+  id: z.uuid(),
+  action: z.string(),
+  version: z.number().int(),
+  evidence_id: z.uuid().nullable(),
+  verified: z.boolean().nullable(),
+  valid_until: z.iso.datetime({ offset: true }).nullable(),
+  basis: z.string().nullable(),
+  actor_name: z.string().nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+})
+const historyPageSchema = z.object({
+  items: z.array(historyItemSchema),
+  next_cursor: z.object({ at: z.iso.datetime({ offset: true }), id: z.uuid() }).nullable(),
+  has_more: z.boolean(),
+})
+type HistoryItem = z.infer<typeof historyItemSchema>
+type HistoryCursor = { at: string; id: string }
+
+const actionLabels: Record<string, string> = {
+  attest: 'Bestätigt',
+  verified: 'Bestätigt',
+  revoke: 'Widerrufen',
+  revoked: 'Widerrufen',
+  evidence: 'Nachweis aktualisiert',
+  evidence_bound: 'Nachweis verknüpft',
+  evidence_removed: 'Nachweis entfernt',
+  selected: 'Ausgewählt',
+  removed: 'Entfernt',
+}
 
 const props = defineProps<{ ctx: PeopleContext; person: Person; editable: boolean }>()
 const options = shallowRef<{ id: string; title: string }[]>([])
@@ -35,8 +73,17 @@ const decision = ref<'attest' | 'evidence' | 'revoke'>()
 const expiry = ref('')
 const saving = ref(false)
 const notice = ref('')
+const historyOpen = ref(false)
+const historyTopicId = ref('')
+const historyTopicTitle = ref('')
+const historyItems = shallowRef<HistoryItem[]>([])
+const historyCursor = shallowRef<HistoryCursor | null>(null)
+const historyMore = ref(false)
+const historyLoading = ref(false)
+const historyError = ref<'unavailable' | 'denied'>()
 const keys = new Map<string, string>()
 let controller: AbortController | undefined
+let historyController: AbortController | undefined
 
 async function applyTopic() {
   const { ctx, person } = props
@@ -101,16 +148,70 @@ async function save() {
   }
 }
 
+function closeHistory() {
+  historyController?.abort()
+  historyController = undefined
+  historyOpen.value = false
+}
+
+async function loadHistory(append = false) {
+  const targetTopicId = historyTopicId.value
+  if (!targetTopicId || historyLoading.value) return
+  historyController?.abort()
+  const ctrl = new AbortController()
+  historyController = ctrl
+  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+  historyLoading.value = true
+  historyError.value = undefined
+  if (!append) {
+    historyItems.value = []
+    historyCursor.value = null
+    historyMore.value = false
+  }
+  try {
+    const cursor = append ? historyCursor.value : null
+    const raw = await scopedRpc({ ...props.ctx, signal }, 'qualification_history', {
+      p_user_id: props.person.id,
+      p_topic_id: targetTopicId,
+      p_before_at: cursor?.at ?? null,
+      p_before_id: cursor?.id ?? null,
+      p_limit: 20,
+    })
+    if (signal.aborted) return
+    const parsed = historyPageSchema.parse(raw)
+    historyItems.value = append ? [...historyItems.value, ...parsed.items] : parsed.items
+    historyCursor.value = parsed.next_cursor
+    historyMore.value = parsed.has_more
+  } catch (cause) {
+    if (!signal.aborted) historyError.value = companyFailure(cause)
+  } finally {
+    if (historyController === ctrl) historyController = undefined
+    if (!signal.aborted) historyLoading.value = false
+  }
+}
+
+function openHistory(topicId: string) {
+  const label = topics.value?.find((item) => item.id === topicId)?.title ?? 'Qualifikation'
+  historyTopicId.value = topicId
+  historyTopicTitle.value = label
+  historyOpen.value = true
+  void loadHistory(false)
+}
+
 watch(
   [() => props.ctx, () => props.person, retry],
   async (_, __, cleanup) => {
     const ctrl = new AbortController()
-    cleanup(() => ctrl.abort())
+    cleanup(() => {
+      ctrl.abort()
+      historyController?.abort()
+    })
     const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
     topic.value = ''
     proposal.value = ''
     topics.value = undefined
     failure.value = undefined
+    closeHistory()
     try {
       const result = await managedTopics({ ...props.ctx, signal }, props.person)
       if (!signal.aborted) {
@@ -190,17 +291,31 @@ async function download() {
     </template>
     <p v-else-if="!topics.length" class="text-muted-foreground">Keine Qualifikationen hinterlegt.</p>
     <template v-else>
-      <Select
-        v-model="topic"
-        aria-label="Qualifikation prüfen"
-        class="min-w-0"
-        :disabled="downloading || saving"
-      >
-        <option value="">Qualifikation auswählen</option>
-        <option v-for="item in topics" :key="item.id" :value="item.id">
-          {{ item.title }}{{ item.archived ? ' (archiviert)' : '' }}
-        </option>
-      </Select>
+      <div class="flex flex-wrap items-center gap-2">
+        <Select
+          v-model="topic"
+          aria-label="Qualifikation prüfen"
+          class="min-w-48 flex-1"
+          :disabled="downloading || saving"
+        >
+          <option value="">Qualifikation auswählen</option>
+          <option v-for="item in topics" :key="item.id" :value="item.id">
+            {{ item.title }}{{ item.archived ? ' (archiviert)' : '' }}
+          </option>
+        </Select>
+        <Button
+          v-if="topic"
+          type="button"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="historyLoading"
+          @click="openHistory(topic)"
+        >
+          <History class="size-4" aria-hidden="true" />
+          Verlauf
+        </Button>
+      </div>
       <p v-if="topic && loading" role="status">Freigabe wird geprüft …</p>
       <PeopleQualificationReview
         v-if="review"
@@ -223,5 +338,67 @@ async function download() {
       @select="proposal = $event"
     />
     <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
+    <Dialog
+      v-if="historyOpen"
+      :open="historyOpen"
+      title="Qualifikationsverlauf"
+      :description="historyTopicTitle"
+      class="w-[min(42rem,calc(100%-2rem))]"
+      @update:open="!$event && closeHistory()"
+    >
+      <div class="grid gap-3 text-sm">
+        <AsyncState v-if="historyError" :state="historyError" @retry="loadHistory(false)" />
+        <AsyncState v-else-if="historyLoading && !historyItems.length" state="loading" />
+        <AsyncState
+          v-else-if="!historyItems.length"
+          state="empty"
+          message="Noch keine Verlaufseinträge vorhanden."
+        />
+        <ul v-else class="divide-y divide-hairline/80 rounded-xl border border-hairline bg-surface-muted/30">
+          <li v-for="entry in historyItems" :key="entry.id" class="grid gap-1.5 p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <Badge
+                  :variant="entry.verified ? 'success' : entry.verified === false ? 'warning' : 'outline'"
+                >
+                  {{ actionLabels[entry.action] ?? entry.action }}
+                </Badge>
+                <span class="text-xs text-muted-foreground tabular-nums">v{{ entry.version }}</span>
+              </div>
+              <time class="text-xs text-muted-foreground tabular-nums" :datetime="entry.created_at">
+                {{ formatDateTimeDe(entry.created_at) }}
+              </time>
+            </div>
+            <p v-if="entry.actor_name" class="text-xs text-muted-foreground wrap-anywhere">
+              Durch: {{ entry.actor_name }}
+            </p>
+            <p v-if="entry.valid_until" class="text-xs text-muted-foreground tabular-nums">
+              Gültig bis: {{ formatDateTimeDe(entry.valid_until) }}
+            </p>
+            <p v-if="entry.basis" class="text-xs wrap-anywhere">{{ entry.basis }}</p>
+          </li>
+        </ul>
+        <Alert v-if="historyError && historyItems.length" tone="destructive">
+          Weitere Einträge konnten nicht geladen werden.
+        </Alert>
+        <Button
+          v-if="historyMore"
+          type="button"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="justify-self-start"
+          :disabled="historyLoading"
+          @click="loadHistory(true)"
+        >
+          {{ historyLoading ? 'Wird geladen …' : 'Ältere Einträge laden' }}
+        </Button>
+      </div>
+      <template #footer>
+        <div class="flex justify-end">
+          <Button type="button" variant="outline" shape="pill" @click="closeHistory">Schließen</Button>
+        </div>
+      </template>
+    </Dialog>
   </section>
 </template>

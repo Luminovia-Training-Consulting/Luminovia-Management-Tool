@@ -159,7 +159,11 @@ onMounted(() => {
       <template v-if="loaded">
         <ContractUpload v-if="!company.archived_at" :key="revision" :busy="busy" @upload="upload" />
         <AsyncState v-if="!rows.length" state="empty" message="Keine Vertragsdateien hinterlegt." />
-        <article v-for="row in rows" :key="row.id" class="grid min-w-0 gap-2 border-t border-hairline pt-3">
+        <article
+          v-for="row in rows"
+          :key="row.id"
+          class="list-row-virtual grid min-w-0 gap-2 border-t border-hairline pt-3"
+        >
           <div class="flex flex-wrap items-center gap-2">
             <Button
               class="justify-self-start whitespace-normal wrap-anywhere"

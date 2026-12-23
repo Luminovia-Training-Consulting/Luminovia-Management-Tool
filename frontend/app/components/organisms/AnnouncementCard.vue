@@ -28,7 +28,7 @@ watch(
     v-if="active"
     :id="'announcement-' + item.id"
     :accent="item.important ? 'peach' : 'blue'"
-    class="space-y-3 rounded-2xl wrap-anywhere"
+    class="list-row-virtual space-y-3 rounded-2xl wrap-anywhere"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <Badge :variant="item.important ? 'warning' : 'tone'">{{

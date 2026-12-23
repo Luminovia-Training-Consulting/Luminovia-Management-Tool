@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadDocument } from '~/lib/document-download'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import { jobError, jobId, type JobError } from '~/lib/jobs'
 import { inspectOrder, requestWithdrawal, withdrawalLabels } from '~/lib/order-inspector'
 import {
@@ -68,7 +69,7 @@ export function useOrdersWorkspace() {
   const pending = ref('')
   const failed = ref('')
   let detailSignal: AbortSignal | undefined
-  const formatter = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' })
+  const formatter = getDateTimeFormatter('de-DE', { month: 'long', year: 'numeric' })
   const monthLabel = computed(() => (month.value ? formatter.format(month.value) : ''))
   const canManageJobs = computed(() => permissions.value.includes('jobs.manage'))
   const currentUserId = computed(() => session.value?.user.id)

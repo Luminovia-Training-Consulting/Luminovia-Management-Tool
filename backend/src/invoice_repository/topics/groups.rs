@@ -36,8 +36,10 @@ pub(crate) struct Create {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ManageChatMemberInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Member {
+pub(crate) struct Member {
     p_room_id: String,
     p_user_id: String,
     p_remove: bool,

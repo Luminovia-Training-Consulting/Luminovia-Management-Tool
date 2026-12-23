@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, onScopeDispose } from 'vue'
+import { Download } from 'lucide-vue-next'
+import { DateTime } from 'luxon'
+import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import {
@@ -10,6 +12,8 @@ import {
   queueGroups,
   type ControlCenter,
 } from '~/lib/control'
+import { downloadCsv } from '~/lib/csv-export'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import { toneAt } from '~/lib/tones'
 import { exportForecast } from '~/lib/finance-forecast'
 import { invoiceDate, money } from '~/lib/finance'
@@ -23,10 +27,10 @@ import Alert from '~/components/ui/Alert.vue'
 import Input from '~/components/ui/Input.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
-import StartPlanning from './StartPlanning.vue'
-import TrainingIndicators from './TrainingIndicators.vue'
+const StartPlanning = defineAsyncComponent(() => import('./StartPlanning.vue'))
+const TrainingIndicators = defineAsyncComponent(() => import('./TrainingIndicators.vue'))
 const props = defineProps<{ ctx: AdminContext }>()
-const monthFormatter = new Intl.DateTimeFormat('de-DE', {
+const monthFormatter = getDateTimeFormatter('de-DE', {
   month: 'long',
   year: 'numeric',
   timeZone: 'UTC',
@@ -35,6 +39,36 @@ function formatMonth(value: string) {
   const key = value.slice(0, 7)
   const parsed = new Date(key + '-01T00:00:00Z')
   return Number.isNaN(parsed.getTime()) ? key : monthFormatter.format(parsed)
+}
+type PeriodPresetId = 'this-month' | 'next-30-days' | 'this-quarter'
+const periodPresets: readonly { id: PeriodPresetId; label: string }[] = [
+  { id: 'this-month', label: 'Dieser Monat' },
+  { id: 'next-30-days', label: 'Nächste 30 Tage' },
+  { id: 'this-quarter', label: 'Dieses Quartal' },
+]
+function presetRange(id: PeriodPresetId) {
+  const now = DateTime.now().setZone(props.ctx.zone)
+  switch (id) {
+    case 'this-month': {
+      const start = now.startOf('month')
+      return { from: start.toISODate()!, until: start.plus({ months: 1 }).toISODate()! }
+    }
+    case 'next-30-days':
+      return { from: now.toISODate()!, until: now.plus({ days: 30 }).toISODate()! }
+    case 'this-quarter': {
+      const start = now.startOf('quarter')
+      return { from: start.toISODate()!, until: start.plus({ quarters: 1 }).toISODate()! }
+    }
+  }
+}
+function isPresetActive(id: PeriodPresetId) {
+  const range = presetRange(id)
+  return draft.value.from === range.from && draft.value.until === range.until
+}
+function applyPreset(id: PeriodPresetId) {
+  if (exporting.value) return
+  draft.value = presetRange(id)
+  void refresh()
 }
 const has = (permission: string) => props.ctx.permissions.includes(permission)
 const draft = ref(defaultPeriod(props.ctx.zone)),
@@ -67,6 +101,16 @@ const requests = computed(() => {
       to: item.job_id ? '/jobs/' + item.job_id : has('finance.gross.read') ? '/courses' : '',
     }))
 })
+function exportOverviewCsv() {
+  if (!report.value) return
+  const rows: string[][] = [
+    ...requests.value.map((item) => ['Unternehmensanfragen', item.title, item.detail, item.to]),
+    ...groups.value.flatMap((group) =>
+      group.items.map((item) => [group.title, item.title, item.detail, item.to]),
+    ),
+  ]
+  downloadCsv('luminovia-leitstand.csv', ['Bereich', 'Eintrag', 'Detail', 'Link'], rows)
+}
 let controller: AbortController | undefined
 onScopeDispose(() => controller?.abort())
 async function refresh() {
@@ -117,6 +161,9 @@ void refresh()
       description="Tagesbetrieb, offene Anfragen und bestätigte Finanzwerte."
     >
       <template #actions>
+        <Button variant="outline" shape="pill" :disabled="!report" @click="exportOverviewCsv">
+          <Download aria-hidden="true" />CSV-Export
+        </Button>
         <Button variant="outline" shape="pill" as-child>
           <NuxtLink to="/changes">Änderungsanträge</NuxtLink>
         </Button>
@@ -125,12 +172,30 @@ void refresh()
         </Button>
       </template>
     </PageHeader>
-    <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="refresh">
-      <label class="grid gap-1 text-sm">Von<Input v-model="draft.from" type="date" required /></label
-      ><label class="grid gap-1 text-sm"
-        >Bis (exklusiv)<Input v-model="draft.until" type="date" required /></label
-      ><Button type="submit" shape="pill" :disabled="!validPeriod(draft) || exporting">Aktualisieren</Button>
-    </form>
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="refresh">
+        <label class="grid gap-1 text-sm">Von<Input v-model="draft.from" type="date" required /></label
+        ><label class="grid gap-1 text-sm"
+          >Bis (exklusiv)<Input v-model="draft.until" type="date" required /></label
+        ><Button type="submit" shape="pill" :disabled="!validPeriod(draft) || exporting"
+          >Aktualisieren</Button
+        >
+      </form>
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Schnellauswahl Zeitraum">
+        <Button
+          v-for="preset in periodPresets"
+          :key="preset.id"
+          type="button"
+          size="sm"
+          shape="pill"
+          :variant="isPresetActive(preset.id) ? 'tinted' : 'outline'"
+          :disabled="exporting"
+          @click="applyPreset(preset.id)"
+        >
+          {{ preset.label }}
+        </Button>
+      </div>
+    </div>
     <Alert v-if="!validPeriod(draft)" tone="warning" role="alert">
       Bitte einen Zeitraum von 1 bis 93 Tagen wählen.
     </Alert>

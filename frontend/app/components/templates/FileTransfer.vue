@@ -31,6 +31,7 @@ import {
   type JobCursor,
   type LibraryFile,
 } from '~/lib/files'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import type { RequestContext } from '~/lib/scoped-rpc'
 
 type UploadMode = 'course' | 'personal' | 'job'
@@ -357,7 +358,7 @@ async function submit() {
               ><option value="">{{ pending ? 'Wird geladen …' : 'Auftrag auswählen' }}</option>
               <option v-for="entry in jobs" :key="entry.id" :value="entry.id">
                 {{ entry.title }} · {{ entry.customer_name }} ·
-                {{ entry.starts_at ? new Date(entry.starts_at).toLocaleString('de') : entry.id.slice(-8) }}
+                {{ entry.starts_at ? formatDateTimeDe(entry.starts_at) : entry.id.slice(-8) }}
               </option></Select
             ></label
           >

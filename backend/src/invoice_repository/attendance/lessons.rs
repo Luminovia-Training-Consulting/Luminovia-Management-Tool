@@ -2,12 +2,15 @@ use super::*;
 mod wire_read_dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseLessonLogListInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct List {
+pub(crate) struct List {
     p_scope: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "default_limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
     p_course_run_id: Option<String>,
 }
@@ -15,13 +18,17 @@ fn default_limit() -> i64 {
     25
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseLessonLogDetailInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Detail {
+pub(crate) struct Detail {
     p_session_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SignCourseLessonLogInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Sign {
+pub(crate) struct Sign {
     p_session_id: String,
     p_expected_revision: i32,
     p_expected_start: String,

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { getDateTimeFormatter } from './format-cache'
 
 export type ChatError = 'denied' | 'unavailable'
 export function chatError(error: unknown): ChatError {
@@ -184,7 +185,6 @@ export function chatContext(data: unknown, roomId: string, anchor: string) {
   return page
 }
 
-const stamp = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short' })
 export function chatTime(at: string) {
-  return stamp.format(new Date(at))
+  return getDateTimeFormatter('de-DE', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(at))
 }

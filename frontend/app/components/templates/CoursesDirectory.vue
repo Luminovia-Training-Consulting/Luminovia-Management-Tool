@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from '#app'
-import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
+import { z } from 'zod'
 import { FileJson, Layers, Plus } from 'lucide-vue-next'
 const CourseCatalogueExportDialog = defineAsyncComponent(
   () => import('~/components/templates/CourseCatalogueExportDialog.vue'),
@@ -12,6 +13,7 @@ const CourseLinkedSchedule = defineAsyncComponent(
   () => import('~/components/templates/CourseLinkedSchedule.vue'),
 )
 import { useCourseRemoval } from '~/composables/useCourseRemoval'
+import { usePortal } from '~/composables/usePortal'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseRemovalBanner from '~/components/molecules/CourseRemovalBanner.vue'
@@ -20,12 +22,15 @@ const CourseDirectoryInspector = defineAsyncComponent(
   () => import('~/components/templates/CourseDirectoryInspector.vue'),
 )
 import { mayPlan } from '~/lib/course-planning'
+import { sessionRequest } from '~/lib/order-request'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useInstallation } from '~/composables/useInstallation'
 import type { CourseDetail } from '~/lib/course-library'
 
+const portal = usePortal()
 const { session, permissions, authenticated } = usePortalAuth()
 const route = useRoute()
 const router = useRouter()
@@ -49,6 +54,16 @@ const manageOrders = computed(() =>
   ['courses.manage', 'jobs.manage'].every((p) => permissions.value.includes(p)),
 )
 const selected = computed(() => (typeof route.query.run === 'string' ? route.query.run.toLowerCase() : ''))
+const templateFilter = computed(() =>
+  typeof route.query.template === 'string'
+    ? (z.uuid().safeParse(route.query.template).data?.toLowerCase() ?? '')
+    : '',
+)
+function clearTemplate() {
+  const query = { ...route.query }
+  delete query.template
+  void router.replace({ query })
+}
 watch(
   [directory, selected],
   () => {
@@ -98,6 +113,12 @@ watch(
 )
 const refreshTick = ref(0)
 const course = shallowRef<CourseDetail>()
+const duplicating = ref(false)
+const duplicateNotice = ref('')
+const duplicateError = ref('')
+let duplicateAbort: AbortController | undefined
+onScopeDispose(() => duplicateAbort?.abort())
+
 const removal = reactive(
   useCourseRemoval(canRemoveCourse, course, (id) => {
     if (selected.value === id) inspectorOpen.value = false
@@ -107,6 +128,38 @@ const removal = reactive(
 
 function refreshCourse() {
   refreshTick.value++
+}
+async function duplicateCourse(run: CourseDetail) {
+  if (!portal || !session.value || !canPlan.value || duplicating.value) return
+  duplicateAbort?.abort()
+  const controller = new AbortController()
+  duplicateAbort = controller
+  duplicating.value = true
+  duplicateNotice.value = ''
+  duplicateError.value = ''
+  try {
+    const raw = await sessionRequest(
+      portal,
+      session.value,
+      'duplicate_course_run',
+      { p_id: run.id },
+      controller.signal,
+    )
+    if (controller.signal.aborted) return
+    const newId = z.uuid().parse(raw).toLowerCase()
+    duplicateNotice.value = 'Durchführung als Entwurf dupliziert.'
+    refreshTick.value++
+    select(newId)
+  } catch {
+    if (!controller.signal.aborted) {
+      duplicateError.value = 'Durchführung konnte nicht dupliziert werden.'
+    }
+  } finally {
+    if (duplicateAbort === controller) {
+      duplicateAbort = undefined
+      duplicating.value = false
+    }
+  }
 }
 function saved(ids: string[]) {
   planning.value = undefined
@@ -127,20 +180,26 @@ function saved(ids: string[]) {
       :selected="selected"
       :can-plan="canPlan"
       :refresh-tick="refreshTick"
+      :template-filter="templateFilter"
       @refresh="refreshCourse"
       @select="select"
+      @clear-template="clearTemplate"
     >
       <template #removal>
-        <CourseRemovalBanner
-          :notice="removal.notice"
-          :failure="removal.failure"
-          :saving="removal.saving"
-          :has-attempt="!!removal.attempt"
-          :pending="removal.pending"
-          @retry-access="removal.retry++"
-          @retry-attempt="removal.execute()"
-          @resume="removal.execute"
-        />
+        <div class="grid gap-2">
+          <Alert v-if="duplicateNotice" tone="success" role="status">{{ duplicateNotice }}</Alert>
+          <Alert v-if="duplicateError" tone="destructive" role="alert">{{ duplicateError }}</Alert>
+          <CourseRemovalBanner
+            :notice="removal.notice"
+            :failure="removal.failure"
+            :saving="removal.saving"
+            :has-attempt="!!removal.attempt"
+            :pending="removal.pending"
+            @retry-access="removal.retry++"
+            @retry-attempt="removal.execute()"
+            @resume="removal.execute"
+          />
+        </div>
       </template>
       <template #actions>
         <Button variant="brand" shape="pill" @click="planning = { mode: 'single' }">
@@ -192,6 +251,7 @@ function saved(ids: string[]) {
       :reviewing="removal.reviewing"
       :allowed="removal.allowed"
       :saving="removal.saving"
+      :duplicating="duplicating"
       :checking="removal.checking"
       :has-attempt="!!removal.attempt"
       :has-pending-selected="!!removal.pending?.some((op) => op.id === selected)"
@@ -200,6 +260,7 @@ function saved(ids: string[]) {
       :preview-error="removal.previewError"
       @loaded="course = $event"
       @edit="planning = { mode: 'single', run: $event }"
+      @duplicate="duplicateCourse"
       @cancel="removal.cancel"
       @confirm="removal.confirm"
       @review="removal.review"

@@ -168,10 +168,6 @@ inserts! {
         room_id: uuid(room_id),
         user_id: actor()
     };
-    order_mail(notification_id: &str, occurrence_at: &str) {
-        notification_id: uuid(notification_id),
-        occurrence_at: timestamptz(occurrence_at)
-    };
     path_enrol_chat(room_id: &str, user_id: &str) {
         room_id: uuid(room_id),
         user_id: uuid(user_id)

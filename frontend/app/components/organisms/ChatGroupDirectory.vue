@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import type { ChatGroups, GroupChange } from '~/lib/chat-management'
+import { formatDateDe } from '~/lib/format-cache'
 import type { PickerPage } from '../../../shared/jobs/job-picker'
 import Select from '~/components/ui/Select.vue'
 import Input from '~/components/ui/Input.vue'
@@ -30,7 +31,7 @@ function submit() {
   } else emit('apply', { action: 'create', title: title.value, people: people.value, strict: strict.value })
 }
 const title = ref(''),
-  people = ref<string[]>([]),
+  people = shallowRef<string[]>([]),
   strict = ref(true)
 function toggle(id: string) {
   people.value = people.value.includes(id) ? people.value.filter((p) => p !== id) : [...people.value, id]
@@ -51,7 +52,7 @@ function toggle(id: string) {
       <article
         v-for="row in data.inbox"
         :key="row.id"
-        class="space-y-2 rounded-lg border p-3 [overflow-wrap:anywhere]"
+        class="list-row-virtual space-y-2 rounded-lg border p-3 [overflow-wrap:anywhere]"
       >
         <p>{{ row.title }} · {{ row.inviter_name }}</p>
         <div class="flex flex-wrap gap-2">
@@ -82,11 +83,7 @@ function toggle(id: string) {
               ><option value="">Bitte wählen</option>
               <option v-for="row in courses?.items" :key="row.id" :value="row.id">
                 {{ row.title }} · {{ row.customer_name }}
-                {{
-                  row.starts_at
-                    ? new Date(row.starts_at).toLocaleDateString('de-DE', { timeZone: row.time_zone })
-                    : ''
-                }}
+                {{ row.starts_at ? formatDateDe(row.starts_at, row.time_zone) : '' }}
               </option></Select
             ></label
           >

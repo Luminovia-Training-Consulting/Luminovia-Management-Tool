@@ -2,7 +2,7 @@
 import { ArrowLeft, Plus, Inbox, LifeBuoy } from 'lucide-vue-next'
 import { useRoute, useRouter } from '#app'
 import { useHead } from '#imports'
-import { ref, computed, shallowRef, watch } from 'vue'
+import { ref, computed, defineAsyncComponent, shallowRef, watch } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { desk, type Desk } from '~/lib/support'
@@ -11,8 +11,8 @@ import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Button from '~/components/ui/Button.vue'
 import SupportInbox from '~/components/templates/SupportInbox.vue'
-import SupportTicket from '~/components/templates/SupportTicket.vue'
-import SupportCreate from '~/components/templates/SupportCreate.vue'
+const SupportTicket = defineAsyncComponent(() => import('~/components/templates/SupportTicket.vue'))
+const SupportCreate = defineAsyncComponent(() => import('~/components/templates/SupportCreate.vue'))
 const props = defineProps<{ staff: boolean }>()
 const route = useRoute()
 const router = useRouter()

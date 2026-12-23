@@ -5,9 +5,12 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompanyContacts from '~/components/molecules/CompanyContacts.vue'
 import CompanyMembers from '~/components/organisms/CompanyMembers.vue'
 import CourseVenueForm from '~/components/organisms/CourseVenueForm.vue'
-import CompanyDispatch from '~/components/templates/CompanyDispatch.vue'
 const CompanyContracts = defineAsyncComponent(() => import('~/components/templates/CompanyContracts.vue'))
+const CompanyDispatch = defineAsyncComponent(() => import('~/components/templates/CompanyDispatch.vue'))
 const CompanyEdit = defineAsyncComponent(() => import('~/components/templates/CompanyEdit.vue'))
+const CompanyIntegrations = defineAsyncComponent(
+  () => import('~/components/templates/CompanyIntegrations.vue'),
+)
 const CompanyParticipants = defineAsyncComponent(
   () => import('~/components/templates/CompanyParticipants.vue'),
 )
@@ -37,6 +40,7 @@ import { deliveryError, locationLabel, venueDraft, type VenueDraft } from '~/lib
 import { presetVenues } from '~/lib/course-presets'
 import { courseRpc } from '~/lib/course-request'
 import { deletionAccess, type DeletableKind } from '~/lib/entity-removal'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import type { Venue } from '../../../shared/courses/delivery-schema'
 
 const props = defineProps<{
@@ -78,15 +82,18 @@ const emit = defineEmits<{
 }>()
 
 const confirmingBlock = ref(false)
-const deletable = ref<readonly string[]>([])
+const deletable = shallowRef<readonly string[]>([])
 const removal = shallowRef<{ kind: DeletableKind; id: string; label: string }>()
 const activeTab = ref('overview')
-const unlinkedIds = ref<string[]>([])
+const unlinkedIds = shallowRef<string[]>([])
 const unlinkBusy = ref('')
 const unlinkNotice = ref('')
 const unlinkError = ref('')
 
-const dispatchRef = ref<InstanceType<typeof CompanyDispatch>>()
+const dispatchRef = ref<{
+  setDefaultContact: (contactId: string) => Promise<void>
+  refresh: () => Promise<void>
+}>()
 const defaultContactId = ref<string | null>(null)
 const defaultContactSource = ref<'company_default' | 'company_single' | 'none' | null>(null)
 const defaultContactReady = ref(false)
@@ -111,6 +118,9 @@ const canContracts = computed(() => Boolean(props.detail && props.permissions.in
 const canParticipants = computed(() =>
   Boolean(props.detail && !props.selected.archived_at && props.permissions.includes('courses.manage')),
 )
+const canIntegrations = computed(() =>
+  Boolean(props.detail && !props.selected.archived_at && props.permissions.includes('organisations.manage')),
+)
 const canUnlinkMembers = computed(() =>
   Boolean(props.detail && !props.selected.archived_at && rosterAccess(props.permissions)),
 )
@@ -126,6 +136,7 @@ const tabItems = computed<TabItem[]>(() => [
   ...(canVenues.value ? [{ value: 'venues', label: 'Standorte' }] : []),
   ...(canContracts.value ? [{ value: 'contracts', label: 'Verträge' }] : []),
   ...(canParticipants.value ? [{ value: 'participants', label: 'Teilnehmende' }] : []),
+  ...(canIntegrations.value ? [{ value: 'integrations', label: 'Integrationen & Webhooks' }] : []),
 ])
 
 onMounted(async () => {
@@ -170,8 +181,10 @@ async function setDefaultContact(contact: CompanyContact) {
 function removed() {
   const done = removal.value
   removal.value = undefined
-  if (done?.kind === 'organisation') emit('saved')
-  else if (done?.kind === 'account') emit('load-members', true)
+  if (done?.kind === 'organisation') {
+    invalidateQueryCache('companies:')
+    emit('saved')
+  } else if (done?.kind === 'account') emit('load-members', true)
   else {
     emit('refresh-contacts')
     void dispatchRef.value?.refresh()
@@ -278,6 +291,7 @@ async function persistVenue(
         archived: options.archived,
       },
     })
+    invalidateQueryCache('venues:')
     if (signal.aborted) return
     if (options.closeForm) cancelVenue()
     venueNotice.value = options.successMessage
@@ -666,6 +680,15 @@ function confirmBlock() {
           :company="selected"
           auto-load
           embedded
+        />
+      </template>
+
+      <template #integrations>
+        <CompanyIntegrations
+          v-if="detail && !selected.archived_at && permissions.includes('organisations.manage')"
+          :key="'integrations-' + selected.id"
+          :ctx="detail"
+          :company="selected"
         />
       </template>
     </Tabs>

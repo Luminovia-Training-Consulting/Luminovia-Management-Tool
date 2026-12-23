@@ -38,6 +38,8 @@ const {
   load,
   switchSource,
   toggle,
+  selectAllLoaded,
+  clearSelection,
   exportSelection,
   pdf,
 } = useFinanceLedger(props)
@@ -89,10 +91,13 @@ const {
           :busy="busy"
           :exports-only="exportsOnly"
           :selected-count="selected.length"
+          :loaded-count="rows.length"
           :success="success"
           :error-text="errorText"
           @switch-source="switchSource"
           @search-submit="load()"
+          @select-all="selectAllLoaded"
+          @clear-selection="clearSelection"
           @export="exportSelection"
         />
         <FinanceLedgerRow

@@ -9,19 +9,24 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DeleteMessageInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Message {
+pub(crate) struct Message {
     p_message_id: Option<String>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "EditMessageWithMentionsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct WithMentions {
+pub(crate) struct WithMentions {
     p_message_id: Option<String>,
     p_body: Option<String>,
     p_expected_version: Option<i32>,
     p_client_id: Option<String>,
     #[serde(default = "mentions::empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_mention_ids: Option<Vec<String>>,
 }
 

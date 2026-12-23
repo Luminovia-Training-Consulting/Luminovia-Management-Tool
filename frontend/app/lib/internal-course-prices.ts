@@ -2,6 +2,7 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import type { SaveInternalCoursePricesInput } from '../../shared/generated/rust'
 import { coursePageSize, courseRequest, type CourseCursor } from './course-library'
+import { getDateTimeFormatter } from './format-cache'
 import { sessionRequest } from './order-request'
 
 export type PricePeriod = {
@@ -74,7 +75,7 @@ function roundCurrency(value: number): number {
 function localIsoDay(timestamp: string): string {
   const date = new Date(timestamp)
   if (Number.isNaN(date.getTime())) return ''
-  const parts = new Intl.DateTimeFormat('en-CA', {
+  const parts = getDateTimeFormatter('en-CA', {
     timeZone: 'Europe/Berlin',
     year: 'numeric',
     month: '2-digit',

@@ -5,16 +5,20 @@ use crate::invoice_repository::learning_remaining::readiness_task_notice;
 mod dao;
 pub(super) use dao::{settings_signatures, task_signatures};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveReadinessSettingsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Settings {
+pub(crate) struct Settings {
     p_course_run_id: String,
     p_payload: Value,
     p_expected_version: i32,
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveReadinessTaskInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Task {
+pub(crate) struct Task {
     p_course_run_id: String,
     p_task_id: Option<String>,
     p_payload: Value,
@@ -22,8 +26,10 @@ pub(super) struct Task {
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CompleteReadinessTaskInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Complete {
+pub(crate) struct Complete {
     p_task_id: String,
     p_completed: bool,
     p_expected_version: i32,
@@ -95,30 +101,10 @@ impl Request {
     }
 }
 async fn actor_is_client(db: &mut PgConnection) -> Result<bool> {
-    let (sql, args) = crate::invoice_repository::builder::statement(
-        sea_query::Query::select()
-            .column("client")
-            .from(("private", "start_actor")),
-    );
-    sqlx::query_scalar_with(sql, args)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)
+    dao::actor_is_client(db).await?.ok_or(DENIED)
 }
 async fn company_manager_for_run(db: &mut PgConnection, run: &str) -> Result<bool> {
-    use sea_query::ExprTrait;
-    let (sql, args) = crate::invoice_repository::builder::statement(
-        sea_query::Query::select()
-            .column("company_manager")
-            .from(("private", "start_run_index_v2"))
-            .and_where(
-                sea_query::Expr::col("id").eq(crate::invoice_repository::builder::uuid(run)),
-            ),
-    );
-    Ok(sqlx::query_scalar_with(sql, args)
-        .fetch_optional(db)
-        .await?
-        .unwrap_or(false))
+    dao::company_manager_for_run(db, run).await
 }
 pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value> {
     let who = account(db).await?;
@@ -298,8 +284,13 @@ pub(super) async fn complete(db: &mut PgConnection, p: Complete) -> Result<Value
     req.record(db,&key,"task_completed",json!({"task_id":key,"completed":p.p_completed,"previous_completed_at":previous.as_deref().map(instant).transpose()?})).await
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AcknowledgeCourseInstructionsInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Instructions {
+pub(crate) struct Instructions {
     p_course_run_id: String,
     p_instruction_version: i32,
     p_request_id: String,

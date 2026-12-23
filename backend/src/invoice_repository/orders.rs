@@ -276,22 +276,20 @@ async fn send(
     };
     let mut reserved = vec![first];
     if !submitted {
-        for user in iter {
-            if let Some(extra) = receipt_dao::reserve_notice(db, user, kind, key).await? {
-                reserved.push(extra);
-            }
-        }
+        let extra_users: Vec<&str> = iter.map(String::as_str).collect();
+        reserved.extend(receipt_dao::reserve_notices(db, &extra_users, kind, key).await?);
     }
     let notice_ids: Vec<String> = reserved.iter().map(|(id, _)| id.clone()).collect();
     let allowed = super::consent_effects::Source::Orders
         .select(db, kind, &notice_ids, &[])
         .await?;
     let approved: BTreeSet<&str> = allowed.email.iter().map(String::as_str).collect();
-    for (notice, at) in &reserved {
-        if approved.contains(notice.as_str()) {
-            crate::invoice_repository::insert_dao::order_mail(&mut *db, notice, at).await?;
-        }
-    }
+    let mails: Vec<(&str, &str)> = reserved
+        .iter()
+        .filter(|(notice, _)| approved.contains(notice.as_str()))
+        .map(|(notice, at)| (notice.as_str(), at.as_str()))
+        .collect();
+    receipt_dao::queue_order_mails(&mut *db, &mails).await?;
     super::consent_effects::finish(db).await?;
     Ok(())
 }

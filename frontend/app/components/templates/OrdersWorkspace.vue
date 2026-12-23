@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ArrowLeftRight, ChevronRight, ClipboardCheck } from 'lucide-vue-next'
-import { defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { ArrowLeftRight, ChevronRight, ClipboardCheck, Download, UserPlus } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import { z } from 'zod'
 const InternalCoursePricesCard = defineAsyncComponent(
   () => import('~/components/templates/InternalCoursePricesCard.vue'),
 )
@@ -20,13 +21,41 @@ import JobSickDay from '~/components/templates/JobSickDay.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
+import Input from '~/components/ui/Input.vue'
+import Textarea from '~/components/ui/Textarea.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { useOrdersWorkspace } from '~/composables/useOrdersWorkspace'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { downloadCsv } from '~/lib/csv-export'
 import { jobError, type JobError } from '~/lib/jobs'
-import { loadJobSubstitutions, type JobSubstitution } from '~/lib/job-substitutions'
+import {
+  formatSubstitutionAmount,
+  formatSubstitutionTime,
+  loadJobSubstitutions,
+  type JobSubstitution,
+} from '~/lib/job-substitutions'
+import { sessionRequest } from '~/lib/order-request'
+
+const candidateListSchema = z.array(z.object({ id: z.uuid(), display_name: z.string() })).max(50)
+const respondResultSchema = z.object({ status: z.string(), claim_id: z.uuid().optional() })
+const respondStatusLabels: Record<string, string> = {
+  confirmed: 'Vertretung angenommen und übertragen.',
+  accepted: 'Vertretung bereits angenommen.',
+  declined: 'Vertretungsanfrage abgelehnt.',
+  withdrawn: 'Vertretungsanfrage zurückgezogen.',
+  expired: 'Die Anfrage ist bereits abgelaufen.',
+  conflict: 'Terminkonflikt beim Übernehmen. Bitte den Kalender prüfen.',
+  not_eligible: 'Voraussetzungen für diese Vertretung sind nicht erfüllt.',
+  prerequisite_missing: 'Erforderliche Voraussetzungen fehlen.',
+  terms_changed: 'Die Konditionen wurden geändert. Bitte neu laden.',
+  financial_review: 'Finanzielle Prüfung erforderlich.',
+  unavailable: 'Die Anfrage ist nicht mehr verfügbar.',
+  idempotency_conflict: 'Anfrage wurde bereits verarbeitet.',
+}
 
 const { capabilities } = useInstallation()
 const client = usePortal()
@@ -38,9 +67,31 @@ const substitutionsOpen = ref(false)
 const substitutions = shallowRef<JobSubstitution[]>([])
 const substitutionsState = ref<JobError | 'loading'>()
 const substitutionsLoaded = ref(false)
+const substitutionActingId = ref('')
+const substitutionNotice = ref('')
+const substitutionError = ref('')
 let substitutionsController: AbortController | undefined
+let substitutionActionController: AbortController | undefined
+let candidateController: AbortController | undefined
 
-onScopeDispose(() => substitutionsController?.abort())
+const acceptTarget = shallowRef<JobSubstitution>()
+const acceptTerms = ref(false)
+const proposeOpen = ref(false)
+const proposeSearch = ref('')
+const proposeCandidates = shallowRef<Array<{ id: string; display_name: string }>>([])
+const proposeCandidatesLoading = ref(false)
+const proposeCandidatesSearched = ref(false)
+const proposeSelectedUserId = ref('')
+const proposeReason = ref('')
+const proposeBusy = ref(false)
+const proposeError = ref('')
+let proposeRequestKey = ''
+
+onScopeDispose(() => {
+  substitutionsController?.abort()
+  substitutionActionController?.abort()
+  candidateController?.abort()
+})
 
 async function loadSubstitutions() {
   const actor = session.value
@@ -70,9 +121,15 @@ watch(
   () => session.value?.user.id,
   () => {
     substitutionsController?.abort()
+    substitutionActionController?.abort()
+    candidateController?.abort()
     substitutions.value = []
     substitutionsLoaded.value = false
     substitutionsState.value = undefined
+    substitutionNotice.value = ''
+    substitutionError.value = ''
+    acceptTarget.value = undefined
+    proposeOpen.value = false
     if (substitutionsOpen.value) void loadSubstitutions()
   },
   { flush: 'sync' },
@@ -118,6 +175,10 @@ const {
   download,
 } = useOrdersWorkspace()
 
+const canProposeSubstitution = computed(() =>
+  Boolean(allocation.value && (allocation.value.lecturer_id === currentUserId.value || canManageJobs.value)),
+)
+
 watch(selected, () => {
   sickDayNotice.value = ''
 })
@@ -126,6 +187,180 @@ function released() {
   sickDayNotice.value = 'Krankmeldung erfasst. Die freigegebenen Termine stehen als Vertretung bereit.'
   refresh.value++
   retry.value++
+}
+
+function exportOrdersCsv() {
+  downloadCsv(
+    'luminovia-meine-auftraege.csv',
+    ['Titel', 'Auftrags-ID'],
+    filtered.value.map((order) => [order.title, order.id]),
+  )
+}
+
+function openAcceptDialog(item: JobSubstitution) {
+  acceptTarget.value = item
+  acceptTerms.value = false
+  substitutionError.value = ''
+  substitutionNotice.value = ''
+}
+
+async function respondSubstitution(
+  item: JobSubstitution,
+  action: 'accept' | 'decline' | 'withdraw',
+  acceptedTerms = false,
+) {
+  const actor = session.value
+  if (!client || !actor || substitutionActingId.value) return
+  if (action === 'accept' && (!acceptedTerms || !item.quote_hash)) return
+  substitutionActionController?.abort()
+  const controller = new AbortController()
+  substitutionActionController = controller
+  substitutionActingId.value = item.id
+  substitutionNotice.value = ''
+  substitutionError.value = ''
+  try {
+    const raw = await sessionRequest(
+      client,
+      actor,
+      'respond_job_substitution',
+      {
+        p_offer_id: item.id,
+        p_action: action,
+        p_quote_hash: action === 'accept' ? item.quote_hash : null,
+        p_request_id: crypto.randomUUID(),
+        p_accept_terms: action === 'accept' ? acceptedTerms : false,
+      },
+      controller.signal,
+    )
+    if (controller.signal.aborted) return
+    const result = respondResultSchema.parse(raw)
+    acceptTarget.value = undefined
+    const label = respondStatusLabels[result.status] ?? `Status: ${result.status}`
+    if (result.status === 'confirmed' || result.status === 'declined' || result.status === 'withdrawn') {
+      substitutionNotice.value = label
+    } else {
+      substitutionError.value = label
+    }
+    if (result.status === 'confirmed') {
+      refresh.value++
+      retry.value++
+    }
+    await loadSubstitutions()
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      substitutionError.value =
+        jobError(error) === 'denied'
+          ? 'Keine Berechtigung für diese Vertretungsaktion.'
+          : 'Vertretungsaktion konnte nicht gespeichert werden.'
+    }
+  } finally {
+    if (substitutionActionController === controller) {
+      substitutionActionController = undefined
+      substitutionActingId.value = ''
+    }
+  }
+}
+
+function openProposeDialog() {
+  if (!canProposeSubstitution.value) return
+  proposeOpen.value = true
+  proposeSearch.value = ''
+  proposeCandidates.value = []
+  proposeCandidatesSearched.value = false
+  proposeSelectedUserId.value = ''
+  proposeReason.value = ''
+  proposeError.value = ''
+  proposeRequestKey = crypto.randomUUID()
+  void searchCandidates()
+}
+
+async function searchCandidates() {
+  const actor = session.value
+  const current = allocation.value
+  if (!client || !actor || !current) return
+  candidateController?.abort()
+  const controller = new AbortController()
+  candidateController = controller
+  proposeCandidatesLoading.value = true
+  proposeError.value = ''
+  try {
+    const raw = await sessionRequest(
+      client,
+      actor,
+      'substitution_candidates',
+      { p_claim_id: current.id, p_search: proposeSearch.value.trim(), p_limit: 30 },
+      controller.signal,
+    )
+    if (controller.signal.aborted) return
+    proposeCandidates.value = candidateListSchema.parse(raw)
+    proposeCandidatesSearched.value = true
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      proposeError.value =
+        jobError(error) === 'denied'
+          ? 'Keine Berechtigung zum Laden möglicher Vertretungen.'
+          : 'Vertretungskandidaten konnten nicht geladen werden.'
+    }
+  } finally {
+    if (candidateController === controller) {
+      candidateController = undefined
+      proposeCandidatesLoading.value = false
+    }
+  }
+}
+
+async function submitProposal() {
+  const actor = session.value
+  const current = allocation.value
+  const reason = proposeReason.value.trim()
+  if (!client || !actor || !current || proposeBusy.value) return
+  if (!proposeSelectedUserId.value) {
+    proposeError.value = 'Bitte eine Lehrkraft auswählen.'
+    return
+  }
+  if (reason.length < 5 || reason.length > 1000) {
+    proposeError.value = 'Bitte eine Begründung mit 5 bis 1.000 Zeichen eingeben.'
+    return
+  }
+  substitutionActionController?.abort()
+  const controller = new AbortController()
+  substitutionActionController = controller
+  proposeBusy.value = true
+  proposeError.value = ''
+  substitutionNotice.value = ''
+  substitutionError.value = ''
+  try {
+    const raw = await sessionRequest(
+      client,
+      actor,
+      'propose_job_substitution',
+      {
+        p_claim_id: current.id,
+        p_target_user_id: proposeSelectedUserId.value,
+        p_request_id: proposeRequestKey || crypto.randomUUID(),
+        p_reason: reason,
+      },
+      controller.signal,
+    )
+    if (controller.signal.aborted) return
+    z.uuid().parse(raw)
+    proposeOpen.value = false
+    substitutionsOpen.value = true
+    substitutionNotice.value = 'Direkte Vertretungsanfrage gesendet.'
+    await loadSubstitutions()
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      proposeError.value =
+        jobError(error) === 'denied'
+          ? 'Keine Berechtigung für diesen Vertretungsvorschlag.'
+          : 'Vertretungsanfrage konnte nicht gesendet werden. Bitte Voraussetzungen und Frist prüfen.'
+    }
+  } finally {
+    if (substitutionActionController === controller) {
+      substitutionActionController = undefined
+      proposeBusy.value = false
+    }
+  }
 }
 </script>
 
@@ -144,6 +379,16 @@ function released() {
             ><ClipboardCheck aria-hidden="true" />Leistungsnachweise</RouterLink
           >
         </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="!filtered.length"
+          @click="exportOrdersCsv"
+        >
+          <Download aria-hidden="true" />
+          CSV-Export
+        </Button>
       </div>
       <Alert v-if="pricesNotice" tone="success">{{ pricesNotice }}</Alert>
       <InternalCoursePricesCard
@@ -156,9 +401,17 @@ function released() {
           :items="substitutions"
           :state="substitutionsState"
           :loaded="substitutionsLoaded"
-          :busy="substitutionsState === 'loading'"
+          :busy="substitutionsState === 'loading' || !!substitutionActingId"
+          :acting-id="substitutionActingId"
+          :notice="substitutionNotice"
+          :error="substitutionError"
+          :can-propose="canProposeSubstitution"
           @refresh="loadSubstitutions"
           @retry="loadSubstitutions"
+          @propose="openProposeDialog"
+          @accept="openAcceptDialog"
+          @decline="(item) => respondSubstitution(item, 'decline')"
+          @withdraw="(item) => respondSubstitution(item, 'withdraw')"
         />
       </Disclosure>
       <Card accent="peach" class="min-w-0 overflow-hidden rounded-2xl p-0">
@@ -179,7 +432,7 @@ function released() {
           message="Keine bestätigten Aufträge für diese Auswahl."
         />
         <ul v-else class="divide-y divide-hairline/80">
-          <li v-for="order in filtered" :key="order.id">
+          <li v-for="order in filtered" :key="order.id" class="list-row-virtual">
             <Button
               variant="ghost"
               :class="[
@@ -233,6 +486,17 @@ function released() {
         />
         <Alert v-if="sickDayNotice" tone="success">{{ sickDayNotice }}</Alert>
         <JobLinks :job="allocation.job_id" :lms="capabilities?.lms === true" />
+        <Button
+          v-if="canProposeSubstitution"
+          variant="outline"
+          shape="pill"
+          size="sm"
+          class="justify-self-start"
+          @click="openProposeDialog"
+        >
+          <UserPlus aria-hidden="true" />
+          Vertretung vorschlagen
+        </Button>
         <template v-if="allocation.lecturer_id === currentUserId">
           <Button variant="accent" shape="pill" size="sm" class="justify-self-start" as-child>
             <RouterLink :to="{ path: '/changes', query: { claim: allocation.id } }">
@@ -259,5 +523,112 @@ function released() {
       </template>
       <AsyncState v-else state="loading" />
     </DetailInspector>
+
+    <Dialog
+      :open="!!acceptTarget"
+      title="Vertretung verbindlich annehmen"
+      :description="acceptTarget?.quote.title || 'Vertretungsanfrage'"
+      @update:open="!$event && !substitutionActingId && (acceptTarget = undefined)"
+    >
+      <div v-if="acceptTarget" class="grid gap-3 text-sm">
+        <p v-if="acceptTarget.quote.customer_name" class="text-muted-foreground">
+          {{ acceptTarget.quote.customer_name }}
+        </p>
+        <p
+          v-if="formatSubstitutionAmount(acceptTarget.quote.total_amount, acceptTarget.quote.currency, null)"
+          class="font-medium tabular-nums"
+        >
+          Gesamtbetrag:
+          {{ formatSubstitutionAmount(acceptTarget.quote.total_amount, acceptTarget.quote.currency, null) }}
+        </p>
+        <ul v-if="acceptTarget.quote.sessions.length" class="grid gap-1 text-xs text-muted-foreground">
+          <li v-for="(slot, idx) in acceptTarget.quote.sessions.slice(0, 5)" :key="idx" class="tabular-nums">
+            {{ formatSubstitutionTime(acceptTarget.quote.time_zone, slot.starts_at, slot.ends_at) }}
+          </li>
+        </ul>
+        <Checkbox v-model="acceptTerms" :disabled="!!substitutionActingId">
+          Ich akzeptiere die Konditionen und Termine dieser Vertretung verbindlich.
+        </Checkbox>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" :disabled="!!substitutionActingId" @click="acceptTarget = undefined">
+            Abbrechen
+          </Button>
+          <Button
+            :disabled="!acceptTerms || !!substitutionActingId"
+            @click="acceptTarget && respondSubstitution(acceptTarget, 'accept', acceptTerms)"
+          >
+            Verbindlich annehmen
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+
+    <Dialog
+      :open="proposeOpen"
+      class="max-h-[90dvh] w-[min(42rem,calc(100%-2rem))]"
+      title="Direkte Vertretung vorschlagen"
+      :description="selected?.title"
+      @update:open="!$event && !proposeBusy && (proposeOpen = false)"
+    >
+      <form class="grid gap-4 text-sm" @submit.prevent="submitProposal">
+        <div class="flex flex-wrap items-end gap-2">
+          <label class="grid min-w-44 flex-1 gap-1 text-xs font-medium text-muted-foreground">
+            Kollegin oder Kollege suchen
+            <Input
+              v-model="proposeSearch"
+              maxlength="120"
+              placeholder="Name eingeben …"
+              :disabled="proposeBusy"
+            />
+          </label>
+          <Button
+            type="button"
+            variant="outline"
+            :disabled="proposeCandidatesLoading || proposeBusy"
+            @click="searchCandidates"
+          >
+            Suchen
+          </Button>
+        </div>
+        <AsyncState v-if="proposeCandidatesLoading" state="loading" />
+        <p
+          v-else-if="proposeCandidatesSearched && !proposeCandidates.length"
+          class="text-xs text-muted-foreground"
+        >
+          Keine verfügbaren Lehrkräfte für diesen Einsatz gefunden.
+        </p>
+        <ul v-else-if="proposeCandidates.length" class="grid max-h-48 gap-1.5 overflow-y-auto">
+          <li v-for="candidate in proposeCandidates" :key="candidate.id">
+            <Button
+              type="button"
+              :variant="proposeSelectedUserId === candidate.id ? 'brand' : 'outline'"
+              class="w-full justify-start"
+              :disabled="proposeBusy"
+              @click="proposeSelectedUserId = candidate.id"
+            >
+              {{ candidate.display_name }}
+            </Button>
+          </li>
+        </ul>
+        <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+          Begründung (mindestens 5 Zeichen)
+          <Textarea v-model="proposeReason" rows="3" maxlength="1000" required :disabled="proposeBusy" />
+        </label>
+        <Alert v-if="proposeError" tone="destructive">{{ proposeError }}</Alert>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" :disabled="proposeBusy" @click="proposeOpen = false">
+            Abbrechen
+          </Button>
+          <Button
+            type="submit"
+            :disabled="proposeBusy || !proposeSelectedUserId || proposeReason.trim().length < 5"
+          >
+            {{ proposeBusy ? 'Wird gesendet …' : 'Anfrage senden' }}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   </div>
 </template>

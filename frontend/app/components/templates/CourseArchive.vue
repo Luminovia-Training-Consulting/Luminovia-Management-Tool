@@ -42,6 +42,13 @@ const items = computed(() => value.value?.items.filter((row) => selected.value.i
 function toggle(id: string, checked: boolean) {
   selected.value = checked ? [...selected.value, id] : selected.value.filter((key) => key !== id)
 }
+function selectAll() {
+  if (!value.value) return
+  selected.value = value.value.items.map((row) => row.id)
+}
+function clearSelection() {
+  selected.value = []
+}
 async function confirm() {
   if (!review.value || busy.value || warning.value || items.value.length < 2) return
   await save(
@@ -74,6 +81,27 @@ async function confirm() {
         <Alert v-if="!value.items.length" tone="info" role="status"
           >Keine Durchführungen auf dieser Seite.</Alert
         >
+        <div v-else-if="!review" class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs text-muted-foreground tabular-nums">{{ selected.length }} ausgewählt</span>
+          <div class="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              shape="pill"
+              :disabled="busy || !!warning || selected.length === value.items.length"
+              @click="selectAll"
+              >Alle auswählen</Button
+            >
+            <Button
+              variant="ghost"
+              size="sm"
+              shape="pill"
+              :disabled="busy || !selected.length"
+              @click="clearSelection"
+              >Auswahl leeren</Button
+            >
+          </div>
+        </div>
         <ul class="divide-y divide-hairline/80">
           <li v-for="row in review ? items : value.items" :key="row.id" class="py-2.5">
             <Checkbox

@@ -252,6 +252,20 @@ pub(super) async fn save_managed_account(
         .ok_or(DENIED)?;
     Ok(())
 }
+pub(super) async fn certificates(db: &mut PgConnection) -> Result<Vec<PgRow>> {
+    let (s, a) = statement(
+        Query::select()
+            .expr_as(text("id"), "id")
+            .expr_as(text("current_version_id"), "current_version_id")
+            .column("original_name")
+            .column("status")
+            .from(("private", "profiles_certificates"))
+            .order_by("created_at", Order::Desc)
+            .order_by("id", Order::Desc)
+            .limit(50),
+    );
+    Ok(sqlx::query_with(s, a).fetch_all(db).await?)
+}
 pub(super) async fn upsert_managed_details(
     db: &mut PgConnection,
     user_id: &str,

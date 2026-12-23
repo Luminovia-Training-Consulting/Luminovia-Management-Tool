@@ -1,5 +1,5 @@
 //! Assignment and staff queries for readiness planning.
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, Func, JoinType, OnConflict, Query, SelectStatement};
 use sqlx::{PgConnection, postgres::PgRow, query_as_with, query_scalar_with};
 use std::sync::LazyLock;
@@ -198,4 +198,21 @@ pub(in crate::invoice_repository) fn signatures() -> &'static [&'static str] {
     static SQL: LazyLock<[String; 1]> = LazyLock::new(|| [wire(policy("", "", None, 0))]);
     static LIST: LazyLock<[&str; 1]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
     &*LIST
+}
+
+pub(super) async fn company_managed_runs(
+    db: &mut PgConnection,
+    ids: &[String],
+) -> Result<Vec<String>, sqlx::Error> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("id"), "id")
+            .from(("private", "start_run_index_v2"))
+            .and_where(uuid_set("id", ids))
+            .and_where(Expr::col("company_manager")),
+    );
+    sqlx::query_scalar_with(sql, args).fetch_all(db).await
 }

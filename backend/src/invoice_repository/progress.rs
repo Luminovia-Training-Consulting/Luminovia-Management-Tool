@@ -12,7 +12,7 @@ mod dao;
 pub(super) use dao::signatures;
 mod policy;
 mod statistics;
-pub(super) mod status;
+pub(crate) mod status;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;

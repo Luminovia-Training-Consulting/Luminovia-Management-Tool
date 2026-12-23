@@ -8,27 +8,35 @@ fn empty() -> Value {
     json!({})
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "GlobalCalendarEventsInput"))]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Page {
+pub(crate) struct Page {
     p_from: String,
     p_to: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_manage: bool,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "fifty")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<u16>", optional))]
     p_limit: u16,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ManageGlobalEventInput"))]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Command {
+pub(crate) struct Command {
     pub(super) p_id: Option<String>,
     pub(super) p_action: String,
     pub(super) p_expected_version: i32,
     pub(super) p_request_id: String,
     #[serde(default = "empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Value>", optional))]
     pub(super) p_payload: Value,
 }
 #[derive(Deserialize)]

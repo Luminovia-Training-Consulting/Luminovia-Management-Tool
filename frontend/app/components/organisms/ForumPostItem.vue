@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { postPermissions, type ForumContext, type ForumPost, type ForumAction } from '~/lib/forum'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import { forumSegments, type ForumNode } from '~/lib/forum-document'
 import ForumDocument from '~/components/molecules/ForumDocument.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -30,15 +31,14 @@ function submit() {
   <Card
     :id="'post-' + post.id"
     :accent="accepted ? 'mint' : 'blue'"
-    class="scroll-mt-24 space-y-4 rounded-2xl p-5"
+    class="list-row-virtual scroll-mt-24 space-y-4 rounded-2xl p-5"
   >
     <p v-if="post.deleted_at" class="text-sm text-muted-foreground">Beitrag gelöscht</p>
     <template v-else>
       <header class="flex flex-wrap items-center gap-2 text-sm">
         <strong class="font-display">{{ post.author_name || 'Mitglied' }}</strong>
         <span class="text-muted-foreground tabular-nums"
-          >{{ new Date(post.created_at).toLocaleString('de-DE') }}
-          {{ post.edited_at ? '· bearbeitet' : '' }}</span
+          >{{ formatDateTimeDe(post.created_at) }} {{ post.edited_at ? '· bearbeitet' : '' }}</span
         >
         <Badge v-if="accepted" variant="success">Lösung</Badge>
       </header>

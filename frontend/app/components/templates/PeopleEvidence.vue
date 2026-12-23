@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { Archive, Download, FileText, Pencil, Trash2, Upload } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileUpload from '~/components/molecules/ProfileUpload.vue'
 import PeopleQualifications from '~/components/templates/PeopleQualifications.vue'
-import PermanentDeletionDialog from '~/components/templates/PermanentDeletionDialog.vue'
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'

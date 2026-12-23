@@ -9,6 +9,7 @@ import {
   type CompanyContact,
 } from './company-directory'
 import { scopedRpc } from './scoped-rpc'
+import { invalidateQueryCache } from './query-cache'
 
 export type CompanyDraft = {
   name: string
@@ -107,7 +108,7 @@ export async function freshFields(ctx: CompanyContext, company?: Company, person
       if (rows.length < companyLimit) break
       after = rows.at(-1)?.id
     } else {
-      const rows = await readCompanies(ctx, after)
+      const rows = await readCompanies(ctx, after, true)
       const row = rows.find((item) => item.id === company.id)
       if (row) {
         const notes = z
@@ -145,5 +146,6 @@ export async function saveCompanyFields(
     }),
   )
   if (key && key !== saved) throw new Error('changed')
+  if (!isContact) invalidateQueryCache('companies:')
   return saved
 }

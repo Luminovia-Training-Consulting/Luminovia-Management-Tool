@@ -11,6 +11,7 @@ import {
 import { savePortalEmail, savePortalPassword } from '../app/lib/portal-setup'
 import { reorderLayout, authenticatorAvailable } from '../app/lib/account-settings'
 import { defaultDashboardPreferences } from '../shared/settings/personal-schema'
+import { clearQueryCache } from '../app/lib/query-cache'
 const session = { user: { id: 'actor', email: 'actor@example.invalid' }, access_token: 'sample' } as Session
 function setup() {
   const responses: Record<string, unknown> = {}
@@ -34,7 +35,10 @@ function setup() {
     responses,
   }
 }
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  clearQueryCache()
+  vi.unstubAllGlobals()
+})
 it('preserves retired widget slots and saved hidden rows when swapping active widgets', async () => {
   const { ctx, rpc, responses } = setup()
   const draft = reorderLayout({ ...defaultDashboardPreferences, hidden_widgets: ['activity', 'followups'] })
@@ -51,6 +55,7 @@ it('requires explicit MFA self-service authorization and a writable installation
   const { ctx, responses, rpc } = setup()
   ctx.academy = true
   expect(await authenticatorAvailable(ctx)).toBe(false)
+  clearQueryCache()
   responses.authenticator_settings_available = true
   expect(await authenticatorAvailable(ctx)).toBe(true)
   ctx.writable = false

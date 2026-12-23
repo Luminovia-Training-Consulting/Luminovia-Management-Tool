@@ -1,6 +1,8 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
+import { deCollator, getDateTimeFormatter } from './format-cache'
 import { assertCurrent } from './portal-setup'
+import { cachedRead } from './query-cache'
 
 const identity = z.uuid()
 const profile = z.object({
@@ -85,7 +87,7 @@ export async function updateProfile(
     throw new Error('profile_invalid')
   if (patch.time_zone !== undefined) {
     try {
-      new Intl.DateTimeFormat('de', { timeZone: fields.zone })
+      getDateTimeFormatter('de', { timeZone: fields.zone })
     } catch {
       throw new Error('profile_invalid')
     }
@@ -152,9 +154,13 @@ async function collect<T>(
   }
 }
 export async function readProfileRoles(client: SupabaseClient, session: Session, signal: AbortSignal) {
-  return z
-    .array(z.string())
-    .parse(await directory(client, session, { p_lookup: 'roles', user: session.user.id }, signal))
+  return cachedRead(
+    { userId: session.user.id, key: 'profile:roles', ttlMs: 60_000, signal },
+    async (reqSignal) =>
+      z
+        .array(z.string())
+        .parse(await directory(client, session, { p_lookup: 'roles', user: session.user.id }, reqSignal)),
+  )
 }
 
 export function hasProfileDocuments(roles: readonly string[]) {
@@ -167,7 +173,10 @@ export async function readTopics(
   signal: AbortSignal,
   parents = false,
 ) {
-  return collect(client, session, signal, { p_lookup: 'topics', parents }, topic, (r) => r.id)
+  return cachedRead(
+    { userId: session.user.id, key: 'taxonomy:profile-topics:' + String(parents), ttlMs: 45_000, signal },
+    (reqSignal) => collect(client, session, reqSignal, { p_lookup: 'topics', parents }, topic, (r) => r.id),
+  )
 }
 
 export async function readQualificationDirectory(
@@ -203,7 +212,7 @@ export async function qualificationTopics(
   const options = topics
     .filter((row) => !row.archived_at && !selected.has(row.id))
     .map((row) => ({ id: row.id, title: row.label_de || row.label_en }))
-    .sort((a, b) => a.title.localeCompare(b.title, 'de'))
+    .sort((a, b) => deCollator.compare(a.title, b.title))
   const assignments = rows
     .map((row) => {
       const item = labels.get(row.topic_id)
@@ -215,7 +224,7 @@ export async function qualificationTopics(
         validUntil: row.valid_until,
       }
     })
-    .sort((a, b) => a.title.localeCompare(b.title, 'de'))
+    .sort((a, b) => deCollator.compare(a.title, b.title))
   return { rows: assignments, options }
 }
 

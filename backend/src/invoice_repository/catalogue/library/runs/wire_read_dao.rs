@@ -204,7 +204,9 @@ fn facet_lecturers_query(internal: bool, own: bool) -> SelectStatement {
             Expr::col(("j", "id")).equals(("a", "job_id")),
         )
         .and_where(Expr::col(("a", "display_name")).is_not_null())
-        .and_where(Expr::from(Func::cust("btrim").arg(Expr::col(("a", "display_name")))).ne(""));
+        .and_where(
+            Expr::from(Func::cust("pg_catalog.btrim").arg(Expr::col(("a", "display_name")))).ne(""),
+        );
     if internal {
         query.and_where(Expr::col(("j", "company_internal")));
         if own {
@@ -243,7 +245,7 @@ fn facet_companies_query(internal: bool, own: bool) -> SelectStatement {
         )
         .from_as(("private", "library_customers"), "c")
         .and_where(Expr::col(("c", "name")).is_not_null())
-        .and_where(Expr::from(Func::cust("btrim").arg(Expr::col(("c", "name")))).ne(""));
+        .and_where(Expr::from(Func::cust("pg_catalog.btrim").arg(Expr::col(("c", "name")))).ne(""));
     if internal {
         let mut runs = Query::select();
         runs.expr(Expr::val(1))
@@ -477,7 +479,7 @@ mod tests {
     fn facet_queries_are_distinct_sorted_and_bounded() {
         let (sql, _) = statement(&facet_lecturers_query(true, true));
         let lecturers = sql.0;
-        assert!(lecturers.contains("SELECT DISTINCT"), "{lecturers}");
+        assert!(lecturers.contains("DISTINCT"), "{lecturers}");
         assert!(lecturers.contains("library_assignments"), "{lecturers}");
         assert!(lecturers.contains("library_offers_v2"), "{lecturers}");
         assert!(
@@ -490,7 +492,7 @@ mod tests {
 
         let (sql, _) = statement(&facet_companies_query(false, false));
         let companies = sql.0;
-        assert!(companies.contains("SELECT DISTINCT"), "{companies}");
+        assert!(companies.contains("DISTINCT"), "{companies}");
         assert!(companies.contains("library_customers"), "{companies}");
         assert!(!companies.contains("library_offers_v2"), "{companies}");
         assert!(companies.contains(r#""sort_key""#), "{companies}");

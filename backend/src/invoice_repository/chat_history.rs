@@ -10,7 +10,7 @@ use sqlx::{PgConnection, Row};
 mod dao;
 pub(super) use dao::seek;
 pub(crate) mod messages;
-mod pins;
+pub(crate) mod pins;
 mod projection {
     //! Build the response only from fields admitted by the route's visibility
     //! view. Ciphertext stays outside the JSON even before public field filtering.

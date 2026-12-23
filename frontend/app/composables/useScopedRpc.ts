@@ -2,7 +2,7 @@ import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useInstallation } from './useInstallation'
 import { usePortal } from './usePortal'
 import { usePortalAuth } from './usePortalAuth'
-import { sessionRequest } from '~/lib/order-request'
+import { asScopedRpc, sessionRequestRaw } from '~/lib/order-request'
 import type { ScopedRpc } from '~/lib/scoped-rpc'
 
 // A page gets a new immutable request function on account, permission, edition or
@@ -50,18 +50,12 @@ export function useScopedRpc(allowed: () => boolean = () => true, includeAcademy
       }
       const run = new AbortController()
       cleanup(() => run.abort())
-      request.value = (method, ...args) => {
+      request.value = asScopedRpc((method, args) => {
         const current = session.value
         if (!authenticated.value || !current || current.user.id !== actorId)
           return Promise.reject(new Error('session_changed'))
-        return sessionRequest(
-          client,
-          current,
-          method,
-          (args[0] ?? {}) as import('~/lib/order-request').SessionRpcArgs<typeof method>,
-          run.signal,
-        )
-      }
+        return sessionRequestRaw(client, current, method, args ?? {}, run.signal)
+      })
     },
     { immediate: true, flush: 'sync' },
   )

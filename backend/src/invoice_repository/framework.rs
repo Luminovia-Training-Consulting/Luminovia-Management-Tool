@@ -21,7 +21,7 @@ mod learning_dao;
 mod roster_dao;
 pub(super) use invoice_cases::resolve;
 pub(crate) mod lecturer;
-mod reviews;
+pub(crate) mod reviews;
 pub(crate) mod roster;
 pub(crate) mod spending;
 type Result<T> = std::result::Result<T, ReadError>;

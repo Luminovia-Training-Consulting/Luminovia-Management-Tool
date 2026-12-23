@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from '#app'
 import { RefreshCw, Upload } from 'lucide-vue-next'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
-import FileArchive from '~/components/templates/FileArchive.vue'
-import FileDetails from '~/components/templates/FileDetails.vue'
 import FileLibraryPanel from '~/components/templates/FileLibraryPanel.vue'
-import FileTransfer from '~/components/templates/FileTransfer.vue'
 import Button from '~/components/ui/Button.vue'
+const FileArchive = defineAsyncComponent(() => import('~/components/templates/FileArchive.vue'))
+const FileDetails = defineAsyncComponent(() => import('~/components/templates/FileDetails.vue'))
+const FileTransfer = defineAsyncComponent(() => import('~/components/templates/FileTransfer.vue'))
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { exactFile, linkedFile, type LibraryFile } from '~/lib/files'

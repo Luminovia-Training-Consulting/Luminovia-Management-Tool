@@ -11,8 +11,10 @@ async fn file(db: &mut PgConnection) -> Result<()> {
     require(db, crate::invoice_repository::row_dao::filing_version()).await
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveCourseTeachingOutlineInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Outline {
+pub(crate) struct Outline {
     p_run_id: String,
     p_version_id: String,
     p_expected_revision: i32,
@@ -68,8 +70,13 @@ pub(super) async fn outline(db: &mut PgConnection, p: Outline) -> Result<Value> 
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AttachCourseSessionEvidenceInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Evidence {
+pub(crate) struct Evidence {
     p_run_id: String,
     p_session_id: String,
     p_version_id: String,

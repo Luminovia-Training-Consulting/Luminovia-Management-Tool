@@ -4,8 +4,10 @@ use super::*;
 use jiff::tz::TimeZone;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AttentionPreferencesPayload"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Quiet {
+pub(crate) struct Quiet {
     enabled: bool,
     start_time: String,
     end_time: String,
@@ -48,7 +50,7 @@ pub(super) async fn read(db: &mut PgConnection, _: Empty) -> Result<Value> {
         json!({"enabled":enabled,"start_time":clock(start),"end_time":clock(end),"time_zone":zone,"version":version}),
     )
 }
-pub(super) async fn save(db: &mut PgConnection, req: Update<Quiet>) -> Result<Value> {
+pub(super) async fn save(db: &mut PgConnection, req: SaveAttentionInput) -> Result<Value> {
     let Quiet {
         enabled,
         start_time,

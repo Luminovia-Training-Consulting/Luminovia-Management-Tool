@@ -5,6 +5,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import type { Company } from '~/lib/company-directory'
 import { cn } from '~/lib/utils'
 
@@ -12,6 +13,9 @@ defineProps<{
   filtered: Company[]
   totalLoaded: number
   selectedId?: string
+  selectedIds?: readonly string[]
+  selectable?: boolean
+  busy?: boolean
   loading: boolean
   failure?: 'unavailable' | 'denied'
   more: boolean
@@ -19,6 +23,7 @@ defineProps<{
 
 defineEmits<{
   select: [company: Company]
+  'toggle-select': [id: string, checked: boolean]
   retry: []
   'load-more': []
 }>()
@@ -34,13 +39,21 @@ defineEmits<{
       >
     </header>
     <ul class="divide-y divide-hairline/80">
-      <li v-for="company in filtered" :key="company.id">
+      <li v-for="company in filtered" :key="company.id" class="list-row-virtual flex items-center gap-2">
+        <Checkbox
+          v-if="selectable"
+          class="shrink-0 pl-1"
+          :model-value="Boolean(selectedIds?.includes(company.id))"
+          :disabled="busy"
+          :aria-label="company.name + ' auswählen'"
+          @update:model-value="$emit('toggle-select', company.id, Boolean($event))"
+        />
         <Button
           variant="ghost"
           :aria-expanded="selectedId === company.id"
           :class="
             cn(
-              'w-full justify-start gap-3 px-3 py-4 text-left whitespace-normal',
+              'min-w-0 flex-1 justify-start gap-3 px-3 py-4 text-left whitespace-normal',
               company.archived_at && 'bg-danger/5 hover:bg-danger/10',
               selectedId === company.id &&
                 (company.archived_at ? 'ring-1 ring-inset ring-primary/30' : 'bg-primary/5'),

@@ -258,7 +258,7 @@ function location(all: boolean) {
         v-for="row in cases.items"
         :key="row.id"
         :to="'/changes/' + row.id"
-        class="grid gap-1 px-5 py-4 transition-colors hover:bg-surface-muted/60 wrap-anywhere"
+        class="list-row-virtual grid gap-1 px-5 py-4 transition-colors hover:bg-surface-muted/60 wrap-anywhere"
       >
         <div class="flex flex-wrap items-center gap-2">
           <Badge :variant="statusVariant(row.status)">{{ changeStatus[row.status] }}</Badge>

@@ -1,8 +1,10 @@
 use super::*;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ConfirmCourseSessionsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Confirm {
+pub(crate) struct Confirm {
     p_course_run_id: String,
     p_expected_version: i32,
     p_request_id: String,

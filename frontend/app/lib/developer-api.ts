@@ -1,3 +1,5 @@
+import { deCollator } from './format-cache'
+
 export const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'] as const
 export type ApiHttpMethod = (typeof HTTP_METHODS)[number]
 
@@ -198,9 +200,9 @@ export function listApiOperations(doc: OpenApiDocument): ApiOperation[] {
     }
   }
   return operations.sort((a, b) => {
-    const tagCmp = a.tag.localeCompare(b.tag, 'de')
+    const tagCmp = deCollator.compare(a.tag, b.tag)
     if (tagCmp !== 0) return tagCmp
-    const pathCmp = a.path.localeCompare(b.path)
+    const pathCmp = deCollator.compare(a.path, b.path)
     if (pathCmp !== 0) return pathCmp
     return HTTP_METHODS.indexOf(a.method) - HTTP_METHODS.indexOf(b.method)
   })

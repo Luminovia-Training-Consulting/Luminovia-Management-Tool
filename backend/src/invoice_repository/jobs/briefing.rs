@@ -5,8 +5,10 @@ use super::*;
 mod dao;
 use std::collections::BTreeMap;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveJobBriefingInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_job_id: String,
     p_request_id: String,
     p_expected_version: i32,

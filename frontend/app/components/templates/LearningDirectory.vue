@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { BookOpen, Building2, CalendarDays, ClipboardList, FolderOpen, UserRound } from 'lucide-vue-next'
-import CourseCreator from './CourseCreator.vue'
-import CourseArchive from './CourseArchive.vue'
+import { defineAsyncComponent, ref, shallowRef } from 'vue'
+const CourseCreator = defineAsyncComponent(() => import('./CourseCreator.vue'))
+const CourseArchive = defineAsyncComponent(() => import('./CourseArchive.vue'))
 import { draftOptions } from '~/lib/academy-courses'
-import { ref, shallowRef } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -68,7 +68,7 @@ function page(next?: LearningCursor) {
         :key="row.id"
         :accent="featureAccent(row.id).tone"
         interactive
-        class="flex min-w-0 flex-col gap-3.5 rounded-2xl wrap-anywhere text-sm"
+        class="list-row-virtual flex min-w-0 flex-col gap-3.5 rounded-2xl wrap-anywhere text-sm"
       >
         <div class="flex flex-wrap items-center gap-2">
           <Badge v-if="row.organisation_name" variant="secondary">

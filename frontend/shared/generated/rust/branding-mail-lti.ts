@@ -105,3 +105,49 @@ export type SaveCourseLtiToolInput = {
   p_active: boolean
   p_expected_version: number
 }
+
+export type CompanyIntegrationKeysInput = { p_organisation_id: string }
+
+export type IssueCompanyIntegrationKeyInput = {
+  p_organisation_id: string
+  p_label: string
+  p_expires_at: string | null
+  p_rotate_id: string | null
+  p_expected_version: number | null
+}
+
+export type IssueScopedCompanyIntegrationKeyInput = {
+  p_organisation_id: string
+  p_label: string
+  p_scope: string
+  p_expires_at: string | null
+  p_rotate_id: string | null
+  p_expected_version: number | null
+}
+
+export type RevokeCompanyIntegrationKeyInput = {
+  p_id: string
+  p_expected_version: number
+}
+
+export type CompanyCourseWebhookListInput = { p_organisation: string }
+
+export type CompanyCourseWebhookSubscribeInput = {
+  p_organisation: string
+  p_integration: string
+  p_destination: string
+  p_premium_events?: boolean
+}
+
+export type CompanyAccountingWebhookSubscribeInput = {
+  p_organisation: string
+  p_integration: string
+  p_destination: string
+}
+
+export type CompanyCourseWebhookRevokeInput = {
+  p_organisation: string
+  p_subscription: string
+}
+
+export type AcademySaveAppearanceInput = { p_patch: JsonValue }

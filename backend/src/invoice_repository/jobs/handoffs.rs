@@ -12,8 +12,10 @@ use std::collections::HashMap;
 #[path = "handoffs/dao.rs"]
 mod dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetJobWaitlistInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Leave {
+pub(crate) struct Leave {
     p_job_id: String,
     p_join: bool,
 }

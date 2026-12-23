@@ -20,6 +20,7 @@ const FinanceActionPanel = defineAsyncComponent(() => import('~/components/templ
 const FinanceExpenses = defineAsyncComponent(() => import('~/components/templates/FinanceExpenses.vue'))
 const FinanceReviews = defineAsyncComponent(() => import('~/components/templates/FinanceReviews.vue'))
 const FinanceSeries = defineAsyncComponent(() => import('~/components/templates/FinanceSeries.vue'))
+const FinanceTimesheets = defineAsyncComponent(() => import('~/components/templates/FinanceTimesheets.vue'))
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
@@ -27,7 +28,8 @@ import { useFinanceWorkspace } from '~/composables/useFinanceWorkspace'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { saveBlob } from '~/lib/document-download'
-import { financeCurrencies, financeError, money, type FinanceError } from '~/lib/finance'
+import { financeCurrencies, financeError, money, type FinanceError, type FinanceInvoice } from '~/lib/finance'
+import { reviewInvoice } from '~/lib/finance-actions'
 import { sessionRequest } from '~/lib/order-request'
 import { settlementJournalCsv } from '../../../shared/finance/settlement-journal'
 import {
@@ -112,9 +114,13 @@ const visibleSummaryRows = computed(() =>
   ),
 )
 let summaryController: AbortController | undefined
+let bulkController: AbortController | undefined
+const bulkBusy = ref(false)
+const bulkMessage = ref('')
+const bulkError = ref('')
 
 const todayIso = new Date().toISOString().slice(0, 10)
-const activeTab = ref<'overview' | 'journal'>('overview')
+const activeTab = ref<'overview' | 'timesheets' | 'journal'>('overview')
 const journalFrom = ref(todayIso.slice(0, 8) + '01')
 const journalTo = ref(todayIso)
 const journalSearch = ref('')
@@ -164,10 +170,59 @@ async function loadJournal() {
   }
 }
 
-function selectTab(next: 'overview' | 'journal') {
+function selectTab(next: 'overview' | 'timesheets' | 'journal') {
   activeTab.value = next
   if (next === 'journal' && !journalReport.value && !journalLoading.value) {
     void loadJournal()
+  }
+}
+
+async function handleBulkInvoiceReview(
+  targets: FinanceInvoice[],
+  nextStatus: 'approved' | 'rejected',
+  note: string,
+) {
+  if (!portal || !session.value || mode.value !== 'staff' || !targets.length || bulkBusy.value) return
+  bulkController?.abort()
+  const ctrl = new AbortController()
+  bulkController = ctrl
+  bulkBusy.value = true
+  bulkMessage.value = ''
+  bulkError.value = ''
+  const ctx = {
+    client: portal,
+    session: session.value,
+    permissions: permissions.value,
+    signal: ctrl.signal,
+  }
+  let okCount = 0
+  const failedNumbers: string[] = []
+  try {
+    for (const invoice of targets) {
+      if (ctrl.signal.aborted) return
+      try {
+        await reviewInvoice(ctx, invoice, nextStatus, note)
+        okCount++
+      } catch {
+        failedNumbers.push(invoice.number)
+      }
+    }
+    if (ctrl.signal.aborted) return
+    if (okCount > 0) {
+      bulkMessage.value =
+        nextStatus === 'approved'
+          ? `${okCount} Rechnung(en) freigegeben.`
+          : `${okCount} Rechnung(en) abgelehnt.`
+    }
+    if (failedNumbers.length) {
+      bulkError.value = `Nicht aktualisiert: ${failedNumbers.join(', ')}.`
+    }
+    await refresh(mode.value)
+  } finally {
+    if (bulkController === ctrl) {
+      bulkController = undefined
+      if (!ctrl.signal.aborted) bulkBusy.value = false
+    }
   }
 }
 
@@ -239,6 +294,9 @@ watch([mode, session, canViewSettlementJournal], ([nextMode], [prevMode]) => {
     if (summaryOpen.value) void loadSummary()
   }
   journalController?.abort()
+  bulkController?.abort()
+  bulkMessage.value = ''
+  bulkError.value = ''
   journalReport.value = undefined
   journalError.value = undefined
   journalSearch.value = ''
@@ -247,6 +305,7 @@ watch([mode, session, canViewSettlementJournal], ([nextMode], [prevMode]) => {
 onScopeDispose(() => {
   summaryController?.abort()
   journalController?.abort()
+  bulkController?.abort()
 })
 </script>
 
@@ -300,7 +359,6 @@ onScopeDispose(() => {
       />
     </PanelDrawer>
     <div
-      v-if="canViewSettlementJournal"
       class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-hairline bg-surface-muted/80 p-1.5"
       role="tablist"
       aria-label="Finanzansicht"
@@ -315,11 +373,27 @@ onScopeDispose(() => {
         :aria-selected="activeTab === 'overview'"
         aria-controls="finance-panel-overview"
         @click="selectTab('overview')"
-        @keydown.right.prevent="selectTab('journal')"
+        @keydown.right.prevent="selectTab('timesheets')"
       >
         Übersicht & Rechnungen
       </Button>
       <Button
+        id="finance-tab-timesheets"
+        type="button"
+        role="tab"
+        size="sm"
+        shape="pill"
+        :variant="activeTab === 'timesheets' ? 'default' : 'ghost'"
+        :aria-selected="activeTab === 'timesheets'"
+        aria-controls="finance-panel-timesheets"
+        @click="selectTab('timesheets')"
+        @keydown.left.prevent="selectTab('overview')"
+        @keydown.right.prevent="canViewSettlementJournal ? selectTab('journal') : selectTab('overview')"
+      >
+        Stundennachweise
+      </Button>
+      <Button
+        v-if="canViewSettlementJournal"
         id="finance-tab-journal"
         type="button"
         role="tab"
@@ -329,16 +403,16 @@ onScopeDispose(() => {
         :aria-selected="activeTab === 'journal'"
         aria-controls="finance-panel-journal"
         @click="selectTab('journal')"
-        @keydown.left.prevent="selectTab('overview')"
+        @keydown.left.prevent="selectTab('timesheets')"
       >
         Abrechnungsjournal
       </Button>
     </div>
     <div
-      v-if="!canViewSettlementJournal || activeTab === 'overview'"
+      v-if="activeTab === 'overview'"
       id="finance-panel-overview"
-      :role="canViewSettlementJournal ? 'tabpanel' : undefined"
-      :aria-labelledby="canViewSettlementJournal ? 'finance-tab-overview' : undefined"
+      role="tabpanel"
+      aria-labelledby="finance-tab-overview"
       class="space-y-5"
     >
       <FinanceTotals :overview="overview" />
@@ -417,6 +491,9 @@ onScopeDispose(() => {
         :reversing="reversing"
         :reverse-error="reverseError"
         :staff="mode === 'staff'"
+        :bulk-busy="bulkBusy"
+        :bulk-message="bulkMessage"
+        :bulk-error="bulkError"
         @filter="loadHistory()"
         @show-all="switchMode(mode)"
         @reverse="reverse"
@@ -424,7 +501,16 @@ onScopeDispose(() => {
         @payments="showPayments($event)"
         @retry-payments="showPayments($event, true)"
         @load-more="loadHistory(true)"
+        @bulk-review="handleBulkInvoiceReview"
       />
+    </div>
+    <div
+      v-else-if="activeTab === 'timesheets'"
+      id="finance-panel-timesheets"
+      role="tabpanel"
+      aria-labelledby="finance-tab-timesheets"
+    >
+      <FinanceTimesheets :key="mode" :mode="mode" />
     </div>
     <div
       v-else-if="canViewSettlementJournal && activeTab === 'journal'"

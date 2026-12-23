@@ -138,48 +138,6 @@ fn valid_name(raw: &Value) -> Result<&str> {
     Ok(name)
 }
 
-async fn lock_managed(db: &mut PgConnection, key: &str) -> Result<bool> {
-    use crate::invoice_repository::builder::{statement, uuid};
-    use sea_query::{Expr, ExprTrait, LockType, Query};
-    let (sql, args) = statement(
-        Query::select()
-            .column("id")
-            .from(("private", "filing_managed"))
-            .and_where(Expr::col("id").eq(uuid(key)))
-            .lock(LockType::Update),
-    );
-    Ok(sqlx::query_with(sql, args)
-        .fetch_optional(db)
-        .await?
-        .is_some())
-}
-
-async fn update_managed(
-    db: &mut PgConnection,
-    key: &str,
-    name: Option<&str>,
-) -> Result<sqlx::postgres::PgQueryResult> {
-    use crate::invoice_repository::builder::{statement, uuid};
-    use sea_query::{Expr, ExprTrait, Query};
-    let mut query = Query::update();
-    query
-        .table(("private", "filing_managed"))
-        .and_where(Expr::col("id").eq(uuid(key)))
-        .and_where(Expr::col("deleted_at").is_null());
-    if let Some(name) = name {
-        query.value("original_name", Expr::val(name));
-    } else {
-        query.value(
-            "deleted_at",
-            Expr::val(jiff::Timestamp::now().to_string())
-                .cast_as("text")
-                .cast_as("timestamptz"),
-        );
-    }
-    let (sql, args) = statement(&query);
-    Ok(sqlx::query_with(sql, args).execute(db).await?)
-}
-
 pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
     let key = id(&p.p_id)?;
     let delete = p.p_delete.unwrap_or_default();
@@ -201,13 +159,13 @@ pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
                 .execute(db)
                 .await?
         }
-    } else if lock_managed(&mut *db, &key).await? {
+    } else if wire_read_dao::lock_managed(&mut *db, &key).await? {
         if delete {
             deletable(db).await?;
-            update_managed(db, &key, None).await?
+            wire_read_dao::update_managed(db, &key, None).await?
         } else {
             let name = valid_name(&p.p_name)?;
-            update_managed(db, &key, Some(name)).await?
+            wire_read_dao::update_managed(db, &key, Some(name)).await?
         }
     } else {
         if !delete {

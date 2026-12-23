@@ -4,28 +4,36 @@ use crate::invoice_repository::{period::stamp, records::instant};
 use jiff::SignedDuration;
 use sha2::{Digest, Sha256};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AccountApiAccessInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Target {
+pub(crate) struct Target {
     p_user_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetAccountApiAccessInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Grant {
+pub(crate) struct Grant {
     p_user_id: String,
     p_scopes: Vec<String>,
     p_expected_scopes: Option<Vec<String>>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "IssueAccountApiTokenInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Issue {
+pub(crate) struct Issue {
     p_user_id: String,
     p_scopes: Vec<String>,
     p_days: i32,
     p_label: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RevokeAccountApiTokenInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Revoke {
+pub(crate) struct Revoke {
     p_user_id: String,
     p_token_id: String,
 }

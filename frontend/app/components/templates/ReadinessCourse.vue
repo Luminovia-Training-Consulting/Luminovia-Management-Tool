@@ -67,6 +67,12 @@ const editTaskDue = ref('')
 const editTaskRequired = ref(false)
 const editTaskError = ref('')
 const confirmArchiveTaskId = ref('')
+const taskBulkMode = ref(false)
+const selectedTaskIds = shallowRef<ReadonlySet<string>>(new Set())
+const taskBulkConfirmArchive = ref(false)
+const taskBulkNotice = ref('')
+const taskBulkError = ref('')
+const taskBulkBusy = ref(false)
 let accessController: AbortController | undefined
 
 const {
@@ -87,6 +93,8 @@ const {
     editingTaskId.value = ''
     confirmArchiveTaskId.value = ''
     editTaskError.value = ''
+    selectedTaskIds.value = new Set()
+    taskBulkConfirmArchive.value = false
     return readReadiness(ctx, props.id)
   },
 )
@@ -287,6 +295,140 @@ function archiveTask(task: ReadinessTask) {
     confirmArchiveTaskId.value = ''
     return receipt
   })
+}
+
+const selectableTasks = computed(() =>
+  (row.value?.tasks ?? []).filter((task) => task.can_complete || row.value?.can_manage),
+)
+const selectedTasks = computed(() =>
+  (row.value?.tasks ?? []).filter((task) => selectedTaskIds.value.has(task.id)),
+)
+const bulkOpenTasks = computed(() =>
+  selectedTasks.value.filter((task) => task.can_complete && !task.completed_at),
+)
+const bulkDoneTasks = computed(() =>
+  selectedTasks.value.filter((task) => task.can_complete && !!task.completed_at),
+)
+const bulkArchivableTasks = computed(() => (row.value?.can_manage ? selectedTasks.value : []))
+watch(taskBulkMode, (enabled) => {
+  if (!enabled) {
+    selectedTaskIds.value = new Set()
+    taskBulkConfirmArchive.value = false
+  }
+})
+function toggleTaskSelect(id: string) {
+  const next = new Set(selectedTaskIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedTaskIds.value = next
+  taskBulkConfirmArchive.value = false
+}
+function selectAllTasks() {
+  selectedTaskIds.value = new Set(selectableTasks.value.map((task) => task.id))
+  taskBulkConfirmArchive.value = false
+}
+function clearTaskSelection() {
+  selectedTaskIds.value = new Set()
+  taskBulkConfirmArchive.value = false
+}
+async function bulkCompleteTasks(completed: boolean) {
+  const current = row.value
+  const targets = completed ? bulkOpenTasks.value : bulkDoneTasks.value
+  if (!current || !client || !session.value || taskBulkBusy.value || !targets.length) return
+  const controller = new AbortController()
+  taskBulkBusy.value = true
+  taskBulkNotice.value = ''
+  taskBulkError.value = ''
+  let ok = 0
+  let failed = 0
+  try {
+    for (const task of targets) {
+      try {
+        readinessReceiptSchema.parse(
+          await courseRpc(
+            { client, session: session.value, signal: controller.signal },
+            'complete_readiness_task',
+            {
+              p_task_id: task.id,
+              p_completed: completed,
+              p_expected_version: task.version,
+              p_request_id: crypto.randomUUID(),
+            },
+          ),
+        )
+        ok++
+      } catch {
+        failed++
+      }
+    }
+    selectedTaskIds.value = new Set()
+    if (failed === 0) {
+      taskBulkNotice.value = completed ? `${ok} Aufgaben erledigt.` : `${ok} Aufgaben wieder geöffnet.`
+      taskBulkMode.value = false
+    } else {
+      taskBulkError.value = `${ok} aktualisiert, ${failed} fehlgeschlagen.`
+    }
+    reload()
+  } finally {
+    taskBulkBusy.value = false
+  }
+}
+async function bulkArchiveTasks() {
+  const current = row.value
+  const targets = bulkArchivableTasks.value
+  if (!current || !current.can_manage || !client || !session.value || taskBulkBusy.value || !targets.length) {
+    return
+  }
+  const controller = new AbortController()
+  taskBulkBusy.value = true
+  taskBulkNotice.value = ''
+  taskBulkError.value = ''
+  let ok = 0
+  let failed = 0
+  try {
+    for (const task of targets) {
+      const parsed = readinessTaskInputSchema.safeParse({
+        title: task.title,
+        responsible_user_id: task.responsible_user_id,
+        required: task.required,
+        due_at: task.due_at,
+        archived: true,
+      })
+      if (!parsed.success) {
+        failed++
+        continue
+      }
+      try {
+        readinessReceiptSchema.parse(
+          await courseRpc(
+            { client, session: session.value, signal: controller.signal },
+            'save_readiness_task',
+            {
+              p_course_run_id: current.id,
+              p_task_id: task.id,
+              p_expected_version: task.version,
+              p_request_id: crypto.randomUUID(),
+              p_payload: parsed.data,
+            },
+          ),
+        )
+        ok++
+      } catch {
+        failed++
+      }
+    }
+    selectedTaskIds.value = new Set()
+    taskBulkConfirmArchive.value = false
+    if (failed === 0) {
+      taskBulkNotice.value = `${ok} Aufgaben archiviert.`
+      taskBulkMode.value = false
+    } else {
+      taskBulkError.value = `${ok} archiviert, ${failed} fehlgeschlagen.`
+    }
+    reload()
+  } finally {
+    taskBulkBusy.value = false
+  }
 }
 
 function onMarkExam(checked: boolean) {
@@ -701,8 +843,110 @@ function formatDay(value: string) {
         </template>
       </div>
     </Card>
-    <Card v-if="row.tasks.length" accent="peach" class="grid gap-3 rounded-2xl"
-      ><h3 class="font-display text-base font-bold tracking-tight">Aufgaben</h3>
+    <Card v-if="row.tasks.length" accent="peach" class="grid gap-3 rounded-2xl">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-display text-base font-bold tracking-tight">Aufgaben</h3>
+        <Button
+          v-if="selectableTasks.length"
+          type="button"
+          :variant="taskBulkMode ? 'brand' : 'outline'"
+          size="sm"
+          shape="pill"
+          :disabled="busy || taskBulkBusy"
+          :aria-pressed="taskBulkMode"
+          @click="taskBulkMode = !taskBulkMode"
+        >
+          Mehrfachauswahl
+        </Button>
+      </div>
+      <Alert v-if="taskBulkNotice" tone="success" role="status">{{ taskBulkNotice }}</Alert>
+      <Alert v-if="taskBulkError" tone="destructive" role="alert">{{ taskBulkError }}</Alert>
+      <div
+        v-if="taskBulkMode"
+        role="region"
+        aria-label="Mehrfachauswahl für Aufgaben"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-surface-muted/40 px-3 py-2"
+      >
+        <span class="text-xs font-semibold tabular-nums">{{ selectedTaskIds.size }} ausgewählt</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy || taskBulkBusy"
+            @click="selectAllTasks"
+          >
+            Alle auswählen
+          </Button>
+          <Button
+            type="button"
+            variant="tinted"
+            size="sm"
+            shape="pill"
+            :disabled="busy || taskBulkBusy || !bulkOpenTasks.length"
+            @click="bulkCompleteTasks(true)"
+          >
+            Erledigen ({{ bulkOpenTasks.length }})
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy || taskBulkBusy || !bulkDoneTasks.length"
+            @click="bulkCompleteTasks(false)"
+          >
+            Wieder öffnen ({{ bulkDoneTasks.length }})
+          </Button>
+          <template v-if="row.can_manage">
+            <template v-if="taskBulkConfirmArchive && bulkArchivableTasks.length">
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                shape="pill"
+                :disabled="busy || taskBulkBusy"
+                @click="bulkArchiveTasks"
+              >
+                Archivieren bestätigen ({{ bulkArchivableTasks.length }})
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                shape="pill"
+                :disabled="busy || taskBulkBusy"
+                @click="taskBulkConfirmArchive = false"
+              >
+                Abbrechen
+              </Button>
+            </template>
+            <Button
+              v-else
+              type="button"
+              variant="outline"
+              size="sm"
+              shape="pill"
+              class="text-danger"
+              :disabled="busy || taskBulkBusy || !bulkArchivableTasks.length"
+              @click="taskBulkConfirmArchive = true"
+            >
+              Archivieren ({{ bulkArchivableTasks.length }})
+            </Button>
+          </template>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            :disabled="busy || taskBulkBusy || !selectedTaskIds.size"
+            @click="clearTaskSelection"
+          >
+            Auswahl leeren
+          </Button>
+        </div>
+      </div>
       <div v-for="task in row.tasks" :key="task.id" class="grid gap-3 border-t border-hairline/80 pt-3">
         <form
           v-if="row.can_manage && editingTaskId === task.id"
@@ -745,17 +989,27 @@ function formatDay(value: string) {
           </div>
         </form>
         <div v-else class="flex flex-wrap items-center justify-between gap-2">
-          <div class="space-y-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <p>{{ task.title }}</p>
-              <Badge :variant="task.completed_at ? 'success' : 'warning'">
-                {{ task.completed_at ? 'Erledigt' : 'Offen' }}
-              </Badge>
-              <Badge v-if="task.required" variant="outline">Erforderlich</Badge>
+          <div class="flex items-start gap-2.5 space-y-1">
+            <Checkbox
+              v-if="taskBulkMode && (task.can_complete || row.can_manage)"
+              :model-value="selectedTaskIds.has(task.id)"
+              :disabled="busy || taskBulkBusy"
+              :aria-label="task.title + ' auswählen'"
+              class="mt-0.5 min-h-6 shrink-0 gap-0"
+              @update:model-value="toggleTaskSelect(task.id)"
+            />
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <p>{{ task.title }}</p>
+                <Badge :variant="task.completed_at ? 'success' : 'warning'">
+                  {{ task.completed_at ? 'Erledigt' : 'Offen' }}
+                </Badge>
+                <Badge v-if="task.required" variant="outline">Erforderlich</Badge>
+              </div>
+              <p class="text-muted-foreground tabular-nums">
+                {{ task.responsible_name }} {{ task.due_at ? courseTime(task.due_at, row.time_zone) : '' }}
+              </p>
             </div>
-            <p class="text-muted-foreground tabular-nums">
-              {{ task.responsible_name }} {{ task.due_at ? courseTime(task.due_at, row.time_zone) : '' }}
-            </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <Button

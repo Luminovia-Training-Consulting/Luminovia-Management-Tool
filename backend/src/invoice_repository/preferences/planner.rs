@@ -10,11 +10,11 @@ use sha2::{Digest, Sha256};
 use sqlx::postgres::PgRow;
 pub(crate) mod batch;
 mod course_dao;
-pub(super) mod global;
+pub(crate) mod global;
 mod personal_dao;
-pub(super) mod schedule;
-pub(super) mod subscriptions;
-pub(super) mod window;
+pub(crate) mod schedule;
+pub(crate) mod subscriptions;
+pub(crate) mod window;
 
 const DENIED: ReadError = ReadError::Denied;
 fn key(id: &str) -> Result<String> {
@@ -50,13 +50,16 @@ fn zone(name: &str) -> Result<()> {
     }
     Ok(())
 }
-pub(super) mod personal;
+pub(crate) mod personal;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ExportMyCalendarInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Export {
+pub(crate) struct Export {
     p_from: String,
     p_until: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_include_private: bool,
 }
 pub(super) async fn export(db: &mut PgConnection, p: Export) -> Result<Value> {

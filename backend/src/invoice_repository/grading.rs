@@ -12,7 +12,7 @@ mod command;
 mod dao;
 mod evidence;
 mod exams;
-mod marks;
+pub(crate) mod marks;
 pub(super) mod quiz;
 pub(super) mod score {
     //! Finite, nonnegative decimal scores. PostgreSQL numeric's division scale

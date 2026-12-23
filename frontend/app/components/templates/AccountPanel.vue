@@ -27,12 +27,15 @@ const name = ref(''),
 const message = ref(''),
   active = ref('')
 async function load() {
+  if (ctx.signal.aborted) return
   failed.value = false
   try {
     const result = await readAppearance(ctx)
+    if (ctx.signal.aborted) return
     name.value = result.display_name
     appearance.value = { ...result.appearance, theme: theme.value }
   } catch {
+    if (ctx.signal.aborted) return
     failed.value = true
   }
 }
@@ -68,22 +71,30 @@ async function save(key: 'name' | 'appearance' | 'email') {
         config.supabasePublishableKey,
         email.value,
       )
+      if (ctx.signal.aborted) return
       if (status === 'saved') current.value = email.value.trim()
       message.value =
         status === 'saved' ? 'E-Mail-Adresse geändert.' : 'Prüfe deine Postfächer und bestätige die Änderung.'
       email.value = ''
       return
     }
-    if (key === 'name') name.value = await saveName(ctx, name.value)
-    else if (appearance.value) {
-      appearance.value = await saveAppearance(ctx, appearance.value)
+    if (key === 'name') {
+      const savedName = await saveName(ctx, name.value)
+      if (ctx.signal.aborted) return
+      name.value = savedName
+    } else if (appearance.value) {
+      const savedAppearance = await saveAppearance(ctx, appearance.value)
+      if (ctx.signal.aborted) return
+      appearance.value = savedAppearance
       theme.value = appearance.value.theme
     }
+    if (ctx.signal.aborted) return
     message.value = 'Änderungen gespeichert.'
   } catch {
+    if (ctx.signal.aborted) return
     message.value = 'Änderung nicht bestätigt. Bitte Eingaben und Verbindung prüfen.'
   } finally {
-    busy.value = false
+    if (!ctx.signal.aborted) busy.value = false
   }
 }
 </script>

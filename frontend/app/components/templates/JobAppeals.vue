@@ -14,6 +14,7 @@ import Textarea from '~/components/ui/Textarea.vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { useInstallation } from '~/composables/useInstallation'
 import { readAppeals, reviewAppeal } from '~/lib/job-appeals'
+import { formatDateTimeDe } from '~/lib/format-cache'
 const { capabilities } = useInstallation()
 const pending = ref(true)
 const { state, data, error, retry, busy, run } = useScopedAction(
@@ -85,7 +86,7 @@ function confirm() {
         v-for="item in data.items"
         :key="item.claim_id"
         :accent="item.decision === null ? 'yellow' : item.decision ? 'mint' : 'pink'"
-        class="space-y-3 rounded-2xl wrap-anywhere"
+        class="list-row-virtual space-y-3 rounded-2xl wrap-anywhere"
       >
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="min-w-0 space-y-1">
@@ -95,7 +96,7 @@ function confirm() {
               >{{ item.title }}</RouterLink
             >
             <p class="text-sm text-muted-foreground tabular-nums">
-              {{ item.display_name }} · {{ new Date(item.created_at).toLocaleString('de-DE') }}
+              {{ item.display_name }} · {{ formatDateTimeDe(item.created_at) }}
             </p>
           </div>
           <Badge :variant="item.decision === null ? 'warning' : item.decision ? 'success' : 'destructive'">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { DateTime } from 'luxon'
 import {
   assignmentTeamInput,
@@ -34,7 +34,7 @@ const emit = defineEmits<{
 }>()
 
 const title = ref('')
-const members = ref<string[]>([])
+const members = shallowRef<string[]>([])
 const due = ref('')
 const attempts = ref('')
 const customRubric = ref(false)

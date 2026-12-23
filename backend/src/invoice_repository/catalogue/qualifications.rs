@@ -26,13 +26,16 @@ pub(crate) struct Search {
     p_limit: i64,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "QualificationHistoryInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct History {
+pub(crate) struct History {
     p_user_id: String,
     p_topic_id: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 #[derive(Deserialize)]

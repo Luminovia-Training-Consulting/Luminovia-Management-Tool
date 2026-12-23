@@ -307,25 +307,7 @@ pub async fn run_swagger_http_check(cwd: &Path, edition: &str) -> Result<Value, 
     // Let's pass `de` and `en` users with `light` and `dark` by running the matrix!
     for theme in ["light", "dark"] {
         for (_lang, (_u_email, _u_pw, uid)) in [("de", &de_user), ("en", &en_user)] {
-            let pref_q = Query::insert()
-                .into_table(("private", "account_ui_preferences"))
-                .columns(["user_id", "theme", "version"])
-                .values([
-                    Expr::val(uid.as_str()).cast_as("uuid"),
-                    theme.into(),
-                    1.into(),
-                ])
-                .map_err(|_| CliError::new("sql_build_failed"))?
-                .on_conflict(
-                    sea_query::OnConflict::column("user_id")
-                        .value("theme", Expr::cust("excluded.theme"))
-                        .value(
-                            "version",
-                            Expr::cust("private.account_ui_preferences.version + 1"),
-                        )
-                        .to_owned(),
-                )
-                .to_string(PostgresQueryBuilder);
+            let pref_q = ui_preference_upsert_sql(uid, theme)?;
             run_psql(&stack.project, &pref_q).await?;
         }
     }
@@ -530,5 +512,40 @@ pub async fn run_swagger_http_check_cli(args: &[String]) -> ExitCode {
             eprintln!("{err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn ui_preference_upsert_sql(uid: &str, theme: &str) -> Result<String, CliError> {
+    Ok(Query::insert()
+        .into_table(("private", "account_ui_preferences"))
+        .columns(["user_id", "theme", "version"])
+        .values([Expr::val(uid).cast_as("uuid"), theme.into(), 1.into()])
+        .map_err(|_| CliError::new("sql_build_failed"))?
+        .on_conflict(
+            sea_query::OnConflict::column("user_id")
+                .update_column("theme")
+                .value(
+                    "version",
+                    Expr::col(("private", "account_ui_preferences", "version")).add(1),
+                )
+                .to_owned(),
+        )
+        .to_string(PostgresQueryBuilder))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_preference_upsert_sql_matches_expected_conflict_clause() {
+        let sql = ui_preference_upsert_sql("00000000-0000-4000-8000-000000000001", "dark")
+            .expect("sql should build");
+        assert!(
+            sql.contains(
+                r#"ON CONFLICT ("user_id") DO UPDATE SET "theme" = "excluded"."theme", "version" = "private"."account_ui_preferences"."version" + 1"#
+            ),
+            "unexpected SQL: {sql}"
+        );
     }
 }

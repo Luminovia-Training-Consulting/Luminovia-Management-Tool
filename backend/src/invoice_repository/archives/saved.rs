@@ -1,8 +1,10 @@
 use super::*;
 mod dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DeleteChatArchiveInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Delete {
+pub(crate) struct Delete {
     p_room_id: String,
     p_archive_id: String,
 }

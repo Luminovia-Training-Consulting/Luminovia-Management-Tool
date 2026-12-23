@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { scopedRpc, type RequestContext } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { readProfileRoles } from './profile'
+import { cachedRead, invalidateQueryCache } from './query-cache'
 import { uiPreferencesSchema } from '../../shared/settings/ui-preferences-schema'
 import { dashboardPreferencesSchema, type DashboardPreferences } from '../../shared/settings/personal-schema'
 import {
@@ -23,6 +24,14 @@ export type Quiet = z.infer<typeof attentionSchema>
 export type Alerts = z.infer<typeof notificationPreferencesSchema>
 export type Channels = z.infer<typeof notificationChannelPreferencesSchema>
 
+function syncLanguage(language: Appearance['language']) {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem('luminovia.language', language)
+  } catch {
+    /* Ignore storage quota or private-mode restrictions. */
+  }
+}
 function write(ctx: SettingsContext) {
   ctx.signal.throwIfAborted()
   if (!ctx.writable) throw new Error('denied')
@@ -34,8 +43,25 @@ async function rpc(ctx: SettingsContext, name: string, args?: Record<string, unk
   return result
 }
 export async function readAppearance(ctx: SettingsContext) {
-  if (ctx.academy) return academyPersonalSettingsSchema.parse(await rpc(ctx, 'academy_personal_settings'))
-  return { appearance: uiPreferencesSchema.parse(await rpc(ctx, 'ui_preferences')), display_name: '' }
+  const result = await cachedRead(
+    {
+      userId: ctx.session.user.id,
+      key: 'account-settings:appearance:' + (ctx.academy ? 'academy' : 'portal'),
+      ttlMs: 30_000,
+      signal: ctx.signal,
+    },
+    async (signal) => {
+      const scopedCtx = { ...ctx, signal }
+      if (ctx.academy)
+        return academyPersonalSettingsSchema.parse(await rpc(scopedCtx, 'academy_personal_settings'))
+      return {
+        appearance: uiPreferencesSchema.parse(await rpc(scopedCtx, 'ui_preferences')),
+        display_name: '',
+      }
+    },
+  )
+  syncLanguage(result.appearance.language)
+  return result
 }
 export async function saveAppearance(ctx: SettingsContext, values: Appearance) {
   write(ctx)
@@ -47,13 +73,17 @@ export async function saveAppearance(ctx: SettingsContext, values: Appearance) {
   })
   const saved = (ctx.academy ? academyAppearanceSchema : uiPreferencesSchema).parse(response)
   if (saved.theme !== patch.theme || saved.language !== patch.language) throw new Error('changed')
+  syncLanguage(saved.language)
+  invalidateQueryCache('account-settings:appearance:')
   return saved
 }
 export async function saveName(ctx: SettingsContext, value: string) {
   write(ctx)
   if (!ctx.academy) throw new Error('denied')
   const name = z.string().trim().min(1).max(120).parse(value)
-  return z.literal(name).parse(await rpc(ctx, 'academy_save_display_name', { p_display_name: name }))
+  const saved = z.literal(name).parse(await rpc(ctx, 'academy_save_display_name', { p_display_name: name }))
+  invalidateQueryCache('account-settings:appearance:')
+  return saved
 }
 const preferences = {
   dashboard_preferences: dashboardPreferencesSchema,
@@ -80,7 +110,15 @@ export async function authenticatorAvailable(ctx: SettingsContext) {
     )
   )
     return false
-  return (await rpc(ctx, 'authenticator_settings_available')) === true
+  return cachedRead(
+    {
+      userId: ctx.session.user.id,
+      key: 'account-settings:authenticator:' + (ctx.academy ? 'academy' : 'portal'),
+      ttlMs: 30_000,
+      signal: ctx.signal,
+    },
+    async (signal) => (await rpc({ ...ctx, signal }, 'authenticator_settings_available')) === true,
+  )
 }
 type Preference = keyof typeof preferences
 function preference<T extends Preference>(ctx: SettingsContext, key: T) {
@@ -89,7 +127,11 @@ function preference<T extends Preference>(ctx: SettingsContext, key: T) {
 }
 export async function readPreference<T extends Preference>(ctx: SettingsContext, key: T) {
   const schema = preference(ctx, key)
-  return schema.parse(await rpc(ctx, key)) as z.infer<(typeof preferences)[T]>
+  const cacheKey = 'account-settings:pref:' + (ctx.academy ? 'academy:' : 'portal:') + key
+  return cachedRead(
+    { userId: ctx.session.user.id, key: cacheKey, ttlMs: 30_000, signal: ctx.signal },
+    async (signal) => schema.parse(await rpc({ ...ctx, signal }, key)) as z.infer<(typeof preferences)[T]>,
+  )
 }
 export async function savePreference<T extends Preference>(
   ctx: SettingsContext,
@@ -102,6 +144,7 @@ export async function savePreference<T extends Preference>(
   const p_payload = 'channels' in fields ? fields.channels : fields
   const saved = schema.parse(await rpc(ctx, 'save_' + key, { p_payload, p_expected_version: version }))
   if (saved.version <= version) throw new Error('changed')
+  invalidateQueryCache('account-settings:pref:' + (ctx.academy ? 'academy:' : 'portal:') + key)
   return saved as z.infer<(typeof preferences)[T]>
 }
 const hours = z.literal([0, 8, 168, 336])

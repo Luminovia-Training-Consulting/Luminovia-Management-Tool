@@ -4,19 +4,24 @@ mod dao;
 pub(in crate::invoice_repository) use dao::quiz_slot_signatures;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "StartCourseQuizPoolInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Draw {
+pub(crate) struct Draw {
     p_run_id: String,
     p_quiz_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveCourseQuizDraftInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Draft {
+pub(crate) struct Draft {
     p_run_id: String,
     p_quiz_version: i32,
     p_attempt_number: i32,
     p_request_id: String,
     p_expected_revision: i32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "Array<number | null>"))]
     p_answers: Value,
 }
 struct Attempt {

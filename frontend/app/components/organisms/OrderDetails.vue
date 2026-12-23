@@ -8,6 +8,7 @@ import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import type { Allocation, OrderFile } from '~/lib/orders'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 
 defineProps<{
   allocation: Allocation
@@ -17,7 +18,7 @@ defineProps<{
   failed: string
 }>()
 defineEmits<{ download: [file: OrderFile]; retry: [] }>()
-const date = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
+const date = getDateTimeFormatter('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
 </script>
 
 <template>

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { readCommission, type CommissionRow } from '~/lib/commission-report'
 import { saveBlob } from '~/lib/document-download'
 import { financeError, money, type FinanceError } from '~/lib/finance'
+import { getNumberFormatter } from '~/lib/format-cache'
 import {
   commissionBreakdownSeries,
   commissionTotalsByCurrency,
@@ -153,8 +154,9 @@ function formatTotal(value: number | null, code: string): string {
   return value !== null ? money(value, code as CommissionRow['currency']) : '–'
 }
 
+const numberFormatter = getNumberFormatter('de-DE', {})
 function formatChartMoney(value: number): string {
-  return activeChartCurrency.value ? money(value, activeChartCurrency.value) : value.toLocaleString('de-DE')
+  return activeChartCurrency.value ? money(value, activeChartCurrency.value) : numberFormatter.format(value)
 }
 
 function missingHint(count: number): string | undefined {
@@ -301,7 +303,7 @@ function exportCsv() {
             v-for="item in filteredRows.slice(0, limit)"
             :key="item.job_id + '/' + (item.claim_id ?? 'open')"
             accent="mint"
-            class="grid gap-2 rounded-xl p-4 text-sm"
+            class="list-row-virtual grid gap-2 rounded-xl p-4 text-sm"
           >
             <div class="flex flex-wrap items-center justify-between gap-2">
               <strong class="font-semibold wrap-anywhere">{{ item.title }}</strong>

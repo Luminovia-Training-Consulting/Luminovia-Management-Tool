@@ -11,35 +11,49 @@ use super::{
     *,
 };
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AvailabilityWindowInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Window {
+pub(crate) struct Window {
     p_from: String,
     p_to: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "RemoveLecturerAvailabilityInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Delete {
+pub(crate) struct Delete {
     p_id: String,
     p_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveLecturerAvailabilityInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Input {
+pub(crate) struct Input {
     p_id: String,
     p_payload: Entry,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "LecturerAvailabilityEntry"))]
 #[serde(deny_unknown_fields)]
-struct Entry {
+pub(crate) struct Entry {
     kind: String,
     starts_at: String,
     ends_at: String,
     time_zone: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     notes: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     share_with_management: bool,
 }
 pub(super) fn moment(raw: &str) -> Result<Timestamp> {

@@ -26,25 +26,31 @@ pub(super) async fn plain(db: &mut PgConnection, input: Plain) -> Result<Value> 
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SendMessageWithMentionsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct WithMentions {
+pub(crate) struct WithMentions {
     p_room_id: Option<String>,
     p_body: Option<String>,
     p_client_id: Option<String>,
     p_document_id: Option<String>,
     #[serde(default = "mentions::empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_mention_ids: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SendChatReplyInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Reply {
+pub(crate) struct Reply {
     p_room_id: Option<String>,
     p_reply_to_id: Option<String>,
     p_body: Option<String>,
     p_client_id: Option<String>,
     p_document_id: Option<String>,
     #[serde(default = "mentions::empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_mention_ids: Option<Vec<String>>,
 }
 

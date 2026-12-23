@@ -21,21 +21,24 @@ function toggle(key: WidgetId, visible: boolean) {
   draft.value.hidden_widgets = [...hidden]
 }
 async function request(save = false) {
-  if (busy.value) return
+  if (busy.value || ctx.signal.aborted) return
   busy.value = true
   message.value = ''
   try {
-    draft.value =
+    const next =
       save && draft.value
         ? await savePreference(ctx, 'dashboard_preferences', draft.value)
         : await readPreference(ctx, 'dashboard_preferences')
+    if (ctx.signal.aborted) return
+    draft.value = next
     if (save) message.value = 'Übersicht gespeichert.'
   } catch {
+    if (ctx.signal.aborted) return
     message.value = save
       ? 'Übersicht nicht gespeichert. Lade die aktuelle Version, um Änderungen abzugleichen.'
       : 'Übersicht konnte nicht geladen werden.'
   } finally {
-    busy.value = false
+    if (!ctx.signal.aborted) busy.value = false
   }
 }
 </script>

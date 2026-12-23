@@ -88,6 +88,8 @@ export type DeletionConfirmInput = {
   p_confirmation: string
 }
 
+export type PreviewCourseDeletionsInput = { p_ids: Array<string> }
+
 export type MessagingEmptyInput = Record<symbol, never>
 
 export type MessagingRoomInput = { p_room_id: string }
@@ -292,6 +294,31 @@ export type RegisterPushDeviceInput = {
 
 export type RemovePushDeviceInput = { p_device_id: string }
 
+export type AvailabilityWindowInput = {
+  p_from: string
+  p_to: string
+}
+
+export type LecturerAvailabilityEntry = {
+  kind: string
+  starts_at: string
+  ends_at: string
+  time_zone: string
+  notes?: string
+  share_with_management?: boolean
+}
+
+export type SaveLecturerAvailabilityInput = {
+  p_id: string
+  p_payload: LecturerAvailabilityEntry
+  p_version?: number
+}
+
+export type RemoveLecturerAvailabilityInput = {
+  p_id: string
+  p_version: number
+}
+
 export type UnifiedSearchInput = {
   p_query: string
   p_kind?: string
@@ -299,4 +326,372 @@ export type UnifiedSearchInput = {
   p_after_title: string | null
   p_after_id: string | null
   p_limit?: number
+}
+
+export type DeliveryPreferencesPayload = {
+  email_enabled: boolean
+  quiet_start: string | null
+  quiet_end: string | null
+  time_zone: string
+}
+
+export type AttentionPreferencesPayload = {
+  enabled: boolean
+  start_time: string
+  end_time: string
+  time_zone: string
+}
+
+export type SaveDeliveryPreferencesInput = {
+  p_payload: DeliveryPreferencesPayload
+  p_expected_version: number
+}
+
+export type SaveAttentionPreferencesInput = {
+  p_payload: AttentionPreferencesPayload
+  p_expected_version: number
+}
+
+export type SaveNotificationPreferencesInput = {
+  p_payload: { [key in string]: boolean }
+  p_expected_version: number
+}
+
+export type SaveNotificationChannelPreferencesInput = {
+  p_payload: { [key in string]: { [key in string]: boolean } }
+  p_expected_version: number
+}
+
+export type SaveMyCalendarColorPreferencesInput = {
+  p_expected_version: number
+  p_personal_event_color: string
+  p_assignment_event_color: string
+  p_customer_event_color: string
+}
+
+export type CalendarInvitationsInput = {
+  p_event_id?: string
+  p_event_version?: number
+  p_after_at?: string
+  p_after_id?: string
+}
+
+export type CalendarInvitationRecipientsInput = {
+  p_event_id: string
+  p_event_version: number
+  p_search: string
+}
+
+export type SetCalendarInvitationInput = {
+  p_event_id: string
+  p_event_version: number
+  p_user_code: string
+  p_invited: boolean
+  p_expected_revision: number
+}
+
+export type ReplyCalendarInvitationInput = {
+  p_event_id: string
+  p_event_version: number
+  p_response: string
+  p_expected_revision: number
+}
+
+export type ExportMyCalendarInput = {
+  p_from: string
+  p_until: string
+  p_include_private?: boolean
+}
+
+export type GlobalCalendarEventsInput = {
+  p_from: string
+  p_to: string
+  p_manage?: boolean
+  p_search?: string
+  p_before_at: string | null
+  p_before_id: string | null
+  p_limit?: number
+}
+
+export type ManageGlobalEventInput = {
+  p_id: string | null
+  p_action: string
+  p_expected_version: number
+  p_request_id: string
+  p_payload?: JsonValue
+}
+
+export type PersonalCalendarEventOccurrence = {
+  starts_at: string
+  ends_at: string
+}
+
+export type CreateMyPersonalEventSeriesInput = {
+  p_request_id: string
+  p_title: string
+  p_description: string
+  p_meeting_url: string
+  p_time_zone: string
+  p_occurrences: Array<PersonalCalendarEventOccurrence>
+}
+
+export type CancelMyFuturePersonalEventsInput = { p_series_id: string }
+
+export type PersonalCalendarImportEvent = {
+  uid: string
+  title: string
+  description: string | null
+  starts_at: string
+  ends_at: string
+  time_zone: string
+}
+
+export type ImportMyCalendarInput = { p_events: Array<PersonalCalendarImportEvent> }
+
+export type CalendarCourseRunsInput = {
+  p_from: string
+  p_to: string
+  p_after_id?: string
+}
+
+export type AssignmentCalendarMetadataInput = { p_job_ids: Array<string> }
+
+export type SaveCalendarSubscriptionInput = {
+  p_id: string | null
+  p_label: string
+  p_include_private: boolean
+  p_token: string
+  p_expected_version: number
+  p_client_id: string
+}
+
+export type RevokeCalendarSubscriptionInput = {
+  p_id: string
+  p_expected_version: number
+}
+
+export type PersonalCalendarWindowKind = 'personal' | 'assignments'
+
+export type PersonalCalendarWindowInput = {
+  p_actor: string
+  p_kind: PersonalCalendarWindowKind
+  p_from: string
+  p_to: string
+  p_after_at?: string
+  p_after_id?: string
+}
+
+export type ApproveInvoiceSeriesEntryInput = {
+  p_claim_id: string
+  p_contract_id: string
+  p_amount: number
+  p_due_on: string
+  p_note: string
+  p_kind: string
+  p_client_id: string
+}
+
+export type ProposeInvoiceSeriesCorrectionInput = {
+  p_claim_id: string
+  p_contract_id: string
+  p_reviewed_total: number
+  p_due_on: string
+  p_note: string
+  p_client_id: string
+}
+
+export type RevokeInvoiceSeriesEntryInput = {
+  p_approval_id: string
+  p_note: string
+}
+
+export type WithdrawInvoiceSeriesCorrectionInput = {
+  p_correction_id: string
+  p_note: string
+}
+
+export type AcknowledgeInvoiceSeriesCorrectionInput = { p_correction_id: string }
+
+export type DisputeInvoiceSeriesCorrectionInput = {
+  p_correction_id: string
+  p_note: string
+}
+
+export type RecordInvoiceSeriesRepaymentInput = {
+  p_correction_id: string
+  p_amount: number
+  p_received_on: string
+  p_reference: string
+  p_client_id: string
+}
+
+export type VoidInvoiceSeriesRepaymentInput = {
+  p_repayment_id: string
+  p_note: string
+}
+
+export type AttachCourseSessionEvidenceInput = {
+  p_run_id: string
+  p_session_id: string
+  p_version_id: string
+}
+
+export type SaveCourseTeachingOutlineInput = {
+  p_run_id: string
+  p_version_id: string
+  p_expected_revision: number
+}
+
+export type SetChatPersonalArchiveInput = {
+  p_room_id: string
+  p_archived: boolean
+}
+
+export type CreateDmInput = { p_user_id: string }
+
+export type UpdateChatGroupSettingsInput = {
+  p_room_id: string
+  p_title: string
+  p_description: string
+  p_expected_version: number
+}
+
+export type ReactToMessageInput = {
+  p_message_id: string
+  p_emoji: string
+  p_remove?: boolean
+}
+
+export type HideChatMessageInput = { p_message_id: string }
+
+export type SetChatPinInput = {
+  p_room_id: string
+  p_pinned: boolean
+}
+
+export type ChatPinMoveDirection = 'up' | 'down'
+
+export type MoveChatPinInput = {
+  p_room_id: string
+  p_direction: ChatPinMoveDirection
+  p_expected_order: Array<string>
+}
+
+export type MarkChatReadInput = {
+  p_room_id: string
+  p_message_id: string | null
+  p_muted: boolean | null
+}
+
+export type SendMessageWithMentionsInput = {
+  p_room_id: string | null
+  p_body: string | null
+  p_client_id: string | null
+  p_document_id: string | null
+  p_mention_ids?: Array<string>
+}
+
+export type SendChatReplyInput = {
+  p_room_id: string | null
+  p_reply_to_id: string | null
+  p_body: string | null
+  p_client_id: string | null
+  p_document_id: string | null
+  p_mention_ids?: Array<string>
+}
+
+export type EditMessageWithMentionsInput = {
+  p_message_id: string | null
+  p_body: string | null
+  p_expected_version: number | null
+  p_client_id: string | null
+  p_mention_ids?: Array<string>
+}
+
+export type DeleteMessageInput = { p_message_id: string | null }
+
+export type SetChatTopicMessagePinInput = {
+  p_message_id: string
+  p_pinned: boolean
+}
+
+export type SetTopicInvitationOnlyInput = {
+  p_room_id: string
+  p_expected: boolean
+  p_enabled: boolean
+}
+
+export type TransferTopicGroupOwnerInput = {
+  p_room_id: string
+  p_new_owner_id: string
+}
+
+export type InviteTopicMemberInput = {
+  p_room_id: string
+  p_invitee_id: string
+}
+
+export type RevokeTopicInvitationInput = { p_id: string }
+
+export type ManageChatMemberInput = {
+  p_room_id: string
+  p_user_id: string
+  p_remove: boolean
+}
+
+export type ResolveParticipantChatOriginInput = {
+  p_room: string
+  p_user: string
+  p_independent: boolean
+}
+
+export type EditForumPostInput = {
+  p_post_id: string
+  p_content: JsonValue
+  p_expected_version: number | null
+}
+
+export type DeleteForumPostInput = { p_post_id: string }
+
+export type EditForumThreadMetadataInput = {
+  p_thread_id: string
+  p_title: string
+  p_category_id: string
+  p_expected_version: number
+}
+
+export type ModerateForumThreadInput = {
+  p_thread_id: string
+  p_locked: boolean | null
+  p_pinned: boolean | null
+  p_archived: boolean | null
+}
+
+export type AcceptForumAnswerInput = {
+  p_thread_id: string
+  p_post_id: string | null
+}
+
+export type SubscribeForumThreadInput = {
+  p_thread_id: string
+  p_subscribed: boolean | null
+}
+
+export type ReportForumPostInput = {
+  p_post_id: string
+  p_reason: string
+}
+
+export type ResolveForumReportInput = {
+  p_report_id: string
+  p_resolved: boolean | null
+}
+
+export type WikiPageInput = { p_id: string }
+
+export type ArchivesRoomInput = { p_room_id: string }
+
+export type DeleteChatArchiveInput = {
+  p_room_id: string
+  p_archive_id: string
 }

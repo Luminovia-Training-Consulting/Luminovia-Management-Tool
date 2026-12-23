@@ -1,15 +1,16 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
-import CourseClassroom from '~/components/organisms/CourseClassroom.vue'
-import CourseAttendance from './CourseAttendance.vue'
-import CourseProgress from './CourseProgress.vue'
-import CourseGradebook from './CourseGradebook.vue'
-import CourseCloseout from './CourseCloseout.vue'
-import CourseStudio from './CourseStudio.vue'
+const CourseClassroom = defineAsyncComponent(() => import('~/components/organisms/CourseClassroom.vue'))
+const CourseAttendance = defineAsyncComponent(() => import('./CourseAttendance.vue'))
+const CourseProgress = defineAsyncComponent(() => import('./CourseProgress.vue'))
+const CourseGradebook = defineAsyncComponent(() => import('./CourseGradebook.vue'))
+const CourseCloseout = defineAsyncComponent(() => import('./CourseCloseout.vue'))
+const CourseStudio = defineAsyncComponent(() => import('./CourseStudio.vue'))
 import CourseAssignments from './CourseAssignments.vue'
 import CourseSubmissions from './CourseSubmissions.vue'
-import AcademyPlanning from './AcademyPlanning.vue'
-import CourseSeriesRevision from './CourseSeriesRevision.vue'
+const AcademyPlanning = defineAsyncComponent(() => import('./AcademyPlanning.vue'))
+const CourseSeriesRevision = defineAsyncComponent(() => import('./CourseSeriesRevision.vue'))
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
