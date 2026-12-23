@@ -23,8 +23,8 @@ jobs:
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == github.sha))
-    # Opt-in native artifacts target Debian 12-compatible glibc and OpenSSL 3.
-    runs-on: ${{ vars.PORTAL_RUST_PACKAGE == '0' && 'ubuntu-latest' || 'ubuntu-22.04' }}
+    # Opt-in native artifacts target Debian 13 distroless-compatible glibc and OpenSSL 3.
+    runs-on: ${{ vars.PORTAL_RUST_PACKAGE == '0' && 'ubuntu-latest' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ vars.PORTAL_RUST_PACKAGE == '0' && 15 || 60 }}
     concurrency:
       group: cms-release-${{ github.sha }}

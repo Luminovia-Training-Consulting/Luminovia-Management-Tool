@@ -497,8 +497,8 @@ jobs:
       cancel-in-progress: false
     needs: [quality, coverage, verify, verify-selfhost, verify-browser]
     if: github.repository == 'Luminovia-Training-Consulting/Luminovia-Management-Tool' && github.event_name == 'workflow_dispatch' && inputs.publish_release == true && github.ref == 'refs/heads/main' && inputs.expected_commit == github.sha
-    # Opt-in native artifacts target Debian 12-compatible glibc and OpenSSL 3.
-    runs-on: ${{ vars.PORTAL_RUST_PACKAGE == '0' && 'ubuntu-latest' || 'ubuntu-22.04' }}
+    # Opt-in native artifacts target Debian 13 distroless-compatible glibc and OpenSSL 3.
+    runs-on: ${{ vars.PORTAL_RUST_PACKAGE == '0' && 'ubuntu-latest' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ vars.PORTAL_RUST_PACKAGE == '0' && 15 || 60 }}
     permissions:
       actions: read
