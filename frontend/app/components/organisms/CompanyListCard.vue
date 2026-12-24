@@ -1,36 +1,18 @@
 <script setup lang="ts">
-import {
-  Ban,
-  BookOpen,
-  Briefcase,
-  CheckCircle2,
-  ExternalLink,
-  FileSignature,
-  MoreHorizontal,
-  Pencil,
-  Trash2,
-  UserCheck,
-  UserRound,
-  Users,
-} from 'lucide-vue-next'
-import { computed, type Component } from 'vue'
+import type { DropdownMenuItem } from '@nuxt/ui'
+import { computed } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Avatar from '~/components/ui/Avatar.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import { companyInitials, type Company } from '~/lib/company-directory'
 import { getNumberFormatter } from '~/lib/format-cache'
+import { portalCardClass } from '~/lib/tones'
 import { cn } from '~/lib/utils'
 
 interface SummaryMetric {
   key: string
   label: string
   value: string
-  icon: Component
+  icon: string
 }
 
 const props = defineProps<{
@@ -86,7 +68,7 @@ function summaryItems(company: Company): SummaryMetric[] {
       key: 'contacts',
       label: 'Kontakte',
       value: countFormatter.format(company.contact_count),
-      icon: Users,
+      icon: 'i-lucide-users',
     })
   }
   if (company.member_count !== undefined) {
@@ -94,7 +76,7 @@ function summaryItems(company: Company): SummaryMetric[] {
       key: 'members',
       label: 'Mitarbeitende',
       value: countFormatter.format(company.member_count),
-      icon: UserCheck,
+      icon: 'i-lucide-user-check',
     })
   }
   if (company.active_course_count !== undefined) {
@@ -102,7 +84,7 @@ function summaryItems(company: Company): SummaryMetric[] {
       key: 'courses',
       label: 'Kurse',
       value: countFormatter.format(company.active_course_count),
-      icon: BookOpen,
+      icon: 'i-lucide-book-open',
     })
   }
   if (company.active_order_count !== undefined) {
@@ -110,7 +92,7 @@ function summaryItems(company: Company): SummaryMetric[] {
       key: 'orders',
       label: 'Aufträge',
       value: countFormatter.format(company.active_order_count),
-      icon: Briefcase,
+      icon: 'i-lucide-briefcase',
     })
   }
   if (company.active_contract_count !== undefined) {
@@ -118,42 +100,47 @@ function summaryItems(company: Company): SummaryMetric[] {
       key: 'contracts',
       label: 'Verträge',
       value: countFormatter.format(company.active_contract_count),
-      icon: FileSignature,
+      icon: 'i-lucide-file-signature',
     })
   }
   return items
 }
 
-function quickActionsFor(company: Company): MenuActionItem[] {
-  const items: MenuActionItem[] = [
-    { key: 'open', label: 'Öffnen', icon: ExternalLink, disabled: props.busy },
-    { key: 'edit', label: 'Bearbeiten', icon: Pencil, disabled: props.busy },
+function quickActionsFor(company: Company): DropdownMenuItem[][] {
+  const primaryGroup: DropdownMenuItem[] = [
     {
-      key: 'toggle-block',
-      label: company.archived_at ? 'Entsperren' : 'Sperren',
-      icon: company.archived_at ? CheckCircle2 : Ban,
-      destructive: !company.archived_at,
+      label: 'Öffnen',
+      icon: 'i-lucide-external-link',
       disabled: props.busy,
+      onSelect: () => emit('select', company),
+    },
+    {
+      label: 'Bearbeiten',
+      icon: 'i-lucide-pencil',
+      disabled: props.busy,
+      onSelect: () => emit('edit', company),
+    },
+    {
+      label: company.archived_at ? 'Entsperren' : 'Sperren',
+      icon: company.archived_at ? 'i-lucide-circle-check' : 'i-lucide-ban',
+      color: company.archived_at ? undefined : 'error',
+      disabled: props.busy,
+      onSelect: () => emit('toggle-block', company),
     },
   ]
-  if (props.canDelete) {
-    items.push({
-      key: 'delete',
-      label: 'Endgültig löschen',
-      icon: Trash2,
-      destructive: true,
-      separatorBefore: true,
-      disabled: props.busy,
-    })
-  }
-  return items
-}
-
-function onQuickAction(company: Company, key: string) {
-  if (key === 'open') emit('select', company)
-  else if (key === 'edit') emit('edit', company)
-  else if (key === 'toggle-block') emit('toggle-block', company)
-  else if (key === 'delete') emit('delete', company)
+  if (!props.canDelete) return [primaryGroup]
+  return [
+    primaryGroup,
+    [
+      {
+        label: 'Endgültig löschen',
+        icon: 'i-lucide-trash-2',
+        color: 'error',
+        disabled: props.busy,
+        onSelect: () => emit('delete', company),
+      },
+    ],
+  ]
 }
 </script>
 
@@ -167,15 +154,14 @@ function onQuickAction(company: Company, key: string) {
       </span>
     </header>
     <ul v-if="filtered.length" class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-      <Card
+      <UCard
         v-for="company in filtered"
         :key="company.id"
         as="li"
-        :accent="company.archived_at ? 'none' : 'mint'"
-        interactive
         :class="
           cn(
-            'list-row-virtual relative flex h-full min-w-0 flex-col gap-3 rounded-2xl p-4',
+            'list-row-virtual relative flex h-full min-w-0 flex-col',
+            portalCardClass({ accent: company.archived_at ? 'none' : 'mint', interactive: true }),
             company.archived_at &&
               'border-t-[3px] border-danger/35 border-t-danger bg-danger/5 hover:border-danger/50',
             selectedId === company.id && 'ring-2 ring-primary/40',
@@ -183,17 +169,19 @@ function onQuickAction(company: Company, key: string) {
               (company.archived_at ? 'ring-2 ring-primary/60' : 'bg-primary/5 ring-2 ring-primary/50'),
           )
         "
+        :ui="{ body: 'flex h-full min-w-0 flex-1 flex-col gap-3 p-4 sm:p-4' }"
       >
         <div class="flex min-w-0 items-start gap-2">
-          <Checkbox
+          <UCheckbox
             v-if="selectable"
             class="mt-2 shrink-0"
             :model-value="isSelected(company.id)"
             :disabled="busy"
             :aria-label="company.name + ' auswählen'"
-            @update:model-value="emit('toggle-select', company.id, Boolean($event))"
+            @update:model-value="emit('toggle-select', company.id, $event === true)"
           />
-          <Button
+          <UButton
+            color="neutral"
             variant="ghost"
             :aria-expanded="selectedId === company.id"
             :class="
@@ -204,9 +192,9 @@ function onQuickAction(company: Company, key: string) {
             "
             @click="emit('select', company)"
           >
-            <Avatar
-              :fallback="companyInitials(company.name)"
-              size="default"
+            <UAvatar
+              :text="companyInitials(company.name)"
+              size="md"
               class="mt-0.5 shrink-0 font-display font-semibold"
               aria-hidden="true"
             />
@@ -215,43 +203,46 @@ function onQuickAction(company: Company, key: string) {
                 <strong class="font-display text-base leading-snug font-semibold wrap-anywhere">
                   {{ company.name }}
                 </strong>
-                <Badge :variant="company.archived_at ? 'destructive' : 'success'">
+                <UBadge :color="company.archived_at ? 'error' : 'success'" variant="subtle">
                   {{ company.archived_at ? 'Gesperrt' : 'Aktiv' }}
-                </Badge>
-                <Badge v-if="company.lms_enabled === true" variant="info">LMS</Badge>
-                <Badge v-else-if="company.lms_enabled === false" variant="neutral">Kein LMS</Badge>
+                </UBadge>
+                <UBadge v-if="company.lms_enabled === true" color="info" variant="subtle">LMS</UBadge>
+                <UBadge
+                  v-else-if="company.lms_enabled === false"
+                  color="neutral"
+                  variant="outline"
+                  class="text-muted-foreground"
+                  >Kein LMS</UBadge
+                >
               </span>
               <span v-if="metaLine(company)" class="text-xs font-normal text-muted-foreground wrap-anywhere">
                 {{ metaLine(company) }}
               </span>
             </span>
-          </Button>
-          <DropdownMenu
+          </UButton>
+          <UDropdownMenu
             :items="quickActionsFor(company)"
-            align="end"
-            @select="onQuickAction(company, $event)"
+            :content="{ align: 'end', side: 'bottom', sideOffset: 6 }"
           >
-            <template #trigger>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                shape="pill"
-                class="mt-0.5 shrink-0"
-                :disabled="busy"
-                :aria-label="'Aktionen für ' + company.name"
-              >
-                <MoreHorizontal class="size-4" aria-hidden="true" />
-              </Button>
-            </template>
-          </DropdownMenu>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              square
+              icon="i-lucide-ellipsis"
+              class="mt-0.5 size-9 min-h-9 shrink-0 rounded-full"
+              :disabled="busy"
+              :aria-label="'Aktionen für ' + company.name"
+            />
+          </UDropdownMenu>
         </div>
 
         <p
           v-if="primaryContactText(company)"
           class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground wrap-anywhere"
         >
-          <UserRound class="size-3.5 shrink-0" aria-hidden="true" />
+          <UIcon name="i-lucide-user-round" class="size-3.5 shrink-0" aria-hidden="true" />
           <span class="min-w-0 wrap-anywhere">{{ primaryContactText(company) }}</span>
         </p>
 
@@ -261,7 +252,7 @@ function onQuickAction(company: Company, key: string) {
             :key="item.key"
             class="flex min-w-0 items-center gap-1.5 rounded-lg border border-hairline/70 bg-surface-muted/40 px-2.5 py-1.5"
           >
-            <component :is="item.icon" class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <UIcon :name="item.icon" class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <div class="min-w-0 leading-tight">
               <dd class="text-xs font-semibold text-foreground tabular-nums">{{ item.value }}</dd>
               <dt class="truncate text-[11px] text-muted-foreground">{{ item.label }}</dt>
@@ -270,23 +261,25 @@ function onQuickAction(company: Company, key: string) {
         </dl>
 
         <div v-if="company.tags.length" class="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
-          <Badge
+          <UBadge
             v-for="tag in company.tags.slice(0, maxVisibleTags)"
             :key="tag"
+            color="neutral"
             variant="outline"
             class="wrap-anywhere"
           >
             {{ tag }}
-          </Badge>
-          <Badge
+          </UBadge>
+          <UBadge
             v-if="company.tags.length > maxVisibleTags"
-            variant="secondary"
+            color="neutral"
+            variant="soft"
             :title="company.tags.slice(maxVisibleTags).join(', ')"
           >
             +{{ company.tags.length - maxVisibleTags }}
-          </Badge>
+          </UBadge>
         </div>
-      </Card>
+      </UCard>
     </ul>
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="emit('retry')" />

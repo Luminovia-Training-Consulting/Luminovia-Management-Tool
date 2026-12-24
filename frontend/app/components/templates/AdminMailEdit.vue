@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Eye, EyeOff } from 'lucide-vue-next'
 import { ref } from 'vue'
 import type { AdminContext } from '~/lib/admin'
 import {
@@ -11,14 +10,14 @@ import {
   type MailDraft,
   type Protocol,
 } from '~/lib/admin-mail'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
+import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{ ctx: AdminContext; config: MailConfig }>()
 const protocols = availableProtocols(props.ctx)
 const emit = defineEmits<{ close: []; saved: [] }>()
+const securityItems: Array<{ label: string; value: 'implicit_tls' | 'starttls' }> = [
+  { label: 'TLS', value: 'implicit_tls' },
+  { label: 'STARTTLS', value: 'starttls' },
+]
 const draft = ref<MailDraft>({
   smtp: transportDraft(props.config, 'smtp'),
   imap: transportDraft(props.config, 'imap'),
@@ -28,7 +27,7 @@ const review = ref(false)
 const busy = ref(false)
 const message = ref('')
 
-function onSecurityChange(name: Protocol, value: string | undefined) {
+function onSecurityChange(name: Protocol, value: unknown) {
   if (value !== 'implicit_tls' && value !== 'starttls') return
   const currentPort = draft.value[name].port.trim()
   const suggested =
@@ -72,11 +71,11 @@ async function save() {
 <template>
   <form class="grid min-w-0 gap-4" autocomplete="off" @submit.prevent="save">
     <div class="grid min-w-0 gap-3 lg:grid-cols-2">
-      <Card
+      <UCard
         v-for="name in protocols"
         :key="name"
-        accent="lilac"
-        class="grid min-w-0 content-start gap-3 rounded-2xl p-4 text-sm"
+        :class="portalCardClass({ accent: 'lilac' })"
+        :ui="{ body: 'grid min-w-0 content-start gap-3 p-4 text-sm' }"
       >
         <strong class="font-display text-base font-semibold">{{ name.toUpperCase() }}</strong>
         <p v-if="review" class="tabular-nums wrap-anywhere">
@@ -88,47 +87,49 @@ async function save() {
           {{ draft[name].password ? '· Zugangsdaten ersetzen' : '' }}
         </p>
         <template v-else>
-          <Button
-            :variant="draft[name].enabled ? 'tinted' : 'outline'"
-            shape="pill"
-            class="justify-self-start"
+          <UButton
+            type="button"
+            :color="draft[name].enabled ? 'primary' : 'neutral'"
+            :variant="draft[name].enabled ? 'soft' : 'outline'"
+            class="justify-self-start rounded-full"
             :aria-pressed="draft[name].enabled"
             @click="draft[name].enabled = !draft[name].enabled"
-            >{{ draft[name].enabled ? 'Aktiv' : 'Inaktiv' }}</Button
+            >{{ draft[name].enabled ? 'Aktiv' : 'Inaktiv' }}</UButton
           >
           <template v-if="draft[name].enabled">
             <label class="grid gap-1 text-sm font-medium"
-              >Server<Input v-model="draft[name].host" required maxlength="253"
+              >Server<UInput v-model="draft[name].host" required maxlength="253"
             /></label>
             <label class="grid gap-1 text-sm font-medium"
-              >Verschlüsselung<Select
+              >Verschlüsselung<USelect
                 v-model="draft[name].security"
+                :items="securityItems"
+                value-key="value"
+                label-key="label"
+                class="w-full"
                 @update:model-value="onSecurityChange(name, $event)"
-                ><option value="implicit_tls">TLS</option>
-                <option value="starttls">STARTTLS</option></Select
-              ></label
-            >
+            /></label>
             <label class="grid gap-1 text-sm font-medium"
-              >Port<Input v-model="draft[name].port" inputmode="numeric" pattern="[0-9]{1,5}" required
+              >Port<UInput v-model="draft[name].port" inputmode="numeric" pattern="[0-9]{1,5}" required
             /></label>
             <template v-if="name === 'smtp'">
               <label class="grid gap-1 text-sm font-medium"
-                >Absendername<Input v-model="draft.smtp.sender_name" maxlength="120" required
+                >Absendername<UInput v-model="draft.smtp.sender_name" maxlength="120" required
               /></label>
               <label class="grid gap-1 text-sm font-medium"
-                >Absenderadresse<Input v-model="draft.smtp.sender_email" type="email" required
+                >Absenderadresse<UInput v-model="draft.smtp.sender_email" type="email" required
               /></label>
             </template>
             <p v-if="config[name].credentials_configured" class="text-muted-foreground">
               Beide Felder leer lassen, um die Zugangsdaten beizubehalten.
             </p>
             <label class="grid gap-1 text-sm font-medium"
-              >Benutzername<Input v-model="draft[name].username" autocomplete="off" maxlength="254"
+              >Benutzername<UInput v-model="draft[name].username" autocomplete="off" maxlength="254"
             /></label>
             <div class="grid gap-1 text-sm font-medium">
               <label :for="`mail-password-${name}`">Passwort</label>
               <div class="flex items-center gap-2">
-                <Input
+                <UInput
                   :id="`mail-password-${name}`"
                   v-model="draft[name].password"
                   class="min-w-0 flex-1"
@@ -136,11 +137,13 @@ async function save() {
                   :type="showPassword[name] ? 'text' : 'password'"
                   maxlength="1024"
                 />
-                <Button
+                <UButton
                   type="button"
-                  size="icon"
+                  square
+                  color="neutral"
                   variant="outline"
-                  shape="pill"
+                  class="rounded-full"
+                  :icon="showPassword[name] ? 'i-lucide-eye-off' : 'i-lucide-eye'"
                   :aria-label="
                     showPassword[name]
                       ? `${name.toUpperCase()}-Passwort verbergen`
@@ -148,30 +151,33 @@ async function save() {
                   "
                   :aria-pressed="showPassword[name]"
                   @click="showPassword[name] = !showPassword[name]"
-                >
-                  <EyeOff v-if="showPassword[name]" class="size-4" aria-hidden="true" />
-                  <Eye v-else class="size-4" aria-hidden="true" />
-                </Button>
+                />
               </div>
             </div>
           </template>
         </template>
-      </Card>
+      </UCard>
     </div>
-    <Alert v-if="message" tone="destructive">{{ message }}</Alert>
-    <Alert v-if="review" tone="info"
-      >Die Änderung gilt für den gesamten E-Mail-Verkehr der Installation.</Alert
-    >
+    <UAlert v-if="message" color="error" variant="subtle" role="alert" :description="message" />
+    <UAlert
+      v-if="review"
+      color="info"
+      variant="subtle"
+      role="status"
+      description="Die Änderung gilt für den gesamten E-Mail-Verkehr der Installation."
+    />
     <div class="flex flex-wrap gap-2">
-      <Button type="submit" shape="pill" :disabled="busy">{{
+      <UButton type="submit" color="primary" variant="solid" class="rounded-full" :disabled="busy">{{
         review ? 'Änderung bestätigen' : 'Einstellungen prüfen'
-      }}</Button
-      ><Button
+      }}</UButton
+      ><UButton
+        type="button"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="review ? (review = false) : emit('close')"
-        >Abbrechen</Button
+        >Abbrechen</UButton
       >
     </div>
   </form>

@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
+import { computed } from 'vue'
 import { money, type financeCurrencies } from '~/lib/finance'
 import type { JournalInput } from '~/lib/finance-settlement'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 
 const input = defineModel<JournalInput>('input', { required: true })
 const confirmed = defineModel<boolean>('confirmed', { required: true })
 
-defineProps<{
+const props = defineProps<{
   currency: (typeof financeCurrencies)[number]
   cash: boolean
   choices: { id: string; reference: string; amount: string | number }[]
@@ -28,54 +26,75 @@ const labels = {
   refund: 'Erstattung erfassen',
   reverseRefund: 'Erstattung stornieren',
 }
+
+const actionKeys = ['payment', 'reversePayment', 'apply', 'unapply', 'refund', 'reverseRefund'] as const
+const actionItems = actionKeys.map((value) => ({ value, label: labels[value] }))
+
+const targetItems = computed(() => [
+  selectItem(props.choices.length ? 'Bitte auswählen' : 'Keine passenden Einträge', ''),
+  ...props.choices.map((item) =>
+    selectItem(`${item.reference} · ${money(item.amount, props.currency)}`, item.id),
+  ),
+])
 </script>
 
 <template>
   <div class="space-y-3 border-t border-hairline/80 pt-3">
     <label class="grid gap-1 font-medium">
       Buchung
-      <Select v-model="input.action" :disabled="busy">
-        <option v-for="(label, key) in labels" :key="key" :value="key">{{ label }}</option>
-      </Select>
+      <USelect
+        v-model="input.action"
+        :items="actionItems"
+        value-key="value"
+        label-key="label"
+        :disabled="busy"
+      />
     </label>
     <template v-if="cash">
       <label class="grid gap-1 font-medium">
         Betrag {{ currency }}
-        <Input v-model="input.amount" inputmode="decimal" placeholder="0,00" :disabled="busy" />
+        <UInput v-model="input.amount" inputmode="decimal" placeholder="0,00" :disabled="busy" />
       </label>
       <label class="grid gap-1 font-medium">
         Zeitpunkt (UTC)
-        <Input v-model="input.at" type="datetime-local" :disabled="busy" />
+        <UInput v-model="input.at" type="datetime-local" :disabled="busy" />
       </label>
     </template>
     <label v-else class="grid gap-1 font-medium">
       Eintrag
-      <Select v-model="input.target" :disabled="busy">
-        <option value="">{{ choices.length ? 'Bitte auswählen' : 'Keine passenden Einträge' }}</option>
-        <option v-for="item in choices" :key="item.id" :value="item.id">
-          {{ item.reference }} · {{ money(item.amount, currency) }}
-        </option>
-      </Select>
+      <USelect
+        :model-value="toSelectValue(input.target)"
+        :items="targetItems"
+        value-key="value"
+        label-key="label"
+        :disabled="busy"
+        @update:model-value="input.target = fromSelectValue($event)"
+      />
     </label>
     <label class="grid gap-1 font-medium">
       {{ cash ? 'Referenz' : 'Begründung (mindestens 5 Zeichen)' }}
-      <Input v-model="input.reference" :maxlength="input.action === 'refund' ? 120 : 1000" :disabled="busy" />
+      <UInput
+        v-model="input.reference"
+        :maxlength="input.action === 'refund' ? 120 : 1000"
+        :disabled="busy"
+      />
     </label>
-    <Button
+    <UButton
       :aria-pressed="confirmed"
-      :variant="confirmed ? 'tinted' : 'outline'"
-      shape="pill"
+      :color="confirmed ? 'primary' : 'neutral'"
+      :variant="confirmed ? 'soft' : 'outline'"
+      class="rounded-full"
       :disabled="!canSubmit || busy"
       @click="confirmed = !confirmed"
-      >{{ confirmed ? '✓ ' : '' }}Buchung geprüft</Button
+      >{{ confirmed ? '✓ ' : '' }}Buchung geprüft</UButton
     >
-    <Button
-      shape="pill"
-      class="w-full"
+    <UButton
+      block
+      class="rounded-full"
       :disabled="!canSubmit || !confirmed || busy"
       @click="emit('submit')"
-      >{{ labels[input.action] }}</Button
+      >{{ labels[input.action] }}</UButton
     >
-    <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
+    <UAlert v-if="errorText" color="error" variant="subtle" role="alert" :description="errorText" />
   </div>
 </template>

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { RouterLink } from 'vue-router'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useNotices, useNoticeRevision } from '~/composables/useNotices'
 import { usePortal } from '~/composables/usePortal'
@@ -24,9 +23,6 @@ import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AnnouncementAdminFilterBar from '~/components/molecules/AnnouncementAdminFilterBar.vue'
 import AnnouncementAdminCard from '~/components/molecules/AnnouncementAdminCard.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 
 const AnnouncementEditor = defineAsyncComponent(() => import('~/components/organisms/AnnouncementEditor.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
@@ -440,27 +436,33 @@ async function submit(change: NoticeChange) {
   <section class="mx-auto max-w-4xl space-y-4">
     <PageHeader :level="2" accent="peach" title="Ankündigungen verwalten">
       <template #actions>
-        <Button as-child variant="outline" shape="pill"
-          ><RouterLink to="/announcements">Lesen</RouterLink></Button
-        >
-        <Button
+        <UButton color="neutral" variant="outline" class="rounded-full" to="/announcements">Lesen</UButton>
+        <UButton
           v-if="visibleRows.length"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="exportCsv"
-          >{{ selectedIds.size ? `Auswahl als CSV (${selectedIds.size})` : 'CSV-Export' }}</Button
+          >{{ selectedIds.size ? `Auswahl als CSV (${selectedIds.size})` : 'CSV-Export' }}</UButton
         >
-        <Button
+        <UButton
           v-if="visibleRows.length"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="exportJson"
-          >{{ selectedIds.size ? `Auswahl als JSON (${selectedIds.size})` : 'JSON-Export' }}</Button
+          >{{ selectedIds.size ? `Auswahl als JSON (${selectedIds.size})` : 'JSON-Export' }}</UButton
         >
-        <Button v-if="page" variant="brand" shape="pill" :disabled="busy" @click="open('save')"
-          >Neuer Entwurf</Button
+        <UButton
+          v-if="page"
+          color="primary"
+          variant="solid"
+          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          :disabled="busy"
+          @click="open('save')"
+          >Neuer Entwurf</UButton
         >
       </template>
     </PageHeader>
@@ -473,71 +475,83 @@ async function submit(change: NoticeChange) {
         @filter="go(0)"
       />
       <div class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           type="button"
           size="sm"
-          shape="pill"
-          :variant="onlyOpenDrafts ? 'secondary' : 'outline'"
+          class="rounded-full"
+          color="neutral"
+          :variant="onlyOpenDrafts ? 'soft' : 'outline'"
           :aria-pressed="onlyOpenDrafts"
           :disabled="busy"
           @click="onlyOpenDrafts = !onlyOpenDrafts"
         >
           Nur offene Entwürfe
           <span class="text-xs opacity-75 tabular-nums">{{ openDraftsCount }}</span>
-        </Button>
+        </UButton>
       </div>
       <div v-if="visibleRows.length" class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           v-if="!allSelected"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="selectAll"
-          >Alle auswählen</Button
+          >Alle auswählen</UButton
         >
         <template v-if="selectedIds.size">
           <span class="text-sm text-muted-foreground tabular-nums">{{ selectedIds.size }} ausgewählt</span>
-          <Button
+          <UButton
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy || !publishableSelected.length"
             @click="bulkAction = 'publish'"
-            >Auswahl veröffentlichen</Button
+            >Auswahl veröffentlichen</UButton
           >
-          <Button
+          <UButton
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy || !archivableSelected.length"
             @click="bulkAction = 'archive'"
-            >Auswahl archivieren</Button
+            >Auswahl archivieren</UButton
           >
-          <Button
+          <UButton
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy || !recoverableSelected.length"
             @click="bulkAction = 'recover'"
-            >Auswahl wiederherstellen</Button
+            >Auswahl wiederherstellen</UButton
           >
-          <Button
+          <UButton
             v-if="canDeleteAnnouncements"
-            variant="destructive"
+            color="error"
+            variant="solid"
             size="sm"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="requestPermanentDelete(selectedRows)"
-            >Endgültig löschen</Button
+            >Endgültig löschen</UButton
           >
-          <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="clearSelection"
-            >Auswahl leeren</Button
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            class="rounded-full"
+            :disabled="busy"
+            @click="clearSelection"
+            >Auswahl leeren</UButton
           >
         </template>
       </div>
-      <Alert v-if="success" tone="success">{{ success }}</Alert>
-      <Alert v-if="error && !action" tone="destructive">{{ error }}</Alert>
+      <UAlert v-if="success" color="success" variant="subtle" role="status" :description="success" />
+      <UAlert v-if="error && !action" color="error" variant="subtle" role="alert" :description="error" />
       <AsyncState
         v-if="!visibleRows.length"
         state="empty"
@@ -560,13 +574,26 @@ async function submit(change: NoticeChange) {
         class="flex justify-between gap-2"
         aria-label="Ankündigungen"
       >
-        <Button :disabled="busy || !cursors.length" variant="outline" shape="pill" @click="go(-1)"
-          >Zurück</Button
-        ><Button :disabled="busy || !page.next_cursor" shape="pill" @click="go(1)">Weiter</Button>
+        <UButton
+          :disabled="busy || !cursors.length"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          @click="go(-1)"
+          >Zurück</UButton
+        ><UButton
+          :disabled="busy || !page.next_cursor"
+          color="primary"
+          variant="solid"
+          class="rounded-full"
+          @click="go(1)"
+          >Weiter</UButton
+        >
       </nav>
-      <Dialog
+      <UModal
         v-if="action"
-        open
+        :open="true"
+        :dismissible="!busy"
         :title="
           action === 'save'
             ? source
@@ -576,19 +603,34 @@ async function submit(change: NoticeChange) {
                 : 'Neuer Entwurf'
             : actions[action]
         "
-        class="max-h-[92dvh] w-[min(52rem,calc(100%-2rem))]"
+        :ui="{
+          content:
+            'max-h-[92dvh] w-[min(52rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
+          header: 'surface-hero tone-blue',
+          body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+        }"
         @update:open="!$event && !busy && reset()"
       >
-        <AnnouncementEditor
-          :source="duplicateDraft ?? source"
-          :busy="busy"
-          :action="action"
-          @submit="submit"
-        />
-        <Alert v-if="error" tone="destructive" class="mt-4">{{ error }}</Alert>
-      </Dialog>
-      <Dialog
+        <template #body>
+          <AnnouncementEditor
+            :source="duplicateDraft ?? source"
+            :busy="busy"
+            :action="action"
+            @submit="submit"
+          />
+          <UAlert
+            v-if="error"
+            color="error"
+            variant="subtle"
+            role="alert"
+            class="mt-4"
+            :description="error"
+          />
+        </template>
+      </UModal>
+      <UModal
         :open="!!bulkAction"
+        :dismissible="!busy"
         :title="bulkAction ? actions[bulkAction] + '?' : ''"
         :description="
           bulkTargets.length +
@@ -597,20 +639,28 @@ async function submit(change: NoticeChange) {
             ? ' ' + (selectedRows.length - bulkTargets.length) + ' unpassende Einträge werden übersprungen.'
             : '')
         "
-        @update:open="(value: boolean) => !value && (bulkAction = undefined)"
+        :ui="{
+          content: 'w-[min(32rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
+          header: 'surface-hero tone-blue',
+          footer: 'rounded-b-2xl border-t border-hairline bg-surface-muted/35 px-5 py-4',
+        }"
+        @update:open="(value: boolean) => !value && !busy && (bulkAction = undefined)"
       >
         <template #footer>
-          <div class="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" :disabled="busy" @click="bulkAction = undefined">Abbrechen</Button>
-            <Button
-              :variant="bulkAction === 'archive' ? 'destructive' : 'default'"
+          <div class="flex w-full flex-wrap justify-end gap-2">
+            <UButton color="neutral" variant="outline" :disabled="busy" @click="bulkAction = undefined"
+              >Abbrechen</UButton
+            >
+            <UButton
+              :color="bulkAction === 'archive' ? 'error' : 'primary'"
+              variant="solid"
               :disabled="busy || !bulkTargets.length"
               @click="confirmBulkAction"
-              >Bestätigen</Button
+              >Bestätigen</UButton
             >
           </div>
         </template>
-      </Dialog>
+      </UModal>
       <PermanentDeletionDialog
         v-if="activeDeleteTarget && deleteCtx"
         :key="activeDeleteTarget.id"

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
 import type { TemplateReceipt } from '~/lib/template-removal'
 
 defineProps<{
@@ -25,10 +23,11 @@ defineEmits<{
   <div v-if="writable" class="grid gap-3 border-t border-hairline pt-4">
     <label v-if="deleting" class="grid gap-2 text-sm text-danger"
       >Vorlage endgültig löschen. Prüfe die Abhängigkeiten und gib DELETE ein.
-      <Input v-model="confirmation" :disabled="busy || !canConfirm" autocomplete="off"
+      <UInput v-model="confirmation" :disabled="busy || !canConfirm" autocomplete="off" class="w-full"
     /></label>
-    <Button
-      :variant="deleting ? 'destructive' : 'default'"
+    <UButton
+      :color="deleting ? 'error' : 'primary'"
+      variant="solid"
       :disabled="busy || !confirmable"
       @click="$emit('apply')"
       >{{
@@ -37,7 +36,7 @@ defineEmits<{
           : deleting
             ? 'Vorlage endgültig löschen'
             : 'Geprüfte Änderungen speichern'
-      }}</Button
+      }}</UButton
     >
   </div>
   <div v-if="deletion" class="grid gap-2" role="status">
@@ -48,8 +47,13 @@ defineEmits<{
           : 'Die Löschung wurde noch nicht vollständig bestätigt.'
       }}
     </p>
-    <Button v-if="deletion.status !== 'completed'" :disabled="busy" variant="outline" @click="$emit('resume')"
-      >Löschstatus prüfen</Button
+    <UButton
+      v-if="deletion.status !== 'completed'"
+      :disabled="busy"
+      color="neutral"
+      variant="outline"
+      @click="$emit('resume')"
+      >Löschstatus prüfen</UButton
     >
   </div>
 </template>

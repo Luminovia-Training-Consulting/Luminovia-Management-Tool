@@ -1,9 +1,5 @@
 <script setup lang="ts">
-import { Search, X } from 'lucide-vue-next'
 import { computed, ref, type HTMLAttributes } from 'vue'
-import { RouterLink } from 'vue-router'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
 import { cn } from '~/lib/utils'
 
 const props = withDefaults(
@@ -61,55 +57,62 @@ function submit() {
     "
     @submit.prevent="submit"
   >
-    <Button
+    <UButton
       v-if="hasTerm"
       type="submit"
+      color="neutral"
       variant="ghost"
-      size="icon-sm"
-      shape="pill"
-      class="size-8 shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-4"
+      size="sm"
+      square
+      class="size-8 min-h-0 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground"
       :aria-label="props.label"
       :title="props.label"
     >
-      <Search aria-hidden="true" />
-    </Button>
-    <Button
+      <UIcon name="i-lucide-search" class="size-4" aria-hidden="true" />
+    </UButton>
+    <UButton
       v-else
-      as-child
+      to="/search"
+      color="neutral"
       variant="ghost"
-      size="icon-sm"
-      shape="pill"
-      class="size-8 shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-4"
+      size="sm"
+      square
+      class="size-8 min-h-0 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground"
+      :aria-label="props.linkLabel"
+      :title="props.linkLabel"
     >
-      <RouterLink to="/search" :aria-label="props.linkLabel" :title="props.linkLabel">
-        <Search aria-hidden="true" />
-      </RouterLink>
-    </Button>
+      <UIcon name="i-lucide-search" class="size-4" aria-hidden="true" />
+    </UButton>
     <div
       ref="fieldHost"
       :class="cn('min-w-0 flex-1 items-center', props.compactMobile ? 'hidden sm:flex' : 'flex')"
     >
-      <Input
+      <UInput
         v-model="term"
         type="text"
         name="q"
         autocomplete="off"
         maxlength="100"
         enterkeyhint="search"
+        variant="none"
         :placeholder="props.placeholder"
         :aria-label="props.label"
-        class="h-8 min-h-0 flex-1 rounded-none border-0 bg-transparent px-1 shadow-none placeholder:text-muted-foreground/80 hover:border-0 focus-visible:ring-0 md:text-sm"
+        class="min-w-0 flex-1"
+        :ui="{
+          base: 'h-8 min-h-0 rounded-none border-0 bg-transparent px-1 shadow-none ring-0 placeholder:text-muted-foreground/80 hover:border-0 focus-visible:ring-0 md:text-sm',
+        }"
       />
     </div>
-    <Button
+    <UButton
       v-if="hasTerm"
       type="button"
+      color="neutral"
       variant="ghost"
-      size="icon-sm"
-      shape="pill"
+      size="sm"
+      square
       :class="
         cn(
-          'size-7 shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-3.5',
+          'size-7 min-h-0 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground',
           props.compactMobile && 'hidden sm:inline-flex',
         )
       "
@@ -117,14 +120,14 @@ function submit() {
       :title="props.clearLabel"
       @click="clearTerm"
     >
-      <X aria-hidden="true" />
-    </Button>
-    <Button
+      <UIcon name="i-lucide-x" class="size-3.5" aria-hidden="true" />
+    </UButton>
+    <UButton
       v-if="props.showPalette"
       type="button"
+      color="neutral"
       variant="ghost"
       size="sm"
-      shape="pill"
       :class="
         cn(
           'h-7 min-h-0 shrink-0 rounded-full border border-hairline/80 bg-surface px-2 font-sans text-[0.6875rem] font-medium text-muted-foreground shadow-2xs hover:border-input hover:bg-surface-muted hover:text-foreground',
@@ -137,6 +140,6 @@ function submit() {
       @click="emit('openPalette')"
     >
       <kbd class="font-sans">⌘K</kbd>
-    </Button>
+    </UButton>
   </form>
 </template>

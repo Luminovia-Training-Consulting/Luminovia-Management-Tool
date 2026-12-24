@@ -1,13 +1,9 @@
 <script setup lang="ts">
-import { BookMarked, ClipboardCheck, ExternalLink, FileDown, GraduationCap } from 'lucide-vue-next'
 import { computed } from 'vue'
-import { preparationIds, checklist, type Lesson, type TeachingDay, type PreparationId } from '~/lib/dashboard'
 import { meetingHref } from '~/lib/agenda-command'
+import { preparationIds, checklist, type Lesson, type TeachingDay, type PreparationId } from '~/lib/dashboard'
 import { getDateTimeFormatter } from '~/lib/format-cache'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Badge from '~/components/ui/Badge.vue'
+import { portalCardClass } from '~/lib/tones'
 const props = withDefaults(
   defineProps<{ day: TeachingDay; disabled: boolean; downloading: boolean; lms?: boolean }>(),
   {
@@ -34,11 +30,14 @@ const lessons = computed(() =>
 )
 </script>
 <template>
-  <Card accent="mint" class="grid min-w-0 gap-4 rounded-2xl">
+  <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid min-w-0 gap-4 p-5' }">
     <header class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="flex items-center gap-2 text-lg font-semibold">
         <span class="grid size-9 place-items-center rounded-full bg-calendar-mint/15"
-          ><ClipboardCheck class="size-5 text-calendar-mint" aria-hidden="true" /></span
+          ><UIcon
+            name="i-lucide-clipboard-check"
+            class="size-5 text-calendar-mint"
+            aria-hidden="true" /></span
         >Unterricht heute
       </h2>
       <div class="flex flex-wrap items-center gap-2">
@@ -65,12 +64,21 @@ const lessons = computed(() =>
             {{ session.customer_name }}
           </p>
         </div>
-        <Button v-if="link" as-child size="sm"
-          ><a :href="link" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"
-            >Zum Meeting <ExternalLink aria-hidden="true" /></a
-        ></Button>
-        <Badge v-else-if="session.delivery_type === 'online'" variant="secondary"
-          >Online · Link ausstehend</Badge
+        <UButton
+          v-if="link"
+          :href="link"
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerpolicy="no-referrer"
+          external
+          size="sm"
+          color="primary"
+          variant="solid"
+          trailing-icon="i-lucide-external-link"
+          >Zum Meeting</UButton
+        >
+        <UBadge v-else-if="session.delivery_type === 'online'" color="neutral" variant="soft"
+          >Online · Link ausstehend</UBadge
         >
         <p v-else class="wrap-anywhere">{{ session.location || 'Ort noch offen' }}</p>
       </div>
@@ -84,72 +92,89 @@ const lessons = computed(() =>
       <fieldset class="rounded-lg bg-muted/50 px-3 py-1">
         <legend class="sr-only">Meine Vorbereitung für {{ session.title }}</legend>
         <div class="flex flex-wrap gap-x-5">
-          <Checkbox
+          <UCheckbox
             v-for="item in preparationIds"
             :key="item"
             :model-value="session.preparation[item]"
+            :label="checklist[item]"
             :disabled="disabled"
-            @update:model-value="$emit('change', session, item, $event)"
-            >{{ checklist[item] }}</Checkbox
-          >
+            @update:model-value="$emit('change', session, item, $event === true)"
+          />
         </div>
       </fieldset>
       <div v-if="session.documents.length || session.course_resources.length" class="flex flex-wrap gap-2">
-        <Button
+        <UButton
           v-for="doc in session.documents"
           :key="doc.id"
           size="sm"
+          color="neutral"
           variant="outline"
+          icon="i-lucide-file-down"
           class="max-w-full text-left whitespace-normal wrap-anywhere"
           :disabled="downloading"
           @click="$emit('download', session, 'document', doc.id)"
-          ><FileDown aria-hidden="true" class="shrink-0" />{{ doc.name }}</Button
+          >{{ doc.name }}</UButton
         >
-        <Button
+        <UButton
           v-for="file in session.course_resources"
           :key="file.id"
           size="sm"
+          color="neutral"
           variant="outline"
+          icon="i-lucide-file-down"
           class="max-w-full text-left whitespace-normal wrap-anywhere"
           :disabled="downloading"
           @click="$emit('download', session, 'resource', file.id)"
-          ><FileDown aria-hidden="true" class="shrink-0" />{{ file.name }}</Button
+          >{{ file.name }}</UButton
         >
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <Button v-if="session.course_run_id && lms" as-child variant="tinted" size="sm" shape="pill"
-          ><NuxtLink :to="{ path: '/lms', query: { run: session.course_run_id } }"
-            ><GraduationCap aria-hidden="true" />Kursraum / LMS</NuxtLink
-          ></Button
+        <UButton
+          v-if="session.course_run_id && lms"
+          :to="{ path: '/lms', query: { run: session.course_run_id } }"
+          color="primary"
+          variant="subtle"
+          size="sm"
+          class="rounded-full"
+          icon="i-lucide-graduation-cap"
+          >Kursraum / LMS</UButton
         >
-        <Button v-if="lms" as-child variant="outline" size="sm" shape="pill"
-          ><NuxtLink :to="{ path: '/delivery', query: { log: session.id } }"
-            ><BookMarked aria-hidden="true" />Klassenbuch</NuxtLink
-          ></Button
+        <UButton
+          v-if="lms"
+          :to="{ path: '/delivery', query: { log: session.id } }"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
+          icon="i-lucide-book-marked"
+          >Klassenbuch</UButton
         >
-        <Button as-child variant="outline" size="sm"
-          ><NuxtLink :to="{ path: '/orders', query: { job: session.job_id } }"
-            >Auftrag und Dateien</NuxtLink
-          ></Button
+        <UButton
+          :to="{ path: '/orders', query: { job: session.job_id } }"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          >Auftrag und Dateien</UButton
         >
-        <Button as-child v-if="session.course_run_id" variant="outline" size="sm"
-          ><NuxtLink :to="{ path: '/courses', query: { run: session.course_run_id, view: 'course' } }"
-            >Kursdetails</NuxtLink
-          ></Button
+        <UButton
+          v-if="session.course_run_id"
+          :to="{ path: '/courses', query: { run: session.course_run_id, view: 'course' } }"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          >Kursdetails</UButton
         >
-        <Button
-          as-child
+        <UButton
           v-if="session.course_run_id && session.shared_preparation?.total"
+          :to="{ path: '/readiness', query: { run: session.course_run_id } }"
+          color="primary"
           variant="link"
           size="sm"
+          >Gemeinsame Vorbereitung · {{ session.shared_preparation.done }} von
+          {{ session.shared_preparation.total }}</UButton
         >
-          <NuxtLink :to="{ path: '/readiness', query: { run: session.course_run_id } }"
-            >Gemeinsame Vorbereitung · {{ session.shared_preparation.done }} von
-            {{ session.shared_preparation.total }}</NuxtLink
-          >
-        </Button>
       </div>
     </article>
     <slot />
-  </Card>
+  </UCard>
 </template>

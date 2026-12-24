@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useInstallation } from '~/composables/useInstallation'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
 import { useRoute, useRouter } from '#app'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
@@ -10,8 +9,6 @@ import { sessionRequest } from '~/lib/order-request'
 import { financeWorkspaceAccess, financeRoute, type FinanceRequest } from '~/lib/finance-routes'
 import { financeError, type FinanceError } from '~/lib/finance'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import Button from '~/components/ui/Button.vue'
-import { ArrowRight } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceNavigation from '~/components/organisms/FinanceNavigation.vue'
 const FinanceLecturer = defineAsyncComponent(() => import('~/components/templates/FinanceLecturer.vue'))
@@ -118,13 +115,15 @@ watch(
         "
         #actions
       >
-        <Button as-child variant="accent" shape="pill"
-          ><RouterLink
-            :to="lecturerView ? '/admin/finance/analytics' : '/admin/finance/analytics?view=lecturer'"
-            >{{ lecturerView ? 'Gesamtauswertung' : 'Abrechnung je Lehrkraft'
-            }}<ArrowRight aria-hidden="true"
-          /></RouterLink>
-        </Button>
+        <UButton
+          :to="lecturerView ? '/admin/finance/analytics' : '/admin/finance/analytics?view=lecturer'"
+          color="neutral"
+          variant="outline"
+          trailing-icon="i-lucide-arrow-right"
+          class="rounded-full border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
+        >
+          {{ lecturerView ? 'Gesamtauswertung' : 'Abrechnung je Lehrkraft' }}
+        </UButton>
       </template>
     </PageHeader>
     <FinanceAssignmentExports

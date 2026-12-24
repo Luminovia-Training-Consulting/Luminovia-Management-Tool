@@ -1,15 +1,10 @@
 <script setup lang="ts">
-import { RotateCcw, Save } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { useToast } from '#imports'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import { useToast } from '~/composables/useToast'
 import { readOwnProfileDetails, saveOwnProfileDetails, type ProfileDetails } from '~/lib/profile'
 import type { RequestContext } from '~/lib/scoped-rpc'
+import { portalCardClass } from '~/lib/tones'
 
 const props = withDefaults(
   defineProps<{
@@ -124,7 +119,7 @@ async function save() {
     labelsText.value = refreshed.labels.join(', ')
     experience.value = refreshed.teaching_experience
     notice.value = 'Weitere Angaben gespeichert.'
-    toast.success('Weitere Angaben gespeichert.')
+    toast.add({ title: 'Weitere Angaben gespeichert.', color: 'success' })
   } catch (reason) {
     if (signal.aborted) return
     const message =
@@ -132,7 +127,7 @@ async function save() {
         ? 'Bitte prüfe Land (max. 100 Zeichen), Sprachen (max. 15 Einträge à 50 Zeichen), Schwerpunkte (max. 20 Einträge à 40 Zeichen) und Lehrerfahrung (max. 4000 Zeichen).'
         : 'Angaben konnten nicht gespeichert werden. Bitte versuche es erneut.'
     error.value = message
-    toast.danger(message)
+    toast.add({ description: message, color: 'error' })
   } finally {
     if (!signal.aborted) saving.value = false
   }
@@ -147,7 +142,7 @@ onScopeDispose(() => controller?.abort())
 </script>
 
 <template>
-  <Card accent="sky" class="min-w-0 rounded-2xl">
+  <UCard :class="portalCardClass({ accent: 'sky' })">
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="loadFailed" state="unavailable" @retry="load" />
     <form
@@ -170,37 +165,37 @@ onScopeDispose(() => controller?.abort())
         </p>
       </header>
       <div class="grid gap-4 sm:grid-cols-2">
-        <div class="space-y-2">
-          <label class="text-sm font-medium" for="profile-country">Land</label>
-          <Input
+        <UFormField label="Land">
+          <UInput
             id="profile-country"
             v-model="country"
             autocomplete="country-name"
             maxlength="100"
             :disabled="saving"
+            class="w-full"
           />
-        </div>
-        <div class="space-y-2">
-          <label class="text-sm font-medium" for="profile-languages">Sprachen (kommagetrennt)</label>
-          <Input
+        </UFormField>
+        <UFormField label="Sprachen (kommagetrennt)">
+          <UInput
             id="profile-languages"
             v-model="languagesText"
             placeholder="Deutsch, Englisch"
             :disabled="saving"
+            class="w-full"
           />
-        </div>
+        </UFormField>
       </div>
-      <div class="space-y-2">
-        <label class="text-sm font-medium" for="profile-labels">
-          Schwerpunkte / Schlagwörter (kommagetrennt)
-        </label>
-        <Input
-          id="profile-labels"
-          v-model="labelsText"
-          placeholder="Kommunikation, Führung, Excel"
-          :disabled="saving"
-          aria-describedby="labels-count"
-        />
+      <div class="space-y-1.5">
+        <UFormField label="Schwerpunkte / Schlagwörter (kommagetrennt)">
+          <UInput
+            id="profile-labels"
+            v-model="labelsText"
+            placeholder="Kommunikation, Führung, Excel"
+            :disabled="saving"
+            aria-describedby="labels-count"
+            class="w-full"
+          />
+        </UFormField>
         <p
           id="labels-count"
           class="text-right text-xs tabular-nums"
@@ -209,30 +204,46 @@ onScopeDispose(() => controller?.abort())
           {{ parsedLabelsCount }} / 20
         </p>
       </div>
-      <div v-if="showTeachingExperience" class="space-y-2">
-        <label class="text-sm font-medium" for="profile-teaching-experience">Lehrerfahrung</label>
-        <Textarea
-          id="profile-teaching-experience"
-          v-model="experience"
-          maxlength="4000"
-          rows="4"
-          :disabled="saving"
-          aria-describedby="experience-count"
-        />
+      <div v-if="showTeachingExperience" class="space-y-1.5">
+        <UFormField label="Lehrerfahrung">
+          <UTextarea
+            id="profile-teaching-experience"
+            v-model="experience"
+            maxlength="4000"
+            :rows="4"
+            :disabled="saving"
+            aria-describedby="experience-count"
+            class="w-full"
+          />
+        </UFormField>
         <p id="experience-count" class="text-right text-xs text-muted-foreground tabular-nums">
           {{ experience.length }} / 4000
         </p>
       </div>
-      <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+      <UAlert v-if="notice" role="status" color="success" variant="subtle" :title="notice" />
+      <UAlert v-if="error" role="alert" color="error" variant="subtle" :title="error" />
       <div class="flex flex-wrap gap-3">
-        <Button type="submit" :disabled="saving || !dirty || parsedLabelsCount > 20">
-          <Save aria-hidden="true" />{{ saving ? 'Wird gespeichert …' : 'Weitere Angaben speichern' }}
-        </Button>
-        <Button v-if="dirty" type="button" variant="outline" :disabled="saving" @click="resetDraft">
-          <RotateCcw aria-hidden="true" />Zurücksetzen
-        </Button>
+        <UButton
+          type="submit"
+          color="primary"
+          variant="solid"
+          icon="i-lucide-save"
+          :disabled="saving || !dirty || parsedLabelsCount > 20"
+        >
+          {{ saving ? 'Wird gespeichert …' : 'Weitere Angaben speichern' }}
+        </UButton>
+        <UButton
+          v-if="dirty"
+          type="button"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-rotate-ccw"
+          :disabled="saving"
+          @click="resetDraft"
+        >
+          Zurücksetzen
+        </UButton>
       </div>
     </form>
-  </Card>
+  </UCard>
 </template>

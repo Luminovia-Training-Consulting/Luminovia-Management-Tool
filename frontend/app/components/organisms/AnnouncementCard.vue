@@ -1,12 +1,8 @@
 <script setup lang="ts">
-import { Check, Link2 } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useLocale } from '~/composables/useLocale'
 import { displayRange, visible, type Announcement } from '~/lib/announcements'
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
+import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{
   item: Announcement
   busy: boolean
@@ -56,15 +52,18 @@ async function copyLink() {
 }
 </script>
 <template>
-  <Card
+  <UCard
     v-if="active"
     :id="'announcement-' + item.id"
-    :accent="item.important ? 'peach' : 'blue'"
-    class="list-row-virtual space-y-3 rounded-2xl wrap-anywhere"
+    :class="[
+      portalCardClass({ accent: item.important ? 'peach' : 'blue' }),
+      'list-row-virtual wrap-anywhere',
+    ]"
+    :ui="{ body: 'space-y-3' }"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        <Checkbox
+        <UCheckbox
           v-if="selectable"
           :model-value="!!selected"
           :disabled="busy"
@@ -72,19 +71,32 @@ async function copyLink() {
           class="min-h-8 shrink-0"
           @update:model-value="$emit('toggle-select', item.id)"
         />
-        <Badge :variant="item.important ? 'warning' : 'tone'">{{
-          item.important ? 'Wichtig' : 'Information'
-        }}</Badge>
+        <UBadge
+          :color="item.important ? 'warning' : 'primary'"
+          variant="subtle"
+          :class="!item.important ? 'bg-tone/15 text-tone ring-tone/30' : undefined"
+          >{{ item.important ? 'Wichtig' : 'Information' }}</UBadge
+        >
       </div>
       <div class="flex flex-wrap items-center gap-1">
-        <Button size="sm" shape="pill" variant="ghost" @click="copyLink">
-          <Check v-if="copied" class="size-3.5" aria-hidden="true" />
-          <Link2 v-else class="size-3.5" aria-hidden="true" />
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          class="rounded-full"
+          :icon="copied ? 'i-lucide-check' : 'i-lucide-link-2'"
+          @click="copyLink"
+        >
           {{ copied ? 'Link kopiert' : 'Link kopieren' }}
-        </Button>
-        <Button size="sm" shape="pill" variant="ghost" @click="overrideEnglish = !english">{{
-          english ? 'Deutsch' : 'English'
-        }}</Button>
+        </UButton>
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          class="rounded-full"
+          @click="overrideEnglish = !english"
+          >{{ english ? 'Deutsch' : 'English' }}</UButton
+        >
       </div>
     </div>
     <div :lang="english ? 'en' : 'de'">
@@ -95,13 +107,14 @@ async function copyLink() {
     </div>
     <footer class="flex flex-wrap items-center justify-between gap-2">
       <p class="text-sm text-muted-foreground tabular-nums">{{ displayRange(item) }}</p>
-      <Button
-        :variant="item.acknowledged_at ? 'secondary' : 'tinted'"
-        shape="pill"
+      <UButton
+        :color="item.acknowledged_at ? 'neutral' : 'primary'"
+        variant="soft"
+        class="rounded-full"
         :disabled="busy || !!item.acknowledged_at"
         @click="$emit('acknowledge', item)"
-        >{{ item.acknowledged_at ? 'Bestätigt' : 'Gelesen bestätigen' }}</Button
+        >{{ item.acknowledged_at ? 'Bestätigt' : 'Gelesen bestätigen' }}</UButton
       >
     </footer>
-  </Card>
+  </UCard>
 </template>

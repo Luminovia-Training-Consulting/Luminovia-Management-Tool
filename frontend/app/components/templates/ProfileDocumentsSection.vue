@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { Eye, FileText } from 'lucide-vue-next'
 import ProfileDocumentsCard from '~/components/organisms/ProfileDocumentsCard.vue'
 import ProfileQualificationsCard from '~/components/organisms/ProfileQualificationsCard.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useProfileEvidence } from '~/composables/useProfileEvidence'
@@ -366,11 +362,19 @@ onScopeDispose(() => {
       @retry-topics="retryTopics"
       @open-history="emit('open-history', $event)"
     />
-    <Alert v-if="deleteNotice" tone="success">
-      {{ deleteNotice }}
-      <NuxtLink to="/files" class="ms-1 underline underline-offset-2">Zum Dateiarchiv</NuxtLink>
-    </Alert>
-    <Alert v-if="deleteError && !pendingDelete" tone="destructive">{{ deleteError }}</Alert>
+    <UAlert v-if="deleteNotice" role="status" color="success" variant="subtle">
+      <template #description>
+        {{ deleteNotice }}
+        <NuxtLink to="/files" class="ms-1 underline underline-offset-2">Zum Dateiarchiv</NuxtLink>
+      </template>
+    </UAlert>
+    <UAlert
+      v-if="deleteError && !pendingDelete"
+      role="alert"
+      color="error"
+      variant="subtle"
+      :title="deleteError"
+    />
     <ProfileDocumentsCard
       v-for="(label, kind) in labels"
       :key="kind"
@@ -402,80 +406,99 @@ onScopeDispose(() => {
       v-if="previewableFiles.length"
       class="flex flex-wrap items-center gap-2 rounded-2xl border border-hairline/80 bg-surface-muted/35 p-3 text-sm"
     >
-      <FileText class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span class="text-xs font-medium text-muted-foreground">Schnellvorschau:</span>
-      <Button
+      <UButton
         v-for="file in previewableFiles"
         :key="'prev-' + file.id"
         type="button"
         size="sm"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        icon="i-lucide-eye"
+        class="rounded-full"
         @click="openPreview(file)"
       >
-        <Eye aria-hidden="true" />{{ file.original_name }}
-      </Button>
+        {{ file.original_name }}
+      </UButton>
     </div>
     <p class="text-xs text-muted-foreground">
       Entfernte persönliche Dokumente können im
       <NuxtLink to="/files" class="underline underline-offset-2">Dateiarchiv unter Dateien</NuxtLink>
       wiederhergestellt werden.
     </p>
-    <Dialog
+    <UModal
       v-if="previewOpen"
       :open="previewOpen"
       :title="previewTitle || 'Vorschau'"
-      class="max-h-[min(92dvh,56rem)] w-[min(72rem,calc(100%-2rem))]"
+      :ui="{ content: 'max-h-[min(92dvh,56rem)] w-[min(72rem,calc(100%-2rem))] max-w-none' }"
       @update:open="closePreview"
     >
-      <div class="grid gap-3">
-        <Alert v-if="previewError" tone="destructive">{{ previewError }}</Alert>
-        <p v-else-if="previewBusy" role="status" class="py-12 text-center text-sm text-muted-foreground">
-          Vorschau wird geladen …
-        </p>
-        <div
-          v-else-if="previewImage"
-          class="flex justify-center rounded-xl border border-hairline bg-surface-muted/40 p-3"
-        >
-          <img
-            :src="previewImage"
-            :alt="previewTitle"
-            class="max-h-[70dvh] max-w-full rounded-md object-contain"
+      <template #body>
+        <div class="grid gap-3">
+          <UAlert v-if="previewError" role="alert" color="error" variant="subtle" :title="previewError" />
+          <p v-else-if="previewBusy" role="status" class="py-12 text-center text-sm text-muted-foreground">
+            Vorschau wird geladen …
+          </p>
+          <div
+            v-else-if="previewImage"
+            class="flex justify-center rounded-xl border border-hairline bg-surface-muted/40 p-3"
+          >
+            <img
+              :src="previewImage"
+              :alt="previewTitle"
+              class="max-h-[70dvh] max-w-full rounded-md object-contain"
+            />
+          </div>
+          <!-- Omit sandbox because browsers disable their native PDF viewer inside sandboxed iframes; only verified %PDF- blobs reach this frame. -->
+          <iframe
+            v-else-if="previewUrl"
+            :src="previewUrl"
+            :title="previewTitle"
+            referrerpolicy="no-referrer"
+            class="h-[72dvh] w-full rounded-xl border border-hairline bg-card"
           />
         </div>
-        <!-- Omit sandbox because browsers disable their native PDF viewer inside sandboxed iframes; only verified %PDF- blobs reach this frame. -->
-        <iframe
-          v-else-if="previewUrl"
-          :src="previewUrl"
-          :title="previewTitle"
-          referrerpolicy="no-referrer"
-          class="h-[72dvh] w-full rounded-xl border border-hairline bg-card"
-        />
-      </div>
+      </template>
       <template #footer>
-        <div class="flex justify-end">
-          <Button @click="closePreview(false)">Schließen</Button>
+        <div class="flex w-full justify-end">
+          <UButton color="primary" variant="solid" @click="closePreview(false)">Schließen</UButton>
         </div>
       </template>
-    </Dialog>
-    <Dialog
+    </UModal>
+    <UModal
       v-if="pendingDelete"
       :open="true"
       title="Dokument archivieren?"
       :description="`Möchtest du „${pendingDelete.original_name}“ ins Dateiarchiv verschieben?`"
+      :dismissible="!deleting"
       @update:open="!deleting && !$event && (pendingDelete = undefined)"
     >
-      <Alert v-if="deleteError" tone="destructive">{{ deleteError }}</Alert>
+      <template v-if="deleteError" #body>
+        <UAlert role="alert" color="error" variant="subtle" :title="deleteError" />
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="!!deleting" @click="pendingDelete = undefined">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="!!deleting"
+            @click="pendingDelete = undefined"
+          >
             Abbrechen
-          </Button>
-          <Button variant="destructive" shape="pill" :disabled="!!deleting" @click="confirmDeleteFile">
+          </UButton>
+          <UButton
+            color="error"
+            variant="solid"
+            class="rounded-full"
+            :disabled="!!deleting"
+            @click="confirmDeleteFile"
+          >
             {{ deleting ? 'Wird archiviert …' : 'Archivieren bestätigen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </div>
 </template>

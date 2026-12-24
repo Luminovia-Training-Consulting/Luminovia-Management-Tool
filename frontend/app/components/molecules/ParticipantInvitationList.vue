@@ -1,11 +1,7 @@
 <script setup lang="ts">
-import { Building2, Check, Mail, UserCheck } from 'lucide-vue-next'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import type { ParticipantInvitation } from '~/lib/participant-invitations'
 import { formatDateDe } from '~/lib/format-cache'
+import { portalCardClass } from '~/lib/tones'
 
 defineProps<{
   invitations: readonly ParticipantInvitation[]
@@ -24,18 +20,20 @@ function formatExpiry(value: string) {
 </script>
 
 <template>
-  <Card
+  <UCard
     v-if="invitations.length || notice || error"
-    accent="mint"
-    class="grid min-w-0 gap-3 rounded-2xl p-4 text-sm"
+    :class="portalCardClass({ accent: 'mint' })"
+    :ui="{ body: 'grid min-w-0 gap-3 p-4 text-sm' }"
   >
     <div class="flex flex-wrap items-center gap-2">
-      <Building2 class="size-4 text-tone" aria-hidden="true" />
+      <UIcon name="i-lucide-building-2" class="size-4 text-tone" aria-hidden="true" />
       <h3 class="font-display font-semibold">Offene Unternehmenseinladungen</h3>
-      <Badge v-if="invitations.length" variant="info" class="tabular-nums">{{ invitations.length }}</Badge>
+      <UBadge v-if="invitations.length" color="info" variant="subtle" class="tabular-nums">{{
+        invitations.length
+      }}</UBadge>
     </div>
-    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+    <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
+    <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     <ul v-if="invitations.length" class="divide-y divide-hairline/80">
       <li
         v-for="item in invitations"
@@ -45,19 +43,27 @@ function formatExpiry(value: string) {
         <div class="grid min-w-0 gap-1 wrap-anywhere">
           <strong class="font-medium">{{ item.organisation_name }}</strong>
           <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-            <Badge variant="outline">
-              <Mail v-if="item.source === 'email'" class="size-3" aria-hidden="true" />
-              <UserCheck v-else class="size-3" aria-hidden="true" />
+            <UBadge color="neutral" variant="outline" class="gap-1">
+              <UIcon
+                :name="item.source === 'email' ? 'i-lucide-mail' : 'i-lucide-user-check'"
+                class="size-3"
+                aria-hidden="true"
+              />
               {{ item.source === 'email' ? 'E-Mail-Einladung' : 'Luminovia-ID' }}
-            </Badge>
+            </UBadge>
             <span>Gültig bis {{ formatExpiry(item.expires_at) }}</span>
           </div>
         </div>
-        <Button size="sm" shape="pill" :disabled="Boolean(busyId)" @click="$emit('accept', item)">
-          <Check class="size-4" aria-hidden="true" />
+        <UButton
+          size="sm"
+          icon="i-lucide-check"
+          class="rounded-full"
+          :disabled="Boolean(busyId)"
+          @click="$emit('accept', item)"
+        >
           {{ busyId === item.organisation_id ? 'Wird bestätigt …' : 'Einladung annehmen' }}
-        </Button>
+        </UButton>
       </li>
     </ul>
-  </Card>
+  </UCard>
 </template>

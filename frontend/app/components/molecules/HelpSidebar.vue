@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { ArrowRight, BookOpen } from 'lucide-vue-next'
+import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import { toneAt, toneClass } from '~/lib/tones'
 import { cn } from '~/lib/utils'
 import type { GuideArea, GuideModule } from '../../../shared/help/guide'
@@ -28,6 +27,10 @@ const emit = defineEmits<{
 }>()
 
 const word = (de: string, en: string) => (props.lang === 'de' ? de : en)
+const areaItems = computed(() => [
+  selectItem(word('Alle Bereiche', 'All areas'), ''),
+  ...props.availableAreas.map((id) => selectItem(word(...props.areas[id]), id)),
+])
 </script>
 
 <template>
@@ -38,16 +41,14 @@ const word = (de: string, en: string) => (props.lang === 'de' ? de : en)
       :placeholder="word('Kurs, Passwort, Webhook', 'Course, password, webhook')"
       maxlength="160"
     />
-    <Select
-      :model-value="activeArea"
+    <USelect
+      :model-value="toSelectValue(activeArea)"
+      :items="areaItems"
+      value-key="value"
+      label-key="label"
       :aria-label="word('Bereich', 'Area')"
-      @update:model-value="emit('change-area', $event)"
-    >
-      <option value="">{{ word('Alle Bereiche', 'All areas') }}</option>
-      <option v-for="id in availableAreas" :key="id" :value="id">
-        {{ word(...areas[id]) }}
-      </option>
-    </Select>
+      @update:model-value="emit('change-area', fromSelectValue($event) || undefined)"
+    />
     <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
       <p role="status" aria-live="polite">
         {{ results.length }}
@@ -58,24 +59,36 @@ const word = (de: string, en: string) => (props.lang === 'de' ? de : en)
           )
         }}
       </p>
-      <Button v-if="hasActiveFilters" variant="ghost" size="sm" shape="pill" @click="emit('reset-filters')">{{
-        word('Filter zurücksetzen', 'Clear filters')
-      }}</Button>
+      <UButton
+        v-if="hasActiveFilters"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        class="rounded-full"
+        @click="emit('reset-filters')"
+        >{{ word('Filter zurücksetzen', 'Clear filters') }}</UButton
+      >
     </div>
-    <Button variant="tinted" shape="pill" as-child>
-      <a
-        :href="linkHref({ topic: 'troubleshooting' })"
-        @click.prevent="emit('navigate', { topic: 'troubleshooting' })"
-        >{{ word('Probleme lösen', 'Troubleshooting') }}</a
-      >
-    </Button>
-    <Button v-if="matchesErrorCode" variant="accent" shape="pill" size="sm" as-child>
-      <a
-        :href="linkHref({ topic: 'troubleshooting' })"
-        @click.prevent="emit('navigate', { topic: 'troubleshooting' })"
-        >{{ word('Fehlercodes 401/42501/429/502–504 öffnen', 'Open error codes 401/42501/429/502–504') }}</a
-      >
-    </Button>
+    <UButton
+      color="primary"
+      variant="soft"
+      class="w-full justify-center rounded-full"
+      :to="linkHref({ topic: 'troubleshooting' })"
+      @click.prevent="emit('navigate', { topic: 'troubleshooting' })"
+      >{{ word('Probleme lösen', 'Troubleshooting') }}</UButton
+    >
+    <UButton
+      v-if="matchesErrorCode"
+      color="warning"
+      variant="soft"
+      size="sm"
+      class="w-full justify-center rounded-full border border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
+      :to="linkHref({ topic: 'troubleshooting' })"
+      @click.prevent="emit('navigate', { topic: 'troubleshooting' })"
+      >{{
+        word('Fehlercodes 401/42501/429/502–504 öffnen', 'Open error codes 401/42501/429/502–504')
+      }}</UButton
+    >
     <ul class="grid max-h-72 gap-2.5 overflow-y-auto pe-1 lg:max-h-[65dvh]">
       <li v-for="({ item }, index) in results" :key="item.id">
         <a
@@ -92,7 +105,7 @@ const word = (de: string, en: string) => (props.lang === 'de' ? de : en)
           @click.prevent="emit('navigate', { area: activeArea || undefined, topic: item.id })"
         >
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-tone/15 text-tone">
-            <BookOpen class="size-4" aria-hidden="true" />
+            <UIcon name="i-lucide-book-open" class="size-4" aria-hidden="true" />
           </span>
           <span class="grid min-w-0 flex-1 gap-0.5">
             <strong class="font-display font-semibold text-foreground wrap-anywhere">{{
@@ -100,7 +113,8 @@ const word = (de: string, en: string) => (props.lang === 'de' ? de : en)
             }}</strong>
             <span class="line-clamp-2 text-xs text-muted-foreground">{{ item.summary[lang] }}</span>
           </span>
-          <ArrowRight
+          <UIcon
+            name="i-lucide-arrow-right"
             aria-hidden="true"
             class="mt-1 size-4 shrink-0 text-tone transition-transform duration-150 group-hover:translate-x-0.5"
           />

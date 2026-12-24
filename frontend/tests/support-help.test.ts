@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import USelect from '@nuxt/ui/components/Select.vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import HelpBrowser from '../app/components/organisms/HelpBrowser.vue'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -143,9 +145,12 @@ describe('HelpBrowser organism', () => {
     })
     expect(resolveTarget).toHaveBeenCalledWith('/finance')
     expect(linked.text()).toContain('Bereich öffnen')
-    await linked.get('select').setValue('finance')
+    const areaSelect = linked.getComponent(USelect)
+    areaSelect.vm.$emit('update:modelValue', 'finance')
+    await nextTick()
     expect(linked.emitted('navigate')?.at(-1)).toEqual([{ area: 'finance', topic: 'finance' }])
-    await linked.get('select').setValue('communication')
+    areaSelect.vm.$emit('update:modelValue', 'communication')
+    await nextTick()
     expect(linked.emitted('navigate')?.at(-1)).toEqual([{ area: 'communication', topic: undefined }])
     linked.unmount()
   })

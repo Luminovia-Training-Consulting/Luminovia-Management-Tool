@@ -3,7 +3,6 @@ import { navigateTo } from '#app'
 import PeopleRow from '~/components/molecules/PeopleRow.vue'
 import PeopleRowActions from '~/components/organisms/PeopleRowActions.vue'
 import PeopleAccountExtras from '~/components/templates/PeopleAccountExtras.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 import { apiAllowed, editProfileAllowed } from '~/lib/managed-account'
 import { activationAllowed, evidenceAllowed, type PeopleContext } from '~/lib/people-details'
 import { canResend, type Person, type SendResult } from '~/lib/people-directory'
@@ -77,11 +76,11 @@ function openContracts(personId: string) {
           class="flex shrink-0 items-center pt-5 pl-4"
           :class="person.account && !person.account.active ? 'self-stretch bg-danger/5' : undefined"
         >
-          <Checkbox
+          <UCheckbox
             :model-value="Boolean(selectedIds?.includes(person.id))"
             :disabled="blocked || (Boolean(person.account) && person.id === actor)"
             :aria-label="(person.display_name || person.luminovia_user_id || person.id) + ' auswählen'"
-            @update:model-value="$emit('toggle-select', person.id, Boolean($event))"
+            @update:model-value="$emit('toggle-select', person.id, $event === true)"
           />
         </div>
         <PeopleRow

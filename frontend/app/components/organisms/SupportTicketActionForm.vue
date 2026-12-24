@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
+import { acceptedFiles } from '~/lib/document-upload'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import {
   actions,
   adminOverrideTransitions,
@@ -14,13 +17,6 @@ import {
   type SupportTicket,
   type TicketEdit,
 } from '~/lib/support'
-import { acceptedFiles } from '~/lib/document-upload'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 
 const props = defineProps<{
   action: Action
@@ -67,6 +63,22 @@ const statusChoices = computed(() => {
   }))
   return [...normal, ...overrides]
 })
+const statusItems = computed(() =>
+  statusChoices.value.map((option) =>
+    selectItem(`${states[option.status]}${option.override ? ' (Admin-Überschreibung)' : ''}`, option.status),
+  ),
+)
+const assigneeItems = computed(() => [
+  selectItem('Nicht zugewiesen', ''),
+  ...props.context.staff.map((person) => selectItem(person.name, person.id)),
+])
+const priorityItems = Object.entries(priorities).map(([key, label]) => selectItem(label, key))
+function relationItems(source: (typeof relations)[number][1]) {
+  return [
+    selectItem('Keine Verknüpfung', ''),
+    ...props.context[source].map((item) => selectItem(item.label, item.id)),
+  ]
+}
 const selectedStatusIsOverride = computed(
   () => props.action === 'status' && needsAdminOverride(props.reviewed.status, props.edit.status),
 )
@@ -85,9 +97,9 @@ function applyReasonPreset(text: string) {
   patch({ reason: text })
 }
 
-function patchRelation(key: (typeof relations)[number][0], value: string | undefined) {
+function patchRelation(key: (typeof relations)[number][0], value: unknown) {
   const next = { ...props.edit }
-  next[key] = value ?? ''
+  next[key] = fromSelectValue(value)
   emit('update:edit', next)
 }
 </script>
@@ -106,103 +118,111 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
         aria-label="Textbausteine"
       >
         <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
-        <Button
+        <UButton
           v-for="preset in action === 'reply' ? staffReplyPresets : internalNotePresets"
           :key="preset"
           type="button"
           size="sm"
-          shape="pill"
+          color="neutral"
           variant="outline"
-          class="h-auto px-2.5 py-1 text-left text-xs whitespace-normal"
+          class="h-auto rounded-full px-2.5 py-1 text-left text-xs whitespace-normal"
           :disabled="busy"
           @click="insertPreset(preset)"
         >
           {{ preset }}
-        </Button>
+        </UButton>
       </div>
       <label class="grid gap-1 text-sm font-medium"
         >{{ action === 'reply' ? 'Öffentliche Antwort' : 'Nur für das Supportteam'
-        }}<Textarea
+        }}<UTextarea
           :model-value="edit.body"
           required
-          maxlength="12000"
-          rows="5"
+          :maxlength="12000"
+          :rows="5"
           :disabled="busy"
-          @update:model-value="patch({ body: $event ?? '' })"
+          class="w-full"
+          @update:model-value="patch({ body: String($event ?? '') })"
       /></label>
     </template>
     <template v-if="action === 'status' || action === 'reopen'">
       <label v-if="action === 'status'" class="grid gap-1 text-sm font-medium"
-        >Neuer Status<Select
-          :model-value="edit.status"
+        >Neuer Status<USelect
+          :model-value="toSelectValue(edit.status)"
+          :items="statusItems"
+          value-key="value"
+          label-key="label"
           :disabled="busy"
-          @update:model-value="patch({ status: $event ?? '' })"
-          ><option v-for="option in statusChoices" :key="option.status" :value="option.status">
-            {{ states[option.status] }}{{ option.override ? ' (Admin-Überschreibung)' : '' }}
-          </option></Select
-        ></label
-      >
-      <Alert v-if="selectedStatusIsOverride" tone="warning">
-        Dieser direkte Statuswechsel überspringt Zwischenschritte (Admin-Überschreibung). Bitte Begründung
-        angeben.
-      </Alert>
+          class="w-full"
+          @update:model-value="patch({ status: fromSelectValue($event) })"
+      /></label>
+      <UAlert
+        v-if="selectedStatusIsOverride"
+        color="warning"
+        variant="subtle"
+        role="status"
+        description="Dieser direkte Statuswechsel überspringt Zwischenschritte (Admin-Überschreibung). Bitte Begründung angeben."
+      />
       <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Begründungsvorlagen">
         <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
-        <Button
+        <UButton
           v-for="preset in supportReasonPresets"
           :key="preset"
           type="button"
           size="sm"
-          shape="pill"
+          color="neutral"
           variant="outline"
-          class="h-auto px-2.5 py-1 text-xs"
+          class="h-auto rounded-full px-2.5 py-1 text-xs"
           :disabled="busy"
           @click="applyReasonPreset(preset)"
         >
           {{ preset }}
-        </Button>
+        </UButton>
       </div>
       <label class="grid gap-1 text-sm font-medium"
-        >Begründung<Textarea
+        >Begründung<UTextarea
           :model-value="edit.reason"
-          maxlength="2000"
+          :maxlength="2000"
           required
           :disabled="busy"
-          @update:model-value="patch({ reason: $event ?? '' })"
+          class="w-full"
+          @update:model-value="patch({ reason: String($event ?? '') })"
       /></label>
     </template>
     <label v-if="action === 'assign'" class="grid gap-1 text-sm font-medium"
-      >Zuständig<Select
-        :model-value="edit.assignee"
+      >Zuständig<USelect
+        :model-value="toSelectValue(edit.assignee)"
+        :items="assigneeItems"
+        value-key="value"
+        label-key="label"
         :disabled="busy"
-        @update:model-value="patch({ assignee: $event ?? '' })"
-        ><option value="">Nicht zugewiesen</option>
-        <option v-for="person in context.staff" :key="person.id" :value="person.id">
-          {{ person.name }}
-        </option></Select
-      ></label
-    >
+        class="w-full"
+        @update:model-value="patch({ assignee: fromSelectValue($event) })"
+    /></label>
     <label v-if="action === 'priority'" class="grid gap-1 text-sm font-medium"
-      >Priorität<Select
-        :model-value="edit.priority"
+      >Priorität<USelect
+        :model-value="toSelectValue(edit.priority)"
+        :items="priorityItems"
+        value-key="value"
+        label-key="label"
         :disabled="busy"
-        @update:model-value="patch({ priority: $event ?? '' })"
-        ><option v-for="(label, key) in priorities" :key="key" :value="key">{{ label }}</option></Select
-      ></label
-    >
+        class="w-full"
+        @update:model-value="patch({ priority: fromSelectValue($event) })"
+    /></label>
     <template v-if="action === 'links'"
       ><label v-for="[key, source, label] in relations" :key="key" class="grid gap-1 text-sm font-medium"
         >{{ label
-        }}<Select :model-value="edit[key]" :disabled="busy" @update:model-value="patchRelation(key, $event)"
-          ><option value="">Keine Verknüpfung</option>
-          <option v-for="item in context[source]" :key="item.id" :value="item.id">
-            {{ item.label }}
-          </option></Select
-        ></label
-      ></template
-    >
+        }}<USelect
+          :model-value="toSelectValue(edit[key])"
+          :items="relationItems(source)"
+          value-key="value"
+          label-key="label"
+          :disabled="busy"
+          class="w-full"
+          @update:model-value="patchRelation(key, $event)"
+      /></label>
+    </template>
     <template v-if="action === 'attach'">
-      <FilePicker
+      <PortalFilePicker
         label="Anhang auswählen"
         :accept="acceptedFiles"
         :disabled="busy"
@@ -213,35 +233,46 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
         Die Datei wird unter deinen persönlichen Materialien gespeichert und anschließend mit dem Ticket
         verknüpft.
       </p>
-      <Button
+      <UButton
         v-if="staff"
+        type="button"
         :aria-pressed="edit.internal"
+        color="neutral"
         variant="outline"
         :disabled="busy"
         @click="patch({ internal: !edit.internal })"
-        >{{ edit.internal ? 'Nur für das Supportteam' : 'Für alle Ticketbeteiligten' }}</Button
+        >{{ edit.internal ? 'Nur für das Supportteam' : 'Für alle Ticketbeteiligten' }}</UButton
       >
     </template>
     <template v-if="action === 'delete'">
-      <Alert tone="destructive">
-        Das Ticket sowie alle zugehörigen Nachrichten, Anhänge und Verlaufsdaten werden unwiderruflich
-        gelöscht. Es gibt keinen Papierkorb.
-      </Alert>
+      <UAlert
+        color="error"
+        variant="subtle"
+        role="alert"
+        description="Das Ticket sowie alle zugehörigen Nachrichten, Anhänge und Verlaufsdaten werden unwiderruflich gelöscht. Es gibt keinen Papierkorb."
+      />
       <label class="grid gap-1 text-sm font-medium"
-        >Begründung (mindestens 5 Zeichen)<Textarea
+        >Begründung (mindestens 5 Zeichen)<UTextarea
           :model-value="edit.reason"
-          minlength="5"
-          maxlength="2000"
+          :minlength="5"
+          :maxlength="2000"
           required
           :disabled="busy"
-          @update:model-value="patch({ reason: $event ?? '' })"
+          class="w-full"
+          @update:model-value="patch({ reason: String($event ?? '') })"
       /></label>
-      <Checkbox v-model="deleteConfirmed" :disabled="busy">Endgültige Löschung bestätigen</Checkbox>
+      <UCheckbox
+        :model-value="deleteConfirmed"
+        :disabled="busy"
+        label="Endgültige Löschung bestätigen"
+        @update:model-value="deleteConfirmed = $event === true"
+      />
     </template>
     <div class="flex flex-wrap gap-2">
-      <Button
+      <UButton
         type="submit"
-        :variant="action === 'delete' ? 'destructive' : 'default'"
+        :color="action === 'delete' ? 'error' : 'primary'"
+        variant="solid"
         :disabled="
           busy ||
           loading ||
@@ -259,9 +290,11 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
               : action === 'delete'
                 ? 'Ticket endgültig löschen'
                 : 'Änderung bestätigen'
-        }}</Button
+        }}</UButton
       >
-      <Button variant="outline" :disabled="busy" @click="emit('cancel')">Abbrechen</Button>
+      <UButton type="button" color="neutral" variant="outline" :disabled="busy" @click="emit('cancel')"
+        >Abbrechen</UButton
+      >
     </div>
   </form>
 </template>

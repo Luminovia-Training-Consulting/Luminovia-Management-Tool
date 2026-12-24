@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { RouterLink } from 'vue-router'
-import Button from '~/components/ui/Button.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 
 const emit = defineEmits<{ submit: [term: string] }>()
@@ -32,9 +30,9 @@ function submit() {
       enterkeyhint="search"
       class="min-w-48 flex-1"
     />
-    <Button v-if="hasTerm" type="submit" shape="pill">Suchen</Button>
-    <Button v-else as-child variant="tinted" shape="pill">
-      <RouterLink to="/search">Erweiterte Suche</RouterLink>
-    </Button>
+    <UButton v-if="hasTerm" type="submit" class="rounded-full">Suchen</UButton>
+    <UButton v-else to="/search" color="primary" variant="subtle" class="rounded-full">
+      Erweiterte Suche
+    </UButton>
   </form>
 </template>

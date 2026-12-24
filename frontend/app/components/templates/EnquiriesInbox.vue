@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { BookOpen, Building2, Download, FileJson, Filter, MoreHorizontal, UserCheck } from 'lucide-vue-next'
 import { useRoute, useRouter } from '#app'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { z } from 'zod'
@@ -9,16 +9,6 @@ import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CasePagination from '~/components/molecules/CasePagination.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
-import Label from '~/components/ui/Label.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
@@ -33,18 +23,29 @@ import {
   type EnquiryContext,
 } from '~/lib/enquiry-desk'
 import { shortInstant } from '~/lib/review-command'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 
 const EnquiryDetail = defineAsyncComponent(() => import('~/components/templates/EnquiryDetail.vue'))
 
-const mobileNavItems: MenuActionItem[] = [
-  { key: '/courses', label: 'Kurse', icon: BookOpen },
-  { key: '/companies', label: 'Unternehmen / Self-Service', icon: Building2 },
-  { key: '/courses/exchange', label: 'Kursimport & Export', icon: FileJson },
-]
-
 const route = useRoute()
 const router = useRouter()
-const id = computed(() => String(route.params.id || ''))
+const mobileNavItems: DropdownMenuItem[][] = [
+  [
+    { label: 'Kurse', icon: 'i-lucide-book-open', onSelect: () => void router.push('/courses') },
+    {
+      label: 'Unternehmen / Self-Service',
+      icon: 'i-lucide-building-2',
+      onSelect: () => void router.push('/companies'),
+    },
+    {
+      label: 'Kursimport & Export',
+      icon: 'i-lucide-file-json',
+      onSelect: () => void router.push('/courses/exchange'),
+    },
+  ],
+]
+const id = computed(() => String(('id' in route.params ? route.params.id : '') || ''))
 const { permissions, session } = usePortalAuth()
 const actorId = computed(() => session.value?.user.id ?? '')
 const permitted = computed(() => permissions.value.includes('organisations.manage'))
@@ -369,12 +370,31 @@ async function submitBulkTriage() {
   }
 }
 
-function statusVariant(value: keyof typeof statuses) {
+function statusColor(value: keyof typeof statuses) {
   if (value === 'converted') return 'success'
-  if (value === 'closed') return 'secondary'
+  if (value === 'closed') return 'neutral'
   if (value === 'reviewing') return 'info'
   return 'warning'
 }
+const sortItems: PortalSelectItem[] = [
+  selectItem('Neueste zuerst', 'newest'),
+  selectItem('Älteste zuerst', 'oldest'),
+  selectItem('Zuletzt aktualisiert', 'updated'),
+  selectItem('Unternehmen (A–Z)', 'company'),
+]
+function setSortBy(value: unknown) {
+  if (value === 'newest' || value === 'oldest' || value === 'updated' || value === 'company') {
+    sortBy.value = value
+  }
+}
+const bulkAssigneeItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Nicht zugewiesen', ''),
+  ...(directory.value?.staff ?? []).map((person) => selectItem(person.label, person.id)),
+])
+const bulkStatusItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Status auswählen', ''),
+  ...commonNextStatuses.value.map((nextStatus) => selectItem(statuses[nextStatus], nextStatus)),
+])
 </script>
 
 <template>
@@ -389,55 +409,73 @@ function statusVariant(value: keyof typeof statuses) {
       description="Neue Schulungsanfragen sichten, zuweisen und in Kursentwürfe überführen. Unternehmen können Kurse und JSON-Daten auch selbst über Kurse bzw. Kursimport hochladen."
     >
       <template #actions>
-        <Button
+        <UButton
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          icon="i-lucide-download"
+          class="rounded-full"
           :disabled="!visibleItems.length"
           @click="exportEnquiriesCsv"
         >
-          <Download class="size-4" aria-hidden="true" />
           {{ selectedIds.length ? `Auswahl als CSV (${selectedIds.length})` : 'CSV exportieren' }}
-        </Button>
-        <Button
+        </UButton>
+        <UButton
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          icon="i-lucide-download"
+          class="rounded-full"
           :disabled="!visibleItems.length"
           @click="exportEnquiriesJson"
         >
-          <Download class="size-4" aria-hidden="true" />
           {{ selectedIds.length ? `Auswahl als JSON (${selectedIds.length})` : 'JSON exportieren' }}
-        </Button>
-        <DropdownMenu label="Weitere Bereiche" :items="mobileNavItems" @select="router.push($event)">
-          <template #trigger>
-            <Button variant="outline" size="sm" shape="pill" class="sm:hidden">
-              <MoreHorizontal class="size-4" aria-hidden="true" />
-              Mehr
-            </Button>
-          </template>
-        </DropdownMenu>
-        <Button variant="outline" size="sm" shape="pill" class="hidden sm:inline-flex" as-child>
-          <RouterLink to="/courses">
-            <BookOpen class="size-4" aria-hidden="true" />
-            Kurse
-          </RouterLink>
-        </Button>
-        <Button variant="outline" size="sm" shape="pill" class="hidden sm:inline-flex" as-child>
-          <RouterLink to="/companies">
-            <Building2 class="size-4" aria-hidden="true" />
-            Unternehmen / Self-Service
-          </RouterLink>
-        </Button>
-        <Button variant="outline" size="sm" shape="pill" class="hidden sm:inline-flex" as-child>
-          <RouterLink to="/courses/exchange">
-            <FileJson class="size-4" aria-hidden="true" />
-            Kursimport &amp; Export
-          </RouterLink>
-        </Button>
+        </UButton>
+        <UDropdownMenu :items="mobileNavItems" :content="{ align: 'end' }">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-ellipsis"
+            class="rounded-full sm:hidden"
+            aria-label="Weitere Bereiche"
+          >
+            Mehr
+          </UButton>
+        </UDropdownMenu>
+        <UButton
+          to="/courses"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-book-open"
+          class="hidden rounded-full sm:inline-flex"
+        >
+          Kurse
+        </UButton>
+        <UButton
+          to="/companies"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-building-2"
+          class="hidden rounded-full sm:inline-flex"
+        >
+          Unternehmen / Self-Service
+        </UButton>
+        <UButton
+          to="/courses/exchange"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-file-json"
+          class="hidden rounded-full sm:inline-flex"
+        >
+          Kursimport &amp; Export
+        </UButton>
       </template>
     </PageHeader>
-    <Card accent="blue" class="space-y-3 rounded-2xl">
+    <UCard :class="[portalCardClass({ accent: 'blue' }), 'rounded-2xl']" :ui="{ body: 'space-y-3' }">
       <form
         role="search"
         class="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)_auto]"
@@ -447,53 +485,67 @@ function statusVariant(value: keyof typeof statuses) {
           <SearchField v-model="term" label="Unternehmen oder Thema" maxlength="200" autocomplete="off" />
         </FieldLabel>
         <FieldLabel label="Sortierung">
-          <Select v-model="sortBy" aria-label="Sortierung">
-            <option value="newest">Neueste zuerst</option>
-            <option value="oldest">Älteste zuerst</option>
-            <option value="updated">Zuletzt aktualisiert</option>
-            <option value="company">Unternehmen (A–Z)</option>
-          </Select>
+          <USelect
+            :model-value="sortBy"
+            :items="sortItems"
+            value-key="value"
+            label-key="label"
+            aria-label="Sortierung"
+            class="w-full"
+            @update:model-value="setSortBy"
+          />
         </FieldLabel>
-        <Button type="submit" shape="pill" :disabled="!request"><Filter aria-hidden="true" />Filtern</Button>
+        <UButton
+          type="submit"
+          color="primary"
+          variant="solid"
+          icon="i-lucide-filter"
+          class="rounded-full"
+          :disabled="!request"
+          >Filtern</UButton
+        >
       </form>
       <div role="group" aria-label="Status schnell filtern" class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           type="button"
           size="sm"
-          shape="pill"
-          :variant="filter.status === '' ? 'tinted' : 'outline'"
+          :color="filter.status === '' ? 'primary' : 'neutral'"
+          :variant="filter.status === '' ? 'soft' : 'outline'"
+          class="rounded-full"
           :aria-pressed="filter.status === ''"
           :disabled="!request"
           @click="selectStatusChip('')"
-          >Alle</Button
+          >Alle</UButton
         >
-        <Button
+        <UButton
           v-for="(label, key) in statuses"
           :key="key"
           type="button"
           size="sm"
-          shape="pill"
-          :variant="filter.status === key ? 'tinted' : 'outline'"
+          :color="filter.status === key ? 'primary' : 'neutral'"
+          :variant="filter.status === key ? 'soft' : 'outline'"
+          class="rounded-full"
           :aria-pressed="filter.status === key"
           :disabled="!request"
           @click="selectStatusChip(key)"
-          >{{ label }}</Button
+          >{{ label }}</UButton
         >
-        <Button
+        <UButton
           type="button"
           size="sm"
-          shape="pill"
-          :variant="unassignedOnly ? 'secondary' : 'outline'"
+          color="neutral"
+          :variant="unassignedOnly ? 'soft' : 'outline'"
+          class="rounded-full"
           :aria-pressed="unassignedOnly"
           @click="unassignedOnly = !unassignedOnly"
         >
           Nicht zugewiesen
           <span v-if="inbox" class="text-xs opacity-75 tabular-nums">{{ unassignedCount }}</span>
-        </Button>
+        </UButton>
       </div>
-    </Card>
-    <Alert v-if="bulkNotice" tone="success">{{ bulkNotice }}</Alert>
-    <Alert v-if="bulkError" tone="destructive">{{ bulkError }}</Alert>
+    </UCard>
+    <UAlert v-if="bulkNotice" color="success" variant="soft" role="status" :description="bulkNotice" />
+    <UAlert v-if="bulkError" color="error" variant="soft" role="alert" :description="bulkError" />
     <AsyncState
       v-if="!online"
       state="unavailable"
@@ -509,53 +561,76 @@ function statusVariant(value: keyof typeof statuses) {
         aria-label="Sammelaktionen für Anfragen"
       >
         <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
-        <Button
+        <UButton
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="bulkBusy || selectedIds.length === visibleItems.length"
           @click="selectAllVisible"
         >
           Alle auswählen
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="selectedIds.length"
           size="sm"
+          color="neutral"
           variant="ghost"
-          shape="pill"
+          class="rounded-full"
           :disabled="bulkBusy"
           @click="clearSelection"
         >
           Auswahl aufheben
-        </Button>
+        </UButton>
         <template v-if="selectedIds.length">
-          <Button size="sm" variant="outline" shape="pill" :disabled="bulkBusy" @click="openBulkAssign">
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="bulkBusy"
+            @click="openBulkAssign"
+          >
             Zuständigkeit setzen
-          </Button>
-          <Button size="sm" variant="outline" shape="pill" :disabled="bulkBusy" @click="openBulkStatus">
+          </UButton>
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="bulkBusy"
+            @click="openBulkStatus"
+          >
             Status ändern
-          </Button>
-          <Button size="sm" variant="outline" shape="pill" :disabled="bulkBusy" @click="openBulkNote">
+          </UButton>
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="bulkBusy"
+            @click="openBulkNote"
+          >
             Notiz ergänzen
-          </Button>
+          </UButton>
         </template>
       </div>
-      <Card
+      <UCard
         v-if="visibleItems.length"
-        accent="lilac"
-        class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0"
+        :class="[portalCardClass({ accent: 'lilac' }), 'overflow-hidden rounded-2xl']"
+        :ui="{ body: 'divide-y divide-hairline/80 p-0' }"
       >
         <div
           v-for="row in visibleItems"
           :key="row.id"
           class="list-row-virtual flex items-center gap-2 px-4 transition-colors hover:bg-surface-muted/60"
         >
-          <Checkbox
+          <UCheckbox
             class="shrink-0"
             :model-value="selectedIds.includes(row.id)"
             :disabled="bulkBusy"
             :aria-label="`${row.company_name} – ${row.topic} auswählen`"
-            @update:model-value="toggleSelect(row.id, Boolean($event))"
+            @update:model-value="toggleSelect(row.id, $event === true)"
           />
           <RouterLink
             :to="'/enquiries/' + row.id"
@@ -569,27 +644,27 @@ function statusVariant(value: keyof typeof statuses) {
               }}</span>
             </div>
             <div class="flex flex-col items-start gap-1 sm:items-end">
-              <Badge :variant="statusVariant(row.status)">{{ statuses[row.status] }}</Badge>
+              <UBadge :color="statusColor(row.status)" variant="subtle">{{ statuses[row.status] }}</UBadge>
               <time class="text-sm text-muted-foreground tabular-nums" :datetime="row.received_at">{{
                 shortInstant(row.received_at)
               }}</time>
             </div>
           </RouterLink>
-          <Button
+          <UButton
             v-if="!row.responsible_name && actorId"
             type="button"
-            variant="tinted"
+            color="primary"
+            variant="soft"
             size="sm"
-            shape="pill"
-            class="shrink-0"
+            icon="i-lucide-user-check"
+            class="shrink-0 rounded-full"
             :disabled="assigningId === row.id || bulkBusy"
             @click="quickAssignSelf(row)"
           >
-            <UserCheck class="size-3.5" aria-hidden="true" />
             <span class="hidden sm:inline">Mir zuweisen</span>
-          </Button>
+          </UButton>
         </div>
-      </Card>
+      </UCard>
       <AsyncState
         v-else
         state="empty"
@@ -599,7 +674,7 @@ function statusVariant(value: keyof typeof statuses) {
       />
       <CasePagination :page="page" :more="!!inbox.next" @previous="turn(false)" @next="turn(true)" />
     </template>
-    <Dialog
+    <UModal
       v-if="bulkMode"
       :open="!!bulkMode"
       :title="
@@ -610,78 +685,108 @@ function statusVariant(value: keyof typeof statuses) {
             : 'Status für Auswahl ändern'
       "
       :description="`${selectedIds.length} ausgewählte Anfragen.`"
+      :dismissible="!bulkBusy"
       @update:open="!$event && !bulkBusy && (bulkMode = null)"
     >
-      <form class="grid gap-3 text-sm" @submit.prevent="submitBulkTriage">
-        <template v-if="bulkMode === 'assign'">
-          <Label for="bulk-enquiry-assignee">Zuständige Person</Label>
-          <Select id="bulk-enquiry-assignee" v-model="bulkAssignee" :disabled="bulkBusy">
-            <option value="">Nicht zugewiesen</option>
-            <option v-for="person in directory?.staff ?? []" :key="person.id" :value="person.id">
-              {{ person.label }}
-            </option>
-          </Select>
-        </template>
-        <template v-else-if="bulkMode === 'note'">
-          <div class="grid gap-1.5">
-            <Label for="bulk-enquiry-note">Interne Notiz</Label>
-            <Textarea
-              id="bulk-enquiry-note"
-              v-model="bulkNote"
-              rows="4"
-              maxlength="4000"
-              required
+      <template #body>
+        <form class="grid gap-3 text-sm" @submit.prevent="submitBulkTriage">
+          <template v-if="bulkMode === 'assign'">
+            <label for="bulk-enquiry-assignee" class="text-sm font-medium leading-none"
+              >Zuständige Person</label
+            >
+            <USelect
+              id="bulk-enquiry-assignee"
+              :model-value="toSelectValue(bulkAssignee)"
+              :items="bulkAssigneeItems"
+              value-key="value"
+              label-key="label"
               :disabled="bulkBusy"
+              class="w-full"
+              @update:model-value="bulkAssignee = fromSelectValue($event)"
             />
-          </div>
-        </template>
-        <template v-else>
-          <Alert v-if="!commonNextStatuses.length" tone="warning">
-            Die ausgewählten Anfragen haben keinen gemeinsamen gültigen Zielstatus. Bitte wähle Anfragen mit
-            kompatiblem Status.
-          </Alert>
-          <template v-else>
+          </template>
+          <template v-else-if="bulkMode === 'note'">
             <div class="grid gap-1.5">
-              <Label for="bulk-enquiry-status">Zielstatus</Label>
-              <Select id="bulk-enquiry-status" v-model="bulkStatus" required :disabled="bulkBusy">
-                <option value="">Status auswählen</option>
-                <option v-for="nextStatus in commonNextStatuses" :key="nextStatus" :value="nextStatus">
-                  {{ statuses[nextStatus] }}
-                </option>
-              </Select>
-            </div>
-            <div class="grid gap-1.5">
-              <Label for="bulk-enquiry-reason">Begründung</Label>
-              <Textarea
-                id="bulk-enquiry-reason"
-                v-model="bulkReason"
-                rows="3"
+              <label for="bulk-enquiry-note" class="text-sm font-medium leading-none">Interne Notiz</label>
+              <UTextarea
+                id="bulk-enquiry-note"
+                :model-value="bulkNote"
+                :rows="4"
                 maxlength="4000"
                 required
                 :disabled="bulkBusy"
+                class="w-full"
+                @update:model-value="bulkNote = String($event ?? '')"
               />
             </div>
           </template>
-        </template>
-        <Alert v-if="bulkError" tone="destructive">{{ bulkError }}</Alert>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" shape="pill" :disabled="bulkBusy" @click="bulkMode = null">
-            Abbrechen
-          </Button>
-          <Button
-            v-if="bulkMode !== 'status' || commonNextStatuses.length"
-            type="submit"
-            shape="pill"
-            :disabled="
-              bulkBusy ||
-              (bulkMode === 'status' && (!bulkStatus || !bulkReason.trim())) ||
-              (bulkMode === 'note' && !bulkNote.trim())
-            "
-          >
-            {{ bulkBusy ? 'Wird gespeichert …' : 'Übernehmen' }}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+          <template v-else>
+            <UAlert
+              v-if="!commonNextStatuses.length"
+              color="warning"
+              variant="soft"
+              role="status"
+              description="Die ausgewählten Anfragen haben keinen gemeinsamen gültigen Zielstatus. Bitte wähle Anfragen mit kompatiblem Status."
+            />
+            <template v-else>
+              <div class="grid gap-1.5">
+                <label for="bulk-enquiry-status" class="text-sm font-medium leading-none">Zielstatus</label>
+                <USelect
+                  id="bulk-enquiry-status"
+                  :model-value="toSelectValue(bulkStatus)"
+                  :items="bulkStatusItems"
+                  value-key="value"
+                  label-key="label"
+                  required
+                  :disabled="bulkBusy"
+                  class="w-full"
+                  @update:model-value="bulkStatus = fromSelectValue($event)"
+                />
+              </div>
+              <div class="grid gap-1.5">
+                <label for="bulk-enquiry-reason" class="text-sm font-medium leading-none">Begründung</label>
+                <UTextarea
+                  id="bulk-enquiry-reason"
+                  :model-value="bulkReason"
+                  :rows="3"
+                  maxlength="4000"
+                  required
+                  :disabled="bulkBusy"
+                  class="w-full"
+                  @update:model-value="bulkReason = String($event ?? '')"
+                />
+              </div>
+            </template>
+          </template>
+          <UAlert v-if="bulkError" color="error" variant="soft" role="alert" :description="bulkError" />
+          <div class="flex flex-wrap justify-end gap-2">
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="bulkBusy"
+              @click="bulkMode = null"
+            >
+              Abbrechen
+            </UButton>
+            <UButton
+              v-if="bulkMode !== 'status' || commonNextStatuses.length"
+              type="submit"
+              color="primary"
+              variant="solid"
+              class="rounded-full"
+              :disabled="
+                bulkBusy ||
+                (bulkMode === 'status' && (!bulkStatus || !bulkReason.trim())) ||
+                (bulkMode === 'note' && !bulkNote.trim())
+              "
+            >
+              {{ bulkBusy ? 'Wird gespeichert …' : 'Übernehmen' }}
+            </UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
   </div>
 </template>

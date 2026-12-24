@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 test('requires a login and checks the active account before a confirmed password change', async ({
   page,
 }) => {
@@ -84,9 +85,9 @@ test('keeps the chosen colour scheme when stored preferences differ and saves ch
   })
   await page.goto('/security')
   const scheme = page.getByRole('combobox', { name: 'Farbschema' })
-  await expect(scheme).toHaveValue('light')
+  await expect(scheme).toContainText('Hell')
   await expect(page.locator('html')).not.toHaveClass(/dark/)
-  await scheme.selectOption('dark')
+  await selectUiOption(page, scheme, 'Dunkel')
   await expect(page.locator('html')).toHaveClass(/dark/)
   await expect.poll(() => saved).toEqual([{ theme: 'dark', language: 'de' }])
   await expect(page.locator('html')).toHaveClass(/dark/)

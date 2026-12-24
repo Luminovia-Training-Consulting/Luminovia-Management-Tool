@@ -1,24 +1,15 @@
 <script setup lang="ts">
-import { Check, Copy } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
 import KeyValue from '~/components/atoms/KeyValue.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 const LtiToolForm = defineAsyncComponent(() => import('~/components/organisms/LtiToolForm.vue'))
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Input from '~/components/ui/Input.vue'
-import Label from '~/components/ui/Label.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
+import { portalCardClass } from '~/lib/tones'
 import type {
   LtiAgsGradeLineItem,
   LtiTool,
@@ -287,9 +278,13 @@ function submitXapiWindow() {
 </script>
 
 <template>
-  <Disclosure v-model:open="manageOpen" label="Lernwerkzeuge verwalten">
+  <PortalDisclosure v-model:open="manageOpen" label="Lernwerkzeuge verwalten">
     <div class="space-y-4">
-      <Card v-if="platformConfig" accent="blue" class="grid gap-3 rounded-xl p-4 text-sm">
+      <UCard
+        v-if="platformConfig"
+        :class="portalCardClass({ accent: 'blue' })"
+        :ui="{ body: 'grid gap-3 p-4 text-sm' }"
+      >
         <h3 class="font-display font-semibold">Plattform-Konfiguration (LTI 1.3)</h3>
         <div class="grid gap-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -299,18 +294,18 @@ function submitXapiWindow() {
               mono
               class="min-w-0 flex-1 break-all"
             />
-            <Button
+            <UButton
               v-if="platformConfig.issuer"
               type="button"
               size="sm"
+              color="neutral"
               variant="ghost"
-              shape="pill"
+              :icon="copiedKey === 'issuer' ? 'i-lucide-check' : 'i-lucide-copy'"
+              class="rounded-full"
               @click="copyText('issuer', platformConfig.issuer)"
             >
-              <Check v-if="copiedKey === 'issuer'" class="size-3.5" aria-hidden="true" />
-              <Copy v-else class="size-3.5" aria-hidden="true" />
               {{ copiedKey === 'issuer' ? 'Kopiert' : 'Kopieren' }}
-            </Button>
+            </UButton>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <KeyValue
@@ -319,17 +314,17 @@ function submitXapiWindow() {
               mono
               class="min-w-0 flex-1 break-all"
             />
-            <Button
+            <UButton
               type="button"
               size="sm"
+              color="neutral"
               variant="ghost"
-              shape="pill"
+              :icon="copiedKey === 'oidc' ? 'i-lucide-check' : 'i-lucide-copy'"
+              class="rounded-full"
               @click="copyText('oidc', platformConfig.oidcUrl)"
             >
-              <Check v-if="copiedKey === 'oidc'" class="size-3.5" aria-hidden="true" />
-              <Copy v-else class="size-3.5" aria-hidden="true" />
               {{ copiedKey === 'oidc' ? 'Kopiert' : 'Kopieren' }}
-            </Button>
+            </UButton>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <KeyValue
@@ -338,43 +333,47 @@ function submitXapiWindow() {
               mono
               class="min-w-0 flex-1 break-all"
             />
-            <Button
+            <UButton
               v-if="platformConfig.jwksUrl"
               type="button"
               size="sm"
+              color="neutral"
               variant="ghost"
-              shape="pill"
+              :icon="copiedKey === 'jwks' ? 'i-lucide-check' : 'i-lucide-copy'"
+              class="rounded-full"
               @click="copyText('jwks', platformConfig.jwksUrl)"
             >
-              <Check v-if="copiedKey === 'jwks'" class="size-3.5" aria-hidden="true" />
-              <Copy v-else class="size-3.5" aria-hidden="true" />
               {{ copiedKey === 'jwks' ? 'Kopiert' : 'Kopieren' }}
-            </Button>
+            </UButton>
           </div>
         </div>
-      </Card>
+      </UCard>
 
-      <Button type="button" variant="secondary" @click="emit('openNew')"> Lernwerkzeug registrieren </Button>
+      <UButton type="button" color="neutral" variant="soft" @click="emit('openNew')">
+        Lernwerkzeug registrieren
+      </UButton>
 
-      <Dialog
+      <UModal
         v-if="editing !== undefined"
         :open="editing !== undefined"
         :title="editing ? `Lernwerkzeug bearbeiten: ${editing.title}` : 'Lernwerkzeug registrieren'"
-        class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+        :ui="{ content: 'max-h-[92dvh] w-[min(46rem,calc(100%-2rem))] max-w-none overflow-y-auto' }"
         @update:open="!$event && !saving && emit('cancel')"
       >
-        <LtiToolForm
-          :key="editingId"
-          :tool="editing"
-          :busy="saving"
-          :error="formError"
-          @save="emit('save', $event)"
-          @cancel="emit('cancel')"
-        />
-      </Dialog>
+        <template #body>
+          <LtiToolForm
+            :key="editingId"
+            :tool="editing"
+            :busy="saving"
+            :error="formError"
+            @save="emit('save', $event)"
+            @cancel="emit('cancel')"
+          />
+        </template>
+      </UModal>
 
       <div v-if="tools.length" class="space-y-3">
-        <Disclosure
+        <PortalDisclosure
           v-for="tool in tools"
           :key="tool.id"
           :open="Boolean(openTools[tool.id])"
@@ -383,42 +382,54 @@ function submitXapiWindow() {
         >
           <div class="space-y-4">
             <div class="flex flex-wrap gap-2">
-              <Badge :variant="tool.nrps_enabled ? 'success' : 'outline'">NRPS</Badge>
-              <Badge :variant="tool.ags_enabled ? 'success' : 'outline'">AGS</Badge>
-              <Badge :variant="tool.deep_link_uri ? 'success' : 'outline'">Deep-Link</Badge>
+              <UBadge
+                :color="tool.nrps_enabled ? 'success' : 'neutral'"
+                :variant="tool.nrps_enabled ? 'subtle' : 'outline'"
+                >NRPS</UBadge
+              >
+              <UBadge
+                :color="tool.ags_enabled ? 'success' : 'neutral'"
+                :variant="tool.ags_enabled ? 'subtle' : 'outline'"
+                >AGS</UBadge
+              >
+              <UBadge
+                :color="tool.deep_link_uri ? 'success' : 'neutral'"
+                :variant="tool.deep_link_uri ? 'subtle' : 'outline'"
+                >Deep-Link</UBadge
+              >
             </div>
             <dl class="space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <KeyValue label="LTI-Deployment-ID" mono class="min-w-0 flex-1">
                   <span class="break-all">{{ tool.id }}</span>
                 </KeyValue>
-                <Button
+                <UButton
                   type="button"
                   size="sm"
+                  color="neutral"
                   variant="ghost"
-                  shape="pill"
+                  :icon="copiedKey === `dep:${tool.id}` ? 'i-lucide-check' : 'i-lucide-copy'"
+                  class="rounded-full"
                   @click="copyText(`dep:${tool.id}`, tool.id)"
                 >
-                  <Check v-if="copiedKey === `dep:${tool.id}`" class="size-3.5" aria-hidden="true" />
-                  <Copy v-else class="size-3.5" aria-hidden="true" />
                   {{ copiedKey === `dep:${tool.id}` ? 'Kopiert' : 'Kopieren' }}
-                </Button>
+                </UButton>
               </div>
               <div v-if="tool.client_id" class="flex flex-wrap items-center justify-between gap-2">
                 <KeyValue label="Client-ID" mono class="min-w-0 flex-1">
                   <span class="break-all">{{ tool.client_id }}</span>
                 </KeyValue>
-                <Button
+                <UButton
                   type="button"
                   size="sm"
+                  color="neutral"
                   variant="ghost"
-                  shape="pill"
+                  :icon="copiedKey === `cli:${tool.id}` ? 'i-lucide-check' : 'i-lucide-copy'"
+                  class="rounded-full"
                   @click="copyText(`cli:${tool.id}`, tool.client_id)"
                 >
-                  <Check v-if="copiedKey === `cli:${tool.id}`" class="size-3.5" aria-hidden="true" />
-                  <Copy v-else class="size-3.5" aria-hidden="true" />
                   {{ copiedKey === `cli:${tool.id}` ? 'Kopiert' : 'Kopieren' }}
-                </Button>
+                </UButton>
               </div>
               <KeyValue
                 label="Status"
@@ -426,92 +437,102 @@ function submitXapiWindow() {
               />
             </dl>
             <div class="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="secondary" @click="emit('openEdit', tool)">
+              <UButton type="button" color="neutral" variant="soft" @click="emit('openEdit', tool)">
                 Registrierung bearbeiten
-              </Button>
-              <Button
+              </UButton>
+              <UButton
                 v-if="tool.can_select"
                 type="button"
-                variant="secondary"
+                color="neutral"
+                variant="soft"
                 :disabled="busy"
                 @click="emit('select', tool.id)"
               >
                 Material aus Werkzeug auswählen
-              </Button>
-              <Button
+              </UButton>
+              <UButton
                 type="button"
+                color="neutral"
                 variant="outline"
                 size="sm"
-                shape="pill"
+                class="rounded-full"
                 :disabled="busy"
                 @click="emit('saveAgs', { tool, ags: !tool.ags_enabled })"
               >
                 {{ tool.ags_enabled ? 'AGS deaktivieren' : 'AGS aktivieren' }}
-              </Button>
+              </UButton>
             </div>
 
             <div class="grid gap-3 rounded-lg border border-hairline bg-surface-muted/30 p-3 text-sm">
               <p class="font-medium">LTI Advantage (RSA-JWK &amp; NRPS)</p>
-              <Checkbox
+              <UCheckbox
                 :model-value="Boolean(nrpsDrafts[tool.id])"
                 :disabled="busy"
-                @update:model-value="nrpsDrafts[tool.id] = Boolean($event)"
-              >
-                Mitgliederliste (NRPS) freigeben
-              </Checkbox>
+                label="Mitgliederliste (NRPS) freigeben"
+                @update:model-value="nrpsDrafts[tool.id] = $event === true"
+              />
               <div class="grid gap-1">
-                <Label :for="`lti-jwk-${tool.id}`">Öffentlicher RSA-JWK (JSON, optional)</Label>
-                <Textarea
+                <label :for="`lti-jwk-${tool.id}`" class="text-sm font-medium leading-none">
+                  Öffentlicher RSA-JWK (JSON, optional)
+                </label>
+                <UTextarea
                   :id="`lti-jwk-${tool.id}`"
                   :model-value="jwkDrafts[tool.id] ?? ''"
-                  rows="4"
-                  class="font-mono text-xs"
+                  :rows="4"
+                  class="w-full font-mono text-xs"
                   placeholder='{"kty":"RSA","kid":"key-1","n":"...","e":"AQAB"}'
                   :disabled="busy"
-                  @update:model-value="jwkDrafts[tool.id] = $event ?? ''"
+                  @update:model-value="jwkDrafts[tool.id] = String($event ?? '')"
                 />
               </div>
-              <Button
+              <UButton
                 type="button"
                 size="sm"
+                color="neutral"
                 variant="outline"
-                shape="pill"
-                class="justify-self-start"
+                class="justify-self-start rounded-full"
                 :disabled="busy"
                 @click="submitAdvantage(tool)"
               >
                 Advantage speichern
-              </Button>
+              </UButton>
             </div>
 
             <div class="grid gap-2 rounded-lg border border-hairline bg-surface-muted/30 p-3 text-sm">
-              <Label :for="`lti-dl-${tool.id}`">Deep-Linking-Selektor-URL (HTTPS, leer zum Entfernen)</Label>
+              <label :for="`lti-dl-${tool.id}`" class="text-sm font-medium leading-none">
+                Deep-Linking-Selektor-URL (HTTPS, leer zum Entfernen)
+              </label>
               <div class="flex flex-wrap items-center gap-2">
-                <Input
+                <UInput
                   :id="`lti-dl-${tool.id}`"
                   :model-value="deepLinkDrafts[tool.id] ?? ''"
                   type="url"
                   class="min-w-0 flex-1"
                   placeholder="https://tool.example/deep-link"
                   :disabled="busy"
-                  @update:model-value="deepLinkDrafts[tool.id] = $event ?? ''"
+                  @update:model-value="deepLinkDrafts[tool.id] = String($event ?? '')"
                 />
-                <Button
+                <UButton
                   type="button"
                   size="sm"
+                  color="neutral"
                   variant="outline"
-                  shape="pill"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="submitDeepLink(tool)"
                 >
                   Deep-Link speichern
-                </Button>
+                </UButton>
               </div>
             </div>
 
-            <Alert v-if="localErrors[tool.id]" tone="destructive" role="alert">
-              {{ localErrors[tool.id] }}
-            </Alert>
+            <UAlert
+              v-if="localErrors[tool.id]"
+              color="error"
+              variant="subtle"
+              role="alert"
+              :description="localErrors[tool.id]"
+            />
 
             <div
               v-if="tool.ags_enabled || tool.view_grades"
@@ -520,22 +541,24 @@ function submitXapiWindow() {
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="font-medium">AGS-Bewertungen</span>
                 <div class="flex flex-wrap gap-2">
-                  <Button
+                  <UButton
                     type="button"
                     size="sm"
+                    color="neutral"
                     variant="outline"
-                    shape="pill"
+                    class="rounded-full"
                     :disabled="Boolean(gradesLoading?.[tool.id])"
                     @click="emit('loadGrades', { toolId: tool.id, after: null })"
                   >
                     {{ gradesLoading?.[tool.id] ? 'Lädt …' : 'Bewertungen laden' }}
-                  </Button>
-                  <Button
+                  </UButton>
+                  <UButton
                     v-if="gradesHasMore?.[tool.id] && gradesByTool?.[tool.id]?.length"
                     type="button"
                     size="sm"
+                    color="neutral"
                     variant="ghost"
-                    shape="pill"
+                    class="rounded-full"
                     :disabled="Boolean(gradesLoading?.[tool.id])"
                     @click="
                       emit('loadGrades', {
@@ -545,7 +568,7 @@ function submitXapiWindow() {
                     "
                   >
                     Weitere laden
-                  </Button>
+                  </UButton>
                   <ExportButton
                     v-if="gradesByTool?.[tool.id]?.length"
                     format="csv"
@@ -580,34 +603,36 @@ function submitXapiWindow() {
 
             <ul v-if="tool.can_withdraw && tool.links?.length" class="space-y-1">
               <li v-for="link in tool.links" :key="link.id">
-                <Button
+                <UButton
                   type="button"
+                  color="neutral"
                   variant="ghost"
                   size="sm"
                   :disabled="busy"
                   @click="emit('withdraw', link)"
                 >
                   {{ link.title }} ausblenden
-                </Button>
+                </UButton>
               </li>
             </ul>
           </div>
-        </Disclosure>
+        </PortalDisclosure>
       </div>
 
-      <Card accent="lilac" class="grid gap-3 rounded-xl p-4 text-sm">
+      <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'grid gap-3 p-4 text-sm' }">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-display font-semibold">xAPI-Überwachung &amp; Statements</h3>
-          <Button
+          <UButton
             type="button"
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="xapiMonitorLoading"
             @click="emit('loadXapiMonitor')"
           >
             {{ xapiMonitorLoading ? 'Lädt …' : 'Zustellstatus laden' }}
-          </Button>
+          </UButton>
         </div>
         <p v-if="xapiMonitor === null" class="text-xs text-muted-foreground">
           Noch kein xAPI-Zustellstatus für diesen Kurs gemeldet.
@@ -624,33 +649,40 @@ function submitXapiWindow() {
 
         <div class="flex flex-wrap items-center gap-1.5 border-t border-hairline pt-3">
           <span class="text-xs text-muted-foreground">Zeitraum:</span>
-          <Button
+          <UButton
             v-for="preset in xapiPresets"
             :key="preset.label"
             type="button"
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
-            class="h-7 px-2.5 text-xs"
+            class="h-7 min-h-7 rounded-full px-2.5 text-xs"
             @click="applyXapiPreset(preset.hours)"
           >
             {{ preset.label }}
-          </Button>
+          </UButton>
         </div>
         <form class="grid gap-2 sm:grid-cols-3 sm:items-end" @submit.prevent="submitXapiWindow">
           <div class="grid gap-1">
-            <Label for="xapi-from">Von (lokale Zeit)</Label>
-            <Input id="xapi-from" v-model="xapiFrom" type="datetime-local" required />
+            <label for="xapi-from" class="text-sm font-medium leading-none">Von (lokale Zeit)</label>
+            <UInput id="xapi-from" v-model="xapiFrom" type="datetime-local" required class="w-full" />
           </div>
           <div class="grid gap-1">
-            <Label for="xapi-until">Bis (lokale Zeit)</Label>
-            <Input id="xapi-until" v-model="xapiUntil" type="datetime-local" required />
+            <label for="xapi-until" class="text-sm font-medium leading-none">Bis (lokale Zeit)</label>
+            <UInput id="xapi-until" v-model="xapiUntil" type="datetime-local" required class="w-full" />
           </div>
-          <Button type="submit" size="sm" variant="outline" shape="pill" :disabled="xapiStatementsLoading">
+          <UButton
+            type="submit"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="xapiStatementsLoading"
+          >
             {{ xapiStatementsLoading ? 'Lädt …' : 'Statements laden' }}
-          </Button>
+          </UButton>
         </form>
-        <Alert v-if="xapiError" tone="destructive" role="alert">{{ xapiError }}</Alert>
+        <UAlert v-if="xapiError" color="error" variant="subtle" role="alert" :description="xapiError" />
         <template v-if="xapiStatements && filteredXapiPreview">
           <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
             <SearchField
@@ -672,7 +704,7 @@ function submitXapiWindow() {
             :value="filteredXapiPreview"
           />
         </template>
-      </Card>
+      </UCard>
     </div>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

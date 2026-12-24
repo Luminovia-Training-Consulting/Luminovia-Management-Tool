@@ -1,16 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  BarChart3,
-  BookOpen,
-  Building2,
-  FileJson,
-  FileSignature,
-  GraduationCap,
-  Layers,
-  Wallet,
-} from 'lucide-vue-next'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const CompanyContracts = defineAsyncComponent(() => import('~/components/templates/CompanyContracts.vue'))
@@ -19,17 +9,13 @@ const CompanyParticipants = defineAsyncComponent(
   () => import('~/components/templates/CompanyParticipants.vue'),
 )
 const CompanyRoster = defineAsyncComponent(() => import('~/components/templates/CompanyRoster.vue'))
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
-import Tabs from '~/components/ui/Tabs.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { membershipCompanies, type ContractCompany } from '~/lib/company-contracts'
 import { companyFailure, type Company, type CompanyContext } from '~/lib/company-directory'
 import { getNumberFormatter } from '~/lib/format-cache'
+import { portalCardClass } from '~/lib/tones'
 
 const route = useRoute()
 const router = useRouter()
@@ -38,11 +24,11 @@ const { session, permissions } = usePortalAuth()
 const { capabilities } = useInstallation()
 
 const tabItems = [
-  { value: 'roster', label: 'Dozenten & Sperren' },
-  { value: 'dispatch', label: 'Klassen & Standardkontakt' },
-  { value: 'participants', label: 'Teilnehmende' },
-  { value: 'contracts', label: 'Rahmenverträge' },
-] as const
+  { value: 'roster', slot: 'roster', label: 'Dozenten & Sperren' },
+  { value: 'dispatch', slot: 'dispatch', label: 'Klassen & Standardkontakt' },
+  { value: 'participants', slot: 'participants', label: 'Teilnehmende' },
+  { value: 'contracts', slot: 'contracts', label: 'Rahmenverträge' },
+]
 const validTabs = new Set<string>(tabItems.map((item) => item.value))
 const defaultTab = 'roster'
 
@@ -136,17 +122,24 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
   return { ...baseCtx.value, companySelfService: true }
 })
 const lmsActive = computed(() => capabilities.value?.lms)
+const companyItems = computed(() => companies.value.map((row) => ({ label: row.name, value: row.id })))
+function onCompanyChange(value: unknown) {
+  if (typeof value === 'string') selectedId.value = value
+}
 </script>
 
 <template>
   <AsyncState v-if="state !== 'ready'" :state="state" @retry="retry++" />
-  <section v-else-if="selectedCompany && selfCtx" class="mx-auto grid min-w-0 max-w-6xl gap-5">
+  <section v-else-if="selectedCompany && selfCtx" class="mx-auto grid max-w-6xl min-w-0 gap-5">
     <div v-if="companies.length > 1" class="max-w-sm">
       <label class="grid gap-1 text-sm font-medium">
         Unternehmen auswählen
-        <Select v-model="selectedId" aria-label="Unternehmen auswählen">
-          <option v-for="row in companies" :key="row.id" :value="row.id">{{ row.name }}</option>
-        </Select>
+        <USelect
+          :model-value="selectedId"
+          :items="companyItems"
+          aria-label="Unternehmen auswählen"
+          @update:model-value="onCompanyChange"
+        />
       </label>
     </div>
 
@@ -158,80 +151,120 @@ const lmsActive = computed(() => capabilities.value?.lms)
       :level="2"
     >
       <template #actions>
-        <Button as-child variant="outline" size="sm" shape="pill">
-          <NuxtLink to="/courses/exchange">
-            <FileJson class="size-4" aria-hidden="true" />
-            Kursimport &amp; Export
-          </NuxtLink>
-        </Button>
-        <Button as-child variant="outline" size="sm" shape="pill">
-          <NuxtLink to="/courses">
-            <BookOpen class="size-4" aria-hidden="true" />
-            Kurse
-          </NuxtLink>
-        </Button>
-        <Button as-child variant="outline" size="sm" shape="pill">
-          <NuxtLink to="/learning">
-            <GraduationCap class="size-4" aria-hidden="true" />
-            Meine Kurse
-          </NuxtLink>
-        </Button>
-        <Button as-child variant="outline" size="sm" shape="pill">
-          <NuxtLink to="/profile/contracts">
-            <FileSignature class="size-4" aria-hidden="true" />
-            Verträge
-          </NuxtLink>
-        </Button>
-        <Button as-child variant="outline" size="sm" shape="pill">
-          <NuxtLink to="/client/finance">
-            <Wallet class="size-4" aria-hidden="true" />
-            Finanzen
-          </NuxtLink>
-        </Button>
-        <Button as-child variant="outline" size="sm" shape="pill">
-          <NuxtLink to="/client/finance/analytics">
-            <BarChart3 class="size-4" aria-hidden="true" />
-            Auswertungen
-          </NuxtLink>
-        </Button>
+        <UButton
+          to="/courses/exchange"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-file-json"
+          class="rounded-full"
+        >
+          Kursimport &amp; Export
+        </UButton>
+        <UButton
+          to="/courses"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-book-open"
+          class="rounded-full"
+        >
+          Kurse
+        </UButton>
+        <UButton
+          to="/learning"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-graduation-cap"
+          class="rounded-full"
+        >
+          Meine Kurse
+        </UButton>
+        <UButton
+          to="/profile/contracts"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-file-signature"
+          class="rounded-full"
+        >
+          Verträge
+        </UButton>
+        <UButton
+          to="/client/finance"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-wallet"
+          class="rounded-full"
+        >
+          Finanzen
+        </UButton>
+        <UButton
+          to="/client/finance/analytics"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-bar-chart-3"
+          class="rounded-full"
+        >
+          Auswertungen
+        </UButton>
       </template>
     </PageHeader>
 
     <dl class="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Unternehmensstatus">
-      <Card accent="mint" surface="tinted" class="flex items-center justify-between gap-3 rounded-2xl p-4">
+      <UCard
+        :class="portalCardClass({ accent: 'mint', surface: 'tinted' })"
+        :ui="{ body: 'flex items-center justify-between gap-3 p-4' }"
+      >
         <div class="min-w-0 space-y-0.5">
           <dt class="text-xs font-medium text-muted-foreground">Aktive Unternehmen</dt>
           <dd class="font-display text-xl font-semibold tabular-nums">
             {{ countFormatter.format(companies.length) }}
           </dd>
         </div>
-        <Building2 class="size-5 shrink-0 text-tone" aria-hidden="true" />
-      </Card>
-      <Card accent="blue" surface="tinted" class="flex items-center justify-between gap-3 rounded-2xl p-4">
+        <UIcon name="i-lucide-building-2" class="size-5 shrink-0 text-tone" aria-hidden="true" />
+      </UCard>
+      <UCard
+        :class="portalCardClass({ accent: 'blue', surface: 'tinted' })"
+        :ui="{ body: 'flex items-center justify-between gap-3 p-4' }"
+      >
         <div class="min-w-0 space-y-0.5">
           <dt class="text-xs font-medium text-muted-foreground">Self-Service-Bereiche</dt>
           <dd class="font-display text-xl font-semibold tabular-nums">
             {{ countFormatter.format(tabItems.length) }}
           </dd>
         </div>
-        <Layers class="size-5 shrink-0 text-tone" aria-hidden="true" />
-      </Card>
-      <Card accent="lilac" surface="tinted" class="flex items-center justify-between gap-3 rounded-2xl p-4">
+        <UIcon name="i-lucide-layers" class="size-5 shrink-0 text-tone" aria-hidden="true" />
+      </UCard>
+      <UCard
+        :class="portalCardClass({ accent: 'lilac', surface: 'tinted' })"
+        :ui="{ body: 'flex items-center justify-between gap-3 p-4' }"
+      >
         <div class="min-w-0 space-y-1">
           <dt class="text-xs font-medium text-muted-foreground">Status</dt>
           <dd class="flex flex-wrap items-center gap-1.5">
-            <Badge variant="success">Aktiv</Badge>
-            <Badge v-if="lmsActive === true" variant="info">LMS aktiv</Badge>
-            <Badge v-else-if="lmsActive === false" variant="neutral">Kein LMS</Badge>
+            <UBadge color="success" variant="subtle">Aktiv</UBadge>
+            <UBadge v-if="lmsActive === true" color="info" variant="subtle">LMS aktiv</UBadge>
+            <UBadge v-else-if="lmsActive === false" color="neutral" variant="outline">Kein LMS</UBadge>
           </dd>
         </div>
-        <GraduationCap class="size-5 shrink-0 text-tone" aria-hidden="true" />
-      </Card>
+        <UIcon name="i-lucide-graduation-cap" class="size-5 shrink-0 text-tone" aria-hidden="true" />
+      </UCard>
     </dl>
 
-    <Tabs v-model="activeTab" :items="tabItems" label="Unternehmensbereiche">
+    <UTabs
+      :model-value="activeTab"
+      :items="tabItems"
+      aria-label="Unternehmensbereiche"
+      class="w-full min-w-0"
+      :ui="{ content: 'min-w-0 pt-2' }"
+      @update:model-value="activeTab = String($event)"
+    >
       <template #roster>
-        <Card accent="mint" class="rounded-2xl p-5">
+        <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'p-5' }">
           <CompanyRoster
             :key="'roster-' + selectedCompany.id"
             :ctx="selfCtx"
@@ -240,10 +273,10 @@ const lmsActive = computed(() => capabilities.value?.lms)
             auto-load-roster
             embedded
           />
-        </Card>
+        </UCard>
       </template>
       <template #dispatch>
-        <Card accent="blue" class="rounded-2xl p-5">
+        <UCard :class="portalCardClass({ accent: 'blue' })" :ui="{ body: 'p-5' }">
           <CompanyDispatch
             :key="'dispatch-' + selectedCompany.id"
             :ctx="selfCtx"
@@ -251,10 +284,10 @@ const lmsActive = computed(() => capabilities.value?.lms)
             auto-load
             embedded
           />
-        </Card>
+        </UCard>
       </template>
       <template #participants>
-        <Card accent="peach" class="rounded-2xl p-5">
+        <UCard :class="portalCardClass({ accent: 'peach' })" :ui="{ body: 'p-5' }">
           <CompanyParticipants
             :key="'participants-' + selectedCompany.id"
             :ctx="selfCtx"
@@ -262,18 +295,18 @@ const lmsActive = computed(() => capabilities.value?.lms)
             auto-load
             embedded
           />
-        </Card>
+        </UCard>
       </template>
       <template #contracts>
-        <Card accent="lilac" class="rounded-2xl p-5">
+        <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'p-5' }">
           <CompanyContracts
             :key="'contracts-' + selectedCompany.id"
             :ctx="selfCtx"
             :company="selectedCompany"
             auto-open
           />
-        </Card>
+        </UCard>
       </template>
-    </Tabs>
+    </UTabs>
   </section>
 </template>

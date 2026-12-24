@@ -5,9 +5,6 @@ import { useInstallation } from '~/composables/useInstallation'
 import { readGrants, changeGrant, assigned, academyLabels, type Scope } from '~/lib/academy-admin'
 import type { AcademyAdministration, AcademyRoleAssignment } from '~/lib/academy-schema'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 import AcademyScope from '~/components/molecules/AcademyScope.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
@@ -114,7 +111,7 @@ async function executeBulkRevoke() {
 <template>
   <div class="grid gap-4 text-sm">
     <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
-    <Alert v-if="bulkError" tone="destructive">{{ bulkError }}</Alert>
+    <UAlert v-if="bulkError" color="error" variant="subtle" role="alert" :description="bulkError" />
     <AsyncState v-if="!value" :state="status" @retry="reload" />
     <fieldset v-else :disabled="busy || !!warning" class="grid min-w-0 gap-4">
       <SearchField
@@ -129,19 +126,27 @@ async function executeBulkRevoke() {
       >
         <span class="font-medium tabular-nums">{{ selectedKeys.length }} ausgewählt</span>
         <span class="text-muted-foreground">(mind. 1 Rolle muss bleiben)</span>
-        <Button v-if="selectedKeys.length" size="sm" variant="ghost" shape="pill" @click="clearSelection">
+        <UButton
+          v-if="selectedKeys.length"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          class="rounded-full"
+          @click="clearSelection"
+        >
           Auswahl aufheben
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="selectedKeys.length && !confirmingBulk"
           size="sm"
-          variant="destructive"
-          shape="pill"
+          color="error"
+          variant="solid"
+          class="rounded-full"
           :disabled="remainingAfterSelection < 1"
           @click="confirmingBulk = true"
         >
           Auswahl entziehen ({{ selectedKeys.length }})
-        </Button>
+        </UButton>
       </div>
       <div v-if="confirmingBulk" class="grid gap-3 rounded-xl border border-danger/30 bg-danger/5 p-3">
         <p>{{ selectedGrants.length }} ausgewählte Rolle(n) wirklich entziehen?</p>
@@ -150,10 +155,12 @@ async function executeBulkRevoke() {
           Verlauf.
         </p>
         <div class="flex flex-wrap gap-2">
-          <Button variant="destructive" shape="pill" @click="executeBulkRevoke">
+          <UButton color="error" variant="solid" class="rounded-full" @click="executeBulkRevoke">
             Auswahl jetzt entziehen
-          </Button>
-          <Button variant="outline" shape="pill" @click="confirmingBulk = false">Abbrechen</Button>
+          </UButton>
+          <UButton color="neutral" variant="outline" class="rounded-full" @click="confirmingBulk = false">
+            Abbrechen
+          </UButton>
         </div>
       </div>
       <p v-if="!filteredRoles.length" class="text-muted-foreground">Keine passenden Rollen.</p>
@@ -163,23 +170,24 @@ async function executeBulkRevoke() {
         class="flex flex-wrap items-center justify-between gap-2 border-b pb-3"
       >
         <div class="flex min-w-0 items-center gap-2.5">
-          <Checkbox
+          <UCheckbox
             v-if="canModify && value.roles.length > 1 && !revoke"
             :model-value="selectedKeys.includes(grantKey(grant))"
             :disabled="busy || (!selectedKeys.includes(grantKey(grant)) && remainingAfterSelection <= 1)"
             :aria-label="'Auswählen · ' + academyLabels[grant.role] + ' ' + (grant.organisation_name ?? '')"
-            @update:model-value="toggleSelect(grant, Boolean($event))"
+            @update:model-value="toggleSelect(grant, $event === true)"
           />
           <span class="break-words">{{ academyLabels[grant.role] }} {{ grant.organisation_name }}</span>
         </div>
-        <Button
+        <UButton
           v-if="canModify && value.roles.length > 1"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :aria-label="'Entziehen · ' + academyLabels[grant.role] + ' ' + (grant.organisation_name ?? '')"
           @click="revoke = grant"
-          >Entziehen</Button
+          >Entziehen</UButton
         >
       </div>
       <div v-if="revoke" class="grid gap-3">
@@ -188,16 +196,25 @@ async function executeBulkRevoke() {
           Offene Einschreibungen dieser Organisation werden beendet. Abgeschlossene Kurse bleiben im Verlauf.
         </p>
         <div class="flex flex-wrap gap-2">
-          <Button variant="destructive" shape="pill" @click="update(revoke, false)">Rolle entziehen</Button>
-          <Button variant="outline" shape="pill" @click="revoke = undefined">Abbrechen</Button>
+          <UButton color="error" variant="solid" class="rounded-full" @click="update(revoke, false)">
+            Rolle entziehen
+          </UButton>
+          <UButton color="neutral" variant="outline" class="rounded-full" @click="revoke = undefined">
+            Abbrechen
+          </UButton>
         </div>
       </div>
       <form v-else-if="value.can_grant && canModify" class="grid gap-3" @submit.prevent="update(scope, true)">
         <AcademyScope v-model="scope" label="Zusätzliche Rolle" :directory="directory" />
         <p v-if="assigned(value, scope)" class="text-muted-foreground">Diese Rolle ist bereits zugewiesen.</p>
-        <Button type="submit" shape="pill" class="justify-self-start" :disabled="assigned(value, scope)">
+        <UButton
+          type="submit"
+          color="primary"
+          class="justify-self-start rounded-full"
+          :disabled="assigned(value, scope)"
+        >
           Rolle hinzufügen
-        </Button>
+        </UButton>
       </form>
     </fieldset>
   </div>

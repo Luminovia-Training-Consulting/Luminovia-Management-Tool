@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { Percent, RefreshCw, Save } from 'lucide-vue-next'
 import type { AdminContext } from '~/lib/admin'
 import {
   formatPercentDe,
@@ -13,12 +12,7 @@ import {
   type CompensationPolicy,
   type GovernanceFailure,
 } from '~/lib/platform-governance'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Input from '~/components/ui/Input.vue'
-import Label from '~/components/ui/Label.vue'
+import { portalCardClass } from '~/lib/tones'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 
 const props = withDefaults(defineProps<{ ctx: AdminContext; writable?: boolean }>(), {
@@ -155,11 +149,11 @@ onMounted(() => {
 </script>
 
 <template>
-  <Card accent="yellow" class="grid min-w-0 gap-4 rounded-2xl p-5">
+  <UCard :class="portalCardClass({ accent: 'yellow' })" :ui="{ body: 'grid min-w-0 gap-4 p-5' }">
     <header class="flex min-w-0 flex-wrap items-start justify-between gap-3">
       <div class="flex min-w-0 items-start gap-3">
         <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
-          <Percent class="size-5" aria-hidden="true" />
+          <UIcon name="i-lucide-percent" class="size-5" aria-hidden="true" />
         </span>
         <div class="grid min-w-0 gap-0.5">
           <h3 class="font-display text-lg leading-tight font-semibold tracking-tight wrap-anywhere">
@@ -172,18 +166,22 @@ onMounted(() => {
         </div>
       </div>
       <div v-if="policy?.can_manage_gross" class="flex flex-wrap items-center gap-2">
-        <Badge :variant="policy.policy_configured ? 'success' : 'warning'">
+        <UBadge :color="policy.policy_configured ? 'success' : 'warning'" variant="subtle">
           {{ policy.policy_configured ? 'Konfiguriert' : 'Nicht konfiguriert' }}
-        </Badge>
-        <Badge variant="neutral" class="tabular-nums">Version {{ currentVersion }}</Badge>
+        </UBadge>
+        <UBadge color="neutral" variant="subtle" class="tabular-nums">Version {{ currentVersion }}</UBadge>
       </div>
     </header>
 
     <AsyncState v-if="loadError" :state="loadError" @retry="load" />
     <AsyncState v-else-if="!policy" state="loading" />
-    <Alert v-else-if="!policy.can_manage_gross" tone="info">
-      Keine Berechtigung zum Einsehen oder Bearbeiten der globalen Vergütungsstandards.
-    </Alert>
+    <UAlert
+      v-else-if="!policy.can_manage_gross"
+      color="info"
+      variant="subtle"
+      role="status"
+      description="Keine Berechtigung zum Einsehen oder Bearbeiten der globalen Vergütungsstandards."
+    />
     <template v-else>
       <div class="grid gap-3 sm:grid-cols-2">
         <div class="grid gap-0.5 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3">
@@ -212,21 +210,36 @@ onMounted(() => {
         </div>
       </div>
 
-      <Alert v-if="feedback" :tone="feedback.tone">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span>{{ feedback.text }}</span>
-          <Button v-if="feedback.stale" size="sm" variant="outline" shape="pill" @click="load">
-            <RefreshCw class="size-3.5" aria-hidden="true" />
-            Neu laden
-          </Button>
-        </div>
-      </Alert>
+      <UAlert
+        v-if="feedback"
+        :color="feedback.tone === 'destructive' ? 'error' : feedback.tone"
+        variant="subtle"
+        :role="feedback.tone === 'destructive' ? 'alert' : 'status'"
+      >
+        <template #description>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span>{{ feedback.text }}</span>
+            <UButton
+              v-if="feedback.stale"
+              type="button"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-refresh-cw"
+              class="rounded-full"
+              @click="load"
+            >
+              Neu laden
+            </UButton>
+          </div>
+        </template>
+      </UAlert>
 
       <form class="grid gap-4" novalidate @submit.prevent="save">
         <div class="grid gap-3 sm:grid-cols-2">
           <div class="grid gap-1.5">
-            <Label for="platform-regular-percent">Standard-Dozierende (%)</Label>
-            <Input
+            <label for="platform-regular-percent" class="text-sm font-medium">Standard-Dozierende (%)</label>
+            <UInput
               id="platform-regular-percent"
               v-model="regularDraft"
               type="text"
@@ -238,8 +251,8 @@ onMounted(() => {
             />
           </div>
           <div class="grid gap-1.5">
-            <Label for="platform-senior-percent">Senior-Dozierende (%)</Label>
-            <Input
+            <label for="platform-senior-percent" class="text-sm font-medium">Senior-Dozierende (%)</label>
+            <UInput
               id="platform-senior-percent"
               v-model="seniorDraft"
               type="text"
@@ -252,38 +265,52 @@ onMounted(() => {
           </div>
         </div>
 
-        <Alert
+        <UAlert
           v-if="!validation.ok && (regularDraft.trim() || seniorDraft.trim())"
-          tone="warning"
+          color="warning"
+          variant="subtle"
           role="alert"
-        >
-          {{ validation.message }}
-        </Alert>
+          :description="validation.message"
+        />
         <p v-else-if="validation.ok" class="text-xs text-muted-foreground tabular-nums">
           Plattformanteil bei Speicherung: Standard {{ formatPercentDe(100 - validation.regular) }} · Senior
           {{ formatPercentDe(100 - validation.senior) }}
         </p>
 
         <div class="flex flex-wrap items-center gap-2">
-          <Button type="submit" shape="pill" :disabled="!canSave">
-            <Save class="size-4" aria-hidden="true" />
+          <UButton
+            type="submit"
+            color="primary"
+            variant="solid"
+            icon="i-lucide-save"
+            class="rounded-full"
+            :disabled="!canSave"
+          >
             {{ saving ? 'Speichert…' : 'Speichern' }}
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             type="button"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="loading || saving || !hasChanges"
             @click="resetDraft"
           >
             Zurücksetzen
-          </Button>
-          <Button type="button" variant="ghost" shape="pill" :disabled="loading || saving" @click="load">
-            <RefreshCw class="size-4" aria-hidden="true" />
+          </UButton>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-refresh-cw"
+            class="rounded-full"
+            :disabled="loading || saving"
+            @click="load"
+          >
             Neu laden
-          </Button>
+          </UButton>
         </div>
       </form>
     </template>
-  </Card>
+  </UCard>
 </template>

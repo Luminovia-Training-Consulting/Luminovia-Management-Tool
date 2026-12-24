@@ -1,19 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { CheckCircle2, Download, LockKeyhole, Pin } from 'lucide-vue-next'
 import { RouterLink, type LocationQueryRaw } from 'vue-router'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import type { ForumContext, ForumThread, readForum } from '~/lib/forum'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 
 type QuickFilter = 'all' | 'unsolved' | 'solved' | 'pinned' | 'subscribed' | 'locked' | 'mine'
 type SortKey = 'activity' | 'newest' | 'posts' | 'title'
@@ -109,10 +104,26 @@ watch(displayedList, (rows) => {
   if (next.size !== selectedIds.value.size) selectedIds.value = next
 })
 
-function toggleSelect(id: string) {
+const sortItems: { label: string; value: SortKey }[] = [
+  { value: 'activity', label: 'Letzte Aktivität' },
+  { value: 'newest', label: 'Neueste zuerst' },
+  { value: 'posts', label: 'Meiste Beiträge' },
+  { value: 'title', label: 'Titel (A–Z)' },
+]
+const categoryItems = computed(() => [
+  selectItem('Alle Kategorien', ''),
+  ...props.categories.map((c) => selectItem(c.label_de, c.id)),
+])
+
+function onSortChange(value: unknown) {
+  const next = sortItems.find((item) => item.value === String(value ?? ''))
+  if (next) sortBy.value = next.value
+}
+
+function setSelected(id: string, checked: boolean) {
   const next = new Set(selectedIds.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
+  if (checked) next.add(id)
+  else next.delete(id)
   selectedIds.value = next
 }
 
@@ -213,107 +224,160 @@ function onCategoryChange(value: string) {
       placeholder="Themen suchen"
       maxlength="200"
     />
-    <Select
-      :model-value="category"
+    <USelect
+      :model-value="toSelectValue(category)"
+      :items="categoryItems"
+      value-key="value"
+      label-key="label"
       class="md:w-48"
       aria-label="Kategorie"
-      @update:model-value="onCategoryChange(String($event))"
-    >
-      <option value="">Alle Kategorien</option>
-      <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.label_de }}</option>
-    </Select>
-    <Select v-model="sortBy" class="md:w-48" aria-label="Sortierung">
-      <option value="activity">Letzte Aktivität</option>
-      <option value="newest">Neueste zuerst</option>
-      <option value="posts">Meiste Beiträge</option>
-      <option value="title">Titel (A–Z)</option>
-    </Select>
-    <Button type="submit" variant="outline" shape="pill">Filtern</Button>
-    <Button
+      @update:model-value="onCategoryChange(fromSelectValue($event))"
+    />
+    <USelect
+      :model-value="sortBy"
+      :items="sortItems"
+      value-key="value"
+      label-key="label"
+      class="md:w-48"
+      aria-label="Sortierung"
+      @update:model-value="onSortChange"
+    />
+    <UButton type="submit" color="neutral" variant="outline" class="rounded-full">Filtern</UButton>
+    <UButton
       v-if="moderator"
-      :variant="archive ? 'tinted' : 'secondary'"
-      shape="pill"
+      :color="archive ? 'primary' : 'neutral'"
+      variant="soft"
+      :class="['rounded-full', archive && 'ring-1 ring-inset ring-primary/25']"
       :aria-pressed="archive"
       @click="$emit('toggle-archive')"
-      >{{ archive ? 'Archiv ausblenden' : 'Archiv einblenden' }}</Button
+      >{{ archive ? 'Archiv ausblenden' : 'Archiv einblenden' }}</UButton
     >
   </form>
   <div v-if="list.length" role="group" aria-label="Themen filtern" class="flex flex-wrap items-center gap-2">
-    <Button
+    <UButton
       v-for="chip in filterChips"
       :key="chip.id"
       type="button"
       size="sm"
-      shape="pill"
-      :variant="quickFilter === chip.id ? 'tinted' : 'outline'"
+      :color="quickFilter === chip.id ? 'primary' : 'neutral'"
+      :variant="quickFilter === chip.id ? 'soft' : 'outline'"
+      :class="['rounded-full', quickFilter === chip.id && 'ring-1 ring-inset ring-primary/25']"
       :aria-pressed="quickFilter === chip.id"
       @click="quickFilter = chip.id"
     >
       {{ chip.label }}
       <span class="text-xs opacity-75 tabular-nums">{{ chip.count }}</span>
-    </Button>
+    </UButton>
   </div>
   <div v-if="displayedList.length" class="flex flex-wrap items-center gap-2">
-    <Button
+    <UButton
       v-if="moderator && !allSelected"
+      color="neutral"
       variant="outline"
       size="sm"
-      shape="pill"
+      class="rounded-full"
       :disabled="busy"
       @click="selectAll"
-      >Alle auswählen</Button
+      >Alle auswählen</UButton
     >
-    <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="exportCsv">
-      <Download class="size-3.5" aria-hidden="true" />
+    <UButton
+      color="neutral"
+      variant="outline"
+      size="sm"
+      icon="i-lucide-download"
+      class="rounded-full"
+      :disabled="busy"
+      @click="exportCsv"
+    >
       {{ selectedIds.size ? `Auswahl als CSV (${selectedIds.size})` : 'CSV exportieren' }}
-    </Button>
-    <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="exportJson">
-      <Download class="size-3.5" aria-hidden="true" />
+    </UButton>
+    <UButton
+      color="neutral"
+      variant="outline"
+      size="sm"
+      icon="i-lucide-download"
+      class="rounded-full"
+      :disabled="busy"
+      @click="exportJson"
+    >
       {{ selectedIds.size ? `Auswahl als JSON (${selectedIds.size})` : 'JSON exportieren' }}
-    </Button>
+    </UButton>
     <template v-if="moderator && selectedIds.size">
       <span class="text-sm text-muted-foreground tabular-nums">{{ selectedIds.size }} ausgewählt</span>
-      <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="bulk('pinned', true)"
-        >Anheften</Button
-      >
-      <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="bulk('pinned', false)"
-        >Lösen</Button
-      >
-      <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="bulk('locked', true)"
-        >Sperren</Button
-      >
-      <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="bulk('locked', false)"
-        >Entsperren</Button
-      >
-      <Button
-        v-if="hasSelectedActive"
+      <UButton
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        class="rounded-full"
+        :disabled="busy"
+        @click="bulk('pinned', true)"
+        >Anheften</UButton
+      >
+      <UButton
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="rounded-full"
+        :disabled="busy"
+        @click="bulk('pinned', false)"
+        >Lösen</UButton
+      >
+      <UButton
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="rounded-full"
+        :disabled="busy"
+        @click="bulk('locked', true)"
+        >Sperren</UButton
+      >
+      <UButton
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="rounded-full"
+        :disabled="busy"
+        @click="bulk('locked', false)"
+        >Entsperren</UButton
+      >
+      <UButton
+        v-if="hasSelectedActive"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="rounded-full"
         :disabled="busy"
         @click="bulk('archived', true)"
-        >Archivieren</Button
+        >Archivieren</UButton
       >
-      <Button
+      <UButton
         v-if="hasSelectedArchived"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="bulk('archived', false)"
-        >Wiederherstellen</Button
+        >Wiederherstellen</UButton
       >
-      <Button
+      <UButton
         v-if="canDelete"
-        variant="destructive"
+        color="error"
+        variant="solid"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="confirmBulkDelete = true"
-        >Endgültig löschen</Button
+        >Endgültig löschen</UButton
       >
-      <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="clearSelection"
-        >Auswahl leeren</Button
+      <UButton
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        class="rounded-full"
+        :disabled="busy"
+        @click="clearSelection"
+        >Auswahl leeren</UButton
       >
     </template>
   </div>
@@ -329,47 +393,79 @@ function onCategoryChange(value: string) {
     "
   />
   <div v-for="item in displayedList" :key="item.id" class="list-row-virtual flex items-start gap-2">
-    <Checkbox
+    <UCheckbox
       v-if="moderator"
       :model-value="selectedIds.has(item.id)"
       :disabled="busy"
       :aria-label="'Thema auswählen: ' + item.title"
       class="mt-3 shrink-0"
-      @update:model-value="toggleSelect(item.id)"
+      @update:model-value="setSelected(item.id, $event === true)"
     />
     <RouterLink
       class="block min-w-0 flex-1 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       :to="{ query: { ...directory, thread: item.id } }"
     >
-      <Card :accent="item.archived ? 'slate' : 'blue'" interactive class="space-y-2 rounded-2xl p-4">
+      <UCard
+        :class="[
+          portalCardClass({ accent: item.archived ? 'slate' : 'blue', interactive: true }),
+          'rounded-2xl',
+        ]"
+        :ui="{ body: 'space-y-2 p-4' }"
+      >
         <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <Badge :variant="item.archived ? 'neutral' : 'tone'">{{ item.category_label_de }}</Badge>
-          <Badge v-if="item.archived" variant="neutral">Archiviert</Badge>
-          <Pin v-if="item.pinned" class="size-4 text-tone" aria-label="Angeheftet" />
-          <LockKeyhole v-if="item.locked" class="size-4 text-muted-foreground" aria-label="Gesperrt" />
-          <CheckCircle2 v-if="item.accepted_post_id" class="size-4 text-success" aria-label="Gelöst" />
+          <UBadge
+            color="neutral"
+            :variant="item.archived ? 'outline' : 'soft'"
+            :class="!item.archived && 'bg-tone/15 text-tone ring-1 ring-inset ring-tone/30'"
+            >{{ item.category_label_de }}</UBadge
+          >
+          <UBadge v-if="item.archived" color="neutral" variant="outline">Archiviert</UBadge>
+          <UIcon v-if="item.pinned" name="i-lucide-pin" class="size-4 text-tone" aria-label="Angeheftet" />
+          <UIcon
+            v-if="item.locked"
+            name="i-lucide-lock-keyhole"
+            class="size-4 text-muted-foreground"
+            aria-label="Gesperrt"
+          />
+          <UIcon
+            v-if="item.accepted_post_id"
+            name="i-lucide-circle-check"
+            class="size-4 text-success"
+            aria-label="Gelöst"
+          />
         </div>
         <h3 class="font-display text-base font-semibold wrap-anywhere">{{ item.title }}</h3>
         <p class="text-sm text-muted-foreground tabular-nums">
           {{ item.owner_name || 'Mitglied' }} · {{ item.post_count }} Beiträge · Letzte Aktivität
           {{ formatDateTimeDe(item.updated_at) }}
         </p>
-      </Card>
+      </UCard>
     </RouterLink>
   </div>
-  <Dialog
+  <UModal
     :open="confirmBulkDelete"
     title="Ausgewählte Themen endgültig löschen?"
     :description="`${selectedRows.length} Thema/Themen werden schrittweise zur endgültigen Löschung geöffnet.`"
-    @update:open="(value: boolean) => !value && (confirmBulkDelete = false)"
+    :dismissible="!busy"
+    @update:open="
+      (value) => {
+        if (!value) confirmBulkDelete = false
+      }
+    "
   >
     <template #footer>
       <div class="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" :disabled="busy" @click="confirmBulkDelete = false">Abbrechen</Button>
-        <Button variant="destructive" :disabled="busy || !selectedRows.length" @click="confirmDeleteSelection"
-          >Fortfahren</Button
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="confirmBulkDelete = false"
+          >Abbrechen</UButton
+        >
+        <UButton
+          color="error"
+          variant="solid"
+          :disabled="busy || !selectedRows.length"
+          @click="confirmDeleteSelection"
+          >Fortfahren</UButton
         >
       </div>
     </template>
-  </Dialog>
+  </UModal>
 </template>

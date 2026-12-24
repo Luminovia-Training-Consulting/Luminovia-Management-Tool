@@ -1,8 +1,4 @@
 <script setup lang="ts">
-import { Download, Trash2 } from 'lucide-vue-next'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
 import { audienceLabels, downloadable, type CourseResource } from '~/lib/course-workspace'
 defineProps<{
   title: string
@@ -23,60 +19,83 @@ const removing = defineModel<string>('removing', { required: true })
       <li v-for="row in items" :key="row.id" class="space-y-2.5 py-3.5 first:pt-1 last:pb-1">
         <p class="font-medium wrap-anywhere">{{ row.name }}</p>
         <div class="flex flex-wrap gap-1.5">
-          <Badge variant="neutral" class="tabular-nums">Version {{ row.version }}</Badge>
-          <Badge variant="secondary">{{ audienceLabels[row.audience] }}</Badge>
-          <Badge v-if="row.acknowledged && acknowledge" variant="success">Gelesen</Badge>
+          <UBadge color="neutral" variant="outline" class="tabular-nums">Version {{ row.version }}</UBadge>
+          <UBadge color="neutral" variant="soft">{{ audienceLabels[row.audience] }}</UBadge>
+          <UBadge v-if="row.acknowledged && acknowledge" color="success" variant="subtle">Gelesen</UBadge>
         </div>
         <p v-if="!downloadable(row)" class="text-xs text-muted-foreground">
           Kein Download für diese Freigabe verfügbar.
         </p>
-        <Alert v-if="!readOnly && removing === row.id && row.can_remove" tone="destructive" class="space-y-2">
-          <p>Freigabe im Kurs aufheben? Die Originaldatei bleibt erhalten.</p>
-          <div class="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="destructive"
-              shape="pill"
-              :disabled="busy"
-              @click="$emit('remove', row.id)"
-              >Freigabe aufheben</Button
-            >
-            <Button size="sm" variant="ghost" shape="pill" :disabled="busy" @click="removing = ''"
-              >Abbrechen</Button
-            >
-          </div>
-        </Alert>
+        <UAlert
+          v-if="!readOnly && removing === row.id && row.can_remove"
+          color="error"
+          variant="soft"
+          role="alert"
+          description="Freigabe im Kurs aufheben? Die Originaldatei bleibt erhalten."
+        >
+          <template #actions>
+            <div class="flex flex-wrap gap-2">
+              <UButton
+                size="sm"
+                color="error"
+                variant="solid"
+                class="rounded-full"
+                :disabled="busy"
+                @click="$emit('remove', row.id)"
+              >
+                Freigabe aufheben
+              </UButton>
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                class="rounded-full"
+                :disabled="busy"
+                @click="removing = ''"
+              >
+                Abbrechen
+              </UButton>
+            </div>
+          </template>
+        </UAlert>
         <div v-else class="flex flex-wrap gap-2">
-          <Button
+          <UButton
             v-if="downloadable(row)"
             size="sm"
-            variant="tinted"
-            shape="pill"
+            color="primary"
+            variant="soft"
+            icon="i-lucide-download"
+            class="rounded-full"
             :disabled="busy"
             :aria-label="row.name + ' herunterladen'"
             @click="$emit('download', row.id)"
-            ><Download aria-hidden="true" />Herunterladen</Button
           >
-          <Button
+            Herunterladen
+          </UButton>
+          <UButton
             v-if="acknowledge && !row.acknowledged && downloadable(row)"
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="$emit('ack', row.id)"
-            >Als gelesen markieren</Button
           >
-          <Button
+            Als gelesen markieren
+          </UButton>
+          <UButton
             v-if="!readOnly && row.can_remove"
             size="sm"
+            color="error"
             variant="ghost"
-            shape="pill"
-            class="text-danger"
+            icon="i-lucide-trash-2"
+            class="rounded-full"
             :disabled="busy"
             :aria-label="'Freigabe für ' + row.name + ' aufheben'"
             @click="removing = row.id"
-            ><Trash2 aria-hidden="true" />Entfernen</Button
           >
+            Entfernen
+          </UButton>
         </div>
       </li>
     </ul>

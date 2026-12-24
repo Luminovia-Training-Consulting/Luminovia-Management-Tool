@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { Check, Copy } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref } from 'vue'
-import Button from '~/components/ui/Button.vue'
 import type { OpenApiDocument } from '~/lib/developer-api'
 
 const props = defineProps<{
@@ -50,11 +48,18 @@ async function copyBaseUrl() {
         {{ doc.info.version ? `v${doc.info.version}` : `OpenAPI ${doc.openapi}` }}
         <span v-if="loadedSource"> · {{ loadedSource }}</span>
       </p>
-      <Button v-if="baseUrl" type="button" size="sm" variant="outline" shape="pill" @click="copyBaseUrl">
-        <Check v-if="copied" class="size-3.5" aria-hidden="true" />
-        <Copy v-else class="size-3.5" aria-hidden="true" />
+      <UButton
+        v-if="baseUrl"
+        type="button"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+        :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
+        @click="copyBaseUrl"
+      >
         {{ copied ? 'Basis-URL kopiert' : 'Basis-URL kopieren' }}
-      </Button>
+      </UButton>
     </div>
   </div>
 </template>

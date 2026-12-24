@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import USelect from '@nuxt/ui/components/Select.vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import ApiCatalogueBrowser from '../app/components/organisms/ApiCatalogueBrowser.vue'
 import {
@@ -308,7 +310,8 @@ describe('ApiCatalogueBrowser organism', () => {
     expect(wrapper.text()).toContain('3 von 3 Operationen')
     expect(wrapper.find('form').exists()).toBe(false)
 
-    await wrapper.get('select').setValue('Kurse')
+    wrapper.findAllComponents(USelect)[0]!.vm.$emit('update:modelValue', 'Kurse')
+    await nextTick()
     expect(wrapper.text()).toContain('2 von 3 Operationen')
 
     await wrapper.get('input[type="search"]').setValue('anlegen')
@@ -342,7 +345,7 @@ describe('ApiCatalogueBrowser organism', () => {
     })
 
     // Expand disclosure to render try-it form content.
-    await wrapper.get('button').trigger('click')
+    await wrapper.get('button[aria-expanded]:not([role="combobox"])').trigger('click')
     expect(wrapper.find('form').exists()).toBe(true)
     expect(wrapper.text()).toContain('HTTP 201 Created')
     expect(wrapper.text()).toContain('"c1"')
@@ -410,7 +413,7 @@ describe('ApiCatalogueBrowser organism', () => {
     const wrapper = mount(ApiCatalogueBrowser, {
       props: { operations: [op!], interactive: true },
     })
-    await wrapper.get('button').trigger('click')
+    await wrapper.get('button[aria-expanded]:not([role="combobox"])').trigger('click')
     const sampleButton = wrapper.findAll('button').find((btn) => btn.text().includes('Beispiel generieren'))!
     await sampleButton.trigger('click')
     const value = (wrapper.get('form textarea').element as HTMLTextAreaElement).value

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { money } from '~/lib/finance'
 import type { AnalyticsCurrency, AnalyticsReport } from '~/lib/finance-report-schema'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 
 type MonthRow = AnalyticsReport['months'][number] & {
   amounts: AnalyticsReport['months'][number]['currencies'][AnalyticsCurrency]
@@ -28,7 +28,12 @@ const measures = {
     Zeitzone {{ timeZone }} · Beträge in {{ currency }} ohne Umrechnung
   </p>
   <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-    <Card v-for="month in months" :key="month.month" accent="lilac" class="space-y-2 rounded-2xl">
+    <UCard
+      v-for="month in months"
+      :key="month.month"
+      :class="portalCardClass({ accent: 'lilac' })"
+      :ui="{ body: 'space-y-2' }"
+    >
       <h3 class="font-semibold">{{ month.month.slice(5, 7) }} / {{ month.month.slice(0, 4) }}</h3>
       <p v-if="month.history">
         {{ month.past_assignments }} bisherige Aufträge · {{ month.past_minutes }} Min.
@@ -48,6 +53,6 @@ const measures = {
       <p v-if="month.amounts?.missing_gross" class="text-sm">
         Unvollständige Auftragswerte ({{ month.amounts.missing_gross }})
       </p>
-    </Card>
+    </UCard>
   </div>
 </template>

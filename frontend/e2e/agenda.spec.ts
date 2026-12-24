@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 test('private appointment, course detail and calendar round trip', async ({ page }) => {
   const id = '6f247166-721f-4109-a502-ff50c241f372'
@@ -196,8 +197,12 @@ test('private appointment, course detail and calendar round trip', async ({ page
   await expect(page.getByRole('button', { name: 'Lehrplan.pdf herunterladen' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Als gelesen markieren' })).toHaveCount(0)
   await click('Geprüfte Datei auswählen')
-  await page.getByRole('combobox', { name: 'Geprüfte Version' }).selectOption(actor)
-  await page.getByRole('combobox', { name: 'Sichtbar für' }).selectOption('participants')
+  await selectUiOption(
+    page,
+    page.getByRole('combobox', { name: 'Geprüfte Version' }),
+    'Lernhilfe.pdf · Version 2',
+  )
+  await selectUiOption(page, page.getByRole('combobox', { name: 'Sichtbar für' }), 'Teilnehmende')
   await click('Version freigeben')
   await expect(page.getByText('Datei freigegeben.')).toBeVisible()
   await expect(page.getByText('Lehrplan.pdf')).toBeVisible()
@@ -242,14 +247,14 @@ test('private appointment, course detail and calendar round trip', async ({ page
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await click('Kalenderoptionen')
   await click('Kalenderfarben')
-  await page.getByRole('combobox', { name: 'Private Termine' }).selectOption({ label: 'Mint' })
+  await selectUiOption(page, page.getByRole('combobox', { name: 'Private Termine' }), { label: 'Mint' })
   await click('Farben speichern')
   await expect(page.getByText('Kalenderfarben gespeichert.')).toBeVisible()
   await page.keyboard.press('Escape')
   await click('Meine Termine')
   await click('Privater Termin')
   await page.getByLabel('Titel', { exact: true }).fill('Wöchentliches Treffen')
-  await page.getByRole('combobox', { name: 'Wiederholung' }).selectOption('weekly')
+  await selectUiOption(page, page.getByRole('combobox', { name: 'Wiederholung' }), 'Wöchentlich')
   await click('Serie prüfen')
   expect(writes).not.toContain('series')
   await click('Serie speichern')

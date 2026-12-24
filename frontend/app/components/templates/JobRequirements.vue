@@ -9,9 +9,7 @@ import {
 } from '~/lib/job-matching'
 import { readTopics } from '~/lib/profile'
 import { fetchPortalQuery } from '~/lib/query-client'
-import Button from '~/components/ui/Button.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Input from '~/components/ui/Input.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 
 const props = defineProps<{ job: string }>()
@@ -88,7 +86,7 @@ function toggle(value: boolean) {
 }
 </script>
 <template>
-  <Disclosure
+  <PortalDisclosure
     :open="open"
     label="Qualifikationen und Sprachen"
     class="rounded-lg text-sm"
@@ -107,28 +105,29 @@ function toggle(value: boolean) {
         <div class="grid gap-2">
           <label class="grid gap-1">
             Sprachkürzel
-            <Input v-model="languages" maxlength="60" placeholder="de, en" />
+            <UInput v-model="languages" class="w-full" :maxlength="60" placeholder="de, en" />
           </label>
           <div class="flex flex-wrap gap-1.5" role="group" aria-label="Schnellauswahl Sprachen">
-            <Button
+            <UButton
               v-for="code in quickLanguages"
               :key="code"
               type="button"
               size="sm"
-              shape="pill"
-              :variant="parsedLanguages.includes(code) ? 'default' : 'outline'"
+              class="rounded-full"
+              :color="parsedLanguages.includes(code) ? 'primary' : 'neutral'"
+              :variant="parsedLanguages.includes(code) ? 'solid' : 'outline'"
               :aria-pressed="parsedLanguages.includes(code)"
               :disabled="!parsedLanguages.includes(code) && parsedLanguages.length >= 12"
               @click="toggleLanguage(code)"
             >
               {{ code }}
-            </Button>
+            </UButton>
           </div>
           <p v-if="languageError" role="alert" class="text-xs text-danger">{{ languageError }}</p>
         </div>
         <p>Fachgebiete · {{ draft.qualification_topics.length }}/20</p>
         <div class="flex max-h-60 flex-wrap gap-2 overflow-auto">
-          <Button
+          <UButton
             v-for="topic in data.topics.filter(
               (t) => !t.archived_at || draft?.qualification_topics.includes(t.id),
             )"
@@ -139,33 +138,35 @@ function toggle(value: boolean) {
             :disabled="
               !draft.qualification_topics.includes(topic.id) && draft.qualification_topics.length >= 20
             "
-            :variant="draft.qualification_topics.includes(topic.id) ? 'default' : 'outline'"
+            :color="draft.qualification_topics.includes(topic.id) ? 'primary' : 'neutral'"
+            :variant="draft.qualification_topics.includes(topic.id) ? 'solid' : 'outline'"
             :aria-pressed="draft.qualification_topics.includes(topic.id)"
             @click="draft.qualification_topics = toggleOption(draft.qualification_topics, topic.id)"
-            ><span class="truncate">{{ topic.label_de }}</span></Button
+            ><span class="truncate">{{ topic.label_de }}</span></UButton
           >
         </div>
-        <Button
+        <UButton
           type="button"
+          color="neutral"
           variant="outline"
           :aria-pressed="draft.document_evidence_required"
           @click="draft.document_evidence_required = !draft.document_evidence_required"
-          >{{ draft.document_evidence_required ? 'Beleg erforderlich' : 'Beleg optional' }}</Button
+          >{{ draft.document_evidence_required ? 'Beleg erforderlich' : 'Beleg optional' }}</UButton
         >
         <p v-if="draft.document_evidence_required && !draft.qualification_topics.length" role="alert">
           Mindestens ein Fachgebiet auswählen.
         </p>
-        <Button
+        <UButton
           v-if="canEdit"
           type="submit"
           :disabled="
             Boolean(languageError) || (draft.document_evidence_required && !draft.qualification_topics.length)
           "
-          >Anforderungen speichern</Button
+          >Anforderungen speichern</UButton
         >
       </fieldset>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="saved" role="status">Anforderungen gespeichert.</p>
     </form>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

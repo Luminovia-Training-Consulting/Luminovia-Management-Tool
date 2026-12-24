@@ -1,13 +1,10 @@
 <script setup lang="ts">
-import { Eye, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { actions, states, type Action, type SupportTicket } from '~/lib/support'
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
+import { portalCardClass } from '~/lib/tones'
 
 export interface AttachmentPreview {
   id: string
@@ -75,83 +72,96 @@ function isPreviewable(name: string) {
           aria-label="Notizen filtern"
           class="flex flex-wrap items-center gap-1.5"
         >
-          <Button
+          <UButton
             type="button"
             size="sm"
-            shape="pill"
-            :variant="!internalOnly ? 'tinted' : 'outline'"
+            :color="!internalOnly ? 'primary' : 'neutral'"
+            :variant="!internalOnly ? 'subtle' : 'outline'"
+            class="rounded-full"
             :aria-pressed="!internalOnly"
             @click="internalOnly = false"
-            >Alle</Button
+            >Alle</UButton
           >
-          <Button
+          <UButton
             type="button"
             size="sm"
-            shape="pill"
-            :variant="internalOnly ? 'tinted' : 'outline'"
+            :color="internalOnly ? 'primary' : 'neutral'"
+            :variant="internalOnly ? 'subtle' : 'outline'"
+            class="rounded-full"
             :aria-pressed="internalOnly"
             @click="internalOnly = true"
-            >Nur interne Notizen</Button
+            >Nur interne Notizen</UButton
           >
         </div>
       </div>
     </div>
     <p v-if="!filteredMessages.length" class="text-sm text-muted-foreground">Keine passenden Nachrichten.</p>
-    <Card
+    <UCard
       v-for="entry in filteredMessages"
       :key="entry.id"
-      :accent="entry.internal ? 'yellow' : 'blue'"
-      :surface="entry.internal ? 'tinted' : 'default'"
-      class="list-row-virtual grid min-w-0 gap-1.5 rounded-2xl p-4 wrap-anywhere"
+      :class="
+        portalCardClass({
+          accent: entry.internal ? 'yellow' : 'blue',
+          surface: entry.internal ? 'tinted' : 'default',
+        })
+      "
+      :ui="{ root: 'list-row-virtual', body: 'grid min-w-0 gap-1.5 p-4 wrap-anywhere' }"
     >
       <div v-if="entry.internal">
-        <Badge variant="warning">Interne Notiz</Badge>
+        <UBadge color="warning" variant="subtle">Interne Notiz</UBadge>
       </div>
       <span class="text-sm text-muted-foreground tabular-nums"
         >{{ entry.author_name }} · {{ formatDateTimeDe(entry.created_at) }}</span
       >
-      <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ entry.body }}</p></Card
-    >
+      <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ entry.body }}</p>
+    </UCard>
   </section>
   <div v-if="attachments.length" class="grid min-w-0 gap-2">
     <strong class="font-display text-sm font-semibold">Anhänge</strong>
     <div class="flex flex-wrap gap-2">
       <div v-for="item in attachments" :key="item.id" class="flex max-w-full flex-wrap items-center gap-1.5">
-        <Button
+        <UButton
+          color="neutral"
           variant="outline"
-          shape="pill"
           size="sm"
-          class="h-auto max-w-full whitespace-normal wrap-anywhere"
+          class="h-auto max-w-full rounded-full whitespace-normal wrap-anywhere"
           :disabled="busy || loading"
           @click="emit('download', item)"
-          >{{ item.internal ? 'Intern · ' : '' }}{{ item.name }}</Button
+          >{{ item.internal ? 'Intern · ' : '' }}{{ item.name }}</UButton
         >
-        <Button
+        <UButton
           v-if="isPreviewable(item.name)"
+          color="neutral"
           variant="ghost"
-          shape="pill"
           size="sm"
+          icon="i-lucide-eye"
+          class="rounded-full"
           :aria-label="`Vorschau: ${item.name}`"
           :disabled="busy || loading || previewLoadingId === item.id"
           @click="emit('preview', item)"
         >
-          <Eye class="size-4" aria-hidden="true" />
           {{ previewLoadingId === item.id ? 'Lädt …' : 'Vorschau' }}
-        </Button>
+        </UButton>
       </div>
     </div>
-    <Card v-if="preview" accent="blue" class="grid min-w-0 gap-3 rounded-2xl p-4">
+    <UCard
+      v-if="preview"
+      :class="portalCardClass({ accent: 'blue' })"
+      :ui="{ body: 'grid min-w-0 gap-3 p-4' }"
+    >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <strong class="min-w-0 truncate text-sm font-semibold wrap-anywhere">{{ preview.name }}</strong>
-        <Button
+        <UButton
+          color="neutral"
           variant="ghost"
-          shape="pill"
           size="sm"
+          icon="i-lucide-x"
+          class="rounded-full"
           aria-label="Vorschau schließen"
           @click="emit('closePreview')"
         >
-          <X class="size-4" aria-hidden="true" />Schließen
-        </Button>
+          Schließen
+        </UButton>
       </div>
       <img
         v-if="preview.kind === 'image' && preview.url"
@@ -170,9 +180,9 @@ function isPreviewable(name: string) {
         v-else-if="preview.kind === 'text'"
         class="max-h-80 overflow-auto rounded-xl border border-hairline bg-surface-muted/40 p-3 text-xs whitespace-pre-wrap wrap-anywhere"
         >{{ preview.text }}</pre>
-    </Card>
+    </UCard>
   </div>
-  <Disclosure v-if="events.length" label="Änderungshistorie">
+  <PortalDisclosure v-if="events.length" label="Änderungshistorie">
     <ul class="grid gap-2 py-2 text-sm">
       <li v-for="event in events" :key="event.id" class="list-row-virtual tabular-nums wrap-anywhere">
         {{ formatDateTimeDe(event.created_at) }} · {{ event.actor_name }} ·
@@ -181,5 +191,5 @@ function isPreviewable(name: string) {
         {{ event.reason }}
       </li>
     </ul>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

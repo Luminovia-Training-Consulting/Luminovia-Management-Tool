@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, onMounted, onScopeDispose, watch } from 'vue'
 import { useRuntimeConfig } from '#app'
-import { Eye, Check, Copy } from 'lucide-vue-next'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -22,17 +21,10 @@ import {
 } from '~/lib/finance-ledger-schema'
 import type { FinanceRequest } from '~/lib/finance-routes'
 import { invalidateDomainQueries, portalDomainKey, swrPortalQuery } from '~/lib/query-client'
+import { portalCardClass } from '~/lib/tones'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
-import Button from '~/components/ui/Button.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Card from '~/components/ui/Card.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
@@ -64,6 +56,16 @@ const labels: Record<IntakeFilter, string> = {
   approved: 'Freigegeben',
   rejected: 'Abgelehnt',
 }
+const statusItems: { label: string; value: IntakeFilter }[] = filterOptions.map((item) => ({
+  label: labels[item],
+  value: item,
+}))
+const sortItems: { label: string; value: 'date_desc' | 'date_asc' | 'amount_desc' | 'org_asc' }[] = [
+  { label: 'Neueste zuerst', value: 'date_desc' },
+  { label: 'Älteste zuerst', value: 'date_asc' },
+  { label: 'Höchster Betrag', value: 'amount_desc' },
+  { label: 'Unternehmen A–Z', value: 'org_asc' },
+]
 const rows = shallowRef<IntakeRow[]>([]),
   cursor = ref<IntakeCursor | null>(null)
 const message = ref(''),
@@ -378,7 +380,7 @@ async function load(append = false, forceRefresh = false) {
     busy.value = false
   }
 }
-function switchStatus(value?: string) {
+function switchStatus(value?: unknown) {
   const next = filterOptions.find((item) => item === value)
   if (!next || busy.value) return
   status.value = next
@@ -522,7 +524,7 @@ onMounted(() => load())
 </script>
 <template>
   <section class="space-y-4" aria-label="Eingangsprüfung">
-    <Card accent="peach" class="space-y-3 rounded-2xl p-4">
+    <UCard :class="[portalCardClass({ accent: 'peach' }), 'rounded-2xl']" :ui="{ body: 'space-y-3 p-4' }">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h3 class="flex-1 font-display text-lg font-semibold tracking-tight">Eingangsprüfung</h3>
         <SearchField
@@ -532,56 +534,65 @@ onMounted(() => load())
           placeholder="Kunde oder Rechnungsnummer"
           maxlength="120"
         />
-        <Select
+        <USelect
           class="max-w-52"
           :model-value="status"
-          @update:model-value="switchStatus"
+          :items="statusItems"
+          value-key="value"
+          label-key="label"
           aria-label="Prüfstatus"
           :disabled="busy"
-          ><option v-for="item in filterOptions" :key="item" :value="item">
-            {{ labels[item] }}
-          </option></Select
-        >
-        <Select v-model="sortBy" class="max-w-44" aria-label="Sortierung" :disabled="busy">
-          <option value="date_desc">Neueste zuerst</option>
-          <option value="date_asc">Älteste zuerst</option>
-          <option value="amount_desc">Höchster Betrag</option>
-          <option value="org_asc">Unternehmen A–Z</option>
-        </Select>
-        <Button
+          @update:model-value="switchStatus"
+        />
+        <USelect
+          v-model="sortBy"
+          :items="sortItems"
+          value-key="value"
+          label-key="label"
+          class="max-w-44"
+          aria-label="Sortierung"
+          :disabled="busy"
+        />
+        <UButton
           type="button"
           size="sm"
-          shape="pill"
           :disabled="busy"
           :aria-pressed="onlyDifferences"
-          :variant="onlyDifferences ? 'tinted' : 'outline'"
+          :color="onlyDifferences ? 'primary' : 'neutral'"
+          :variant="onlyDifferences ? 'soft' : 'outline'"
+          :class="['rounded-full', onlyDifferences && 'ring-1 ring-inset ring-primary/25']"
           @click="onlyDifferences = !onlyDifferences"
         >
           Nur Abweichungen
-        </Button>
+        </UButton>
         <FinanceExportMenu
           :options="['csv', 'datev', 'json']"
           :label="selectedAllRows.length ? `Exportieren (${selectedAllRows.length})` : 'Exportieren'"
           :disabled="!filteredRows.length"
           @select="onExportSelect"
         />
-        <Button variant="tinted" shape="pill" :disabled="busy" @click="load(false, true)">
+        <UButton
+          color="primary"
+          variant="soft"
+          class="rounded-full ring-1 ring-inset ring-primary/25"
+          :disabled="busy"
+          @click="load(false, true)"
+        >
           Aktualisieren
-        </Button>
+        </UButton>
       </div>
       <div
         v-if="filteredRows.length"
         class="flex flex-wrap items-center gap-2 border-t border-hairline/80 pt-2.5"
       >
-        <Checkbox
+        <UCheckbox
           :model-value="filteredRows.length > 0 && selectedAllRows.length === filteredRows.length"
           :disabled="busy"
-          @update:model-value="$event ? selectAllLoaded() : clearSelection()"
-        >
-          Alle auswählen ({{ filteredRows.length }})
-        </Checkbox>
+          :label="`Alle auswählen (${filteredRows.length})`"
+          @update:model-value="$event === true ? selectAllLoaded() : clearSelection()"
+        />
       </div>
-    </Card>
+    </UCard>
     <BulkSelectionBar
       :count="selectedAllRows.length"
       :total="filteredRows.length"
@@ -590,71 +601,79 @@ onMounted(() => load())
       @clear="clearSelection"
     >
       <template v-if="selectedTotals.length">
-        <Badge v-for="sum in selectedTotals" :key="sum.currency" variant="neutral" class="tabular-nums">
+        <UBadge
+          v-for="sum in selectedTotals"
+          :key="sum.currency"
+          color="neutral"
+          variant="outline"
+          class="tabular-nums"
+        >
           {{ sum.currency }} · Rechnungsbetrag {{ money(sum.invoiced, sum.currency) }} · Vereinbart
           {{ money(sum.accepted, sum.currency) }} · Differenz {{ money(sum.difference, sum.currency) }}
-        </Badge>
+        </UBadge>
       </template>
       <template #actions>
-        <Button
+        <UButton
           v-if="selectedPendingRows.length"
           size="sm"
-          shape="pill"
+          color="primary"
+          variant="solid"
+          class="rounded-full"
           :disabled="busy"
           @click="openBulkReview('approve')"
         >
           Freigeben ({{ selectedPendingRows.length }})
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="selectedPendingRows.length"
           size="sm"
-          variant="destructive"
-          shape="pill"
+          color="error"
+          variant="solid"
+          class="rounded-full"
           :disabled="busy"
           @click="openBulkReview('reject')"
         >
           Ablehnen ({{ selectedPendingRows.length }})
-        </Button>
+        </UButton>
       </template>
     </BulkSelectionBar>
     <AsyncState v-if="failure" :state="failure" @retry="load()" />
     <template v-else>
-      <Alert v-if="message" tone="success">{{ message }}</Alert>
-      <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
-      <Card
+      <UAlert v-if="message" color="success" variant="soft" role="status" :title="message" />
+      <UAlert v-if="errorText" color="error" variant="soft" role="alert" :title="errorText" />
+      <UCard
         v-for="row in filteredRows"
         :key="row.id"
-        accent="peach"
-        class="list-row-virtual space-y-3 rounded-2xl wrap-anywhere"
+        :class="[portalCardClass({ accent: 'peach' }), 'list-row-virtual rounded-2xl wrap-anywhere']"
+        :ui="{ body: 'space-y-3 p-5' }"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <Checkbox
+          <UCheckbox
             :model-value="selectedSet.has(row.id)"
             :disabled="busy"
             :aria-label="'Eingangsrechnung ' + row.number + ' auswählen'"
-            @update:model-value="toggleSelect(row.id, $event)"
+            @update:model-value="toggleSelect(row.id, $event === true)"
           />
           <h3 class="font-display font-semibold tracking-tight">
             {{ row.organisation_name }} · {{ row.number }}
           </h3>
-          <Button
+          <UButton
             type="button"
+            color="neutral"
             variant="ghost"
-            size="icon"
-            class="size-7 rounded-full"
+            size="sm"
+            square
+            :icon="copiedId === row.id ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="size-7 min-h-0 rounded-full p-0"
             :aria-label="'Rechnungsnummer ' + row.number + ' kopieren'"
             @click="copyNumber(row)"
-          >
-            <Check v-if="copiedId === row.id" class="size-3.5" aria-hidden="true" />
-            <Copy v-else class="size-3.5" aria-hidden="true" />
-          </Button>
-          <Badge
-            :variant="
-              row.status === 'approved' ? 'success' : row.status === 'rejected' ? 'destructive' : 'warning'
-            "
+          />
+          <UBadge
+            :color="row.status === 'approved' ? 'success' : row.status === 'rejected' ? 'error' : 'warning'"
+            variant="soft"
           >
             {{ labels[row.status] }}
-          </Badge>
+          </UBadge>
         </div>
         <p class="text-sm text-muted-foreground">
           {{ invoiceDate(row.issued_on) }} · Fällig {{ invoiceDate(row.due_on) }}
@@ -674,15 +693,17 @@ onMounted(() => load())
           </li>
         </ul>
         <div class="flex flex-wrap gap-2">
-          <Button
+          <UButton
             v-if="row.document_id && row.document_version_id"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            icon="i-lucide-eye"
+            class="rounded-full"
             :disabled="busy || previewBusy"
             @click="openPreview(row)"
           >
-            <Eye aria-hidden="true" />PDF-Vorschau
-          </Button>
+            PDF-Vorschau
+          </UButton>
           <ExportButton
             v-if="row.document_id && row.document_version_id"
             format="pdf"
@@ -691,107 +712,139 @@ onMounted(() => load())
             @click="pdf(row)"
             >Eingereichte PDF</ExportButton
           >
-          <Button
+          <UButton
             v-if="row.status === 'pending' && selected !== row.id"
-            shape="pill"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
             :disabled="busy"
             @click="reset(row.id)"
-            >Rechnung prüfen</Button
           >
+            Rechnung prüfen
+          </UButton>
         </div>
         <div v-if="selected === row.id" class="space-y-3 border-t border-hairline/80 pt-3">
           <label class="grid gap-1 text-sm font-medium"
-            >Begründung (bei Ablehnung oder Abweichung mindestens 5 Zeichen)<Textarea
+            >Begründung (bei Ablehnung oder Abweichung mindestens 5 Zeichen)<UTextarea
               v-model="reason"
               maxlength="1000"
               :disabled="busy"
           /></label>
-          <Button
+          <UButton
             :aria-pressed="confirmed"
             :disabled="busy || !row.document_version_id"
-            :variant="confirmed ? 'tinted' : 'outline'"
-            shape="pill"
-            class="whitespace-normal"
+            :color="confirmed ? 'primary' : 'neutral'"
+            :variant="confirmed ? 'soft' : 'outline'"
+            :class="['rounded-full whitespace-normal', confirmed && 'ring-1 ring-inset ring-primary/25']"
             @click="confirmed = !confirmed"
-            >{{ confirmed ? 'Bestätigt · ' : '' }}PDF und Betrag geprüft</Button
           >
+            {{ confirmed ? 'Bestätigt · ' : '' }}PDF und Betrag geprüft
+          </UButton>
           <div class="flex flex-wrap gap-2">
-            <Button
-              shape="pill"
+            <UButton
+              color="primary"
+              variant="solid"
+              class="rounded-full"
               :disabled="busy || !intakeDecisionAllowed(row, 'approve', reason, confirmed)"
               @click="decide(row, 'approve')"
-              >Rechnung freigeben</Button
             >
-            <Button
-              shape="pill"
+              Rechnung freigeben
+            </UButton>
+            <UButton
+              color="error"
+              variant="solid"
+              class="rounded-full"
               :disabled="busy || !intakeDecisionAllowed(row, 'reject', reason, confirmed)"
-              variant="destructive"
               @click="decide(row, 'reject')"
-              >Rechnung ablehnen</Button
             >
-            <Button shape="pill" variant="ghost" :disabled="busy" @click="reset()">Abbrechen</Button>
+              Rechnung ablehnen
+            </UButton>
+            <UButton color="neutral" variant="ghost" class="rounded-full" :disabled="busy" @click="reset()">
+              Abbrechen
+            </UButton>
           </div>
         </div>
-      </Card>
+      </UCard>
       <AsyncState v-if="!filteredRows.length && !cursor" :state="busy ? 'loading' : 'empty'" />
       <InfiniteSentinel v-if="cursor && !busy" @visible="load(true)" />
     </template>
 
-    <Dialog
+    <UModal
       :open="bulkOpen"
       :title="bulkAction === 'approve' ? 'Eingangsrechnungen freigeben' : 'Eingangsrechnungen ablehnen'"
       :description="`${selectedPendingRows.length} ausgewählte Eingangsrechnung(en)`"
+      :dismissible="!busy"
       @update:open="!busy && (bulkOpen = $event)"
     >
-      <div class="grid gap-3 text-sm">
-        <label class="grid gap-1 font-medium">
-          Begründung (bei Ablehnung oder Abweichung mindestens 5 Zeichen)
-          <Textarea v-model="bulkReason" maxlength="1000" :disabled="busy" />
-        </label>
-        <Checkbox v-model="bulkConfirmed" :disabled="busy">
-          PDF und Beträge der ausgewählten Rechnungen geprüft
-        </Checkbox>
-      </div>
+      <template #body>
+        <div class="grid gap-3 text-sm">
+          <label class="grid gap-1 font-medium">
+            Begründung (bei Ablehnung oder Abweichung mindestens 5 Zeichen)
+            <UTextarea v-model="bulkReason" maxlength="1000" :disabled="busy" />
+          </label>
+          <UCheckbox
+            v-model="bulkConfirmed"
+            :disabled="busy"
+            label="PDF und Beträge der ausgewählten Rechnungen geprüft"
+          />
+        </div>
+      </template>
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy" @click="bulkOpen = false">Abbrechen</Button>
-          <Button
-            :variant="bulkAction === 'reject' ? 'destructive' : 'default'"
-            shape="pill"
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="bulkOpen = false"
+          >
+            Abbrechen
+          </UButton>
+          <UButton
+            :color="bulkAction === 'reject' ? 'error' : 'primary'"
+            variant="solid"
+            class="rounded-full"
             :disabled="!canConfirmBulk"
             @click="confirmBulk"
           >
             {{ bulkAction === 'approve' ? 'Jetzt freigeben' : 'Jetzt ablehnen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
 
-    <Dialog
+    <UModal
       :open="previewOpen"
       :title="previewTitle || 'PDF-Vorschau'"
-      class="max-h-[min(92dvh,56rem)] w-[min(72rem,calc(100%-2rem))]"
+      :ui="{
+        content: 'max-h-[min(92dvh,56rem)] w-[min(72rem,calc(100%-2rem))] max-w-none',
+        body: 'min-h-0 flex-1 overflow-y-auto',
+      }"
       @update:open="closePreview"
     >
-      <div class="grid gap-3">
-        <Alert v-if="previewError" tone="destructive">{{ previewError }}</Alert>
-        <p v-else-if="previewBusy" role="status" class="py-12 text-center text-sm text-muted-foreground">
-          PDF-Vorschau wird geladen …
-        </p>
-        <!-- Omit sandbox because browsers disable their native PDF viewer inside sandboxed iframes; only verified %PDF- blobs reach this frame. -->
-        <iframe
-          v-else-if="previewUrl"
-          :src="previewUrl"
-          :title="previewTitle"
-          referrerpolicy="no-referrer"
-          class="h-[72dvh] w-full rounded-xl border border-hairline bg-card"
-        />
-      </div>
-      <template #footer>
-        <div class="flex justify-end">
-          <Button @click="closePreview(false)">Schließen</Button>
+      <template #body>
+        <div class="grid gap-3">
+          <UAlert v-if="previewError" color="error" variant="soft" role="alert" :title="previewError" />
+          <p v-else-if="previewBusy" role="status" class="py-12 text-center text-sm text-muted-foreground">
+            PDF-Vorschau wird geladen …
+          </p>
+          <!-- Omit sandbox because browsers disable their native PDF viewer inside sandboxed iframes; only verified %PDF- blobs reach this frame. -->
+          <iframe
+            v-else-if="previewUrl"
+            :src="previewUrl"
+            :title="previewTitle"
+            referrerpolicy="no-referrer"
+            class="h-[72dvh] w-full rounded-xl border border-hairline bg-card"
+          />
         </div>
       </template>
-    </Dialog>
+      <template #footer>
+        <div class="flex justify-end">
+          <UButton color="primary" variant="solid" class="rounded-full" @click="closePreview(false)">
+            Schließen
+          </UButton>
+        </div>
+      </template>
+    </UModal>
   </section>
 </template>

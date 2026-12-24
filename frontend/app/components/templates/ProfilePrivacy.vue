@@ -2,9 +2,7 @@
 import { onMounted, ref } from 'vue'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import { contactPrivacy, topicPrivacy, type TopicPrivacy, type ContactPrivacy } from '~/lib/profile-privacy'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 const { ctx } = defineProps<{ ctx: RequestContext }>()
 const contact = ref<ContactPrivacy>(),
   topic = ref<TopicPrivacy>(),
@@ -36,36 +34,60 @@ async function request(kind: 'load' | 'contact' | 'topic') {
 onMounted(() => void request('load'))
 </script>
 <template>
-  <Card accent="mint" class="grid min-w-0 gap-3 rounded-2xl p-5">
+  <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid min-w-0 gap-3' }">
     <h2 class="font-display text-lg font-semibold tracking-tight">Sichtbarkeit im Verzeichnis</h2>
-    <Button variant="outline" class="justify-self-start" :disabled="busy" @click="request('load')">{{
-      'Neu laden'
-    }}</Button>
+    <UButton
+      color="neutral"
+      variant="outline"
+      class="justify-self-start"
+      :disabled="busy"
+      @click="request('load')"
+      >Neu laden</UButton
+    >
     <template v-if="contact">
       <p class="text-sm break-all">
         {{ [contact.email_address, contact.phone_number].filter(Boolean).join(' · ') }}
       </p>
-      <Checkbox v-model="contact.email_visible" :disabled="busy || !contact.can_share"
-        >E-Mail-Adresse anzeigen</Checkbox
-      >
-      <Checkbox v-model="contact.phone_visible" :disabled="busy || !contact.can_share"
-        >Telefonnummer anzeigen</Checkbox
-      >
-      <Button class="justify-self-start" :disabled="busy || !contact.can_share" @click="request('contact')"
-        >Kontaktfreigabe speichern</Button
+      <UCheckbox
+        :model-value="contact.email_visible"
+        :disabled="busy || !contact.can_share"
+        label="E-Mail-Adresse anzeigen"
+        class="min-h-11 items-center"
+        @update:model-value="contact.email_visible = $event === true"
+      />
+      <UCheckbox
+        :model-value="contact.phone_visible"
+        :disabled="busy || !contact.can_share"
+        label="Telefonnummer anzeigen"
+        class="min-h-11 items-center"
+        @update:model-value="contact.phone_visible = $event === true"
+      />
+      <UButton
+        color="primary"
+        variant="solid"
+        class="justify-self-start"
+        :disabled="busy || !contact.can_share"
+        @click="request('contact')"
+        >Kontaktfreigabe speichern</UButton
       >
     </template>
     <template v-if="topic">
-      <Checkbox v-model="topic.visible" :disabled="busy || (!topic.can_share && !topic.visible)"
-        >Fachgebiete anzeigen</Checkbox
-      >
-      <Button
+      <UCheckbox
+        :model-value="topic.visible"
+        :disabled="busy || (!topic.can_share && !topic.visible)"
+        label="Fachgebiete anzeigen"
+        class="min-h-11 items-center"
+        @update:model-value="topic.visible = $event === true"
+      />
+      <UButton
+        color="primary"
+        variant="solid"
         class="justify-self-start"
         :disabled="busy || (!topic.can_share && topic.visible)"
         @click="request('topic')"
-        >Fachgebiete speichern</Button
+        >Fachgebiete speichern</UButton
       >
     </template>
     <p v-if="message" role="status">{{ message }}</p>
-  </Card>
+  </UCard>
 </template>

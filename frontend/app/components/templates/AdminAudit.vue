@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, onUnmounted, ref, shallowRef } from 'vue'
-import { Check, Copy, RotateCcw, Trash2 } from 'lucide-vue-next'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import {
   auditPage,
@@ -10,20 +9,15 @@ import {
   formatResourceKind,
   initialFilter,
   auditRange,
+  type AuditBadgeVariant,
   type AuditPage,
 } from '~/lib/admin-audit'
 import { downloadCsv } from '~/lib/csv-export'
 import { deCollator, getDateTimeFormatter } from '~/lib/format-cache'
 import type { DocumentCursor } from '~/lib/profile'
 import { saveBlob } from '~/lib/document-download'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Card from '~/components/ui/Card.vue'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -188,6 +182,44 @@ const actionOptions = computed(() =>
     .map((name) => ({ value: name, ...formatAuditAction(name) }))
     .sort((a, b) => deCollator.compare(a.label, b.label)),
 )
+
+const actionSelectItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Alle Aktionen', ''),
+  ...actionOptions.value.map((option) => selectItem(option.label, option.value)),
+])
+
+const actorSelectItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Alle Akteure', ''),
+  ...actorOptions.value.map((actor) => selectItem(actor, actor)),
+])
+
+const resourceKindSelectItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Alle Typen', ''),
+  ...resourceKindOptions.value.map((kind) => selectItem(kind.label, kind.value)),
+])
+
+type NuxtBadgeColor = 'primary' | 'secondary' | 'neutral' | 'success' | 'warning' | 'info' | 'error'
+type NuxtBadgeVariant = 'solid' | 'outline' | 'soft' | 'subtle'
+
+function badgeProps(variant: AuditBadgeVariant): { color: NuxtBadgeColor; variant: NuxtBadgeVariant } {
+  switch (variant) {
+    case 'default':
+      return { color: 'primary', variant: 'subtle' }
+    case 'secondary':
+      return { color: 'neutral', variant: 'soft' }
+    case 'outline':
+    case 'neutral':
+      return { color: 'neutral', variant: 'outline' }
+    case 'success':
+      return { color: 'success', variant: 'subtle' }
+    case 'warning':
+      return { color: 'warning', variant: 'subtle' }
+    case 'info':
+      return { color: 'info', variant: 'subtle' }
+    case 'danger':
+      return { color: 'error', variant: 'subtle' }
+  }
+}
 
 function mergeActions(incoming: string[]) {
   if (!incoming.length) return
@@ -396,23 +428,23 @@ async function download(format: 'json' | 'csv') {
       description="Ereignisse nach Zeitraum, Aktion oder Suchbegriff filtern und exportieren."
     >
       <template v-if="canClear" #actions>
-        <Button
+        <UButton
+          color="neutral"
           variant="outline"
-          shape="pill"
-          class="border-danger/35 text-danger hover:bg-danger/10"
+          icon="i-lucide-trash-2"
+          class="rounded-full border-danger/35 text-danger hover:bg-danger/10"
           :disabled="busy || clearing"
           @click="openClearDialog"
         >
-          <Trash2 class="size-4" aria-hidden="true" />
           Protokoll bereinigen
-        </Button>
+        </UButton>
       </template>
     </PageHeader>
-    <Card accent="lilac" class="rounded-2xl p-4">
+    <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'p-4' }">
       <form class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4" @submit.prevent="load([], true)">
         <div class="flex flex-wrap items-center gap-1.5 sm:col-span-2 xl:col-span-4">
           <span class="me-1 text-xs font-medium text-muted-foreground">Zeitraum:</span>
-          <Button
+          <UButton
             v-for="preset in [
               { label: 'Heute', days: 1 },
               { label: '7T', days: 7 },
@@ -422,33 +454,37 @@ async function download(format: 'json' | 'csv') {
             :key="preset.days"
             type="button"
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy || clearing"
             @click="applyPreset(preset.days)"
           >
             {{ preset.label }}
-          </Button>
+          </UButton>
         </div>
         <label class="grid gap-1 text-sm font-medium"
-          >Von<Input v-model="draft.from" type="date" required
+          >Von<UInput
+            :model-value="draft.from"
+            type="date"
+            required
+            @update:model-value="draft.from = String($event ?? '')"
         /></label>
         <label class="grid gap-1 text-sm font-medium"
-          >Bis<Input v-model="draft.to" type="date" required
+          >Bis<UInput
+            :model-value="draft.to"
+            type="date"
+            required
+            @update:model-value="draft.to = String($event ?? '')"
         /></label>
         <label class="grid gap-1 text-sm font-medium"
-          >Aktion<Select v-model="draft.action"
-            ><option value="">Alle Aktionen</option>
-            <option
-              v-for="option in actionOptions"
-              :key="option.value"
-              :value="option.value"
-              :title="option.value"
-            >
-              {{ option.label }}
-            </option></Select
-          ></label
-        >
+          >Aktion<USelect
+            :model-value="toSelectValue(draft.action)"
+            :items="actionSelectItems"
+            value-key="value"
+            label-key="label"
+            @update:model-value="draft.action = fromSelectValue($event)"
+        /></label>
         <label class="grid gap-1 text-sm font-medium"
           >Suche<SearchField
             v-model="draft.search"
@@ -457,35 +493,40 @@ async function download(format: 'json' | 'csv') {
             placeholder="Person oder Vorgang"
         /></label>
         <label v-if="actorOptions.length" class="grid gap-1 text-sm font-medium"
-          >Akteur (Seite)<Select v-model="actorFilter"
-            ><option value="">Alle Akteure</option>
-            <option v-for="actor in actorOptions" :key="actor" :value="actor">{{ actor }}</option></Select
-          ></label
-        >
+          >Akteur (Seite)<USelect
+            :model-value="toSelectValue(actorFilter)"
+            :items="actorSelectItems"
+            value-key="value"
+            label-key="label"
+            @update:model-value="actorFilter = fromSelectValue($event)"
+        /></label>
         <label v-if="resourceKindOptions.length" class="grid gap-1 text-sm font-medium"
-          >Ressourcentyp (Seite)<Select v-model="resourceKindFilter"
-            ><option value="">Alle Typen</option>
-            <option v-for="kind in resourceKindOptions" :key="kind.value" :value="kind.value">
-              {{ kind.label }}
-            </option></Select
-          ></label
-        >
+          >Ressourcentyp (Seite)<USelect
+            :model-value="toSelectValue(resourceKindFilter)"
+            :items="resourceKindSelectItems"
+            value-key="value"
+            label-key="label"
+            @update:model-value="resourceKindFilter = fromSelectValue($event)"
+        /></label>
         <div class="flex flex-wrap items-center gap-2 sm:col-span-2 xl:col-span-4">
-          <Button type="submit" shape="pill" :disabled="busy || clearing">Filter anwenden</Button>
-          <Button
+          <UButton type="submit" color="primary" class="rounded-full" :disabled="busy || clearing">
+            Filter anwenden
+          </UButton>
+          <UButton
             v-if="activeFilterCount > 0"
             type="button"
+            color="neutral"
             variant="ghost"
-            shape="pill"
+            icon="i-lucide-rotate-ccw"
+            class="rounded-full"
             :disabled="busy || clearing"
             @click="resetFilters"
           >
-            <RotateCcw class="size-4" aria-hidden="true" />
             Filter zurücksetzen
-          </Button>
-          <Badge v-if="activeFilterCount > 0" variant="info" class="tabular-nums">
+          </UButton>
+          <UBadge v-if="activeFilterCount > 0" color="info" variant="subtle" class="tabular-nums">
             {{ activeFilterCount }} Filter aktiv
-          </Badge>
+          </UBadge>
           <ExportButton
             format="json"
             :disabled="busy || clearing || !visibleItems.length"
@@ -500,7 +541,7 @@ async function download(format: 'json' | 'csv') {
           >
         </div>
       </form>
-    </Card>
+    </UCard>
     <p
       class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground tabular-nums wrap-anywhere"
     >
@@ -511,21 +552,25 @@ async function download(format: 'json' | 'csv') {
       </span>
       <span v-if="busy && data" class="text-xs">Wird aktualisiert…</span>
     </p>
-    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-    <Alert v-if="warning" tone="destructive">{{ warning }}</Alert>
+    <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
+    <UAlert v-if="warning" color="error" variant="subtle" role="alert" :description="warning" />
     <AsyncState v-if="error && !data" :state="error" @retry="load(stack)" />
     <AsyncState v-else-if="!data" state="loading" />
     <template v-else>
-      <Alert v-if="error" tone="destructive">
-        Aktualisierung fehlgeschlagen. Es wird der zuletzt geladene Stand angezeigt.
-      </Alert>
+      <UAlert
+        v-if="error"
+        color="error"
+        variant="subtle"
+        role="alert"
+        description="Aktualisierung fehlgeschlagen. Es wird der zuletzt geladene Stand angezeigt."
+      />
       <AsyncState
         v-if="!visibleItems.length"
         state="empty"
         message="Keine sichtbaren Einträge für diesen Filter."
       />
-      <Card v-else accent="lilac" class="min-w-0 overflow-hidden rounded-2xl p-0"
-        ><ol class="divide-y divide-hairline/80" :aria-busy="busy">
+      <UCard v-else :class="[portalCardClass({ accent: 'lilac' }), 'overflow-hidden']" :ui="{ body: 'p-0' }">
+        <ol class="divide-y divide-hairline/80" :aria-busy="busy">
           <li
             v-for="item in visibleItems"
             :key="item.id"
@@ -533,9 +578,12 @@ async function download(format: 'json' | 'csv') {
           >
             <div class="flex flex-wrap items-center gap-2">
               <strong>{{ formatAuditAction(item.action).label }}</strong>
-              <Badge :variant="formatAuditAction(item.action).variant">
+              <UBadge
+                :color="badgeProps(formatAuditAction(item.action).variant).color"
+                :variant="badgeProps(formatAuditAction(item.action).variant).variant"
+              >
                 {{ formatAuditAction(item.action).category }}
-              </Badge>
+              </UBadge>
               <code
                 class="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
                 :title="item.action"
@@ -548,19 +596,18 @@ async function download(format: 'json' | 'csv') {
             <span v-if="item.resource_id" class="flex flex-wrap items-center gap-1.5 text-muted-foreground">
               <span v-if="item.resource_kind">{{ formatResourceKind(item.resource_kind) }}</span>
               <code class="font-mono text-xs tabular-nums">{{ item.resource_id }}</code>
-              <Button
+              <UButton
                 type="button"
+                color="neutral"
                 variant="ghost"
                 size="sm"
-                shape="pill"
-                class="h-6 px-2 text-xs"
+                :icon="copiedResourceId === item.resource_id ? 'i-lucide-check' : 'i-lucide-copy'"
+                class="h-6 min-h-6 rounded-full px-2 text-xs"
                 :aria-label="`Ressourcen-ID kopieren: ${item.resource_id}`"
                 @click="copyResourceId(item.resource_id)"
               >
-                <Check v-if="copiedResourceId === item.resource_id" class="size-3" aria-hidden="true" />
-                <Copy v-else class="size-3" aria-hidden="true" />
                 {{ copiedResourceId === item.resource_id ? 'Kopiert' : 'Kopieren' }}
-              </Button>
+              </UButton>
             </span>
             <span v-if="item.changed_fields?.length" class="text-xs text-muted-foreground">
               Geänderte Felder:
@@ -575,59 +622,82 @@ async function download(format: 'json' | 'csv') {
               >{{ item.payment.amount }} {{ item.payment.currency }}</span
             >
           </li>
-        </ol></Card
-      >
+        </ol>
+      </UCard>
     </template>
     <div v-if="data" class="flex flex-wrap gap-2">
-      <Button
+      <UButton
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="!stack.length || busy || clearing"
         @click="load(stack.slice(0, -1))"
-        >Zurück</Button
+        >Zurück</UButton
       >
-      <Button variant="tinted" shape="pill" :disabled="busy || clearing" @click="load(stack, false, false)"
-        >Aktualisieren</Button
+      <UButton
+        color="primary"
+        variant="soft"
+        class="rounded-full"
+        :disabled="busy || clearing"
+        @click="load(stack, false, false)"
+        >Aktualisieren</UButton
       >
-      <Button
+      <UButton
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy || clearing || !data.next_cursor"
         @click="data.next_cursor && load([...stack, data.next_cursor])"
-        >Weiter</Button
+        >Weiter</UButton
       >
     </div>
-    <Dialog
+    <UModal
       :open="clearOpen"
+      :dismissible="!clearing"
+      :close="!clearing"
       title="Protokoll bereinigen?"
       description="Entfernt die angezeigten Einträge aus der Verwaltungsaktivitätsansicht."
       @update:open="!clearing && (clearOpen = $event)"
     >
-      <div class="grid gap-3">
-        <Alert tone="warning">
-          Diese Aktion leert die Einträge des Verwaltungsprotokolls. Das zugrunde liegende Audit-Protokoll
-          bleibt vollständig erhalten.
-        </Alert>
-        <Alert v-if="clearError" tone="destructive">{{ clearError }}</Alert>
-        <Checkbox v-model="clearConfirmed" :disabled="clearing">
-          Ich bestätige, dass die Einträge im Verwaltungsprotokoll bereinigt werden sollen.
-        </Checkbox>
-      </div>
+      <template #body>
+        <div class="grid gap-3">
+          <UAlert
+            color="warning"
+            variant="subtle"
+            role="status"
+            description="Diese Aktion leert die Einträge des Verwaltungsprotokolls. Das zugrunde liegende Audit-Protokoll bleibt vollständig erhalten."
+          />
+          <UAlert v-if="clearError" color="error" variant="subtle" role="alert" :description="clearError" />
+          <UCheckbox
+            :model-value="clearConfirmed"
+            :disabled="clearing"
+            label="Ich bestätige, dass die Einträge im Verwaltungsprotokoll bereinigt werden sollen."
+            @update:model-value="clearConfirmed = $event === true"
+          />
+        </div>
+      </template>
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="clearing" @click="clearOpen = false">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="clearing"
+            @click="clearOpen = false"
+          >
             Abbrechen
-          </Button>
-          <Button
-            variant="destructive"
-            shape="pill"
+          </UButton>
+          <UButton
+            color="error"
+            variant="solid"
+            class="rounded-full"
             :disabled="clearing || !clearConfirmed"
             @click="confirmClear"
           >
             {{ clearing ? 'Bereinigt…' : 'Jetzt bereinigen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </section>
 </template>

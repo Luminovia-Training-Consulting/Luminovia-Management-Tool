@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import { Download, X } from 'lucide-vue-next'
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useState } from '#app'
-import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PortalSearchForm from '~/components/molecules/PortalSearchForm.vue'
 import PortalSearchResults from '~/components/organisms/PortalSearchResults.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { useSessionRoles } from '~/composables/useSessionRoles'
@@ -26,7 +22,7 @@ import {
 import { invalidatePortalQueries } from '~/lib/query-client'
 import { accessDenied } from '~/lib/scoped-rpc'
 import { readStorageJson, removeStorage, writeStorageJson } from '~/lib/storage'
-import { toneAt, toneClass } from '~/lib/tones'
+import { portalCardClass, toneAt, toneClass } from '~/lib/tones'
 
 const MAX_RECENT_SEARCHES = 6
 const RECENT_KEY_PREFIX = 'luminovia.recent-searches:'
@@ -288,7 +284,7 @@ watch(
           : 'Durchsuche deine Kurse, Dateien, Nachrichten und weitere Bereiche.'
       "
     />
-    <Card v-if="request" accent="sky" class="rounded-2xl">
+    <UCard v-if="request" :class="portalCardClass({ accent: 'sky' })">
       <PortalSearchForm
         v-model:term="term"
         v-model:category="category"
@@ -304,10 +300,17 @@ watch(
         class="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline/70 pt-3"
       >
         <span class="text-xs font-medium text-muted-foreground">Aktiver Bereich</span>
-        <Button type="button" variant="tinted" size="sm" shape="pill" @click="resetCategory">
+        <UButton
+          type="button"
+          color="primary"
+          variant="soft"
+          size="sm"
+          trailing-icon="i-lucide-x"
+          class="rounded-full"
+          @click="resetCategory"
+        >
           {{ activeCategoryLabel || 'Alle Bereiche' }}
-          <X class="size-3.5" aria-hidden="true" />
-        </Button>
+        </UButton>
       </div>
       <div
         v-if="recentSearches.length"
@@ -316,22 +319,30 @@ watch(
         aria-label="Letzte Suchen"
       >
         <span class="text-xs font-medium text-muted-foreground">Letzte Suchen</span>
-        <Button
+        <UButton
           v-for="recent in recentSearches"
           :key="recent"
           type="button"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           @click="selectRecent(recent)"
         >
           {{ recent }}
-        </Button>
-        <Button type="button" variant="ghost" size="sm" shape="pill" @click="clearRecent">
+        </UButton>
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          class="rounded-full"
+          @click="clearRecent"
+        >
           Verlauf löschen
-        </Button>
+        </UButton>
       </div>
-    </Card>
+    </UCard>
     <AsyncState
       v-if="!request"
       :state="online ? 'denied' : 'unavailable'"
@@ -340,19 +351,18 @@ watch(
     />
     <AsyncState v-else-if="error" :state="error" @retry="run(false, true)" />
     <AsyncState v-else-if="busy && !result" state="loading" variant="rows" />
-    <Card
+    <UCard
       v-else-if="result?.limited"
       role="status"
-      accent="peach"
-      surface="tinted"
-      class="grid justify-items-start gap-3 rounded-2xl"
+      :class="portalCardClass({ accent: 'peach', surface: 'tinted' })"
+      :ui="{ body: 'grid justify-items-start gap-3' }"
     >
       <p class="text-sm">
         Der Nachrichtenverlauf ist für die gemeinsame Suche zu groß. Wähle einen anderen Bereich oder öffne
         die Chats.
       </p>
-      <Button as-child variant="tinted" shape="pill"><RouterLink to="/chat">Chats öffnen</RouterLink></Button>
-    </Card>
+      <UButton to="/chat" color="primary" variant="soft" class="rounded-full">Chats öffnen</UButton>
+    </UCard>
     <template v-else-if="result?.items.length">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div
@@ -361,14 +371,14 @@ watch(
           role="group"
           aria-label="Treffer nach Bereich"
         >
-          <Button
+          <UButton
             v-for="(entry, index) in breakdown"
             :key="entry.kind"
             type="button"
+            color="neutral"
             variant="ghost"
             size="sm"
-            shape="pill"
-            class="gap-1.5 border border-tone/35 bg-tone/10 text-tone tabular-nums hover:border-tone/60 hover:bg-tone/20"
+            class="gap-1.5 rounded-full border border-tone/35 bg-tone/10 text-tone tabular-nums hover:border-tone/60 hover:bg-tone/20"
             :class="toneClass[toneAt(index)]"
             @click="selectCategory(entry.kind)"
           >
@@ -376,15 +386,22 @@ watch(
             <span class="rounded-full bg-tone/20 px-1.5 py-0.5 text-[11px] leading-none font-bold">
               {{ entry.count }}
             </span>
-          </Button>
+          </UButton>
         </div>
         <span v-else class="text-xs text-muted-foreground tabular-nums">
           {{ result.items.length }} Treffer geladen
         </span>
-        <Button type="button" variant="outline" size="sm" shape="pill" @click="exportCsv">
-          <Download class="size-3.5" aria-hidden="true" />
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-download"
+          class="rounded-full"
+          @click="exportCsv"
+        >
           CSV exportieren
-        </Button>
+        </UButton>
       </div>
       <PortalSearchResults :items="result.items" :more="!!result.cursor" :busy="busy" @more="run(true)" />
     </template>

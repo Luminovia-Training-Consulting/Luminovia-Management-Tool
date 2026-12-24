@@ -1,0 +1,1170 @@
+import { useRoute } from '#app'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { z } from 'zod'
+import { useInstallation } from '~/composables/useInstallation'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { coursePageSize, courseRequest } from '~/lib/course-library'
+import { downloadCsv } from '~/lib/csv-export'
+import {
+  buildDeletionAttempt,
+  confirmEntityDeletion,
+  deletionAccess,
+  previewEntityDeletion,
+  type DeletionPlan,
+} from '~/lib/entity-removal'
+import { deCollator } from '~/lib/format-cache'
+import {
+  boardPageLimit,
+  columns,
+  decideWithdrawal,
+  moveRequest,
+  pendingWithdrawals,
+  readBoard,
+  readBoardPage,
+  transition,
+  type BoardContext,
+  type BoardLecturer,
+  type Move,
+  type Offer,
+  type WithdrawalCase,
+} from '~/lib/job-board'
+import { jobError, jobStatus, type JobError } from '~/lib/jobs'
+import { sessionRequest } from '~/lib/order-request'
+import { invalidateDomainQueries } from '~/lib/query-client'
+import { selectItem, type PortalSelectItem } from '~/lib/select-items'
+
+const jobLifecycleDuplicateSchema = z.object({
+  version: z.int().nonnegative(),
+  can_duplicate: z.boolean().optional(),
+})
+
+const runLecturersSchema = z.array(
+  z.object({
+    id: z.string(),
+    created_at: z.string(),
+    jobs: z.array(
+      z.object({
+        id: z.string(),
+        job_claims: z
+          .array(
+            z.object({
+              status: z.string().optional(),
+              profiles: z.object({ display_name: z.string() }).nullable().optional(),
+            }),
+          )
+          .optional(),
+      }),
+    ),
+  }),
+)
+
+export type CapacityFilter = 'all' | 'open' | 'full' | 'empty'
+export type BoardSort = 'newest' | 'oldest' | 'title-asc' | 'title-desc' | 'capacity' | 'confirmed'
+export type BoardFilterKey = 'query' | 'lecturer' | 'status' | 'capacity'
+export type BulkJobDeleteItem = {
+  offer: Offer
+  plan?: DeletionPlan
+  status: 'pending' | 'blocked' | 'deleted' | 'denied' | 'failed'
+}
+
+const capacityLabels: Record<Exclude<CapacityFilter, 'all'>, string> = {
+  open: 'Offene Plätze',
+  full: 'Voll belegt',
+  empty: 'Unbesetzt',
+}
+
+const statusFilterItems: Array<{ label: string; value: 'all' | Offer['status'] }> = [
+  { label: 'Alle Spalten', value: 'all' },
+  ...columns.map((column) => ({ label: jobStatus[column], value: column })),
+]
+
+const capacityFilterItems: Array<{ label: string; value: CapacityFilter }> = [
+  { label: 'Alle Auslastungen', value: 'all' },
+  { label: 'Offene Plätze', value: 'open' },
+  { label: 'Voll belegt', value: 'full' },
+  { label: 'Unbesetzt', value: 'empty' },
+]
+
+const sortItems: Array<{ label: string; value: BoardSort }> = [
+  { label: 'Neueste zuerst', value: 'newest' },
+  { label: 'Älteste zuerst', value: 'oldest' },
+  { label: 'Titel (A–Z)', value: 'title-asc' },
+  { label: 'Titel (Z–A)', value: 'title-desc' },
+  { label: 'Kapazität', value: 'capacity' },
+  { label: 'Meiste Zusagen', value: 'confirmed' },
+]
+
+export function useJobBoardWorkspace() {
+  const route = useRoute()
+  const targetKey = computed(() => route.fullPath)
+  const targeted = computed(() => 'job' in route.query || 'withdrawal' in route.query)
+  const appeals = computed(() => route.query.view === 'appeals')
+  const client = usePortal()
+  const { session, authenticated, permissions } = usePortalAuth()
+  const actorId = computed(() => (authenticated.value ? (session.value?.user.id ?? '') : ''))
+  const { capabilities } = useInstallation()
+  const hasJobDeleteAccess = ref(false)
+  const canBulkDeleteJobs = computed(
+    () =>
+      permissions.value.includes('jobs.manage') &&
+      capabilities.value?.edition === 'internal' &&
+      hasJobDeleteAccess.value,
+  )
+  const rows = shallowRef<Offer[]>([])
+  const loadedCount = computed(() => rows.value.length)
+  const lecturersByJob = shallowRef<ReadonlyMap<string, string[]>>(new Map())
+  const boardLecturers = shallowRef<BoardLecturer[]>([])
+  const hasLecturers = computed(() => boardLecturers.value.length > 0)
+  const query = ref('')
+  const debouncedQuery = ref('')
+  const selectedLecturer = ref('all')
+  const statusFilter = ref<'all' | Offer['status']>('all')
+  const capacityFilter = ref<CapacityFilter>('all')
+  const sortBy = ref<BoardSort>('newest')
+  const refreshing = ref(false)
+  const hasMore = ref(false)
+  const nextCursor = shallowRef<{ at: string; id: string }>()
+  const loadingMore = ref(false)
+  const loadMoreError = ref('')
+  const paginated = ref(false)
+  const baseComplete = ref(false)
+  const serverFilterActive = ref(false)
+  let searchTimer: ReturnType<typeof setTimeout> | undefined
+  let loadMoreController: AbortController | undefined
+  let accessController: AbortController | undefined
+  const deletionAbort = new AbortController()
+  onScopeDispose(() => {
+    deletionAbort.abort()
+    accessController?.abort()
+  })
+  const deleteTarget = shallowRef<Offer>()
+  const editTarget = shallowRef<Offer>()
+  const deletionCtx = computed(() =>
+    client && session.value ? { client, session: session.value, signal: deletionAbort.signal } : undefined,
+  )
+  watch(
+    [
+      actorId,
+      authenticated,
+      () => permissions.value.includes('jobs.manage'),
+      () => capabilities.value?.edition === 'internal',
+      appeals,
+      targeted,
+    ],
+    async ([, isAuth, canManage, isInternal, isAppeals, isTargeted]) => {
+      accessController?.abort()
+      accessController = undefined
+      hasJobDeleteAccess.value = false
+      if (!isAuth || !canManage || !isInternal || isAppeals || isTargeted || !deletionCtx.value) return
+      const controller = new AbortController()
+      accessController = controller
+      const signal = AbortSignal.any([deletionAbort.signal, controller.signal])
+      try {
+        const access = await deletionAccess({ ...deletionCtx.value, signal })
+        if (!signal.aborted) hasJobDeleteAccess.value = access.kinds.includes('job')
+      } catch {
+        if (!signal.aborted) hasJobDeleteAccess.value = false
+      }
+    },
+    { immediate: true },
+  )
+
+  const searchIndex = computed(() =>
+    rows.value.map((row) => ({
+      row,
+      titleLower: row.title.toLocaleLowerCase('de'),
+      lecturersLower: [
+        ...row.assigned_lecturers.map((person) => person.name.toLocaleLowerCase('de')),
+        ...(lecturersByJob.value.get(row.id) ?? []).map((name) => name.toLocaleLowerCase('de')),
+      ],
+    })),
+  )
+
+  const visibleColumns = computed(() =>
+    statusFilter.value === 'all' ? columns : columns.filter((column) => column === statusFilter.value),
+  )
+
+  function compareOffers(a: Offer, b: Offer): number {
+    if (sortBy.value === 'title-asc') return deCollator.compare(a.title, b.title)
+    if (sortBy.value === 'title-desc') return deCollator.compare(b.title, a.title)
+    if (sortBy.value === 'capacity') return b.capacity - a.capacity || deCollator.compare(a.title, b.title)
+    if (sortBy.value === 'confirmed')
+      return b.confirmed_count - a.confirmed_count || deCollator.compare(a.title, b.title)
+    const aMs = a.created_at ? Date.parse(a.created_at) : 0
+    const bMs = b.created_at ? Date.parse(b.created_at) : 0
+    if (sortBy.value === 'oldest') return aMs - bMs || deCollator.compare(a.title, b.title)
+    return bMs - aMs || deCollator.compare(a.title, b.title)
+  }
+
+  const grouped = computed(() => {
+    const result: Record<Offer['status'], Offer[]> = { draft: [], published: [], filled: [], archived: [] }
+    const needle = query.value.trim().toLocaleLowerCase('de')
+    const lecturerFilter = selectedLecturer.value
+    const capFilter = capacityFilter.value
+    for (const { row, titleLower, lecturersLower } of searchIndex.value) {
+      const matchesQuery =
+        !needle || titleLower.includes(needle) || lecturersLower.some((name) => name.includes(needle))
+      const matchesLecturer =
+        lecturerFilter === 'all' || row.assigned_lecturers.some((person) => person.id === lecturerFilter)
+      const matchesCapacity =
+        capFilter === 'all' ||
+        (capFilter === 'open' && row.confirmed_count < row.capacity) ||
+        (capFilter === 'full' && row.confirmed_count >= row.capacity) ||
+        (capFilter === 'empty' && row.confirmed_count === 0)
+      if (matchesQuery && matchesLecturer && matchesCapacity) result[row.status].push(row)
+    }
+    for (const column of columns) {
+      result[column].sort(compareOffers)
+    }
+    return result
+  })
+
+  const lecturerFilterItems = computed<PortalSelectItem[]>(() => [
+    selectItem('Alle Dozenten', 'all'),
+    ...boardLecturers.value.map((person) => selectItem(person.display_name, person.id)),
+  ])
+  const activeFilters = computed(() => {
+    const pills: Array<{ key: BoardFilterKey; label: string }> = []
+    if (query.value.trim()) pills.push({ key: 'query', label: `Suche: „${query.value.trim()}“` })
+    if (selectedLecturer.value !== 'all') {
+      const person = boardLecturers.value.find((item) => item.id === selectedLecturer.value)
+      pills.push({ key: 'lecturer', label: `Dozent: ${person?.display_name ?? selectedLecturer.value}` })
+    }
+    if (statusFilter.value !== 'all') {
+      pills.push({ key: 'status', label: `Spalte: ${jobStatus[statusFilter.value]}` })
+    }
+    if (capacityFilter.value !== 'all') {
+      pills.push({ key: 'capacity', label: `Auslastung: ${capacityLabels[capacityFilter.value]}` })
+    }
+    return pills
+  })
+  function clearFilter(key: BoardFilterKey) {
+    if (key === 'query') query.value = ''
+    else if (key === 'lecturer') selectedLecturer.value = 'all'
+    else if (key === 'status') statusFilter.value = 'all'
+    else capacityFilter.value = 'all'
+  }
+  function resetFilters() {
+    query.value = ''
+    selectedLecturer.value = 'all'
+    statusFilter.value = 'all'
+    capacityFilter.value = 'all'
+  }
+
+  const requests = shallowRef<Awaited<ReturnType<typeof pendingWithdrawals>>>()
+  const decisionFailed = ref(false)
+  let decision: { signature: string; key: string } | undefined
+  const draft = shallowRef<Move>()
+  const drag = shallowRef<Offer>()
+  const bulkMode = ref(false)
+  const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+  const nextShiftKey = ref(false)
+  const lastSelectedId = ref('')
+  const bulkDialog = shallowRef<'draft' | 'published' | 'archived' | undefined>()
+  const bulkDuplicateOpen = ref(false)
+  const bulkNotice = shallowRef<{ tone: 'success' | 'warning'; message: string }>()
+  const bulkDeleteOpen = ref(false)
+  const bulkDeleteLoading = ref(false)
+  const bulkDeleteError = ref('')
+  const bulkDeleteAck = ref(false)
+  const bulkDeleteConfirmText = ref('')
+  const bulkDeleteItems = shallowRef<BulkJobDeleteItem[]>([])
+  const busy = ref(false)
+  const status = ref<JobError | 'loading'>()
+  const feedback = ref('')
+  const failed = ref('')
+  const reload = ref(0)
+  const filterReload = ref(0)
+  let scope: BoardContext | undefined
+  let previous: Move | undefined
+
+  function isMutableOffer(card: Offer) {
+    return card.status !== 'filled' && card.can_transition && card.confirmed_count === 0
+  }
+  function isSelectableOffer(card: Offer) {
+    return (
+      isMutableOffer(card) ||
+      Boolean(canBulkDeleteJobs.value && card.status !== 'filled' && card.confirmed_count === 0)
+    )
+  }
+  const visibleOffers = computed(() => visibleColumns.value.flatMap((column) => grouped.value[column]))
+  const selectableVisibleOffers = computed(() => visibleOffers.value.filter(isSelectableOffer))
+  const selectedOffers = computed(() => rows.value.filter((row) => selectedIds.value.has(row.id)))
+  const bulkDraftTargets = computed(() =>
+    selectedOffers.value.filter((row) => row.status !== 'draft' && isMutableOffer(row)),
+  )
+  const bulkPublishTargets = computed(() =>
+    selectedOffers.value.filter((row) => row.status === 'draft' && isMutableOffer(row)),
+  )
+  const bulkArchiveTargets = computed(() =>
+    selectedOffers.value.filter((row) => row.status !== 'archived' && isMutableOffer(row)),
+  )
+  const bulkDeleteTargets = computed(() =>
+    selectedOffers.value.filter((row) => row.status !== 'filled' && row.confirmed_count === 0),
+  )
+  const confirmableJobDeletes = computed(() =>
+    bulkDeleteItems.value.filter((item) => item.status === 'pending' && item.plan),
+  )
+  const canConfirmBulkJobDelete = computed(
+    () =>
+      !bulkDeleteLoading.value &&
+      !busy.value &&
+      confirmableJobDeletes.value.length > 0 &&
+      bulkDeleteAck.value &&
+      bulkDeleteConfirmText.value.trim() === 'DELETE',
+  )
+  const activeBulkTargets = computed(() => {
+    if (bulkDialog.value === 'draft') return bulkDraftTargets.value
+    if (bulkDialog.value === 'published') return bulkPublishTargets.value
+    if (bulkDialog.value === 'archived') return bulkArchiveTargets.value
+    return []
+  })
+  const bulkSkippedCount = computed(() =>
+    Math.max(0, selectedOffers.value.length - activeBulkTargets.value.length),
+  )
+
+  async function enrichLegacyLecturers(ctx: BoardContext) {
+    if (!client) return
+    try {
+      const map = new Map<string, string[]>()
+      let cursor: { id: string; created_at: string } | undefined
+      for (let pageIndex = 0; pageIndex < 4; pageIndex++) {
+        const raw = await sessionRequest(
+          client,
+          ctx.session,
+          'course_library',
+          { ...courseRequest(ctx.session.user.id, cursor, true), metadata: false },
+          ctx.signal,
+        )
+        if (ctx.signal.aborted) break
+        const parsed = runLecturersSchema.safeParse(raw)
+        if (!parsed.success) break
+        for (const run of parsed.data) {
+          for (const job of run.jobs) {
+            const names = (job.job_claims ?? [])
+              .filter((claim) => !claim.status || claim.status === 'confirmed')
+              .map((claim) => claim.profiles?.display_name?.trim() ?? '')
+              .filter(Boolean)
+            if (names.length) {
+              const existing = map.get(job.id) ?? []
+              map.set(job.id, [...new Set([...existing, ...names])])
+            }
+          }
+        }
+        if (parsed.data.length < coursePageSize) break
+        const last = parsed.data.at(-1)
+        if (!last) break
+        cursor = { id: last.id, created_at: last.created_at }
+      }
+      if (!ctx.signal.aborted) lecturersByJob.value = map
+    } catch {
+      // Best-effort enrichment; keep board usable without course_library access or in mocks.
+    }
+  }
+
+  watch(query, (term) => {
+    if (searchTimer) clearTimeout(searchTimer)
+    const normalized = term.trim()
+    if (!normalized) {
+      if (debouncedQuery.value) {
+        debouncedQuery.value = ''
+        if (paginated.value && !(baseComplete.value && !serverFilterActive.value)) filterReload.value++
+      }
+      return
+    }
+    searchTimer = setTimeout(() => {
+      if (debouncedQuery.value !== normalized) {
+        debouncedQuery.value = normalized
+        if (paginated.value && !(baseComplete.value && !serverFilterActive.value)) filterReload.value++
+      }
+    }, 250)
+  })
+
+  watch(selectedLecturer, () => {
+    if (paginated.value && !(baseComplete.value && !serverFilterActive.value)) filterReload.value++
+  })
+
+  watch(
+    [
+      actorId,
+      authenticated,
+      () => permissions.value.includes('jobs.manage'),
+      reload,
+      filterReload,
+      appeals,
+      targeted,
+    ],
+    async ([, , , currentReload], previousValues, cleanup) => {
+      const controller = new AbortController()
+      cleanup(() => {
+        controller.abort()
+        loadMoreController?.abort()
+        loadMoreController = undefined
+      })
+      const { signal } = controller
+      const keepFacets =
+        previousValues !== undefined &&
+        previousValues[0] === actorId.value &&
+        previousValues[1] === authenticated.value &&
+        previousValues[3] === currentReload &&
+        previousValues[5] === appeals.value &&
+        previousValues[6] === targeted.value
+      const sameScope =
+        previousValues !== undefined &&
+        previousValues[0] === actorId.value &&
+        previousValues[1] === authenticated.value &&
+        previousValues[5] === appeals.value &&
+        previousValues[6] === targeted.value
+      const keepStaleRows = sameScope && rows.value.length > 0
+      scope = undefined
+      requests.value = decision = undefined
+      decisionFailed.value = false
+      if (!keepStaleRows) {
+        rows.value = []
+        lecturersByJob.value = new Map()
+      }
+      if (!keepFacets) {
+        boardLecturers.value = []
+        baseComplete.value = false
+        serverFilterActive.value = false
+      }
+      if (!keepStaleRows) {
+        hasMore.value = false
+        nextCursor.value = undefined
+      }
+      loadingMore.value = false
+      loadMoreError.value = ''
+      draft.value = drag.value = previous = undefined
+      if (!sameScope) {
+        selectedIds.value = new Set()
+      }
+      bulkDialog.value = undefined
+      failed.value = ''
+      busy.value = false
+      if (appeals.value || targeted.value) {
+        refreshing.value = false
+        return
+      }
+      if (!client || !authenticated.value || !session.value || !permissions.value.includes('jobs.manage')) {
+        rows.value = []
+        refreshing.value = false
+        status.value = 'denied'
+        return
+      }
+      scope = { client, session: session.value, permissions: permissions.value, signal }
+      if (keepStaleRows) {
+        refreshing.value = true
+      } else {
+        status.value = 'loading'
+      }
+      const isReload = previousValues !== undefined && previousValues[3] !== currentReload
+      const hasServerFilter = Boolean(debouncedQuery.value || selectedLecturer.value !== 'all')
+      const applyPage = (page: Awaited<ReturnType<typeof readBoardPage>>) => {
+        if (signal.aborted) return
+        paginated.value = true
+        rows.value = page.items
+        hasMore.value = page.has_more
+        if (!hasServerFilter) {
+          serverFilterActive.value = false
+          baseComplete.value = !page.has_more
+        } else {
+          serverFilterActive.value = true
+          baseComplete.value = false
+        }
+        nextCursor.value =
+          page.has_more && page.next_before_at && page.next_before_id
+            ? { at: page.next_before_at, id: page.next_before_id }
+            : undefined
+        if (page.lecturers.length || !keepFacets) boardLecturers.value = page.lecturers
+        status.value = undefined
+      }
+      try {
+        try {
+          const page = await readBoardPage(
+            scope,
+            {
+              limit: boardPageLimit,
+              search: debouncedQuery.value || null,
+              lecturer_id: selectedLecturer.value === 'all' ? null : selectedLecturer.value,
+              include_lecturers: !keepFacets,
+            },
+            {
+              force: isReload,
+              onBackgroundUpdate: (fresh) => {
+                applyPage(fresh)
+                refreshing.value = false
+              },
+            },
+          )
+          applyPage(page)
+        } catch {
+          if (signal.aborted) return
+          // Graceful fallback when running against an older backend or mock that only stubs job_board.
+          paginated.value = false
+          baseComplete.value = false
+          serverFilterActive.value = false
+          hasMore.value = false
+          nextCursor.value = undefined
+          const list = await readBoard(scope, {
+            force: isReload,
+            onBackgroundUpdate: (fresh) => {
+              if (!signal.aborted) {
+                rows.value = fresh
+                refreshing.value = false
+              }
+            },
+          })
+          if (!signal.aborted) {
+            rows.value = list
+            status.value = undefined
+            void enrichLegacyLecturers(scope)
+          }
+        }
+      } catch (error) {
+        if (!signal.aborted) {
+          const mapped = jobError(error)
+          if (keepStaleRows && mapped !== 'denied') {
+            bulkNotice.value = {
+              tone: 'warning',
+              message: 'Aktualisierung fehlgeschlagen. Vorheriger Stand wird weiterhin angezeigt.',
+            }
+          } else {
+            rows.value = []
+            status.value = mapped
+          }
+        }
+      } finally {
+        if (!signal.aborted) refreshing.value = false
+      }
+    },
+    { immediate: true, flush: 'sync' },
+  )
+
+  async function loadMore() {
+    const ctx = scope
+    const cursor = nextCursor.value
+    if (!ctx || !paginated.value || !hasMore.value || !cursor || loadingMore.value || busy.value) return
+    loadMoreController?.abort()
+    const controller = new AbortController()
+    loadMoreController = controller
+    loadingMore.value = true
+    loadMoreError.value = ''
+    try {
+      const page = await readBoardPage(
+        { ...ctx, signal: AbortSignal.any([ctx.signal, controller.signal]) },
+        {
+          limit: boardPageLimit,
+          before_at: cursor.at,
+          before_id: cursor.id,
+          search: debouncedQuery.value || null,
+          lecturer_id: selectedLecturer.value === 'all' ? null : selectedLecturer.value,
+          include_lecturers: false,
+        },
+      )
+      if (controller.signal.aborted || ctx.signal.aborted) return
+      const existing = new Set(rows.value.map((row) => row.id))
+      const appended = page.items.filter((row) => !existing.has(row.id))
+      rows.value = [...rows.value, ...appended]
+      hasMore.value = page.has_more
+      if (!serverFilterActive.value && !page.has_more) baseComplete.value = true
+      nextCursor.value =
+        page.has_more && page.next_before_at && page.next_before_id
+          ? { at: page.next_before_at, id: page.next_before_id }
+          : undefined
+    } catch {
+      if (!controller.signal.aborted && !ctx.signal.aborted) {
+        loadMoreError.value = 'Weitere Aufträge konnten nicht geladen werden.'
+      }
+    } finally {
+      if (loadMoreController === controller) {
+        loadMoreController = undefined
+        loadingMore.value = false
+      }
+    }
+  }
+
+  function refreshBoard() {
+    bulkNotice.value = undefined
+    reload.value++
+  }
+  function reloadBoard() {
+    reload.value++
+  }
+  function setNextShiftKey(shiftKey: boolean) {
+    nextShiftKey.value = shiftKey
+  }
+
+  async function openRequests() {
+    const ctx = scope
+    if (!ctx || busy.value || draft.value) return
+    busy.value = true
+    feedback.value = ''
+    decisionFailed.value = false
+    try {
+      const list = await pendingWithdrawals(ctx)
+      if (!ctx.signal.aborted) requests.value = list
+    } catch {
+      if (!ctx.signal.aborted) feedback.value = 'Rückgaben nicht verfügbar.'
+    } finally {
+      if (!ctx.signal.aborted) busy.value = false
+    }
+  }
+  async function decide(row: WithdrawalCase, approve: boolean, reason: string) {
+    const ctx = scope
+    if (!ctx || busy.value || !requests.value?.items.includes(row)) return
+    const signature = JSON.stringify([row.id, approve, reason.trim()])
+    if (decision?.signature !== signature) decision = { signature, key: crypto.randomUUID() }
+    busy.value = true
+    decisionFailed.value = false
+    try {
+      await decideWithdrawal(ctx, row, approve, reason, decision.key)
+      if (ctx.signal.aborted) return
+      invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+      feedback.value = approve ? 'Rückgabe genehmigt.' : 'Rückgabe abgelehnt.'
+      reload.value++
+    } catch {
+      if (!ctx.signal.aborted) decisionFailed.value = true
+    } finally {
+      if (!ctx.signal.aborted) busy.value = false
+    }
+  }
+  function move(card: Offer, target: string) {
+    if (
+      !scope ||
+      busy.value ||
+      draft.value ||
+      !rows.value.includes(card) ||
+      card.status === target ||
+      target === 'filled'
+    )
+      return
+    draft.value = moveRequest(card, target, previous)
+    drag.value = undefined
+    feedback.value = failed.value = ''
+  }
+  async function confirm() {
+    const selected = draft.value
+    const ctx = scope
+    if (!ctx || ctx.signal.aborted || !selected || busy.value) return
+    previous = selected
+    busy.value = true
+    failed.value = ''
+    try {
+      await transition(ctx, selected)
+      if (ctx.signal.aborted) return
+      invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+      feedback.value = selected.offer.title + ' · ' + jobStatus[selected.target]
+      reload.value++
+    } catch (error) {
+      if (ctx.signal.aborted) return
+      if (jobError(error) === 'denied') {
+        rows.value = []
+        draft.value = undefined
+        status.value = 'denied'
+      } else failed.value = 'Änderung nicht bestätigt. Bitte prüfe die aktuelle Version.'
+    } finally {
+      if (!ctx.signal.aborted) busy.value = false
+    }
+  }
+  async function duplicateOffer(card: Offer) {
+    const ctx = scope
+    if (!ctx || ctx.signal.aborted || busy.value || draft.value) return
+    busy.value = true
+    feedback.value = ''
+    failed.value = ''
+    bulkNotice.value = undefined
+    try {
+      const rawLifecycle = await sessionRequest(
+        ctx.client,
+        ctx.session,
+        'job_lifecycle',
+        { p_job_id: card.id },
+        ctx.signal,
+      )
+      const lifecycle = jobLifecycleDuplicateSchema.parse(rawLifecycle)
+      if (lifecycle.can_duplicate === false) {
+        bulkNotice.value = {
+          tone: 'warning',
+          message: 'Dieser Auftrag kann derzeit nicht dupliziert werden.',
+        }
+        return
+      }
+      const receipt = await sessionRequest(
+        ctx.client,
+        ctx.session,
+        'manage_job_offer',
+        {
+          p_job_id: card.id,
+          p_expected_version: lifecycle.version,
+          p_action: 'duplicate',
+          p_payload: {},
+          p_request_id: crypto.randomUUID(),
+        },
+        ctx.signal,
+      )
+      const nextId = z.uuid().parse(receipt)
+      if (nextId === card.id) throw new Error('duplicate_conflict')
+      if (ctx.signal.aborted) return
+      invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+      feedback.value = `${card.title} dupliziert.`
+      reload.value++
+    } catch {
+      if (!ctx.signal.aborted) {
+        bulkNotice.value = {
+          tone: 'warning',
+          message: `Duplizieren von „${card.title}“ fehlgeschlagen.`,
+        }
+      }
+    } finally {
+      if (!ctx.signal.aborted) busy.value = false
+    }
+  }
+  function removeOffer(card: Offer) {
+    if (!canBulkDeleteJobs.value || busy.value || !deletionCtx.value) return
+    deleteTarget.value = card
+  }
+  function onSingleDeleted() {
+    const label = deleteTarget.value?.title
+    deleteTarget.value = undefined
+    invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+    feedback.value = label ? `„${label}“ wurde endgültig gelöscht.` : 'Auftrag endgültig gelöscht.'
+    reload.value++
+  }
+  function editOffer(card: Offer) {
+    if (busy.value || draft.value || card.status === 'archived') return
+    editTarget.value = card
+  }
+  function onCardEdited() {
+    const label = editTarget.value?.title
+    editTarget.value = undefined
+    invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+    feedback.value = label ? `„${label}“ gespeichert.` : 'Auftrag gespeichert.'
+    reload.value++
+  }
+  function exportBoardCsv(onlySelected = false) {
+    const source = onlySelected ? selectedOffers.value : visibleOffers.value
+    if (!source.length) return
+    const exportRows = source.map((row) => {
+      const mapped = lecturersByJob.value.get(row.id)
+      const lecturers = mapped?.length
+        ? mapped
+        : row.assigned_lecturers.map((person) => person.name).filter(Boolean)
+      return [
+        row.title,
+        jobStatus[row.status],
+        `${row.confirmed_count} von ${row.capacity}`,
+        lecturers.join(', '),
+        row.id,
+      ]
+    })
+    downloadCsv(
+      onlySelected ? 'luminovia-auftragsboard-auswahl.csv' : 'luminovia-auftragsboard.csv',
+      ['Titel', 'Status', 'Kapazität', 'Dozenten', 'Auftrags-ID'],
+      exportRows,
+    )
+  }
+  async function executeBulkDuplicate() {
+    const ctx = scope
+    const targets = [...selectedOffers.value]
+    if (!ctx || ctx.signal.aborted || busy.value || draft.value || !targets.length) return
+    busy.value = true
+    feedback.value = ''
+    failed.value = ''
+    bulkNotice.value = undefined
+    let duplicated = 0
+    let failedCount = 0
+    try {
+      for (const card of targets) {
+        if (ctx.signal.aborted) return
+        try {
+          const rawLifecycle = await sessionRequest(
+            ctx.client,
+            ctx.session,
+            'job_lifecycle',
+            { p_job_id: card.id },
+            ctx.signal,
+          )
+          const lifecycle = jobLifecycleDuplicateSchema.parse(rawLifecycle)
+          if (lifecycle.can_duplicate === false) {
+            failedCount++
+            continue
+          }
+          const receipt = await sessionRequest(
+            ctx.client,
+            ctx.session,
+            'manage_job_offer',
+            {
+              p_job_id: card.id,
+              p_expected_version: lifecycle.version,
+              p_action: 'duplicate',
+              p_payload: {},
+              p_request_id: crypto.randomUUID(),
+            },
+            ctx.signal,
+          )
+          const nextId = z.uuid().parse(receipt)
+          if (nextId === card.id) throw new Error('duplicate_conflict')
+          duplicated++
+        } catch {
+          failedCount++
+        }
+      }
+      if (ctx.signal.aborted) return
+      selectedIds.value = new Set()
+      if (duplicated > 0) {
+        invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+      }
+      if (failedCount === 0) {
+        bulkNotice.value = {
+          tone: 'success',
+          message: `${duplicated} ${duplicated === 1 ? 'Auftrag' : 'Aufträge'} dupliziert.`,
+        }
+      } else {
+        bulkNotice.value = {
+          tone: 'warning',
+          message: `${duplicated} dupliziert, ${failedCount} übersprungen oder fehlgeschlagen.`,
+        }
+      }
+      if (duplicated > 0) reload.value++
+    } finally {
+      if (!ctx.signal.aborted) busy.value = false
+    }
+  }
+  function confirmBulkDuplicate() {
+    bulkDuplicateOpen.value = false
+    void executeBulkDuplicate()
+  }
+  function toggleSelect(id: string) {
+    const shift = nextShiftKey.value
+    nextShiftKey.value = false
+    const ids = selectableVisibleOffers.value.map((row) => row.id)
+    const next = new Set(selectedIds.value)
+    if (shift && lastSelectedId.value && ids.includes(lastSelectedId.value) && ids.includes(id)) {
+      const a = ids.indexOf(lastSelectedId.value)
+      const b = ids.indexOf(id)
+      const [start, end] = a < b ? [a, b] : [b, a]
+      const shouldSelect = !next.has(id)
+      for (const itemId of ids.slice(start, end + 1)) {
+        if (shouldSelect) next.add(itemId)
+        else next.delete(itemId)
+      }
+    } else if (next.has(id)) {
+      next.delete(id)
+    } else {
+      next.add(id)
+    }
+    lastSelectedId.value = id
+    selectedIds.value = next
+  }
+  function selectAllVisible() {
+    selectedIds.value = new Set(selectableVisibleOffers.value.map((row) => row.id))
+  }
+  function selectColumn(column: Offer['status']) {
+    const columnIds = grouped.value[column].filter(isSelectableOffer).map((row) => row.id)
+    if (!columnIds.length) return
+    const next = new Set(selectedIds.value)
+    const allSelected = columnIds.every((id) => next.has(id))
+    for (const id of columnIds) {
+      if (allSelected) next.delete(id)
+      else next.add(id)
+    }
+    selectedIds.value = next
+  }
+  function clearSelection() {
+    selectedIds.value = new Set()
+    bulkDialog.value = undefined
+  }
+  function openBulkDialog(target: 'draft' | 'published' | 'archived') {
+    if (busy.value || draft.value) return
+    const count =
+      target === 'draft'
+        ? bulkDraftTargets.value.length
+        : target === 'published'
+          ? bulkPublishTargets.value.length
+          : bulkArchiveTargets.value.length
+    if (!count) return
+    bulkDialog.value = target
+  }
+  async function openBulkDeleteJobs() {
+    const ctx = scope
+    if (!ctx || !canBulkDeleteJobs.value || busy.value || !bulkDeleteTargets.value.length) return
+    bulkDeleteOpen.value = true
+    bulkDeleteLoading.value = true
+    bulkDeleteError.value = ''
+    bulkDeleteAck.value = false
+    bulkDeleteConfirmText.value = ''
+    bulkDeleteItems.value = []
+    const results: BulkJobDeleteItem[] = []
+    try {
+      for (const offer of bulkDeleteTargets.value) {
+        if (ctx.signal.aborted) return
+        try {
+          const plan = await previewEntityDeletion(
+            { client: ctx.client, session: ctx.session, signal: ctx.signal },
+            'job',
+            offer.id,
+          )
+          if (!plan.can_confirm || plan.blockers.length > 0) {
+            results.push({ offer, plan, status: 'blocked' })
+          } else {
+            results.push({ offer, plan, status: 'pending' })
+          }
+        } catch (error) {
+          results.push({
+            offer,
+            status: jobError(error) === 'denied' ? 'denied' : 'failed',
+          })
+        }
+      }
+      if (!ctx.signal.aborted) bulkDeleteItems.value = results
+    } finally {
+      if (!ctx.signal.aborted) bulkDeleteLoading.value = false
+    }
+  }
+  async function executeBulkDeleteJobs() {
+    const ctx = scope
+    if (!ctx || !canConfirmBulkJobDelete.value || busy.value) return
+    busy.value = true
+    bulkNotice.value = undefined
+    bulkDeleteError.value = ''
+    const next = bulkDeleteItems.value.map((item) => ({ ...item }))
+    let deleted = 0
+    let failedCount = 0
+    try {
+      for (const item of next) {
+        if (ctx.signal.aborted) return
+        if (item.status !== 'pending' || !item.plan) continue
+        try {
+          const attempt = buildDeletionAttempt(
+            item.plan,
+            item.offer.id,
+            bulkDeleteAck.value,
+            bulkDeleteConfirmText.value,
+          )
+          const receipt = await confirmEntityDeletion(
+            { client: ctx.client, session: ctx.session, signal: ctx.signal },
+            'job',
+            attempt,
+          )
+          if (receipt.status === 'completed') {
+            item.status = 'deleted'
+            deleted++
+          } else {
+            item.status = 'failed'
+            failedCount++
+          }
+        } catch {
+          item.status = 'failed'
+          failedCount++
+        }
+      }
+      if (ctx.signal.aborted) return
+      bulkDeleteItems.value = next
+      if (deleted > 0) {
+        invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+      }
+      if (failedCount === 0) {
+        bulkDeleteOpen.value = false
+        selectedIds.value = new Set()
+        bulkNotice.value = {
+          tone: 'success',
+          message: `${deleted} ${deleted === 1 ? 'Auftrag' : 'Aufträge'} endgültig gelöscht.`,
+        }
+      } else {
+        bulkDeleteError.value = `${deleted} gelöscht, ${failedCount} fehlgeschlagen oder ausstehend.`
+        bulkNotice.value = {
+          tone: 'warning',
+          message: `${deleted} gelöscht, ${failedCount} fehlgeschlagen oder ausstehend.`,
+        }
+      }
+      if (deleted > 0) reload.value++
+    } finally {
+      if (!ctx.signal.aborted) busy.value = false
+    }
+  }
+  async function executeBulkAction() {
+    const target = bulkDialog.value
+    const ctx = scope
+    if (!ctx || ctx.signal.aborted || !target || busy.value) return
+    const targets = [...activeBulkTargets.value]
+    if (!targets.length) {
+      bulkDialog.value = undefined
+      return
+    }
+    busy.value = true
+    feedback.value = ''
+    failed.value = ''
+    bulkNotice.value = undefined
+    let succeeded = 0
+    let failedCount = 0
+    let denied = false
+    try {
+      let prefetchedBoard: Offer[] | undefined
+      try {
+        prefetchedBoard = await readBoard(ctx, { force: true })
+      } catch (error) {
+        if (ctx.signal.aborted) return
+        if (jobError(error) === 'denied') {
+          denied = true
+        } else {
+          failedCount = targets.length
+        }
+      }
+      if (!denied && prefetchedBoard) {
+        for (const offer of targets) {
+          if (ctx.signal.aborted) return
+          try {
+            await transition(ctx, moveRequest(offer, target), prefetchedBoard)
+            succeeded++
+          } catch (error) {
+            if (ctx.signal.aborted) return
+            if (jobError(error) === 'denied') {
+              denied = true
+              break
+            }
+            failedCount++
+          }
+        }
+      }
+      if (ctx.signal.aborted) return
+      bulkDialog.value = undefined
+      selectedIds.value = new Set()
+      if (denied) {
+        rows.value = []
+        draft.value = undefined
+        status.value = 'denied'
+        return
+      }
+      if (succeeded > 0) {
+        invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+      }
+      const targetLabel = jobStatus[target]
+      if (failedCount === 0) {
+        bulkNotice.value = {
+          tone: 'success',
+          message: `${succeeded} ${succeeded === 1 ? 'Auftrag' : 'Aufträge'} auf „${targetLabel}“ gesetzt.`,
+        }
+      } else {
+        bulkNotice.value = {
+          tone: 'warning',
+          message: `${succeeded} erfolgreich, ${failedCount} fehlgeschlagen (Zielstatus: ${targetLabel}).`,
+        }
+      }
+      reload.value++
+    } finally {
+      if (!ctx.signal.aborted) busy.value = false
+    }
+  }
+  watch(bulkMode, (enabled) => {
+    if (!enabled) clearSelection()
+  })
+  watch(
+    [actorId, authenticated],
+    () => {
+      if (searchTimer) clearTimeout(searchTimer)
+      query.value = debouncedQuery.value = feedback.value = loadMoreError.value = bulkDeleteError.value = ''
+      selectedLecturer.value = 'all'
+      statusFilter.value = 'all'
+      capacityFilter.value = 'all'
+      sortBy.value = 'newest'
+      refreshing.value = false
+      bulkMode.value = false
+      selectedIds.value = new Set()
+      lastSelectedId.value = ''
+      bulkDialog.value = undefined
+      bulkNotice.value = undefined
+      deleteTarget.value = undefined
+      editTarget.value = undefined
+    },
+    { flush: 'sync' },
+  )
+  onScopeDispose(() => {
+    if (searchTimer) clearTimeout(searchTimer)
+    loadMoreController?.abort()
+  })
+
+  return {
+    targetKey,
+    targeted,
+    appeals,
+    canBulkDeleteJobs,
+    loadedCount,
+    lecturersByJob,
+    hasLecturers,
+    query,
+    selectedLecturer,
+    statusFilter,
+    capacityFilter,
+    sortBy,
+    refreshing,
+    hasMore,
+    loadingMore,
+    loadMoreError,
+    paginated,
+    deleteTarget,
+    editTarget,
+    deletionCtx,
+    visibleColumns,
+    grouped,
+    lecturerFilterItems,
+    statusFilterItems,
+    capacityFilterItems,
+    sortItems,
+    activeFilters,
+    clearFilter,
+    resetFilters,
+    requests,
+    decisionFailed,
+    draft,
+    drag,
+    bulkMode,
+    selectedIds,
+    bulkDialog,
+    bulkDuplicateOpen,
+    bulkNotice,
+    bulkDeleteOpen,
+    bulkDeleteLoading,
+    bulkDeleteError,
+    bulkDeleteAck,
+    bulkDeleteConfirmText,
+    bulkDeleteItems,
+    busy,
+    status,
+    feedback,
+    failed,
+    selectableVisibleOffers,
+    selectedOffers,
+    bulkDraftTargets,
+    bulkPublishTargets,
+    bulkArchiveTargets,
+    bulkDeleteTargets,
+    confirmableJobDeletes,
+    canConfirmBulkJobDelete,
+    activeBulkTargets,
+    bulkSkippedCount,
+    loadMore,
+    refreshBoard,
+    reloadBoard,
+    setNextShiftKey,
+    openRequests,
+    decide,
+    move,
+    confirm,
+    duplicateOffer,
+    removeOffer,
+    onSingleDeleted,
+    editOffer,
+    onCardEdited,
+    exportBoardCsv,
+    confirmBulkDuplicate,
+    toggleSelect,
+    selectAllVisible,
+    selectColumn,
+    clearSelection,
+    openBulkDialog,
+    openBulkDeleteJobs,
+    executeBulkDeleteJobs,
+    executeBulkAction,
+  }
+}

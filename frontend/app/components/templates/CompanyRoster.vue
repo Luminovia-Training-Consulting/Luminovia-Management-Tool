@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { Check, Copy, Download } from 'lucide-vue-next'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import {
@@ -14,15 +13,10 @@ import {
   type CompanyLecturerBlock,
 } from '~/lib/company-roster'
 import type { ActiveCompany, CompanyContext } from '~/lib/company-directory'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import PortalToggleGroup, { type ToggleGroupChoice } from '~/components/atoms/PortalToggleGroup.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
-import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 const props = withDefaults(
   defineProps<{
     ctx: CompanyContext
@@ -457,6 +451,10 @@ watch(search, (value) => {
     void request(loadList)
   }, 350)
 })
+const candidateItems = computed(() => [
+  selectItem('Bitte auswählen', ''),
+  ...filteredCandidates.value.map((row) => selectItem(row.display_name, row.id)),
+])
 onMounted(() => {
   if (props.autoLoadBlocks && props.autoLoadRoster) {
     void request(reloadBoth)
@@ -473,31 +471,39 @@ onMounted(() => {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-display font-semibold">Lehrkräfte</h3>
         <div class="flex flex-wrap items-center gap-2">
-          <Button
+          <UButton
             v-if="roster && filteredMembers.length"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-download"
+            class="rounded-full"
             :disabled="busy"
             @click="exportPoolCsv"
           >
-            <Download class="size-3.5" aria-hidden="true" />
             CSV exportieren
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="roster && filteredMembers.length"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-download"
+            class="rounded-full"
             :disabled="busy"
             @click="exportPoolJson"
           >
-            <Download class="size-3.5" aria-hidden="true" />
             JSON exportieren
-          </Button>
-          <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="request(loadRoster)">{{
-            roster ? 'Liste aktualisieren' : 'Lehrkräfte anzeigen'
-          }}</Button>
+          </UButton>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            class="rounded-full"
+            :disabled="busy"
+            @click="request(loadRoster)"
+            >{{ roster ? 'Liste aktualisieren' : 'Lehrkräfte anzeigen' }}</UButton
+          >
         </div>
       </div>
       <template v-if="roster">
@@ -515,35 +521,38 @@ onMounted(() => {
           aria-label="Sammelaktionen für Dozentenpool"
         >
           <span class="font-medium tabular-nums">{{ selectedMemberIds.length }} ausgewählt</span>
-          <Button
+          <UButton
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy || selectedMemberIds.length === filteredMembers.length"
             @click="selectAllMembers"
           >
             Alle auswählen
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="selectedMemberIds.length"
             size="sm"
+            color="neutral"
             variant="ghost"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="clearMemberSelection"
           >
             Auswahl aufheben
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="selectedMemberIds.length"
             size="sm"
-            variant="destructive"
-            shape="pill"
+            color="error"
+            variant="solid"
+            class="rounded-full"
             :disabled="busy"
             @click="confirmBulkRemovePool = true"
           >
             Auswahl entfernen ({{ selectedMemberIds.length }})
-          </Button>
+          </UButton>
         </div>
         <AsyncState v-if="!roster.members.length" state="empty" message="Keine zugeordneten Lehrkräfte." />
         <AsyncState
@@ -558,65 +567,79 @@ onMounted(() => {
             class="list-row-virtual flex flex-wrap items-center justify-between gap-2 py-2.5 wrap-anywhere"
           >
             <div class="flex flex-wrap items-center gap-2">
-              <Checkbox
+              <UCheckbox
                 :model-value="selectedMemberIds.includes(row.id)"
                 :disabled="busy"
                 :aria-label="'Pool-Lehrkraft auswählen: ' + row.display_name"
-                @update:model-value="toggleMemberSelect(row.id, Boolean($event))"
+                @update:model-value="toggleMemberSelect(row.id, $event === true)"
               />
               <span class="font-medium">{{ row.display_name }}</span>
-              <Badge variant="info">Im Pool</Badge>
-              <Button
+              <UBadge color="info" variant="subtle">Im Pool</UBadge>
+              <UButton
                 type="button"
-                size="icon-sm"
+                size="sm"
+                square
+                color="neutral"
                 variant="ghost"
-                shape="pill"
+                :icon="copiedKey === 'pool:' + row.id ? 'i-lucide-check' : 'i-lucide-copy'"
+                class="rounded-full"
                 aria-label="Lehrkraft-ID kopieren"
                 @click="copyLecturerId('pool:' + row.id, row.id)"
-              >
-                <Check v-if="copiedKey === 'pool:' + row.id" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
-              </Button>
+              />
             </div>
             <div v-if="pending === row.id" class="flex flex-wrap items-center gap-2">
               <span class="text-xs text-muted-foreground">Zuordnung zu {{ company.name }} aufheben?</span>
-              <Button
+              <UButton
                 size="sm"
-                shape="pill"
-                variant="destructive"
+                color="error"
+                variant="solid"
+                class="rounded-full"
                 :disabled="busy"
                 @click="assign(row.id, true)"
               >
                 Entfernen bestätigen
-              </Button>
-              <Button size="sm" shape="pill" :disabled="busy" variant="ghost" @click="pending = ''"
-                >Abbrechen</Button
+              </UButton>
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                class="rounded-full"
+                :disabled="busy"
+                @click="pending = ''"
+                >Abbrechen</UButton
               >
             </div>
-            <Button v-else size="sm" shape="pill" variant="ghost" :disabled="busy" @click="pending = row.id">
+            <UButton
+              v-else
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              class="rounded-full"
+              :disabled="busy"
+              @click="pending = row.id"
+            >
               Zuordnung aufheben
-            </Button>
+            </UButton>
           </li>
         </ul>
         <div v-if="roster.can_add && roster.candidates.length" class="grid gap-3">
           <div class="grid gap-2">
             <label class="grid gap-1 text-sm font-medium">
               <span>Lehrkraft auswählen</span>
-              <Select v-model="candidate" :disabled="busy">
-                <option value="">Bitte auswählen</option>
-                <option v-for="row in filteredCandidates" :key="row.id" :value="row.id">
-                  {{ row.display_name }}
-                </option>
-              </Select>
+              <USelect
+                :model-value="toSelectValue(candidate)"
+                :items="candidateItems"
+                :disabled="busy"
+                @update:model-value="candidate = fromSelectValue($event)"
+              />
             </label>
-            <Button
-              shape="pill"
-              class="justify-self-start"
+            <UButton
+              class="justify-self-start rounded-full"
               :disabled="busy || !candidate"
               @click="assign(candidate, false)"
             >
               Zuordnen
-            </Button>
+            </UButton>
           </div>
           <div
             v-if="filteredCandidates.length > 1"
@@ -625,48 +648,51 @@ onMounted(() => {
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span class="font-medium">Mehrere Lehrkräfte gleichzeitig zuordnen</span>
               <div class="flex flex-wrap items-center gap-2">
-                <Button
+                <UButton
                   size="sm"
+                  color="neutral"
                   variant="outline"
-                  shape="pill"
+                  class="rounded-full"
                   :disabled="busy || selectedCandidateIds.length === filteredCandidates.length"
                   @click="selectedCandidateIds = filteredCandidates.map((row) => row.id)"
                 >
                   Alle markieren
-                </Button>
-                <Button
+                </UButton>
+                <UButton
                   v-if="selectedCandidateIds.length"
                   size="sm"
+                  color="neutral"
                   variant="ghost"
-                  shape="pill"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="selectedCandidateIds = []"
                 >
                   Auswahl leeren
-                </Button>
+                </UButton>
               </div>
             </div>
             <ul class="grid max-h-48 gap-1.5 overflow-y-auto text-xs sm:grid-cols-2">
               <li v-for="row in filteredCandidates" :key="'cand-' + row.id">
-                <Checkbox
+                <UCheckbox
                   :model-value="selectedCandidateIds.includes(row.id)"
                   :disabled="busy"
                   :aria-label="'Kandidat auswählen: ' + row.display_name"
-                  @update:model-value="toggleCandidateSelect(row.id, Boolean($event))"
+                  @update:model-value="toggleCandidateSelect(row.id, $event === true)"
                 >
-                  <span class="wrap-anywhere">{{ row.display_name }}</span>
-                </Checkbox>
+                  <template #label>
+                    <span class="wrap-anywhere">{{ row.display_name }}</span>
+                  </template>
+                </UCheckbox>
               </li>
             </ul>
-            <Button
+            <UButton
               size="sm"
-              shape="pill"
-              class="justify-self-start"
+              class="justify-self-start rounded-full"
               :disabled="busy || !selectedCandidateIds.length"
               @click="runBulkAddPool"
             >
               Auswahl zuordnen ({{ selectedCandidateIds.length }})
-            </Button>
+            </UButton>
           </div>
         </div>
       </template>
@@ -676,31 +702,39 @@ onMounted(() => {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-display font-semibold">Dozentensperren</h3>
         <div class="flex flex-wrap items-center gap-2">
-          <Button
+          <UButton
             v-if="visibleRows.length"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-download"
+            class="rounded-full"
             :disabled="busy"
             @click="exportBlocksCsv"
           >
-            <Download class="size-3.5" aria-hidden="true" />
             CSV exportieren
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="visibleRows.length"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-download"
+            class="rounded-full"
             :disabled="busy"
             @click="exportBlocksJson"
           >
-            <Download class="size-3.5" aria-hidden="true" />
             JSON exportieren
-          </Button>
-          <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="request(loadList)">{{
-            list ? 'Sperren aktualisieren' : 'Sperren laden'
-          }}</Button>
+          </UButton>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            class="rounded-full"
+            :disabled="busy"
+            @click="request(loadList)"
+            >{{ list ? 'Sperren aktualisieren' : 'Sperren laden' }}</UButton
+          >
         </div>
       </div>
       <p class="text-muted-foreground">
@@ -717,10 +751,12 @@ onMounted(() => {
             maxlength="120"
             :disabled="busy"
           />
-          <Button type="submit" variant="outline" shape="pill" :disabled="busy">Suchen</Button>
+          <UButton type="submit" color="neutral" variant="outline" class="rounded-full" :disabled="busy"
+            >Suchen</UButton
+          >
         </form>
         <div class="flex flex-wrap items-center gap-2">
-          <ToggleGroup
+          <PortalToggleGroup
             :model-value="statusFilter"
             :items="filterItems"
             label="Lehrkräfte nach Status filtern"
@@ -735,47 +771,57 @@ onMounted(() => {
           aria-label="Sammelaktionen für Dozentensperren"
         >
           <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
-          <Button
+          <UButton
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy || selectedIds.length === visibleRows.length"
             @click="selectAllVisible"
           >
             Alle auswählen
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="selectedIds.length"
             size="sm"
+            color="neutral"
             variant="ghost"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="clearSelection"
           >
             Auswahl aufheben
-          </Button>
+          </UButton>
           <template v-if="selectedIds.length">
-            <Button
+            <UButton
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy"
               @click="confirmBulk = 'unblock'"
             >
               Ausgewählte freigeben
-            </Button>
-            <Button
+            </UButton>
+            <UButton
               size="sm"
-              variant="destructive"
-              shape="pill"
+              color="error"
+              variant="solid"
+              class="rounded-full"
               :disabled="busy"
               @click="confirmBulk = 'block'"
             >
               Ausgewählte sperren
-            </Button>
+            </UButton>
           </template>
         </div>
-        <Alert v-if="!list.can_write" tone="info">Sperren können derzeit nur eingesehen werden.</Alert>
+        <UAlert
+          v-if="!list.can_write"
+          color="info"
+          variant="subtle"
+          role="status"
+          description="Sperren können derzeit nur eingesehen werden."
+        />
         <AsyncState v-if="!list.rows.length" state="empty" message="Keine passenden Lehrkräfte." />
         <AsyncState
           v-else-if="!visibleRows.length"
@@ -790,40 +836,41 @@ onMounted(() => {
           >
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
-                <Checkbox
+                <UCheckbox
                   v-if="list.can_write"
                   :model-value="selectedIds.includes(row.lecturer_id)"
                   :disabled="busy"
                   :aria-label="row.display_name + ' auswählen'"
-                  @update:model-value="toggleSelect(row.lecturer_id, Boolean($event))"
+                  @update:model-value="toggleSelect(row.lecturer_id, $event === true)"
                 />
                 <strong>{{ row.display_name }}</strong>
-                <Badge :variant="row.blocked ? 'destructive' : 'success'">
+                <UBadge :color="row.blocked ? 'error' : 'success'" variant="subtle">
                   {{ row.blocked ? 'Gesperrt' : 'Freigegeben' }}
-                </Badge>
-                <Badge v-if="memberIds.has(row.lecturer_id)" variant="info">Im Pool</Badge>
-                <Button
+                </UBadge>
+                <UBadge v-if="memberIds.has(row.lecturer_id)" color="info" variant="subtle">Im Pool</UBadge>
+                <UButton
                   type="button"
-                  size="icon-sm"
+                  size="sm"
+                  square
+                  color="neutral"
                   variant="ghost"
-                  shape="pill"
+                  :icon="copiedKey === 'blk:' + row.lecturer_id ? 'i-lucide-check' : 'i-lucide-copy'"
+                  class="rounded-full"
                   aria-label="Lehrkraft-ID kopieren"
                   @click="copyLecturerId('blk:' + row.lecturer_id, row.lecturer_id)"
-                >
-                  <Check v-if="copiedKey === 'blk:' + row.lecturer_id" class="size-3.5" aria-hidden="true" />
-                  <Copy v-else class="size-3.5" aria-hidden="true" />
-                </Button>
+                />
               </div>
-              <Button
+              <UButton
                 v-if="list.can_write && selected !== row"
                 size="sm"
-                shape="pill"
+                color="neutral"
                 variant="outline"
+                class="rounded-full"
                 :disabled="busy"
                 @click="selected = row"
               >
                 {{ row.blocked ? 'Freigeben' : 'Sperren' }}
-              </Button>
+              </UButton>
             </div>
             <div v-if="list.can_write && selected === row" class="grid gap-2">
               <p class="text-xs text-muted-foreground">
@@ -834,12 +881,19 @@ onMounted(() => {
                 }}
               </p>
               <div class="flex flex-wrap gap-2">
-                <Button size="sm" shape="pill" :disabled="busy" @click="toggle(row)">
+                <UButton size="sm" class="rounded-full" :disabled="busy" @click="toggle(row)">
                   {{ row.blocked ? 'Freigabe' : 'Sperre' }} bestätigen
-                </Button>
-                <Button size="sm" shape="pill" :disabled="busy" variant="ghost" @click="selected = undefined">
+                </UButton>
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="ghost"
+                  class="rounded-full"
+                  :disabled="busy"
+                  @click="selected = undefined"
+                >
                   Abbrechen
-                </Button>
+                </UButton>
               </div>
             </div>
           </li>
@@ -849,57 +903,86 @@ onMounted(() => {
         </p>
       </template>
     </div>
-    <Alert v-if="notice" :tone="noticeTone">{{ notice }}</Alert>
-    <Dialog
+    <UAlert
+      v-if="notice"
+      :color="noticeTone === 'destructive' ? 'error' : noticeTone"
+      variant="subtle"
+      :role="noticeTone === 'destructive' ? 'alert' : 'status'"
+      :description="notice"
+    />
+    <UModal
       v-if="confirmBulkRemovePool"
       :open="confirmBulkRemovePool"
       title="Ausgewählte Lehrkräfte aus Pool entfernen"
       :description="`${selectedMemberIds.length} ausgewählte Lehrkräfte aus ${company.name}.`"
       @update:open="!$event && !busy && (confirmBulkRemovePool = false)"
     >
-      <p class="text-sm text-muted-foreground">
-        Die Pool-Zuordnung der ausgewählten Lehrkräfte für {{ company.name }} wird aufgehoben.
-      </p>
+      <template #body>
+        <p class="text-sm text-muted-foreground">
+          Die Pool-Zuordnung der ausgewählten Lehrkräfte für {{ company.name }} wird aufgehoben.
+        </p>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulkRemovePool = false">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="confirmBulkRemovePool = false"
+          >
             Abbrechen
-          </Button>
-          <Button variant="destructive" shape="pill" :disabled="busy" @click="runBulkRemovePool">
+          </UButton>
+          <UButton
+            color="error"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy"
+            @click="runBulkRemovePool"
+          >
             Entfernen bestätigen
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
-    <Dialog
+    </UModal>
+    <UModal
       v-if="confirmBulk"
       :open="!!confirmBulk"
       :title="confirmBulk === 'block' ? 'Ausgewählte Lehrkräfte sperren' : 'Ausgewählte Lehrkräfte freigeben'"
       :description="`${selectedIds.length} ausgewählte Lehrkräfte für ${company.name}.`"
       @update:open="!$event && !busy && (confirmBulk = null)"
     >
-      <p class="text-sm text-muted-foreground">
-        {{
-          confirmBulk === 'block'
-            ? 'Gesperrte Lehrkräfte verlieren den Zugriff auf Kurse dieses Unternehmens und können nicht neu zugewiesen werden.'
-            : 'Die ausgewählten gesperrten Lehrkräfte werden für dieses Unternehmen wieder freigegeben.'
-        }}
-      </p>
+      <template #body>
+        <p class="text-sm text-muted-foreground">
+          {{
+            confirmBulk === 'block'
+              ? 'Gesperrte Lehrkräfte verlieren den Zugriff auf Kurse dieses Unternehmens und können nicht neu zugewiesen werden.'
+              : 'Die ausgewählten gesperrten Lehrkräfte werden für dieses Unternehmen wieder freigegeben.'
+          }}
+        </p>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = null">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="confirmBulk = null"
+          >
             Abbrechen
-          </Button>
-          <Button
-            :variant="confirmBulk === 'block' ? 'destructive' : 'default'"
-            shape="pill"
+          </UButton>
+          <UButton
+            :color="confirmBulk === 'block' ? 'error' : 'primary'"
+            variant="solid"
+            class="rounded-full"
             :disabled="busy"
             @click="runBulkRestriction"
           >
             {{ confirmBulk === 'block' ? 'Sperren bestätigen' : 'Freigeben bestätigen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </section>
 </template>

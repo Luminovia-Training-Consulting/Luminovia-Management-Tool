@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Download, X } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from '#app'
 import { z } from 'zod'
@@ -28,13 +27,7 @@ import {
   type MailConfig,
   type MailRuntime,
 } from '~/lib/admin-mail'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
+import { portalCardClass } from '~/lib/tones'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -74,6 +67,11 @@ const failureSearch = ref('')
 const kindFilter = ref<'all' | 'invitation' | 'course'>(
   route.query.kind === 'invitation' ? 'invitation' : route.query.kind === 'course' ? 'course' : 'all',
 )
+const kindFilterItems: Array<{ label: string; value: 'all' | 'invitation' | 'course' }> = [
+  { label: 'Alle Typen', value: 'all' },
+  { label: 'Einladungen', value: 'invitation' },
+  { label: 'Kursnachrichten', value: 'course' },
+]
 const selectedKeys = shallowRef<ReadonlySet<string>>(new Set())
 const keys = new Map<string, string>()
 const labels = { pending: 'Wartet', running: 'Läuft', succeeded: 'Erfolgreich', failed: 'Fehlgeschlagen' }
@@ -404,39 +402,65 @@ function cancel() {
       description="Versandserver prüfen, Einstellungen anpassen und Zustellprobleme einsehen."
     >
       <template v-if="config && !error" #actions>
-        <Button
-          variant="tinted"
-          shape="pill"
+        <UButton
+          type="button"
+          color="primary"
+          variant="soft"
+          class="rounded-full"
           :disabled="busy || bulkBusy || !!queueBusy"
           @click="load({ force: true })"
-          >Aktualisieren</Button
+          >Aktualisieren</UButton
         >
-        <Button
+        <UButton
           v-if="!readOnly"
-          variant="brand"
-          shape="pill"
+          type="button"
+          color="primary"
+          variant="solid"
+          class="rounded-full"
           :disabled="busy || bulkBusy || !!queueBusy || !!protocol || !!retry"
           @click="((editing = true), (queueFeedback = undefined))"
-          >Einstellungen bearbeiten</Button
+          >Einstellungen bearbeiten</UButton
         >
       </template>
     </PageHeader>
-    <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
-    <Alert v-if="queueFeedback" :tone="queueFeedback.tone">{{ queueFeedback.text }}</Alert>
+    <UAlert
+      v-if="message"
+      :color="messageTone === 'destructive' ? 'error' : messageTone"
+      variant="subtle"
+      :role="messageTone === 'destructive' ? 'alert' : 'status'"
+      :description="message"
+    />
+    <UAlert
+      v-if="queueFeedback"
+      :color="queueFeedback.tone === 'destructive' ? 'error' : queueFeedback.tone"
+      variant="subtle"
+      :role="queueFeedback.tone === 'destructive' ? 'alert' : 'status'"
+      :description="queueFeedback.text"
+    />
     <AsyncState v-if="error" :state="error" @retry="load({ force: true })" />
     <AsyncState v-else-if="!config" state="loading" variant="cards" :count="2" />
     <template v-else>
-      <Card v-if="runtime" accent="blue" surface="tinted" class="rounded-2xl p-4 text-sm">
+      <UCard
+        v-if="runtime"
+        :class="portalCardClass({ accent: 'blue', surface: 'tinted' })"
+        :ui="{ body: 'p-4 text-sm' }"
+      >
         Relay {{ runtime.relay_configured ? 'konfiguriert' : 'nicht konfiguriert' }} · Einladungen
         {{ runtime.invitations_enabled ? 'aktiv' : 'inaktiv' }}
-      </Card>
-      <Alert v-else tone="warning">Versandstatus nicht verfügbar.</Alert>
+      </UCard>
+      <UAlert
+        v-else
+        color="warning"
+        variant="subtle"
+        role="status"
+        description="Versandstatus nicht verfügbar."
+      />
       <div class="grid min-w-0 gap-3 md:grid-cols-2">
-        <Card
+        <UCard
           v-for="name in protocols"
           :key="name"
-          accent="lilac"
-          class="grid min-w-0 gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
+          :class="portalCardClass({ accent: 'lilac' })"
+          :ui="{ body: 'grid min-w-0 gap-2 p-4 text-sm wrap-anywhere' }"
         >
           <strong class="font-display text-base font-semibold"
             >{{ name.toUpperCase() }} · {{ config[name].enabled ? 'Aktiv' : 'Inaktiv' }}</strong
@@ -456,10 +480,12 @@ function cancel() {
             Hintergrundprüfung reiht einen Worker-Test ein; Sofortprüfung und Test-E-Mail laufen direkt.
           </p>
           <div v-if="!readOnly" class="flex flex-wrap gap-2">
-            <Button
-              variant="tinted"
+            <UButton
+              type="button"
+              color="primary"
+              variant="soft"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               :disabled="
                 !config[name].enabled ||
                 !config[name].credentials_configured ||
@@ -470,44 +496,50 @@ function cancel() {
                 !!retry
               "
               @click="queueConnectionTest(name)"
-              >{{ queueBusy === name ? 'Wird eingereiht …' : 'Hintergrundtest' }}</Button
+              >{{ queueBusy === name ? 'Wird eingereiht …' : 'Hintergrundtest' }}</UButton
             >
-            <Button
+            <UButton
+              type="button"
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               :disabled="!config[name].enabled || busy || bulkBusy || !!queueBusy || !!protocol || !!retry"
               @click="protocol = name"
-              >Sofort prüfen</Button
+              >Sofort prüfen</UButton
             >
-            <Button
+            <UButton
               v-if="name === 'smtp'"
+              type="button"
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               :disabled="!config[name].enabled || busy || bulkBusy || !!queueBusy || !!protocol || !!retry"
               @click="((protocol = name), (sendToSelf = true))"
-              >Test-E-Mail senden</Button
+              >Test-E-Mail senden</UButton
             >
           </div>
-        </Card>
+        </UCard>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="font-display text-lg font-semibold tracking-tight">Zustellprobleme</h3>
-          <Badge v-if="isInvitationQueryActive && kindFilter === 'invitation'" variant="info">
+          <UBadge v-if="isInvitationQueryActive && kindFilter === 'invitation'" color="info" variant="subtle">
             Filter: Einladungen
-          </Badge>
-          <Button
+          </UBadge>
+          <UButton
             v-if="kindFilter !== 'all' || isInvitationQueryActive"
+            type="button"
+            color="neutral"
             variant="ghost"
             size="sm"
-            shape="pill"
+            icon="i-lucide-x"
+            class="rounded-full"
             @click="clearKindFilter"
           >
-            <X class="size-3.5" aria-hidden="true" />
             Filter aufheben
-          </Button>
+          </UButton>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <SearchField
@@ -516,33 +548,40 @@ function cancel() {
             label="Zustellprobleme durchsuchen"
             placeholder="Empfänger oder Fehlercode"
           />
-          <Select v-model="kindFilter" class="w-full sm:w-48" aria-label="Zustellprobleme filtern">
-            <option value="all">Alle Typen</option>
-            <option value="invitation">Einladungen</option>
-            <option value="course">Kursnachrichten</option>
-          </Select>
-          <Button
+          <USelect
+            v-model="kindFilter"
+            :items="kindFilterItems"
+            value-key="value"
+            label-key="label"
+            class="w-full sm:w-48"
+            aria-label="Zustellprobleme filtern"
+          />
+          <UButton
             v-if="visibleFailures.length"
+            type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-download"
+            class="rounded-full"
             :disabled="busy || bulkBusy"
             @click="exportFailuresCsv"
           >
-            <Download class="size-4" aria-hidden="true" />
             CSV{{ selectedVisible.length ? ` (${selectedVisible.length})` : '' }}
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="visibleFailures.length"
+            type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-download"
+            class="rounded-full"
             :disabled="busy || bulkBusy"
             @click="exportFailuresJson"
           >
-            <Download class="size-4" aria-hidden="true" />
             JSON{{ selectedVisible.length ? ` (${selectedVisible.length})` : '' }}
-          </Button>
+          </UButton>
         </div>
       </div>
       <div
@@ -550,60 +589,68 @@ function cancel() {
         class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
       >
         <span class="font-medium tabular-nums">{{ selectedVisible.length }} ausgewählt</span>
-        <Button
+        <UButton
           v-if="!allSelected"
+          type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy || bulkBusy"
           @click="selectAllVisible"
         >
           Alle auswählen
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="retryableVisible.length && selectedRetryable.length < retryableVisible.length"
+          type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy || bulkBusy"
           @click="selectAllRetryable"
         >
           Alle wiederholbaren auswählen
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="selectedVisible.length"
+          type="button"
           size="sm"
+          color="neutral"
           variant="ghost"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy || bulkBusy"
           @click="clearSelection"
         >
           Auswahl aufheben
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="selectedRetryable.length"
+          type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy || bulkBusy || !!protocol || !!retry"
           @click="runBulkRetry"
         >
           {{ bulkBusy ? 'Wird erneut gesendet …' : `Auswahl erneut senden (${selectedRetryable.length})` }}
-        </Button>
+        </UButton>
       </div>
       <AsyncState v-if="!failed" state="unavailable" @retry="load({ force: true })" />
       <template v-else>
         <p v-if="!visibleFailures.length" class="text-sm text-muted-foreground">
           Keine Zustellprobleme gemeldet.
         </p>
-        <Card
+        <UCard
           v-for="item in visibleFailures"
           :key="deliveryKey(item)"
-          accent="pink"
-          class="list-row-virtual grid min-w-0 gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
+          :class="['list-row-virtual', portalCardClass({ accent: 'pink' })]"
+          :ui="{ body: 'grid min-w-0 gap-2 p-4 text-sm wrap-anywhere' }"
         >
           <div class="flex flex-wrap items-start gap-2.5">
-            <Checkbox
+            <UCheckbox
               :model-value="selectedKeys.has(deliveryKey(item))"
               :disabled="busy || bulkBusy"
               :aria-label="'Zustellung auswählen: ' + (item.recipient || 'Kursnachricht')"
@@ -620,16 +667,17 @@ function cancel() {
               </p>
             </div>
           </div>
-          <Button
+          <UButton
             v-if="mayRetry(ctx, item)"
-            class="justify-self-start"
+            type="button"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="justify-self-start rounded-full"
             :disabled="!!protocol || !!retry || busy || bulkBusy"
             @click="retry = item"
-            >Zustellung erneut anfordern</Button
+            >Zustellung erneut anfordern</UButton
           >
-        </Card>
+        </UCard>
       </template>
     </template>
     <ConfirmDialog
@@ -652,15 +700,22 @@ function cancel() {
       @update:open="!$event && cancel()"
       @confirm="confirm"
     />
-    <Dialog
+    <UModal
       v-if="editing && config"
       :open="editing"
+      :dismissible="!busy"
+      :close="!busy"
       title="E-Mail-Einstellungen bearbeiten"
       description="SMTP- und IMAP-Zugangsdaten sowie Verschlüsselung konfigurieren."
-      class="max-h-[92dvh] w-[min(56rem,calc(100%-2rem))]"
+      :ui="{
+        content: 'max-h-[92dvh] w-[min(56rem,calc(100%-2rem))] max-w-none',
+        body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain',
+      }"
       @update:open="!$event && !busy && (editing = false)"
     >
-      <AdminMailEdit :config="config" :ctx="ctx" @close="editing = false" @saved="onSaved" />
-    </Dialog>
+      <template #body>
+        <AdminMailEdit :config="config" :ctx="ctx" @close="editing = false" @saved="onSaved" />
+      </template>
+    </UModal>
   </section>
 </template>

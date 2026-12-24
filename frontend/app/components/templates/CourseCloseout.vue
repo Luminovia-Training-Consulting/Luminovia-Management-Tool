@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, onScopeDispose } from 'vue'
+import { computed, ref, shallowRef, onScopeDispose } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import {
@@ -11,11 +11,8 @@ import {
   type Review,
   type Kind,
 } from '~/lib/closeout'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{ ctx: RequestContext; run: string; zone: string }>()
 const controller = new AbortController()
 onScopeDispose(() => controller.abort())
@@ -25,6 +22,15 @@ const review = shallowRef<Review>(),
   error = ref(false),
   approved = ref(false)
 const choices = ref<Partial<Record<Kind, string>>>({})
+const staffItems = computed(() => [
+  selectItem('Bitte auswählen', ''),
+  ...(review.value?.staff ?? []).map((person) => selectItem(person.name, person.id)),
+])
+function setChoice(kind: Kind, value: unknown) {
+  const next = fromSelectValue(value)
+  choices.value = { ...choices.value, [kind]: next || undefined }
+  approved.value = false
+}
 async function load(confirm = false) {
   if (busy.value) return
   busy.value = true
@@ -45,18 +51,32 @@ async function load(confirm = false) {
 }
 </script>
 <template>
-  <Card id="course-closeout" accent="peach" class="grid gap-3 rounded-2xl p-4 text-sm">
+  <UCard
+    id="course-closeout"
+    :class="portalCardClass({ accent: 'peach' })"
+    :ui="{ body: 'grid gap-3 p-4 text-sm' }"
+  >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="font-display font-semibold">Kursabschluss</h2>
-      <Button variant="outline" shape="pill" :disabled="busy" @click="load()">Stand prüfen</Button>
+      <UButton color="neutral" variant="outline" class="rounded-full" :disabled="busy" @click="load()"
+        >Stand prüfen</UButton
+      >
     </div>
-    <Alert v-if="error" tone="destructive">
-      Kursstand nicht bestätigt. Bitte vor einem weiteren Versuch erneut prüfen.
-    </Alert>
+    <UAlert
+      v-if="error"
+      color="error"
+      variant="subtle"
+      role="alert"
+      description="Kursstand nicht bestätigt. Bitte vor einem weiteren Versuch erneut prüfen."
+    />
     <template v-if="review">
-      <Alert v-if="review.confirmed_at" tone="success">
-        Abschluss bestätigt am {{ dateTime(review.confirmed_at, 'de', zone) }}
-      </Alert>
+      <UAlert
+        v-if="review.confirmed_at"
+        color="success"
+        variant="subtle"
+        role="status"
+        :description="`Abschluss bestätigt am ${dateTime(review.confirmed_at, 'de', zone)}`"
+      />
       <p v-if="!review.items.length">Keine offenen Nachweise.</p>
       <template v-for="(title, kind) in kindLabels" :key="kind">
         <div
@@ -80,28 +100,27 @@ async function load(confirm = false) {
             class="grid gap-1 text-sm"
           >
             <span class="font-medium">Zuständig für {{ title }}</span>
-            <Select v-model="choices[kind]" :disabled="busy" @update:model-value="approved = false">
-              <option value="">Bitte auswählen</option>
-              <option v-for="person in review.staff" :key="person.id" :value="person.id">
-                {{ person.name }}
-              </option>
-            </Select>
-          </label>
-        </div></template
-      >
+            <USelect
+              :model-value="toSelectValue(choices[kind])"
+              :items="staffItems"
+              :disabled="busy"
+              @update:model-value="setChoice(kind, $event)"
+            />
+          </label></div
+      ></template>
       <template v-if="review.can_close && !review.confirmed_at">
-        <Checkbox v-model="approved" :disabled="busy"
-          >Ich habe den Stand geprüft und möchte den Kurs abschließen. Für offene Nachweise werden Aufgaben
-          angelegt.</Checkbox
-        >
-        <Button
-          shape="pill"
-          class="justify-self-start"
+        <UCheckbox
+          v-model="approved"
+          :disabled="busy"
+          label="Ich habe den Stand geprüft und möchte den Kurs abschließen. Für offene Nachweise werden Aufgaben angelegt."
+        />
+        <UButton
+          class="justify-self-start rounded-full"
           :disabled="!approved || busy || outstanding(review).some((k) => !choices[k])"
           @click="load(true)"
-          >Kursabschluss bestätigen</Button
+          >Kursabschluss bestätigen</UButton
         >
       </template>
     </template>
-  </Card>
+  </UCard>
 </template>

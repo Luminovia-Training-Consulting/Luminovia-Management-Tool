@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RouterLink } from 'vue-router'
 import {
   allowedDecisions,
   decisionLabels,
@@ -9,10 +8,8 @@ import {
   type Decision,
 } from '~/lib/assignment-changes'
 import { shortInstant } from '~/lib/review-command'
+import { portalCardClass } from '~/lib/tones'
 import AssignmentSnapshot from '~/components/molecules/AssignmentSnapshot.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
 const props = defineProps<{ item: AssignmentChange; busy: boolean }>()
 defineEmits<{ edit: []; decide: [action: Decision] }>()
 const internal = computed(() => !props.item.customer_view && props.item.review_mode !== 'management')
@@ -30,10 +27,12 @@ const eventLabels: Record<string, string> = {
 }
 </script>
 <template>
-  <Card accent="yellow" class="grid gap-3 rounded-2xl wrap-anywhere">
+  <UCard :class="[portalCardClass({ accent: 'yellow' }), 'wrap-anywhere']" :ui="{ body: 'grid gap-3' }">
     <div class="flex flex-wrap items-center gap-2">
-      <Badge>{{ changeStatus[item.status] }}</Badge>
-      <Badge v-if="item.review_mode === 'management'" variant="outline">Unternehmensanfrage</Badge>
+      <UBadge color="primary" variant="subtle">{{ changeStatus[item.status] }}</UBadge>
+      <UBadge v-if="item.review_mode === 'management'" color="neutral" variant="outline"
+        >Unternehmensanfrage</UBadge
+      >
       <span class="text-sm text-muted-foreground"
         >Stand {{ item.version }} · {{ shortInstant(item.updated_at) }}</span
       >
@@ -54,28 +53,34 @@ const eventLabels: Record<string, string> = {
       {{ item.lecturer_approved ? 'Zugestimmt' : 'Offen' }}
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button
+      <UButton
         v-if="internal && item.can_edit"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="$emit('edit')"
-        >Entwurf bearbeiten</Button
+        >Entwurf bearbeiten</UButton
       >
-      <Button
+      <UButton
         v-for="action in allowedDecisions(item)"
         :key="action"
-        :variant="['withdraw', 'reject'].includes(action) ? 'outline' : 'default'"
-        shape="pill"
+        :color="['withdraw', 'reject'].includes(action) ? 'neutral' : 'primary'"
+        :variant="['withdraw', 'reject'].includes(action) ? 'outline' : 'solid'"
+        class="rounded-full"
         :disabled="busy"
         @click="$emit('decide', action)"
-        >{{ decisionLabels[action] }}</Button
+        >{{ decisionLabels[action] }}</UButton
       >
-      <Button v-if="item.original.course_run_id" as-child variant="link"
-        ><RouterLink :to="'/courses?run=' + item.original.course_run_id">Kurs öffnen</RouterLink></Button
+      <UButton
+        v-if="item.original.course_run_id"
+        :to="'/courses?run=' + item.original.course_run_id"
+        color="primary"
+        variant="link"
+        >Kurs öffnen</UButton
       >
-    </div></Card
-  >
+    </div>
+  </UCard>
   <div class="grid items-start gap-4 lg:grid-cols-2">
     <AssignmentSnapshot
       label="Vereinbart"
@@ -90,7 +95,7 @@ const eventLabels: Record<string, string> = {
       :price="item.customer_price?.proposed"
     />
   </div>
-  <Card v-if="item.events.length" accent="blue" class="rounded-2xl"
+  <UCard v-if="item.events.length" :class="portalCardClass({ accent: 'blue' })"
     ><h3 class="font-display font-semibold">Verlauf</h3>
     <ol class="divide-y divide-hairline/80">
       <li v-for="(event, index) in item.events" :key="index" class="grid gap-1 py-3 wrap-anywhere">
@@ -100,6 +105,6 @@ const eventLabels: Record<string, string> = {
           >{{ event.actor_name }} · {{ shortInstant(event.created_at) }}</span
         >
       </li>
-    </ol></Card
+    </ol></UCard
   >
 </template>

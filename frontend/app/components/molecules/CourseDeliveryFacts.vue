@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import Button from '~/components/ui/Button.vue'
 import { meetingHref } from '~/lib/agenda-command'
 import { modes, locationLabel, type DeliveryConfig } from '~/lib/course-delivery'
 defineProps<{ value: DeliveryConfig }>()
@@ -42,8 +41,15 @@ defineProps<{ value: DeliveryConfig }>()
     <template v-if="value.mode !== 'onsite'">
       <p v-if="value.meeting_platform === 'company'">Zugang über die Firmenplattform</p>
       <template v-else>
-        <Button v-if="value.meeting_url && meetingHref(value.meeting_url)" variant="outline" as-child
-          ><a :href="value.meeting_url" rel="noopener noreferrer" target="_blank">Meeting öffnen</a></Button
+        <UButton
+          v-if="value.meeting_url && meetingHref(value.meeting_url)"
+          :to="value.meeting_url"
+          external
+          rel="noopener noreferrer"
+          target="_blank"
+          color="neutral"
+          variant="outline"
+          >Meeting öffnen</UButton
         >
         <p v-if="value.meeting_id">Meeting-ID · {{ value.meeting_id }}</p>
         <p v-if="value.meeting_access">{{ value.meeting_access }}</p>

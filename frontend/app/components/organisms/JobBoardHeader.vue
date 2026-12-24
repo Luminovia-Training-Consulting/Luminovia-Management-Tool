@@ -1,11 +1,8 @@
 <script setup lang="ts">
-import { CheckSquare, Download, MoreHorizontal, RefreshCw } from 'lucide-vue-next'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed } from 'vue'
-import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Button from '~/components/ui/Button.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 
 const props = defineProps<{
   showActions: boolean
@@ -21,25 +18,26 @@ const emit = defineEmits<{
   exportCsv: []
 }>()
 
-const menuItems = computed<MenuActionItem[]>(() => [
-  {
-    key: 'bulk',
-    label: bulkMode.value ? 'Mehrfachauswahl beenden' : 'Mehrfachauswahl',
-    icon: CheckSquare,
-    disabled: props.busy || props.hasDraft,
-  },
-  {
-    key: 'csv',
-    label: 'CSV-Export',
-    icon: Download,
-    disabled: props.busy || props.loading,
-  },
+const menuItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: bulkMode.value ? 'Mehrfachauswahl beenden' : 'Mehrfachauswahl',
+      icon: 'i-lucide-square-check',
+      disabled: props.busy || props.hasDraft,
+      onSelect: () => {
+        bulkMode.value = !bulkMode.value
+      },
+    },
+    {
+      label: 'CSV-Export',
+      icon: 'i-lucide-download',
+      disabled: props.busy || props.loading,
+      onSelect: () => {
+        emit('exportCsv')
+      },
+    },
+  ],
 ])
-
-function onMenuSelect(key: string) {
-  if (key === 'bulk') bulkMode.value = !bulkMode.value
-  else if (key === 'csv') emit('exportCsv')
-}
 </script>
 <template>
   <div class="space-y-4">
@@ -51,48 +49,62 @@ function onMenuSelect(key: string) {
       description="Offene Angebote steuern, Statusübergänge prüfen und Rückgaben bearbeiten."
     >
       <template #actions>
-        <Button v-if="showActions" variant="outline" shape="pill" as-child>
-          <RouterLink :to="{ query: { view: 'appeals' } }">Einsprüche</RouterLink>
-        </Button>
-        <Button
+        <UButton
           v-if="showActions"
-          variant="accent"
-          shape="pill"
+          :to="{ query: { view: 'appeals' } }"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+        >
+          Einsprüche
+        </UButton>
+        <UButton
+          v-if="showActions"
+          color="neutral"
+          variant="outline"
+          class="rounded-full border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
           :disabled="busy || hasDraft"
           @click="emit('openRequests')"
         >
           Rückgaben prüfen
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="showActions && bulkMode"
-          variant="brand"
+          color="primary"
+          variant="solid"
           size="sm"
-          shape="pill"
+          icon="i-lucide-square-check"
+          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
           :disabled="busy || hasDraft"
           aria-pressed="true"
           @click="bulkMode = false"
         >
-          <CheckSquare aria-hidden="true" />
           Mehrfachauswahl aktiv
-        </Button>
-        <DropdownMenu v-if="showActions" :items="menuItems" @select="onMenuSelect">
-          <template #trigger>
-            <Button variant="outline" size="sm" shape="pill" aria-label="Weitere Aktionen" :disabled="busy">
-              <MoreHorizontal class="size-4" aria-hidden="true" />
-              Weitere Aktionen
-            </Button>
-          </template>
-        </DropdownMenu>
-        <Button
-          size="icon"
-          variant="tinted"
-          shape="pill"
+        </UButton>
+        <UDropdownMenu v-if="showActions" :items="menuItems" :content="{ align: 'end' }">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-ellipsis"
+            class="rounded-full"
+            aria-label="Weitere Aktionen"
+            :disabled="busy"
+          >
+            Weitere Aktionen
+          </UButton>
+        </UDropdownMenu>
+        <UButton
+          size="sm"
+          square
+          color="primary"
+          variant="soft"
+          icon="i-lucide-refresh-cw"
+          class="size-11 rounded-full ring-1 ring-inset ring-primary/25"
           :disabled="busy || loading"
           aria-label="Board aktualisieren"
           @click="emit('reload')"
-        >
-          <RefreshCw aria-hidden="true" />
-        </Button>
+        />
       </template>
     </PageHeader>
     <div class="rounded-2xl border border-hairline/80 bg-card p-3 shadow-2xs">

@@ -6,7 +6,7 @@ import { kinds, readAcceptedBreakdown } from '~/lib/compensation'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 const props = defineProps<{ claim: string }>()
 const open = ref(false)
 watch(
@@ -23,7 +23,7 @@ const { value, state, reload } = useScopedRead(request, () => props.claim, readA
 const units = getNumberFormatter('de-DE', { maximumFractionDigits: 4 })
 </script>
 <template>
-  <Disclosure v-model:open="open" label="Vereinbarte Honorarbestandteile">
+  <PortalDisclosure v-model:open="open" label="Vereinbarte Honorarbestandteile">
     <AsyncState v-if="value === undefined" :state="online ? state : 'unavailable'" @retry="reload" />
     <p v-else-if="!value" class="text-sm text-muted-foreground">
       Für diesen Auftrag ist keine separate Aufteilung hinterlegt.
@@ -42,5 +42,5 @@ const units = getNumberFormatter('de-DE', { maximumFractionDigits: 4 })
         <dd class="font-mono">{{ money(value.total_amount, value.currency) }}</dd>
       </div>
     </dl>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

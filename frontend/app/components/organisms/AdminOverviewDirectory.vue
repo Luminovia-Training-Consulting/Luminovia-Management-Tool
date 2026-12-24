@@ -5,16 +5,11 @@ import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { deCollator } from '~/lib/format-cache'
 import type { AcademyAdministration, AcademyManagedAccount } from '~/lib/academy-schema'
-import Button from '~/components/ui/Button.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
-import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
+import PortalToggleGroup, { type ToggleGroupChoice } from '~/components/atoms/PortalToggleGroup.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import { Building2, Check, Copy, Download, Plus, UsersRound } from 'lucide-vue-next'
 
 const props = defineProps<{
   tab: 'accounts' | 'organisations'
@@ -53,6 +48,21 @@ let copiedTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(copiedTimer))
 
 const roleOptions = computed(() => Object.entries(academyLabels))
+const roleFilterItems = computed(() => [
+  selectItem('Alle Rollen', ''),
+  ...roleOptions.value.map(([roleKey, roleLabel]) => selectItem(roleLabel, roleKey)),
+])
+const accountSortItems: Array<{ label: string; value: 'name_asc' | 'name_desc' | 'role_asc' | 'status' }> = [
+  { label: 'Name (A–Z)', value: 'name_asc' },
+  { label: 'Name (Z–A)', value: 'name_desc' },
+  { label: 'Rolle (A–Z)', value: 'role_asc' },
+  { label: 'Status (Aktiv zuerst)', value: 'status' },
+]
+const orgSortItems: Array<{ label: string; value: 'name_asc' | 'name_desc' | 'zone_asc' }> = [
+  { label: 'Name (A–Z)', value: 'name_asc' },
+  { label: 'Name (Z–A)', value: 'name_desc' },
+  { label: 'Zeitzone (A–Z)', value: 'zone_asc' },
+]
 const statusItems = computed<ToggleGroupChoice[]>(() => {
   const roleScoped = props.accounts.filter((row) => !roleFilter.value || row.role === roleFilter.value)
   const activeCount = roleScoped.filter((row) => row.active).length
@@ -291,21 +301,20 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
 }
 </script>
 <template>
-  <Card accent="mint" class="grid min-w-0 gap-4 rounded-2xl">
+  <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid min-w-0 gap-4' }">
     <div
       class="flex w-fit max-w-full flex-wrap gap-1.5 rounded-2xl border border-hairline/80 bg-surface-muted/50 p-1.5"
     >
-      <Button
+      <UButton
         v-for="key in ['accounts', 'organisations'] as const"
         :key="key"
-        shape="pill"
+        class="rounded-full"
+        :icon="key === 'accounts' ? 'i-lucide-users-round' : 'i-lucide-building-2'"
         :aria-pressed="tab === key"
-        :variant="tab === key ? 'tinted' : 'ghost'"
+        :color="tab === key ? 'primary' : 'neutral'"
+        :variant="tab === key ? 'soft' : 'ghost'"
         @click="emit('update:tab', key)"
-        ><UsersRound v-if="key === 'accounts'" aria-hidden="true" /><Building2 v-else aria-hidden="true" />{{
-          key === 'accounts' ? 'Akademiekonten' : 'Organisationen'
-        }}
-        · {{ counts(key) }}</Button
+        >{{ key === 'accounts' ? 'Akademiekonten' : 'Organisationen' }} · {{ counts(key) }}</UButton
       >
     </div>
     <div class="flex flex-wrap items-end gap-3">
@@ -316,66 +325,80 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
           @update:model-value="emit('update:query', $event ?? '')"
         />
       </div>
-      <Select
+      <USelect
         v-if="tab === 'accounts'"
-        v-model="roleFilter"
+        :model-value="toSelectValue(roleFilter)"
+        :items="roleFilterItems"
+        value-key="value"
+        label-key="label"
         class="w-full sm:w-44"
         aria-label="Akademierolle filtern"
         :disabled="busy"
-      >
-        <option value="">Alle Rollen</option>
-        <option v-for="[roleKey, roleLabel] in roleOptions" :key="roleKey" :value="roleKey">
-          {{ roleLabel }}
-        </option>
-      </Select>
-      <Select
+        @update:model-value="roleFilter = fromSelectValue($event)"
+      />
+      <USelect
         v-if="tab === 'accounts'"
         v-model="accountSort"
+        :items="accountSortItems"
+        value-key="value"
+        label-key="label"
         class="w-full sm:w-44"
         aria-label="Konten sortieren"
         :disabled="busy"
-      >
-        <option value="name_asc">Name (A–Z)</option>
-        <option value="name_desc">Name (Z–A)</option>
-        <option value="role_asc">Rolle (A–Z)</option>
-        <option value="status">Status (Aktiv zuerst)</option>
-      </Select>
-      <Select
+      />
+      <USelect
         v-else
         v-model="orgSort"
+        :items="orgSortItems"
+        value-key="value"
+        label-key="label"
         class="w-full sm:w-44"
         aria-label="Organisationen sortieren"
         :disabled="busy"
+      />
+      <UButton
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-download"
+        class="rounded-full"
+        :disabled="busy || !visibleCount()"
+        @click="exportCsv"
       >
-        <option value="name_asc">Name (A–Z)</option>
-        <option value="name_desc">Name (Z–A)</option>
-        <option value="zone_asc">Zeitzone (A–Z)</option>
-      </Select>
-      <Button variant="outline" shape="pill" :disabled="busy || !visibleCount()" @click="exportCsv">
-        <Download class="size-4" aria-hidden="true" />
         CSV exportieren{{ activeSelectedCount ? ` (${activeSelectedCount})` : '' }}
-      </Button>
-      <Button variant="outline" shape="pill" :disabled="busy || !visibleCount()" @click="exportJson">
-        <Download class="size-4" aria-hidden="true" />
+      </UButton>
+      <UButton
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-download"
+        class="rounded-full"
+        :disabled="busy || !visibleCount()"
+        @click="exportJson"
+      >
         JSON exportieren{{ activeSelectedCount ? ` (${activeSelectedCount})` : '' }}
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="writable && tab === 'accounts'"
-        shape="pill"
+        color="primary"
+        variant="solid"
+        icon="i-lucide-plus"
+        class="rounded-full"
         :disabled="busy"
         @click="emit('openCreate', 'account')"
-        ><Plus aria-hidden="true" />Konto anlegen</Button
+        >Konto anlegen</UButton
       >
-      <Button
+      <UButton
         v-if="writable && tab === 'organisations'"
-        shape="pill"
+        color="primary"
+        variant="solid"
+        icon="i-lucide-plus"
+        class="rounded-full"
         :disabled="busy"
         @click="emit('openCreate', 'organisation')"
-        ><Plus aria-hidden="true" />Organisation anlegen</Button
+        >Organisation anlegen</UButton
       >
     </div>
     <div v-if="tab === 'accounts'" class="flex flex-wrap items-center gap-2">
-      <ToggleGroup
+      <PortalToggleGroup
         :model-value="statusFilter"
         :items="statusItems"
         label="Kontostatus filtern"
@@ -390,38 +413,48 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
       aria-label="Sammelaktionen für Akademiekonten"
     >
       <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
-      <Button
+      <UButton
         size="sm"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy || selectedIds.length === selectableAccounts.length"
         @click="selectAllVisible"
       >
         Alle auswählen
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="selectedIds.length"
         size="sm"
+        color="neutral"
         variant="ghost"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="clearSelection"
       >
         Auswahl aufheben
-      </Button>
+      </UButton>
       <template v-if="selectedIds.length">
-        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = 'activate'">
-          Ausgewählte aktivieren
-        </Button>
-        <Button
+        <UButton
           size="sm"
-          variant="destructive"
-          shape="pill"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="confirmBulk = 'activate'"
+        >
+          Ausgewählte aktivieren
+        </UButton>
+        <UButton
+          size="sm"
+          color="error"
+          variant="solid"
+          class="rounded-full"
           :disabled="busy"
           @click="confirmBulk = 'deactivate'"
         >
           Ausgewählte sperren
-        </Button>
+        </UButton>
       </template>
     </div>
     <div
@@ -432,25 +465,27 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
     >
       <span class="font-medium tabular-nums">{{ selectedOrgIds.length }} ausgewählt</span>
       <span class="text-muted-foreground">für CSV-/JSON-Export</span>
-      <Button
+      <UButton
         size="sm"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy || selectedOrgIds.length === sortedOrganisations.length"
         @click="selectAllOrgs"
       >
         Alle auswählen
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="selectedOrgIds.length"
         size="sm"
+        color="neutral"
         variant="ghost"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="clearOrgSelection"
       >
         Auswahl aufheben
-      </Button>
+      </UButton>
     </div>
     <p v-if="!visibleCount()" class="text-sm text-muted-foreground">Keine passenden Einträge.</p>
     <ul v-else-if="tab === 'accounts'" class="divide-y divide-hairline/80 text-sm">
@@ -460,59 +495,65 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
         class="list-row-virtual flex flex-wrap items-center justify-between gap-3 py-4"
       >
         <div class="flex min-w-0 items-start gap-3">
-          <Checkbox
+          <UCheckbox
             v-if="writable && row.id !== currentUserId && row.can_set_active"
             class="mt-0.5 shrink-0"
             :model-value="selectedSet.has(row.id)"
             :disabled="busy"
             :aria-label="row.display_name + ' auswählen'"
-            @update:model-value="toggleSelect(row.id, Boolean($event))"
+            @update:model-value="toggleSelect(row.id, $event === true)"
           />
           <div class="min-w-0">
             <h3 class="font-medium wrap-anywhere">{{ row.display_name }}</h3>
             <p class="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground">
               {{ academyLabels[row.role] }}
-              <Badge :variant="!row.active ? 'danger' : row.confirmed ? 'success' : 'warning'">{{
-                !row.active ? 'Inaktiv' : row.confirmed ? 'Bestätigt' : 'Bestätigung ausstehend'
-              }}</Badge>
-              <Button
+              <UBadge
+                :color="!row.active ? 'error' : row.confirmed ? 'success' : 'warning'"
+                variant="subtle"
+                >{{
+                  !row.active ? 'Inaktiv' : row.confirmed ? 'Bestätigt' : 'Bestätigung ausstehend'
+                }}</UBadge
+              >
+              <UButton
                 type="button"
-                size="icon-sm"
+                size="sm"
+                square
+                color="neutral"
                 variant="ghost"
-                shape="pill"
+                :icon="copiedId === row.id ? 'i-lucide-check' : 'i-lucide-copy'"
+                class="min-h-0 size-9 rounded-full"
                 :aria-label="'Benutzer-ID kopieren · ' + row.display_name"
                 @click="copyId(row.id)"
-              >
-                <Check v-if="copiedId === row.id" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
-              </Button>
+              />
             </p>
           </div>
         </div>
         <div class="flex flex-wrap gap-2">
-          <Button
+          <UButton
             v-if="canCreateManagement"
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             :aria-label="'Rollen · ' + row.display_name"
             @click="emit('openAccount', { kind: 'roles', row, title: 'Rollen verwalten' })"
-            >Rollen</Button
+            >Rollen</UButton
           >
           <template v-if="writable && row.id !== currentUserId">
-            <Button
+            <UButton
               v-for="kind in (['active', 'management'] as const).filter((k) =>
                 k === 'active' ? row.can_set_active : row.can_set_management,
               )"
               :key="kind"
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy"
               :aria-label="actionLabel(row, kind) + ' · ' + row.display_name"
               @click="emit('openAccount', { kind, row, title: actionLabel(row, kind) })"
-              >{{ actionLabel(row, kind) }}</Button
+              >{{ actionLabel(row, kind) }}</UButton
             >
           </template>
         </div>
@@ -525,12 +566,12 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
         class="list-row-virtual flex flex-wrap items-center justify-between gap-2 py-4"
       >
         <div class="flex min-w-0 items-start gap-3">
-          <Checkbox
+          <UCheckbox
             class="mt-0.5 shrink-0"
             :model-value="selectedOrgSet.has(row.id)"
             :disabled="busy"
             :aria-label="row.name + ' auswählen'"
-            @update:model-value="toggleOrgSelect(row.id, Boolean($event))"
+            @update:model-value="toggleOrgSelect(row.id, $event === true)"
           />
           <div class="grid min-w-0 gap-0.5">
             <span class="font-medium wrap-anywhere">{{ row.name }}</span>
@@ -539,17 +580,17 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-muted-foreground">{{ row.time_zone }}</span>
-          <Button
+          <UButton
             type="button"
-            size="icon-sm"
+            size="sm"
+            square
+            color="neutral"
             variant="ghost"
-            shape="pill"
+            :icon="copiedId === row.id ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="min-h-0 size-9 rounded-full"
             :aria-label="'Organisations-ID kopieren · ' + row.name"
             @click="copyId(row.id)"
-          >
-            <Check v-if="copiedId === row.id" class="size-3.5" aria-hidden="true" />
-            <Copy v-else class="size-3.5" aria-hidden="true" />
-          </Button>
+          />
         </div>
       </li>
     </ul>
@@ -559,33 +600,38 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
       </p>
       <InfiniteSentinel :key="tab + ':' + limit" @visible="emit('loadMore')" />
     </template>
-    <Dialog
+    <UModal
       v-if="confirmBulk"
       :open="!!confirmBulk"
       :title="confirmBulk === 'activate' ? 'Ausgewählte Konten aktivieren' : 'Ausgewählte Konten sperren'"
       :description="`${selectedIds.length} ausgewählte Konten.`"
       @update:open="!$event && (confirmBulk = null)"
     >
-      <p class="text-sm text-muted-foreground">
-        {{
-          confirmBulk === 'activate'
-            ? 'Die ausgewählten gesperrten Akademiekonten werden wieder aktiviert.'
-            : 'Die ausgewählten aktiven Akademiekonten werden gesperrt.'
-        }}
-      </p>
+      <template #body>
+        <p class="text-sm text-muted-foreground">
+          {{
+            confirmBulk === 'activate'
+              ? 'Die ausgewählten gesperrten Akademiekonten werden wieder aktiviert.'
+              : 'Die ausgewählten aktiven Akademiekonten werden gesperrt.'
+          }}
+        </p>
+      </template>
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" @click="confirmBulk = null">Abbrechen</Button>
-          <Button
-            :variant="confirmBulk === 'activate' ? 'default' : 'destructive'"
-            shape="pill"
+          <UButton color="neutral" variant="outline" class="rounded-full" @click="confirmBulk = null"
+            >Abbrechen</UButton
+          >
+          <UButton
+            :color="confirmBulk === 'activate' ? 'primary' : 'error'"
+            variant="solid"
+            class="rounded-full"
             :disabled="busy"
             @click="runBulkAction"
           >
             {{ confirmBulk === 'activate' ? 'Aktivieren bestätigen' : 'Sperren bestätigen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
-  </Card>
+    </UModal>
+  </UCard>
 </template>

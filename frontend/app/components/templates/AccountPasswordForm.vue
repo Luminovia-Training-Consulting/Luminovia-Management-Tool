@@ -3,13 +3,11 @@ import { useRuntimeConfig } from '#imports'
 import { ref, watch } from 'vue'
 import PageTitle from '~/components/atoms/PageTitle.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Input from '~/components/ui/Input.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { savePortalPassword, validPassword } from '~/lib/portal-setup'
+import { portalCardClass } from '~/lib/tones'
 
 const client = usePortal()
 const { session, recheck } = usePortalAuth()
@@ -78,21 +76,25 @@ async function change() {
 
 <template>
   <main class="grid min-h-dvh place-items-center bg-background px-4 py-8 text-foreground">
-    <Card accent="blue" class="grid w-full max-w-md gap-5 rounded-3xl p-6 shadow-md">
+    <UCard
+      :class="[portalCardClass({ accent: 'blue' }), 'w-full max-w-md rounded-3xl shadow-md']"
+      :ui="{ body: 'grid gap-5 p-6' }"
+    >
       <PageTitle title="Passwort ändern" :level="1" size="xl" />
       <AsyncState v-if="state !== 'ready'" :state="state" @retry="refresh" />
       <p v-else-if="!capabilities?.writable">Änderungen sind momentan gesperrt.</p>
       <form v-else-if="session && !done" class="grid gap-4" @submit.prevent="change">
         <label class="grid gap-1">
           Neues Passwort
-          <Input
-            v-model="password"
+          <UInput
+            :model-value="password"
             type="password"
             autocomplete="new-password"
             maxlength="128"
             required
             :disabled="busy"
             aria-describedby="rules"
+            @update:model-value="password = String($event ?? '')"
           />
         </label>
         <p id="rules" class="text-sm text-muted-foreground">
@@ -100,21 +102,27 @@ async function change() {
         </p>
         <label class="grid gap-1">
           Passwort wiederholen
-          <Input
-            v-model="repeat"
+          <UInput
+            :model-value="repeat"
             type="password"
             autocomplete="new-password"
             maxlength="128"
             required
             :disabled="busy"
+            @update:model-value="repeat = String($event ?? '')"
           />
         </label>
-        <Button type="submit" variant="brand" shape="pill" :disabled="busy">Passwort speichern</Button>
+        <UButton
+          type="submit"
+          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          :disabled="busy"
+          >Passwort speichern</UButton
+        >
       </form>
       <p v-if="message" role="status">{{ message }}</p>
-      <Button as-child variant="outline" shape="pill"
-        ><NuxtLink to="/settings">Zu den Einstellungen</NuxtLink></Button
-      >
-    </Card>
+      <UButton to="/settings" color="neutral" variant="outline" class="rounded-full">
+        Zu den Einstellungen
+      </UButton>
+    </UCard>
   </main>
 </template>

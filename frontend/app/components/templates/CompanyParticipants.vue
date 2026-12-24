@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Download } from 'lucide-vue-next'
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useInstallation } from '~/composables/useInstallation'
 import type { ActiveCompany, CompanyContext } from '~/lib/company-directory'
@@ -20,16 +19,12 @@ import {
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { deCollator } from '~/lib/format-cache'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompanyParticipantInviteForm from '~/components/molecules/CompanyParticipantInviteForm.vue'
 import CompanyParticipantRow from '~/components/organisms/CompanyParticipantRow.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
 
 type CourseBucket = {
   items: AssignableCourse[]
@@ -457,6 +452,31 @@ function removePerson(person: ManagedParticipant) {
   })
 }
 
+const classFilterItems = computed(() => [
+  selectItem('Alle Klassen', ''),
+  selectItem('Keine Klasse', '__none__'),
+  ...classes.value.map((option) => selectItem(option.name, option.id)),
+])
+const sortItems = [
+  { label: 'Name (A–Z)', value: 'name_asc' },
+  { label: 'Name (Z–A)', value: 'name_desc' },
+  { label: 'Neueste zuerst', value: 'joined_desc' },
+  { label: 'Klasse (A–Z)', value: 'class_asc' },
+]
+const bulkClassItems = computed(() => [
+  selectItem('Keine Klasse', ''),
+  ...classes.value.map((option) => selectItem(option.name, option.id)),
+])
+function onClassFilterChange(value: unknown) {
+  classFilter.value = fromSelectValue(value)
+  limit.value = 25
+}
+function onSortChange(value: unknown) {
+  if (value === 'name_asc' || value === 'name_desc' || value === 'joined_desc' || value === 'class_asc') {
+    sortBy.value = value
+  }
+}
+
 onMounted(() => {
   if (props.autoLoad) void load()
 })
@@ -465,17 +485,19 @@ onMounted(() => {
 <template>
   <section class="grid min-w-0 gap-4 text-sm" :class="embedded ? '' : 'border-t border-hairline pt-4'">
     <div class="flex flex-wrap items-center gap-2">
-      <Button
+      <UButton
         v-if="!autoLoad"
+        color="neutral"
         variant="outline"
         class="justify-self-start"
         :aria-expanded="open"
         @click="open ? close() : load()"
       >
         {{ open ? 'Teilnehmende ausblenden' : 'Teilnehmende anzeigen' }}
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-else-if="open"
+        color="neutral"
         variant="outline"
         size="sm"
         class="justify-self-start"
@@ -483,37 +505,39 @@ onMounted(() => {
         @click="load()"
       >
         Liste aktualisieren
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="open && visible.length"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        icon="i-lucide-download"
+        class="rounded-full"
         :disabled="busy"
         @click="exportParticipantsCsv"
       >
-        <Download class="size-4" aria-hidden="true" />
         CSV exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="open && visible.length"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        icon="i-lucide-download"
+        class="rounded-full"
         :disabled="busy"
         @click="exportParticipantsJson"
       >
-        <Download class="size-4" aria-hidden="true" />
         JSON exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
-      </Button>
+      </UButton>
     </div>
 
     <template v-if="open">
       <AsyncState v-if="failed" :state="failed" @retry="load()" />
       <AsyncState v-else-if="!rows" state="loading" />
       <template v-else>
-        <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-        <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
+        <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
+        <UAlert v-if="actionError" color="error" variant="subtle" role="alert" :description="actionError" />
 
         <CompanyParticipantInviteForm :busy="busy" @invite="invite" />
 
@@ -525,31 +549,23 @@ onMounted(() => {
             placeholder="Name, ID oder Klasse"
             @update:model-value="limit = 25"
           />
-          <Select
+          <USelect
             v-if="classes.length"
-            v-model="classFilter"
+            :model-value="toSelectValue(classFilter)"
+            :items="classFilterItems"
             class="w-full sm:w-44"
             aria-label="Nach Klasse filtern"
             :disabled="busy"
-            @update:model-value="limit = 25"
-          >
-            <option value="">Alle Klassen</option>
-            <option value="__none__">Keine Klasse</option>
-            <option v-for="option in classes" :key="option.id" :value="option.id">
-              {{ option.name }}
-            </option>
-          </Select>
-          <Select
-            v-model="sortBy"
+            @update:model-value="onClassFilterChange"
+          />
+          <USelect
+            :model-value="sortBy"
+            :items="sortItems"
             class="w-full sm:w-44"
             aria-label="Teilnehmende sortieren"
             :disabled="busy"
-          >
-            <option value="name_asc">Name (A–Z)</option>
-            <option value="name_desc">Name (Z–A)</option>
-            <option value="joined_desc">Neueste zuerst</option>
-            <option value="class_asc">Klasse (A–Z)</option>
-          </Select>
+            @update:model-value="onSortChange"
+          />
         </div>
         <p role="status" class="text-xs text-muted-foreground">
           {{ visible.length }} von {{ rows.length }} Personen
@@ -562,61 +578,69 @@ onMounted(() => {
           aria-label="Sammelaktionen für Teilnehmende"
         >
           <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
-          <Button
+          <UButton
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy || selectedIds.length === visible.length"
             @click="selectAllVisible"
           >
             Alle auswählen
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="selectedIds.length"
             size="sm"
+            color="neutral"
             variant="ghost"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="clearSelection"
           >
             Auswahl aufheben
-          </Button>
+          </UButton>
           <template v-if="selectedIds.length">
             <div class="flex flex-wrap items-center gap-1.5">
-              <Select
-                v-model="bulkClassId"
+              <USelect
+                :model-value="toSelectValue(bulkClassId)"
+                :items="bulkClassItems"
                 class="w-full sm:w-40"
                 aria-label="Klasse für Auswahl"
                 :disabled="busy"
+                @update:model-value="bulkClassId = fromSelectValue($event)"
+              />
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="outline"
+                class="rounded-full"
+                :disabled="busy"
+                @click="applyBulkClass"
               >
-                <option value="">Keine Klasse</option>
-                <option v-for="option in classes" :key="option.id" :value="option.id">
-                  {{ option.name }}
-                </option>
-              </Select>
-              <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="applyBulkClass">
                 Klasse setzen
-              </Button>
+              </UButton>
             </div>
-            <Button
+            <UButton
               v-if="lmsEnabled"
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy"
               @click="openBulkCourses"
             >
               Kurse zuweisen
-            </Button>
-            <Button
+            </UButton>
+            <UButton
               size="sm"
-              variant="destructive"
-              shape="pill"
+              color="error"
+              variant="solid"
+              class="rounded-full"
               :disabled="busy"
               @click="confirmBulkRemove = true"
             >
               Entfernen
-            </Button>
+            </UButton>
           </template>
         </div>
 
@@ -637,12 +661,12 @@ onMounted(() => {
             role="listitem"
             class="flex min-w-0 items-start gap-2"
           >
-            <Checkbox
+            <UCheckbox
               class="mt-3 shrink-0"
               :model-value="selectedIds.includes(person.user_id)"
               :disabled="busy"
               :aria-label="person.display_name + ' auswählen'"
-              @update:model-value="toggleSelect(person.user_id, Boolean($event))"
+              @update:model-value="toggleSelect(person.user_id, $event === true)"
             />
             <CompanyParticipantRow
               class="min-w-0 flex-1"
@@ -665,85 +689,120 @@ onMounted(() => {
       </template>
     </template>
 
-    <Dialog
+    <UModal
       v-if="bulkCoursesOpen"
       :open="bulkCoursesOpen"
       title="Kurse für Auswahl zuweisen"
       :description="`${selectedIds.length} ausgewählte Teilnehmende.`"
+      :ui="{
+        content: 'max-h-[92dvh] w-[min(36rem,calc(100%-2rem))] max-w-none',
+        body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+      }"
       @update:open="!$event && (bulkCoursesOpen = false)"
     >
-      <div class="grid gap-3 text-sm">
-        <form
-          class="flex flex-wrap items-end gap-2"
-          @submit.prevent="loadBulkCourses(bulkCourseSearch, false)"
-        >
-          <SearchField
-            v-model="bulkCourseSearch"
-            class="w-full sm:min-w-48 sm:flex-1"
-            label="Kurse suchen"
-            placeholder="Kurstitel"
-            :disabled="busy || bulkCoursesLoading"
-          />
-          <Button type="submit" size="sm" variant="outline" :disabled="busy || bulkCoursesLoading">
-            Suchen
-          </Button>
-        </form>
-        <AsyncState v-if="bulkCoursesLoading && !bulkCourses.length" state="loading" />
-        <p v-else-if="!bulkCourses.length" class="text-xs text-muted-foreground">
-          Keine verfügbaren Kurse gefunden.
-        </p>
-        <ul v-else class="divide-y rounded-lg border border-hairline px-3">
-          <li v-for="course in bulkCourses" :key="course.run_id" class="py-2">
-            <Checkbox
-              :model-value="bulkSelectedRuns.includes(course.run_id)"
-              :disabled="busy"
-              @update:model-value="toggleBulkCourse(course.run_id, Boolean($event))"
+      <template #body>
+        <div class="grid gap-3 text-sm">
+          <form
+            class="flex flex-wrap items-end gap-2"
+            @submit.prevent="loadBulkCourses(bulkCourseSearch, false)"
+          >
+            <SearchField
+              v-model="bulkCourseSearch"
+              class="w-full sm:min-w-48 sm:flex-1"
+              label="Kurse suchen"
+              placeholder="Kurstitel"
+              :disabled="busy || bulkCoursesLoading"
+            />
+            <UButton
+              type="submit"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :disabled="busy || bulkCoursesLoading"
             >
-              <span class="font-medium wrap-anywhere">{{ course.title }}</span>
-            </Checkbox>
-          </li>
-        </ul>
-        <Button
-          v-if="bulkCoursesMore"
-          size="sm"
-          variant="outline"
-          class="justify-self-start"
-          :disabled="bulkCoursesLoading"
-          @click="loadBulkCourses(bulkCourseSearch, true)"
-        >
-          Weitere Kurse laden
-        </Button>
-      </div>
-      <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" @click="bulkCoursesOpen = false">Abbrechen</Button>
-          <Button shape="pill" :disabled="busy || !bulkSelectedRuns.length" @click="applyBulkCourses">
-            Zuweisen ({{ bulkSelectedRuns.length }})
-          </Button>
+              Suchen
+            </UButton>
+          </form>
+          <AsyncState v-if="bulkCoursesLoading && !bulkCourses.length" state="loading" />
+          <p v-else-if="!bulkCourses.length" class="text-xs text-muted-foreground">
+            Keine verfügbaren Kurse gefunden.
+          </p>
+          <ul v-else class="divide-y rounded-lg border border-hairline px-3">
+            <li v-for="course in bulkCourses" :key="course.run_id" class="py-2">
+              <UCheckbox
+                :model-value="bulkSelectedRuns.includes(course.run_id)"
+                :disabled="busy"
+                @update:model-value="toggleBulkCourse(course.run_id, $event === true)"
+              >
+                <template #label>
+                  <span class="font-medium wrap-anywhere">{{ course.title }}</span>
+                </template>
+              </UCheckbox>
+            </li>
+          </ul>
+          <UButton
+            v-if="bulkCoursesMore"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="justify-self-start"
+            :disabled="bulkCoursesLoading"
+            @click="loadBulkCourses(bulkCourseSearch, true)"
+          >
+            Weitere Kurse laden
+          </UButton>
         </div>
       </template>
-    </Dialog>
+      <template #footer>
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton color="neutral" variant="outline" class="rounded-full" @click="bulkCoursesOpen = false"
+            >Abbrechen</UButton
+          >
+          <UButton
+            class="rounded-full"
+            :disabled="busy || !bulkSelectedRuns.length"
+            @click="applyBulkCourses"
+          >
+            Zuweisen ({{ bulkSelectedRuns.length }})
+          </UButton>
+        </div>
+      </template>
+    </UModal>
 
-    <Dialog
+    <UModal
       v-if="confirmBulkRemove"
       :open="confirmBulkRemove"
       title="Ausgewählte Teilnehmende entfernen"
       :description="`${selectedIds.length} ausgewählte Personen.`"
       @update:open="!$event && (confirmBulkRemove = false)"
     >
-      <p class="text-sm text-muted-foreground">
-        Die Verknüpfung dieser Personen mit {{ company.name }} wird aufgehoben.
-      </p>
+      <template #body>
+        <p class="text-sm text-muted-foreground">
+          Die Verknüpfung dieser Personen mit {{ company.name }} wird aufgehoben.
+        </p>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulkRemove = false">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="confirmBulkRemove = false"
+          >
             Abbrechen
-          </Button>
-          <Button variant="destructive" shape="pill" :disabled="busy" @click="applyBulkRemove">
+          </UButton>
+          <UButton
+            color="error"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy"
+            @click="applyBulkRemove"
+          >
             Entfernen bestätigen
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </section>
 </template>

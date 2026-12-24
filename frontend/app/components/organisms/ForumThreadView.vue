@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { Check, Link2, Smile } from 'lucide-vue-next'
-import { defineAsyncComponent, nextTick, onScopeDispose, ref, watch, type ComponentPublicInstance } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onScopeDispose,
+  ref,
+  watch,
+  type ComponentPublicInstance,
+} from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import ForumPostItem from '~/components/organisms/ForumPostItem.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { editable, type ForumAction, type ForumContext } from '~/lib/forum'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 
 const ChatEmojiStickerPicker = defineAsyncComponent(
   () => import('~/components/molecules/ChatEmojiStickerPicker.vue'),
@@ -79,12 +82,16 @@ function openEmojiPicker(source: 'compose' | 'reply') {
   }
 }
 
+const categoryItems = computed(() => props.categories.map((c) => selectItem(c.label_de, c.id)))
+
 function resolveTextarea(
   target: ComponentPublicInstance | HTMLTextAreaElement | undefined,
 ): HTMLTextAreaElement | null {
   if (!target) return null
   if (target instanceof HTMLTextAreaElement) return target
-  return target.$el instanceof HTMLTextAreaElement ? target.$el : null
+  if (target.$el instanceof HTMLTextAreaElement) return target.$el
+  if (target.$el instanceof Element) return target.$el.querySelector('textarea')
+  return null
 }
 
 async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
@@ -106,69 +113,91 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
 </script>
 
 <template>
-  <Card v-if="context.selected" accent="blue" class="space-y-3 rounded-2xl p-5">
+  <UCard
+    v-if="context.selected"
+    :class="[portalCardClass({ accent: 'blue' }), 'rounded-2xl']"
+    :ui="{ body: 'space-y-3 p-5' }"
+  >
     <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-      <Badge variant="tone">{{ context.selected.category_label_de }}</Badge>
-      <Badge v-if="context.selected.pinned" variant="info">Angeheftet</Badge>
-      <Badge v-if="context.selected.locked" variant="warning">Gesperrt</Badge>
-      <Badge v-if="context.selected.archived" variant="neutral">Archiviert</Badge>
+      <UBadge color="neutral" variant="soft" class="bg-tone/15 text-tone ring-1 ring-inset ring-tone/30">{{
+        context.selected.category_label_de
+      }}</UBadge>
+      <UBadge v-if="context.selected.pinned" color="info" variant="soft">Angeheftet</UBadge>
+      <UBadge v-if="context.selected.locked" color="warning" variant="soft">Gesperrt</UBadge>
+      <UBadge v-if="context.selected.archived" color="neutral" variant="outline">Archiviert</UBadge>
     </div>
     <h3 class="font-display text-xl font-semibold wrap-anywhere">{{ context.selected.title }}</h3>
     <div class="flex flex-wrap gap-2">
-      <Button
+      <UButton
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="$emit('action', { action: 'subscribe' })"
-        >{{ context.selected.subscribed ? 'Abo beenden' : 'Abonnieren' }}</Button
+        >{{ context.selected.subscribed ? 'Abo beenden' : 'Abonnieren' }}</UButton
       >
-      <Button variant="outline" size="sm" shape="pill" @click="copyThreadLink">
-        <Check v-if="copiedLink" class="size-3.5" aria-hidden="true" />
-        <Link2 v-else class="size-3.5" aria-hidden="true" />
+      <UButton
+        color="neutral"
+        variant="outline"
+        size="sm"
+        :icon="copiedLink ? 'i-lucide-check' : 'i-lucide-link-2'"
+        class="rounded-full"
+        @click="copyThreadLink"
+      >
         {{ copiedLink ? 'Link kopiert' : 'Link zum Thema kopieren' }}
-      </Button>
-      <Button v-if="context.selected.accepted_post_id" variant="tinted" size="sm" shape="pill" as-child>
-        <a :href="'#post-' + context.selected.accepted_post_id">Zur Lösung</a>
-      </Button>
+      </UButton>
+      <UButton
+        v-if="context.selected.accepted_post_id"
+        :href="'#post-' + context.selected.accepted_post_id"
+        color="primary"
+        variant="soft"
+        size="sm"
+        class="rounded-full ring-1 ring-inset ring-primary/25"
+      >
+        Zur Lösung
+      </UButton>
       <template v-if="context.moderator">
-        <Button
+        <UButton
+          color="neutral"
           variant="ghost"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="$emit('action', { action: 'pinned' })"
-          >{{ context.selected.pinned ? 'Lösen' : 'Anheften' }}</Button
+          >{{ context.selected.pinned ? 'Lösen' : 'Anheften' }}</UButton
         >
-        <Button
+        <UButton
+          color="neutral"
           variant="ghost"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="$emit('action', { action: 'locked' })"
-          >{{ context.selected.locked ? 'Entsperren' : 'Sperren' }}</Button
+          >{{ context.selected.locked ? 'Entsperren' : 'Sperren' }}</UButton
         >
-        <Button
+        <UButton
+          color="neutral"
           variant="ghost"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="$emit('action', { action: 'archived' })"
-          >{{ context.selected.archived ? 'Wiederherstellen' : 'Archivieren' }}</Button
+          >{{ context.selected.archived ? 'Wiederherstellen' : 'Archivieren' }}</UButton
         >
-        <Button
+        <UButton
+          color="neutral"
           variant="ghost"
           size="sm"
-          shape="pill"
-          class="text-destructive"
+          class="rounded-full text-destructive"
           :disabled="busy"
           @click="$emit('delete-thread')"
-          >Endgültig löschen</Button
+          >Endgültig löschen</UButton
         >
       </template>
     </div>
-  </Card>
-  <Disclosure
+  </UCard>
+  <PortalDisclosure
     v-if="
       compose ||
       (context.selected?.metadata_version &&
@@ -180,15 +209,20 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
   >
     <form class="grid gap-3" @submit.prevent="$emit('topic')">
       <label class="grid gap-1 text-sm font-medium"
-        >Titel<Input v-model="title" required maxlength="200"
+        >Titel<UInput v-model="title" required maxlength="200"
       /></label>
       <label class="grid gap-1 text-sm font-medium">
-        Kategorie<Select v-model="category" required>
-          <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.label_de }}</option>
-        </Select>
+        Kategorie<USelect
+          :model-value="toSelectValue(category)"
+          :items="categoryItems"
+          value-key="value"
+          label-key="label"
+          required
+          @update:model-value="category = fromSelectValue($event)"
+        />
       </label>
       <label v-if="compose" class="grid gap-1 text-sm font-medium">
-        Beitrag<Textarea
+        Beitrag<UTextarea
           ref="composeTextarea"
           v-model="message"
           required
@@ -197,9 +231,9 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
         />
       </label>
       <div class="flex flex-wrap items-center gap-2">
-        <Button type="submit" shape="pill" :disabled="busy || !categories.length">{{
+        <UButton type="submit" class="rounded-full" :disabled="busy || !categories.length">{{
           compose ? 'Thema erstellen' : 'Thema speichern'
-        }}</Button>
+        }}</UButton>
         <template v-if="compose">
           <ChatEmojiStickerPicker
             v-if="composeEmojiLoaded"
@@ -209,21 +243,22 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
             :disabled="busy"
             @select-emoji="insertEmoji($event, 'compose')"
           />
-          <Button
+          <UButton
             v-else
+            color="neutral"
             variant="ghost"
-            size="icon"
+            size="sm"
+            square
+            icon="i-lucide-smile"
             aria-label="Emoji einfügen"
             title="Emoji einfügen"
             :disabled="busy"
             @click="openEmojiPicker('compose')"
-          >
-            <Smile aria-hidden="true" />
-          </Button>
+          />
         </template>
       </div>
     </form>
-  </Disclosure>
+  </PortalDisclosure>
   <ForumPostItem
     v-for="post in context.posts"
     :key="post.id"
@@ -233,10 +268,10 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
     :action-tick="actionTick"
     @action="$emit('action', $event)"
   />
-  <Card
+  <UCard
     v-if="context.selected && editable(context.selected) && context.posts.length < 500"
-    accent="blue"
-    class="rounded-2xl p-5"
+    :class="[portalCardClass({ accent: 'blue' }), 'rounded-2xl']"
+    :ui="{ body: 'p-5' }"
   >
     <form class="grid gap-3" @submit.prevent="$emit('reply')">
       <div v-if="quote" class="space-y-2">
@@ -245,10 +280,12 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
         >
           {{ quote }}
         </blockquote>
-        <Button variant="ghost" size="sm" shape="pill" @click="quote = ''">Zitat entfernen</Button>
+        <UButton color="neutral" variant="ghost" size="sm" class="rounded-full" @click="quote = ''"
+          >Zitat entfernen</UButton
+        >
       </div>
       <label class="grid gap-1 text-sm font-medium">
-        Antwort<Textarea
+        Antwort<UTextarea
           id="forum-response"
           ref="replyTextarea"
           v-model="message"
@@ -258,7 +295,9 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
         />
       </label>
       <div class="flex flex-wrap items-center gap-2">
-        <Button type="submit" shape="pill" :disabled="busy || !message.trim()">Antwort senden</Button>
+        <UButton type="submit" class="rounded-full" :disabled="busy || !message.trim()"
+          >Antwort senden</UButton
+        >
         <ChatEmojiStickerPicker
           v-if="replyEmojiLoaded"
           v-model:open="replyEmojiOpen"
@@ -267,19 +306,20 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
           :disabled="busy"
           @select-emoji="insertEmoji($event, 'reply')"
         />
-        <Button
+        <UButton
           v-else
+          color="neutral"
           variant="ghost"
-          size="icon"
+          size="sm"
+          square
+          icon="i-lucide-smile"
           aria-label="Emoji einfügen"
           title="Emoji einfügen"
           :disabled="busy"
           @click="openEmojiPicker('reply')"
-        >
-          <Smile aria-hidden="true" />
-        </Button>
+        />
       </div>
     </form>
-  </Card>
+  </UCard>
   <p v-else-if="context.selected" class="text-sm text-muted-foreground">Keine weiteren Antworten möglich.</p>
 </template>

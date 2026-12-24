@@ -4,15 +4,11 @@ let savedRailScrollTop = 0
 </script>
 
 <script setup lang="ts">
-import { Circle, LogOut } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
 import NavigationGroup, {
   type NavigationGroupData,
   type NavigationItem,
 } from '~/components/molecules/NavigationGroup.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
 import { pickText, type AppLocale } from '~/lib/i18n'
 import { readStorageJson, writeStorageJson } from '~/lib/storage'
 import { toneAt } from '~/lib/tones'
@@ -150,47 +146,50 @@ onMounted(() => {
     >
       <ul v-if="footerItems.length" :class="cn('mb-2.5 space-y-1', collapsed && 'w-full')">
         <li v-for="item in footerItems" :key="item.to" class="tone-sky">
-          <Button
-            as-child
+          <UButton
+            :to="item.to"
+            color="neutral"
             variant="ghost"
+            :aria-current="item.active ? 'page' : undefined"
+            :title="collapsed ? item.label : undefined"
             :class="
               cn(
-                'relative min-h-10 w-full justify-start gap-2.5 rounded-xl px-2.5 text-sm font-medium text-foreground/85 hover:bg-tone/12 hover:text-foreground [&_svg]:size-4',
+                'relative min-h-10 w-full justify-start gap-2.5 rounded-xl px-2.5 text-sm font-medium text-foreground/85 hover:bg-tone/12 hover:text-foreground',
                 item.active &&
                   'bg-linear-110 from-brand to-brand-deep font-semibold text-white shadow-md shadow-brand/25 hover:bg-transparent hover:text-white hover:brightness-110',
                 collapsed && 'justify-center px-0',
               )
             "
+            @click="onFooterFollow($event, item.to)"
           >
-            <RouterLink
-              :to="item.to"
-              :aria-current="item.active ? 'page' : undefined"
-              :title="collapsed ? item.label : undefined"
-              @click="onFooterFollow($event, item.to)"
+            <span
+              aria-hidden="true"
+              :class="
+                cn(
+                  'grid size-7 shrink-0 place-items-center rounded-lg bg-tone/15 text-tone transition-colors duration-150',
+                  item.active && 'bg-white/20 text-white',
+                )
+              "
             >
-              <span
-                aria-hidden="true"
-                :class="
-                  cn(
-                    'grid size-7 shrink-0 place-items-center rounded-lg bg-tone/15 text-tone transition-colors duration-150',
-                    item.active && 'bg-white/20 text-white',
-                  )
-                "
-              >
-                <component :is="item.icon ?? Circle" class="shrink-0" />
-              </span>
-              <span :class="collapsed ? 'sr-only' : 'min-w-0 text-start wrap-anywhere'">{{
-                item.label
-              }}</span>
-              <Badge
-                v-if="item.badge !== undefined"
-                :variant="item.active ? 'secondary' : 'tone'"
-                :class="collapsed ? 'sr-only' : 'ml-auto tabular-nums'"
-              >
-                {{ item.badge }}
-              </Badge>
-            </RouterLink>
-          </Button>
+              <UIcon :name="item.icon ?? 'i-lucide-circle'" class="size-4 shrink-0" />
+            </span>
+            <span :class="collapsed ? 'sr-only' : 'min-w-0 text-start wrap-anywhere'">{{ item.label }}</span>
+            <UBadge
+              v-if="item.badge !== undefined"
+              color="neutral"
+              variant="soft"
+              :class="
+                cn(
+                  collapsed ? 'sr-only' : 'ml-auto tabular-nums',
+                  item.active
+                    ? 'bg-white/20 text-white ring-1 ring-inset ring-white/25'
+                    : 'bg-tone/15 text-tone ring-1 ring-inset ring-tone/30',
+                )
+              "
+            >
+              {{ item.badge }}
+            </UBadge>
+          </UButton>
         </li>
       </ul>
       <p
@@ -199,16 +198,18 @@ onMounted(() => {
       >
         Build {{ build }}
       </p>
-      <Button
+      <UButton
         v-if="showSignOut && !rail"
+        type="button"
+        color="error"
         variant="ghost"
+        icon="i-lucide-log-out"
         :disabled="signingOut"
         class="mt-2 min-h-11 w-full justify-start gap-2.5 rounded-xl px-3 text-danger hover:bg-danger/10 hover:text-danger"
         @click="emit('signOut')"
       >
-        <LogOut aria-hidden="true" />
         {{ pickText(locale, 'Abmelden', 'Sign out') }}
-      </Button>
+      </UButton>
     </component>
   </div>
 </template>

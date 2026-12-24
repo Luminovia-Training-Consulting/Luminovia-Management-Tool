@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import { ArrowLeft } from 'lucide-vue-next'
 import { defineAsyncComponent, ref, watch, computed } from 'vue'
 import { useRoute, useRouter } from '#app'
 import { z } from 'zod'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import type { Palette } from '~/lib/agenda-display'
 const AgendaColors = defineAsyncComponent(() => import('./AgendaColors.vue'))
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 const AgendaTransfer = defineAsyncComponent(() => import('./AgendaTransfer.vue'))
 const AgendaFeeds = defineAsyncComponent(() => import('./AgendaFeeds.vue'))
 const AgendaEvents = defineAsyncComponent(() => import('./AgendaEvents.vue'))
@@ -56,61 +52,80 @@ const zones = [
     ...Intl.supportedValuesOf('timeZone'),
   ]),
 ]
+const zoneItems = zones.map((name) => ({ label: name, value: name }))
 </script>
 <template>
-  <Button variant="outline" @click="panel = 'home'">Kalenderoptionen</Button>
-  <Dialog
+  <UButton color="neutral" variant="outline" @click="panel = 'home'">Kalenderoptionen</UButton>
+  <UModal
     :open="!!panel"
-    class="max-h-[92dvh] w-[min(48rem,calc(100%-2rem))]"
     :title="!panel || panel === 'home' ? 'Kalenderoptionen' : labels[panel]"
     description="Ansicht, Veranstaltungen und persönliche Termine"
+    :ui="{
+      content: 'max-h-[92dvh] w-[min(48rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
+      header: 'surface-hero tone-blue',
+      body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+    }"
     @update:open="!$event && close()"
   >
-    <div v-if="panel && panel !== 'home'" class="mb-4 border-b border-hairline pb-3">
-      <Button variant="ghost" size="sm" shape="pill" class="-ml-2" @click="backHome">
-        <ArrowLeft class="size-4" aria-hidden="true" />
-        Zurück zu Kalenderoptionen
-      </Button>
-    </div>
-    <div v-if="panel === 'home'" class="grid gap-3 text-sm">
-      <label
-        >Anzeigezeitzone<Select v-model="zone"
-          ><option v-for="name in zones" :key="name" :value="name">{{ name }}</option></Select
-        ></label
-      >
-      <p class="text-xs text-muted-foreground">
-        Ändert nur diese Ansicht. Gespeicherte Zeiten bleiben unverändert.
-      </p>
-      <template v-for="(label, key) in labels" :key="key">
-        <Button
-          v-if="key !== 'events' || permissions.includes('courses.manage')"
-          variant="outline"
-          @click="panel = key"
-          >{{ label }}</Button
+    <template #body>
+      <div v-if="panel && panel !== 'home'" class="mb-4 border-b border-hairline pb-3">
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          icon="i-lucide-arrow-left"
+          class="-ml-2 rounded-full"
+          @click="backHome"
         >
+          Zurück zu Kalenderoptionen
+        </UButton>
+      </div>
+      <div v-if="panel === 'home'" class="grid gap-3 text-sm">
+        <label class="grid gap-1"
+          >Anzeigezeitzone<USelect
+            v-model="zone"
+            :items="zoneItems"
+            value-key="value"
+            label-key="label"
+            class="w-full"
+        /></label>
+        <p class="text-xs text-muted-foreground">
+          Ändert nur diese Ansicht. Gespeicherte Zeiten bleiben unverändert.
+        </p>
+        <template v-for="(label, key) in labels" :key="key">
+          <UButton
+            v-if="key !== 'events' || permissions.includes('courses.manage')"
+            color="neutral"
+            variant="outline"
+            @click="panel = key"
+            >{{ label }}</UButton
+          >
+        </template>
+      </div>
+      <AgendaEvents
+        v-else-if="panel === 'events' && permissions.includes('courses.manage')"
+        :day="day"
+        :from="from"
+        :to="to"
+        :zone="zone"
+        @changed="$emit('changed')"
+      />
+      <template v-else-if="panel === 'invitations'">
+        <UButton v-if="direct" color="neutral" variant="outline" class="mb-4" @click="clearLink"
+          >Alle Einladungen</UButton
+        >
+        <AgendaInvites :key="direct" :direct="direct" />
       </template>
-    </div>
-    <AgendaEvents
-      v-else-if="panel === 'events' && permissions.includes('courses.manage')"
-      :day="day"
-      :from="from"
-      :to="to"
-      :zone="zone"
-      @changed="$emit('changed')"
-    />
-    <template v-else-if="panel === 'invitations'">
-      <Button v-if="direct" variant="outline" class="mb-4" @click="clearLink">Alle Einladungen</Button>
-      <AgendaInvites :key="direct" :direct="direct" />
+      <AgendaTransfer v-else-if="panel === 'transfer'" :day="day" :zone="zone" @changed="$emit('changed')" />
+      <AgendaAvailability
+        v-else-if="panel === 'availability'"
+        :from="from"
+        :to="to"
+        :zone="zone"
+        @changed="$emit('changed')"
+      />
+      <AgendaFeeds v-else-if="panel === 'feeds'" />
+      <AgendaColors v-else-if="panel === 'colors'" @saved="$emit('colors', $event)" />
     </template>
-    <AgendaTransfer v-else-if="panel === 'transfer'" :day="day" :zone="zone" @changed="$emit('changed')" />
-    <AgendaAvailability
-      v-else-if="panel === 'availability'"
-      :from="from"
-      :to="to"
-      :zone="zone"
-      @changed="$emit('changed')"
-    />
-    <AgendaFeeds v-else-if="panel === 'feeds'" />
-    <AgendaColors v-else-if="panel === 'colors'" @saved="$emit('colors', $event)" />
-  </Dialog>
+  </UModal>
 </template>

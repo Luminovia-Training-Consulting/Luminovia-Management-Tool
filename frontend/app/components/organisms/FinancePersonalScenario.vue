@@ -1,18 +1,22 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
 import { computed, reactive, ref } from 'vue'
-import { Table2 } from 'lucide-vue-next'
 import { validZone } from '../../../shared/courses/instants'
 import { money } from '~/lib/finance'
 import { personalIncomeScenario, type ChartSeries } from '~/lib/finance-charts'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import type { AnalyticsCurrency, AnalyticsReport } from '~/lib/finance-report-schema'
+import { portalCardClass } from '~/lib/tones'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import FinanceLineChart from '~/components/atoms/FinanceLineChart.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import DataTable from '~/components/ui/DataTable.vue'
-import Input from '~/components/ui/Input.vue'
+
+interface ScenarioTableRow {
+  id: string
+  month: string
+  confirmed: string
+  extra: string
+  estimate: string
+}
 
 const props = defineProps<{
   report: AnalyticsReport
@@ -70,22 +74,68 @@ const series = computed<ChartSeries[]>(() => [
   { key: 'extra', label: 'Zusatzannahme', values: scenario.value.extra },
   { key: 'estimate', label: 'Prognose gesamt', values: scenario.value.estimate },
 ])
+
+const scenarioColumns: TableColumn<ScenarioTableRow>[] = [
+  {
+    accessorKey: 'month',
+    header: 'Monat',
+    meta: { class: { th: 'px-3 py-2 text-left', td: 'px-3 py-2 font-medium text-foreground' } },
+  },
+  {
+    accessorKey: 'confirmed',
+    header: 'Bestätigt',
+    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-foreground' } },
+  },
+  {
+    accessorKey: 'extra',
+    header: 'Zusatzannahme',
+    meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-foreground' } },
+  },
+  {
+    accessorKey: 'estimate',
+    header: 'Prognose gesamt',
+    meta: {
+      class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right font-medium text-foreground' },
+    },
+  },
+]
+
+const scenarioRows = computed<ScenarioTableRow[]>(() =>
+  scenario.value.labels.map((label, index) => ({
+    id: scenario.value.months[index] ?? String(index),
+    month: label,
+    confirmed: fmtOptional(scenario.value.confirmed[index]),
+    extra: fmtOptional(scenario.value.extra[index]),
+    estimate: fmtOptional(scenario.value.estimate[index]),
+  })),
+)
+
+const tableUi = {
+  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-card shadow-2xs',
+  base: 'w-full border-collapse text-left text-sm tabular-nums',
+  thead: 'bg-surface-muted/60',
+  tbody: 'divide-y divide-hairline [&>tr]:transition-colors [&>tr:hover]:bg-surface-muted/40',
+  th: 'px-3 py-2 font-display text-xs font-semibold tracking-wider text-muted-foreground uppercase',
+  td: 'px-3 py-2 text-sm text-foreground',
+}
 </script>
 
 <template>
-  <Card accent="mint" class="space-y-4 rounded-2xl">
+  <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'space-y-4' }">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-display text-base font-semibold tracking-tight">Persönliches Einkommensszenario</h3>
-      <Button
+      <UButton
         v-if="scenario.hasForecast"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        icon="i-lucide-table-2"
+        class="rounded-full"
         :aria-pressed="showTable"
         @click="showTable = !showTable"
       >
-        <Table2 aria-hidden="true" />{{ showTable ? 'Als Diagramm anzeigen' : 'Als Tabelle anzeigen' }}
-      </Button>
+        {{ showTable ? 'Als Diagramm anzeigen' : 'Als Tabelle anzeigen' }}
+      </UButton>
     </div>
     <p class="text-sm text-muted-foreground">
       Lokale Planungshilfe ohne Speicherung oder Übertragung. Die Zusatzannahme gilt nur für vollständige
@@ -98,7 +148,7 @@ const series = computed<ChartSeries[]>(() => [
         class="grid max-w-xs gap-1 text-sm font-medium"
       >
         Zusätzliches monatliches Netto ({{ currency }})
-        <Input
+        <UInput
           id="analytics-personal-scenario"
           v-model="raw"
           type="number"
@@ -113,36 +163,28 @@ const series = computed<ChartSeries[]>(() => [
       <p v-else class="text-sm text-muted-foreground">
         Im gewählten Zeitraum liegt kein vollständiger zukünftiger Monat.
       </p>
-      <Alert v-if="!scenario.valid" tone="destructive" role="alert">
-        Bitte einen Betrag zwischen 0 und 1.000.000 mit höchstens zwei Nachkommastellen eingeben.
-      </Alert>
+      <UAlert
+        v-if="!scenario.valid"
+        color="error"
+        variant="subtle"
+        role="alert"
+        description="Bitte einen Betrag zwischen 0 und 1.000.000 mit höchstens zwei Nachkommastellen eingeben."
+      />
       <div class="grid gap-3 sm:grid-cols-3">
         <FinanceKpi label="Bestätigt" :value="fmtOptional(scenario.confirmedTotal)" tone="blue" />
         <FinanceKpi label="Zusatzannahme" :value="fmtOptional(scenario.extraTotal)" tone="yellow" />
         <FinanceKpi label="Prognose gesamt" :value="fmtOptional(scenario.estimateTotal)" tone="mint" />
       </div>
-      <DataTable v-if="showTable" caption="Persönliches Einkommensszenario" table-class="tabular-nums">
-        <thead>
-          <tr>
-            <th scope="col" class="px-3 py-2">Monat</th>
-            <th scope="col" class="px-3 py-2 text-right">Bestätigt</th>
-            <th scope="col" class="px-3 py-2 text-right">Zusatzannahme</th>
-            <th scope="col" class="px-3 py-2 text-right">Prognose gesamt</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="(label, index) in scenario.labels"
-            :key="scenario.months[index]"
-            class="border-t border-hairline"
-          >
-            <td class="px-3 py-2 font-medium">{{ label }}</td>
-            <td class="px-3 py-2 text-right">{{ fmtOptional(scenario.confirmed[index]) }}</td>
-            <td class="px-3 py-2 text-right">{{ fmtOptional(scenario.extra[index]) }}</td>
-            <td class="px-3 py-2 text-right font-medium">{{ fmtOptional(scenario.estimate[index]) }}</td>
-          </tr>
-        </tbody>
-      </DataTable>
+      <UTable
+        v-if="showTable"
+        :data="scenarioRows"
+        :columns="scenarioColumns"
+        caption="Persönliches Einkommensszenario"
+        :get-row-id="(row) => row.id"
+        :ui="tableUi"
+      >
+        <template #empty>Keine Einträge</template>
+      </UTable>
       <FinanceLineChart
         v-else
         label="Persönliches Einkommensszenario"
@@ -154,5 +196,5 @@ const series = computed<ChartSeries[]>(() => [
     <p v-else class="text-sm text-muted-foreground">
       Keine bestätigten zukünftigen Honorare in {{ currency }} im gewählten Zeitraum.
     </p>
-  </Card>
+  </UCard>
 </template>

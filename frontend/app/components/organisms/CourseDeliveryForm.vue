@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import CourseDeliveryFields from '~/components/molecules/CourseDeliveryFields.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
 import { courseTime } from '~/lib/course-library'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import {
   type CourseVenue,
   type DeliveryView,
@@ -20,6 +19,11 @@ const props = defineProps<{
 const draft = defineModel<DeliveryDraft>({ required: true })
 defineEmits<{ save: []; cancel: []; venue: [] }>()
 const selected = ref(props.view.sessions[0]?.id ?? '')
+const sessionItems = computed(() =>
+  props.view.sessions.map((row, index) =>
+    selectItem(`${index + 1} · ${courseTime(row.starts_at, props.zone)}`, row.id),
+  ),
+)
 const active = computed(() => props.view.sessions.find((row) => row.id === selected.value))
 const companyPlatform = computed(() =>
   props.view.sessions.some((slot) => slot.effective?.meeting_platform === 'company'),
@@ -44,25 +48,27 @@ function change(value: DeliveryConfig | null) {
         :company-platform="companyPlatform"
         @change="draft = { ...draft, defaults: $event }"
       />
-      <Button v-if="view.organisation_id" variant="outline" @click="$emit('venue')"
-        >Veranstaltungsort anlegen</Button
+      <UButton v-if="view.organisation_id" color="neutral" variant="outline" @click="$emit('venue')"
+        >Veranstaltungsort anlegen</UButton
       >
       <template v-if="view.sessions.length">
-        <Button
+        <UButton
+          color="neutral"
           variant="outline"
           class="whitespace-normal"
           :aria-pressed="draft.overrides_enabled"
           @click="draft = { ...draft, overrides_enabled: !draft.overrides_enabled }"
-          >{{ draft.overrides_enabled ? 'Einzeltermine angepasst' : 'Einzeltermine anpassen' }}</Button
+          >{{ draft.overrides_enabled ? 'Einzeltermine angepasst' : 'Einzeltermine anpassen' }}</UButton
         >
         <div v-if="draft.overrides_enabled" class="grid min-w-0 gap-3 border-t border-hairline pt-4">
           <label class="grid min-w-0 gap-1"
             >Termin auswählen
-            <Select v-model="selected">
-              <option v-for="(row, index) in view.sessions" :key="row.id" :value="row.id">
-                {{ index + 1 }} · {{ courseTime(row.starts_at, zone) }}
-              </option>
-            </Select>
+            <USelect
+              :model-value="toSelectValue(selected)"
+              :items="sessionItems"
+              class="w-full"
+              @update:model-value="selected = fromSelectValue($event)"
+            />
           </label>
           <p class="text-xs text-muted-foreground">
             Leere Felder übernehmen den Kursstandard. Die Änderungen gelten nur für diesen Termin.
@@ -75,17 +81,22 @@ function change(value: DeliveryConfig | null) {
             :company-platform="companyPlatform"
             @change="change"
           />
-          <Button v-if="override" variant="ghost" class="whitespace-normal" @click="change(null)"
-            >Termin auf Kursstandard setzen</Button
+          <UButton
+            v-if="override"
+            color="neutral"
+            variant="ghost"
+            class="whitespace-normal"
+            @click="change(null)"
+            >Termin auf Kursstandard setzen</UButton
           >
         </div>
       </template>
     </fieldset>
     <div class="grid gap-2">
-      <Button type="submit" :disabled="busy || locked">{{
+      <UButton type="submit" color="primary" variant="solid" :disabled="busy || locked">{{
         busy ? 'Wird gespeichert …' : 'Durchführung speichern'
-      }}</Button>
-      <Button variant="ghost" :disabled="busy" @click="$emit('cancel')">Abbrechen</Button>
+      }}</UButton>
+      <UButton color="neutral" variant="ghost" :disabled="busy" @click="$emit('cancel')">Abbrechen</UButton>
     </div>
   </form>
 </template>

@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { ArrowLeft, BookOpen, ClipboardCheck } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { useRoute } from '#app'
 import { z } from 'zod'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import LessonDirectory from '~/components/templates/LessonDirectory.vue'
 import LessonRecord from '~/components/templates/LessonRecord.vue'
@@ -43,18 +41,26 @@ const run = computed(() => z.uuid().safeParse(route.query.run).data)
           class="flex flex-wrap gap-2"
           aria-label="Durchführung"
         >
-          <Button v-if="id" variant="outline" shape="pill" as-child
-            ><NuxtLink :to="evidence ? '/delivery?view=evidence' : '/delivery?view=log'"
-              ><ArrowLeft aria-hidden="true" />Zur Übersicht</NuxtLink
-            ></Button
+          <UButton
+            v-if="id"
+            :to="evidence ? '/delivery?view=evidence' : '/delivery?view=log'"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-arrow-left"
+            class="rounded-full"
           >
-          <Button v-if="!evidence || capabilities?.lms" variant="tinted" shape="pill" as-child
-            ><NuxtLink :to="evidence ? '/delivery?view=log' : '/delivery?view=evidence'"
-              ><BookOpen v-if="evidence" aria-hidden="true" /><ClipboardCheck v-else aria-hidden="true" />{{
-                evidence ? 'Klassenbuch' : 'Leistungsnachweise'
-              }}</NuxtLink
-            ></Button
+            Zur Übersicht
+          </UButton>
+          <UButton
+            v-if="!evidence || capabilities?.lms"
+            :to="evidence ? '/delivery?view=log' : '/delivery?view=evidence'"
+            color="primary"
+            variant="soft"
+            :icon="evidence ? 'i-lucide-book-open' : 'i-lucide-clipboard-check'"
+            class="rounded-full"
           >
+            {{ evidence ? 'Klassenbuch' : 'Leistungsnachweise' }}
+          </UButton>
         </nav>
       </template>
     </PageHeader>

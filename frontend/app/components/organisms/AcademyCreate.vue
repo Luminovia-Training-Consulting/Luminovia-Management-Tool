@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
 import AcademyScope from '~/components/molecules/AcademyScope.vue'
 import type { Creation, Scope } from '~/lib/academy-admin'
 import type { AcademyAdministration } from '~/lib/academy-schema'
 const props = defineProps<{ kind: Creation['kind']; directory: AcademyAdministration; busy: boolean }>()
 const emit = defineEmits<{ create: [entry: Creation, requestId: string] }>()
+const modeItems: Array<{ label: string; value: 'invite' | 'password' }> = [
+  { label: 'Einladung per E-Mail', value: 'invite' },
+  { label: 'Mit Startpasswort anlegen', value: 'password' },
+]
 const name = ref('')
 const email = ref('')
 const password = ref('')
@@ -46,24 +47,26 @@ function submit() {
     <fieldset :disabled="busy" class="grid min-w-0 gap-4 text-sm">
       <label class="grid gap-1"
         >{{ kind === 'organisation' ? 'Name der Organisation' : 'Anzeigename'
-        }}<Input v-model="name" required :maxlength="kind === 'organisation' ? 200 : 120"
+        }}<UInput v-model="name" required :maxlength="kind === 'organisation' ? 200 : 120"
       /></label>
       <label v-if="kind === 'organisation'" class="grid gap-1"
-        >Zeitzone<Input v-model="zone" required maxlength="80" placeholder="Europe/Berlin"
+        >Zeitzone<UInput v-model="zone" required maxlength="80" placeholder="Europe/Berlin"
       /></label>
       <template v-else>
         <label class="grid gap-1"
-          >E-Mail-Adresse<Input v-model="email" type="email" autocomplete="off" maxlength="254" required
+          >E-Mail-Adresse<UInput v-model="email" type="email" autocomplete="off" maxlength="254" required
         /></label>
         <AcademyScope v-model="scope" label="Rolle" :directory="directory" />
         <label class="grid gap-1"
-          >Zugang<Select v-model="mode" @change="password = ''"
-            ><option value="invite">Einladung per E-Mail</option>
-            <option value="password">Mit Startpasswort anlegen</option></Select
-          ></label
-        >
+          >Zugang<USelect
+            v-model="mode"
+            :items="modeItems"
+            value-key="value"
+            label-key="label"
+            @update:model-value="password = ''"
+        /></label>
         <label v-if="mode === 'password'" class="grid gap-1"
-          >Startpasswort<Input
+          >Startpasswort<UInput
             v-model="password"
             type="password"
             autocomplete="new-password"
@@ -72,13 +75,13 @@ function submit() {
             required
         /></label>
       </template>
-      <Button type="submit">{{
+      <UButton type="submit" color="primary" variant="solid">{{
         kind === 'organisation'
           ? 'Organisation speichern'
           : mode === 'invite'
             ? 'Konto anlegen und einladen'
             : 'Konto anlegen'
-      }}</Button>
+      }}</UButton>
     </fieldset>
   </form>
 </template>

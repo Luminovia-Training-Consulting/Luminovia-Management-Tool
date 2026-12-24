@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { RefreshCw, X } from 'lucide-vue-next'
 import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Button from '~/components/ui/Button.vue'
 
 export type AgendaCategoryFilter = 'all' | 'personal' | 'assignment' | 'course' | 'event'
 
@@ -46,36 +44,52 @@ const categoryChips = computed<Array<{ value: AgendaCategoryFilter; label: strin
         :label="monthly ? 'Termine dieses Monats durchsuchen' : 'Termine dieser Woche durchsuchen'"
         :placeholder="shared ? 'Kurs, Thema, Firma oder Lehrkraft suchen' : 'Termin oder Auftrag suchen'"
       />
-      <Button
-        size="icon"
-        shape="pill"
+      <UButton
+        type="button"
+        size="sm"
+        square
+        color="neutral"
         variant="outline"
+        icon="i-lucide-refresh-cw"
+        class="rounded-full"
         aria-label="Kalender aktualisieren"
         :disabled="loading"
         @click="emit('refresh')"
-        ><RefreshCw aria-hidden="true"
-      /></Button>
-      <Button v-if="hasRunFilter" variant="secondary" shape="pill" @click="emit('clearRun')"
-        ><X aria-hidden="true" />Kursfilter entfernen</Button
+      />
+      <UButton
+        v-if="hasRunFilter"
+        type="button"
+        color="neutral"
+        variant="soft"
+        icon="i-lucide-x"
+        class="rounded-full"
+        @click="emit('clearRun')"
+        >Kursfilter entfernen</UButton
       >
-      <Button v-if="canPlanCourse" variant="accent" shape="pill" as-child
-        ><NuxtLink :to="createCourseHref">Kurs planen</NuxtLink></Button
+      <UButton
+        v-if="canPlanCourse"
+        :to="createCourseHref"
+        color="neutral"
+        variant="soft"
+        class="rounded-full border border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
+        >Kurs planen</UButton
       >
       <slot />
     </div>
     <div role="group" aria-label="Terminkategorie filtern" class="flex flex-wrap items-center gap-1.5">
-      <Button
+      <UButton
         v-for="chip in categoryChips"
         :key="chip.value"
+        type="button"
         size="sm"
-        shape="pill"
-        class="h-7 px-3 text-xs"
-        :variant="category === chip.value ? 'tinted' : 'outline'"
+        class="min-h-0 h-7 rounded-full px-3 text-xs"
+        :color="category === chip.value ? 'primary' : 'neutral'"
+        :variant="category === chip.value ? 'soft' : 'outline'"
         :aria-pressed="category === chip.value"
         @click="category = chip.value"
       >
         {{ chip.label }}
-      </Button>
+      </UButton>
     </div>
   </div>
 </template>

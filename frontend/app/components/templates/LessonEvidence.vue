@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
-import { CalendarDays, Clock, UserRound } from 'lucide-vue-next'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { states, outcomes, readEvidence, recordEvidence, type DeliveryAction } from '~/lib/session-delivery'
 import { courseTime } from '~/lib/course-library'
 import { invalidatePortalQueries } from '~/lib/query-client'
+import { portalCardClass } from '~/lib/tones'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 const LessonEvidenceEditor = defineAsyncComponent(
   () => import('~/components/organisms/LessonEvidenceEditor.vue'),
 )
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
 const props = defineProps<{ id: string }>()
 const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
   () => props.id,
@@ -26,11 +24,11 @@ function change(action: DeliveryAction) {
     invalidatePortalQueries('course-')
   })
 }
-function statusVariant(state: string) {
-  if (state === 'confirmed' || state === 'customer_confirmed') return 'success'
-  if (state === 'disputed' || state === 'missing' || state === 'correction_requested') return 'destructive'
-  if (state === 'submitted') return 'info'
-  return 'warning'
+function statusColor(state: string) {
+  if (state === 'confirmed' || state === 'customer_confirmed') return 'success' as const
+  if (state === 'disputed' || state === 'missing' || state === 'correction_requested') return 'error' as const
+  if (state === 'submitted') return 'info' as const
+  return 'warning' as const
 }
 function cardAccent(state: string) {
   if (state === 'confirmed' || state === 'customer_confirmed') return 'mint' as const
@@ -41,30 +39,37 @@ function cardAccent(state: string) {
 <template>
   <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
   <AsyncState v-if="!value" :state="status" @retry="reload" />
-  <Card
+  <UCard
     v-else
-    :accent="cardAccent(value.item.status)"
-    class="grid min-w-0 gap-4 rounded-2xl wrap-anywhere text-sm"
+    :class="[
+      portalCardClass({ accent: cardAccent(value.item.status) }),
+      'min-w-0 rounded-2xl wrap-anywhere text-sm',
+    ]"
+    :ui="{ body: 'grid min-w-0 gap-4' }"
   >
     <header class="space-y-1.5">
       <div class="flex flex-wrap items-center gap-2">
-        <Badge :variant="statusVariant(value.item.status)">{{ states[value.item.status] }}</Badge>
-        <Badge v-if="value.item.customer_confirmed" variant="success">Von der Firma bestätigt</Badge>
+        <UBadge :color="statusColor(value.item.status)" variant="subtle">{{
+          states[value.item.status]
+        }}</UBadge>
+        <UBadge v-if="value.item.customer_confirmed" color="success" variant="subtle"
+          >Von der Firma bestätigt</UBadge
+        >
         <span class="inline-flex items-center gap-1.5 text-muted-foreground">
-          <UserRound class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
+          <UIcon name="i-lucide-user-round" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
           {{ value.item.lecturer_name }}
         </span>
       </div>
       <h3 class="font-display text-xl font-semibold tracking-tight">{{ value.item.title }}</h3>
       <p class="flex items-center gap-1.5 text-muted-foreground tabular-nums">
-        <CalendarDays class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
+        <UIcon name="i-lucide-calendar-days" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
         <span>
           {{ courseTime(value.item.scheduled_start, value.item.time_zone) }} –
           {{ courseTime(value.item.scheduled_end, value.item.time_zone) }} · {{ value.item.time_zone }}
         </span>
       </p>
       <p class="flex items-center gap-1.5 text-muted-foreground tabular-nums">
-        <Clock class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
+        <UIcon name="i-lucide-clock" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
         <span>
           Geplant {{ value.item.scheduled_minutes }} Min. · Tatsächlich {{ value.item.actual_minutes }} Min.
         </span>
@@ -85,7 +90,7 @@ function cardAccent(state: string) {
       </p>
     </section>
     <LessonEvidenceEditor :item="value.item" :disabled="busy || !!warning" @change="change" />
-    <Disclosure v-if="value.history.events.length || value.history.submissions.length" label="Verlauf">
+    <PortalDisclosure v-if="value.history.events.length || value.history.submissions.length" label="Verlauf">
       <div
         v-for="event in value.history.events"
         :key="event.id"
@@ -94,7 +99,7 @@ function cardAccent(state: string) {
         <span class="text-muted-foreground tabular-nums">{{
           courseTime(event.created_at, value.item.time_zone)
         }}</span>
-        <Badge :variant="statusVariant(event.action)">{{ states[event.action] }}</Badge>
+        <UBadge :color="statusColor(event.action)" variant="subtle">{{ states[event.action] }}</UBadge>
         <span v-if="event.note">{{ event.note }}</span>
       </div>
       <article
@@ -109,6 +114,6 @@ function cardAccent(state: string) {
         <p v-if="row.notes" class="whitespace-pre-wrap">{{ row.notes }}</p>
         <p v-if="row.correction_reason" class="text-muted-foreground">{{ row.correction_reason }}</p>
       </article>
-    </Disclosure>
-  </Card>
+    </PortalDisclosure>
+  </UCard>
 </template>

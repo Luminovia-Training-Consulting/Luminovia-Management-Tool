@@ -2,14 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import { parseIsoOffsetEpochMs, validZone } from '../../../shared/courses/instants'
 import { getDateTimeFormatter } from '~/lib/format-cache'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 import CourseSessionFields from '~/components/molecules/CourseSessionFields.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import {
   readPublication,
@@ -47,6 +43,27 @@ const { value, status, reload, save, warning, notice, busy } = useCourseQuery(
 const candidate = computed(() =>
   value.value?.kind === 'assignment' ? value.value.rows.find((item) => item.id === target.value) : undefined,
 )
+const candidateItems = computed<PortalSelectItem[]>(() =>
+  value.value?.kind === 'assignment'
+    ? [
+        selectItem('Bitte auswählen', '', true),
+        ...value.value.rows.map((row) =>
+          selectItem(`${row.name} · ${row.assignment_id ? 'Zugewiesen' : 'Verfügbar'}`, row.id),
+        ),
+      ]
+    : [],
+)
+const deliveryItems: PortalSelectItem[] = [selectItem('Online', 'online'), selectItem('Vor Ort', 'onsite')]
+function onTargetChange(raw: unknown) {
+  target.value = fromSelectValue(raw)
+  reason.value = ''
+}
+function onDeliveryChange(raw: unknown) {
+  const next = fromSelectValue(raw)
+  if (edit.value && (next === 'online' || next === 'onsite')) {
+    edit.value.delivery = next
+  }
+}
 watch(
   value,
   (item) => {
@@ -140,111 +157,161 @@ async function submit() {
 </script>
 <template>
   <div class="flex flex-wrap gap-2">
-    <Button variant="outline" :disabled="disabled" @click="mode = 'publication'"
-      >Veröffentlichung und Termine</Button
+    <UButton color="neutral" variant="outline" :disabled="disabled" @click="mode = 'publication'"
+      >Veröffentlichung und Termine</UButton
     >
-    <Button v-if="room.writable" variant="outline" :disabled="disabled" @click="mode = 'assignment'"
-      >Lehrkräfte zuweisen</Button
+    <UButton
+      v-if="room.writable"
+      color="neutral"
+      variant="outline"
+      :disabled="disabled"
+      @click="mode = 'assignment'"
+      >Lehrkräfte zuweisen</UButton
     >
   </div>
-  <Dialog
+  <UModal
     :open="!!mode"
-    class="max-h-[92dvh] w-[min(60rem,calc(100%-2rem))]"
     :title="
       mode === 'assignment' ? 'Lehrkräfte' : mode === 'schedule' ? 'Termine bearbeiten' : 'Veröffentlichung'
     "
     :description="room.title || 'Kursverwaltung'"
+    :ui="{ content: 'max-h-[92dvh] w-[min(60rem,calc(100%-2rem))] max-w-none' }"
     @update:open="!$event && close()"
   >
-    <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
-    <AsyncState v-if="!value" :state="status" @retry="reload" />
-    <fieldset v-else :disabled="busy || !!warning || disabled" class="grid min-w-0 gap-4 text-sm">
-      <template v-if="value.kind === 'assignment'">
-        <form class="grid gap-2" @submit.prevent="search = filter.trim()">
-          <label>Name der Lehrkraft<Input v-model="filter" maxlength="120" /></label
-          ><Button variant="outline" type="submit">Suchen</Button>
-        </form>
-        <p v-if="!value.rows.length">Keine passenden Lehrkräfte.</p>
-        <form v-else class="grid gap-3" @submit.prevent="submit">
-          <label
-            >Lehrkraft<Select v-model="target" required :disabled="confirm" @change="reason = ''"
-              ><option value="" disabled>Bitte auswählen</option>
-              <option v-for="row in value.rows" :key="row.id" :value="row.id">
-                {{ row.name }} · {{ row.assignment_id ? 'Zugewiesen' : 'Verfügbar' }}
-              </option></Select
-            ></label
-          >
-          <label v-if="candidate?.assignment_id"
-            >Begründung<Input v-model="reason" minlength="5" maxlength="1000" required :disabled="confirm"
-          /></label>
-          <Button
-            type="submit"
-            :disabled="!candidate || (!!candidate.assignment_id && Array.from(reason.trim()).length < 5)"
-            >{{
-              !confirm
-                ? 'Zuordnung prüfen'
-                : candidate?.assignment_id
-                  ? 'Zuordnung aufheben'
-                  : 'Lehrkraft zuweisen'
-            }}</Button
-          >
-        </form>
-      </template>
-      <AsyncState v-else-if="!value.current" state="denied" @retry="reload" />
-      <template v-else-if="value.kind === 'publication'">
-        <p>
-          {{
-            value.current.published
-              ? 'Veröffentlicht · ' + value.current.capacity + ' Plätze'
-              : 'Noch nicht veröffentlicht'
-          }}
-        </p>
-        <template v-if="room.writable">
-          <Button v-if="!value.current.published" variant="outline" @click="mode = 'schedule'"
-            >Termine bearbeiten</Button
-          >
-          <form class="grid gap-3" @submit.prevent="submit">
+    <template #body>
+      <div class="grid min-w-0 gap-4">
+        <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
+        <AsyncState v-if="!value" :state="status" @retry="reload" />
+        <fieldset v-else :disabled="busy || !!warning || disabled" class="grid min-w-0 gap-4 text-sm">
+          <template v-if="value.kind === 'assignment'">
+            <form class="grid gap-2" @submit.prevent="search = filter.trim()">
+              <label
+                >Name der Lehrkraft<UInput
+                  :model-value="filter"
+                  maxlength="120"
+                  @update:model-value="filter = String($event ?? '')"
+              /></label>
+              <UButton color="neutral" variant="outline" type="submit">Suchen</UButton>
+            </form>
+            <p v-if="!value.rows.length">Keine passenden Lehrkräfte.</p>
+            <form v-else class="grid gap-3" @submit.prevent="submit">
+              <label
+                >Lehrkraft<USelect
+                  :model-value="toSelectValue(target)"
+                  :items="candidateItems"
+                  value-key="value"
+                  label-key="label"
+                  required
+                  :disabled="confirm"
+                  @update:model-value="onTargetChange"
+              /></label>
+              <label v-if="candidate?.assignment_id"
+                >Begründung<UInput
+                  :model-value="reason"
+                  minlength="5"
+                  maxlength="1000"
+                  required
+                  :disabled="confirm"
+                  @update:model-value="reason = String($event ?? '')"
+              /></label>
+              <UButton
+                type="submit"
+                color="primary"
+                :disabled="!candidate || (!!candidate.assignment_id && Array.from(reason.trim()).length < 5)"
+                >{{
+                  !confirm
+                    ? 'Zuordnung prüfen'
+                    : candidate?.assignment_id
+                      ? 'Zuordnung aufheben'
+                      : 'Lehrkraft zuweisen'
+                }}</UButton
+              >
+            </form>
+          </template>
+          <AsyncState v-else-if="!value.current" state="denied" @retry="reload" />
+          <template v-else-if="value.kind === 'publication'">
+            <p>
+              {{
+                value.current.published
+                  ? 'Veröffentlicht · ' + value.current.capacity + ' Plätze'
+                  : 'Noch nicht veröffentlicht'
+              }}
+            </p>
+            <template v-if="room.writable">
+              <UButton
+                v-if="!value.current.published"
+                color="neutral"
+                variant="outline"
+                @click="mode = 'schedule'"
+                >Termine bearbeiten</UButton
+              >
+              <form class="grid gap-3" @submit.prevent="submit">
+                <label
+                  >Teilnahmeplätze<UInput
+                    :model-value="capacity"
+                    inputmode="numeric"
+                    pattern="[1-9][0-9]{0,3}|10000"
+                    title="1 bis 10.000 Plätze"
+                    required
+                    :disabled="confirm"
+                    @update:model-value="capacity = String($event ?? '')"
+                /></label>
+                <UButton
+                  type="submit"
+                  color="primary"
+                  :disabled="Number(capacity) === value.current.capacity"
+                  >{{
+                    !confirm
+                      ? 'Angaben prüfen'
+                      : value.current.published
+                        ? 'Kapazität ändern'
+                        : 'Kurs veröffentlichen'
+                  }}</UButton
+                >
+              </form>
+            </template>
+          </template>
+          <form v-else-if="edit" class="grid min-w-0 gap-3" @submit.prevent="submit">
             <label
-              >Teilnahmeplätze<Input
-                v-model="capacity"
-                inputmode="numeric"
-                pattern="[1-9][0-9]{0,3}|10000"
-                title="1 bis 10.000 Plätze"
+              >Zeitzone<UInput
+                :model-value="edit.zone"
                 required
-                :disabled="confirm"
+                @update:model-value="edit.zone = String($event ?? '')"
             /></label>
-            <Button type="submit" :disabled="Number(capacity) === value.current.capacity">{{
-              !confirm
-                ? 'Angaben prüfen'
-                : value.current.published
-                  ? 'Kapazität ändern'
-                  : 'Kurs veröffentlichen'
-            }}</Button>
+            <label
+              >Format<USelect
+                :model-value="edit.delivery"
+                :items="deliveryItems"
+                value-key="value"
+                label-key="label"
+                @update:model-value="onDeliveryChange"
+            /></label>
+            <label
+              >Veranstaltungsort<UInput
+                :model-value="edit.venue"
+                maxlength="500"
+                @update:model-value="edit.venue = String($event ?? '')"
+            /></label>
+            <CourseSessionFields v-model="edit.slots" :time-zone="edit.zone" />
+            <p v-if="invalid" role="alert" class="text-danger">
+              Bitte Zeitzone, Zeitangaben und Überschneidungen prüfen.
+            </p>
+            <UButton type="submit" color="primary">Termine speichern</UButton>
           </form>
-        </template></template
-      >
-      <form v-else-if="edit" class="grid min-w-0 gap-3" @submit.prevent="submit">
-        <label>Zeitzone<Input v-model="edit.zone" required /></label>
-        <label
-          >Format<Select v-model="edit.delivery"
-            ><option value="online">Online</option>
-            <option value="onsite">Vor Ort</option></Select
-          ></label
-        >
-        <label>Veranstaltungsort<Input v-model="edit.venue" maxlength="500" /></label>
-        <CourseSessionFields v-model="edit.slots" :time-zone="edit.zone" />
-        <p v-if="invalid" role="alert" class="text-danger">
-          Bitte Zeitzone, Zeitangaben und Überschneidungen prüfen.
-        </p>
-        <Button type="submit">Termine speichern</Button>
-      </form>
-      <div v-else-if="value.kind === 'schedule'" class="grid gap-3">
-        <Alert tone="warning" role="alert">
-          Die Termindaten konnten nicht initialisiert werden. Bitte lade den aktuellen Stand neu.
-        </Alert>
-        <Button variant="outline" class="justify-self-start" @click="reload">Neu laden</Button>
+          <div v-else-if="value.kind === 'schedule'" class="grid gap-3">
+            <UAlert
+              color="warning"
+              variant="subtle"
+              role="alert"
+              description="Die Termindaten konnten nicht initialisiert werden. Bitte lade den aktuellen Stand neu."
+            />
+            <UButton color="neutral" variant="outline" class="justify-self-start" @click="reload">
+              Neu laden
+            </UButton>
+          </div>
+          <UButton v-if="confirm" color="neutral" variant="ghost" @click="confirm = false">Zurück</UButton>
+        </fieldset>
       </div>
-      <Button v-if="confirm" variant="ghost" @click="confirm = false">Zurück</Button>
-    </fieldset>
-  </Dialog>
+    </template>
+  </UModal>
 </template>

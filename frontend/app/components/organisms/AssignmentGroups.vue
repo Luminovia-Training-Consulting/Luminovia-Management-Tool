@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { computed, ref, watch } from 'vue'
 import type { CourseAssignmentTeam } from '../../../shared/courses/course-assignment-schema'
 import type { Task, Change } from '~/lib/course-assignments'
 import type { CourseWorkspace } from '~/lib/course-workspace'
-import Button from '~/components/ui/Button.vue'
 import AssignmentGroupCard from '~/components/molecules/AssignmentGroupCard.vue'
 import AssignmentGroupForm from '~/components/molecules/AssignmentGroupForm.vue'
 import AssignmentExtensionForm from '~/components/molecules/AssignmentExtensionForm.vue'
@@ -63,7 +62,7 @@ function handleExtend(user: string, date: string) {
 }
 </script>
 <template>
-  <Disclosure trigger-class="font-semibold">
+  <PortalDisclosure trigger-class="font-semibold">
     <template #summary>{{ staff ? 'Gruppen und individuelle Fristen' : 'Individuelle Fristen' }}</template>
     <div class="mt-3 grid gap-4">
       <template v-if="staff">
@@ -77,14 +76,15 @@ function handleExtend(user: string, date: string) {
           @edit="edit"
           @remove="confirmRemove = $event"
         />
-        <Button
+        <UButton
           v-if="!editing"
           size="sm"
+          color="neutral"
           variant="outline"
           class="justify-self-start"
           :disabled="disabled"
           @click="edit()"
-          >Gruppe anlegen</Button
+          >Gruppe anlegen</UButton
         >
         <AssignmentGroupForm
           v-else
@@ -117,7 +117,7 @@ function handleExtend(user: string, date: string) {
 
       <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
     </div>
-  </Disclosure>
+  </PortalDisclosure>
 
   <AssignmentGroupRemoveDialog
     :group="confirmRemove"

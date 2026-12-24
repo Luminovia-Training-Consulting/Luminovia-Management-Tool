@@ -3,7 +3,6 @@ import { ref } from 'vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { changeDraft, inspectDraft } from '~/lib/job-draft'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
 const props = defineProps<{ jobId: string; published: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const open = ref(false)
@@ -23,9 +22,9 @@ function change() {
 }
 </script>
 <template>
-  <Button v-if="!open" size="sm" variant="outline" @click="open = true">{{
+  <UButton v-if="!open" size="sm" color="neutral" variant="outline" @click="open = true">{{
     published ? 'Angebot zurückziehen' : 'Veröffentlichung prüfen'
-  }}</Button>
+  }}</UButton>
   <section v-else class="space-y-2 border-t pt-2">
     <AsyncState v-if="!data" :state="state" @retry="retry++" />
     <template v-else>
@@ -51,12 +50,16 @@ function change() {
       <p v-if="!data.ready" role="status">Dieser Auftrag kann derzeit nicht geändert werden.</p>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="flex flex-wrap gap-2">
-        <Button size="sm" :disabled="busy || !data.ready" @click="change">{{
+        <UButton size="sm" :disabled="busy || !data.ready" @click="change">{{
           published ? 'Zurückziehen bestätigen' : 'Veröffentlichung bestätigen'
-        }}</Button>
-        <Button size="sm" :disabled="busy" variant="outline" @click="retry++">Aktualisieren</Button>
+        }}</UButton>
+        <UButton size="sm" :disabled="busy" color="neutral" variant="outline" @click="retry++"
+          >Aktualisieren</UButton
+        >
       </div>
     </template>
-    <Button size="sm" variant="ghost" :disabled="busy" @click="open = false">Abbrechen</Button>
+    <UButton size="sm" color="neutral" variant="ghost" :disabled="busy" @click="open = false"
+      >Abbrechen</UButton
+    >
   </section>
 </template>

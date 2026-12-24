@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { BookOpen, Code2, FileJson } from 'lucide-vue-next'
-import { RouterLink } from 'vue-router'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 </script>
 
 <template>
   <div class="grid gap-4 md:grid-cols-3">
-    <Card accent="lilac" interactive class="grid content-between gap-4 rounded-2xl">
+    <UCard
+      :class="portalCardClass({ accent: 'lilac', interactive: true })"
+      :ui="{ body: 'grid h-full content-between gap-4' }"
+    >
       <div class="space-y-3">
         <span class="grid size-11 place-items-center rounded-2xl bg-tone/15 text-tone">
-          <BookOpen class="size-5" aria-hidden="true" />
+          <UIcon name="i-lucide-book-open" class="size-5" aria-hidden="true" />
         </span>
         <div class="space-y-1">
           <h3 class="font-display text-base font-semibold">API-Dokumentation</h3>
@@ -19,14 +19,22 @@ import Card from '~/components/ui/Card.vue'
           </p>
         </div>
       </div>
-      <Button variant="brand" shape="pill" as-child>
-        <RouterLink to="/api/docs">Dokumentation öffnen</RouterLink>
-      </Button>
-    </Card>
-    <Card accent="blue" interactive class="grid content-between gap-4 rounded-2xl">
+      <UButton
+        to="/api/docs"
+        color="primary"
+        variant="solid"
+        class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+      >
+        Dokumentation öffnen
+      </UButton>
+    </UCard>
+    <UCard
+      :class="portalCardClass({ accent: 'blue', interactive: true })"
+      :ui="{ body: 'grid h-full content-between gap-4' }"
+    >
       <div class="space-y-3">
         <span class="grid size-11 place-items-center rounded-2xl bg-tone/15 text-tone">
-          <Code2 class="size-5" aria-hidden="true" />
+          <UIcon name="i-lucide-code-2" class="size-5" aria-hidden="true" />
         </span>
         <div class="space-y-1">
           <h3 class="font-display text-base font-semibold">Swagger UI</h3>
@@ -35,14 +43,17 @@ import Card from '~/components/ui/Card.vue'
           </p>
         </div>
       </div>
-      <Button variant="outline" shape="pill" as-child>
-        <RouterLink to="/api/swagger">Referenz öffnen</RouterLink>
-      </Button>
-    </Card>
-    <Card accent="mint" interactive class="grid content-between gap-4 rounded-2xl">
+      <UButton to="/api/swagger" color="neutral" variant="outline" class="rounded-full">
+        Referenz öffnen
+      </UButton>
+    </UCard>
+    <UCard
+      :class="portalCardClass({ accent: 'mint', interactive: true })"
+      :ui="{ body: 'grid h-full content-between gap-4' }"
+    >
       <div class="space-y-3">
         <span class="grid size-11 place-items-center rounded-2xl bg-tone/15 text-tone">
-          <FileJson class="size-5" aria-hidden="true" />
+          <UIcon name="i-lucide-file-json" class="size-5" aria-hidden="true" />
         </span>
         <div class="space-y-1">
           <h3 class="font-display text-base font-semibold">OpenAPI JSON</h3>
@@ -51,9 +62,16 @@ import Card from '~/components/ui/Card.vue'
           </p>
         </div>
       </div>
-      <Button variant="outline" shape="pill" as-child>
-        <a href="/api/openapi.json" download>Spezifikation laden</a>
-      </Button>
-    </Card>
+      <UButton
+        href="/api/openapi.json"
+        download
+        external
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+      >
+        Spezifikation laden
+      </UButton>
+    </UCard>
   </div>
 </template>

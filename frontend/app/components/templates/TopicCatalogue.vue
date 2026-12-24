@@ -1,26 +1,17 @@
 <script setup lang="ts">
-import { Check, Copy, Download, FileJson, SlidersHorizontal, UserPlus, X } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import Popover from '~/components/ui/Popover.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { deletionAccess } from '~/lib/entity-removal'
 import { invalidateDomainQueries } from '~/lib/query-client'
 import { readTopics } from '~/lib/profile'
 import { scopedRpc } from '~/lib/scoped-rpc'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import {
   catalogue,
   archiveTopic,
@@ -114,6 +105,34 @@ const parentNames = computed(() => {
   for (const row of parents.value) map.set(row.id, row.label_de)
   return map
 })
+const kindFilterItems = [
+  selectItem('Alle Arten', ''),
+  ...Object.entries(topicLabels).map(([value, label]) => selectItem(label, value)),
+]
+const kindItems = Object.entries(topicLabels).map(([value, label]) => selectItem(label, value))
+const hierarchyFilterItems = [
+  selectItem('Alle Ebenen', 'all'),
+  selectItem('Nur Hauptthemen', 'root'),
+  selectItem('Nur Unterthemen', 'child'),
+]
+const usageFilterItems = [
+  selectItem('Alle Verwendungen', 'all'),
+  selectItem('Mit Kursen', 'used'),
+  selectItem('Ohne Kurse', 'unused'),
+]
+const sortFilterItems = [
+  selectItem('Name (A–Z)', 'name-asc'),
+  selectItem('Name (Z–A)', 'name-desc'),
+  selectItem('Art', 'kind'),
+  selectItem('Meiste Kurse', 'courses'),
+  selectItem('Status', 'status'),
+]
+const parentItems = computed(() => [
+  selectItem('Kein Eintrag', ''),
+  ...parents.value
+    .filter((p) => p.id !== selected.value?.id && (!p.archived_at || p.id === selected.value?.parent_id))
+    .map((p) => selectItem(p.label_de, p.id)),
+])
 
 function parentLabel(parentId: string | null): string {
   if (!parentId) return ''
@@ -593,18 +612,27 @@ async function submit() {
   <div class="grid min-w-0 gap-4">
     <PageHeader :level="2" accent="peach" title="Themen, Werkzeuge und Sprachen">
       <template #actions>
-        <Button
+        <UButton
+          type="button"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          icon="i-lucide-download"
+          class="rounded-full"
           :disabled="busy || state !== 'ready' || !displayedItems.length"
           @click="exportTopicsCsv(false)"
         >
-          <Download class="size-4" aria-hidden="true" />
           CSV exportieren
-        </Button>
-        <Button v-if="manage" variant="brand" shape="pill" :disabled="busy" @click="show()"
-          >Eintrag hinzufügen</Button
+        </UButton>
+        <UButton
+          v-if="manage"
+          type="button"
+          color="primary"
+          variant="solid"
+          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          :disabled="busy"
+          @click="show()"
+          >Eintrag hinzufügen</UButton
         >
       </template>
     </PageHeader>
@@ -616,102 +644,137 @@ async function submit() {
         placeholder="Name oder Alias"
         maxlength="120"
       />
-      <Popover v-model:open="filterOpen" align="end" class="w-80 sm:w-96">
-        <template #trigger>
-          <Button
-            type="button"
-            :variant="popoverFilterCount > 0 ? 'tinted' : 'outline'"
-            size="sm"
-            shape="pill"
-            class="shrink-0 gap-1.5"
-            :aria-expanded="filterOpen"
+      <UPopover
+        v-model:open="filterOpen"
+        :content="{ align: 'end', side: 'bottom', sideOffset: 6 }"
+        :ui="{ content: 'w-80 sm:w-96 max-w-[calc(100vw-2rem)] p-4' }"
+      >
+        <UButton
+          type="button"
+          :color="popoverFilterCount > 0 ? 'primary' : 'neutral'"
+          :variant="popoverFilterCount > 0 ? 'soft' : 'outline'"
+          size="sm"
+          icon="i-lucide-sliders-horizontal"
+          class="shrink-0 gap-1.5 rounded-full"
+          :aria-expanded="filterOpen"
+        >
+          Filter &amp; Sortierung
+          <UBadge
+            v-if="popoverFilterCount > 0"
+            color="info"
+            variant="subtle"
+            class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
           >
-            <SlidersHorizontal class="size-4" aria-hidden="true" />
-            Filter &amp; Sortierung
-            <Badge
-              v-if="popoverFilterCount > 0"
-              variant="info"
-              class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
-            >
-              {{ popoverFilterCount }}
-            </Badge>
-          </Button>
-        </template>
-        <div class="grid gap-3">
-          <div class="flex items-center justify-between">
-            <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
-            <Button
-              v-if="popoverFilterCount > 0"
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="h-auto px-2 py-1 text-xs"
-              @click="resetAllFilters"
-            >
-              Zurücksetzen
-            </Button>
+            {{ popoverFilterCount }}
+          </UBadge>
+        </UButton>
+        <template #content>
+          <div class="grid gap-3">
+            <div class="flex items-center justify-between">
+              <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
+              <UButton
+                v-if="popoverFilterCount > 0"
+                type="button"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                class="min-h-0 h-auto px-2 py-1 text-xs"
+                @click="resetAllFilters"
+              >
+                Zurücksetzen
+              </UButton>
+            </div>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Art
+              <USelect
+                :model-value="toSelectValue(kind)"
+                :items="kindFilterItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Art filtern"
+                class="w-full"
+                @update:model-value="kind = fromSelectValue($event)"
+              />
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Ebene
+              <USelect
+                :model-value="hierarchy"
+                :items="hierarchyFilterItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Ebene filtern"
+                class="w-full"
+                @update:model-value="hierarchy = String($event ?? 'all') as 'all' | 'root' | 'child'"
+              />
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Verwendung
+              <USelect
+                :model-value="usage"
+                :items="usageFilterItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Verwendung filtern"
+                class="w-full"
+                @update:model-value="usage = String($event ?? 'all') as 'all' | 'used' | 'unused'"
+              />
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Sortierung
+              <USelect
+                :model-value="sortBy"
+                :items="sortFilterItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Sortierung"
+                class="w-full"
+                @update:model-value="
+                  sortBy = String($event ?? 'name-asc') as
+                    | 'name-asc'
+                    | 'name-desc'
+                    | 'kind'
+                    | 'courses'
+                    | 'status'
+                "
+              />
+            </label>
+            <UCheckbox
+              v-if="manage"
+              :model-value="archived"
+              label="Mit Archiv"
+              @update:model-value="archived = $event === true"
+            />
           </div>
-          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-            Art
-            <Select v-model="kind" aria-label="Art filtern">
-              <option value="">Alle Arten</option>
-              <option v-for="(label, key) in topicLabels" :key="key" :value="key">{{ label }}</option>
-            </Select>
-          </label>
-          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-            Ebene
-            <Select v-model="hierarchy" aria-label="Ebene filtern">
-              <option value="all">Alle Ebenen</option>
-              <option value="root">Nur Hauptthemen</option>
-              <option value="child">Nur Unterthemen</option>
-            </Select>
-          </label>
-          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-            Verwendung
-            <Select v-model="usage" aria-label="Verwendung filtern">
-              <option value="all">Alle Verwendungen</option>
-              <option value="used">Mit Kursen</option>
-              <option value="unused">Ohne Kurse</option>
-            </Select>
-          </label>
-          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-            Sortierung
-            <Select v-model="sortBy" aria-label="Sortierung">
-              <option value="name-asc">Name (A–Z)</option>
-              <option value="name-desc">Name (Z–A)</option>
-              <option value="kind">Art</option>
-              <option value="courses">Meiste Kurse</option>
-              <option value="status">Status</option>
-            </Select>
-          </label>
-          <Checkbox v-if="manage" v-model="archived">Mit Archiv</Checkbox>
-        </div>
-      </Popover>
+        </template>
+      </UPopover>
     </div>
     <div v-if="activeFilters.length || refreshing" class="flex flex-wrap items-center gap-1.5">
-      <Button
+      <UButton
         v-for="pill in activeFilters"
         :key="pill.key"
+        type="button"
         size="sm"
-        variant="secondary"
-        shape="pill"
-        class="h-7 gap-1 px-2.5 text-xs"
+        color="neutral"
+        variant="soft"
+        trailing-icon="i-lucide-x"
+        class="min-h-0 h-7 gap-1 rounded-full px-2.5 text-xs"
         @click="pill.clear()"
       >
         {{ pill.label }}
-        <X class="size-3" aria-hidden="true" />
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="activeFilters.length > 1"
+        type="button"
         size="sm"
+        color="neutral"
         variant="ghost"
-        shape="pill"
-        class="h-7 px-2.5 text-xs"
+        class="min-h-0 h-7 rounded-full px-2.5 text-xs"
         @click="resetAllFilters"
       >
         Filter zurücksetzen
-      </Button>
-      <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
+      </UButton>
+      <UBadge v-if="refreshing" color="neutral" variant="subtle">Aktualisiert …</UBadge>
     </div>
     <TopicTransfer v-if="manage" :ctx="ctx" :items="displayedItems" @changed="retry++" />
     <div
@@ -721,81 +784,113 @@ async function submit() {
       aria-label="Sammelaktionen für Themen"
     >
       <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
-      <Button
+      <UButton
+        type="button"
         size="sm"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy || selectedIds.length === displayedItems.length"
         @click="selectAllVisible"
       >
         Alle auswählen
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="selectedIds.length"
+        type="button"
         size="sm"
+        color="neutral"
         variant="ghost"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="clearSelection"
       >
         Auswahl aufheben
-      </Button>
+      </UButton>
       <template v-if="selectedIds.length">
-        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="exportTopicsCsv(true)">
-          <Download class="size-3.5" aria-hidden="true" />
-          Auswahl CSV ({{ selectedIds.length }})
-        </Button>
-        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="exportSelectedJson">
-          <FileJson class="size-3.5" aria-hidden="true" />
-          Auswahl JSON ({{ selectedIds.length }})
-        </Button>
-        <Button
-          v-if="canAssign"
+        <UButton
+          type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          icon="i-lucide-download"
+          class="rounded-full"
+          :disabled="busy"
+          @click="exportTopicsCsv(true)"
+        >
+          Auswahl CSV ({{ selectedIds.length }})
+        </UButton>
+        <UButton
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-file-json"
+          class="rounded-full"
+          :disabled="busy"
+          @click="exportSelectedJson"
+        >
+          Auswahl JSON ({{ selectedIds.length }})
+        </UButton>
+        <UButton
+          v-if="canAssign"
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-user-plus"
+          class="rounded-full"
           :disabled="busy || !selectedActiveItems.length"
           @click="assigningTopics = selectedActiveItems"
         >
-          <UserPlus class="size-3.5" aria-hidden="true" />
           Dozent:in zuordnen ({{ selectedActiveItems.length }})
-        </Button>
-        <Button
+        </UButton>
+        <UButton
+          type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy || !selectedActiveItems.length"
           @click="confirmBulk = 'archive'"
         >
           Archivieren ({{ selectedActiveItems.length }})
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="archived"
+          type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy || !selectedArchivedItems.length"
           @click="confirmBulk = 'restore'"
         >
           Wiederherstellen ({{ selectedArchivedItems.length }})
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="canDelete"
+          type="button"
           size="sm"
-          variant="destructive"
-          shape="pill"
+          color="error"
+          variant="solid"
+          class="rounded-full"
           :disabled="busy"
           @click="startBulkDelete"
         >
           Endgültig löschen ({{ selectedIds.length }})
-        </Button>
+        </UButton>
       </template>
     </div>
-    <Alert v-if="deleteQueue.length && deleteTotal > 1" tone="info" role="status">
-      Löschfortschritt: {{ deleteDone }} / {{ deleteTotal }} abgeschlossen.
-    </Alert>
-    <Alert v-if="warning && !open" tone="destructive">{{ warning }}</Alert>
-    <Alert v-if="notice" tone="info">{{ notice }}</Alert>
+    <UAlert
+      v-if="deleteQueue.length && deleteTotal > 1"
+      color="info"
+      variant="subtle"
+      role="status"
+      :title="`Löschfortschritt: ${deleteDone} / ${deleteTotal} abgeschlossen.`"
+    />
+    <UAlert v-if="warning && !open" color="error" variant="subtle" role="alert" :title="warning" />
+    <UAlert v-if="notice" color="info" variant="subtle" role="status" :title="notice" />
     <AsyncState v-if="state !== 'ready'" :state="state" @retry="retry++" />
     <AsyncState v-else-if="!displayedItems.length" state="empty" message="Keine passenden Einträge." />
     <template v-else>
@@ -803,30 +898,33 @@ async function submit() {
         {{ displayedItems.length }} Treffer
         {{ items.length === 500 ? '· Suche eingrenzen, maximal 500 Treffer' : '' }}
       </p>
-      <Card
+      <UCard
         v-for="item in displayedItems.slice(0, limit)"
         :key="item.id"
-        accent="peach"
-        class="list-row-virtual grid gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
+        :class="['list-row-virtual wrap-anywhere', portalCardClass({ accent: 'peach' })]"
+        :ui="{ body: 'grid gap-2 p-4 text-sm' }"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex min-w-0 items-center gap-2">
             <span v-if="manage" class="shrink-0" @pointerdown="nextShiftKey = $event.shiftKey">
-              <Checkbox
+              <UCheckbox
                 :model-value="selectedIds.includes(item.id)"
                 :disabled="busy"
                 :aria-label="item.label_de + ' auswählen'"
-                @update:model-value="toggleSelect(item.id, Boolean($event))"
+                @update:model-value="toggleSelect(item.id, $event === true)"
               />
             </span>
             <h3 class="font-display text-base font-semibold">{{ item.label_de }} · {{ item.label_en }}</h3>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <Badge v-if="item.parent_id" variant="outline">
+            <UBadge v-if="item.parent_id" color="neutral" variant="outline">
               Übergeordnet: {{ parentLabel(item.parent_id) }}
-            </Badge>
-            <Badge :variant="item.archived_at ? 'neutral' : 'tone'"
-              >{{ topicLabels[item.kind] }} {{ item.archived_at ? '· Archiv' : '' }}</Badge
+            </UBadge>
+            <UBadge
+              color="neutral"
+              :variant="item.archived_at ? 'subtle' : 'soft'"
+              :class="item.archived_at ? '' : 'bg-tone/15 text-tone ring-1 ring-inset ring-tone/30'"
+              >{{ topicLabels[item.kind] }} {{ item.archived_at ? '· Archiv' : '' }}</UBadge
             >
           </div>
         </div>
@@ -835,61 +933,95 @@ async function submit() {
           {{ item.description_de || item.description_en }}
         </p>
         <div v-if="item.related_courses.length" class="flex flex-wrap gap-1.5">
-          <Button
+          <UButton
             v-for="course in item.related_courses"
             :key="course.id"
-            variant="secondary"
+            :to="{ path: '/courses', query: { template: course.id } }"
+            color="neutral"
+            variant="soft"
             size="sm"
-            shape="pill"
-            class="h-7 px-2.5 text-xs"
-            as-child
+            class="min-h-0 h-7 rounded-full px-2.5 text-xs"
           >
-            <NuxtLink :to="{ path: '/courses', query: { template: course.id } }">{{ course.title }}</NuxtLink>
-          </Button>
+            {{ course.title }}
+          </UButton>
         </div>
         <div class="flex flex-wrap gap-2">
           <template v-if="manage">
-            <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="show(item)"
-              >Bearbeiten</Button
-            >
-            <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="duplicateTopic(item)">
-              <Copy class="size-3.5" aria-hidden="true" />
-              Duplizieren
-            </Button>
-            <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="show(item, true)">{{
-              item.archived_at ? 'Wiederherstellen' : 'Archivieren'
-            }}</Button>
-            <Button
-              v-if="canAssign && !item.archived_at"
+            <UButton
+              type="button"
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
+              class="rounded-full"
+              :disabled="busy"
+              @click="show(item)"
+              >Bearbeiten</UButton
+            >
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              icon="i-lucide-copy"
+              class="rounded-full"
+              :disabled="busy"
+              @click="duplicateTopic(item)"
+            >
+              Duplizieren
+            </UButton>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              class="rounded-full"
+              :disabled="busy"
+              @click="show(item, true)"
+              >{{ item.archived_at ? 'Wiederherstellen' : 'Archivieren' }}</UButton
+            >
+            <UButton
+              v-if="canAssign && !item.archived_at"
+              type="button"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              class="rounded-full"
               :disabled="busy"
               @click="assigningTopics = [item]"
-              >Dozent:in zuordnen</Button
+              >Dozent:in zuordnen</UButton
             >
-            <Button
+            <UButton
               v-if="canDelete"
-              variant="destructive"
+              type="button"
+              color="error"
+              variant="solid"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy"
               @click="((deleteQueue = []), (deleting = item))"
-              >Endgültig löschen</Button
+              >Endgültig löschen</UButton
             >
           </template>
-          <Button variant="ghost" size="sm" shape="pill" @click="copyTopicId(item.id)">
-            <Check v-if="copiedId === item.id" class="size-3.5" aria-hidden="true" />
-            <Copy v-else class="size-3.5" aria-hidden="true" />
+          <UButton
+            type="button"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :icon="copiedId === item.id ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="rounded-full"
+            @click="copyTopicId(item.id)"
+          >
             {{ copiedId === item.id ? 'ID kopiert' : 'ID kopieren' }}
-          </Button>
+          </UButton>
         </div>
-      </Card>
+      </UCard>
       <InfiniteSentinel v-if="displayedItems.length > limit" :key="limit" @visible="limit += 30" />
     </template>
-    <Dialog
+    <UModal
       v-if="confirmBulk"
       :open="!!confirmBulk"
+      :dismissible="!busy"
+      :close="!busy"
       :title="
         confirmBulk === 'archive' ? 'Ausgewählte Themen archivieren' : 'Ausgewählte Themen wiederherstellen'
       "
@@ -900,24 +1032,39 @@ async function submit() {
       "
       @update:open="!$event && !busy && (confirmBulk = null)"
     >
-      <p class="text-sm text-muted-foreground">
-        {{
-          confirmBulk === 'archive'
-            ? 'Die ausgewählten aktiven Einträge werden archiviert. Bestehende Verknüpfungen bleiben erhalten.'
-            : 'Die ausgewählten archivierten Einträge werden wieder aktiviert.'
-        }}
-      </p>
+      <template #body>
+        <p class="text-sm text-muted-foreground">
+          {{
+            confirmBulk === 'archive'
+              ? 'Die ausgewählten aktiven Einträge werden archiviert. Bestehende Verknüpfungen bleiben erhalten.'
+              : 'Die ausgewählten archivierten Einträge werden wieder aktiviert.'
+          }}
+        </p>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = null"
-            >Abbrechen</Button
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="confirmBulk = null"
+            >Abbrechen</UButton
           >
-          <Button shape="pill" :disabled="busy" @click="runBulkArchive">
+          <UButton
+            type="button"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy"
+            @click="runBulkArchive"
+          >
             {{ confirmBulk === 'archive' ? 'Archivieren bestätigen' : 'Wiederherstellen bestätigen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
     <TopicLecturerAssign
       v-if="assigningTopics.length"
       :open="assigningTopics.length > 0"
@@ -942,67 +1089,102 @@ async function submit() {
       @skip="skipDeleteQueue"
       @deleted="onTopicDeleted"
     />
-    <Dialog
+    <UModal
       v-if="manage && open"
       v-model:open="open"
+      :dismissible="!busy"
+      :close="!busy"
       :title="archive ? 'Archivstatus ändern' : selected ? 'Eintrag bearbeiten' : 'Neuer Eintrag'"
-      class="max-h-[92dvh] w-[min(44rem,calc(100%-2rem))]"
+      :ui="{ content: 'max-h-[92dvh] w-[min(44rem,calc(100%-2rem))] max-w-none' }"
     >
-      <form id="topic-catalogue-form" class="grid gap-3 text-sm" @submit.prevent="submit">
-        <p v-if="archive">
-          {{ selected?.label_de }} {{ selected?.archived_at ? 'wiederherstellen' : 'archivieren' }}?
-          Bestehende Verknüpfungen bleiben erhalten.
-        </p>
-        <template v-else>
-          <label class="grid gap-1 text-sm font-medium"
-            >Name (Deutsch)<Input v-model="draft.label_de" required maxlength="120"
-          /></label>
-          <label class="grid gap-1 text-sm font-medium"
-            >Name (Englisch)<Input v-model="draft.label_en" required maxlength="120"
-          /></label>
-          <label class="grid gap-1 text-sm font-medium"
-            >Art<Select v-model="draft.kind"
-              ><option v-for="(label, key) in topicLabels" :key="key" :value="key">
-                {{ label }}
-              </option></Select
-            ></label
-          >
-          <label class="grid gap-1 text-sm font-medium"
-            >Übergeordnet<Select v-model="draft.parent_id"
-              ><option value="">Kein Eintrag</option>
-              <option
-                v-for="parent in parents.filter(
-                  (p) => p.id !== selected?.id && (!p.archived_at || p.id === selected?.parent_id),
-                )"
-                :key="parent.id"
-                :value="parent.id"
-              >
-                {{ parent.label_de }}
-              </option></Select
-            ></label
-          >
-          <label class="grid gap-1 text-sm font-medium"
-            >Aliasse, mit Komma getrennt<Input v-model="draft.aliases" maxlength="2500"
-          /></label>
-          <label class="grid gap-1 text-sm font-medium"
-            >Beschreibung (Deutsch)<Textarea v-model="draft.description_de" maxlength="4000"
-          /></label>
-          <label class="grid gap-1 text-sm font-medium"
-            >Beschreibung (Englisch)<Textarea v-model="draft.description_en" maxlength="4000"
-          /></label>
-        </template>
-        <Alert v-if="warning" tone="destructive">{{ warning }}</Alert>
-      </form>
+      <template #body>
+        <form id="topic-catalogue-form" class="grid gap-3 text-sm" @submit.prevent="submit">
+          <p v-if="archive">
+            {{ selected?.label_de }} {{ selected?.archived_at ? 'wiederherstellen' : 'archivieren' }}?
+            Bestehende Verknüpfungen bleiben erhalten.
+          </p>
+          <template v-else>
+            <label class="grid gap-1 text-sm font-medium"
+              >Name (Deutsch)<UInput
+                :model-value="draft.label_de"
+                required
+                maxlength="120"
+                class="w-full"
+                @update:model-value="draft.label_de = String($event ?? '')"
+            /></label>
+            <label class="grid gap-1 text-sm font-medium"
+              >Name (Englisch)<UInput
+                :model-value="draft.label_en"
+                required
+                maxlength="120"
+                class="w-full"
+                @update:model-value="draft.label_en = String($event ?? '')"
+            /></label>
+            <label class="grid gap-1 text-sm font-medium"
+              >Art<USelect
+                :model-value="draft.kind"
+                :items="kindItems"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+                @update:model-value="draft.kind = String($event ?? 'topic') as TaxonomyTopic['kind']"
+            /></label>
+            <label class="grid gap-1 text-sm font-medium"
+              >Übergeordnet<USelect
+                :model-value="toSelectValue(draft.parent_id)"
+                :items="parentItems"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+                @update:model-value="draft.parent_id = fromSelectValue($event)"
+            /></label>
+            <label class="grid gap-1 text-sm font-medium"
+              >Aliasse, mit Komma getrennt<UInput
+                :model-value="draft.aliases"
+                maxlength="2500"
+                class="w-full"
+                @update:model-value="draft.aliases = String($event ?? '')"
+            /></label>
+            <label class="grid gap-1 text-sm font-medium"
+              >Beschreibung (Deutsch)<UTextarea
+                :model-value="draft.description_de"
+                maxlength="4000"
+                class="w-full"
+                @update:model-value="draft.description_de = String($event ?? '')"
+            /></label>
+            <label class="grid gap-1 text-sm font-medium"
+              >Beschreibung (Englisch)<UTextarea
+                :model-value="draft.description_en"
+                maxlength="4000"
+                class="w-full"
+                @update:model-value="draft.description_en = String($event ?? '')"
+            /></label>
+          </template>
+          <UAlert v-if="warning" color="error" variant="subtle" role="alert" :title="warning" />
+        </form>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" shape="pill" :disabled="busy" @click="open = false"
-            >Abbrechen</Button
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="open = false"
+            >Abbrechen</UButton
           >
-          <Button type="submit" form="topic-catalogue-form" shape="pill" :disabled="busy">{{
-            archive ? 'Änderung bestätigen' : 'Speichern'
-          }}</Button>
+          <UButton
+            type="submit"
+            form="topic-catalogue-form"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy"
+            >{{ archive ? 'Änderung bestätigen' : 'Speichern' }}</UButton
+          >
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </div>
 </template>

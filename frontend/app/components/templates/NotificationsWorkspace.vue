@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { Megaphone, Settings2 } from 'lucide-vue-next'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -14,12 +13,10 @@ import { getDateTimeFormatter } from '~/lib/format-cache'
 import { notificationGroups, notificationZone, readNotifications, type Inbox } from '~/lib/notifications'
 import { readProfile } from '~/lib/profile'
 import { fetchPortalQuery } from '~/lib/query-client'
+import { portalCardClass } from '~/lib/tones'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import NotificationToolbar from '~/components/organisms/NotificationToolbar.vue'
 import NotificationGroupList from '~/components/organisms/NotificationGroupList.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 
 type CategoryId = 'all' | 'jobs' | 'chat' | 'forum' | 'invoices' | 'reminders' | 'events' | 'other'
 
@@ -604,20 +601,30 @@ onUnmounted(() => {
 <template>
   <div class="space-y-4">
     <nav aria-label="Mitteilungen" class="flex flex-wrap items-center justify-end gap-2">
-      <Button v-if="!capabilities?.academy" variant="outline" shape="pill" as-child>
-        <NuxtLink to="/announcements">
-          <Megaphone aria-hidden="true" />
-          Ankündigungen
-        </NuxtLink>
-      </Button>
-      <Button variant="outline" shape="pill" as-child>
-        <NuxtLink to="/settings">
-          <Settings2 aria-hidden="true" />
-          Einstellungen
-        </NuxtLink>
-      </Button>
+      <UButton
+        v-if="!capabilities?.academy"
+        to="/announcements"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-megaphone"
+        class="rounded-full"
+      >
+        Ankündigungen
+      </UButton>
+      <UButton
+        to="/settings"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-settings-2"
+        class="rounded-full"
+      >
+        Einstellungen
+      </UButton>
     </nav>
-    <Card accent="peach" class="overflow-hidden rounded-2xl p-0">
+    <UCard
+      :class="[portalCardClass({ accent: 'peach' }), 'overflow-hidden rounded-2xl']"
+      :ui="{ body: 'p-0 sm:p-0' }"
+    >
       <NotificationToolbar
         v-model:query="query"
         v-model:confirm="confirm"
@@ -646,32 +653,34 @@ onUnmounted(() => {
           aria-label="Kategorien filtern"
           class="flex flex-wrap items-center gap-2"
         >
-          <Button
+          <UButton
             v-for="chip in categories"
             :key="chip.id"
             type="button"
             size="sm"
-            shape="pill"
-            :variant="activeCategory === chip.id ? 'tinted' : 'outline'"
+            class="rounded-full"
+            :color="activeCategory === chip.id ? 'primary' : 'neutral'"
+            :variant="activeCategory === chip.id ? 'soft' : 'outline'"
             :aria-pressed="activeCategory === chip.id"
             @click="activeCategory = chip.id"
           >
             {{ chip.label }}
             <span class="text-xs opacity-75 tabular-nums">{{ chip.count }}</span>
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="activeCategory !== 'all' && unreadCategoryIds.length"
             type="button"
             size="sm"
-            shape="pill"
-            variant="secondary"
+            class="rounded-full"
+            color="neutral"
+            variant="soft"
             :disabled="busy"
             @click="markCategoryRead"
           >
             Kategorie als gelesen markieren ({{ unreadCategoryIds.length }})
-          </Button>
+          </UButton>
         </div>
-        <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
+        <UAlert v-if="actionError" color="error" variant="subtle" role="alert" :description="actionError" />
         <AsyncState v-if="failure" :state="failure" @retry="load()" />
         <NotificationGroupList
           v-else-if="inbox"
@@ -688,6 +697,6 @@ onUnmounted(() => {
         />
         <AsyncState v-if="loading" state="loading" variant="rows" :count="inbox ? 2 : 4" />
       </div>
-    </Card>
+    </UCard>
   </div>
 </template>

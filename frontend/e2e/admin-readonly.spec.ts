@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 test('legacy reset links discard receipts and removal views use only safe reads', async ({ page }) => {
   const reads: string[] = [],
     bad: string[] = []
@@ -68,7 +69,7 @@ test('legacy reset links discard receipts and removal views use only safe reads'
   }
   await page.getByRole('link', { name: 'Löschvorgänge' }).first().click()
   await expect(page.getByText('Kursvorlagen · Ausstehend')).toBeVisible()
-  await page.getByLabel('Datensatztyp', { exact: true }).selectOption('course_template')
+  await selectUiOption(page, page.getByLabel('Datensatztyp', { exact: true }), 'Kursvorlagen')
   await page.getByRole('button', { name: 'Suchen', exact: true }).click()
   await expect(page.getByText('Sichtbarer Kurs')).toBeVisible()
   expect(reads).toContain('resources')

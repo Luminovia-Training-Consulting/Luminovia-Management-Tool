@@ -3,7 +3,6 @@ import { shallowRef, watch } from 'vue'
 import { useRuntimeConfig } from '#imports'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import type { AdminContext } from '~/lib/admin'
-import Button from '~/components/ui/Button.vue'
 import AdminBranding from './AdminBranding.vue'
 const props = defineProps<{ client: SupabaseClient; session: Session }>()
 const config = useRuntimeConfig().public
@@ -37,8 +36,13 @@ function toggle() {
 }
 </script>
 <template>
-  <Button variant="tinted" shape="pill" class="justify-self-start" :aria-expanded="!!ctx" @click="toggle">{{
-    ctx ? 'Erscheinungsbild schließen' : 'Erscheinungsbild bearbeiten'
-  }}</Button>
+  <UButton
+    color="primary"
+    variant="soft"
+    class="justify-self-start rounded-full"
+    :aria-expanded="!!ctx"
+    @click="toggle"
+    >{{ ctx ? 'Erscheinungsbild schließen' : 'Erscheinungsbild bearbeiten' }}</UButton
+  >
   <AdminBranding v-if="ctx" :ctx="ctx" embedded />
 </template>

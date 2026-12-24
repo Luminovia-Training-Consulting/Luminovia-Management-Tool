@@ -7,10 +7,7 @@ import {
   readLmsSetting,
   updateLmsSetting,
 } from '~/lib/admin'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import { useInstallation } from '~/composables/useInstallation'
@@ -70,36 +67,65 @@ async function save() {
       title="Lernplattform"
       description="Die Einstellung gilt für alle Kurse dieser Installation und steuert den Zugang zu Lernmaterial, Zusammenarbeit und Lernanalysen."
     />
-    <Card accent="lilac" class="grid min-w-0 gap-4 rounded-2xl p-5">
-      <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
+    <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'grid min-w-0 gap-4 p-5' }">
+      <UAlert
+        v-if="message"
+        :color="messageTone === 'destructive' ? 'error' : messageTone"
+        variant="subtle"
+        :role="messageTone === 'destructive' ? 'alert' : 'status'"
+        :description="message"
+      />
       <AsyncState v-if="failed" :state="failed" @retry="load" />
       <AsyncState v-else-if="!state" state="loading" />
       <template v-else>
         <div class="flex flex-wrap items-center gap-2">
-          <Badge :variant="state.enabled ? 'success' : 'neutral'">{{
+          <UBadge :color="state.enabled ? 'success' : 'neutral'" variant="subtle">{{
             state.enabled ? 'LMS aktiv' : 'LMS deaktiviert'
-          }}</Badge>
+          }}</UBadge>
           <span class="text-sm text-muted-foreground tabular-nums">Version {{ state.version }}</span>
         </div>
-        <Alert v-if="review" tone="warning">
-          {{
+        <UAlert
+          v-if="review"
+          color="warning"
+          variant="subtle"
+          role="status"
+          :description="
             state.enabled
               ? 'LMS deaktivieren? Für neue Kurse werden keine Kurschats automatisch erstellt. Bestehende Chats bleiben erhalten.'
               : 'LMS für die gesamte Installation aktivieren?'
-          }}
-        </Alert>
+          "
+        />
         <div class="flex flex-wrap gap-2">
-          <Button v-if="!review" shape="pill" @click="review = true">{{
-            state.enabled ? 'LMS deaktivieren' : 'LMS aktivieren'
-          }}</Button>
+          <UButton
+            v-if="!review"
+            type="button"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
+            @click="review = true"
+            >{{ state.enabled ? 'LMS deaktivieren' : 'LMS aktivieren' }}</UButton
+          >
           <template v-else
-            ><Button shape="pill" :disabled="busy" @click="save">Änderung bestätigen</Button
-            ><Button shape="pill" :disabled="busy" variant="outline" @click="review = false"
-              >Abbrechen</Button
+            ><UButton
+              type="button"
+              color="primary"
+              variant="solid"
+              class="rounded-full"
+              :disabled="busy"
+              @click="save"
+              >Änderung bestätigen</UButton
+            ><UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="busy"
+              @click="review = false"
+              >Abbrechen</UButton
             ></template
           >
         </div>
       </template>
-    </Card>
+    </UCard>
   </section>
 </template>

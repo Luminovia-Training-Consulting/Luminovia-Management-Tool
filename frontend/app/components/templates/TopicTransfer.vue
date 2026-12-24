@@ -4,7 +4,6 @@ import type { AdminContext } from '~/lib/admin'
 import { topicPreview, exportTopics, batchSize, importTopic, type TaxonomyTopic } from '~/lib/topics'
 import { taxonomyColumns } from '../../../shared/operations/taxonomy'
 import TableTransfer from './TableTransfer.vue'
-import Button from '~/components/ui/Button.vue'
 const props = defineProps<{ ctx: AdminContext; items: TaxonomyTopic[] }>()
 const emit = defineEmits<{ changed: [] }>()
 const active = computed(() => props.items.filter((t) => !t.archived_at))
@@ -25,13 +24,15 @@ const active = computed(() => props.items.filter((t) => !t.archived_at))
       Beschreibungen. Hierarchie und Kursverweise bleiben im Portal.
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button
+      <UButton
         v-for="page in Math.ceil(active.length / batchSize)"
         :key="page"
+        type="button"
+        color="neutral"
         variant="outline"
         :disabled="busy"
         @click="run(() => exportTopics(ctx, active, (page - 1) * batchSize))"
-        >JSON {{ (page - 1) * batchSize + 1 }}–{{ Math.min(active.length, page * batchSize) }}</Button
+        >JSON {{ (page - 1) * batchSize + 1 }}–{{ Math.min(active.length, page * batchSize) }}</UButton
       >
     </div>
   </TableTransfer>

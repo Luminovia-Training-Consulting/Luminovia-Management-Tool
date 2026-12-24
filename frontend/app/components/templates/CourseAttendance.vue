@@ -1,24 +1,31 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRuntimeConfig } from '#app'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { downloadCourseDocument } from '~/lib/document-download'
 import { attachRegister, type CourseAttachment } from '~/lib/course-attachment'
 import CourseAttachmentPicker from '~/components/molecules/CourseAttachmentPicker.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { courseTime } from '~/lib/course-library'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import { downloadable, type CourseWorkspace } from '~/lib/course-workspace'
 import { readRegister, markRegister, type AttendanceRow, type RegisterEdit } from '~/lib/course-attendance'
 import ExportButton from '~/components/atoms/ExportButton.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import CourseRoster from '~/components/organisms/CourseRoster.vue'
 const props = defineProps<{ room: CourseWorkspace; zone: string | null }>()
 defineEmits<{ download: [id: string] }>()
 const id = ref('')
+const sessionItems = computed(() => [
+  selectItem('Termin auswählen', ''),
+  ...props.room.registerSessions.map((item) =>
+    selectItem(
+      `${courseTime(item.starts_at, props.zone)} – ${courseTime(item.ends_at, props.zone)}`,
+      item.id,
+    ),
+  ),
+])
 const config = useRuntimeConfig().public
 const { value, status, reload, save, busy, notice, warning, transfer, transferError } = useCourseQuery(
   () => id.value,
@@ -93,12 +100,12 @@ function evidence(key: string) {
     <h3 class="font-semibold">Anwesenheitsliste</h3>
     <label class="grid gap-1 text-sm">
       <span class="font-medium">Termin</span>
-      <Select v-model="id" :disabled="busy">
-        <option value="">Termin auswählen</option>
-        <option v-for="item in room.registerSessions" :key="item.id" :value="item.id">
-          {{ courseTime(item.starts_at, zone) }} – {{ courseTime(item.ends_at, zone) }}
-        </option>
-      </Select>
+      <USelect
+        :model-value="toSelectValue(id)"
+        :items="sessionItems"
+        :disabled="busy"
+        @update:model-value="id = fromSelectValue($event)"
+      />
     </label>
     <template v-if="id">
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
@@ -111,54 +118,63 @@ function evidence(key: string) {
         @save="mark"
         @bulk-mark-present="markAllPresent"
       />
-      <Disclosure v-if="value?.evidence.length" label="Nachweise">
+      <PortalDisclosure v-if="value?.evidence.length" label="Nachweise">
         <div v-for="entry in value.evidence" :key="entry.id" class="grid min-w-0 gap-2 pt-2 wrap-anywhere">
           <p>{{ entry.name }} · {{ courseTime(entry.attached_at, value.time_zone) }}</p>
-          <Button
+          <UButton
             v-if="room.academy && entry.resource_id === null"
+            color="neutral"
             variant="outline"
             class="justify-self-start"
             :disabled="busy"
             @click="evidence(entry.id)"
-            >Nachweis herunterladen</Button
+            >Nachweis herunterladen</UButton
           >
-          <Button
+          <UButton
             v-else-if="
               room.resources.some(
                 (file) =>
                   file.id === entry.resource_id && file.version_id === entry.version_id && downloadable(file),
               ) && entry.resource_id
             "
+            color="neutral"
             variant="outline"
             class="justify-self-start"
             :disabled="busy"
             @click="$emit('download', entry.resource_id)"
-            >Nachweis herunterladen</Button
+            >Nachweis herunterladen</UButton
           >
         </div>
-      </Disclosure>
+      </PortalDisclosure>
       <template v-if="value && !warning">
         <div class="flex flex-wrap gap-2">
           <ExportButton format="pdf" :disabled="busy" @click="download('pdf')">Liste als PDF</ExportButton>
           <ExportButton format="csv" :disabled="busy" @click="download('csv')">Liste als CSV</ExportButton>
         </div>
-        <Disclosure v-if="room.writable" label="Nachweis hinzufügen">
+        <PortalDisclosure v-if="room.writable" label="Nachweis hinzufügen">
           <CourseAttachmentPicker
             pdf
             :disabled="busy"
             label="Anwesenheitsnachweis hochladen"
             @upload="upload"
           />
-        </Disclosure>
-        <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>
+        </PortalDisclosure>
+        <UAlert
+          v-if="transferError"
+          color="error"
+          variant="subtle"
+          role="alert"
+          :description="transferError"
+        />
       </template>
-      <Button
+      <UButton
         v-if="value && !warning"
+        color="neutral"
         variant="outline"
         class="justify-self-start"
         :disabled="busy"
         @click="reload"
-        >Liste aktualisieren</Button
+        >Liste aktualisieren</UButton
       >
     </template>
   </section>

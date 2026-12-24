@@ -4,7 +4,6 @@ import { useRuntimeConfig } from '#imports'
 import AcademyOperations from '~/components/templates/AcademyOperations.vue'
 import AcademyAccess from '~/components/templates/AcademyAccess.vue'
 import PageTitle from '~/components/atoms/PageTitle.vue'
-import Button from '~/components/ui/Button.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import type { AdminContext } from '~/lib/admin'
@@ -38,13 +37,13 @@ watch(
 <template>
   <main class="mx-auto grid w-full max-w-4xl gap-5 p-4 md:p-8">
     <div class="flex flex-wrap justify-end gap-3">
-      <Button v-if="session && academy" variant="outline" as-child
-        ><NuxtLink to="/learning">Zurück zu Meine Kurse</NuxtLink></Button
-      >
-      <Button v-if="session && academy" variant="outline" as-child
-        ><NuxtLink to="/administration">Verwaltung</NuxtLink></Button
-      >
-      <Button variant="outline" :disabled="busy" @click="signOut">Abmelden</Button>
+      <UButton v-if="session && academy" to="/learning" color="neutral" variant="outline">
+        Zurück zu Meine Kurse
+      </UButton>
+      <UButton v-if="session && academy" to="/administration" color="neutral" variant="outline">
+        Verwaltung
+      </UButton>
+      <UButton color="neutral" variant="outline" :disabled="busy" @click="signOut">Abmelden</UButton>
     </div>
     <template v-if="restricted">
       <PageTitle title="Befristeter Supportzugriff" :level="1" />

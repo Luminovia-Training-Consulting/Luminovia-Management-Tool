@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Check, Copy } from 'lucide-vue-next'
 import { useRuntimeConfig } from '#app'
+import { UCard } from '#components'
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import {
   accountApi,
@@ -13,13 +13,9 @@ import {
 } from '~/lib/managed-account'
 import type { Person } from '~/lib/people-directory'
 import type { PeopleContext } from '~/lib/people-details'
-import Alert from '~/components/ui/Alert.vue'
-import Card from '~/components/ui/Card.vue'
-import Input from '~/components/ui/Input.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Button from '~/components/ui/Button.vue'
+import { portalCardClass } from '~/lib/tones'
+import PortalToggleGroup, { type ToggleGroupChoice } from '~/components/atoms/PortalToggleGroup.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 const { ctx, person, inDialog } = defineProps<{
   ctx: PeopleContext
   person: Person
@@ -223,87 +219,143 @@ onUnmounted(() => {
 </script>
 <template>
   <component
-    :is="inDialog ? 'div' : Card"
-    v-bind="inDialog ? {} : { accent: 'lilac' }"
-    :class="inDialog ? 'grid min-w-0 gap-4' : 'm-4 grid min-w-0 gap-4 rounded-2xl p-4'"
+    :is="inDialog ? 'div' : UCard"
+    v-bind="inDialog ? {} : { ui: { body: 'grid min-w-0 gap-4' } }"
+    :class="
+      inDialog ? 'grid min-w-0 gap-4' : [portalCardClass({ accent: 'lilac' }), 'm-4 min-w-0 rounded-2xl']
+    "
   >
     <h3 v-if="!inDialog" class="font-display font-semibold">Planungs-API · {{ person.display_name }}</h3>
-    <Alert v-if="message" :tone="failed ? 'destructive' : 'success'">{{ message }}</Alert>
+    <UAlert
+      v-if="message"
+      :color="failed ? 'error' : 'success'"
+      variant="subtle"
+      :role="failed ? 'alert' : 'status'"
+      :description="message"
+    />
     <AsyncState v-if="!current" :state="failed ? 'unavailable' : 'loading'" @retry="request()" />
     <template v-else-if="credential">
-      <Alert tone="warning">
-        Der Schlüssel wird nur jetzt angezeigt. Bewahre ihn sicher auf. Beim Tabwechsel wird er ausgeblendet.
-      </Alert>
+      <UAlert
+        color="warning"
+        variant="subtle"
+        role="status"
+        description="Der Schlüssel wird nur jetzt angezeigt. Bewahre ihn sicher auf. Beim Tabwechsel wird er ausgeblendet."
+      />
       <div class="flex flex-wrap items-center gap-2">
         <code
           class="min-w-0 flex-1 rounded-lg border border-hairline bg-surface-muted/40 px-3 py-2 font-mono text-xs break-all select-all"
           >{{ credential }}</code
         >
-        <Button type="button" variant="outline" size="sm" shape="pill" @click="copyText(credential, 'token')">
-          <Check v-if="copiedToken" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          :icon="copiedToken ? 'i-lucide-check' : 'i-lucide-copy'"
+          class="rounded-full"
+          @click="copyText(credential, 'token')"
+        >
           {{ copiedToken ? 'Kopiert' : 'Kopieren' }}
-        </Button>
+        </UButton>
       </div>
       <div class="grid gap-1.5 rounded-lg border border-hairline bg-surface-muted/30 p-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="font-medium">Beispielaufruf (cURL)</span>
-          <Button type="button" variant="ghost" size="sm" shape="pill" @click="copyText(curlSnippet, 'curl')">
-            <Check v-if="copiedCurl" class="size-3.5" aria-hidden="true" />
-            <Copy v-else class="size-3.5" aria-hidden="true" />
+          <UButton
+            type="button"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :icon="copiedCurl ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="rounded-full"
+            @click="copyText(curlSnippet, 'curl')"
+          >
             {{ copiedCurl ? 'Kopiert' : 'cURL kopieren' }}
-          </Button>
+          </UButton>
         </div>
         <pre class="overflow-x-auto font-mono text-xs break-all whitespace-pre-wrap">{{ curlSnippet }}</pre>
       </div>
-      <Button shape="pill" class="justify-self-start" @click="clear">Schlüssel ausblenden</Button>
+      <UButton color="primary" variant="solid" class="justify-self-start rounded-full" @click="clear"
+        >Schlüssel ausblenden</UButton
+      >
     </template>
     <template v-else-if="review">
-      <Alert v-if="review === 'scopes'" tone="info">
-        Neue Freigabe für {{ person.display_name }} ·
-        {{ draft.map((scope) => names[scope]).join(', ') || 'Kein Zugriff' }}. Schlüssel mit entfernten
-        Rechten werden widerrufen.
-      </Alert>
-      <Alert v-else-if="review === 'issue'" tone="info">
-        Schlüssel „{{ label }}“ für {{ person.display_name }} erstellen?
-        {{ grants.map((scope) => names[scope]).join(', ') }} · {{ days }} Tage
-      </Alert>
-      <Alert v-else-if="review === 'bulk-revoke'" tone="warning">
-        {{ selectedActiveTokens.length }} ausgewählte Schlüssel unwiderruflich sperren?
-      </Alert>
-      <Alert v-else tone="warning">
-        Schlüssel „{{ current.tokens.find((item) => item.id === target)?.label }}“ unwiderruflich sperren?
-      </Alert>
+      <UAlert
+        v-if="review === 'scopes'"
+        color="info"
+        variant="subtle"
+        role="status"
+        :description="`Neue Freigabe für ${person.display_name} · ${draft.map((scope) => names[scope]).join(', ') || 'Kein Zugriff'}. Schlüssel mit entfernten Rechten werden widerrufen.`"
+      />
+      <UAlert
+        v-else-if="review === 'issue'"
+        color="info"
+        variant="subtle"
+        role="status"
+        :description="`Schlüssel „${label}“ für ${person.display_name} erstellen? ${grants.map((scope) => names[scope]).join(', ')} · ${days} Tage`"
+      />
+      <UAlert
+        v-else-if="review === 'bulk-revoke'"
+        color="warning"
+        variant="subtle"
+        role="status"
+        :description="`${selectedActiveTokens.length} ausgewählte Schlüssel unwiderruflich sperren?`"
+      />
+      <UAlert
+        v-else
+        color="warning"
+        variant="subtle"
+        role="status"
+        :description="`Schlüssel „${current.tokens.find((item) => item.id === target)?.label}“ unwiderruflich sperren?`"
+      />
       <div class="flex flex-wrap gap-2">
-        <Button shape="pill" :disabled="busy" @click="request(true)">Bestätigen</Button
-        ><Button shape="pill" :disabled="busy" variant="outline" @click="review = undefined"
-          >Abbrechen</Button
+        <UButton color="primary" variant="solid" class="rounded-full" :disabled="busy" @click="request(true)"
+          >Bestätigen</UButton
+        ><UButton
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="review = undefined"
+          >Abbrechen</UButton
         >
       </div>
     </template>
     <template v-else>
-      <Alert v-if="!current.eligible" tone="info"
-        >Dieses Konto kann aktuell keine neuen API-Rechte erhalten.</Alert
-      >
+      <UAlert
+        v-if="!current.eligible"
+        color="info"
+        variant="subtle"
+        role="status"
+        description="Dieses Konto kann aktuell keine neuen API-Rechte erhalten."
+      />
       <fieldset class="grid min-w-0 gap-2">
         <legend class="font-medium">Freigabe für das Konto</legend>
-        <Checkbox
+        <UCheckbox
           v-for="scope in accountApiScopes"
           :key="scope"
           :disabled="busy || (!current.eligible && !draft.includes(scope))"
           :model-value="draft.includes(scope)"
-          @update:model-value="toggle(draft, scope, $event)"
-          >{{ names[scope] }}</Checkbox
-        >
+          :label="names[scope]"
+          @update:model-value="toggle(draft, scope, $event === true)"
+        />
         <div class="flex flex-wrap gap-2">
-          <Button
+          <UButton
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy || (!current.eligible && !!draft.length)"
             @click="review = 'scopes'"
-            >Freigabe ändern</Button
+            >Freigabe ändern</UButton
           >
-          <Button variant="outline" shape="pill" :disabled="busy" @click="resetScopes">Abbrechen</Button>
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="resetScopes"
+            >Abbrechen</UButton
+          >
         </div>
       </fieldset>
       <form
@@ -312,28 +364,48 @@ onUnmounted(() => {
         @submit.prevent="review = 'issue'"
       >
         <label class="grid gap-1 text-sm font-medium"
-          >Schlüsselname<Input v-model="label" maxlength="120" required
+          >Schlüsselname<UInput
+            :model-value="label"
+            maxlength="120"
+            required
+            class="w-full"
+            @update:model-value="label = String($event ?? '')"
         /></label>
         <label class="grid gap-1 text-sm font-medium"
-          >Gültigkeit in Tagen<Input v-model="days" type="number" step="1" min="1" max="90" required
+          >Gültigkeit in Tagen<UInput
+            :model-value="days"
+            type="number"
+            step="1"
+            min="1"
+            max="90"
+            required
+            class="w-full"
+            @update:model-value="days = String($event ?? '')"
         /></label>
-        <Checkbox
+        <UCheckbox
           v-for="scope in current.scopes"
           :key="scope"
           :model-value="grants.includes(scope)"
-          @update:model-value="toggle(grants, scope, $event)"
-          >{{ names[scope] }}</Checkbox
-        >
+          :label="names[scope]"
+          @update:model-value="toggle(grants, scope, $event === true)"
+        />
         <div class="flex flex-wrap gap-2">
-          <Button type="submit" shape="pill" :disabled="busy || !grants.length || !label.trim()"
-            >Schlüssel erstellen</Button
+          <UButton
+            type="submit"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy || !grants.length || !label.trim()"
+            >Schlüssel erstellen</UButton
           >
-          <Button variant="outline" shape="pill" :disabled="busy" @click="resetForm">Abbrechen</Button>
+          <UButton color="neutral" variant="outline" class="rounded-full" :disabled="busy" @click="resetForm"
+            >Abbrechen</UButton
+          >
         </div>
       </form>
       <div v-if="current.tokens.length" class="grid gap-3 border-t border-hairline/80 pt-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <ToggleGroup
+          <PortalToggleGroup
             :model-value="tokenFilter"
             :items="tokenFilterChoices"
             label="Schlüssel nach Status filtern"
@@ -346,36 +418,39 @@ onUnmounted(() => {
           class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
         >
           <span class="font-medium tabular-nums">{{ selectedActiveTokens.length }} ausgewählt</span>
-          <Button
+          <UButton
             v-if="selectedActiveTokens.length < activeFilteredTokens.length"
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="selectAllActiveTokens"
           >
             Alle aktiven auswählen
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="selectedActiveTokens.length"
             size="sm"
+            color="neutral"
             variant="ghost"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="clearTokenSelection"
           >
             Auswahl aufheben
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="selectedActiveTokens.length"
             size="sm"
-            variant="destructive"
-            shape="pill"
+            color="error"
+            variant="solid"
+            class="rounded-full"
             :disabled="busy"
             @click="review = 'bulk-revoke'"
           >
             Auswahl widerrufen ({{ selectedActiveTokens.length }})
-          </Button>
+          </UButton>
         </div>
         <ul v-if="filteredTokens.length" class="divide-y divide-hairline/80">
           <li
@@ -384,13 +459,13 @@ onUnmounted(() => {
             class="grid min-w-0 gap-2 py-2.5 text-sm wrap-anywhere"
           >
             <div class="flex flex-wrap items-start gap-2.5">
-              <Checkbox
+              <UCheckbox
                 v-if="!item.revoked_at"
                 :model-value="selectedTokenIds.includes(item.id)"
                 :disabled="busy"
                 :aria-label="'Schlüssel auswählen: ' + item.label"
                 class="shrink-0"
-                @update:model-value="toggleTokenSelect(item.id, Boolean($event))"
+                @update:model-value="toggleTokenSelect(item.id, $event === true)"
               />
               <div class="grid min-w-0 flex-1 gap-1">
                 <strong class="tabular-nums"
@@ -404,15 +479,15 @@ onUnmounted(() => {
                 <p class="text-muted-foreground">{{ item.scopes.map((scope) => names[scope]).join(', ') }}</p>
               </div>
             </div>
-            <Button
+            <UButton
               v-if="!item.revoked_at"
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
-              class="justify-self-start"
+              class="justify-self-start rounded-full"
               :disabled="busy"
               @click="((target = item.id), (review = 'revoke'))"
-              >Widerrufen</Button
+              >Widerrufen</UButton
             >
           </li>
         </ul>

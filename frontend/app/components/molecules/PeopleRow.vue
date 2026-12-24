@@ -1,10 +1,5 @@
 <script setup lang="ts">
-import { Check, Copy, ExternalLink, LoaderCircle, MailPlus, RefreshCw, Star } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import type { Person, SendResult } from '~/lib/people-directory'
@@ -75,31 +70,31 @@ const outcomes = {
         class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
       >
         <span class="min-w-0 wrap-anywhere">{{ person.account.email }}</span>
-        <Button
+        <UButton
           type="button"
-          size="icon-sm"
+          size="sm"
+          square
+          color="neutral"
           variant="ghost"
-          shape="pill"
+          class="min-h-9 size-9 rounded-full"
+          :icon="copiedKey === 'email' ? 'i-lucide-check' : 'i-lucide-copy'"
           aria-label="E-Mail kopieren"
           @click="copy(person.account.email, 'email')"
-        >
-          <Check v-if="copiedKey === 'email'" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </div>
       <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
         <code>{{ copyIdValue }}</code>
-        <Button
+        <UButton
           type="button"
-          size="icon-sm"
+          size="sm"
+          square
+          color="neutral"
           variant="ghost"
-          shape="pill"
+          class="min-h-9 size-9 rounded-full"
+          :icon="copiedKey === 'id' ? 'i-lucide-check' : 'i-lucide-copy'"
           aria-label="ID kopieren"
           @click="copy(copyIdValue, 'id')"
-        >
-          <Check v-if="copiedKey === 'id'" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
-        </Button>
+        />
         <span v-if="person.country">{{ person.country }}</span>
         <span v-if="person.time_zone">· {{ person.time_zone }}</span>
       </div>
@@ -107,16 +102,22 @@ const outcomes = {
         v-if="ratingLabel || verifiedTopics.length || languages.length"
         class="flex flex-wrap items-center gap-1.5 pt-0.5"
       >
-        <Badge v-if="ratingLabel" variant="warning" class="gap-1 tabular-nums">
-          <Star class="size-3 fill-current" aria-hidden="true" />
+        <UBadge v-if="ratingLabel" color="warning" variant="subtle" class="gap-1 tabular-nums">
+          <UIcon name="i-lucide-star" class="size-3" aria-hidden="true" />
           {{ ratingLabel }}
-        </Badge>
-        <Badge v-for="topic in verifiedTopics" :key="topic.id" variant="secondary" class="wrap-anywhere">
+        </UBadge>
+        <UBadge
+          v-for="topic in verifiedTopics"
+          :key="topic.id"
+          color="neutral"
+          variant="soft"
+          class="wrap-anywhere"
+        >
           {{ topic.label_de || topic.label_en || topic.id }}
-        </Badge>
-        <Badge v-for="lang in languages" :key="lang" variant="outline" class="uppercase">
+        </UBadge>
+        <UBadge v-for="lang in languages" :key="lang" color="neutral" variant="outline" class="uppercase">
           {{ lang }}
-        </Badge>
+        </UBadge>
       </div>
       <p
         v-if="person.account && person.account.last_sign_in_at !== undefined"
@@ -135,47 +136,56 @@ const outcomes = {
         {{ person.bio_de?.trim() || person.bio_en }}
       </p>
       <div class="flex flex-wrap items-center gap-2 pt-1">
-        <Button
+        <UButton
           v-if="details"
           size="sm"
-          shape="pill"
+          color="neutral"
           variant="outline"
+          class="rounded-full"
           :aria-expanded="expanded"
           @click="$emit('toggle')"
-          >{{ expanded ? 'Schließen' : person.account ? 'Dokumente prüfen' : 'Profil ansehen' }}</Button
+          >{{ expanded ? 'Schließen' : person.account ? 'Dokumente prüfen' : 'Profil ansehen' }}</UButton
         >
-        <Button size="sm" shape="pill" variant="ghost" as-child>
-          <RouterLink :to="'/people/' + encodeURIComponent(person.id)">
-            <ExternalLink class="size-3.5" aria-hidden="true" />
-            Profilseite öffnen
-          </RouterLink>
-        </Button>
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-external-link"
+          class="rounded-full"
+          :to="'/people/' + encodeURIComponent(person.id)"
+        >
+          Profilseite öffnen
+        </UButton>
       </div>
     </div>
     <div v-if="person.account || (inspect && person.readiness)" class="grid gap-3">
       <div v-if="person.account" class="flex flex-wrap items-center gap-2">
-        <Badge v-for="role in person.account.roles" :key="role" variant="outline">{{
+        <UBadge v-for="role in person.account.roles" :key="role" color="neutral" variant="outline">{{
           roles[role] ?? role
-        }}</Badge>
-        <Badge :variant="person.account.active ? 'success' : 'destructive'">{{
+        }}</UBadge>
+        <UBadge :color="person.account.active ? 'success' : 'error'" variant="subtle">{{
           person.account.active ? 'Aktiv' : 'Gesperrt'
-        }}</Badge>
-        <Badge v-if="person.account.active && (allowed || person.account.setup_pending)" variant="warning">
+        }}</UBadge>
+        <UBadge
+          v-if="person.account.active && (allowed || person.account.setup_pending)"
+          color="warning"
+          variant="subtle"
+        >
           Einrichtung offen
-        </Badge>
-        <Badge v-if="person.account.email_confirmed_at" variant="success">
+        </UBadge>
+        <UBadge v-if="person.account.email_confirmed_at" color="success" variant="subtle">
           E-Mail bestätigt · {{ formatDateTimeDe(person.account.email_confirmed_at) }}
-        </Badge>
-        <Badge v-else-if="person.account.invite_status === 'failed'" variant="destructive">
+        </UBadge>
+        <UBadge v-else-if="person.account.invite_status === 'failed'" color="error" variant="subtle">
           Mail-Zustellung fehlgeschlagen
-        </Badge>
-        <Badge v-else-if="person.account.invite_status === 'sent'" variant="warning">
+        </UBadge>
+        <UBadge v-else-if="person.account.invite_status === 'sent'" color="warning" variant="subtle">
           Einladungsmail gesendet · Bestätigung offen
           <template v-if="person.account.invite_sent_at">
             · {{ formatDateTimeDe(person.account.invite_sent_at) }}
           </template>
-        </Badge>
-        <Badge v-else variant="secondary">E-Mail nicht bestätigt</Badge>
+        </UBadge>
+        <UBadge v-else color="neutral" variant="soft">E-Mail nicht bestätigt</UBadge>
       </div>
       <dl v-else-if="person.readiness" class="grid gap-3 sm:grid-cols-3">
         <div>
@@ -193,85 +203,95 @@ const outcomes = {
         <div>
           <dt class="mb-1 text-xs text-muted-foreground">Konto</dt>
           <dd>
-            <Badge :variant="person.readiness.setup ? 'success' : 'warning'">{{
+            <UBadge :color="person.readiness.setup ? 'success' : 'warning'" variant="subtle">{{
               person.readiness.setup ? 'Eingerichtet' : 'Einrichtung offen'
-            }}</Badge>
+            }}</UBadge>
           </dd>
         </div>
         <div>
           <dt class="mb-1 text-xs text-muted-foreground">Buchung</dt>
           <dd>
-            <Badge :variant="person.readiness.booking === 'ready' ? 'success' : 'outline'">{{
-              booking[person.readiness.booking]
-            }}</Badge>
+            <UBadge
+              :color="person.readiness.booking === 'ready' ? 'success' : 'neutral'"
+              :variant="person.readiness.booking === 'ready' ? 'subtle' : 'outline'"
+              >{{ booking[person.readiness.booking] }}</UBadge
+            >
           </dd>
         </div>
       </dl>
-      <Alert
+      <UAlert
         v-if="status"
-        :tone="status === 'requested' ? 'success' : 'destructive'"
+        :color="status === 'requested' ? 'success' : 'error'"
+        variant="subtle"
+        orientation="horizontal"
         role="status"
-        class="flex flex-wrap items-center justify-between gap-2"
+        :description="outcomes[status]"
       >
-        <span>{{ outcomes[status] }}</span>
-        <Button
-          v-if="status === 'changed' || status === 'unavailable'"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          type="button"
-          class="text-foreground"
-          :disabled="blocked"
-          @click="$emit('refresh')"
-        >
-          <RefreshCw class="size-3.5" aria-hidden="true" />
-          Liste aktualisieren
-        </Button>
-      </Alert>
-      <Alert
+        <template v-if="status === 'changed' || status === 'unavailable'" #actions>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            type="button"
+            icon="i-lucide-refresh-cw"
+            class="rounded-full text-foreground"
+            :disabled="blocked"
+            @click="$emit('refresh')"
+          >
+            Liste aktualisieren
+          </UButton>
+        </template>
+      </UAlert>
+      <UAlert
         v-if="showActivationAction && activationError"
-        tone="destructive"
-        class="flex flex-wrap items-center justify-between gap-2"
+        color="error"
+        variant="subtle"
+        orientation="horizontal"
+        role="alert"
+        :description="activationError"
       >
-        <span>{{ activationError }}</span>
-        <Button
-          variant="outline"
-          size="sm"
-          shape="pill"
-          type="button"
-          class="text-foreground"
-          :disabled="blocked"
-          @click="$emit('refresh')"
-        >
-          <RefreshCw class="size-3.5" aria-hidden="true" />
-          Liste aktualisieren
-        </Button>
-      </Alert>
+        <template #actions>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            type="button"
+            icon="i-lucide-refresh-cw"
+            class="rounded-full text-foreground"
+            :disabled="blocked"
+            @click="$emit('refresh')"
+          >
+            Liste aktualisieren
+          </UButton>
+        </template>
+      </UAlert>
       <div
         v-if="!confirm && (showResendAction || showActivationAction)"
         class="flex flex-wrap items-center gap-2"
       >
-        <Button
+        <UButton
           v-if="showResendAction"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
           type="button"
+          class="rounded-full"
+          :loading="busy"
+          :icon="busy ? undefined : 'i-lucide-mail-plus'"
           :disabled="blocked"
           @click="$emit('resend')"
         >
-          <LoaderCircle v-if="busy" aria-hidden="true" class="animate-spin" />
-          <MailPlus v-else aria-hidden="true" />
           {{ person.account ? 'Bestätigungsmail erneut senden' : 'Einrichtungslink erneut senden' }}
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="showActivationAction && person.account"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="blocked"
           @click="confirm = true"
-          >{{ person.account.active ? 'Konto deaktivieren' : 'Konto aktivieren' }}</Button
+          >{{ person.account.active ? 'Konto deaktivieren' : 'Konto aktivieren' }}</UButton
         >
       </div>
       <div v-else-if="showActivationAction && person.account && confirm" class="flex flex-wrap gap-2 text-sm">
@@ -283,16 +303,23 @@ const outcomes = {
               : 'den Zugang zum Portal wieder erlauben?'
           }}
         </p>
-        <Button
+        <UButton
           size="sm"
-          shape="pill"
-          :variant="person.account.active ? 'destructive' : 'default'"
+          :color="person.account.active ? 'error' : 'primary'"
+          variant="solid"
+          class="rounded-full"
           :disabled="blocked"
           @click="$emit('activate')"
-          >{{ person.account.active ? 'Deaktivieren' : 'Aktivieren' }}</Button
+          >{{ person.account.active ? 'Deaktivieren' : 'Aktivieren' }}</UButton
         >
-        <Button size="sm" shape="pill" variant="outline" :disabled="blocked" @click="confirm = false"
-          >Abbrechen</Button
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="blocked"
+          @click="confirm = false"
+          >Abbrechen</UButton
         >
       </div>
     </div>

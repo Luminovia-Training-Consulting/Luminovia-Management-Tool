@@ -1,21 +1,15 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
 import { endOfMonth, format, startOfMonth, startOfYear, subDays, subMonths } from 'date-fns'
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
-import { Check, Copy, RefreshCw, Search } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import DataTable from '~/components/ui/DataTable.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
 import { downloadDatevCsv } from '~/lib/finance-csv'
 import { financeCurrencies, invoiceDate, money } from '~/lib/finance'
 import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import {
   filterSettlementJournal,
   type SettlementJournalFile,
@@ -198,10 +192,113 @@ function onExportSelect(format: FinanceExportOption) {
   else if (format === 'summary-csv') emitExport('totals_csv')
   else if (format === 'json') emitExport('json')
 }
+
+type JournalItem = SettlementJournal['items'][number]
+
+const kindItems = computed(() => [
+  selectItem('Alle', ''),
+  ...settlementJournalKind.options.map((k) => selectItem(kindLabels[k], k)),
+])
+const currencyItems = computed(() => [
+  selectItem('Alle', ''),
+  ...financeCurrencies.map((c) => selectItem(c, c)),
+])
+const postingItems = [
+  selectItem('Alle', ''),
+  selectItem('Erfasst', 'recorded'),
+  selectItem('Storniert', 'reversed'),
+]
+
+function onKindChange(value: unknown) {
+  filters.kind = fromSelectValue(value) as SettlementJournalFilter['kind']
+}
+function onCurrencyChange(value: unknown) {
+  filters.currency = fromSelectValue(value) as SettlementJournalFilter['currency']
+}
+function onPostingChange(value: unknown) {
+  filters.posting = fromSelectValue(value) as SettlementJournalFilter['posting']
+}
+
+const journalColumns: TableColumn<JournalItem>[] = [
+  {
+    id: 'select',
+    header: 'Auswahl',
+    meta: { class: { th: 'w-10 px-3 py-2.5', td: 'px-3 py-2.5' } },
+  },
+  {
+    accessorKey: 'effective_on',
+    header: 'Datum',
+    meta: {
+      class: {
+        th: 'px-4 py-2.5 text-left',
+        td: 'px-4 py-2.5 whitespace-nowrap tabular-nums text-foreground',
+      },
+    },
+  },
+  {
+    accessorKey: 'kind',
+    header: 'Vorgang',
+    meta: {
+      class: {
+        th: 'px-4 py-2.5 text-left',
+        td: 'px-4 py-2.5 whitespace-nowrap text-foreground',
+      },
+    },
+  },
+  {
+    accessorKey: 'reference',
+    header: 'Referenz',
+    meta: {
+      class: {
+        th: 'px-4 py-2.5 text-left',
+        td: 'px-4 py-2.5 whitespace-normal wrap-anywhere text-foreground',
+      },
+    },
+  },
+  {
+    id: 'status',
+    header: 'Status',
+    meta: {
+      class: {
+        th: 'px-4 py-2.5 text-left',
+        td: 'px-4 py-2.5 whitespace-nowrap',
+      },
+    },
+  },
+  {
+    accessorKey: 'amount',
+    header: 'Betrag',
+    meta: {
+      class: {
+        th: 'px-4 py-2.5 text-right',
+        td: 'px-4 py-2.5 text-right font-medium whitespace-nowrap tabular-nums text-foreground',
+      },
+    },
+  },
+  {
+    accessorKey: 'id',
+    header: 'Buchung',
+    meta: {
+      class: {
+        th: 'px-4 py-2.5 text-left',
+        td: 'px-4 py-2.5 font-mono text-xs text-muted-foreground',
+      },
+    },
+  },
+]
+
+const tableUi = {
+  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-card shadow-2xs',
+  base: 'w-full border-collapse text-left text-sm',
+  thead: 'bg-surface-muted/60',
+  tbody: 'divide-y divide-hairline/70 [&>tr]:transition-colors [&>tr:hover]:bg-surface-muted/40',
+  th: 'px-4 py-2.5 font-display text-xs font-semibold tracking-wider text-muted-foreground uppercase',
+  td: 'px-4 py-2.5 text-sm text-foreground',
+}
 </script>
 
 <template>
-  <Card accent="yellow" class="grid min-w-0 gap-4 rounded-2xl p-5">
+  <UCard :class="portalCardClass({ accent: 'yellow' })" :ui="{ body: 'grid min-w-0 gap-4' }">
     <header class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0 space-y-0.5">
         <h3 class="font-display text-lg font-semibold tracking-tight">Abrechnungsjournal</h3>
@@ -219,46 +316,50 @@ function onExportSelect(format: FinanceExportOption) {
     </header>
 
     <div class="flex flex-wrap gap-2" role="group" aria-label="Zeitraum-Schnellauswahl">
-      <Button
+      <UButton
         type="button"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="loading"
         @click="applyPreset('this_month')"
       >
         Diesen Monat
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         type="button"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="loading"
         @click="applyPreset('last_month')"
       >
         Letzter Monat
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         type="button"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="loading"
         @click="applyPreset('last_90')"
       >
         Letzte 90 Tage
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         type="button"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="loading"
         @click="applyPreset('this_year')"
       >
         Dieses Jahr
-      </Button>
+      </UButton>
     </div>
 
     <form
@@ -267,61 +368,75 @@ function onExportSelect(format: FinanceExportOption) {
     >
       <label class="grid gap-1 text-xs font-medium text-muted-foreground">
         Von
-        <Input v-model="from" type="date" required :disabled="loading" />
+        <UInput v-model="from" type="date" required :disabled="loading" />
       </label>
       <label class="grid gap-1 text-xs font-medium text-muted-foreground">
         Bis
-        <Input v-model="to" type="date" required :disabled="loading" />
+        <UInput v-model="to" type="date" required :disabled="loading" />
       </label>
       <label class="grid gap-1 text-xs font-medium text-muted-foreground">
         Vorgang
-        <Select v-model="filters.kind" :disabled="loading">
-          <option value="">Alle</option>
-          <option v-for="k in settlementJournalKind.options" :key="k" :value="k">
-            {{ kindLabels[k] }}
-          </option>
-        </Select>
+        <USelect
+          aria-label="Vorgang"
+          :items="kindItems"
+          value-key="value"
+          label-key="label"
+          :model-value="toSelectValue(filters.kind)"
+          :disabled="loading"
+          @update:model-value="onKindChange"
+        />
       </label>
       <label class="grid gap-1 text-xs font-medium text-muted-foreground">
         Währung
-        <Select v-model="filters.currency" :disabled="loading">
-          <option value="">Alle</option>
-          <option v-for="c in financeCurrencies" :key="c" :value="c">{{ c }}</option>
-        </Select>
+        <USelect
+          aria-label="Währung"
+          :items="currencyItems"
+          value-key="value"
+          label-key="label"
+          :model-value="toSelectValue(filters.currency)"
+          :disabled="loading"
+          @update:model-value="onCurrencyChange"
+        />
       </label>
       <label class="grid gap-1 text-xs font-medium text-muted-foreground">
         Buchung
-        <Select v-model="filters.posting" :disabled="loading">
-          <option value="">Alle</option>
-          <option value="recorded">Erfasst</option>
-          <option value="reversed">Storniert</option>
-        </Select>
+        <USelect
+          aria-label="Buchung"
+          :items="postingItems"
+          value-key="value"
+          label-key="label"
+          :model-value="toSelectValue(filters.posting)"
+          :disabled="loading"
+          @update:model-value="onPostingChange"
+        />
       </label>
       <label class="grid gap-1 text-xs font-medium text-muted-foreground">
         Suche
-        <span class="relative block">
-          <Search
-            class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            v-model="search"
-            type="search"
-            placeholder="Referenz, Vorgang, Währung …"
-            class="pl-9"
-            :disabled="loading"
-          />
-        </span>
+        <UInput
+          v-model="search"
+          type="search"
+          icon="i-lucide-search"
+          placeholder="Referenz, Vorgang, Währung …"
+          :disabled="loading"
+        />
       </label>
-      <Button type="submit" shape="pill" :disabled="!periodValid || loading">
-        <RefreshCw class="size-4" aria-hidden="true" />
+      <UButton
+        type="submit"
+        icon="i-lucide-refresh-cw"
+        class="rounded-full"
+        :disabled="!periodValid || loading"
+      >
         Laden
-      </Button>
+      </UButton>
     </form>
 
-    <Alert v-if="!periodValid" tone="warning">
-      Bitte einen gültigen Zeitraum mit höchstens 366 Tagen auswählen.
-    </Alert>
+    <UAlert
+      v-if="!periodValid"
+      color="warning"
+      variant="subtle"
+      role="status"
+      description="Bitte einen gültigen Zeitraum mit höchstens 366 Tagen auswählen."
+    />
 
     <AsyncState v-if="error" :state="error" @retry="emit('load')" />
     <AsyncState v-else-if="loading && !report" state="loading" />
@@ -336,14 +451,15 @@ function onExportSelect(format: FinanceExportOption) {
     />
     <template v-else-if="report && scopedReport">
       <div v-if="scopedReport.totals.length" class="flex flex-wrap gap-2">
-        <Badge
+        <UBadge
           v-for="total in scopedReport.totals"
           :key="`${total.kind}:${total.currency}`"
-          variant="neutral"
+          color="neutral"
+          variant="outline"
           class="tabular-nums"
         >
           {{ kindLabels[total.kind] }}: Saldo {{ money(total.net, total.currency) }}
-        </Badge>
+        </UBadge>
       </div>
       <BulkSelectionBar
         :count="selectedItems.length"
@@ -352,85 +468,88 @@ function onExportSelect(format: FinanceExportOption) {
         @clear="clearSelection"
       >
         <template v-if="selectedTotals.length">
-          <Badge v-for="sum in selectedTotals" :key="sum.currency" variant="info" class="tabular-nums">
+          <UBadge
+            v-for="sum in selectedTotals"
+            :key="sum.currency"
+            color="info"
+            variant="subtle"
+            class="tabular-nums"
+          >
             {{ sum.currency }}: {{ money(sum.net, sum.currency) }}
-          </Badge>
+          </UBadge>
         </template>
       </BulkSelectionBar>
-      <DataTable caption="Abrechnungsjournal">
-        <thead>
-          <tr>
-            <th scope="col" class="w-10 px-3 py-2.5">
-              <Checkbox
-                :model-value="filteredItems.length > 0 && selectedItems.length === filteredItems.length"
-                aria-label="Alle Buchungen auswählen"
-                @update:model-value="$event ? selectAllFiltered() : clearSelection()"
-              />
-            </th>
-            <th scope="col" class="px-4 py-2.5">Datum</th>
-            <th scope="col" class="px-4 py-2.5">Vorgang</th>
-            <th scope="col" class="px-4 py-2.5">Referenz</th>
-            <th scope="col" class="px-4 py-2.5">Status</th>
-            <th scope="col" class="px-4 py-2.5 text-right">Betrag</th>
-            <th scope="col" class="px-4 py-2.5">Buchung</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in filteredItems" :key="itemKey(item)" class="border-t border-hairline/70">
-            <td class="px-3 py-2.5">
-              <Checkbox
-                :model-value="selectedSet.has(itemKey(item))"
-                :aria-label="'Buchung ' + item.reference + ' auswählen'"
-                @update:model-value="toggleSelection(itemKey(item), $event)"
-              />
-            </td>
-            <td class="px-4 py-2.5 whitespace-nowrap tabular-nums">
-              {{ invoiceDate(item.effective_on) }}
-            </td>
-            <td class="px-4 py-2.5 whitespace-nowrap">{{ kindLabels[item.kind] }}</td>
-            <td class="px-4 py-2.5 wrap-anywhere">
-              <span class="inline-flex items-center gap-1.5">
-                <span>{{ item.reference }}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  class="size-6 shrink-0 rounded-full"
-                  :aria-label="'Referenz ' + item.reference + ' kopieren'"
-                  @click="copyText(item.reference, 'ref-' + itemKey(item))"
-                >
-                  <Check v-if="copiedKey === 'ref-' + itemKey(item)" class="size-3" aria-hidden="true" />
-                  <Copy v-else class="size-3" aria-hidden="true" />
-                </Button>
-              </span>
-            </td>
-            <td class="px-4 py-2.5 whitespace-nowrap">
-              <Badge :variant="item.reverses_id ? 'warning' : 'success'">
-                {{ item.reverses_id ? 'Storniert' : 'Erfasst' }}
-              </Badge>
-            </td>
-            <td class="px-4 py-2.5 text-right font-medium whitespace-nowrap tabular-nums">
-              {{ item.reverses_id ? '−' : '' }}{{ money(item.amount, item.currency) }}
-            </td>
-            <td class="px-4 py-2.5 font-mono text-xs text-muted-foreground" :title="item.id">
-              <span class="inline-flex items-center gap-1">
-                <span>{{ item.id.slice(0, 8) }}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  class="size-6 shrink-0 rounded-full"
-                  :aria-label="'Buchungs-ID ' + item.id + ' kopieren'"
-                  @click="copyText(item.id, 'id-' + itemKey(item))"
-                >
-                  <Check v-if="copiedKey === 'id-' + itemKey(item)" class="size-3" aria-hidden="true" />
-                  <Copy v-else class="size-3" aria-hidden="true" />
-                </Button>
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </DataTable>
+      <UTable
+        :data="filteredItems"
+        :columns="journalColumns"
+        caption="Abrechnungsjournal"
+        :get-row-id="itemKey"
+        :ui="tableUi"
+      >
+        <template #select-header>
+          <UCheckbox
+            :model-value="filteredItems.length > 0 && selectedItems.length === filteredItems.length"
+            aria-label="Alle Buchungen auswählen"
+            @update:model-value="$event === true ? selectAllFiltered() : clearSelection()"
+          />
+        </template>
+        <template #select-cell="{ row }">
+          <UCheckbox
+            :model-value="selectedSet.has(itemKey(row.original))"
+            :aria-label="'Buchung ' + row.original.reference + ' auswählen'"
+            @update:model-value="toggleSelection(itemKey(row.original), $event === true)"
+          />
+        </template>
+        <template #effective_on-cell="{ row }">
+          {{ invoiceDate(row.original.effective_on) }}
+        </template>
+        <template #kind-cell="{ row }">
+          {{ kindLabels[row.original.kind] }}
+        </template>
+        <template #reference-cell="{ row }">
+          <span class="inline-flex items-center gap-1.5">
+            <span>{{ row.original.reference }}</span>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              square
+              class="size-6 min-h-0 shrink-0 rounded-full p-0"
+              :icon="copiedKey === 'ref-' + itemKey(row.original) ? 'i-lucide-check' : 'i-lucide-copy'"
+              :ui="{ leadingIcon: 'size-3' }"
+              :aria-label="'Referenz ' + row.original.reference + ' kopieren'"
+              @click="copyText(row.original.reference, 'ref-' + itemKey(row.original))"
+            />
+          </span>
+        </template>
+        <template #status-cell="{ row }">
+          <UBadge :color="row.original.reverses_id ? 'warning' : 'success'" variant="subtle">
+            {{ row.original.reverses_id ? 'Storniert' : 'Erfasst' }}
+          </UBadge>
+        </template>
+        <template #amount-cell="{ row }">
+          {{ row.original.reverses_id ? '−' : '' }}{{ money(row.original.amount, row.original.currency) }}
+        </template>
+        <template #id-cell="{ row }">
+          <span class="inline-flex items-center gap-1" :title="row.original.id">
+            <span>{{ row.original.id.slice(0, 8) }}</span>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              square
+              class="size-6 min-h-0 shrink-0 rounded-full p-0"
+              :icon="copiedKey === 'id-' + itemKey(row.original) ? 'i-lucide-check' : 'i-lucide-copy'"
+              :ui="{ leadingIcon: 'size-3' }"
+              :aria-label="'Buchungs-ID ' + row.original.id + ' kopieren'"
+              @click="copyText(row.original.id, 'id-' + itemKey(row.original))"
+            />
+          </span>
+        </template>
+        <template #empty>Keine Journalbuchungen im gewählten Zeitraum.</template>
+      </UTable>
     </template>
-  </Card>
+  </UCard>
 </template>

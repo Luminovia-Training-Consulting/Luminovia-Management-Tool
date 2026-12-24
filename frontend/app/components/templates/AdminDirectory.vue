@@ -1,35 +1,12 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from '#app'
-import {
-  ArrowRight,
-  BriefcaseBusiness,
-  Building2,
-  Code2,
-  FileJson2,
-  FolderOpen,
-  GraduationCap,
-  LayoutGrid,
-  LifeBuoy,
-  Mail,
-  Megaphone,
-  Palette,
-  ScrollText,
-  ServerCog,
-  SlidersHorizontal,
-  Trash2,
-  UsersRound,
-  Wallet,
-} from 'lucide-vue-next'
-import type { Component } from 'vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import SectionNav, { type SectionNavItem } from '~/components/molecules/SectionNav.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import { adminLinks, areas, type AdminContext } from '~/lib/admin'
 import type { SettingsContext } from '~/lib/account-settings'
-import type { Tone } from '~/lib/tones'
+import { portalCardClass, type Tone } from '~/lib/tones'
 import { useInstallation } from '~/composables/useInstallation'
 
 const AdminPlatformCompensationCard = defineAsyncComponent(
@@ -47,29 +24,29 @@ const router = useRouter()
 // Resolve instead of comparing literal paths: finance pages are served by parameterised routes.
 const exists = (path: string) => router.resolve(path).matched.length > 0
 type AreaId = keyof typeof areas
-const look: Record<AreaId, { icon: Component; tone: Tone; description: string }> = {
+const look: Record<AreaId, { icon: string; tone: Tone; description: string }> = {
   operations: {
-    icon: BriefcaseBusiness,
+    icon: 'i-lucide-briefcase-business',
     tone: 'peach',
     description: 'Leitstand, Aufträge, Kurse, Vorlagen, Expertisen, Kundendaten und Änderungsanträge',
   },
   directory: {
-    icon: UsersRound,
+    icon: 'i-lucide-users-round',
     tone: 'mint',
     description: 'Unternehmen, Personen, Benutzerkonten und Verträge',
   },
   finance: {
-    icon: Wallet,
+    icon: 'i-lucide-wallet',
     tone: 'yellow',
     description: 'Finanzübersicht, Rechnungseingang und Auswertungen der Plattform',
   },
   files: {
-    icon: FolderOpen,
+    icon: 'i-lucide-folder-open',
     tone: 'pink',
     description: 'Auftragsdateien und andere freigegebene Dokumente durchsuchen',
   },
   platform: {
-    icon: ServerCog,
+    icon: 'i-lucide-server-cog',
     tone: 'lilac',
     description: 'E-Mail, System, Erscheinungsbild, White-Label, Ankündigungen, API und Support',
   },
@@ -177,7 +154,14 @@ const pageDescription = computed(() =>
       : sections.value[0]?.description,
 )
 const nav = computed<SectionNavItem[]>(() => [
-  { key: 'all', label: 'Übersicht', to: '/admin', icon: LayoutGrid, tone: 'blue', current: overview.value },
+  {
+    key: 'all',
+    label: 'Übersicht',
+    to: '/admin',
+    icon: 'i-lucide-layout-grid',
+    tone: 'blue',
+    current: overview.value,
+  },
   ...allSections.value.flatMap((item) =>
     item.to
       ? [
@@ -201,14 +185,14 @@ const platformNav = computed<SectionNavItem[]>(() => {
       key: 'admin-overview',
       label: 'Übersicht',
       to: '/admin',
-      icon: LayoutGrid,
+      icon: 'i-lucide-layout-grid',
       tone: 'blue',
     },
     {
       key: 'settings',
       label: 'Plattformeinstellungen',
       to: '/admin/platform',
-      icon: SlidersHorizontal,
+      icon: 'i-lucide-sliders-horizontal',
       tone: 'lilac',
       current: true,
     },
@@ -218,7 +202,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
       key: 'mail',
       label: 'E-Mail & Zustellung',
       to: '/admin/mail',
-      icon: Mail,
+      icon: 'i-lucide-mail',
       tone: 'lilac',
     })
   }
@@ -227,7 +211,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
       key: 'system',
       label: 'System, Speicher & Releases',
       to: systemTarget.value,
-      icon: ServerCog,
+      icon: 'i-lucide-server-cog',
       tone: 'lilac',
     })
   }
@@ -236,7 +220,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
       key: 'lms',
       label: 'Lernplattform',
       to: '/admin/platform/lms',
-      icon: GraduationCap,
+      icon: 'i-lucide-graduation-cap',
       tone: 'lilac',
     })
   }
@@ -245,7 +229,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
       key: 'support',
       label: 'Support',
       to: '/admin/platform/support',
-      icon: LifeBuoy,
+      icon: 'i-lucide-life-buoy',
       tone: 'lilac',
     })
   }
@@ -254,7 +238,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
       key: 'json',
       label: 'JSON-Import & Export',
       to: '/admin/platform/json',
-      icon: FileJson2,
+      icon: 'i-lucide-file-json-2',
       tone: 'lilac',
     })
   }
@@ -263,7 +247,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
       key: 'branding',
       label: 'Erscheinungsbild',
       to: '/admin/platform/branding',
-      icon: Palette,
+      icon: 'i-lucide-palette',
       tone: 'lilac',
     })
   }
@@ -272,7 +256,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
       key: 'white-label',
       label: 'White-Label',
       to: '/admin/white-label',
-      icon: Building2,
+      icon: 'i-lucide-building-2',
       tone: 'lilac',
     })
   }
@@ -281,7 +265,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
       key: 'announcements',
       label: 'Ankündigungen',
       to: '/admin/announcements',
-      icon: Megaphone,
+      icon: 'i-lucide-megaphone',
       tone: 'lilac',
     })
   }
@@ -290,7 +274,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
       key: 'api',
       label: 'API & Integrationen',
       to: '/api',
-      icon: Code2,
+      icon: 'i-lucide-code-2',
       tone: 'lilac',
     })
   }
@@ -299,7 +283,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
       key: 'audit',
       label: 'Aktivitätsprotokoll',
       to: '/admin/audit',
-      icon: ScrollText,
+      icon: 'i-lucide-scroll-text',
       tone: 'lilac',
     })
   }
@@ -308,7 +292,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
       key: 'deletions',
       label: 'Löschvorgänge',
       to: '/admin/deletions',
-      icon: Trash2,
+      icon: 'i-lucide-trash-2',
       tone: 'pink',
     })
   }
@@ -332,20 +316,19 @@ const platformNav = computed<SectionNavItem[]>(() => {
       class="flex flex-wrap items-center gap-2"
     >
       <span class="text-sm font-medium text-muted-foreground">Schnellzugriff</span>
-      <Button
+      <UButton
         v-for="link in quick"
         :key="link.to"
-        :variant="link.danger ? 'outline' : 'tinted'"
-        shape="pill"
+        :to="link.to"
+        :color="link.danger ? 'error' : 'primary'"
+        :variant="link.danger ? 'outline' : 'soft'"
+        :icon="link.danger ? 'i-lucide-trash-2' : undefined"
         size="sm"
+        class="rounded-full"
         :class="link.danger ? 'border-danger/35 text-danger hover:bg-danger/10' : undefined"
-        as-child
       >
-        <NuxtLink :to="link.to">
-          <Trash2 v-if="link.danger" class="size-3.5" aria-hidden="true" />
-          {{ link.label }}
-        </NuxtLink>
-      </Button>
+        {{ link.label }}
+      </UButton>
     </nav>
     <section
       v-if="showGovernance"
@@ -374,7 +357,7 @@ const platformNav = computed<SectionNavItem[]>(() => {
             :to="link.to"
             class="group flex min-h-11 items-center justify-between gap-3 rounded-xl border border-danger/30 bg-surface px-3.5 py-2.5 text-sm font-medium transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             ><span class="wrap-anywhere">{{ link.title }}</span
-            ><ArrowRight aria-hidden="true" class="size-4 shrink-0 text-danger"
+            ><UIcon name="i-lucide-arrow-right" aria-hidden="true" class="size-4 shrink-0 text-danger"
           /></NuxtLink>
         </li>
       </ul>
@@ -383,16 +366,19 @@ const platformNav = computed<SectionNavItem[]>(() => {
       v-if="!isPlatform && sections.length"
       class="grid min-w-0 items-start gap-4 md:grid-cols-2 xl:grid-cols-3"
     >
-      <Card
+      <UCard
         v-for="group in sections"
         :key="group.id"
-        :accent="group.tone"
-        class="grid min-w-0 gap-4 rounded-2xl p-5"
-        :class="!overview && 'md:col-span-2 xl:col-span-3'"
+        :class="[
+          portalCardClass({ accent: group.tone }),
+          'rounded-2xl',
+          !overview && 'md:col-span-2 xl:col-span-3',
+        ]"
+        :ui="{ body: 'grid min-w-0 gap-4 p-5' }"
       >
         <header class="flex min-w-0 items-start gap-3">
           <span class="grid size-11 shrink-0 place-items-center rounded-2xl bg-tone/15 text-tone"
-            ><component :is="group.icon" class="size-5" aria-hidden="true"
+            ><UIcon :name="group.icon" class="size-5" aria-hidden="true"
           /></span>
           <div class="grid min-w-0 flex-1 gap-0.5">
             <h3 class="font-display text-lg leading-tight font-semibold tracking-tight wrap-anywhere">
@@ -413,7 +399,8 @@ const platformNav = computed<SectionNavItem[]>(() => {
               :to="link.to"
               class="group flex min-h-11 items-center justify-between gap-3 rounded-xl border border-hairline/70 bg-surface-muted/40 px-3.5 py-2.5 text-sm font-medium transition-colors hover:border-tone/50 hover:bg-tone/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               ><span class="wrap-anywhere">{{ link.title }}</span
-              ><ArrowRight
+              ><UIcon
+                name="i-lucide-arrow-right"
                 aria-hidden="true"
                 class="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-tone"
             /></NuxtLink>
@@ -431,12 +418,12 @@ const platformNav = computed<SectionNavItem[]>(() => {
                 :to="link.to"
                 class="group flex min-h-11 items-center justify-between gap-3 rounded-xl border border-danger/30 bg-surface px-3.5 py-2.5 text-sm font-medium transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 ><span class="wrap-anywhere">{{ link.title }}</span
-                ><ArrowRight aria-hidden="true" class="size-4 shrink-0 text-danger"
+                ><UIcon name="i-lucide-arrow-right" aria-hidden="true" class="size-4 shrink-0 text-danger"
               /></NuxtLink>
             </li>
           </ul>
         </section>
-      </Card>
+      </UCard>
     </div>
   </div>
 </template>

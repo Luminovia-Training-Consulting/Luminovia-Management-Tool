@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ArrowUpRight, CalendarDays, ChevronDown, Eye, Paperclip } from 'lucide-vue-next'
+import FieldLabel from '~/components/atoms/FieldLabel.vue'
+import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
 import type { ExchangeLecturerCandidate } from '~/lib/course-exchange'
 import {
   NO_COMPANY_VALUE,
@@ -11,15 +12,9 @@ import {
   type ReviewRow,
   type RowState,
 } from '~/lib/exchange-review'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import { courseJsonExistingMatchHref } from '../../../shared/courses/course-json-import-review'
-import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import Card from '~/components/ui/Card.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
 
 const props = defineProps<{
   row: ReviewRow
@@ -89,6 +84,61 @@ const lecturerOptions = computed(() => {
   return [{ id: chosen.id, display_name: chosen.display_name }, ...props.lecturers]
 })
 
+const companyItems = computed<PortalSelectItem[]>(() => {
+  const emptyLabel = props.globalCompanyName
+    ? 'Standard: ' + props.globalCompanyName
+    : props.staff
+      ? 'Ohne Unternehmen (nur freie Kurse)'
+      : 'Unternehmen wählen'
+  const items: PortalSelectItem[] = [selectItem(emptyLabel, '')]
+  if (props.staff && props.globalCompanyName && !props.row.requiresCompany) {
+    items.push(selectItem('Ohne Unternehmen (nur freie Kurse)', NO_COMPANY_VALUE))
+  }
+  for (const company of props.companyOptions) {
+    items.push(selectItem(company.name, company.id))
+  }
+  return items
+})
+
+const actionItems = computed<PortalSelectItem[]>(() => {
+  const items: PortalSelectItem[] = [selectItem('Überspringen', 'skip')]
+  if (!props.row.requiredAssignment) {
+    items.push(selectItem('Als Vorlage übernehmen', 'template'))
+  }
+  if (props.row.hasRun && !props.row.requiredAssignment) {
+    items.push(
+      selectItem(
+        props.staff ? 'Als Entwurf übernehmen' : props.row.offer ? 'Anfrage einreichen' : 'Kurs übernehmen',
+        'draft',
+      ),
+    )
+  }
+  if (props.staff && props.row.canPublish) {
+    items.push(
+      selectItem(
+        props.row.effectiveAudience === 'marketplace'
+          ? 'In Stellenbörse veröffentlichen'
+          : 'Im Unternehmens-Pool veröffentlichen',
+        'publish',
+      ),
+    )
+  }
+  if (props.staff && props.row.canAssign && props.row.effectiveAssigneeName) {
+    items.push(selectItem(`Verbindlich zuweisen an ${props.row.effectiveAssigneeName}`, 'assign'))
+  }
+  return items
+})
+
+const audienceItems: PortalSelectItem[] = [
+  selectItem('Unternehmens-Pool', 'company'),
+  selectItem('Stellenbörse', 'marketplace'),
+]
+
+const assigneeItems = computed<PortalSelectItem[]>(() => [
+  selectItem(props.row.person ? 'Aus Datei: ' + props.row.person : 'Dozierenden wählen …', ''),
+  ...lecturerOptions.value.map((person) => selectItem(person.display_name, person.id)),
+])
+
 function onAssigneeChange(value: string) {
   if (!value) {
     emit('update:assignee', null)
@@ -113,20 +163,34 @@ function onCompanyPlatformChange(checked: boolean) {
 }
 </script>
 <template>
-  <Card accent="blue" class="list-row-virtual min-w-0 space-y-2.5 rounded-2xl p-4">
+  <UCard
+    :class="portalCardClass({ accent: 'blue' })"
+    class="list-row-virtual"
+    :ui="{ body: 'space-y-2.5 p-4' }"
+  >
     <header class="flex flex-wrap items-start justify-between gap-2.5">
       <div class="min-w-0 flex-1 basis-56">
         <div class="flex flex-wrap items-center gap-1.5">
           <h3 class="font-display text-sm font-semibold wrap-anywhere sm:text-base">{{ row.title }}</h3>
-          <Badge v-if="state?.receipt" variant="success">Importiert</Badge>
-          <Badge v-else-if="state?.status === 'saving'">Wird gespeichert</Badge>
-          <Badge v-else-if="state?.status === 'pending'" variant="secondary">In Warteschlange</Badge>
-          <Badge v-else-if="row.issue || state?.issue" variant="destructive">Prüfung nötig</Badge>
-          <Badge v-else-if="reviewed && enabled" variant="success">Geprüft</Badge>
-          <Badge v-else variant="secondary">Ausstehend</Badge>
-          <Badge v-if="!state?.receipt && reviewed && enabled && actionSummaryLabel" variant="outline">
+          <UBadge v-if="state?.receipt" color="success" variant="subtle">Importiert</UBadge>
+          <UBadge v-else-if="state?.status === 'saving'" color="primary" variant="subtle">
+            Wird gespeichert
+          </UBadge>
+          <UBadge v-else-if="state?.status === 'pending'" color="neutral" variant="soft">
+            In Warteschlange
+          </UBadge>
+          <UBadge v-else-if="row.issue || state?.issue" color="error" variant="subtle">
+            Prüfung nötig
+          </UBadge>
+          <UBadge v-else-if="reviewed && enabled" color="success" variant="subtle">Geprüft</UBadge>
+          <UBadge v-else color="neutral" variant="soft">Ausstehend</UBadge>
+          <UBadge
+            v-if="!state?.receipt && reviewed && enabled && actionSummaryLabel"
+            color="neutral"
+            variant="outline"
+          >
             {{ actionSummaryLabel }}
-          </Badge>
+          </UBadge>
         </div>
         <p class="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
           {{ row.description }} · <span class="font-mono">{{ row.name }}</span>
@@ -136,118 +200,124 @@ function onCompanyPlatformChange(checked: boolean) {
           class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
         >
           <span v-if="row.period" class="inline-flex items-center gap-1 text-muted-foreground">
-            <CalendarDays class="size-3.5 shrink-0 text-tone" aria-hidden="true" />{{ row.period }}
+            <UIcon name="i-lucide-calendar-days" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
+            {{ row.period }}
           </span>
           <strong v-if="row.amount" class="font-mono tabular-nums">{{ row.amount }}</strong>
         </div>
       </div>
       <div class="flex shrink-0 flex-wrap items-center gap-1.5">
-        <Button
+        <UButton
           v-if="row.hasPackage"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          icon="i-lucide-eye"
+          class="rounded-full"
           @click="emit('preview', row.key)"
         >
-          <Eye class="size-3.5" aria-hidden="true" />Vorschau
-        </Button>
-        <Button
+          Vorschau
+        </UButton>
+        <UButton
           type="button"
+          color="neutral"
           variant="ghost"
-          size="icon-sm"
-          shape="pill"
+          size="sm"
+          square
+          class="rounded-full"
           :aria-expanded="expanded"
           :aria-label="(expanded ? 'Details einklappen: ' : 'Details aufklappen: ') + row.title"
           @click="expanded = !expanded"
         >
-          <ChevronDown
+          <UIcon
+            name="i-lucide-chevron-down"
             :class="['size-4 transition-transform duration-150', expanded && 'rotate-180']"
             aria-hidden="true"
           />
-        </Button>
+        </UButton>
       </div>
     </header>
 
     <div v-if="expanded" class="grid min-w-0 gap-3 border-t border-hairline/70 pt-3">
       <div v-if="row.topicNames.length" class="flex flex-wrap gap-1">
-        <Badge v-for="name in row.topicNames" :key="name" variant="secondary">{{ name }}</Badge>
+        <UBadge v-for="name in row.topicNames" :key="name" color="neutral" variant="soft">
+          {{ name }}
+        </UBadge>
       </div>
       <p
         v-for="(file, index) in row.attachments"
         :key="index"
         class="flex items-center gap-2 break-all text-sm"
       >
-        <Paperclip class="size-4 shrink-0" aria-hidden="true" />{{ file }}
+        <UIcon name="i-lucide-paperclip" class="size-4 shrink-0" aria-hidden="true" />{{ file }}
       </p>
       <p
         v-for="(file, index) in row.skippedPdfs"
         :key="'pdf-' + index"
         class="flex items-center gap-2 break-all text-xs text-muted-foreground"
       >
-        <Paperclip class="size-3.5 shrink-0" aria-hidden="true" />PDF-Anhang wird beim JSON-Import
-        übersprungen:
+        <UIcon name="i-lucide-paperclip" class="size-3.5 shrink-0" aria-hidden="true" />
+        PDF-Anhang wird beim JSON-Import übersprungen:
         {{ file }}
       </p>
       <TransferDiagnostic v-if="row.issue" :issue="row.issue" />
       <template v-else-if="state?.receipt">
         <p class="break-all font-mono text-xs text-muted-foreground">Import-ID {{ state.requestId }}</p>
         <div class="flex flex-wrap gap-2">
-          <Button v-if="state.receipt.course_run_id" as-child variant="outline" shape="pill"
-            ><NuxtLink
-              :to="{
-                path: '/courses',
-                query: {
-                  run: state.receipt.course_run_id,
-                  view: 'course',
-                  section: row.publishHint ? 'delivery' : 'overview',
-                },
-              }"
-              >{{ row.publishHint ? 'Durchführung ergänzen' : 'Kurs öffnen' }}
-              <ArrowUpRight aria-hidden="true" /></NuxtLink
-          ></Button>
-          <Button v-else-if="state.receipt.template_id" as-child variant="outline" shape="pill"
-            ><NuxtLink
-              :to="{
-                path: '/templates',
-                query: { template: state.receipt.template_id },
-              }"
-              >Vorlage öffnen</NuxtLink
-            ></Button
+          <UButton
+            v-if="state.receipt.course_run_id"
+            :to="{
+              path: '/courses',
+              query: {
+                run: state.receipt.course_run_id,
+                view: 'course',
+                section: row.publishHint ? 'delivery' : 'overview',
+              },
+            }"
+            color="neutral"
+            variant="outline"
+            trailing-icon="i-lucide-arrow-up-right"
+            class="rounded-full"
           >
-          <Button v-if="state.receipt.job_id" as-child variant="outline" shape="pill"
-            ><NuxtLink
-              :to="{
-                path: state.receipt.published ? '/jobs' : '/job-board',
-                query: { job: state.receipt.job_id },
-              }"
-              >Auftrag öffnen</NuxtLink
-            ></Button
+            {{ row.publishHint ? 'Durchführung ergänzen' : 'Kurs öffnen' }}
+          </UButton>
+          <UButton
+            v-else-if="state.receipt.template_id"
+            :to="{
+              path: '/templates',
+              query: { template: state.receipt.template_id },
+            }"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
           >
+            Vorlage öffnen
+          </UButton>
+          <UButton
+            v-if="state.receipt.job_id"
+            :to="{
+              path: state.receipt.published ? '/jobs' : '/job-board',
+              query: { job: state.receipt.job_id },
+            }"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+          >
+            Auftrag öffnen
+          </UButton>
         </div>
       </template>
       <template v-else>
         <FieldLabel v-if="!locked" label="Zielunternehmen (Abweichung)">
-          <Select
-            :model-value="companyOverride"
+          <USelect
+            :model-value="toSelectValue(companyOverride)"
+            :items="companyItems"
+            value-key="value"
+            label-key="label"
             :disabled="locked"
-            @update:model-value="emit('update:companyOverride', $event ?? '')"
-          >
-            <option value="">
-              {{
-                globalCompanyName
-                  ? 'Standard: ' + globalCompanyName
-                  : staff
-                    ? 'Ohne Unternehmen (nur freie Kurse)'
-                    : 'Unternehmen wählen'
-              }}
-            </option>
-            <option v-if="staff && globalCompanyName && !row.requiresCompany" :value="NO_COMPANY_VALUE">
-              Ohne Unternehmen (nur freie Kurse)
-            </option>
-            <option v-for="c in companyOptions" :key="c.id" :value="c.id">
-              {{ c.name }}
-            </option>
-          </Select>
+            class="w-full"
+            @update:model-value="emit('update:companyOverride', fromSelectValue($event))"
+          />
         </FieldLabel>
         <p v-if="row.companyMismatch" class="rounded-md bg-warning/10 p-2.5 text-xs text-warning">
           Quellunternehmen „{{ row.sourceCompany }}“ weicht vom Zielunternehmen „{{ row.companyName }}“ ab.
@@ -263,20 +333,20 @@ function onCompanyPlatformChange(checked: boolean) {
           class="grid gap-2 rounded-md border border-hairline/80 p-3 text-sm"
         >
           <p class="font-medium">Online-Zugang (für direkte Veröffentlichung/Zuweisung)</p>
-          <Checkbox
+          <UCheckbox
             :model-value="Boolean(row.companyPlatform)"
+            label="Firmenplattform (externer Zugang)"
             :disabled="locked"
-            @update:model-value="onCompanyPlatformChange(Boolean($event))"
-          >
-            Firmenplattform (externer Zugang)
-          </Checkbox>
+            @update:model-value="onCompanyPlatformChange($event === true)"
+          />
           <FieldLabel v-if="!row.companyPlatform" label="Meeting-Link (HTTPS)">
-            <Input
+            <UInput
               :model-value="row.meetingUrl ?? ''"
               type="url"
               placeholder="https://teams.microsoft.com/..."
               :disabled="locked"
-              @update:model-value="onMeetingUrlChange"
+              class="w-full"
+              @update:model-value="onMeetingUrlChange(String($event ?? ''))"
             />
           </FieldLabel>
           <p v-if="!row.companyPlatform && row.meetingUrl && !row.meetingReady" class="text-xs text-danger">
@@ -287,87 +357,86 @@ function onCompanyPlatformChange(checked: boolean) {
           v-if="row.matches.length || row.parallel"
           class="space-y-1 rounded-md border border-hairline/80 p-3 text-sm"
         >
-          <strong>{{
-            row.matches.length ? 'Ähnliche Einträge vorhanden' : 'Gleiche Termine und Titel in dieser Auswahl'
-          }}</strong>
+          <strong>
+            {{
+              row.matches.length
+                ? 'Ähnliche Einträge vorhanden'
+                : 'Gleiche Termine und Titel in dieser Auswahl'
+            }}
+          </strong>
           <NuxtLink
             v-for="match in row.matches"
             :key="match.id"
             class="block text-primary underline"
             :to="courseJsonExistingMatchHref(match)"
-            >{{ match.label }}</NuxtLink
           >
-          <Checkbox v-model="copy" :disabled="locked">Als zusätzliche Kopie anlegen</Checkbox>
+            {{ match.label }}
+          </NuxtLink>
+          <UCheckbox
+            :model-value="copy"
+            label="Als zusätzliche Kopie anlegen"
+            :disabled="locked"
+            @update:model-value="copy = $event === true"
+          />
         </div>
         <div v-if="reviewed && enabled" class="grid min-w-0 gap-3 sm:grid-cols-2">
-          <label class="grid min-w-0 gap-1 text-sm"
-            >Aktion
-            <Select v-model="action" :disabled="locked">
-              <option value="skip">Überspringen</option>
-              <option v-if="!row.requiredAssignment" value="template">Als Vorlage übernehmen</option>
-              <option v-if="row.hasRun && !row.requiredAssignment" value="draft">
-                {{ staff ? 'Als Entwurf übernehmen' : row.offer ? 'Anfrage einreichen' : 'Kurs übernehmen' }}
-              </option>
-              <option v-if="staff && row.canPublish" value="publish">
-                {{
-                  row.effectiveAudience === 'marketplace'
-                    ? 'In Stellenbörse veröffentlichen'
-                    : 'Im Unternehmens-Pool veröffentlichen'
-                }}
-              </option>
-              <option v-if="staff && row.canAssign && row.effectiveAssigneeName" value="assign">
-                Verbindlich zuweisen an {{ row.effectiveAssigneeName }}
-              </option>
-            </Select>
+          <label class="grid min-w-0 gap-1 text-sm">
+            Aktion
+            <USelect
+              :model-value="action"
+              :items="actionItems"
+              value-key="value"
+              label-key="label"
+              :disabled="locked"
+              class="w-full"
+              @update:model-value="action = fromSelectValue($event)"
+            />
           </label>
           <div
             v-if="staff && row.canChangeAudience && action !== 'template' && action !== 'skip'"
             class="grid min-w-0 gap-1.5"
           >
             <FieldLabel label="Kanal">
-              <Select
+              <USelect
                 :model-value="row.effectiveAudience ?? 'company'"
+                :items="audienceItems"
+                value-key="value"
+                label-key="label"
                 :disabled="locked"
-                @update:model-value="onAudienceChange"
-              >
-                <option value="company">Unternehmens-Pool</option>
-                <option value="marketplace">Stellenbörse</option>
-              </Select>
+                class="w-full"
+                @update:model-value="onAudienceChange(fromSelectValue($event))"
+              />
             </FieldLabel>
-            <Checkbox
+            <UCheckbox
               v-if="row.effectiveAudience === 'marketplace'"
               :model-value="Boolean(row.effectiveRequiresContract)"
+              label="Vertrag erforderlich"
               :disabled="locked"
-              @update:model-value="emit('update:requiresContract', Boolean($event))"
-            >
-              Vertrag erforderlich
-            </Checkbox>
+              @update:model-value="emit('update:requiresContract', $event === true)"
+            />
           </div>
           <div v-if="staff && row.canAssign" class="grid min-w-0 gap-1.5 sm:col-span-2">
             <FieldLabel label="Dozent für Zuweisung">
-              <Select
-                :model-value="row.selectedAssignee?.id ?? ''"
+              <USelect
+                :model-value="toSelectValue(row.selectedAssignee?.id ?? '')"
+                :items="assigneeItems"
+                value-key="value"
+                label-key="label"
                 :disabled="locked"
-                @update:model-value="onAssigneeChange($event ?? '')"
-              >
-                <option value="">
-                  {{ row.person ? 'Aus Datei: ' + row.person : 'Dozierenden wählen …' }}
-                </option>
-                <option v-for="person in lecturerOptions" :key="person.id" :value="person.id">
-                  {{ person.display_name }}
-                </option>
-              </Select>
+                class="w-full"
+                @update:model-value="onAssigneeChange(fromSelectValue($event))"
+              />
             </FieldLabel>
-            <Button
+            <UButton
               v-if="!lecturersLoaded && !lecturersBusy && !locked"
+              color="neutral"
               variant="ghost"
               size="sm"
-              shape="pill"
-              class="justify-self-start"
+              class="justify-self-start rounded-full"
               @click="emit('loadLecturers')"
             >
               Dozierende laden
-            </Button>
+            </UButton>
           </div>
         </div>
         <p
@@ -387,5 +456,5 @@ function onCompanyPlatformChange(checked: boolean) {
         <TransferDiagnostic v-if="state?.issue" :issue="state.issue" :request="state.requestId" />
       </template>
     </div>
-  </Card>
+  </UCard>
 </template>

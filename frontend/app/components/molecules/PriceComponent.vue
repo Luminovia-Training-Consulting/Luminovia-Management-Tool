@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed } from 'vue'
-import { Trash2 } from 'lucide-vue-next'
 import { kinds } from '~/lib/compensation'
 import {
   basisNames,
@@ -18,9 +16,7 @@ import {
 } from '~/lib/training-price'
 import { shortInstant } from '~/lib/review-command'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import Select from '~/components/ui/Select.vue'
-import Input from '~/components/ui/Input.vue'
-import Button from '~/components/ui/Button.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 const props = defineProps<{
   value: TrainingComponent
   position: number
@@ -29,6 +25,14 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ change: [value: TrainingComponent]; remove: [] }>()
 const bases = computed(() => (props.value.kind === 'on_site' ? physicalBases : componentBases))
+const kindItems = computed(() => componentKinds.map((k) => ({ label: kinds[k], value: k })))
+const basisItems = computed(() => bases.value.map((b) => ({ label: basisNames[b], value: b })))
+const treatmentItems = computed(() =>
+  commissionTreatments.map((t) => ({ label: treatmentNames[t], value: t })),
+)
+function asText(value: string | number | null | undefined): string {
+  return value == null ? '' : String(value)
+}
 function update(change: Partial<TrainingComponent>) {
   const next = { ...props.value, ...change }
   if (next.kind === 'on_site' && !physicalBases.some((k) => k === next.basis)) next.basis = 'physical_day'
@@ -46,58 +50,62 @@ function updateRate(id: string, rate: string | undefined) {
     <legend class="px-1 text-sm font-semibold">Position {{ position }}</legend>
     <div class="grid min-w-0 gap-3 sm:grid-cols-2">
       <FieldLabel label="Art">
-        <Select
+        <USelect
+          :items="kindItems"
           :model-value="value.kind"
+          class="w-full"
           @update:model-value="update({ kind: $event as TrainingComponent['kind'] })"
-        >
-          <option v-for="k in componentKinds" :key="k" :value="k">{{ kinds[k] }}</option>
-        </Select>
+        />
       </FieldLabel>
       <FieldLabel label="Bezeichnung"
-        ><Input
+        ><UInput
           :model-value="value.label"
           maxlength="160"
           :placeholder="kinds[value.kind]"
-          @update:model-value="update({ label: $event })"
+          class="w-full"
+          @update:model-value="update({ label: asText($event) })"
       /></FieldLabel>
       <FieldLabel label="Berechnung je">
-        <Select
+        <USelect
+          :items="basisItems"
           :model-value="value.basis"
+          class="w-full"
           @update:model-value="update({ basis: $event as TrainingComponent['basis'] })"
-        >
-          <option v-for="b in bases" :key="b" :value="b">{{ basisNames[b] }}</option>
-        </Select>
+        />
       </FieldLabel>
       <FieldLabel :label="'Kundenpreis (' + currency + ')'"
-        ><Input
+        ><UInput
           inputmode="decimal"
           :model-value="value.customer_rate"
-          @update:model-value="update({ customer_rate: $event })"
+          class="w-full"
+          @update:model-value="update({ customer_rate: asText($event) })"
       /></FieldLabel>
       <FieldLabel label="Aufteilung">
-        <Select
+        <USelect
+          :items="treatmentItems"
           :model-value="value.treatment"
+          class="w-full"
           @update:model-value="update({ treatment: $event as TrainingComponent['treatment'] })"
-        >
-          <option v-for="t in commissionTreatments" :key="t" :value="t">{{ treatmentNames[t] }}</option>
-        </Select>
+        />
       </FieldLabel>
       <FieldLabel v-if="usesManualQuantity(value.basis)" label="Menge"
-        ><Input
+        ><UInput
           inputmode="decimal"
           :model-value="value.quantity ?? ''"
-          @update:model-value="update({ quantity: $event })"
+          class="w-full"
+          @update:model-value="update({ quantity: asText($event) })"
       /></FieldLabel>
       <FieldLabel
         v-if="usesAgreedRate(value.treatment)"
         :label="value.treatment === 'custom' ? 'Honorar je Einheit' : 'Plattformanteil je Einheit'"
-        ><Input
+        ><UInput
           inputmode="decimal"
           :model-value="value.agreed_rate ?? ''"
-          @update:model-value="update({ agreed_rate: $event })"
+          class="w-full"
+          @update:model-value="update({ agreed_rate: asText($event) })"
       /></FieldLabel>
     </div>
-    <Disclosure
+    <PortalDisclosure
       v-if="allowsSessionRates(value) && physical.length"
       class="text-sm"
       trigger-class="font-medium"
@@ -105,22 +113,34 @@ function updateRate(id: string, rate: string | undefined) {
     >
       <div class="grid gap-3 sm:grid-cols-2">
         <FieldLabel v-for="date in physical" :key="date.id" :label="shortInstant(date.starts_at)"
-          ><Input
+          ><UInput
             inputmode="decimal"
             :placeholder="value.customer_rate"
             :model-value="value.session_rates?.[date.id] ?? ''"
-            @update:model-value="updateRate(date.id, $event)"
+            class="w-full"
+            @update:model-value="updateRate(date.id, asText($event))"
         /></FieldLabel>
       </div>
-    </Disclosure>
+    </PortalDisclosure>
     <FieldLabel
       label="Begründung"
       hint="Erforderlich bei eigenen Mengen, abweichenden Sätzen oder individueller Aufteilung."
     >
-      <Input :model-value="value.reason" maxlength="500" @update:model-value="update({ reason: $event })" />
+      <UInput
+        :model-value="value.reason"
+        maxlength="500"
+        class="w-full"
+        @update:model-value="update({ reason: asText($event) })"
+      />
     </FieldLabel>
-    <Button class="justify-self-start text-danger" variant="ghost" size="sm" @click="emit('remove')"
-      ><Trash2 aria-hidden="true" />Position entfernen</Button
+    <UButton
+      class="justify-self-start"
+      color="error"
+      variant="ghost"
+      size="sm"
+      icon="i-lucide-trash-2"
+      @click="emit('remove')"
+      >Position entfernen</UButton
     >
   </fieldset>
 </template>

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Pin, Upload } from 'lucide-vue-next'
 import { computed, inject, nextTick, ref, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ChatComposer from '~/components/molecules/ChatComposer.vue'
@@ -8,7 +7,6 @@ import ChatMessageRow, {
   formatChatBodyPreview,
   type StickerId,
 } from '~/components/molecules/ChatMessageRow.vue'
-import Button from '~/components/ui/Button.vue'
 import { chatInlineActionsKey } from '~/composables/chat/useChatThread'
 import type { ChatAction, ChatAttachment } from '~/lib/chat-actions'
 import {
@@ -156,7 +154,7 @@ watch([() => props.messages, () => props.anchor], async ([current, anchor], [pre
       role="status"
     >
       <span class="grid size-12 place-items-center rounded-2xl bg-primary/15 text-primary">
-        <Upload class="size-6" aria-hidden="true" />
+        <UIcon name="i-lucide-upload" class="size-6" aria-hidden="true" />
       </span>
       <p class="font-display text-sm font-semibold text-foreground">Datei hier ablegen, um sie anzuhängen</p>
       <p class="text-xs text-muted-foreground">Sie wird sicher geprüft und im Gespräch geteilt.</p>
@@ -186,46 +184,48 @@ watch([() => props.messages, () => props.anchor], async ([current, anchor], [pre
       class="border-b border-hairline/80 bg-accent/25 px-3 py-1.5 text-xs"
     >
       <div class="flex items-center gap-2">
-        <Pin class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-        <Button
+        <UIcon name="i-lucide-pin" class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <UButton
+          color="neutral"
           variant="ghost"
           size="sm"
-          class="h-auto min-w-0 flex-1 justify-start px-1 py-0.5 text-left text-xs font-normal"
+          class="h-auto min-h-0 min-w-0 flex-1 justify-start px-1 py-0.5 text-left text-xs font-normal"
           @click="$emit('context', pinnedMessages[0]!.id)"
         >
           <span class="truncate">
             <strong>{{ pinnedMessages[0]!.sender_name }}:</strong>
             {{ formatChatBodyPreview(pinnedMessages[0]!.body) }}
           </span>
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="pinnedMessages.length > 1"
+          color="neutral"
           variant="ghost"
           size="sm"
-          shape="pill"
-          class="h-6 shrink-0 px-2 text-xs"
+          class="h-6 min-h-0 shrink-0 rounded-full px-2 text-xs"
           :aria-expanded="pinnedExpanded"
           @click="pinnedExpanded = !pinnedExpanded"
         >
           {{ pinnedExpanded ? 'Weniger' : `+${pinnedMessages.length - 1}` }}
-        </Button>
+        </UButton>
       </div>
       <ul
         v-if="pinnedExpanded && pinnedMessages.length > 1"
         class="mt-1 space-y-1 border-t border-hairline/60 pt-1"
       >
         <li v-for="pin in pinnedMessages.slice(1)" :key="pin.id">
-          <Button
+          <UButton
+            color="neutral"
             variant="ghost"
             size="sm"
-            class="h-auto w-full justify-start px-1 py-0.5 text-left text-xs font-normal"
+            class="h-auto min-h-0 w-full justify-start px-1 py-0.5 text-left text-xs font-normal"
             @click="$emit('context', pin.id)"
           >
             <span class="truncate">
               <strong>{{ pin.sender_name }}</strong> · {{ chatTime(pin.created_at) }} ·
               {{ formatChatBodyPreview(pin.body) }}
             </span>
-          </Button>
+          </UButton>
         </li>
       </ul>
     </div>
@@ -246,13 +246,14 @@ watch([() => props.messages, () => props.anchor], async ([current, anchor], [pre
       />
       <template v-else>
         <div v-if="more" class="mb-4 flex justify-center">
-          <Button
+          <UButton
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="loading || !!action"
             @click="$emit('older')"
-            >{{ loading ? 'Wird geladen …' : 'Ältere Nachrichten' }}</Button
+            >{{ loading ? 'Wird geladen …' : 'Ältere Nachrichten' }}</UButton
           >
         </div>
         <ol class="space-y-3">

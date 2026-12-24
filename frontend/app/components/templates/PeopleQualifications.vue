@@ -1,19 +1,14 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
-import { History } from 'lucide-vue-next'
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileTopicPicker from '~/components/molecules/ProfileTopicPicker.vue'
 import PeopleQualificationReview from '~/components/organisms/PeopleQualificationReview.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
 import { companyFailure } from '~/lib/company-directory'
 import { downloadQualification } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import {
   attestQualification,
   changeManagedTopic,
@@ -84,6 +79,13 @@ const historyError = ref<'unavailable' | 'denied'>()
 const keys = new Map<string, string>()
 let controller: AbortController | undefined
 let historyController: AbortController | undefined
+
+const topicItems = computed(() => [
+  selectItem('Qualifikation auswählen', ''),
+  ...(topics.value ?? []).map((item) =>
+    selectItem(`${item.title}${item.archived ? ' (archiviert)' : ''}`, item.id),
+  ),
+])
 
 async function applyTopic() {
   const { ctx, person } = props
@@ -286,35 +288,53 @@ async function download() {
         {{ proposal === topic ? 'Expertise entfernen' : 'Expertise hinzufügen' }} –
         {{ [...topics, ...options].find((item) => item.id === proposal)?.title }}?
       </p>
-      <Button size="sm" :disabled="saving" @click="applyTopic">Änderung bestätigen</Button>
-      <Button size="sm" variant="outline" :disabled="saving" @click="proposal = ''">Abbrechen</Button>
+      <UButton
+        size="sm"
+        color="primary"
+        variant="solid"
+        class="min-h-9"
+        :disabled="saving"
+        @click="applyTopic"
+      >
+        Änderung bestätigen
+      </UButton>
+      <UButton
+        size="sm"
+        color="neutral"
+        variant="outline"
+        class="min-h-9"
+        :disabled="saving"
+        @click="proposal = ''"
+      >
+        Abbrechen
+      </UButton>
     </template>
     <p v-else-if="!topics.length" class="text-muted-foreground">Keine Qualifikationen hinterlegt.</p>
     <template v-else>
       <div class="flex flex-wrap items-center gap-2">
-        <Select
-          v-model="topic"
+        <USelect
+          :model-value="toSelectValue(topic)"
+          :items="topicItems"
+          value-key="value"
+          label-key="label"
           aria-label="Qualifikation prüfen"
           class="min-w-48 flex-1"
           :disabled="downloading || saving"
-        >
-          <option value="">Qualifikation auswählen</option>
-          <option v-for="item in topics" :key="item.id" :value="item.id">
-            {{ item.title }}{{ item.archived ? ' (archiviert)' : '' }}
-          </option>
-        </Select>
-        <Button
+          @update:model-value="topic = fromSelectValue($event)"
+        />
+        <UButton
           v-if="topic"
           type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          icon="i-lucide-history"
+          class="min-h-9 rounded-full"
           :disabled="historyLoading"
           @click="openHistory(topic)"
         >
-          <History class="size-4" aria-hidden="true" />
           Verlauf
-        </Button>
+        </UButton>
       </div>
       <p v-if="topic && loading" role="status">Freigabe wird geprüft …</p>
       <PeopleQualificationReview
@@ -338,67 +358,79 @@ async function download() {
       @select="proposal = $event"
     />
     <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
-    <Dialog
+    <UModal
       v-if="historyOpen"
       :open="historyOpen"
       title="Qualifikationsverlauf"
       :description="historyTopicTitle"
-      class="w-[min(42rem,calc(100%-2rem))]"
+      :ui="{ content: 'w-[min(42rem,calc(100%-2rem))] sm:max-w-none' }"
       @update:open="!$event && closeHistory()"
     >
-      <div class="grid gap-3 text-sm">
-        <AsyncState v-if="historyError" :state="historyError" @retry="loadHistory(false)" />
-        <AsyncState v-else-if="historyLoading && !historyItems.length" state="loading" />
-        <AsyncState
-          v-else-if="!historyItems.length"
-          state="empty"
-          message="Noch keine Verlaufseinträge vorhanden."
-        />
-        <ul v-else class="divide-y divide-hairline/80 rounded-xl border border-hairline bg-surface-muted/30">
-          <li v-for="entry in historyItems" :key="entry.id" class="grid gap-1.5 p-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <Badge
-                  :variant="entry.verified ? 'success' : entry.verified === false ? 'warning' : 'outline'"
-                >
-                  {{ actionLabels[entry.action] ?? entry.action }}
-                </Badge>
-                <span class="text-xs text-muted-foreground tabular-nums">v{{ entry.version }}</span>
+      <template #body>
+        <div class="grid gap-3 text-sm">
+          <AsyncState v-if="historyError" :state="historyError" @retry="loadHistory(false)" />
+          <AsyncState v-else-if="historyLoading && !historyItems.length" state="loading" />
+          <AsyncState
+            v-else-if="!historyItems.length"
+            state="empty"
+            message="Noch keine Verlaufseinträge vorhanden."
+          />
+          <ul
+            v-else
+            class="divide-y divide-hairline/80 rounded-xl border border-hairline bg-surface-muted/30"
+          >
+            <li v-for="entry in historyItems" :key="entry.id" class="grid gap-1.5 p-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <UBadge
+                    :color="entry.verified ? 'success' : entry.verified === false ? 'warning' : 'neutral'"
+                    :variant="entry.verified === null ? 'outline' : 'subtle'"
+                  >
+                    {{ actionLabels[entry.action] ?? entry.action }}
+                  </UBadge>
+                  <span class="text-xs text-muted-foreground tabular-nums">v{{ entry.version }}</span>
+                </div>
+                <time class="text-xs text-muted-foreground tabular-nums" :datetime="entry.created_at">
+                  {{ formatDateTimeDe(entry.created_at) }}
+                </time>
               </div>
-              <time class="text-xs text-muted-foreground tabular-nums" :datetime="entry.created_at">
-                {{ formatDateTimeDe(entry.created_at) }}
-              </time>
-            </div>
-            <p v-if="entry.actor_name" class="text-xs text-muted-foreground wrap-anywhere">
-              Durch: {{ entry.actor_name }}
-            </p>
-            <p v-if="entry.valid_until" class="text-xs text-muted-foreground tabular-nums">
-              Gültig bis: {{ formatDateTimeDe(entry.valid_until) }}
-            </p>
-            <p v-if="entry.basis" class="text-xs wrap-anywhere">{{ entry.basis }}</p>
-          </li>
-        </ul>
-        <Alert v-if="historyError && historyItems.length" tone="destructive">
-          Weitere Einträge konnten nicht geladen werden.
-        </Alert>
-        <Button
-          v-if="historyMore"
-          type="button"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="justify-self-start"
-          :disabled="historyLoading"
-          @click="loadHistory(true)"
-        >
-          {{ historyLoading ? 'Wird geladen …' : 'Ältere Einträge laden' }}
-        </Button>
-      </div>
-      <template #footer>
-        <div class="flex justify-end">
-          <Button type="button" variant="outline" shape="pill" @click="closeHistory">Schließen</Button>
+              <p v-if="entry.actor_name" class="text-xs text-muted-foreground wrap-anywhere">
+                Durch: {{ entry.actor_name }}
+              </p>
+              <p v-if="entry.valid_until" class="text-xs text-muted-foreground tabular-nums">
+                Gültig bis: {{ formatDateTimeDe(entry.valid_until) }}
+              </p>
+              <p v-if="entry.basis" class="text-xs wrap-anywhere">{{ entry.basis }}</p>
+            </li>
+          </ul>
+          <UAlert
+            v-if="historyError && historyItems.length"
+            color="error"
+            variant="subtle"
+            role="alert"
+            description="Weitere Einträge konnten nicht geladen werden."
+          />
+          <UButton
+            v-if="historyMore"
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            class="min-h-9 justify-self-start rounded-full"
+            :disabled="historyLoading"
+            @click="loadHistory(true)"
+          >
+            {{ historyLoading ? 'Wird geladen …' : 'Ältere Einträge laden' }}
+          </UButton>
         </div>
       </template>
-    </Dialog>
+      <template #footer>
+        <div class="flex w-full justify-end">
+          <UButton type="button" color="neutral" variant="outline" class="rounded-full" @click="closeHistory">
+            Schließen
+          </UButton>
+        </div>
+      </template>
+    </UModal>
   </section>
 </template>

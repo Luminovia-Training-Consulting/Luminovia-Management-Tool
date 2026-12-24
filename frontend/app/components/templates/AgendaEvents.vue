@@ -1,21 +1,13 @@
 <script setup lang="ts">
-import { Download, Trash2, X } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
+import { selectItem } from '~/lib/select-items'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 const AgendaInvites = defineAsyncComponent(() => import('./AgendaInvites.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
@@ -48,6 +40,13 @@ const zones = computed(() => [
     ...Intl.supportedValuesOf('timeZone'),
   ]),
 ])
+const zoneItems = computed(() => zones.value.map((name) => selectItem(name, name)))
+const statusFilterItems: Array<{ label: string; value: 'all' | 'published' | 'draft' | 'archived' }> = [
+  { label: 'Alle Status', value: 'all' },
+  { label: 'Veröffentlicht', value: 'published' },
+  { label: 'Entwurf', value: 'draft' },
+  { label: 'Archiviert', value: 'archived' },
+]
 const deleteTarget = shallowRef<GlobalEvent>()
 const deletionAbort = new AbortController()
 onScopeDispose(() => deletionAbort.abort())
@@ -267,34 +266,67 @@ function replay() {
 <template>
   <div class="grid gap-3 text-sm">
     <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
-    <Button v-if="warning && pending" variant="outline" @click="replay">Unverändert erneut senden</Button>
+    <UButton
+      v-if="warning && pending"
+      type="button"
+      color="neutral"
+      variant="outline"
+      class="rounded-full"
+      @click="replay"
+      >Unverändert erneut senden</UButton
+    >
     <AsyncState v-if="!value" :state="status" @retry="reload" />
     <fieldset v-else :disabled="busy || !!warning" class="grid min-w-0 gap-3">
       <template v-if="mode">
-        <Button variant="ghost" @click="choose()">Zur Veranstaltungsübersicht</Button>
+        <UButton type="button" color="neutral" variant="ghost" class="rounded-full" @click="choose()"
+          >Zur Veranstaltungsübersicht</UButton
+        >
         <h3 v-if="selected" class="wrap-anywhere font-semibold">{{ selected.title }}</h3>
         <AgendaInvites v-if="mode === 'invite'" :event="selected" />
         <form v-else class="grid min-w-0 gap-3" @submit.prevent="submit">
           <template v-if="form">
-            <label>Titel<Input v-model="form.title" required maxlength="200" /></label>
-            <label>Beschreibung<Textarea v-model="form.description" maxlength="8000" /></label>
-            <label>HTTPS-Link<Input v-model="form.link_url" type="url" maxlength="2000" /></label>
-            <label
+            <label class="grid gap-1">Titel<UInput v-model="form.title" required maxlength="200" /></label>
+            <label class="grid gap-1"
+              >Beschreibung<UTextarea v-model="form.description" maxlength="8000" class="w-full"
+            /></label>
+            <label class="grid gap-1"
+              >HTTPS-Link<UInput v-model="form.link_url" type="url" maxlength="2000"
+            /></label>
+            <label class="grid gap-1"
               >Zeitzone
-              <Select v-model="form.time_zone" required>
-                <option v-for="name in zones" :key="name" :value="name">{{ name }}</option>
-              </Select>
+              <USelect
+                v-model="form.time_zone"
+                :items="zoneItems"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+                required
+              />
             </label>
-            <label>Beginn<Input v-model="form.starts_at" type="datetime-local" required /></label>
-            <label>Ende<Input v-model="form.ends_at" type="datetime-local" required /></label>
-            <Alert v-if="invalid" tone="destructive">Bitte Titel, Link und Zeitangaben prüfen.</Alert>
+            <label class="grid gap-1"
+              >Beginn<UInput v-model="form.starts_at" type="datetime-local" required
+            /></label>
+            <label class="grid gap-1"
+              >Ende<UInput v-model="form.ends_at" type="datetime-local" required
+            /></label>
+            <UAlert
+              v-if="invalid"
+              color="error"
+              variant="subtle"
+              role="alert"
+              description="Bitte Titel, Link und Zeitangaben prüfen."
+            />
           </template>
           <p v-else>Diese Aktion für die gesamte Veranstaltung bestätigen?</p>
-          <Button type="submit">{{ labels[mode] }}</Button>
+          <UButton type="submit" color="primary" variant="solid" class="rounded-full">{{
+            labels[mode]
+          }}</UButton>
         </form>
       </template>
       <template v-else>
-        <Button @click="choose('save')">Veranstaltung anlegen</Button>
+        <UButton type="button" color="primary" variant="solid" class="rounded-full" @click="choose('save')"
+          >Veranstaltung anlegen</UButton
+        >
         <form class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end" @submit.prevent="search">
           <label class="grid gap-1"
             >{{
@@ -309,35 +341,39 @@ function replay() {
               maxlength="100"
             />
           </label>
-          <Select v-model="statusFilter" aria-label="Status filtern">
-            <option value="all">Alle Status</option>
-            <option value="published">Veröffentlicht</option>
-            <option value="draft">Entwurf</option>
-            <option value="archived">Archiviert</option>
-          </Select>
-          <Button type="submit" variant="outline">Suchen</Button>
+          <USelect
+            v-model="statusFilter"
+            :items="statusFilterItems"
+            value-key="value"
+            label-key="label"
+            aria-label="Status filtern"
+          />
+          <UButton type="submit" color="neutral" variant="outline" class="rounded-full">Suchen</UButton>
         </form>
         <div
           v-if="filter.trim() || query || statusFilter !== 'all'"
           class="flex flex-wrap items-center gap-1.5"
         >
-          <Button
+          <UButton
             v-if="filter.trim() || query"
+            type="button"
             size="sm"
-            variant="secondary"
-            shape="pill"
-            class="h-7 gap-1 px-2.5 text-xs"
+            color="neutral"
+            variant="soft"
+            trailing-icon="i-lucide-x"
+            class="h-7 min-h-0 rounded-full px-2.5 text-xs"
             @click="((filter = ''), (query = ''))"
           >
             Suche: {{ filter.trim() || query }}
-            <X class="size-3" aria-hidden="true" />
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="statusFilter !== 'all'"
+            type="button"
             size="sm"
-            variant="secondary"
-            shape="pill"
-            class="h-7 gap-1 px-2.5 text-xs"
+            color="neutral"
+            variant="soft"
+            trailing-icon="i-lucide-x"
+            class="h-7 min-h-0 rounded-full px-2.5 text-xs"
             @click="statusFilter = 'all'"
           >
             Status:
@@ -348,18 +384,18 @@ function replay() {
                   ? 'Entwurf'
                   : 'Archiviert'
             }}
-            <X class="size-3" aria-hidden="true" />
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="(filter.trim() || query) && statusFilter !== 'all'"
+            type="button"
             size="sm"
+            color="neutral"
             variant="ghost"
-            shape="pill"
-            class="h-7 px-2.5 text-xs"
+            class="h-7 min-h-0 rounded-full px-2.5 text-xs"
             @click="resetFilters"
           >
             Zurücksetzen
-          </Button>
+          </UButton>
         </div>
         <div
           v-if="filteredItems.length"
@@ -370,151 +406,249 @@ function replay() {
           <span class="font-medium text-muted-foreground tabular-nums"
             >{{ selectedIds.length }} ausgewählt</span
           >
-          <Button size="sm" variant="outline" shape="pill" @click="selectAllVisible">Alle auswählen</Button>
-          <Button v-if="selectedIds.length" size="sm" variant="ghost" shape="pill" @click="clearSelection">
+          <UButton
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            @click="selectAllVisible"
+            >Alle auswählen</UButton
+          >
+          <UButton
+            v-if="selectedIds.length"
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            class="rounded-full"
+            @click="clearSelection"
+          >
             Auswahl aufheben
-          </Button>
-          <Button size="sm" variant="outline" shape="pill" @click="exportEventsCsv(selectedIds.length > 0)">
-            <Download class="size-3.5" aria-hidden="true" />
+          </UButton>
+          <UButton
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportEventsCsv(selectedIds.length > 0)"
+          >
             {{ selectedIds.length ? `CSV (${selectedIds.length})` : 'CSV' }}
-          </Button>
-          <Button size="sm" variant="outline" shape="pill" @click="exportEventsIcs(selectedIds.length > 0)">
-            <Download class="size-3.5" aria-hidden="true" />
+          </UButton>
+          <UButton
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportEventsIcs(selectedIds.length > 0)"
+          >
             {{ selectedIds.length ? `ICS (${selectedIds.length})` : 'ICS' }}
-          </Button>
+          </UButton>
           <template v-if="selectedIds.length">
-            <Button
+            <UButton
+              type="button"
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="!bulkPublishable.length"
               @click="runBulk('publish')"
             >
               Veröffentlichen ({{ bulkPublishable.length }})
-            </Button>
-            <Button
+            </UButton>
+            <UButton
+              type="button"
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="!bulkUnpublishable.length"
               @click="confirmBulkAction = 'unpublish'"
             >
               Zurücknehmen ({{ bulkUnpublishable.length }})
-            </Button>
-            <Button
+            </UButton>
+            <UButton
+              type="button"
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="!bulkArchivable.length"
               @click="confirmBulkAction = 'archive'"
             >
               Archivieren ({{ bulkArchivable.length }})
-            </Button>
-            <Button
+            </UButton>
+            <UButton
               v-if="bulkRecoverable.length"
+              type="button"
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               @click="runBulk('recover')"
             >
               Wiederherstellen ({{ bulkRecoverable.length }})
-            </Button>
+            </UButton>
           </template>
         </div>
         <p v-if="!filteredItems.length">Keine passenden Veranstaltungen.</p>
         <article v-for="row in filteredItems" :key="row.id" class="grid gap-2 border-t pt-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex min-w-0 items-center gap-2">
-              <Checkbox
-                class="min-h-6 shrink-0 gap-0"
+              <UCheckbox
+                class="min-h-6 shrink-0"
                 :model-value="selectedIds.includes(row.id)"
                 :aria-label="row.title + ' auswählen'"
-                @update:model-value="toggleSelect(row.id, Boolean($event))"
+                @update:model-value="toggleSelect(row.id, $event === true)"
               />
               <h3 class="wrap-anywhere font-semibold">{{ row.title }}</h3>
             </div>
-            <Badge :variant="row.archived_at ? 'neutral' : row.published ? 'success' : 'secondary'">
+            <UBadge
+              :color="!row.archived_at && row.published ? 'success' : 'neutral'"
+              :variant="!row.archived_at && !row.published ? 'soft' : 'subtle'"
+            >
               {{ row.archived_at ? 'Archiviert' : row.published ? 'Veröffentlicht' : 'Entwurf' }}
-            </Badge>
+            </UBadge>
           </div>
           <p class="tabular-nums text-muted-foreground">
             {{ courseTime(row.starts_at, row.time_zone) }} · {{ row.time_zone }}
           </p>
           <div class="flex flex-wrap gap-2">
-            <Button v-if="row.archived_at" variant="outline" @click="choose('recover', row)"
-              >Wiederherstellen</Button
+            <UButton
+              v-if="row.archived_at"
+              type="button"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              @click="choose('recover', row)"
+              >Wiederherstellen</UButton
             >
             <template v-else>
-              <Button variant="outline" size="sm" @click="choose('save', row)">Bearbeiten</Button>
-              <Button
+              <UButton
+                type="button"
+                color="neutral"
                 variant="outline"
                 size="sm"
+                class="rounded-full"
+                @click="choose('save', row)"
+                >Bearbeiten</UButton
+              >
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                class="rounded-full"
                 @click="choose(row.published ? 'unpublish' : 'publish', row)"
-                >{{ row.published ? 'Veröffentlichung zurücknehmen' : 'Veröffentlichen' }}</Button
+                >{{ row.published ? 'Veröffentlichung zurücknehmen' : 'Veröffentlichen' }}</UButton
               >
-              <Button
+              <UButton
                 v-if="row.published && Date.parse(row.ends_at) > Date.now()"
+                type="button"
+                color="neutral"
                 variant="outline"
                 size="sm"
+                class="rounded-full"
                 @click="choose('invite', row)"
-                >Einladungen verwalten</Button
+                >Einladungen verwalten</UButton
               >
-              <Button variant="ghost" size="sm" @click="choose('archive', row)">Archivieren</Button></template
+              <UButton
+                type="button"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                class="rounded-full"
+                @click="choose('archive', row)"
+                >Archivieren</UButton
+              ></template
             >
-            <Button
+            <UButton
               v-if="isAdmin && deletionCtx"
+              type="button"
+              color="error"
               variant="ghost"
               size="sm"
-              class="text-danger hover:bg-danger/10"
+              icon="i-lucide-trash-2"
+              class="rounded-full"
               @click="deleteTarget = row"
             >
-              <Trash2 class="size-4" aria-hidden="true" />
               Endgültig löschen
-            </Button>
+            </UButton>
           </div>
         </article>
-        <Button v-if="pages.length" variant="outline" @click="pages = pages.slice(0, -1)">Zurück</Button>
-        <Button v-if="value.next_cursor" variant="outline" @click="pages = [...pages, value.next_cursor]"
-          >Weiter</Button
+        <UButton
+          v-if="pages.length"
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          @click="pages = pages.slice(0, -1)"
+          >Zurück</UButton
+        >
+        <UButton
+          v-if="value.next_cursor"
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          @click="pages = [...pages, value.next_cursor]"
+          >Weiter</UButton
         >
       </template>
     </fieldset>
-    <Dialog
+    <UModal
       v-if="confirmBulkAction"
       :open="!!confirmBulkAction"
+      :dismissible="!busy"
+      :close="!busy"
       :title="
         confirmBulkAction === 'unpublish' ? 'Veröffentlichung zurücknehmen' : 'Veranstaltungen archivieren'
       "
       :description="`${confirmBulkTargets.length} ausgewählte Veranstaltung(en).`"
-      @update:open="!$event && (confirmBulkAction = null)"
+      @update:open="!$event && !busy && (confirmBulkAction = null)"
     >
-      <div class="grid gap-3 text-sm">
-        <p>
-          {{
-            confirmBulkAction === 'unpublish'
-              ? `Möchtest du die Veröffentlichung für ${confirmBulkTargets.length} Veranstaltung(en) zurücknehmen?`
-              : `Möchtest du ${confirmBulkTargets.length} Veranstaltung(en) archivieren?`
-          }}
-        </p>
-        <ul
-          class="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-hairline/70 bg-surface-muted/40 p-2.5 text-xs"
-        >
-          <li v-for="row in confirmBulkTargets.slice(0, 8)" :key="row.id" class="truncate">
-            {{ row.title }}
-          </li>
-          <li v-if="confirmBulkTargets.length > 8" class="text-muted-foreground">
-            + {{ confirmBulkTargets.length - 8 }} weitere
-          </li>
-        </ul>
-      </div>
+      <template #body>
+        <div class="grid gap-3 text-sm">
+          <p>
+            {{
+              confirmBulkAction === 'unpublish'
+                ? `Möchtest du die Veröffentlichung für ${confirmBulkTargets.length} Veranstaltung(en) zurücknehmen?`
+                : `Möchtest du ${confirmBulkTargets.length} Veranstaltung(en) archivieren?`
+            }}
+          </p>
+          <ul
+            class="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-hairline/70 bg-surface-muted/40 p-2.5 text-xs"
+          >
+            <li v-for="row in confirmBulkTargets.slice(0, 8)" :key="row.id" class="truncate">
+              {{ row.title }}
+            </li>
+            <li v-if="confirmBulkTargets.length > 8" class="text-muted-foreground">
+              + {{ confirmBulkTargets.length - 8 }} weitere
+            </li>
+          </ul>
+        </div>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulkAction = null">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="confirmBulkAction = null"
+          >
             Abbrechen
-          </Button>
-          <Button
-            :variant="confirmBulkAction === 'archive' ? 'destructive' : 'default'"
-            shape="pill"
+          </UButton>
+          <UButton
+            type="button"
+            :color="confirmBulkAction === 'archive' ? 'error' : 'primary'"
+            variant="solid"
+            class="rounded-full"
             :disabled="busy || !confirmBulkTargets.length"
             @click="
               () => {
@@ -525,10 +659,10 @@ function replay() {
             "
           >
             {{ confirmBulkAction === 'unpublish' ? 'Zurücknehmen bestätigen' : 'Archivieren bestätigen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
     <PermanentDeletionDialog
       v-if="deleteTarget && deletionCtx"
       :open="!!deleteTarget"

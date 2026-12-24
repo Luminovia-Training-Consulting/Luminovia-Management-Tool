@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronDown } from 'lucide-vue-next'
 import AgendaSummary from '~/components/molecules/AgendaSummary.vue'
-import Button from '~/components/ui/Button.vue'
 import type { Appointment } from '~/lib/agenda'
 import { tone, tones, type Palette } from '~/lib/agenda-display'
 import { getDateTimeFormatter } from '~/lib/format-cache'
@@ -41,60 +39,64 @@ function colours(item: Appointment) {
           <span class="w-1.5 self-stretch" :class="colours(item).dot" aria-hidden="true" />
           <div class="flex min-w-0 flex-1 flex-wrap items-center">
             <template v-if="item.run">
-              <Button
-                as-child
+              <UButton
+                :to="{ path: '/courses', query: { run: item.run, view: 'course' } }"
+                color="neutral"
                 variant="ghost"
-                class="h-auto min-w-0 flex-1 justify-start gap-3 rounded-none px-4 py-3.5 text-left whitespace-normal"
+                class="h-auto min-w-0 flex-1 justify-start gap-3 rounded-none px-4 py-3.5 text-left font-normal whitespace-normal"
               >
-                <NuxtLink :to="{ path: '/courses', query: { run: item.run, view: 'course' } }">
-                  <AgendaSummary
-                    :item="item"
-                    :accent="colours(item).border"
-                    :time="time"
-                    :end-date="endDate"
-                    :course="!item.job"
-                  />
-                </NuxtLink>
-              </Button>
-              <Button
+                <AgendaSummary
+                  :item="item"
+                  :accent="colours(item).border"
+                  :time="time"
+                  :end-date="endDate"
+                  :course="!item.job"
+                />
+              </UButton>
+              <UButton
                 v-if="item.job && canOpenOrders"
-                as-child
+                :to="{ path: '/orders', query: { job: item.job } }"
+                color="neutral"
                 variant="outline"
                 size="sm"
                 class="mr-2 mb-2 ml-4 shrink-0 rounded-full sm:mb-0 sm:ml-0"
               >
-                <NuxtLink :to="{ path: '/orders', query: { job: item.job } }">Auftrag öffnen</NuxtLink>
-              </Button>
-              <Button
+                Auftrag öffnen
+              </UButton>
+              <UButton
                 v-if="!compact"
                 type="button"
+                color="neutral"
                 variant="ghost"
-                size="icon-sm"
-                shape="pill"
-                class="mr-2 shrink-0"
+                size="sm"
+                square
+                icon="i-lucide-chevron-down"
+                :ui="{ leadingIcon: 'text-muted-foreground' }"
+                class="mr-2 min-h-0 size-9 shrink-0 rounded-full"
                 aria-label="Details einblenden"
                 @click="$emit('select', item)"
-              >
-                <ChevronDown class="size-4 text-muted-foreground" aria-hidden="true" />
-              </Button>
+              />
             </template>
             <template v-else>
-              <Button
+              <UButton
+                type="button"
+                color="neutral"
                 variant="ghost"
-                class="h-auto min-w-0 flex-1 justify-start gap-3 rounded-none px-4 py-3.5 text-left whitespace-normal"
+                class="h-auto min-w-0 flex-1 justify-start gap-3 rounded-none px-4 py-3.5 text-left font-normal whitespace-normal"
                 @click="$emit('select', item)"
               >
                 <AgendaSummary :item="item" :accent="colours(item).border" :time="time" :end-date="endDate" />
-              </Button>
-              <Button
+              </UButton>
+              <UButton
                 v-if="item.job && canOpenOrders"
-                as-child
+                :to="{ path: '/orders', query: { job: item.job } }"
+                color="neutral"
                 variant="outline"
                 size="sm"
                 class="mr-3 mb-2 ml-4 shrink-0 rounded-full sm:mb-0 sm:ml-0"
               >
-                <NuxtLink :to="{ path: '/orders', query: { job: item.job } }">Auftrag öffnen</NuxtLink>
-              </Button>
+                Auftrag öffnen
+              </UButton>
             </template>
           </div>
         </div>

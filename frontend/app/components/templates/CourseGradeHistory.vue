@@ -5,7 +5,6 @@ import { readHistory, markText } from '~/lib/course-gradebook'
 import type { CourseWorkspace } from '~/lib/course-workspace'
 import { courseTime } from '~/lib/course-library'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
 const props = defineProps<{ room: CourseWorkspace; user: string | null }>()
 const before = ref<number | null>(null)
 const open = ref(false)
@@ -20,9 +19,9 @@ function toggle() {
 }
 </script>
 <template>
-  <Button variant="ghost" :aria-expanded="open" @click="toggle">{{
+  <UButton color="neutral" variant="ghost" :aria-expanded="open" @click="toggle">{{
     open ? 'Verlauf schließen' : 'Verlauf anzeigen'
-  }}</Button>
+  }}</UButton>
   <template v-if="open">
     <AsyncState v-if="!value" :state="status" @retry="reload" />
     <template v-else
@@ -30,10 +29,12 @@ function toggle() {
         {{ courseTime(mark.published_at, room.zone ?? null) }} · {{ markText(mark) }} · Version
         {{ mark.revision }} {{ mark.reason }}
       </p>
-      <Button v-if="value.next_before" variant="outline" @click="before = value.next_before"
-        >Ältere Versionen</Button
+      <UButton v-if="value.next_before" color="neutral" variant="outline" @click="before = value.next_before"
+        >Ältere Versionen</UButton
       >
-      <Button v-if="before" variant="ghost" @click="before = null">Neueste Versionen</Button>
+      <UButton v-if="before" color="neutral" variant="ghost" @click="before = null"
+        >Neueste Versionen</UButton
+      >
     </template>
   </template>
 </template>

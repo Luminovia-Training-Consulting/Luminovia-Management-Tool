@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Button from '~/components/ui/Button.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { invoiceDate, money } from '~/lib/finance'
 import type { CustomerCreditNote, CustomerSettlement, SettlementInvoice } from '~/lib/finance-ledger-schema'
+import { portalCardClass } from '~/lib/tones'
 
 defineProps<{
   invoice?: SettlementInvoice
@@ -44,21 +42,21 @@ const totals = {
   outstanding_total: 'Offen',
   refund_due_total: 'Erstattung fällig',
 }
-function statusVariant(status: CustomerSettlement['status']) {
+function statusColor(status: CustomerSettlement['status']) {
   if (status === 'settled' || status === 'refunded') return 'success'
   if (status === 'fully_credited') return 'info'
   if (status === 'partially_paid' || status === 'refund_due') return 'warning'
-  return 'secondary'
+  return 'neutral'
 }
 </script>
 
 <template>
-  <Card accent="yellow" class="space-y-3 rounded-xl p-4">
+  <UCard :class="[portalCardClass({ accent: 'yellow' }), 'rounded-xl']" :ui="{ body: 'space-y-3 p-4' }">
     <div class="flex flex-wrap items-center gap-2">
       <h3 class="font-display font-semibold tracking-tight">
         {{ invoice?.organisation_name ?? invoice?.number }}
       </h3>
-      <Badge :variant="statusVariant(data.status)">{{ statuses[data.status] }}</Badge>
+      <UBadge :color="statusColor(data.status)" variant="soft">{{ statuses[data.status] }}</UBadge>
     </div>
     <dl class="divide-y divide-hairline/60">
       <div v-for="(label, key) in totals" :key="key" class="flex flex-wrap justify-between gap-2 py-1.5">
@@ -66,7 +64,7 @@ function statusVariant(status: CustomerSettlement['status']) {
         <dd class="font-medium tabular-nums">{{ money(data[key], data.currency) }}</dd>
       </div>
     </dl>
-  </Card>
+  </UCard>
   <template v-if="manager">
     <ExportButton
       v-if="showInvoicePdf"
@@ -98,12 +96,17 @@ function statusVariant(status: CustomerSettlement['status']) {
       </div>
       <InfiniteSentinel v-if="more && !busy" @visible="emit('loadMore')" />
       <div class="flex flex-wrap gap-2">
-        <Button variant="tinted" shape="pill" :disabled="busy" @click="emit('openRegister')"
-          >Gutschrift erfassen</Button
+        <UButton
+          color="primary"
+          variant="soft"
+          class="rounded-full ring-1 ring-inset ring-primary/25"
+          :disabled="busy"
+          @click="emit('openRegister')"
+          >Gutschrift erfassen</UButton
         >
       </div>
     </div>
-    <Disclosure label="Buchungsverlauf">
+    <PortalDisclosure label="Buchungsverlauf">
       <ul class="divide-y divide-hairline/80 py-2 tabular-nums">
         <li v-for="item in data.payments ?? invoice?.payments" :key="item.id" class="py-2">
           Zahlung {{ item.reverses_id || item.voided_at ? '(Storno)' : '' }} · {{ item.reference }} ·
@@ -118,6 +121,6 @@ function statusVariant(status: CustomerSettlement['status']) {
           {{ money(item.amount, data.currency) }}
         </li>
       </ul>
-    </Disclosure>
+    </PortalDisclosure>
   </template>
 </template>

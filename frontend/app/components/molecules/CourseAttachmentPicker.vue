@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { shallowRef } from 'vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import { acceptedFiles } from '~/lib/document-upload'
 import type { CourseAttachment } from '~/lib/course-attachment'
-import Button from '~/components/ui/Button.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
 defineProps<{ label: string; pdf?: boolean; disabled: boolean }>()
 defineEmits<{ upload: [candidate: CourseAttachment] }>()
 const candidate = shallowRef<CourseAttachment>()
@@ -13,7 +12,7 @@ function choose(file: File) {
 </script>
 <template>
   <div class="grid min-w-0 gap-2">
-    <FilePicker
+    <PortalFilePicker
       :disabled="disabled"
       :label="label"
       :accept="pdf ? '.pdf,application/pdf' : acceptedFiles"
@@ -31,9 +30,14 @@ function choose(file: File) {
       >
         Bitte eine PDF-Datei auswählen.
       </p>
-      <Button v-else variant="outline" :disabled="disabled" @click="$emit('upload', candidate)">{{
-        label
-      }}</Button></template
+      <UButton
+        v-else
+        color="neutral"
+        variant="outline"
+        :disabled="disabled"
+        @click="$emit('upload', candidate)"
+        >{{ label }}</UButton
+      ></template
     >
   </div>
 </template>

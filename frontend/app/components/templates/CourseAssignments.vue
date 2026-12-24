@@ -10,12 +10,10 @@ const CourseAssignmentEditor = defineAsyncComponent(
 const CourseAssignmentDetail = defineAsyncComponent(
   () => import('~/components/templates/CourseAssignmentDetail.vue'),
 )
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
 import { useCourseAssignments } from '~/composables/courses/useCourseAssignments'
 import { courseTime } from '~/lib/course-library'
 import { downloadCsv } from '~/lib/csv-export'
+import { portalCardClass } from '~/lib/tones'
 import type { CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
 
 const props = withDefaults(
@@ -63,6 +61,14 @@ const {
 
 const search = ref('')
 const statusFilter = ref<'all' | 'published' | 'draft'>('all')
+const statusItems = computed(() => [
+  { label: `Alle (${projection.value?.assignments.length ?? 0})`, value: 'all' },
+  { label: 'Veröffentlicht', value: 'published' },
+  { label: 'Entwurf', value: 'draft' },
+])
+function onStatusFilterChange(value: unknown) {
+  if (value === 'all' || value === 'published' || value === 'draft') statusFilter.value = value
+}
 const filteredAssignments = computed(() => {
   const list = projection.value?.assignments ?? []
   const term = search.value.trim().toLocaleLowerCase('de')
@@ -88,16 +94,23 @@ function exportAssignmentsCsv() {
 </script>
 
 <template>
-  <Card
+  <UCard
     v-if="!opened"
     id="course-assignments"
-    accent="lilac"
-    class="flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 text-sm"
+    :class="portalCardClass({ accent: 'lilac' })"
+    :ui="{ body: 'flex flex-wrap items-center justify-between gap-3 p-4 text-sm' }"
   >
     <h3 class="font-display text-base font-semibold">Kursaufgaben</h3>
-    <Button variant="outline" shape="pill" @click="opened = true">Aufgaben öffnen</Button>
-  </Card>
-  <Card v-else id="course-assignments" accent="lilac" class="grid min-w-0 gap-4 rounded-2xl p-4 text-sm">
+    <UButton color="neutral" variant="outline" class="rounded-full" @click="opened = true"
+      >Aufgaben öffnen</UButton
+    >
+  </UCard>
+  <UCard
+    v-else
+    id="course-assignments"
+    :class="portalCardClass({ accent: 'lilac' })"
+    :ui="{ body: 'grid min-w-0 gap-4 p-4 text-sm' }"
+  >
     <AssignmentStatusHeader
       :writable="room.writable"
       :is-planning-only="isPlanningOnly"
@@ -116,11 +129,12 @@ function exportAssignmentsCsv() {
         class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center"
       >
         <SearchField v-model="search" label="Aufgaben durchsuchen" placeholder="Aufgabentitel suchen" />
-        <Select v-model="statusFilter" aria-label="Aufgabenstatus filtern">
-          <option value="all">Alle ({{ projection.assignments.length }})</option>
-          <option value="published">Veröffentlicht</option>
-          <option value="draft">Entwurf</option>
-        </Select>
+        <USelect
+          :model-value="statusFilter"
+          :items="statusItems"
+          aria-label="Aufgabenstatus filtern"
+          @update:model-value="onStatusFilterChange"
+        />
         <ExportButton format="csv" :disabled="!filteredAssignments.length" @click="exportAssignmentsCsv">
           CSV
         </ExportButton>
@@ -166,5 +180,5 @@ function exportAssignmentsCsv() {
         @error="actionError = $event"
       />
     </template>
-  </Card>
+  </UCard>
 </template>

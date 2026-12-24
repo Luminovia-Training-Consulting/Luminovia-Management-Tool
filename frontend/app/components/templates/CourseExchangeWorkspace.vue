@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { useRuntimeConfig, useRoute } from '#app'
-import { ArrowLeft } from 'lucide-vue-next'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseExchangeImport from '~/components/templates/CourseExchangeImport.vue'
+import { portalCardClass } from '~/lib/tones'
 const ExchangeExport = defineAsyncComponent(() => import('~/components/templates/ExchangeExport.vue'))
 const CourseCatalogueExportDialog = defineAsyncComponent(
   () => import('~/components/templates/CourseCatalogueExportDialog.vue'),
@@ -105,8 +103,13 @@ onScopeDispose(() => {
       description="Kursdateien, Vorlagen und Aufträge als JSON importieren oder gebündelt exportieren."
     >
       <template #actions>
-        <Button variant="outline" shape="pill" as-child
-          ><NuxtLink to="/courses"><ArrowLeft aria-hidden="true" />Kurse</NuxtLink></Button
+        <UButton
+          to="/courses"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-arrow-left"
+          class="rounded-full"
+          >Kurse</UButton
         >
       </template>
     </PageHeader>
@@ -117,15 +120,21 @@ onScopeDispose(() => {
       <aside aria-label="Exportaktionen" class="grid min-w-0 gap-4">
         <template v-if="access.scope === 'staff'">
           <ExchangeExport v-if="exportContext" :context="exportContext" :offers="access.offers" />
-          <Card v-else accent="blue" class="grid gap-3 rounded-2xl"
+          <UCard v-else :class="portalCardClass({ accent: 'blue' })" :ui="{ body: 'grid gap-3' }"
             ><h3 class="font-display text-base font-semibold tracking-tight">JSON exportieren</h3>
             <p class="text-sm text-muted-foreground">
               Vorlagen, Durchführungen und Aufträge mit ausgewählten Anhängen herunterladen.
             </p>
-            <Button variant="accent" shape="pill" @click="showExport = true">Export öffnen</Button></Card
+            <UButton
+              color="warning"
+              variant="soft"
+              class="rounded-full border border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
+              @click="showExport = true"
+              >Export öffnen</UButton
+            ></UCard
           >
         </template>
-        <Card accent="mint" class="grid gap-3 rounded-2xl">
+        <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid gap-3' }">
           <h3 class="font-display text-base font-semibold tracking-tight">Katalogexport (JSON)</h3>
           <p class="text-sm text-muted-foreground">
             {{
@@ -135,7 +144,7 @@ onScopeDispose(() => {
             }}
           </p>
           <CourseCatalogueExportDialog :actor="session?.user.id" variant="tinted" />
-        </Card>
+        </UCard>
       </aside>
     </div>
   </div>

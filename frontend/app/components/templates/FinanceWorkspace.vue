@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { ReceiptText } from 'lucide-vue-next'
+import type { TabsItem } from '@nuxt/ui'
 import { z } from 'zod'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import ActiveFilterChips, { type ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import FinanceWorkspaceHeader from '~/components/molecules/FinanceWorkspaceHeader.vue'
-import Sheet from '~/components/ui/Sheet.vue'
-import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 const FinanceEarnings = defineAsyncComponent(() => import('~/components/organisms/FinanceEarnings.vue'))
 const FinanceSettlementJournalCard = defineAsyncComponent(
   () => import('~/components/organisms/FinanceSettlementJournalCard.vue'),
@@ -24,11 +23,7 @@ const FinanceExpenses = defineAsyncComponent(() => import('~/components/template
 const FinanceReviews = defineAsyncComponent(() => import('~/components/templates/FinanceReviews.vue'))
 const FinanceSeries = defineAsyncComponent(() => import('~/components/templates/FinanceSeries.vue'))
 const FinanceTimesheets = defineAsyncComponent(() => import('~/components/templates/FinanceTimesheets.vue'))
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import { portalCardClass } from '~/lib/tones'
 import { useFinanceWorkspace } from '~/composables/useFinanceWorkspace'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -161,20 +156,21 @@ const journalPeriodValid = computed(
   () => settlementJournalPeriodSchema.safeParse({ p_from: journalFrom.value, p_to: journalTo.value }).success,
 )
 
-const workspaceTabs = computed<TabItem[]>(() => {
-  const list: TabItem[] = [{ value: 'overview', label: 'Übersicht & Rechnungen' }]
+const workspaceTabs = computed<TabsItem[]>(() => {
+  const list: TabsItem[] = [{ value: 'overview', slot: 'overview', label: 'Übersicht & Rechnungen' }]
   if (canAccessSubModules.value) {
-    list.push({ value: 'expenses', label: 'Auslagen' })
+    list.push({ value: 'expenses', slot: 'expenses', label: 'Auslagen' })
     list.push({
       value: 'reviews',
+      slot: 'reviews',
       label: mode.value === 'staff' ? 'Offene Prüfungen' : 'Meine Klärungen',
     })
   } else if (reviewRequest.value !== undefined) {
-    list.push({ value: 'reviews', label: 'Offene Prüfungen' })
+    list.push({ value: 'reviews', slot: 'reviews', label: 'Offene Prüfungen' })
   }
-  list.push({ value: 'timesheets', label: 'Stundennachweise' })
+  list.push({ value: 'timesheets', slot: 'timesheets', label: 'Stundennachweise' })
   if (canViewSettlementJournal.value) {
-    list.push({ value: 'journal', label: 'Abrechnungsjournal' })
+    list.push({ value: 'journal', slot: 'journal', label: 'Abrechnungsjournal' })
   }
   return list
 })
@@ -232,8 +228,7 @@ function onTopExportSelect(format: FinanceExportOption) {
   else if (format === 'print') printSummary()
 }
 
-function onTabChange(next: string | undefined) {
-  if (!next) return
+function onTabChange(next: string | number) {
   if (
     next === 'overview' ||
     next === 'expenses' ||
@@ -630,7 +625,7 @@ onScopeDispose(() => {
       @switch-mode="switchMode"
       @refresh="refresh(mode)"
     />
-    <Alert v-if="saved" tone="success">{{ saved }}</Alert>
+    <UAlert v-if="saved" color="success" variant="soft" role="status" :title="saved" />
     <FinanceSeries
       v-if="series"
       :mode="mode"
@@ -647,38 +642,43 @@ onScopeDispose(() => {
       @close="closePanel"
       @saved="receipt"
     />
-    <Sheet
+    <USlideover
       :open="!!reconciling"
       title="Auftrag abrechnen und abgleichen"
       :description="reconciling?.title"
       @update:open="!$event && closeReconciliation()"
     >
-      <FinanceReconciliation
-        :report="reconciliationReport"
-        :loading="reconciliationLoading"
-        :failure="reconciliationError"
-        @retry="reconciling && openReconciliation(reconciling)"
-      />
-    </Sheet>
+      <template #body>
+        <FinanceReconciliation
+          :report="reconciliationReport"
+          :loading="reconciliationLoading"
+          :failure="reconciliationError"
+          @retry="reconciling && openReconciliation(reconciling)"
+        />
+      </template>
+    </USlideover>
     <div class="flex flex-wrap items-center justify-between gap-2 print:hidden">
       <div class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           v-if="mode === 'personal'"
-          variant="tinted"
-          shape="pill"
+          color="primary"
+          variant="soft"
           size="sm"
+          icon="i-lucide-receipt-text"
+          class="rounded-full ring-1 ring-inset ring-primary/25"
           @click="series = 'personal'"
         >
-          <ReceiptText aria-hidden="true" />Teil- und Schlussrechnungen
-        </Button>
+          Teil- und Schlussrechnungen
+        </UButton>
       </div>
       <FinanceExportMenu :options="topExportOptions" @select="onTopExportSelect" />
     </div>
-    <Tabs
+    <UTabs
       :model-value="activeTab"
       :items="workspaceTabs"
-      label="Finanzansicht"
-      content-class="space-y-5 pt-1"
+      aria-label="Finanzansicht"
+      class="w-full min-w-0"
+      :ui="{ content: 'space-y-5 pt-1' }"
       @update:model-value="onTabChange"
     >
       <template #overview>
@@ -695,14 +695,23 @@ onScopeDispose(() => {
             @reset="resetDrilldown"
           />
           <div v-if="agingSummaries.length || unbilledBacklog.length" class="grid gap-4 lg:grid-cols-2">
-            <Card v-if="agingSummaries.length" accent="peach" class="space-y-3 rounded-2xl p-4">
+            <UCard
+              v-if="agingSummaries.length"
+              :class="[portalCardClass({ accent: 'peach' }), 'rounded-2xl']"
+              :ui="{ body: 'space-y-3 p-4' }"
+            >
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h3 class="font-display text-sm font-semibold tracking-tight">
                   Fälligkeiten &amp; DSO (geladene Rechnungen)
                 </h3>
-                <Badge v-if="agingSummaries[0]?.dsoDays !== null" variant="neutral" class="tabular-nums">
+                <UBadge
+                  v-if="agingSummaries[0]?.dsoDays !== null"
+                  color="neutral"
+                  variant="outline"
+                  class="tabular-nums"
+                >
                   DSO {{ agingSummaries[0]!.dsoDays }} Tage
-                </Badge>
+                </UBadge>
               </div>
               <div v-for="aging in agingSummaries" :key="aging.currency" class="space-y-2 text-sm">
                 <p class="text-xs font-medium text-muted-foreground tabular-nums">
@@ -728,8 +737,12 @@ onScopeDispose(() => {
                   </div>
                 </div>
               </div>
-            </Card>
-            <Card v-if="unbilledBacklog.length" accent="lilac" class="space-y-3 rounded-2xl p-4">
+            </UCard>
+            <UCard
+              v-if="unbilledBacklog.length"
+              :class="[portalCardClass({ accent: 'lilac' }), 'rounded-2xl']"
+              :ui="{ body: 'space-y-3 p-4' }"
+            >
               <h3 class="font-display text-sm font-semibold tracking-tight">
                 Noch nicht abgerechnete Honorare (Backlog)
               </h3>
@@ -757,9 +770,9 @@ onScopeDispose(() => {
                   tone="blue"
                 />
               </div>
-            </Card>
+            </UCard>
           </div>
-          <Disclosure
+          <PortalDisclosure
             label="Finanzkennzahlen auf einen Blick"
             trigger-class="text-sm font-semibold"
             content-class="grid gap-3 pt-3"
@@ -792,9 +805,21 @@ onScopeDispose(() => {
                 "
               />
             </div>
-          </Disclosure>
-          <Alert v-if="confirmationBusy" tone="info">Auftragsbestätigung wird geladen …</Alert>
-          <Alert v-if="confirmationError" tone="destructive">{{ confirmationError }}</Alert>
+          </PortalDisclosure>
+          <UAlert
+            v-if="confirmationBusy"
+            color="info"
+            variant="soft"
+            role="status"
+            title="Auftragsbestätigung wird geladen …"
+          />
+          <UAlert
+            v-if="confirmationError"
+            color="error"
+            variant="soft"
+            role="alert"
+            :title="confirmationError"
+          />
           <FinanceEarnings
             v-if="earningsOpen || earningsLoading"
             :rows="earnings"
@@ -872,6 +897,6 @@ onScopeDispose(() => {
           @export="exportJournal"
         />
       </template>
-    </Tabs>
+    </UTabs>
   </div>
 </template>

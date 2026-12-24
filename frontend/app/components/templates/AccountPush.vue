@@ -3,9 +3,7 @@ import { onMounted, ref } from 'vue'
 import { readDevices, revoke, subscribe, pushCapability, type Device } from '~/lib/account-push'
 import type { SettingsContext } from '~/lib/account-settings'
 import { formatDateTimeDe } from '~/lib/format-cache'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
+import { portalCardClass } from '~/lib/tones'
 const { ctx } = defineProps<{ ctx: SettingsContext }>()
 const state = ref<Awaited<ReturnType<typeof readDevices>>>()
 const capability = ref(pushCapability())
@@ -58,7 +56,7 @@ onMounted(() => {
 })
 </script>
 <template>
-  <Card accent="pink" class="grid min-w-0 gap-4 rounded-2xl p-5">
+  <UCard :class="portalCardClass({ accent: 'pink' })" :ui="{ body: 'grid min-w-0 gap-4 p-5' }">
     <h2 class="font-display text-lg font-semibold tracking-tight">Push-Geräte</h2>
     <p class="text-sm text-muted-foreground">
       Benachrichtigungen zeigen einen allgemeinen Hinweis. Du öffnest die Details nach der Anmeldung im
@@ -67,13 +65,14 @@ onMounted(() => {
     <p v-if="!ctx.writable" class="text-sm text-muted-foreground">
       Push-Geräte können im schreibgeschützten Modus nicht bearbeitet werden.
     </p>
-    <Button
+    <UButton
       v-else-if="!state"
       class="justify-self-start"
+      color="neutral"
       variant="outline"
       :disabled="busy || !ctx.writable"
       @click="request('load')"
-      >Geräte anzeigen</Button
+      >Geräte anzeigen</UButton
     >
     <template v-else>
       <p v-if="!state.data.enabled || !state.data.public_key">
@@ -88,15 +87,16 @@ onMounted(() => {
       <p v-else-if="capability !== 'ready'">Dieser Browser unterstützt keine Push-Benachrichtigungen.</p>
       <form v-else class="grid gap-2" @submit.prevent="request('subscribe')">
         <label class="grid gap-1 text-sm font-medium"
-          >Gerätename (optional)<Input
-            v-model="label"
+          >Gerätename (optional)<UInput
+            :model-value="label"
             maxlength="80"
             :disabled="busy || !ctx.writable"
             :placeholder="state.current?.label || 'Dieses Gerät'"
+            @update:model-value="label = String($event ?? '')"
         /></label>
-        <Button type="submit" class="justify-self-start" :disabled="busy || !ctx.writable">{{
+        <UButton type="submit" color="primary" class="justify-self-start" :disabled="busy || !ctx.writable">{{
           state.current ? 'Zustimmung erneuern' : 'Push auf diesem Gerät aktivieren'
-        }}</Button>
+        }}</UButton>
       </form>
       <p v-if="!state.data.devices.length" class="text-sm text-muted-foreground">
         Noch keine Geräte für Push-Benachrichtigungen registriert.
@@ -114,23 +114,30 @@ onMounted(() => {
             </p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <Button
+            <UButton
               v-if="confirm !== device.id"
               :disabled="busy || !ctx.writable"
+              color="neutral"
               variant="outline"
               @click="confirm = device.id"
-              >Gerät entfernen</Button
+              >Gerät entfernen</UButton
             >
             <template v-else>
-              <Button :disabled="busy || !ctx.writable" variant="destructive" @click="request(device)"
-                >Entfernung bestätigen</Button
+              <UButton
+                :disabled="busy || !ctx.writable"
+                color="error"
+                variant="solid"
+                @click="request(device)"
+                >Entfernung bestätigen</UButton
               >
-              <Button :disabled="busy" variant="ghost" @click="confirm = ''">Abbrechen</Button>
+              <UButton :disabled="busy" color="neutral" variant="ghost" @click="confirm = ''"
+                >Abbrechen</UButton
+              >
             </template>
           </div>
         </li>
       </ul>
     </template>
     <p v-if="message" role="status">{{ message }}</p>
-  </Card>
+  </UCard>
 </template>

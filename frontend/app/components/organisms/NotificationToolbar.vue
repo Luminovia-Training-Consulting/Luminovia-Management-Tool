@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { Download, MoreHorizontal, RefreshCw } from 'lucide-vue-next'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Button from '~/components/ui/Button.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import type { Inbox } from '~/lib/notifications'
 import type { NotificationAction } from '~/lib/notification-actions'
 
@@ -33,42 +31,44 @@ const emit = defineEmits<{
   action: [value: NotificationAction]
 }>()
 
-const moreItems = computed<MenuActionItem[]>(() => {
-  const items: MenuActionItem[] = [{ key: 'reminders', label: 'Erinnerungen abrufen', disabled: props.busy }]
+const moreItems = computed<DropdownMenuItem[][]>(() => {
+  const items: DropdownMenuItem[] = [
+    {
+      label: 'Erinnerungen abrufen',
+      disabled: props.busy,
+      onSelect: () => emit('action', { action: 'refresh' }),
+    },
+  ]
   if (props.loadedCount && !props.allLoadedSelected) {
-    items.push({ key: 'select-all', label: 'Alle geladenen auswählen', disabled: props.busy })
+    items.push({
+      label: 'Alle geladenen auswählen',
+      disabled: props.busy,
+      onSelect: () => emit('selectAll'),
+    })
   }
   if (props.unreadLoadedCount) {
     items.push({
-      key: 'select-unread',
       label: `Ungelesene auswählen (${props.unreadLoadedCount})`,
       disabled: props.busy,
+      onSelect: () => emit('selectUnread'),
     })
   }
   if (props.loadedCount) {
     items.push({
-      key: 'export-csv',
       label: props.selectedCount ? `Auswahl als CSV (${props.selectedCount})` : 'CSV exportieren',
-      icon: Download,
+      icon: 'i-lucide-download',
       disabled: props.busy,
+      onSelect: () => emit('exportCsv'),
     })
     items.push({
-      key: 'export-json',
       label: props.selectedCount ? `Auswahl als JSON (${props.selectedCount})` : 'JSON exportieren',
-      icon: Download,
+      icon: 'i-lucide-download',
       disabled: props.busy,
+      onSelect: () => emit('exportJson'),
     })
   }
-  return items
+  return [items]
 })
-
-function onMoreSelect(key: string) {
-  if (key === 'reminders') emit('action', { action: 'refresh' })
-  else if (key === 'select-all') emit('selectAll')
-  else if (key === 'select-unread') emit('selectUnread')
-  else if (key === 'export-csv') emit('exportCsv')
-  else if (key === 'export-json') emit('exportJson')
-}
 </script>
 <template>
   <div class="space-y-3 border-b border-hairline/80 surface-hero tone-peach p-3.5 sm:p-5">
@@ -81,41 +81,68 @@ function onMoreSelect(key: string) {
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           v-if="inbox && inbox.unread_count && !confirm"
+          type="button"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="confirm = true"
-          >Alle gelesen</Button
         >
+          Alle gelesen
+        </UButton>
         <template v-if="inbox && confirm">
-          <Button size="sm" shape="pill" :disabled="busy" @click="emit('action', { action: 'read-all' })"
-            >Alle {{ inbox.unread_count }} bestätigen</Button
+          <UButton
+            type="button"
+            color="primary"
+            variant="solid"
+            size="sm"
+            class="rounded-full"
+            :disabled="busy"
+            @click="emit('action', { action: 'read-all' })"
           >
-          <Button size="sm" shape="pill" :disabled="busy" variant="ghost" @click="confirm = false"
-            >Abbrechen</Button
+            Alle {{ inbox.unread_count }} bestätigen
+          </UButton>
+          <UButton
+            type="button"
+            size="sm"
+            class="rounded-full"
+            :disabled="busy"
+            color="neutral"
+            variant="ghost"
+            @click="confirm = false"
           >
+            Abbrechen
+          </UButton>
         </template>
-        <Button variant="tinted" size="sm" shape="pill" :disabled="busy" @click="emit('refresh')"
-          ><RefreshCw aria-hidden="true" />Aktualisieren</Button
+        <UButton
+          type="button"
+          color="primary"
+          variant="soft"
+          size="sm"
+          icon="i-lucide-refresh-cw"
+          class="rounded-full ring-1 ring-inset ring-primary/25"
+          :disabled="busy"
+          @click="emit('refresh')"
         >
-        <DropdownMenu v-if="inbox" :items="moreItems" align="end" @select="onMoreSelect">
-          <template #trigger>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              shape="pill"
-              aria-label="Weitere Aktionen"
-              title="Weitere Aktionen"
-              :disabled="busy"
-            >
-              <MoreHorizontal aria-hidden="true" />
-            </Button>
-          </template>
-        </DropdownMenu>
+          Aktualisieren
+        </UButton>
+        <UDropdownMenu v-if="inbox" :items="moreItems" :content="{ align: 'end', sideOffset: 6 }">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            square
+            icon="i-lucide-ellipsis"
+            class="size-9 min-h-9 rounded-full"
+            aria-label="Weitere Aktionen"
+            title="Weitere Aktionen"
+            :disabled="busy"
+          />
+        </UDropdownMenu>
       </div>
     </header>
     <div class="flex flex-wrap items-center gap-2">
@@ -125,29 +152,55 @@ function onMoreSelect(key: string) {
         label="Geladene Benachrichtigungen durchsuchen"
         placeholder="Geladene Nachrichten durchsuchen"
       />
-      <Button
-        :variant="unreadOnly ? 'tinted' : 'outline'"
-        shape="pill"
+      <UButton
+        type="button"
+        :color="unreadOnly ? 'primary' : 'neutral'"
+        :variant="unreadOnly ? 'soft' : 'outline'"
+        :class="['rounded-full', unreadOnly && 'ring-1 ring-inset ring-primary/25']"
         :aria-pressed="unreadOnly"
         :disabled="busy"
         @click="emit('toggleUnread')"
       >
         {{ unreadOnly ? 'Alle anzeigen' : 'Nur ungelesene' }}
-      </Button>
+      </UButton>
     </div>
     <div v-if="inbox && selectedCount" class="flex flex-wrap items-center gap-2">
       <span class="text-xs font-medium text-muted-foreground tabular-nums"
         >{{ selectedCount }} ausgewählt</span
       >
-      <Button size="sm" shape="pill" :disabled="busy" @click="emit('bulkMark', true)"
-        >Als gelesen ({{ selectedCount }})</Button
+      <UButton
+        type="button"
+        color="primary"
+        variant="solid"
+        size="sm"
+        class="rounded-full"
+        :disabled="busy"
+        @click="emit('bulkMark', true)"
       >
-      <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('bulkMark', false)"
-        >Als ungelesen ({{ selectedCount }})</Button
+        Als gelesen ({{ selectedCount }})
+      </UButton>
+      <UButton
+        type="button"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="rounded-full"
+        :disabled="busy"
+        @click="emit('bulkMark', false)"
       >
-      <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="emit('clearSelection')"
-        >Auswahl leeren</Button
+        Als ungelesen ({{ selectedCount }})
+      </UButton>
+      <UButton
+        type="button"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        class="rounded-full"
+        :disabled="busy"
+        @click="emit('clearSelection')"
       >
+        Auswahl leeren
+      </UButton>
     </div>
   </div>
 </template>

@@ -1,16 +1,4 @@
 <script setup lang="ts">
-import {
-  Bookmark,
-  CalendarDays,
-  CheckSquare,
-  ClipboardCheck,
-  Download,
-  ExternalLink,
-  Hourglass,
-  RefreshCw,
-  SlidersHorizontal,
-  X,
-} from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { usePortal } from '~/composables/usePortal'
@@ -33,16 +21,11 @@ import {
   saveFilterPreset,
   type FilterPreset,
 } from '~/lib/saved-presets'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import { cn } from '~/lib/utils'
 import ProgressRing from '~/components/atoms/ProgressRing.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Input from '~/components/ui/Input.vue'
-import Popover from '~/components/ui/Popover.vue'
-import Select from '~/components/ui/Select.vue'
 import ActiveFilterChips, { type ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const portal = usePortal()
@@ -424,10 +407,36 @@ function exportReadinessCsv(onlySelected = false) {
     )
   }
 }
-function statusVariant(state: string) {
+function statusColor(state: string) {
   if (state === 'ready' || state === 'completed') return 'success'
-  if (state === 'blocked') return 'destructive'
+  if (state === 'blocked') return 'error'
   return 'warning'
+}
+const companyFilterItems = computed(() => [
+  selectItem('Alle Unternehmen', 'all'),
+  ...companies.value.map((company) => selectItem(company, company)),
+])
+const responsibleFilterItems = computed(() => [
+  selectItem('Offen bei: Alle', 'all'),
+  ...responsibleOptions.value.map((owner) => selectItem(responsibilities[owner] ?? owner, owner)),
+])
+const checkFilterItems = computed(() => [
+  selectItem('Alle Prüfpunkte', 'all'),
+  ...checkOptions.value.map((code) =>
+    selectItem(checkLabels[code as keyof typeof checkLabels] ?? code, code),
+  ),
+])
+const sortByItems = [
+  selectItem('Frist', 'deadline'),
+  selectItem('Starttermin', 'date'),
+  selectItem('Fortschritt (%)', 'percentage'),
+  selectItem('Titel (A–Z)', 'title'),
+]
+function onSortByChange(value: unknown) {
+  const next = fromSelectValue(value)
+  if (next === 'deadline' || next === 'date' || next === 'percentage' || next === 'title') {
+    sortBy.value = next
+  }
 }
 function isOverdue(row: ReadinessOverviewItem) {
   return Boolean(
@@ -447,59 +456,59 @@ function openChecks(row: ReadinessOverviewItem) {
 }
 </script>
 <template>
-  <Card accent="blue" class="grid gap-2.5 rounded-2xl p-3 sm:p-4">
+  <UCard :class="portalCardClass({ accent: 'blue' })" :ui="{ body: 'grid gap-2.5 p-3 sm:p-4' }">
     <div v-if="value?.length" class="flex flex-wrap items-center gap-1.5" aria-label="Vorbereitungsstatus">
-      <Button
+      <UButton
         size="sm"
-        shape="pill"
-        :variant="statusFilter === 'all' ? 'default' : 'outline'"
+        :color="statusFilter === 'all' ? 'primary' : 'neutral'"
+        :variant="statusFilter === 'all' ? 'solid' : 'outline'"
         :aria-pressed="statusFilter === 'all'"
-        class="h-7 px-2.5 text-xs tabular-nums"
+        class="min-h-7 h-7 rounded-full px-2.5 text-xs tabular-nums"
         @click="toggleStatusKpi('all')"
       >
         Gesamt: {{ kpis.total }}
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         size="sm"
-        shape="pill"
-        :variant="statusFilter === 'ready' ? 'default' : 'outline'"
+        :color="statusFilter === 'ready' ? 'primary' : 'neutral'"
+        :variant="statusFilter === 'ready' ? 'solid' : 'outline'"
         :aria-pressed="statusFilter === 'ready'"
-        class="h-7 px-2.5 text-xs tabular-nums"
+        class="min-h-7 h-7 rounded-full px-2.5 text-xs tabular-nums"
         @click="toggleStatusKpi('ready')"
       >
         Bereit: {{ kpis.ready }}
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         size="sm"
-        shape="pill"
-        :variant="statusFilter === 'attention_required' ? 'default' : 'outline'"
+        :color="statusFilter === 'attention_required' ? 'primary' : 'neutral'"
+        :variant="statusFilter === 'attention_required' ? 'solid' : 'outline'"
         :aria-pressed="statusFilter === 'attention_required'"
-        class="h-7 px-2.5 text-xs tabular-nums"
+        class="min-h-7 h-7 rounded-full px-2.5 text-xs tabular-nums"
         @click="toggleStatusKpi('attention_required')"
       >
         {{ progressLabels.attention_required }}: {{ kpis.attention }}
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         size="sm"
-        shape="pill"
-        :variant="statusFilter === 'blocked' ? 'default' : 'outline'"
+        :color="statusFilter === 'blocked' ? 'primary' : 'neutral'"
+        :variant="statusFilter === 'blocked' ? 'solid' : 'outline'"
         :aria-pressed="statusFilter === 'blocked'"
-        class="h-7 px-2.5 text-xs tabular-nums"
+        class="min-h-7 h-7 rounded-full px-2.5 text-xs tabular-nums"
         @click="toggleStatusKpi('blocked')"
       >
         Blockiert: {{ kpis.blocked }}
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="kpis.completed"
         size="sm"
-        shape="pill"
-        :variant="statusFilter === 'completed' ? 'default' : 'outline'"
+        :color="statusFilter === 'completed' ? 'primary' : 'neutral'"
+        :variant="statusFilter === 'completed' ? 'solid' : 'outline'"
         :aria-pressed="statusFilter === 'completed'"
-        class="h-7 px-2.5 text-xs tabular-nums"
+        class="min-h-7 h-7 rounded-full px-2.5 text-xs tabular-nums"
         @click="toggleStatusKpi('completed')"
       >
         Abgeschlossen: {{ kpis.completed }}
-      </Button>
+      </UButton>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <SearchField
@@ -508,161 +517,197 @@ function openChecks(row: ReadinessOverviewItem) {
         label="Kurs oder Firma"
         placeholder="Kurs oder Firma suchen"
       />
-      <Popover v-model:open="filterOpen" align="end" class="w-80 sm:w-96">
-        <template #trigger>
-          <Button
-            type="button"
-            :variant="popoverFilterCount > 0 ? 'tinted' : 'outline'"
-            size="sm"
-            shape="pill"
-            class="shrink-0 gap-1.5"
-            :aria-expanded="filterOpen"
+      <UPopover
+        v-model:open="filterOpen"
+        :content="{ align: 'end', sideOffset: 8 }"
+        :ui="{ content: 'w-80 p-4 sm:w-96' }"
+      >
+        <UButton
+          type="button"
+          :color="popoverFilterCount > 0 ? 'primary' : 'neutral'"
+          :variant="popoverFilterCount > 0 ? 'soft' : 'outline'"
+          size="sm"
+          icon="i-lucide-sliders-horizontal"
+          class="min-h-9 shrink-0 gap-1.5 rounded-full"
+          :aria-expanded="filterOpen"
+        >
+          Filter
+          <UBadge
+            v-if="popoverFilterCount > 0"
+            color="info"
+            variant="subtle"
+            class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
           >
-            <SlidersHorizontal class="size-4" aria-hidden="true" />
-            Filter
-            <Badge
-              v-if="popoverFilterCount > 0"
-              variant="info"
-              class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
-            >
-              {{ popoverFilterCount }}
-            </Badge>
-          </Button>
-        </template>
-        <div class="grid gap-3">
-          <div class="flex items-center justify-between">
-            <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
-            <Button
-              v-if="popoverFilterCount > 0"
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="h-auto px-2 py-1 text-xs"
-              @click="resetFilters"
-            >
-              Zurücksetzen
-            </Button>
-          </div>
-          <div class="grid gap-2 border-b border-hairline/70 pb-3">
-            <Checkbox v-model="own">Meine Kurse</Checkbox>
-            <Checkbox v-model="past">Vergangene einschließen</Checkbox>
-          </div>
-          <label v-if="companies.length > 1" class="grid gap-1 text-xs font-medium text-muted-foreground">
-            Unternehmen
-            <Select v-model="companyFilter" aria-label="Unternehmen filtern">
-              <option value="all">Alle Unternehmen</option>
-              <option v-for="company in companies" :key="company" :value="company">{{ company }}</option>
-            </Select>
-          </label>
-          <label
-            v-if="responsibleOptions.length"
-            class="grid gap-1 text-xs font-medium text-muted-foreground"
-          >
-            Offen bei
-            <Select v-model="responsibleFilter" aria-label="Offen bei filtern">
-              <option value="all">Offen bei: Alle</option>
-              <option v-for="owner in responsibleOptions" :key="owner" :value="owner">
-                {{ responsibilities[owner] ?? owner }}
-              </option>
-            </Select>
-          </label>
-          <label v-if="checkOptions.length" class="grid gap-1 text-xs font-medium text-muted-foreground">
-            Prüfpunkt
-            <Select v-model="checkFilter" aria-label="Prüfpunkt filtern">
-              <option value="all">Alle Prüfpunkte</option>
-              <option v-for="code in checkOptions" :key="code" :value="code">
-                {{ checkLabels[code as keyof typeof checkLabels] ?? code }}
-              </option>
-            </Select>
-          </label>
-          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-            Sortierung
-            <Select v-model="sortBy" aria-label="Sortierung">
-              <option value="deadline">Frist</option>
-              <option value="date">Starttermin</option>
-              <option value="percentage">Fortschritt (%)</option>
-              <option value="title">Titel (A–Z)</option>
-            </Select>
-          </label>
-          <div v-if="actorId" class="grid gap-2 border-t border-hairline/70 pt-3">
-            <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-              <Bookmark class="size-3.5" aria-hidden="true" />
-              Gespeicherte Ansichten
-            </p>
-            <form class="flex items-center gap-1.5" @submit.prevent="saveCurrentPreset">
-              <Input
-                v-model="presetName"
-                placeholder="Name der Ansicht"
-                maxlength="80"
-                aria-label="Filteransicht benennen"
-                class="h-8 min-w-0 flex-1 text-xs"
-              />
-              <Button type="submit" size="sm" variant="outline" shape="pill" :disabled="!presetName.trim()">
-                Speichern
-              </Button>
-            </form>
-            <div v-if="filterPresets.length" class="flex flex-wrap gap-1.5">
-              <div
-                v-for="preset in filterPresets"
-                :key="preset.id"
-                class="inline-flex items-center gap-0.5 rounded-full border border-hairline bg-surface-muted/40 py-0.5 pl-2 pr-1"
+            {{ popoverFilterCount }}
+          </UBadge>
+        </UButton>
+        <template #content>
+          <div class="grid gap-3">
+            <div class="flex items-center justify-between">
+              <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
+              <UButton
+                v-if="popoverFilterCount > 0"
+                type="button"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                class="min-h-0 h-auto px-2 py-1 text-xs"
+                @click="resetFilters"
               >
-                <Button
-                  type="button"
+                Zurücksetzen
+              </UButton>
+            </div>
+            <div class="grid gap-2 border-b border-hairline/70 pb-3">
+              <UCheckbox v-model="own" label="Meine Kurse" />
+              <UCheckbox v-model="past" label="Vergangene einschließen" />
+            </div>
+            <label v-if="companies.length > 1" class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Unternehmen
+              <USelect
+                :model-value="toSelectValue(companyFilter)"
+                :items="companyFilterItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Unternehmen filtern"
+                class="w-full"
+                @update:model-value="companyFilter = fromSelectValue($event)"
+              />
+            </label>
+            <label
+              v-if="responsibleOptions.length"
+              class="grid gap-1 text-xs font-medium text-muted-foreground"
+            >
+              Offen bei
+              <USelect
+                :model-value="toSelectValue(responsibleFilter)"
+                :items="responsibleFilterItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Offen bei filtern"
+                class="w-full"
+                @update:model-value="responsibleFilter = fromSelectValue($event)"
+              />
+            </label>
+            <label v-if="checkOptions.length" class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Prüfpunkt
+              <USelect
+                :model-value="toSelectValue(checkFilter)"
+                :items="checkFilterItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Prüfpunkt filtern"
+                class="w-full"
+                @update:model-value="checkFilter = fromSelectValue($event)"
+              />
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Sortierung
+              <USelect
+                :model-value="toSelectValue(sortBy)"
+                :items="sortByItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Sortierung"
+                class="w-full"
+                @update:model-value="onSortByChange"
+              />
+            </label>
+            <div v-if="actorId" class="grid gap-2 border-t border-hairline/70 pt-3">
+              <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                <UIcon name="i-lucide-bookmark" class="size-3.5" aria-hidden="true" />
+                Gespeicherte Ansichten
+              </p>
+              <form class="flex items-center gap-1.5" @submit.prevent="saveCurrentPreset">
+                <UInput
+                  v-model="presetName"
+                  placeholder="Name der Ansicht"
+                  :maxlength="80"
+                  aria-label="Filteransicht benennen"
+                  class="min-w-0 flex-1"
+                  :ui="{ base: 'min-h-8 h-8 text-xs' }"
+                />
+                <UButton
+                  type="submit"
                   size="sm"
-                  variant="ghost"
-                  shape="pill"
-                  class="h-6 px-1.5 text-xs"
-                  @click="applyPreset(preset)"
+                  color="neutral"
+                  variant="outline"
+                  class="min-h-9 rounded-full"
+                  :disabled="!presetName.trim()"
                 >
-                  {{ preset.name }}
-                </Button>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  shape="pill"
-                  class="size-5"
-                  :aria-label="preset.name + ' löschen'"
-                  @click="removePreset(preset.id)"
+                  Speichern
+                </UButton>
+              </form>
+              <div v-if="filterPresets.length" class="flex flex-wrap gap-1.5">
+                <div
+                  v-for="preset in filterPresets"
+                  :key="preset.id"
+                  class="inline-flex items-center gap-0.5 rounded-full border border-hairline bg-surface-muted/40 py-0.5 pl-2 pr-1"
                 >
-                  <X class="size-3" aria-hidden="true" />
-                </Button>
+                  <UButton
+                    type="button"
+                    size="sm"
+                    color="neutral"
+                    variant="ghost"
+                    class="min-h-6 h-6 rounded-full px-1.5 text-xs"
+                    @click="applyPreset(preset)"
+                  >
+                    {{ preset.name }}
+                  </UButton>
+                  <UButton
+                    type="button"
+                    size="xs"
+                    square
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-x"
+                    class="min-h-5 size-5 rounded-full"
+                    :aria-label="preset.name + ' löschen'"
+                    @click="removePreset(preset.id)"
+                  />
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </Popover>
-      <Button
+        </template>
+      </UPopover>
+      <UButton
         v-if="rows?.length"
-        :variant="selectionMode ? 'brand' : 'outline'"
+        :color="selectionMode ? 'primary' : 'neutral'"
+        :variant="selectionMode ? 'solid' : 'outline'"
         size="sm"
-        shape="pill"
+        icon="i-lucide-check-square"
+        class="min-h-9 rounded-full"
+        :class="
+          selectionMode
+            ? 'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
+            : undefined
+        "
         :aria-pressed="selectionMode"
         @click="selectionMode = !selectionMode"
       >
-        <CheckSquare aria-hidden="true" />
         Mehrfachauswahl
-      </Button>
-      <Button
+      </UButton>
+      <UButton
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        icon="i-lucide-download"
+        class="min-h-9 rounded-full"
         :disabled="!hasExportableRows"
         @click="exportReadinessCsv(false)"
       >
-        <Download aria-hidden="true" />
         CSV-Export
-      </Button>
-      <Button
-        variant="tinted"
-        size="icon-sm"
-        shape="pill"
+      </UButton>
+      <UButton
+        color="primary"
+        variant="soft"
+        size="sm"
+        square
+        icon="i-lucide-refresh-cw"
+        class="min-h-9 size-9 rounded-full"
         aria-label="Vorbereitung aktualisieren"
         @click="reload"
-      >
-        <RefreshCw aria-hidden="true" />
-      </Button>
+      />
     </div>
     <ActiveFilterChips :chips="activeFilterChips" @remove="removeFilter" @reset="resetFilters" />
     <div
@@ -672,22 +717,38 @@ function openChecks(row: ReadinessOverviewItem) {
       aria-label="Mehrfachauswahl"
     >
       <span class="font-medium text-muted-foreground tabular-nums">{{ selectedIds.length }} ausgewählt</span>
-      <Button size="sm" variant="outline" shape="pill" @click="selectAllVisible">Alle auswählen</Button>
-      <Button v-if="selectedIds.length" size="sm" variant="ghost" shape="pill" @click="clearSelection">
-        Auswahl aufheben
-      </Button>
-      <Button
+      <UButton
+        size="sm"
+        color="neutral"
+        variant="outline"
+        class="min-h-9 rounded-full"
+        @click="selectAllVisible"
+      >
+        Alle auswählen
+      </UButton>
+      <UButton
         v-if="selectedIds.length"
         size="sm"
+        color="neutral"
+        variant="ghost"
+        class="min-h-9 rounded-full"
+        @click="clearSelection"
+      >
+        Auswahl aufheben
+      </UButton>
+      <UButton
+        v-if="selectedIds.length"
+        size="sm"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        icon="i-lucide-download"
+        class="min-h-9 rounded-full"
         @click="exportReadinessCsv(true)"
       >
-        <Download class="size-3.5" aria-hidden="true" />
         Auswahl CSV ({{ selectedIds.length }})
-      </Button>
+      </UButton>
     </div>
-  </Card>
+  </UCard>
   <AsyncState
     v-if="!rows || (needsFallback && fallbackLoading)"
     :state="!rows ? status : 'loading'"
@@ -713,11 +774,14 @@ function openChecks(row: ReadinessOverviewItem) {
             <span
               :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', featureAccent(run.id).chip)"
             >
-              <ClipboardCheck class="size-5" aria-hidden="true" />
+              <UIcon name="i-lucide-clipboard-check" class="size-5" aria-hidden="true" />
             </span>
-            <Badge :variant="run.archived_at ? 'outline' : run.published ? 'success' : 'secondary'">
+            <UBadge
+              :color="run.archived_at ? 'neutral' : run.published ? 'success' : 'neutral'"
+              :variant="run.archived_at ? 'outline' : run.published ? 'subtle' : 'soft'"
+            >
               {{ run.archived_at ? 'Archiviert' : run.published ? 'Veröffentlicht' : 'Entwurf' }}
-            </Badge>
+            </UBadge>
           </div>
           <div class="grid min-w-0 gap-1 wrap-anywhere">
             <h3 class="font-display text-lg leading-snug font-bold tracking-tight">
@@ -725,20 +789,34 @@ function openChecks(row: ReadinessOverviewItem) {
             </h3>
             <p v-if="run.organisations?.name" class="text-muted-foreground">{{ run.organisations.name }}</p>
             <p v-if="run.course_sessions[0]" class="inline-flex items-center gap-2 tabular-nums">
-              <CalendarDays :class="cn('size-4 shrink-0', featureAccent(run.id).ink)" aria-hidden="true" />
+              <UIcon
+                name="i-lucide-calendar-days"
+                :class="cn('size-4 shrink-0', featureAccent(run.id).ink)"
+                aria-hidden="true"
+              />
               {{ courseTime(run.course_sessions[0].starts_at, run.time_zone) }}
             </p>
           </div>
           <div class="mt-auto flex flex-wrap gap-2">
-            <Button size="sm" variant="accent" shape="pill" as-child>
-              <NuxtLink :to="'/readiness/' + run.id">Vorbereitung öffnen</NuxtLink>
-            </Button>
-            <Button size="sm" variant="outline" shape="pill" as-child>
-              <NuxtLink :to="{ path: '/courses', query: { run: run.id } }">
-                <ExternalLink class="size-4" aria-hidden="true" />
-                Kurs öffnen
-              </NuxtLink>
-            </Button>
+            <UButton
+              :to="'/readiness/' + run.id"
+              size="sm"
+              color="warning"
+              variant="outline"
+              class="min-h-9 rounded-full border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
+            >
+              Vorbereitung öffnen
+            </UButton>
+            <UButton
+              :to="{ path: '/courses', query: { run: run.id } }"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-external-link"
+              class="min-h-9 rounded-full"
+            >
+              Kurs öffnen
+            </UButton>
           </div>
         </article>
       </li>
@@ -753,9 +831,16 @@ function openChecks(row: ReadinessOverviewItem) {
           : 'Keine Kurse in der Vorbereitung gefunden.'
       "
     />
-    <Button v-if="activeFilters.length" variant="outline" size="sm" shape="pill" @click="resetFilters">
+    <UButton
+      v-if="activeFilters.length"
+      color="neutral"
+      variant="outline"
+      size="sm"
+      class="min-h-9 rounded-full"
+      @click="resetFilters"
+    >
       Filter zurücksetzen
-    </Button>
+    </UButton>
   </div>
   <template v-else>
     <p class="text-sm text-muted-foreground tabular-nums" aria-live="polite">
@@ -778,22 +863,22 @@ function openChecks(row: ReadinessOverviewItem) {
                 class="shrink-0"
                 @pointerdown="nextShiftKey = $event.shiftKey"
               >
-                <Checkbox
+                <UCheckbox
                   :model-value="selectedIds.includes(row.id)"
                   :aria-label="row.title + ' auswählen'"
                   class="min-h-6 gap-0"
-                  @update:model-value="toggleSelect(row.id, Boolean($event))"
+                  @update:model-value="toggleSelect(row.id, $event === true)"
                 />
               </span>
               <span
                 :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', featureAccent(row.id).chip)"
               >
-                <ClipboardCheck class="size-5" aria-hidden="true" />
+                <UIcon name="i-lucide-clipboard-check" class="size-5" aria-hidden="true" />
               </span>
             </div>
-            <Badge :variant="statusVariant(row.status)" class="tabular-nums font-semibold">
+            <UBadge :color="statusColor(row.status)" variant="subtle" class="tabular-nums font-semibold">
               {{ progressLabels[row.status] }} · {{ row.percentage }} %
-            </Badge>
+            </UBadge>
           </div>
           <NuxtLink
             :to="'/readiness/' + row.id"
@@ -805,16 +890,26 @@ function openChecks(row: ReadinessOverviewItem) {
               </h3>
               <p class="text-muted-foreground">{{ row.organisation_name ?? 'Freier Kurs' }}</p>
               <p v-if="row.starts_at" class="inline-flex items-center gap-2 tabular-nums">
-                <CalendarDays :class="cn('size-4 shrink-0', featureAccent(row.id).ink)" aria-hidden="true" />
+                <UIcon
+                  name="i-lucide-calendar-days"
+                  :class="cn('size-4 shrink-0', featureAccent(row.id).ink)"
+                  aria-hidden="true"
+                />
                 {{ courseTime(row.starts_at, row.time_zone) }}
               </p>
               <p
                 v-if="row.preparation_deadline"
                 class="inline-flex flex-wrap items-center gap-2 text-muted-foreground tabular-nums"
               >
-                <Hourglass :class="cn('size-4 shrink-0', featureAccent(row.id).ink)" aria-hidden="true" />
+                <UIcon
+                  name="i-lucide-hourglass"
+                  :class="cn('size-4 shrink-0', featureAccent(row.id).ink)"
+                  aria-hidden="true"
+                />
                 <span>Vorbereiten bis {{ courseTime(row.preparation_deadline, row.time_zone) }}</span>
-                <Badge v-if="isOverdue(row)" variant="destructive" class="text-xs">Überfällig</Badge>
+                <UBadge v-if="isOverdue(row)" color="error" variant="subtle" class="text-xs"
+                  >Überfällig</UBadge
+                >
               </p>
             </div>
             <div class="flex items-center gap-4">
@@ -837,22 +932,32 @@ function openChecks(row: ReadinessOverviewItem) {
                 {{ checkLabels[check.code] }} · {{ responsibilities[check.responsible] }}
               </li>
               <li v-if="openChecks(row).length > 3" class="pt-0.5">
-                <Badge variant="neutral" class="text-xs tabular-nums">
+                <UBadge color="neutral" variant="outline" class="text-xs tabular-nums">
                   +{{ openChecks(row).length - 3 }} weitere
-                </Badge>
+                </UBadge>
               </li>
             </ul>
           </NuxtLink>
           <div class="mt-auto flex flex-wrap gap-2 pt-1">
-            <Button size="sm" variant="accent" shape="pill" as-child>
-              <NuxtLink :to="'/readiness/' + row.id">Vorbereitung öffnen</NuxtLink>
-            </Button>
-            <Button size="sm" variant="outline" shape="pill" as-child>
-              <NuxtLink :to="{ path: '/courses', query: { run: row.id } }">
-                <ExternalLink class="size-4" aria-hidden="true" />
-                Kurs öffnen
-              </NuxtLink>
-            </Button>
+            <UButton
+              :to="'/readiness/' + row.id"
+              size="sm"
+              color="warning"
+              variant="outline"
+              class="min-h-9 rounded-full border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
+            >
+              Vorbereitung öffnen
+            </UButton>
+            <UButton
+              :to="{ path: '/courses', query: { run: row.id } }"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-external-link"
+              class="min-h-9 rounded-full"
+            >
+              Kurs öffnen
+            </UButton>
           </div>
         </div>
       </li>

@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import Button from '~/components/ui/Button.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Select from '~/components/ui/Select.vue'
 import { categories, validSearch } from '~/lib/portal-search'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 const term = defineModel<string>('term', { required: true })
 const category = defineModel<string>('category', { required: true })
 const props = defineProps<{
@@ -15,6 +14,16 @@ const visibleCategories = computed(() => {
   const entries = Object.entries(categories) as Array<[keyof typeof categories, string]>
   if (!props.allowedCategories) return entries
   return entries.filter(([id]) => props.allowedCategories!.includes(id))
+})
+const categoryItems = computed(() => [
+  ...(!props.allowedCategories ? [selectItem('Alle Bereiche', '')] : []),
+  ...visibleCategories.value.map(([id, label]) => selectItem(label, id)),
+])
+const selectedCategory = computed({
+  get: () => toSelectValue(category.value),
+  set: (value: string) => {
+    category.value = fromSelectValue(value)
+  },
 })
 </script>
 <template>
@@ -35,11 +44,10 @@ const visibleCategories = computed(() => {
     </label>
     <label class="grid gap-1 text-sm font-medium"
       >Bereich
-      <Select v-model="category"
-        ><option v-if="!allowedCategories" value="">Alle Bereiche</option>
-        <option v-for="[id, label] in visibleCategories" :key="id" :value="id">{{ label }}</option></Select
-      >
+      <USelect v-model="selectedCategory" :items="categoryItems" class="w-full" />
     </label>
-    <Button type="submit" shape="pill" :disabled="busy || !validSearch({ term, category })">Suchen</Button>
+    <UButton type="submit" class="rounded-full" :disabled="busy || !validSearch({ term, category })">
+      Suchen
+    </UButton>
   </form>
 </template>

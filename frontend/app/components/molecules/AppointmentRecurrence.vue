@@ -1,9 +1,31 @@
 <script setup lang="ts">
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Button from '~/components/ui/Button.vue'
 import type { SeriesDraft } from '~/lib/agenda-series'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 const rule = defineModel<SeriesDraft>({ required: true })
+const frequencies = ['', 'daily', 'weekly', 'monthly', 'yearly'] as const
+const frequencyItems = [
+  selectItem('Einmalig', ''),
+  selectItem('Täglich', 'daily'),
+  selectItem('Wöchentlich', 'weekly'),
+  selectItem('Monatlich', 'monthly'),
+  selectItem('Jährlich', 'yearly'),
+]
+const monthlyPatternItems = [
+  { label: 'Gleicher Monatstag', value: 'day-of-month' },
+  { label: 'Gleicher Wochentag im Monat', value: 'weekday' },
+]
+const endItems = [
+  { label: 'Anzahl', value: 'count' },
+  { label: 'Enddatum', value: 'until' },
+]
+function setFrequency(value: unknown) {
+  const next = fromSelectValue(value)
+  const match = frequencies.find((item) => item === next)
+  if (match !== undefined) rule.value.frequency = match
+}
+function setMonthlyPattern(value: unknown) {
+  if (value === 'day-of-month' || value === 'weekday') rule.value.monthlyPattern = value
+}
 function toggle(day: number) {
   const days = rule.value.weekdays
   rule.value.weekdays = days.includes(day) ? days.filter((n) => n !== day) : [...days, day]
@@ -11,49 +33,70 @@ function toggle(day: number) {
 </script>
 <template>
   <label class="grid gap-1"
-    >Wiederholung<Select v-model="rule.frequency"
-      ><option value="">Einmalig</option>
-      <option value="daily">Täglich</option>
-      <option value="weekly">Wöchentlich</option>
-      <option value="monthly">Monatlich</option>
-      <option value="yearly">Jährlich</option></Select
-    ></label
-  >
+    >Wiederholung<USelect
+      :model-value="toSelectValue(rule.frequency)"
+      :items="frequencyItems"
+      value-key="value"
+      label-key="label"
+      class="w-full"
+      @update:model-value="setFrequency"
+  /></label>
   <template v-if="rule.frequency">
     <label class="grid gap-1"
-      >Intervall<Input type="number" v-model="rule.interval" min="1" max="52" required
+      >Intervall<UInput
+        type="number"
+        :model-value="rule.interval"
+        min="1"
+        max="52"
+        required
+        class="w-full"
+        @update:model-value="rule.interval = String($event ?? '')"
     /></label>
     <div v-if="rule.frequency === 'weekly'" class="grid gap-2">
       <p>Folgetermine an diesen Wochentagen</p>
       <div class="flex flex-wrap gap-1">
-        <Button
+        <UButton
           v-for="(label, i) in ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']"
           :key="label"
+          type="button"
           size="sm"
-          :variant="rule.weekdays.includes(i + 1) ? 'default' : 'outline'"
+          :color="rule.weekdays.includes(i + 1) ? 'primary' : 'neutral'"
+          :variant="rule.weekdays.includes(i + 1) ? 'solid' : 'outline'"
           :aria-pressed="rule.weekdays.includes(i + 1)"
           @click="toggle(i + 1)"
-          >{{ label }}</Button
+          >{{ label }}</UButton
         >
       </div>
     </div>
     <label v-if="rule.frequency === 'monthly'" class="grid gap-1"
-      >Monatsregel<Select v-model="rule.monthlyPattern"
-        ><option value="day-of-month">Gleicher Monatstag</option>
-        <option value="weekday">Gleicher Wochentag im Monat</option></Select
-      ></label
-    >
+      >Monatsregel<USelect
+        :model-value="rule.monthlyPattern"
+        :items="monthlyPatternItems"
+        value-key="value"
+        label-key="label"
+        class="w-full"
+        @update:model-value="setMonthlyPattern"
+    /></label>
     <label class="grid gap-1"
-      >Serienende<Select v-model="rule.end"
-        ><option value="count">Anzahl</option>
-        <option value="until">Enddatum</option></Select
-      ></label
-    >
+      >Serienende<USelect
+        v-model="rule.end"
+        :items="endItems"
+        value-key="value"
+        label-key="label"
+        class="w-full"
+    /></label>
     <label v-if="rule.end === 'until'" class="grid gap-1"
-      >Bis einschließlich<Input v-model="rule.until" type="date" required
+      >Bis einschließlich<UInput v-model="rule.until" type="date" required class="w-full"
     /></label>
     <label v-else class="grid gap-1"
-      >Anzahl Termine<Input v-model="rule.count" type="number" min="2" max="52" required
+      >Anzahl Termine<UInput
+        :model-value="rule.count"
+        type="number"
+        min="2"
+        max="52"
+        required
+        class="w-full"
+        @update:model-value="rule.count = String($event ?? '')"
     /></label>
   </template>
 </template>

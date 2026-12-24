@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 const orgA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const orgB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -127,7 +128,11 @@ test('admin exports filtered courses and sees direct lecturer message/CV links',
   await expect(dialog.getByText(/Verwaltungsumfang/)).toBeVisible()
   await expect(dialog.getByText('Aufträge einbeziehen')).toBeVisible()
   await expect(dialog.getByText('2 Kurse')).toBeVisible()
-  await dialog.getByRole('combobox', { name: 'Auswahlmodus' }).selectOption('manual')
+  await selectUiOption(
+    page,
+    dialog.getByRole('combobox', { name: 'Auswahlmodus' }),
+    'Einzelne Einträge auswählen',
+  )
   await dialog.getByRole('checkbox', { name: /Alpha Kurs/ }).click()
   const pending = page.waitForEvent('download')
   await dialog.getByRole('button', { name: /JSON herunterladen \(1\)/ }).click()

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Archive, FolderOpen } from 'lucide-vue-next'
+import type { TabsItem } from '@nuxt/ui'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
 import { z } from 'zod'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import CourseOrderRow from '~/components/molecules/CourseOrderRow.vue'
 import CourseSchedule from '~/components/molecules/CourseSchedule.vue'
 import CourseOverview from '~/components/organisms/CourseOverview.vue'
@@ -35,14 +36,9 @@ import {
   portalDomainKey,
 } from '~/lib/query-client'
 import { scopedRpc, type RequestContext } from '~/lib/scoped-rpc'
+import { selectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Select from '~/components/ui/Select.vue'
-import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 import type { CourseDetail, CourseOrder, PriceView } from '~/lib/course-library'
 
 const CourseDelivery = defineAsyncComponent(() => import('~/components/templates/CourseDelivery.vue'))
@@ -598,12 +594,14 @@ const requestedSection = computed(() => {
 const section = computed({
   get: () =>
     !lmsAvailable.value && lmsTabs.includes(requestedSection.value) ? 'overview' : requestedSection.value,
-  set(value: string) {
-    void router.replace({ query: { ...route.query, section: value === 'overview' ? undefined : value } })
+  set(value: string | number) {
+    const next = String(value)
+    void router.replace({ query: { ...route.query, section: next === 'overview' ? undefined : next } })
   },
 })
 
 const roomSection = computed(() => roomSections.find((area) => area === section.value))
+const fileJobItems = computed(() => props.course.jobs.map((job) => selectItem(job.title, job.id)))
 const orderRows = computed(() =>
   props.course.jobs.map((job) => ({
     job,
@@ -611,17 +609,17 @@ const orderRows = computed(() =>
     decisions: stateFor(job.id),
   })),
 )
-const tabs = computed<TabItem[]>(() =>
+const tabs = computed<TabsItem[]>(() =>
   [
-    { value: 'overview', label: 'Übersicht' },
-    { value: 'dates', label: 'Termine (' + props.course.course_sessions.length + ')' },
-    { value: 'jobs', label: 'Aufträge (' + props.course.jobs.length + ')' },
-    { value: 'materials', label: 'Materialien' },
-    { value: 'delivery', label: 'Ort & Zugang' },
-    { value: 'teaching', label: 'Unterricht' },
-    { value: 'assignments', label: 'Aufgaben' },
-    { value: 'submissions', label: 'Abgaben' },
-    { value: 'lti', label: 'Externe Tools' },
+    { value: 'overview', label: 'Übersicht', slot: 'overview' },
+    { value: 'dates', label: 'Termine (' + props.course.course_sessions.length + ')', slot: 'dates' },
+    { value: 'jobs', label: 'Aufträge (' + props.course.jobs.length + ')', slot: 'jobs' },
+    { value: 'materials', label: 'Materialien', slot: 'materials' },
+    { value: 'delivery', label: 'Ort & Zugang', slot: 'delivery' },
+    { value: 'teaching', label: 'Unterricht', slot: 'teaching' },
+    { value: 'assignments', label: 'Aufgaben', slot: 'assignments' },
+    { value: 'submissions', label: 'Abgaben', slot: 'submissions' },
+    { value: 'lti', label: 'Externe Tools', slot: 'lti' },
   ].filter((tab) => lmsAvailable.value || !lmsTabs.includes(tab.value)),
 )
 watch(
@@ -768,14 +766,16 @@ async function confirmArchiveJob() {
 </script>
 <template>
   <div class="grid min-w-0 gap-4">
-    <Tabs
+    <UTabs
       v-model="section"
       :items="tabs"
-      label="Kursbereich"
+      aria-label="Kursbereich"
       activation-mode="manual"
-      class="min-w-0 gap-4 text-sm"
-      list-class="grid w-full grid-cols-2 gap-1.5 rounded-2xl p-1.5 max-sm:flex max-sm:flex-nowrap max-sm:overflow-x-auto sm:grid-cols-3 lg:grid-cols-5"
-      trigger-class="min-h-10 shrink-0 whitespace-nowrap px-2.5 text-xs"
+      class="grid min-w-0 gap-4 text-sm"
+      :ui="{
+        list: 'grid w-full grid-cols-2 gap-1.5 rounded-2xl border border-hairline bg-surface-muted/80 p-1.5 max-sm:flex max-sm:flex-nowrap max-sm:overflow-x-auto sm:grid-cols-3 lg:grid-cols-5',
+        trigger: 'min-h-10 shrink-0 whitespace-nowrap rounded-xl px-2.5 text-xs font-semibold',
+      }"
     >
       <template #overview>
         <CourseOverview
@@ -804,8 +804,20 @@ async function confirmArchiveJob() {
       </template>
       <template #jobs>
         <div class="grid gap-3">
-          <Alert v-if="jobActionNotice" tone="success" role="status">{{ jobActionNotice }}</Alert>
-          <Alert v-if="jobActionError" tone="destructive" role="alert">{{ jobActionError }}</Alert>
+          <UAlert
+            v-if="jobActionNotice"
+            color="success"
+            variant="soft"
+            role="status"
+            :description="jobActionNotice"
+          />
+          <UAlert
+            v-if="jobActionError"
+            color="error"
+            variant="soft"
+            role="alert"
+            :description="jobActionError"
+          />
           <ul v-if="orderRows.length" class="space-y-2">
             <CourseOrderRow
               v-for="entry in orderRows"
@@ -836,7 +848,7 @@ async function confirmArchiveJob() {
                 :published="entry.job.status === 'published'"
                 @changed="$emit('reload')"
               />
-              <Disclosure
+              <PortalDisclosure
                 v-if="manageOrders"
                 :open="entry.staffing.open"
                 label="Besetzung, Zuweisung & Preise verwalten"
@@ -871,19 +883,27 @@ async function confirmArchiveJob() {
                     />
                   </template>
                   <div class="flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" shape="pill" as-child>
-                      <NuxtLink :to="{ path: '/jobs', query: { job: entry.job.id } }">
-                        Im Auftragsbereich öffnen
-                      </NuxtLink>
-                    </Button>
-                    <Button size="sm" variant="outline" shape="pill" as-child>
-                      <NuxtLink :to="{ path: '/job-board', query: { job: entry.job.id } }">
-                        Auf dem Job-Board öffnen
-                      </NuxtLink>
-                    </Button>
+                    <UButton
+                      size="sm"
+                      :to="{ path: '/jobs', query: { job: entry.job.id } }"
+                      color="neutral"
+                      variant="outline"
+                      class="rounded-full"
+                    >
+                      Im Auftragsbereich öffnen
+                    </UButton>
+                    <UButton
+                      size="sm"
+                      :to="{ path: '/job-board', query: { job: entry.job.id } }"
+                      color="neutral"
+                      variant="outline"
+                      class="rounded-full"
+                    >
+                      Auf dem Job-Board öffnen
+                    </UButton>
                   </div>
                 </template>
-              </Disclosure>
+              </PortalDisclosure>
               <CompanyLecturerDecisionsList
                 v-if="isCompanyViewer"
                 :decisions="entry.decisions.decisions"
@@ -907,30 +927,41 @@ async function confirmArchiveJob() {
       <template #lti>
         <CourseLtiTools v-if="section === 'lti'" :run="course.id" :read-only="Boolean(course.archived_at)" />
       </template>
-    </Tabs>
-    <Alert v-if="roomSection && course.archived_at" tone="info">
-      Für archivierte Kurse ist dieser Bereich geschlossen.
-    </Alert>
-    <Card
+    </UTabs>
+    <UAlert
+      v-if="roomSection && course.archived_at"
+      color="info"
+      variant="soft"
+      role="status"
+      description="Für archivierte Kurse ist dieser Bereich geschlossen."
+    />
+    <UCard
       v-else-if="section === 'materials' && !lmsAvailable"
-      accent="blue"
-      class="grid min-w-0 gap-4 rounded-2xl p-4"
+      :class="[portalCardClass({ accent: 'blue' }), 'min-w-0 rounded-2xl']"
+      :ui="{ body: 'grid min-w-0 gap-4 p-4' }"
     >
       <div class="grid gap-1">
         <h3 class="font-display text-base font-bold tracking-tight">Kurs-Dokumente &amp; Upload</h3>
-        <Alert tone="info">
-          Das LMS ist für diese Installation deaktiviert. Kurs- und Auftragsdokumente sowie der Upload bleiben
-          hier verfügbar.
-        </Alert>
+        <UAlert
+          color="info"
+          variant="soft"
+          role="status"
+          description="Das LMS ist für diese Installation deaktiviert. Kurs- und Auftragsdokumente sowie der Upload bleiben hier verfügbar."
+        />
       </div>
       <label v-if="course.jobs.length > 1" class="grid gap-1 text-xs font-medium text-muted-foreground">
         Auftrag auswählen
-        <Select v-model="fileJobId">
-          <option v-for="job in course.jobs" :key="job.id" :value="job.id">{{ job.title }}</option>
-        </Select>
+        <USelect
+          :model-value="fileJobId"
+          :items="fileJobItems"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+          @update:model-value="fileJobId = String($event ?? '')"
+        />
       </label>
-      <Alert v-if="filesNotice" tone="success">{{ filesNotice }}</Alert>
-      <Alert v-if="filesError" tone="destructive">{{ filesError }}</Alert>
+      <UAlert v-if="filesNotice" color="success" variant="soft" role="status" :description="filesNotice" />
+      <UAlert v-if="filesError" color="error" variant="soft" role="alert" :description="filesError" />
       <AsyncState v-if="filesLoading" state="loading" variant="rows" :count="3" />
       <FileList
         v-else-if="jobFiles.length"
@@ -949,7 +980,7 @@ async function confirmArchiveJob() {
             : 'Noch kein Auftrag mit Dokumenten verknüpft.'
         "
       />
-      <Disclosure
+      <PortalDisclosure
         :open="uploadOpen"
         label="Datei hochladen"
         content-class="grid gap-3 pt-2"
@@ -966,16 +997,19 @@ async function confirmArchiveJob() {
           :teaching="isTeachingRole"
           @saved="onMaterialSaved"
         />
-      </Disclosure>
+      </PortalDisclosure>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" shape="pill" as-child>
-          <NuxtLink to="/files">
-            <FolderOpen class="size-4" aria-hidden="true" />
-            Dateien &amp; Kursunterlagen öffnen
-          </NuxtLink>
-        </Button>
+        <UButton
+          to="/files"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-folder-open"
+          class="rounded-full"
+        >
+          Dateien &amp; Kursunterlagen öffnen
+        </UButton>
       </div>
-    </Card>
+    </UCard>
     <template v-else-if="roomSection">
       <CourseRoom
         :teaching="roomSection === 'teaching'"
@@ -986,12 +1020,15 @@ async function confirmArchiveJob() {
         :company="Boolean(course.organisation_id) || (!manageOrders && !isCompanyViewer)"
       />
       <div v-if="section === 'materials'" class="flex flex-wrap gap-2">
-        <Button variant="outline" shape="pill" as-child>
-          <NuxtLink to="/files">
-            <FolderOpen class="size-4" aria-hidden="true" />
-            Dateien &amp; Kursunterlagen öffnen
-          </NuxtLink>
-        </Button>
+        <UButton
+          to="/files"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-folder-open"
+          class="rounded-full"
+        >
+          Dateien &amp; Kursunterlagen öffnen
+        </UButton>
       </div>
     </template>
     <JobDirectEditDialog
@@ -1002,27 +1039,40 @@ async function confirmArchiveJob() {
       @update:open="!$event && (directEditTarget = undefined)"
       @saved="onJobEdited"
     />
-    <Dialog
+    <UModal
       :open="!!archiveTarget"
       title="Auftrag archivieren"
       :description="archiveTarget?.title"
+      :dismissible="!jobActionBusy"
       @update:open="!$event && !jobActionBusy && (archiveTarget = undefined)"
     >
-      <p class="text-sm">
-        Der Auftrag „{{ archiveTarget?.title }}“ wird archiviert und aus der aktiven Auftragsbörse entfernt.
-      </p>
+      <template #body>
+        <p class="text-sm">
+          Der Auftrag „{{ archiveTarget?.title }}“ wird archiviert und aus der aktiven Auftragsbörse entfernt.
+        </p>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" :disabled="jobActionBusy" @click="archiveTarget = undefined">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            :disabled="jobActionBusy"
+            @click="archiveTarget = undefined"
+          >
             Abbrechen
-          </Button>
-          <Button :disabled="jobActionBusy" @click="confirmArchiveJob">
-            <Archive class="size-4" aria-hidden="true" />
+          </UButton>
+          <UButton
+            color="primary"
+            variant="solid"
+            icon="i-lucide-archive"
+            :disabled="jobActionBusy"
+            @click="confirmArchiveJob"
+          >
             {{ jobActionBusy ? 'Wird archiviert …' : 'Archivieren bestätigen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
     <PermanentDeletionDialog
       v-if="deleteTarget && deletionCtx"
       :open="!!deleteTarget"

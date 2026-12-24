@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { ArrowLeft } from 'lucide-vue-next'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import JsonEditor from '~/components/molecules/JsonEditor.vue'
 import PlatformConfirmControls from '~/components/molecules/PlatformConfirmControls.vue'
 import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
 import PlatformPlanBuilder from '~/components/organisms/PlatformPlanBuilder.vue'
 import PlatformReceipt from '~/components/organisms/PlatformReceipt.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 import { usePlatformTransfer } from '~/composables/platform/usePlatformTransfer'
 import type { AdminContext } from '~/lib/admin'
 import { linkedPlanExample, publishAssignmentExample } from '../../../shared/platform/resources'
@@ -63,9 +61,15 @@ async function saveSchema() {
       description="Daten abrufen, Änderungen prüfen und erst nach Bestätigung speichern."
     >
       <template #actions>
-        <Button variant="outline" shape="pill" as-child>
-          <NuxtLink to="/admin/platform"><ArrowLeft aria-hidden="true" />Plattform</NuxtLink>
-        </Button>
+        <UButton
+          to="/admin/platform"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-arrow-left"
+          class="rounded-full"
+        >
+          Plattform
+        </UButton>
       </template>
     </PageHeader>
     <div class="grid min-w-0 items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)]">
@@ -91,7 +95,7 @@ async function saveSchema() {
         @save-assignment="save(publishAssignmentExample, 'auftrag')"
       />
       <div class="grid min-w-0 gap-4">
-        <Card accent="lilac" class="min-w-0 rounded-2xl p-4 sm:p-5">
+        <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'p-4 sm:p-5' }">
           <JsonEditor
             :model-value="source"
             label="Plattformplan"
@@ -103,7 +107,7 @@ async function saveSchema() {
             @check="preview"
             @save="saveSource"
           />
-        </Card>
+        </UCard>
         <TransferDiagnostic v-if="issue" :issue="issue" :request="review?.id" />
         <PlatformReceipt
           v-if="review"

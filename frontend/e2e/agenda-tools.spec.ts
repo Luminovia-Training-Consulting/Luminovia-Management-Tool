@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 test('calendar options separate publication, invitations, scoped feeds and a reviewed ICS import', async ({
   page,
@@ -138,7 +139,7 @@ test('calendar options separate publication, invitations, scoped feeds and a rev
     await expect(page.getByRole('dialog')).toHaveCount(0)
   }
   await click('Kalenderoptionen')
-  await page.getByRole('combobox', { name: 'Anzeigezeitzone' }).selectOption('UTC')
+  await selectUiOption(page, page.getByRole('combobox', { name: 'Anzeigezeitzone' }), 'UTC')
   await click('Veranstaltungen verwalten')
   await click('Veranstaltung anlegen')
   await page.getByLabel('Titel').fill(event.title)

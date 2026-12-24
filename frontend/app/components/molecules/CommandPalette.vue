@@ -1,49 +1,23 @@
 <script setup lang="ts">
-import {
-  ArrowRight,
-  Bell,
-  BookOpen,
-  CalendarDays,
-  Circle,
-  Clock,
-  Compass,
-  House,
-  Keyboard,
-  Languages,
-  MessageSquare,
-  Monitor,
-  Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Search,
-  Settings2,
-  Sun,
-  UserRound,
-} from 'lucide-vue-next'
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type Component } from 'vue'
-import { RouterLink } from 'vue-router'
+import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { NavigationGroupData } from '~/components/molecules/NavigationGroup.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import type { HubRouteEntry } from '~/lib/navigation'
 import { pickText, type AppLocale } from '~/lib/i18n'
+import type { HubRouteEntry } from '~/lib/navigation'
 import { categories, type SearchItem } from '~/lib/portal-search'
-import { cn } from '~/lib/utils'
 
 type Theme = 'light' | 'dark' | 'system'
 
-interface PaletteItem {
+interface PaletteCommandItem extends CommandPaletteItem {
   id: string
   label: string
   group: string
-  kind: 'quick' | 'route' | 'action' | 'live' | 'search'
-  to?: string
-  icon: Component
+  icon: string
   badge?: string
-  subtitle?: string
-  run?: () => void
+  badgeActive?: boolean
+  badgeTone?: boolean
+  showArrow?: boolean
+  searchPath?: string
 }
 
 const props = withDefaults(
@@ -81,13 +55,15 @@ const emit = defineEmits<{
 }>()
 
 const query = ref('')
-const activeId = ref('')
-const inputHost = shallowRef<HTMLElement | null>(null)
-const listHost = shallowRef<HTMLElement | null>(null)
 const liveResults = shallowRef<readonly SearchItem[]>([])
 const liveLoading = ref(false)
 let debounceTimer: ReturnType<typeof setTimeout> | undefined
 let liveController: AbortController | undefined
+
+const modalOpen = computed({
+  get: () => props.open,
+  set: (value: boolean) => emit('update:open', value),
+})
 
 const trimmedQuery = computed(() => query.value.trim())
 const normalizedQuery = computed(() => trimmedQuery.value.toLocaleLowerCase(props.locale))
@@ -99,6 +75,35 @@ const textResults = computed(() => pickText(props.locale, 'Suchergebnisse', 'Sea
 const textActiveBadge = computed(() => pickText(props.locale, 'Aktiv', 'Active'))
 const textRecentBadge = computed(() => pickText(props.locale, 'Zuletzt', 'Recent'))
 
+const inputProps = computed(() => ({
+  type: 'search' as const,
+  maxlength: 100,
+  autocomplete: 'off' as const,
+  'aria-label': pickText(props.locale, 'Befehle und Bereiche filtern', 'Filter commands and sections'),
+}))
+
+function handleRouteSelect(event: Event, to: string) {
+  const original = (event as CustomEvent<{ originalEvent?: Event }>).detail?.originalEvent
+  if (
+    original instanceof MouseEvent &&
+    (original.metaKey || original.ctrlKey || original.shiftKey || original.altKey || original.button !== 0)
+  ) {
+    return
+  }
+  emit('update:open', false)
+  emit('follow', to)
+}
+
+function runCommand(callback: () => void) {
+  emit('update:open', false)
+  callback()
+}
+
+function executeSearch() {
+  emit('update:open', false)
+  emit('search', trimmedQuery.value)
+}
+
 const permittedPaths = computed(() => {
   const allowed = new Set(props.groups.flatMap((group) => group.items.map((i) => i.to)))
   for (const hub of props.hubRoutes) allowed.add(hub.to)
@@ -106,27 +111,31 @@ const permittedPaths = computed(() => {
 })
 
 const labelByPath = computed(() => {
-  const map = new Map<string, { label: string; icon: Component }>()
-  map.set(props.homeTo || '/', { label: pickText(props.locale, 'Startseite', 'Home'), icon: House })
+  const map = new Map<string, { label: string; icon: string }>()
+  map.set(props.homeTo || '/', {
+    label: pickText(props.locale, 'Startseite', 'Home'),
+    icon: 'i-lucide-house',
+  })
   map.set('/notifications', {
     label: pickText(props.locale, 'Benachrichtigungen', 'Notifications'),
-    icon: Bell,
+    icon: 'i-lucide-bell',
   })
   if (props.searchEnabled)
-    map.set('/search', { label: pickText(props.locale, 'Suche', 'Search'), icon: Search })
+    map.set('/search', { label: pickText(props.locale, 'Suche', 'Search'), icon: 'i-lucide-search' })
   for (const group of props.groups) {
-    for (const item of group.items) map.set(item.to, { label: item.label, icon: item.icon ?? Circle })
+    for (const item of group.items)
+      map.set(item.to, { label: item.label, icon: item.icon ?? 'i-lucide-circle' })
   }
   for (const hub of props.hubRoutes) {
-    if (!map.has(hub.to)) map.set(hub.to, { label: hub.label, icon: Compass })
+    if (!map.has(hub.to)) map.set(hub.to, { label: hub.label, icon: hub.icon ?? 'i-lucide-compass' })
   }
   return map
 })
 
-const recentItems = computed<readonly PaletteItem[]>(() => {
+const recentItems = computed<PaletteCommandItem[]>(() => {
   if (normalizedQuery.value) return []
   const allowed = permittedPaths.value
-  const list: PaletteItem[] = []
+  const list: PaletteCommandItem[] = []
   for (const path of props.recentRoutes) {
     if (path !== props.homeTo && path !== '/notifications' && path !== '/search' && !allowed.has(path)) {
       continue
@@ -137,146 +146,123 @@ const recentItems = computed<readonly PaletteItem[]>(() => {
       id: `recent:${path}`,
       label: meta.label,
       group: textRecent.value,
-      kind: 'route',
       to: path,
-      icon: Clock,
+      searchPath: path,
+      icon: 'i-lucide-clock',
       badge: textRecentBadge.value,
+      showArrow: true,
+      onSelect: (e) => handleRouteSelect(e, path),
     })
     if (list.length >= 4) break
   }
   return list
 })
 
-const quickLinks = computed<readonly PaletteItem[]>(() => {
+const quickLinks = computed<PaletteCommandItem[]>(() => {
   const allowed = permittedPaths.value
   const homePath = props.homeTo || '/'
-  const items: PaletteItem[] = []
-  if (allowed.has(homePath) || props.groups.length > 0) {
+  const items: PaletteCommandItem[] = []
+  const pushRoute = (id: string, label: string, to: string, icon: string) => {
     items.push({
-      id: 'quick:/',
-      label: pickText(props.locale, 'Startseite', 'Home'),
+      id,
+      label,
       group: textQuick.value,
-      kind: 'quick',
-      to: homePath,
-      icon: House,
+      to,
+      searchPath: to,
+      icon,
+      onSelect: (e) => handleRouteSelect(e, to),
     })
+  }
+  if (allowed.has(homePath) || props.groups.length > 0) {
+    pushRoute('quick:/', pickText(props.locale, 'Startseite', 'Home'), homePath, 'i-lucide-house')
   }
   if (props.searchEnabled) {
-    items.push({
-      id: 'quick:/search',
-      label: pickText(props.locale, 'Suche', 'Search'),
-      group: textQuick.value,
-      kind: 'quick',
-      to: '/search',
-      icon: Search,
-    })
+    pushRoute('quick:/search', pickText(props.locale, 'Suche', 'Search'), '/search', 'i-lucide-search')
   }
   if (allowed.has('/calendar')) {
-    items.push({
-      id: 'quick:/calendar',
-      label: pickText(props.locale, 'Kalender', 'Calendar'),
-      group: textQuick.value,
-      kind: 'quick',
-      to: '/calendar',
-      icon: CalendarDays,
-    })
+    pushRoute(
+      'quick:/calendar',
+      pickText(props.locale, 'Kalender', 'Calendar'),
+      '/calendar',
+      'i-lucide-calendar-days',
+    )
   }
   if (allowed.has('/courses')) {
-    items.push({
-      id: 'quick:/courses',
-      label: pickText(props.locale, 'Kurse', 'Courses'),
-      group: textQuick.value,
-      kind: 'quick',
-      to: '/courses',
-      icon: BookOpen,
-    })
+    pushRoute('quick:/courses', pickText(props.locale, 'Kurse', 'Courses'), '/courses', 'i-lucide-book-open')
   }
   if (props.searchEnabled && allowed.has('/communication')) {
-    items.push({
-      id: 'quick:/chat',
-      label: 'Chats',
-      group: textQuick.value,
-      kind: 'quick',
-      to: '/chat',
-      icon: MessageSquare,
-    })
+    pushRoute('quick:/chat', 'Chats', '/chat', 'i-lucide-message-square')
   }
-  items.push({
-    id: 'quick:/notifications',
-    label: pickText(props.locale, 'Benachrichtigungen', 'Notifications'),
-    group: textQuick.value,
-    kind: 'quick',
-    to: '/notifications',
-    icon: Bell,
-  })
+  pushRoute(
+    'quick:/notifications',
+    pickText(props.locale, 'Benachrichtigungen', 'Notifications'),
+    '/notifications',
+    'i-lucide-bell',
+  )
   if (allowed.has('/profile')) {
-    items.push({
-      id: 'quick:/profile',
-      label: pickText(props.locale, 'Profil', 'Profile'),
-      group: textQuick.value,
-      kind: 'quick',
-      to: '/profile',
-      icon: UserRound,
-    })
+    pushRoute(
+      'quick:/profile',
+      pickText(props.locale, 'Profil', 'Profile'),
+      '/profile',
+      'i-lucide-user-round',
+    )
   }
   if (allowed.has('/settings')) {
-    items.push({
-      id: 'quick:/settings',
-      label: pickText(props.locale, 'Einstellungen', 'Settings'),
-      group: textQuick.value,
-      kind: 'quick',
-      to: '/settings',
-      icon: Settings2,
-    })
+    pushRoute(
+      'quick:/settings',
+      pickText(props.locale, 'Einstellungen', 'Settings'),
+      '/settings',
+      'i-lucide-settings-2',
+    )
   }
   return items
 })
 
-const quickCommands = computed<readonly PaletteItem[]>(() => [
+const quickCommands = computed<PaletteCommandItem[]>(() => [
   {
     id: 'cmd:theme:light',
     label: pickText(props.locale, 'Farbschema: Hell', 'Colour scheme: Light'),
     group: textActions.value,
-    kind: 'action',
-    icon: Sun,
+    icon: 'i-lucide-sun',
     badge: props.theme === 'light' ? textActiveBadge.value : undefined,
-    run: () => emit('update:theme', 'light'),
+    badgeActive: props.theme === 'light',
+    onSelect: () => runCommand(() => emit('update:theme', 'light')),
   },
   {
     id: 'cmd:theme:dark',
     label: pickText(props.locale, 'Farbschema: Dunkel', 'Colour scheme: Dark'),
     group: textActions.value,
-    kind: 'action',
-    icon: Moon,
+    icon: 'i-lucide-moon',
     badge: props.theme === 'dark' ? textActiveBadge.value : undefined,
-    run: () => emit('update:theme', 'dark'),
+    badgeActive: props.theme === 'dark',
+    onSelect: () => runCommand(() => emit('update:theme', 'dark')),
   },
   {
     id: 'cmd:theme:system',
     label: pickText(props.locale, 'Farbschema: System', 'Colour scheme: System'),
     group: textActions.value,
-    kind: 'action',
-    icon: Monitor,
+    icon: 'i-lucide-monitor',
     badge: props.theme === 'system' ? textActiveBadge.value : undefined,
-    run: () => emit('update:theme', 'system'),
+    badgeActive: props.theme === 'system',
+    onSelect: () => runCommand(() => emit('update:theme', 'system')),
   },
   {
     id: 'cmd:locale:de',
     label: pickText(props.locale, 'Sprache: Deutsch (DE)', 'Language: German (DE)'),
     group: textActions.value,
-    kind: 'action',
-    icon: Languages,
+    icon: 'i-lucide-languages',
     badge: props.locale === 'de' ? textActiveBadge.value : undefined,
-    run: () => emit('update:locale', 'de'),
+    badgeActive: props.locale === 'de',
+    onSelect: () => runCommand(() => emit('update:locale', 'de')),
   },
   {
     id: 'cmd:locale:en',
     label: pickText(props.locale, 'Sprache: English (EN)', 'Language: English (EN)'),
     group: textActions.value,
-    kind: 'action',
-    icon: Languages,
+    icon: 'i-lucide-languages',
     badge: props.locale === 'en' ? textActiveBadge.value : undefined,
-    run: () => emit('update:locale', 'en'),
+    badgeActive: props.locale === 'en',
+    onSelect: () => runCommand(() => emit('update:locale', 'en')),
   },
   {
     id: 'cmd:sidebar',
@@ -284,24 +270,22 @@ const quickCommands = computed<readonly PaletteItem[]>(() => [
       ? pickText(props.locale, 'Seitenleiste ausklappen', 'Expand sidebar')
       : pickText(props.locale, 'Seitenleiste einklappen', 'Collapse sidebar'),
     group: textActions.value,
-    kind: 'action',
-    icon: props.collapsed ? PanelLeftOpen : PanelLeftClose,
-    run: () => emit('toggleSidebar'),
+    icon: props.collapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close',
+    onSelect: () => runCommand(() => emit('toggleSidebar')),
   },
   {
     id: 'cmd:shortcuts',
     label: pickText(props.locale, 'Tastaturkürzel anzeigen', 'Show keyboard shortcuts'),
     group: textActions.value,
-    kind: 'action',
-    icon: Keyboard,
-    run: () => emit('showShortcuts'),
+    icon: 'i-lucide-keyboard',
+    onSelect: () => runCommand(() => emit('showShortcuts')),
   },
 ])
 
-const routeEntries = computed<readonly PaletteItem[]>(() => {
+const routeEntries = computed<PaletteCommandItem[]>(() => {
   const recentSet = new Set(props.recentRoutes)
   const seen = new Set<string>()
-  const entries: PaletteItem[] = []
+  const entries: PaletteCommandItem[] = []
   for (const group of props.groups) {
     for (const item of group.items) {
       seen.add(item.to)
@@ -309,14 +293,17 @@ const routeEntries = computed<readonly PaletteItem[]>(() => {
         id: `route:${item.to}`,
         label: item.label,
         group: group.label,
-        kind: 'route',
         to: item.to,
-        icon: item.icon ?? Circle,
+        searchPath: item.to,
+        icon: item.icon ?? 'i-lucide-circle',
         badge: item.active
           ? textActiveBadge.value
           : recentSet.has(item.to)
             ? textRecentBadge.value
             : undefined,
+        badgeActive: Boolean(item.active),
+        showArrow: true,
+        onSelect: (e) => handleRouteSelect(e, item.to),
       })
     }
   }
@@ -327,35 +314,39 @@ const routeEntries = computed<readonly PaletteItem[]>(() => {
       id: `hub:${hub.to}`,
       label: hub.label,
       group: hub.group,
-      kind: 'route',
       to: hub.to,
-      icon: Compass,
+      searchPath: hub.to,
+      icon: hub.icon ?? 'i-lucide-compass',
       badge: recentSet.has(hub.to) ? textRecentBadge.value : undefined,
+      showArrow: true,
+      onSelect: (e) => handleRouteSelect(e, hub.to),
     })
   }
   return entries
 })
 
-const liveEntries = computed<readonly PaletteItem[]>(() =>
+const liveEntries = computed<PaletteCommandItem[]>(() =>
   liveResults.value.slice(0, 6).map((item) => ({
     id: `live:${item.kind}:${item.id}`,
     label: item.title,
-    subtitle: item.detail || undefined,
+    description: item.detail || undefined,
     group: textResults.value,
-    kind: 'live',
     to: item.url,
-    icon: Search,
+    searchPath: item.url,
+    icon: 'i-lucide-search',
     badge: categories[item.kind],
+    showArrow: true,
+    onSelect: (e) => handleRouteSelect(e, item.url),
   })),
 )
 
-const matchesQuery = (item: PaletteItem) => {
+const matchesQuery = (item: PaletteCommandItem) => {
   const needle = normalizedQuery.value
   if (!needle) return true
   return (
     item.label.toLocaleLowerCase(props.locale).includes(needle) ||
     item.group.toLocaleLowerCase(props.locale).includes(needle) ||
-    (item.to?.toLocaleLowerCase(props.locale).includes(needle) ?? false)
+    (item.searchPath?.toLocaleLowerCase(props.locale).includes(needle) ?? false)
   )
 }
 
@@ -364,60 +355,79 @@ const filteredCommands = computed(() => quickCommands.value.filter(matchesQuery)
 const filteredRoutes = computed(() => {
   const excluded = new Set<string>()
   for (const item of filteredQuick.value) {
-    if (item.to) excluded.add(item.to)
+    if (item.searchPath) excluded.add(item.searchPath)
   }
   if (!normalizedQuery.value) {
     for (const item of recentItems.value) {
-      if (item.to) excluded.add(item.to)
+      if (item.searchPath) excluded.add(item.searchPath)
     }
   }
   return routeEntries.value.filter((item) => {
     if (!matchesQuery(item)) return false
-    return !item.to || !excluded.has(item.to)
+    return !item.searchPath || !excluded.has(item.searchPath)
   })
 })
 
 const groupedRoutes = computed(() => {
-  const buckets = new Map<string, PaletteItem[]>()
+  const buckets = new Map<string, PaletteCommandItem[]>()
   for (const item of filteredRoutes.value) {
     const existing = buckets.get(item.group)
     if (existing) existing.push(item)
     else buckets.set(item.group, [item])
   }
-  return Array.from(buckets.entries()).map(([label, items]) => ({ label, items }))
+  return Array.from(buckets.entries()).map(([label, items], index) => ({
+    id: `routes:${index}:${label}`,
+    label,
+    items,
+  }))
 })
 
-const searchEntry = computed<PaletteItem | undefined>(() => {
+const searchEntry = computed<PaletteCommandItem | undefined>(() => {
   if (!props.searchEnabled) return undefined
   return {
     id: 'action:search',
     label: pickText(props.locale, 'Im gesamten Portal suchen', 'Search the entire portal'),
     group: pickText(props.locale, 'Volltextsuche', 'Full-text search'),
-    kind: 'search',
-    icon: Search,
+    icon: 'i-lucide-search',
     badge: trimmedQuery.value ? trimmedQuery.value : undefined,
+    badgeTone: true,
+    showArrow: true,
+    onSelect: () => executeSearch(),
   }
 })
 
-const flatItems = computed<readonly PaletteItem[]>(() => {
-  const list: PaletteItem[] = [
-    ...recentItems.value,
-    ...filteredQuick.value,
-    ...liveEntries.value,
-    ...filteredRoutes.value,
-    ...filteredCommands.value,
-  ]
-  if (searchEntry.value) list.push(searchEntry.value)
-  return list
+const commandGroups = computed<CommandPaletteGroup<CommandPaletteItem>[]>(() => {
+  const groups: CommandPaletteGroup<CommandPaletteItem>[] = []
+  if (recentItems.value.length) {
+    groups.push({ id: 'recent', label: textRecent.value, items: recentItems.value, ignoreFilter: true })
+  }
+  if (filteredQuick.value.length) {
+    groups.push({ id: 'quick', label: textQuick.value, items: filteredQuick.value, ignoreFilter: true })
+  }
+  if (liveEntries.value.length) {
+    groups.push({ id: 'live', label: textResults.value, items: liveEntries.value, ignoreFilter: true })
+  }
+  for (const routeGroup of groupedRoutes.value) {
+    groups.push({ ...routeGroup, ignoreFilter: true })
+  }
+  if (filteredCommands.value.length) {
+    groups.push({
+      id: 'commands',
+      label: textActions.value,
+      items: filteredCommands.value,
+      ignoreFilter: true,
+    })
+  }
+  if (searchEntry.value) {
+    groups.push({
+      id: 'search',
+      label: pickText(props.locale, 'Volltextsuche', 'Full-text search'),
+      items: [searchEntry.value],
+      ignoreFilter: true,
+    })
+  }
+  return groups
 })
-
-const activeItem = computed<PaletteItem | undefined>(
-  () => flatItems.value.find((item) => item.id === activeId.value) ?? flatItems.value[0],
-)
-
-function isActive(id: string) {
-  return activeItem.value?.id === id
-}
 
 function cancelLiveSearch() {
   if (debounceTimer !== undefined) {
@@ -458,117 +468,25 @@ watch([trimmedQuery, () => props.open], ([term, open]) => {
   }, 220)
 })
 
-function focusSearchInput() {
-  inputHost.value?.querySelector('input')?.focus({ preventScroll: true })
-}
-
-function onOpenAutoFocus(event: Event) {
-  event.preventDefault()
-  focusSearchInput()
-  if (!inputHost.value?.querySelector('input')) {
-    void nextTick(() => {
-      if (props.open) focusSearchInput()
-    })
-  }
-}
-
-onBeforeUnmount(() => {
-  cancelLiveSearch()
-})
-
 watch(
   () => props.open,
   (open) => {
     if (open) {
       query.value = ''
-      activeId.value = ''
       liveResults.value = []
-      cancelLiveSearch()
-    } else {
-      cancelLiveSearch()
     }
+    cancelLiveSearch()
   },
 )
 
-watch(normalizedQuery, () => {
-  activeId.value = flatItems.value[0]?.id ?? ''
+onBeforeUnmount(() => {
+  cancelLiveSearch()
 })
-
-watch(flatItems, (list) => {
-  if (!list.length) {
-    activeId.value = ''
-  } else if (!activeId.value || !list.some((item) => item.id === activeId.value)) {
-    activeId.value = list[0]!.id
-  }
-})
-
-function findOptionElement(id: string): HTMLElement | undefined {
-  const nodes = listHost.value?.querySelectorAll<HTMLElement>('[data-palette-id]')
-  if (!nodes) return undefined
-  for (const node of nodes) {
-    if (node.dataset.paletteId === id) return node
-  }
-  return undefined
-}
-
-function move(delta: number) {
-  const list = flatItems.value
-  if (!list.length) return
-  const currentIdx = list.findIndex((item) => item.id === activeItem.value?.id)
-  const nextIdx = ((currentIdx === -1 ? 0 : currentIdx) + delta + list.length) % list.length
-  const next = list[nextIdx]
-  if (!next) return
-  activeId.value = next.id
-  void nextTick(() => {
-    findOptionElement(next.id)?.scrollIntoView({ block: 'nearest' })
-  })
-}
-
-function onLinkClick(event: MouseEvent, to?: string) {
-  if (!to || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
-  emit('update:open', false)
-  emit('follow', to)
-}
-
-function runCommand(item: PaletteItem) {
-  emit('update:open', false)
-  item.run?.()
-}
-
-function executeSearch() {
-  emit('update:open', false)
-  emit('search', trimmedQuery.value)
-}
-
-function activateCurrent() {
-  const target = activeItem.value
-  if (!target) {
-    if (searchEntry.value) executeSearch()
-    return
-  }
-  if (target.kind === 'search') {
-    executeSearch()
-    return
-  }
-  if (target.kind === 'action') {
-    runCommand(target)
-    return
-  }
-  const el = findOptionElement(target.id)
-  if (el) {
-    el.click()
-    return
-  }
-  if (target.to) {
-    emit('update:open', false)
-    emit('follow', target.to)
-  }
-}
 </script>
 
 <template>
-  <Dialog
-    :open="props.open"
+  <UModal
+    v-model:open="modalOpen"
     :title="pickText(locale, 'Schnellsuche', 'Quick search')"
     :description="
       pickText(
@@ -577,285 +495,59 @@ function activateCurrent() {
         'Jump to sections, run actions or search the portal.',
       )
     "
-    class="w-[min(38rem,calc(100%-2rem))]"
-    body-class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-5"
-    @open-auto-focus="onOpenAutoFocus"
-    @update:open="emit('update:open', $event)"
+    :ui="{
+      content: 'sm:max-w-[38rem] overflow-hidden',
+      body: 'p-0 sm:p-0 overflow-hidden',
+      footer: 'bg-surface-muted/35',
+    }"
   >
-    <div class="flex min-h-0 flex-1 flex-col gap-4">
-      <div ref="inputHost" class="relative shrink-0">
-        <Search
-          class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <Input
-          v-model="query"
-          type="search"
-          maxlength="100"
-          autocomplete="off"
-          :placeholder="
-            pickText(locale, 'Bereich, Aktion oder Inhalt suchen …', 'Search section, action or content …')
-          "
-          :aria-label="pickText(locale, 'Befehle und Bereiche filtern', 'Filter commands and sections')"
-          class="pl-10"
-          @keydown.down.prevent="move(1)"
-          @keydown.up.prevent="move(-1)"
-          @keydown.enter.prevent="activateCurrent"
-        />
-      </div>
-
-      <div
-        ref="listHost"
-        class="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto overscroll-contain pr-1"
-        role="listbox"
-        :aria-label="pickText(locale, 'Suchvorschläge', 'Search suggestions')"
+    <template #body>
+      <UCommandPalette
+        v-model:search-term="query"
+        :groups="commandGroups"
+        :loading="liveLoading"
+        ignore-filter
+        preserve-group-order
+        autofocus
+        :back="false"
+        :fuse="{ resultLimit: 50 }"
+        :placeholder="
+          pickText(locale, 'Bereich, Aktion oder Inhalt suchen …', 'Search section, action or content …')
+        "
+        :input="inputProps"
+        class="max-h-[min(65dvh,32rem)]"
       >
-        <section v-if="recentItems.length" class="grid gap-1" :aria-label="textRecent">
-          <h3 class="px-2 text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-            {{ textRecent }}
-          </h3>
-          <Button
-            v-for="item in recentItems"
-            :key="item.id"
-            as-child
-            variant="ghost"
-            :class="
-              cn(
-                'h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium',
-                isActive(item.id) && 'bg-accent text-accent-foreground',
-              )
-            "
+        <template #item-trailing="{ item }">
+          <UBadge
+            v-if="item.badge"
+            :color="item.badgeActive || item.badgeTone ? 'primary' : 'neutral'"
+            variant="soft"
+            :class="item.badgeTone ? 'max-w-40 truncate' : undefined"
           >
-            <RouterLink
-              :to="item.to ?? homeTo"
-              role="option"
-              :aria-selected="isActive(item.id)"
-              :data-palette-id="item.id"
-              @mouseenter="activeId = item.id"
-              @click="onLinkClick($event, item.to)"
-            >
-              <span
-                class="grid size-7 shrink-0 place-items-center rounded-lg bg-surface-muted text-muted-foreground"
-                aria-hidden="true"
-              >
-                <component :is="item.icon" class="size-4" />
-              </span>
-              <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
-              <ArrowRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            </RouterLink>
-          </Button>
-        </section>
-
-        <section v-if="filteredQuick.length" class="grid gap-1.5" :aria-label="textQuick">
-          <h3 class="px-2 text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-            {{ textQuick }}
-          </h3>
-          <div class="grid gap-1 sm:grid-cols-2">
-            <Button
-              v-for="item in filteredQuick"
-              :key="item.id"
-              as-child
-              variant="ghost"
-              :class="
-                cn(
-                  'h-auto min-h-10 w-full justify-start gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium',
-                  isActive(item.id) && 'bg-accent text-accent-foreground',
-                )
-              "
-            >
-              <RouterLink
-                :to="item.to ?? homeTo"
-                role="option"
-                :aria-selected="isActive(item.id)"
-                :data-palette-id="item.id"
-                @mouseenter="activeId = item.id"
-                @click="onLinkClick($event, item.to)"
-              >
-                <span
-                  class="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"
-                  aria-hidden="true"
-                >
-                  <component :is="item.icon" class="size-4" />
-                </span>
-                <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
-              </RouterLink>
-            </Button>
-          </div>
-        </section>
-
-        <section
-          v-if="liveLoading || liveEntries.length"
-          class="grid gap-1"
-          :aria-label="pickText(locale, 'Live-Suchergebnisse', 'Live search results')"
-        >
-          <div class="flex items-center justify-between px-2">
-            <h3 class="text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-              {{ textResults }}
-            </h3>
-            <span v-if="liveLoading" role="status" class="text-[0.6875rem] text-muted-foreground">
-              {{ pickText(locale, 'Suche läuft …', 'Searching …') }}
-            </span>
-          </div>
-          <Button
-            v-for="item in liveEntries"
-            :key="item.id"
-            as-child
-            variant="ghost"
-            :class="
-              cn(
-                'h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium',
-                isActive(item.id) && 'bg-accent text-accent-foreground',
-              )
-            "
-          >
-            <RouterLink
-              :to="item.to ?? '/search'"
-              role="option"
-              :aria-selected="isActive(item.id)"
-              :data-palette-id="item.id"
-              @mouseenter="activeId = item.id"
-              @click="onLinkClick($event, item.to)"
-            >
-              <span
-                class="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"
-                aria-hidden="true"
-              >
-                <component :is="item.icon" class="size-4" />
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block truncate">{{ item.label }}</span>
-                <span v-if="item.subtitle" class="block truncate text-xs font-normal text-muted-foreground">
-                  {{ item.subtitle }}
-                </span>
-              </span>
-              <Badge v-if="item.badge" variant="secondary">{{ item.badge }}</Badge>
-              <ArrowRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            </RouterLink>
-          </Button>
-        </section>
-
-        <section
-          v-for="group in groupedRoutes"
-          :key="group.label"
-          class="grid gap-1"
-          :aria-label="group.label"
-        >
-          <h3 class="px-2 text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-            {{ group.label }}
-          </h3>
-          <Button
-            v-for="item in group.items"
-            :key="item.id"
-            as-child
-            variant="ghost"
-            :class="
-              cn(
-                'h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium',
-                isActive(item.id) && 'bg-accent text-accent-foreground',
-              )
-            "
-          >
-            <RouterLink
-              :to="item.to ?? homeTo"
-              role="option"
-              :aria-selected="isActive(item.id)"
-              :data-palette-id="item.id"
-              @mouseenter="activeId = item.id"
-              @click="onLinkClick($event, item.to)"
-            >
-              <span
-                class="grid size-7 shrink-0 place-items-center rounded-lg bg-surface-muted text-muted-foreground"
-                aria-hidden="true"
-              >
-                <component :is="item.icon" class="size-4" />
-              </span>
-              <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
-              <Badge v-if="item.badge" :variant="item.badge === textActiveBadge ? 'default' : 'secondary'">
-                {{ item.badge }}
-              </Badge>
-              <ArrowRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            </RouterLink>
-          </Button>
-        </section>
-
-        <section v-if="filteredCommands.length" class="grid gap-1" :aria-label="textActions">
-          <h3 class="px-2 text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-            {{ textActions }}
-          </h3>
-          <Button
-            v-for="item in filteredCommands"
-            :key="item.id"
-            type="button"
-            variant="ghost"
-            role="option"
-            :aria-selected="isActive(item.id)"
-            :data-palette-id="item.id"
-            :class="
-              cn(
-                'h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium',
-                isActive(item.id) && 'bg-accent text-accent-foreground',
-              )
-            "
-            @mouseenter="activeId = item.id"
-            @click="runCommand(item)"
-          >
-            <span
-              class="grid size-7 shrink-0 place-items-center rounded-lg bg-surface-muted text-muted-foreground"
-              aria-hidden="true"
-            >
-              <component :is="item.icon" class="size-4" />
-            </span>
-            <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
-            <Badge v-if="item.badge" variant="default">{{ item.badge }}</Badge>
-          </Button>
-        </section>
-
-        <p
-          v-if="
-            !recentItems.length &&
-            !filteredQuick.length &&
-            !filteredRoutes.length &&
-            !filteredCommands.length &&
-            !liveEntries.length &&
-            !liveLoading
-          "
-          class="rounded-xl border border-hairline bg-surface-muted/40 px-4 py-3 text-sm text-muted-foreground"
-        >
-          {{ pickText(locale, 'Kein passender Bereich gefunden.', 'No matching section found.') }}
-        </p>
-
-        <div v-if="searchEntry" class="border-t border-hairline pt-3">
-          <Button
-            type="button"
-            variant="outline"
-            role="option"
-            :aria-selected="isActive(searchEntry.id)"
-            :data-palette-id="searchEntry.id"
-            :class="
-              cn(
-                'h-auto min-h-11 w-full justify-start gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold',
-                isActive(searchEntry.id) && 'border-primary/40 bg-accent text-foreground',
-              )
-            "
-            @mouseenter="activeId = searchEntry.id"
-            @click="executeSearch"
-          >
-            <Search class="size-4 shrink-0 text-primary" aria-hidden="true" />
-            <span class="min-w-0 flex-1 truncate">{{ searchEntry.label }}</span>
-            <Badge v-if="searchEntry.badge" variant="tone" class="max-w-40 truncate">
-              {{ searchEntry.badge }}
-            </Badge>
-            <ArrowRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
-    </div>
-
+            {{ item.badge }}
+          </UBadge>
+          <UIcon
+            v-if="item.showArrow"
+            name="i-lucide-arrow-right"
+            class="size-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+        </template>
+        <template #empty>
+          <p v-if="liveLoading" role="status" class="text-sm text-muted-foreground">
+            {{ pickText(locale, 'Suche läuft …', 'Searching …') }}
+          </p>
+          <p v-else class="text-sm text-muted-foreground">
+            {{ pickText(locale, 'Kein passender Bereich gefunden.', 'No matching section found.') }}
+          </p>
+        </template>
+      </UCommandPalette>
+    </template>
     <template #footer>
-      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+      <div class="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>{{ pickText(locale, '↑↓ Navigieren · ↵ Öffnen', '↑↓ Navigate · ↵ Open') }}</span>
         <span>{{ pickText(locale, 'Esc Schließen', 'Esc Close') }}</span>
       </div>
     </template>
-  </Dialog>
+  </UModal>
 </template>

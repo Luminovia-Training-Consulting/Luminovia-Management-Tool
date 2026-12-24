@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ArrowLeft, Download } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
@@ -7,22 +6,29 @@ import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { useInstallation } from '~/composables/useInstallation'
 import { downloadCsv } from '~/lib/csv-export'
 import { readAppeals, reviewAppeal } from '~/lib/job-appeals'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { invalidateDomainQueries } from '~/lib/query-client'
+import { selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 const { capabilities } = useInstallation()
 const pending = ref(true)
 const search = ref('')
 const statusFilter = ref<'all' | 'open' | 'approved' | 'rejected'>('open')
+const statusFilterItems: PortalSelectItem[] = [
+  selectItem('Nur offene', 'open'),
+  selectItem('Alle Status', 'all'),
+  selectItem('Angenommen', 'approved'),
+  selectItem('Abgelehnt', 'rejected'),
+]
+function onStatusFilterChange(value: unknown) {
+  if (value === 'all' || value === 'open' || value === 'approved' || value === 'rejected') {
+    statusFilter.value = value
+  }
+}
 watch(statusFilter, (next) => {
   const wantPending = next === 'open'
   if (pending.value !== wantPending) pending.value = wantPending
@@ -108,28 +114,35 @@ function confirm() {
       description="Entfernungsgründe prüfen und Entscheidungen nachvollziehbar dokumentieren."
     >
       <template #actions>
-        <Button variant="outline" shape="pill" as-child>
-          <RouterLink to="/job-board"><ArrowLeft aria-hidden="true" />Zur Auftragsverwaltung</RouterLink>
-        </Button>
-        <Button
-          v-if="filteredItems.length"
+        <UButton
+          to="/job-board"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          icon="i-lucide-arrow-left"
+          class="rounded-full"
+          >Zur Auftragsverwaltung</UButton
+        >
+        <UButton
+          v-if="filteredItems.length"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          class="rounded-full"
           :disabled="busy"
           @click="exportAppealsCsv"
         >
-          <Download aria-hidden="true" />
           CSV exportieren
-        </Button>
-        <Button
-          variant="tinted"
-          shape="pill"
+        </UButton>
+        <UButton
+          color="primary"
+          variant="soft"
+          class="rounded-full"
           :aria-pressed="pending"
           :disabled="busy"
           @click="pending = !pending"
         >
           {{ pending ? 'Alle anzeigen' : 'Nur offene' }}
-        </Button>
+        </UButton>
       </template>
     </PageHeader>
     <AsyncState
@@ -145,19 +158,27 @@ function confirm() {
           label="Einsprüche durchsuchen"
           placeholder="Auftrag, Person oder Begründung suchen …"
         />
-        <Select v-model="statusFilter" aria-label="Status filtern" class="w-auto min-w-40">
-          <option value="open">Nur offene</option>
-          <option value="all">Alle Status</option>
-          <option value="approved">Angenommen</option>
-          <option value="rejected">Abgelehnt</option>
-        </Select>
+        <USelect
+          :model-value="statusFilter"
+          :items="statusFilterItems"
+          value-key="value"
+          label-key="label"
+          aria-label="Status filtern"
+          class="w-auto min-w-40"
+          @update:model-value="onStatusFilterChange"
+        />
       </div>
       <AsyncState v-if="!filteredItems.length" state="empty" />
-      <Card
+      <UCard
         v-for="item in filteredItems"
         :key="item.claim_id"
-        :accent="item.decision === null ? 'yellow' : item.decision ? 'mint' : 'pink'"
-        class="list-row-virtual space-y-3 rounded-2xl wrap-anywhere"
+        :class="[
+          portalCardClass({
+            accent: item.decision === null ? 'yellow' : item.decision ? 'mint' : 'pink',
+          }),
+          'list-row-virtual wrap-anywhere',
+        ]"
+        :ui="{ body: 'space-y-3' }"
       >
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="min-w-0 space-y-1">
@@ -170,9 +191,12 @@ function confirm() {
               {{ item.display_name }} · {{ formatDateTimeDe(item.created_at) }}
             </p>
           </div>
-          <Badge :variant="item.decision === null ? 'warning' : item.decision ? 'success' : 'destructive'">
+          <UBadge
+            :color="item.decision === null ? 'warning' : item.decision ? 'success' : 'error'"
+            variant="subtle"
+          >
             {{ item.decision === null ? 'Offen' : item.decision ? 'Angenommen' : 'Abgelehnt' }}
-          </Badge>
+          </UBadge>
         </div>
         <div class="space-y-2 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3 text-sm">
           <p v-if="item.removal_reason">
@@ -183,51 +207,61 @@ function confirm() {
         <p v-if="item.decision !== null && item.decision_reason" class="text-sm text-muted-foreground">
           {{ item.decision_reason }}
         </p>
-        <Button
+        <UButton
           v-else-if="selection !== item.claim_id"
-          variant="accent"
-          shape="pill"
+          color="neutral"
+          variant="outline"
+          class="rounded-full border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
           :disabled="busy"
           @click="start(item.claim_id)"
-          >Prüfen</Button
+          >Prüfen</UButton
         >
         <div v-else class="grid gap-3">
           <FieldLabel label="Entscheidung begründen">
-            <Textarea
+            <UTextarea
               v-model="reason"
-              minlength="5"
-              maxlength="1000"
+              class="w-full"
+              :minlength="5"
+              :maxlength="1000"
               :disabled="busy || review !== undefined"
             />
           </FieldLabel>
           <div v-if="review === undefined" class="flex flex-wrap gap-2">
-            <Button shape="pill" :disabled="reason.trim().length < 5" @click="review = true">Annehmen</Button>
-            <Button
+            <UButton class="rounded-full" :disabled="reason.trim().length < 5" @click="review = true"
+              >Annehmen</UButton
+            >
+            <UButton
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="reason.trim().length < 5"
               @click="review = false"
-              >Ablehnen</Button
+              >Ablehnen</UButton
             >
           </div>
           <div v-else class="flex flex-wrap gap-2">
-            <Button
-              shape="pill"
-              :variant="review ? 'default' : 'destructive'"
+            <UButton
+              class="rounded-full"
+              :color="review ? 'primary' : 'error'"
               :disabled="busy"
               @click="confirm"
             >
               {{ review ? 'Annahme bestätigen' : 'Ablehnung bestätigen' }}
-            </Button>
-            <Button variant="outline" shape="pill" :disabled="busy" @click="review = undefined"
-              >Zurück</Button
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="busy"
+              @click="review = undefined"
+              >Zurück</UButton
             >
           </div>
-          <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+          <UAlert v-if="error" color="error" variant="subtle" role="alert" :title="error" />
         </div>
-      </Card>
+      </UCard>
       <InfiniteSentinel v-if="data.more && !busy && !error" @visible="more" />
-      <Alert v-if="error && !selection" tone="destructive">{{ error }}</Alert>
+      <UAlert v-if="error && !selection" color="error" variant="subtle" role="alert" :title="error" />
     </template>
   </section>
 </template>

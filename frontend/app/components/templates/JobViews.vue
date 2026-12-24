@@ -4,9 +4,7 @@ import { useScopedAction } from '~/composables/useScopedAction'
 import { saveView, views, removeView, type SavedJobView } from '~/lib/job-management'
 import { discoveryFilters, type JobFilters } from '~/lib/jobs'
 import { readTopics } from '~/lib/profile'
-import Button from '~/components/ui/Button.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Input from '~/components/ui/Input.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ search: string; history: boolean; invalid: boolean }>()
 const filters = defineModel<JobFilters>({ required: true })
@@ -63,7 +61,7 @@ function topic(id: string) {
 </script>
 <template>
   <div class="grid min-w-0 gap-2 sm:grid-cols-2">
-    <Disclosure
+    <PortalDisclosure
       :open="showTopics"
       :label="`Themen (${filters.topic_ids.length}/20)`"
       class="min-w-0 rounded-lg text-sm"
@@ -72,21 +70,22 @@ function topic(id: string) {
     >
       <AsyncState v-if="!topics.data.value" :state="topics.state.value" @retry="topics.retry.value++" />
       <div v-else class="flex max-h-60 min-w-0 flex-wrap gap-2 overflow-auto">
-        <Button
+        <UButton
           v-for="row in topics.data.value.filter((t) => !t.archived_at || filters.topic_ids.includes(t.id))"
           :key="row.id"
           size="sm"
           class="min-w-0 max-w-full"
           :aria-pressed="filters.topic_ids.includes(row.id)"
           :disabled="!filters.topic_ids.includes(row.id) && filters.topic_ids.length >= 20"
-          :variant="filters.topic_ids.includes(row.id) ? 'default' : 'outline'"
+          :color="filters.topic_ids.includes(row.id) ? 'primary' : 'neutral'"
+          :variant="filters.topic_ids.includes(row.id) ? 'solid' : 'outline'"
           @click="topic(row.id)"
-          ><span class="truncate">{{ row.label_de }}</span></Button
+          ><span class="truncate">{{ row.label_de }}</span></UButton
         >
       </div>
       <p class="text-muted-foreground">Anschließend oben auf „Suchen“ klicken.</p>
-    </Disclosure>
-    <Disclosure
+    </PortalDisclosure>
+    <PortalDisclosure
       :open="open"
       label="Gespeicherte Ansichten"
       class="min-w-0 rounded-lg text-sm"
@@ -100,50 +99,62 @@ function topic(id: string) {
           {{ confirmation.kind === 'save' ? 'mit den aktuellen Filtern überschreiben' : 'löschen' }}?
         </p>
         <div class="flex flex-wrap gap-2">
-          <Button :disabled="busy || (confirmation.kind === 'save' && invalid)" @click="save"
-            >Bestätigen</Button
+          <UButton
+            color="primary"
+            variant="solid"
+            :disabled="busy || (confirmation.kind === 'save' && invalid)"
+            @click="save"
+            >Bestätigen</UButton
           >
-          <Button variant="outline" :disabled="busy" @click="confirmation = undefined">Abbrechen</Button>
+          <UButton color="neutral" variant="outline" :disabled="busy" @click="confirmation = undefined"
+            >Abbrechen</UButton
+          >
         </div>
       </template>
       <template v-else>
         <form v-if="data.length < 20" class="flex min-w-0 flex-wrap gap-2" @submit.prevent="save">
-          <Input
-            v-model="name"
+          <UInput
+            :model-value="name"
             class="min-w-40 flex-1"
             aria-label="Name der Ansicht"
             placeholder="Name der Ansicht"
             maxlength="80"
             required
+            @update:model-value="name = String($event ?? '')"
           />
-          <Button type="submit" :disabled="busy || invalid || !name.trim()">Aktuelle Filter speichern</Button>
+          <UButton type="submit" color="primary" variant="solid" :disabled="busy || invalid || !name.trim()"
+            >Aktuelle Filter speichern</UButton
+          >
         </form>
         <div v-for="row in data" :key="row.id" class="flex min-w-0 flex-wrap items-center gap-1">
-          <Button
-            variant="secondary"
+          <UButton
+            color="neutral"
+            variant="soft"
             size="sm"
             class="min-w-0 max-w-full"
             :disabled="busy"
             @click="$emit('apply', row)"
-            ><span class="truncate">{{ row.name }}</span></Button
+            ><span class="truncate">{{ row.name }}</span></UButton
           >
-          <Button
+          <UButton
+            color="neutral"
             variant="ghost"
             size="sm"
             :disabled="busy || invalid"
             @click="confirmation = { kind: 'save', view: row }"
-            >Überschreiben</Button
+            >Überschreiben</UButton
           >
-          <Button
+          <UButton
+            color="neutral"
             variant="ghost"
             size="sm"
             :disabled="busy"
             @click="confirmation = { kind: 'delete', view: row }"
-            >Löschen</Button
+            >Löschen</UButton
           >
         </div>
       </template>
       <p v-if="error" role="alert" class="text-danger wrap-anywhere">{{ error }}</p>
-    </Disclosure>
+    </PortalDisclosure>
   </div>
 </template>

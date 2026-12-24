@@ -2,7 +2,6 @@
 import { useRuntimeConfig } from '#app'
 import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import FinanceSettlementJournalForm from '~/components/organisms/FinanceSettlementJournalForm.vue'
 import FinanceSettlementSummary from '~/components/organisms/FinanceSettlementSummary.vue'
 const FinanceRegister = defineAsyncComponent(() => import('~/components/templates/FinanceRegister.vue'))
@@ -177,48 +176,54 @@ onMounted(() => load())
 </script>
 
 <template>
-  <Dialog
-    open
+  <UModal
+    :open="true"
     :title="invoice ? 'Abrechnung · ' + invoice.number : 'Neue Kundenrechnung'"
-    class="max-h-[min(92dvh,56rem)] w-[min(56rem,calc(100%-2rem))]"
+    :dismissible="!busy"
+    :ui="{
+      content: 'max-h-[min(92dvh,56rem)] w-[min(56rem,calc(100%-2rem))] max-w-none',
+      body: 'min-h-0 flex-1 overflow-y-auto',
+    }"
     @update:open="!$event && close()"
   >
-    <FinanceRegister
-      v-if="manager && register"
-      :request="request"
-      :invoice="invoice"
-      @pending="busy = $event"
-      @cancel="cancelRegister"
-      @saved="emit('saved')"
-      @denied="emit('denied')"
-    />
-    <AsyncState v-else-if="failure || !data" :state="failure ?? 'loading'" @retry="load()" />
-    <div v-else class="space-y-4 break-words text-sm">
-      <FinanceSettlementSummary
+    <template #body>
+      <FinanceRegister
+        v-if="manager && register"
+        :request="request"
         :invoice="invoice"
-        :data="data"
-        :notes="notes"
-        :more="more"
-        :manager="Boolean(manager)"
-        :show-invoice-pdf="Boolean(data.invoice_pdf)"
-        :busy="busy"
-        @invoice-pdf="invoicePdf"
-        @note-pdf="pdf"
-        @load-more="load(true)"
-        @open-register="register = true"
+        @pending="busy = $event"
+        @cancel="cancelRegister"
+        @saved="emit('saved')"
+        @denied="emit('denied')"
       />
-      <FinanceSettlementJournalForm
-        v-if="manager"
-        v-model:input="input"
-        v-model:confirmed="confirmed"
-        :currency="data.currency"
-        :cash="cash"
-        :choices="choices"
-        :can-submit="Boolean(command)"
-        :busy="busy"
-        :error-text="errorText"
-        @submit="submit"
-      />
-    </div>
-  </Dialog>
+      <AsyncState v-else-if="failure || !data" :state="failure ?? 'loading'" @retry="load()" />
+      <div v-else class="space-y-4 break-words text-sm">
+        <FinanceSettlementSummary
+          :invoice="invoice"
+          :data="data"
+          :notes="notes"
+          :more="more"
+          :manager="Boolean(manager)"
+          :show-invoice-pdf="Boolean(data.invoice_pdf)"
+          :busy="busy"
+          @invoice-pdf="invoicePdf"
+          @note-pdf="pdf"
+          @load-more="load(true)"
+          @open-register="register = true"
+        />
+        <FinanceSettlementJournalForm
+          v-if="manager"
+          v-model:input="input"
+          v-model:confirmed="confirmed"
+          :currency="data.currency"
+          :cash="cash"
+          :choices="choices"
+          :can-submit="Boolean(command)"
+          :busy="busy"
+          :error-text="errorText"
+          @submit="submit"
+        />
+      </div>
+    </template>
+  </UModal>
 </template>

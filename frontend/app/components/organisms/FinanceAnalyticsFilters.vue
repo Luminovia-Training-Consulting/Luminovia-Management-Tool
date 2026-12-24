@@ -9,16 +9,14 @@ import {
   subMonths,
 } from 'date-fns'
 import { computed, ref } from 'vue'
-import { analyticsPresets, staffAnalyticsPresets, type AnalyticsPreset } from '../../../shared/finance/period'
-import { financeCurrencies } from '~/lib/finance'
-import type { FinanceScope } from '~/lib/finance-routes'
-import { learningReportStatus, type AnalyticsCurrency } from '~/lib/finance-report-schema'
-import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
+import { financeCurrencies } from '~/lib/finance'
+import { learningReportStatus, type AnalyticsCurrency } from '~/lib/finance-report-schema'
+import type { FinanceScope } from '~/lib/finance-routes'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
+import { analyticsPresets, staffAnalyticsPresets, type AnalyticsPreset } from '../../../shared/finance/period'
 
 type AnalyticsFilter = {
   from: string
@@ -80,6 +78,32 @@ const presetOptions = computed(() =>
   props.scope === 'staff' ? [...analyticsPresets, ...staffAnalyticsPresets] : analyticsPresets,
 )
 
+const presetItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Benutzerdefiniert', ''),
+  ...quickPeriods.map((entry) => selectItem(entry.label, 'quick:' + entry.id)),
+  ...presetOptions.value.map((preset) => selectItem(presets[preset], 'preset:' + preset)),
+])
+
+const orgItems = computed<PortalSelectItem[]>(() => [
+  ...(props.scope === 'staff' ? [selectItem('Alle Firmen', '')] : []),
+  ...props.orgs.map((org) => selectItem(org.name, org.id)),
+])
+
+const statusLabels = {
+  all: 'Alle Kurse',
+  draft: 'Entwurf',
+  running: 'Laufend',
+  upcoming: 'Anstehend',
+  finished: 'Abgeschlossen',
+  archived: 'Archiviert',
+}
+
+const statusItems: PortalSelectItem[] = learningReportStatus.options.map((item) =>
+  selectItem(statusLabels[item], item),
+)
+
+const currencyItems: PortalSelectItem[] = financeCurrencies.map((code) => selectItem(code, code))
+
 function applyQuickPeriod(period: QuickPeriod) {
   const today = new Date()
   const now = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12)
@@ -121,82 +145,78 @@ function onExportSelect(format: FinanceExportOption) {
     emit('export', format)
   }
 }
-
-const statusLabels = {
-  all: 'Alle Kurse',
-  draft: 'Entwurf',
-  running: 'Laufend',
-  upcoming: 'Anstehend',
-  finished: 'Abgeschlossen',
-  archived: 'Archiviert',
-}
 </script>
 <template>
-  <Card v-if="showForm" accent="lilac" class="space-y-3 rounded-2xl p-4">
+  <UCard v-if="showForm" :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'space-y-3 p-4' }">
     <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="emit('submit')">
       <label class="grid min-w-0 flex-1 basis-44 gap-1 font-medium">
         Zeitraum
-        <Select
-          :model-value="selectedPreset"
+        <USelect
+          :model-value="toSelectValue(selectedPreset)"
+          :items="presetItems"
+          value-key="value"
+          label-key="label"
           aria-label="Schnellauswahl Zeitraum"
           :disabled="busy"
-          @update:model-value="onPresetChange"
-        >
-          <option value="">Benutzerdefiniert</option>
-          <option v-for="entry in quickPeriods" :key="entry.id" :value="'quick:' + entry.id">
-            {{ entry.label }}
-          </option>
-          <option v-for="preset in presetOptions" :key="preset" :value="'preset:' + preset">
-            {{ presets[preset] }}
-          </option>
-        </Select>
+          class="w-full"
+          @update:model-value="onPresetChange(fromSelectValue($event))"
+        />
       </label>
-      <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium"
-        >Von<Input
+      <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium">
+        Von
+        <UInput
           type="date"
           :model-value="filter.from"
           :disabled="busy"
           required
+          class="w-full"
           @update:model-value="
             (val) => {
               selectedPreset = ''
-              emit('updateFilter', { from: val ?? '' })
+              emit('updateFilter', { from: String(val ?? '') })
             }
           "
-      /></label>
-      <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium"
-        >Bis einschließlich<Input
+        />
+      </label>
+      <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium">
+        Bis einschließlich
+        <UInput
           type="date"
           :model-value="filter.through"
           :disabled="busy"
           required
+          class="w-full"
           @update:model-value="
             (val) => {
               selectedPreset = ''
-              emit('updateFilter', { through: val ?? '' })
+              emit('updateFilter', { through: String(val ?? '') })
             }
           "
-      /></label>
-      <label v-if="orgs.length" class="grid min-w-0 flex-1 basis-52 gap-1 font-medium"
-        >Firma<Select
-          :model-value="filter.organisation"
+        />
+      </label>
+      <label v-if="orgs.length" class="grid min-w-0 flex-1 basis-52 gap-1 font-medium">
+        Firma
+        <USelect
+          :model-value="toSelectValue(filter.organisation)"
+          :items="orgItems"
+          value-key="value"
+          label-key="label"
           :disabled="busy"
-          @update:model-value="emit('updateFilter', { organisation: $event ?? '' })"
-          ><option v-if="scope === 'staff'" value="">Alle Firmen</option>
-          <option v-for="org in orgs" :key="org.id" :value="org.id">{{ org.name }}</option></Select
-        ></label
-      >
+          class="w-full"
+          @update:model-value="emit('updateFilter', { organisation: fromSelectValue($event) })"
+        />
+      </label>
       <template v-if="learning">
-        <Select
+        <USelect
           class="max-w-52"
           :model-value="filter.status"
+          :items="statusItems"
+          value-key="value"
+          label-key="label"
           aria-label="Kursstatus"
           :disabled="busy"
-          @update:model-value="emit('updateFilter', { status: $event ?? 'all' })"
-          ><option v-for="item in learningReportStatus.options" :key="item" :value="item">
-            {{ statusLabels[item] }}
-          </option></Select
-        >
+          @update:model-value="emit('updateFilter', { status: fromSelectValue($event) || 'all' })"
+        />
         <SearchField
           class="min-w-0 flex-1 basis-48"
           :model-value="filter.search"
@@ -207,14 +227,19 @@ const statusLabels = {
           @update:model-value="emit('updateFilter', { search: $event ?? '' })"
         />
       </template>
-      <label v-else class="grid gap-1 font-medium"
-        >Währung<Select
+      <label v-else class="grid gap-1 font-medium">
+        Währung
+        <USelect
           :model-value="currency"
-          @update:model-value="emit('update:currency', ($event ?? 'EUR') as AnalyticsCurrency)"
-          ><option v-for="code in financeCurrencies" :key="code">{{ code }}</option></Select
-        ></label
-      >
-      <Button type="submit" shape="pill" :disabled="busy || !valid">Bericht laden</Button>
+          :items="currencyItems"
+          value-key="value"
+          label-key="label"
+          @update:model-value="
+            emit('update:currency', (fromSelectValue($event) || 'EUR') as AnalyticsCurrency)
+          "
+        />
+      </label>
+      <UButton type="submit" class="rounded-full" :disabled="busy || !valid">Bericht laden</UButton>
       <FinanceExportMenu
         v-if="showExport"
         :options="exportOptions"
@@ -225,5 +250,5 @@ const statusLabels = {
     <p v-if="showExport && modified" class="text-xs text-muted-foreground">
       Filter geändert — Bericht neu laden für aktuellen Export.
     </p>
-  </Card>
+  </UCard>
 </template>

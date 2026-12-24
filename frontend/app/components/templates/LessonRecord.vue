@@ -1,16 +1,13 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { lessonDetail, signLesson } from '~/lib/course-log'
 import { courseTime } from '~/lib/course-library'
 import { invalidatePortalQueries } from '~/lib/query-client'
+import { portalCardClass } from '~/lib/tones'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 const props = defineProps<{ id: string }>()
 const topic = ref('')
 const description = ref('')
@@ -49,7 +46,11 @@ function sign() {
 <template>
   <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
   <AsyncState v-if="!value" :state="status" @retry="reload" />
-  <Card v-else accent="peach" class="grid min-w-0 gap-4 rounded-2xl wrap-anywhere text-sm">
+  <UCard
+    v-else
+    :class="[portalCardClass({ accent: 'peach' }), 'min-w-0 rounded-2xl wrap-anywhere text-sm']"
+    :ui="{ body: 'grid min-w-0 gap-4' }"
+  >
     <header>
       <h2 class="font-display text-lg font-semibold">{{ value.title }}</h2>
       <p>
@@ -77,26 +78,42 @@ function sign() {
           <p class="whitespace-pre-wrap">{{ description }}</p>
           <p>Die Signatur wird mit deinem Konto und dem aktuellen Zeitpunkt gespeichert.</p>
           <div class="flex flex-wrap gap-2">
-            <Button shape="pill" @click="sign">Jetzt signieren</Button
-            ><Button variant="outline" shape="pill" @click="preview = false">Zurück</Button>
+            <UButton color="primary" variant="solid" class="rounded-full" @click="sign"
+              >Jetzt signieren</UButton
+            ><UButton color="neutral" variant="outline" class="rounded-full" @click="preview = false"
+              >Zurück</UButton
+            >
           </div></template
         >
         <template v-else
-          ><label class="grid gap-1 text-sm">Thema<Input v-model="topic" required maxlength="200" /></label>
-          <label class="grid gap-1 text-sm"
-            >Unterrichtsinhalt<Textarea v-model="description" rows="6" required maxlength="4000"
+          ><label class="grid gap-1 text-sm"
+            >Thema<UInput
+              :model-value="topic"
+              required
+              maxlength="200"
+              class="w-full"
+              @update:model-value="topic = String($event ?? '')"
           /></label>
-          <Button
+          <label class="grid gap-1 text-sm"
+            >Unterrichtsinhalt<UTextarea
+              v-model="description"
+              :rows="6"
+              required
+              maxlength="4000"
+              class="w-full"
+          /></label>
+          <UButton
             type="submit"
-            shape="pill"
-            class="justify-self-start"
+            color="primary"
+            variant="solid"
+            class="justify-self-start rounded-full"
             :disabled="!topic.trim() || !description.trim()"
-            >Eintrag prüfen</Button
+            >Eintrag prüfen</UButton
           ></template
         >
       </fieldset>
     </form>
-    <Disclosure v-if="value.history.length" label="Versionsverlauf">
+    <PortalDisclosure v-if="value.history.length" label="Versionsverlauf">
       <article
         v-for="entry in value.history"
         :key="entry.revision"
@@ -109,6 +126,6 @@ function sign() {
         <h3 class="font-display font-semibold">{{ entry.topic }}</h3>
         <p class="whitespace-pre-wrap">{{ entry.description }}</p>
       </article>
-    </Disclosure>
-  </Card>
+    </PortalDisclosure>
+  </UCard>
 </template>

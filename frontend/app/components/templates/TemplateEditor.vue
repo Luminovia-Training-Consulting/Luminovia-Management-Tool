@@ -2,14 +2,9 @@
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import ProfileTopicPicker from '~/components/molecules/ProfileTopicPicker.vue'
 import { readTopics, type ProfileTopic } from '~/lib/profile'
-import Alert from '~/components/ui/Alert.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import { membershipCompanies, type ContractCompany } from '~/lib/company-contracts'
 import { companyLimit } from '~/lib/company-directory'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
@@ -122,6 +117,14 @@ const choices = computed(() =>
     .map((row) => ({ id: row.id, title: row.label_de || row.label_en })),
 )
 const names = computed(() => new Map(topics.value?.map((row) => [row.id, row.label_de || row.label_en])))
+const ownerItems = computed(() => [
+  isStaff.value
+    ? selectItem('Plattform (kein Unternehmen)', '')
+    : selectItem('Unternehmen auswählen', '', true),
+  ...companies.value.map((company) => selectItem(company.name, company.id)),
+])
+const budgetCurrencyItems = budgetCurrencies.map((currency) => selectItem(currency, currency))
+const budgetUnitItems = budgetUnits.map((unit) => selectItem(unit.label, unit.value))
 async function loadTopics() {
   if (!initial || !client || loading.value) return
   loading.value = true
@@ -173,115 +176,184 @@ async function submit() {
 }
 </script>
 <template>
-  <Dialog
+  <UModal
     open
-    class="w-[min(56rem,calc(100%-2rem))] max-h-[min(92dvh,56rem)]"
+    :dismissible="!busy"
+    :close="!busy"
     :title="item ? 'Vorlage bearbeiten' : 'Vorlage anlegen'"
     description="Die Vorlage enthält die Inhalte für künftige Durchführungen."
+    :ui="{ content: 'w-[min(56rem,calc(100%-2rem))] max-w-none max-h-[min(92dvh,56rem)]' }"
     @update:open="!$event && !busy && emit('close')"
   >
-    <form class="grid gap-4 text-sm" @submit.prevent="submit">
-      <fieldset :disabled="busy || failure === unconfirmed" class="grid gap-4">
-        <label class="grid gap-1.5">Titel<Input v-model="draft.title" maxlength="200" required /></label>
-        <label class="grid gap-1.5"
-          >Beschreibung<Textarea v-model="draft.description" maxlength="12000"
-        /></label>
-        <label class="grid gap-1.5"
-          >Voraussetzungen<Textarea v-model="draft.prerequisites" maxlength="8000"
-        /></label>
-        <label class="grid gap-1.5"
-          >Lerninhalte<Textarea v-model="draft.syllabus" maxlength="30000" rows="5"
-        /></label>
-        <div class="grid gap-2">
-          <h3 class="font-medium">Themen · {{ draft.topic_ids.length }} von 50</h3>
-          <Alert v-if="failed" tone="destructive"
-            >Themen konnten nicht geladen werden. Die Auswahl bleibt erhalten.</Alert
-          >
-          <Button v-if="!topics" variant="outline" :disabled="loading" @click="loadTopics">{{
-            loading ? 'Themen werden geladen …' : 'Themen auswählen'
-          }}</Button>
-          <template v-else>
-            <ul class="divide-y">
-              <li
-                v-for="id in draft.topic_ids"
-                :key="id"
-                class="flex items-center justify-between gap-2 py-2"
-              >
-                <span class="wrap-anywhere">{{ names.get(id) || 'Thema nicht verfügbar' }}</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  :aria-label="(names.get(id) || 'Thema') + ' entfernen'"
-                  @click="draft.topic_ids = draft.topic_ids.filter((key) => key !== id)"
-                  >Entfernen</Button
-                >
-              </li>
-            </ul>
-            <ProfileTopicPicker
-              :topics="choices"
-              :busy="busy || draft.topic_ids.length >= 50"
-              label="Thema hinzufügen"
-              placeholder="Themen suchen"
-              @select="addTopic"
-            />
-          </template>
-        </div>
-        <div v-if="canPickOwner" class="grid gap-1.5">
-          <label for="template-owner">Unternehmen (Eigentümer)</label>
-          <Select id="template-owner" v-model="draft.owner" :required="!isStaff">
-            <option v-if="isStaff" value="">Plattform (kein Unternehmen)</option>
-            <option v-else value="" disabled>Unternehmen auswählen</option>
-            <option v-for="company in companies" :key="company.id" :value="company.id">
-              {{ company.name }}
-            </option>
-          </Select>
-          <Alert v-if="companiesFailed" tone="destructive"> Unternehmen konnten nicht geladen werden. </Alert>
-        </div>
-        <fieldset class="grid gap-3 sm:grid-cols-3">
-          <legend class="font-medium">Planungsbudget (Honorar)</legend>
+    <template #body>
+      <form class="grid gap-4 text-sm" @submit.prevent="submit">
+        <fieldset :disabled="busy || failure === unconfirmed" class="grid gap-4">
           <label class="grid gap-1.5"
-            >Betrag<Input
-              v-model="draft.budget_amount"
-              inputmode="decimal"
-              :placeholder="hadBudget ? 'Leer lassen zum Entfernen' : 'Unverändert'"
-              @update:model-value="budgetEdited = true"
+            >Titel<UInput
+              :model-value="draft.title"
+              maxlength="200"
+              required
+              class="w-full"
+              @update:model-value="draft.title = String($event ?? '')"
           /></label>
           <label class="grid gap-1.5"
-            >Währung<Select v-model="draft.budget_currency" @update:model-value="budgetEdited = true"
-              ><option v-for="currency in budgetCurrencies" :key="currency" :value="currency">
-                {{ currency }}
-              </option></Select
-            ></label
-          >
+            >Beschreibung<UTextarea
+              :model-value="draft.description"
+              maxlength="12000"
+              class="w-full"
+              @update:model-value="draft.description = String($event ?? '')"
+          /></label>
           <label class="grid gap-1.5"
-            >Abrechnung<Select v-model="draft.budget_unit" @update:model-value="budgetEdited = true"
-              ><option v-for="unit in budgetUnits" :key="unit.value" :value="unit.value">
-                {{ unit.label }}
-              </option></Select
-            ></label
+            >Voraussetzungen<UTextarea
+              :model-value="draft.prerequisites"
+              maxlength="8000"
+              class="w-full"
+              @update:model-value="draft.prerequisites = String($event ?? '')"
+          /></label>
+          <label class="grid gap-1.5"
+            >Lerninhalte<UTextarea
+              :model-value="draft.syllabus"
+              maxlength="30000"
+              :rows="5"
+              class="w-full"
+              @update:model-value="draft.syllabus = String($event ?? '')"
+          /></label>
+          <div class="grid gap-2">
+            <h3 class="font-medium">Themen · {{ draft.topic_ids.length }} von 50</h3>
+            <UAlert
+              v-if="failed"
+              color="error"
+              variant="subtle"
+              role="alert"
+              title="Themen konnten nicht geladen werden. Die Auswahl bleibt erhalten."
+            />
+            <UButton
+              v-if="!topics"
+              type="button"
+              color="neutral"
+              variant="outline"
+              :disabled="loading"
+              @click="loadTopics"
+              >{{ loading ? 'Themen werden geladen …' : 'Themen auswählen' }}</UButton
+            >
+            <template v-else>
+              <ul class="divide-y">
+                <li
+                  v-for="id in draft.topic_ids"
+                  :key="id"
+                  class="flex items-center justify-between gap-2 py-2"
+                >
+                  <span class="wrap-anywhere">{{ names.get(id) || 'Thema nicht verfügbar' }}</span>
+                  <UButton
+                    type="button"
+                    size="sm"
+                    color="neutral"
+                    variant="ghost"
+                    :aria-label="(names.get(id) || 'Thema') + ' entfernen'"
+                    @click="draft.topic_ids = draft.topic_ids.filter((key) => key !== id)"
+                    >Entfernen</UButton
+                  >
+                </li>
+              </ul>
+              <ProfileTopicPicker
+                :topics="choices"
+                :busy="busy || draft.topic_ids.length >= 50"
+                label="Thema hinzufügen"
+                placeholder="Themen suchen"
+                @select="addTopic"
+              />
+            </template>
+          </div>
+          <div v-if="canPickOwner" class="grid gap-1.5">
+            <label for="template-owner">Unternehmen (Eigentümer)</label>
+            <USelect
+              id="template-owner"
+              :model-value="toSelectValue(draft.owner)"
+              :items="ownerItems"
+              value-key="value"
+              label-key="label"
+              :required="!isStaff"
+              class="w-full"
+              @update:model-value="draft.owner = fromSelectValue($event)"
+            />
+            <UAlert
+              v-if="companiesFailed"
+              color="error"
+              variant="subtle"
+              role="alert"
+              title="Unternehmen konnten nicht geladen werden."
+            />
+          </div>
+          <fieldset class="grid gap-3 sm:grid-cols-3">
+            <legend class="font-medium">Planungsbudget (Honorar)</legend>
+            <label class="grid gap-1.5"
+              >Betrag<UInput
+                :model-value="draft.budget_amount"
+                inputmode="decimal"
+                :placeholder="hadBudget ? 'Leer lassen zum Entfernen' : 'Unverändert'"
+                class="w-full"
+                @update:model-value="
+                  draft.budget_amount = String($event ?? '');
+                  budgetEdited = true
+                "
+            /></label>
+            <label class="grid gap-1.5"
+              >Währung<USelect
+                :model-value="draft.budget_currency"
+                :items="budgetCurrencyItems"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+                @update:model-value="
+                  draft.budget_currency = String($event ?? 'EUR');
+                  budgetEdited = true
+                "
+            /></label>
+            <label class="grid gap-1.5"
+              >Abrechnung<USelect
+                :model-value="draft.budget_unit"
+                :items="budgetUnitItems"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+                @update:model-value="
+                  draft.budget_unit = String($event ?? 'fixed_total');
+                  budgetEdited = true
+                "
+            /></label>
+          </fieldset>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            :aria-pressed="draft.exam_required"
+            @click="draft.exam_required = !draft.exam_required"
+            >{{ draft.exam_required ? 'Mit Prüfung' : 'Ohne Prüfung' }}</UButton
+          >
+          <UButton
+            v-if="item"
+            type="button"
+            color="neutral"
+            variant="outline"
+            :aria-pressed="draft.archived"
+            @click="draft.archived = !draft.archived"
+            >{{ draft.archived ? 'Archiviert · Reaktivieren' : 'Aktiv · Archivieren' }}</UButton
           >
         </fieldset>
-        <Button
-          variant="outline"
-          :aria-pressed="draft.exam_required"
-          @click="draft.exam_required = !draft.exam_required"
-          >{{ draft.exam_required ? 'Mit Prüfung' : 'Ohne Prüfung' }}</Button
-        >
-        <Button
-          v-if="item"
-          variant="outline"
-          :aria-pressed="draft.archived"
-          @click="draft.archived = !draft.archived"
-          >{{ draft.archived ? 'Archiviert · Reaktivieren' : 'Aktiv · Archivieren' }}</Button
-        >
-      </fieldset>
-      <Alert v-if="failure" tone="destructive">{{ failure }}</Alert>
-      <div class="flex flex-wrap gap-2">
-        <Button type="submit" :disabled="busy || failure === unconfirmed">{{
-          busy ? 'Wird gespeichert …' : 'Speichern'
-        }}</Button>
-        <Button variant="ghost" :disabled="busy" @click="emit('close')">Abbrechen</Button>
-      </div>
-    </form>
-  </Dialog>
+        <UAlert v-if="failure" color="error" variant="subtle" role="alert" :title="failure" />
+        <div class="flex flex-wrap gap-2">
+          <UButton
+            type="submit"
+            color="primary"
+            variant="solid"
+            :disabled="busy || failure === unconfirmed"
+            >{{ busy ? 'Wird gespeichert …' : 'Speichern' }}</UButton
+          >
+          <UButton type="button" color="neutral" variant="ghost" :disabled="busy" @click="emit('close')"
+            >Abbrechen</UButton
+          >
+        </div>
+      </form>
+    </template>
+  </UModal>
 </template>

@@ -16,7 +16,6 @@ import {
 import { accessDenied, type ScopedRpc } from '~/lib/scoped-rpc'
 import { commandFailure } from '~/lib/review-command'
 import TeachingSchedule from '~/components/organisms/TeachingSchedule.vue'
-import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ request: ScopedRpc }>()
 const request = toRef(props, 'request')
@@ -116,7 +115,10 @@ async function download(lesson: Lesson, kind: 'document' | 'resource', id: strin
     @download="download"
   >
     <div v-if="problem" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-danger">
-      {{ problem }}<Button variant="outline" size="sm" @click="retry">Vorbereitung neu laden</Button>
+      {{ problem
+      }}<UButton type="button" color="neutral" variant="outline" size="sm" @click="retry"
+        >Vorbereitung neu laden</UButton
+      >
     </div>
     <p v-if="transfer" role="alert" class="text-sm text-danger">{{ transfer }}</p>
   </TeachingSchedule>

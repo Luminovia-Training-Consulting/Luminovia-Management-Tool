@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 const job = '7ae903a3-b653-436a-9b99-197510f09acf'
 const claim = 'a22850b5-48a5-43e9-8c37-94fd2d6c760a'
@@ -402,7 +403,11 @@ test('Assignment requires explicit approval of a contract exception, appeals use
   const btn = (name: string) => page.getByRole('button', { name, exact: true })
   await page.getByText('Zuweisungen und Disposition', { exact: true }).click()
   await btn('Lehrkraft zuweisen').click()
-  await page.getByRole('combobox', { name: /Lehrkraft/ }).selectOption(lecturer)
+  await selectUiOption(
+    page,
+    page.getByRole('combobox', { name: /Lehrkraft/ }),
+    'Mia · Vertragsausnahme möglich',
+  )
   await expect(btn('Zuweisung bestätigen')).toBeDisabled()
   await page.getByRole('checkbox', { name: /Vertragsausnahme/ }).click()
   await btn('Zuweisung bestätigen').click()
@@ -474,7 +479,7 @@ test('Direct board links bypass global pages, scope withdrawals to the exact job
   await expect(page).toHaveURL(/job-board\?job=/)
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByText('Fortbildung')).toBeVisible()
-  await dialog.getByRole('combobox').selectOption('reject')
+  await selectUiOption(page, dialog.getByRole('combobox'), 'Ablehnen')
   await dialog.getByRole('textbox').fill('Vertretung fehlt')
   await dialog.getByRole('button', { name: 'Entscheidung bestätigen' }).click()
   await expect(page.getByText('Rückgabe abgelehnt.')).toBeVisible()

@@ -1,10 +1,5 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { CheckCircle2, RotateCcw, XCircle } from 'lucide-vue-next'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 import type { CompanyLecturerDecision, CompanyRejectedLecturer } from '~/lib/company-lecturer-decisions'
 import { formatDateTimeDe } from '~/lib/format-cache'
 
@@ -39,9 +34,9 @@ const statusLabels: Record<CompanyLecturerDecision['status'], string> = {
   review_required: 'Finanzprüfung',
 }
 
-function statusVariant(status: CompanyLecturerDecision['status']) {
+function statusColor(status: CompanyLecturerDecision['status']) {
   if (status === 'accepted' || status === 'auto_accepted') return 'success'
-  if (status === 'rejected') return 'destructive'
+  if (status === 'rejected') return 'error'
   if (status === 'review_required') return 'warning'
   return 'info'
 }
@@ -76,18 +71,19 @@ function confirmRejection(item: CompanyLecturerDecision) {
 <template>
   <section class="grid min-w-0 gap-2 text-xs">
     <div class="flex flex-wrap items-center gap-2">
-      <Button
+      <UButton
         size="sm"
+        color="neutral"
         variant="outline"
         class="justify-self-start"
         :disabled="loading || busy"
         @click="$emit('load')"
       >
         {{ decisions ? 'Entscheidungen aktualisieren' : 'Dozentenentscheidungen prüfen' }}
-      </Button>
+      </UButton>
     </div>
-    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+    <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
+    <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     <template v-if="decisions">
       <p v-if="!decisions.length && !rejected?.length" class="text-muted-foreground">
         Noch keine bestätigten oder abgelehnten Zuweisungen.
@@ -96,7 +92,9 @@ function confirmRejection(item: CompanyLecturerDecision) {
         <li v-for="item in decisions" :key="item.claim_id" class="grid gap-2 py-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="font-medium wrap-anywhere">{{ item.lecturer_name }}</span>
-            <Badge :variant="statusVariant(item.status)">{{ statusLabels[item.status] }}</Badge>
+            <UBadge :color="statusColor(item.status)" variant="subtle">{{
+              statusLabels[item.status]
+            }}</UBadge>
           </div>
           <p v-if="item.status === 'pending'" class="text-muted-foreground">
             Entscheidungsfrist bis {{ formatDeadline(item.deadline) }}
@@ -105,16 +103,17 @@ function confirmRejection(item: CompanyLecturerDecision) {
             v-if="item.status === 'pending' || item.status === 'auto_accepted' || item.status === 'accepted'"
             class="flex flex-wrap items-center gap-2"
           >
-            <Button
+            <UButton
               v-if="item.status === 'pending'"
               size="sm"
+              color="neutral"
               variant="outline"
+              icon="i-lucide-circle-check"
               :disabled="busy"
               @click="$emit('decide', item.claim_id, 'accepted')"
             >
-              <CheckCircle2 class="size-4" aria-hidden="true" />
               Akzeptieren
-            </Button>
+            </UButton>
             <template v-if="item.can_reject !== false">
               <div v-if="confirmingReject === item.claim_id" class="grid w-full gap-2 pt-1">
                 <span class="text-muted-foreground">
@@ -125,32 +124,48 @@ function confirmRejection(item: CompanyLecturerDecision) {
                   }}
                 </span>
                 <div v-if="canBlock" class="grid gap-1">
-                  <Checkbox v-model="blockForCompany">Auch für weitere Kurse sperren</Checkbox>
+                  <UCheckbox
+                    :model-value="blockForCompany"
+                    label="Auch für weitere Kurse sperren"
+                    @update:model-value="blockForCompany = $event === true"
+                  />
                   <p class="text-muted-foreground">
                     Es wird kein separater Sperrgrund gespeichert. Bestehende Rechnungen lösen zuerst eine
                     Finanzprüfung aus.
                   </p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <Button size="sm" variant="destructive" :disabled="busy" @click="confirmRejection(item)">
+                  <UButton
+                    size="sm"
+                    color="error"
+                    variant="solid"
+                    :disabled="busy"
+                    @click="confirmRejection(item)"
+                  >
                     {{ item.status === 'accepted' ? 'Entfernung bestätigen' : 'Ablehnung bestätigen' }}
-                  </Button>
-                  <Button size="sm" variant="ghost" :disabled="busy" @click="cancelRejection">
+                  </UButton>
+                  <UButton
+                    size="sm"
+                    color="neutral"
+                    variant="ghost"
+                    :disabled="busy"
+                    @click="cancelRejection"
+                  >
                     Abbrechen
-                  </Button>
+                  </UButton>
                 </div>
               </div>
-              <Button
+              <UButton
                 v-else
                 size="sm"
+                color="error"
                 variant="ghost"
-                class="text-danger"
+                icon="i-lucide-circle-x"
                 :disabled="busy"
                 @click="startRejection(item.claim_id)"
               >
-                <XCircle class="size-4" aria-hidden="true" />
                 {{ item.status === 'accepted' ? 'Lehrkraft entfernen' : 'Ablehnen' }}
-              </Button>
+              </UButton>
             </template>
           </div>
         </li>
@@ -164,10 +179,16 @@ function confirmRejection(item: CompanyLecturerDecision) {
             class="flex flex-wrap items-center justify-between gap-2 py-2"
           >
             <span class="wrap-anywhere">{{ item.lecturer_name }}</span>
-            <Button size="sm" variant="outline" :disabled="busy" @click="$emit('release', item.claim_id)">
-              <RotateCcw class="size-4" aria-hidden="true" />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-rotate-ccw"
+              :disabled="busy"
+              @click="$emit('release', item.claim_id)"
+            >
               Ablehnung aufheben
-            </Button>
+            </UButton>
           </li>
         </ul>
       </div>

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
 import type { JobError } from '~/lib/jobs'
 import { eventLabels, type AssignmentEvent } from '~/lib/orders'
 
@@ -20,8 +19,13 @@ const emit = defineEmits<{
 </script>
 <template>
   <section class="space-y-3 border-t border-hairline/80 p-4">
-    <Button variant="outline" shape="pill" :aria-expanded="open" @click="emit('toggle')"
-      >Auftragsverlauf</Button
+    <UButton
+      color="neutral"
+      variant="outline"
+      class="rounded-full"
+      :aria-expanded="open"
+      @click="emit('toggle')"
+      >Auftragsverlauf</UButton
     >
     <template v-if="open">
       <p v-if="canManageJobs" class="text-xs text-muted-foreground">
@@ -38,11 +42,21 @@ const emit = defineEmits<{
         </li>
       </ol>
       <div class="flex flex-wrap gap-2">
-        <Button v-if="page" variant="outline" shape="pill" @click="emit('pageChange', -1)"
-          >Neuere Ereignisse</Button
+        <UButton
+          v-if="page"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          @click="emit('pageChange', -1)"
+          >Neuere Ereignisse</UButton
         >
-        <Button v-if="more" variant="outline" shape="pill" @click="emit('pageChange', 1)"
-          >Ältere Ereignisse</Button
+        <UButton
+          v-if="more"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          @click="emit('pageChange', 1)"
+          >Ältere Ereignisse</UButton
         >
       </div>
     </template>

@@ -1,12 +1,8 @@
 <script setup lang="ts">
-import { Check, Link2 } from 'lucide-vue-next'
 import { onScopeDispose, ref } from 'vue'
 import { states, type AnnouncementSummary, type NoticeChange } from '~/lib/announcements'
 import { formatDateTimeDe } from '~/lib/format-cache'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
+import { portalCardClass } from '~/lib/tones'
 
 const props = defineProps<{
   row: AnnouncementSummary
@@ -40,76 +36,112 @@ async function copyReaderLink() {
 }
 </script>
 <template>
-  <Card
-    :accent="row.state === 'published' ? 'mint' : row.state === 'archived' ? 'slate' : 'peach'"
-    class="list-row-virtual space-y-3 rounded-2xl wrap-anywhere"
+  <UCard
+    :class="[
+      portalCardClass({
+        accent: row.state === 'published' ? 'mint' : row.state === 'archived' ? 'slate' : 'peach',
+      }),
+      'list-row-virtual rounded-2xl wrap-anywhere',
+    ]"
+    :ui="{ body: 'space-y-3' }"
   >
     <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-      <Checkbox
+      <UCheckbox
         :model-value="!!selected"
         :disabled="busy"
         :aria-label="'Ankündigung auswählen: ' + row.title_de"
         class="shrink-0"
         @update:model-value="emit('toggle-select', row.id)"
       />
-      <Badge
-        :variant="row.state === 'published' ? 'success' : row.state === 'archived' ? 'neutral' : 'warning'"
-        >{{ states[row.state] }}</Badge
+      <UBadge
+        :color="row.state === 'published' ? 'success' : row.state === 'archived' ? 'neutral' : 'warning'"
+        :variant="row.state === 'archived' ? 'outline' : 'soft'"
+        >{{ states[row.state] }}</UBadge
       >
-      <Badge v-if="row.state === 'published' && row.has_draft" variant="info">neuer Entwurf</Badge>
+      <UBadge v-if="row.state === 'published' && row.has_draft" color="info" variant="soft"
+        >neuer Entwurf</UBadge
+      >
       <span class="tabular-nums">{{ formatDateTimeDe(row.updated_at) }}</span>
     </div>
     <h3 class="font-display text-lg font-semibold">{{ row.title_de }}</h3>
     <div class="flex flex-wrap gap-2">
       <template v-if="row.state !== 'archived'">
-        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('open', 'save', row)"
-          >Bearbeiten</Button
-        >
-        <Button
-          v-if="row.has_draft"
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
           size="sm"
-          shape="pill"
+          class="rounded-full"
+          :disabled="busy"
+          @click="emit('open', 'save', row)"
+          >Bearbeiten</UButton
+        >
+        <UButton
+          v-if="row.has_draft"
+          type="button"
+          color="primary"
+          variant="solid"
+          size="sm"
+          class="rounded-full"
           :disabled="busy"
           @click="emit('open', 'publish', row)"
-          >Veröffentlichen</Button
+          >Veröffentlichen</UButton
         >
-        <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="emit('open', 'archive', row)"
-          >Archivieren</Button
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          class="rounded-full"
+          :disabled="busy"
+          @click="emit('open', 'archive', row)"
+          >Archivieren</UButton
         ></template
       >
-      <Button
+      <UButton
         v-else
+        type="button"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="emit('open', 'recover', row)"
-        >Wiederherstellen</Button
+        >Wiederherstellen</UButton
       >
-      <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('duplicate', row)"
-        >Duplizieren</Button
+      <UButton
+        type="button"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="rounded-full"
+        :disabled="busy"
+        @click="emit('duplicate', row)"
+        >Duplizieren</UButton
       >
-      <Button
+      <UButton
         v-if="row.state === 'published' && row.published_revision_id"
+        type="button"
+        color="neutral"
         variant="ghost"
         size="sm"
-        shape="pill"
+        class="rounded-full"
+        :icon="copied ? 'i-lucide-check' : 'i-lucide-link-2'"
         @click="copyReaderLink"
       >
-        <Check v-if="copied" class="size-3.5" aria-hidden="true" />
-        <Link2 v-else class="size-3.5" aria-hidden="true" />
         {{ copied ? 'Link kopiert' : 'Link kopieren' }}
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="canDelete"
+        type="button"
+        color="error"
         variant="ghost"
         size="sm"
-        shape="pill"
-        class="text-destructive"
+        class="rounded-full"
         :disabled="busy"
         @click="emit('permanent-delete', row)"
-        >Endgültig löschen</Button
+        >Endgültig löschen</UButton
       >
     </div>
-  </Card>
+  </UCard>
 </template>

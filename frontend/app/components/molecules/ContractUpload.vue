@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { shallowRef, watch } from 'vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Button from '~/components/ui/Button.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 const props = defineProps<{ busy: boolean; resetKey?: number }>()
 defineEmits<{ upload: [file: File, request: string] }>()
 const pick = shallowRef<{ file: File; request: string }>()
@@ -17,10 +16,15 @@ function select(file: File) {
 </script>
 <template>
   <div class="grid min-w-0 gap-2">
-    <FilePicker label="Vertrags-PDF auswählen" accept=".pdf" :disabled="busy" @select="select" />
+    <PortalFilePicker label="Vertrags-PDF auswählen" accept=".pdf" :disabled="busy" @select="select" />
     <p v-if="pick" class="wrap-anywhere text-sm">{{ pick.file.name }}</p>
-    <Button v-if="pick" variant="outline" :disabled="busy" @click="$emit('upload', pick.file, pick.request)"
-      >PDF hochladen</Button
+    <UButton
+      v-if="pick"
+      color="neutral"
+      variant="outline"
+      :disabled="busy"
+      @click="$emit('upload', pick.file, pick.request)"
+      >PDF hochladen</UButton
     >
   </div>
 </template>

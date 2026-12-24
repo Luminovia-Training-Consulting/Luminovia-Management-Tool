@@ -1,11 +1,8 @@
 <script setup lang="ts">
-import { Smile } from 'lucide-vue-next'
+import type { TabsItem } from '#ui/types'
 import { computed, ref } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import { STICKER_DEFS, type StickerId } from '~/components/molecules/ChatMessageRow.vue'
-import Button from '~/components/ui/Button.vue'
-import Popover from '~/components/ui/Popover.vue'
-import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 
 interface EmojiEntry {
   char: string
@@ -42,10 +39,10 @@ const emit = defineEmits<{
   'select-sticker': [id: StickerId]
 }>()
 
-const tab = ref('emojis')
-const pickerTabs: readonly TabItem[] = [
-  { value: 'emojis', label: 'Emojis' },
-  { value: 'stickers', label: 'Sticker' },
+const tab = ref<string | number>('emojis')
+const pickerTabs: TabsItem[] = [
+  { value: 'emojis', label: 'Emojis', slot: 'emojis' },
+  { value: 'stickers', label: 'Sticker', slot: 'stickers' },
 ]
 const search = ref('')
 
@@ -147,109 +144,127 @@ function pickSticker(id: StickerId) {
 </script>
 
 <template>
-  <Popover
+  <UPopover
     v-model:open="open"
-    :align="align"
-    :side="side"
-    class="w-[min(20rem,calc(100vw-1.5rem))] space-y-3 p-3"
+    :content="{ align: props.align, side: props.side, sideOffset: 6 }"
+    :ui="{ content: 'w-[min(20rem,calc(100vw-1.5rem))] space-y-3 p-3' }"
   >
-    <template #trigger>
-      <Button variant="ghost" size="icon" :aria-label="label" :title="label" :disabled="disabled">
-        <Smile aria-hidden="true" />
-      </Button>
-    </template>
+    <UButton
+      color="neutral"
+      variant="ghost"
+      size="sm"
+      square
+      icon="i-lucide-smile"
+      :aria-label="props.label"
+      :title="props.label"
+      :disabled="props.disabled"
+    />
 
-    <Tabs
-      v-if="showStickers"
-      v-model="tab"
-      :items="pickerTabs"
-      label="Auswahlmodus"
-      list-class="grid w-full grid-cols-2 rounded-xl p-1"
-      trigger-class="min-h-8 rounded-lg px-2 py-1 text-xs"
-      content-class="pt-1"
-    >
-      <template #emojis>
-        <div class="space-y-2.5">
-          <SearchField v-model="search" label="Emoji suchen" placeholder="Emoji suchen …" maxlength="40" />
-          <div class="max-h-60 space-y-3 overflow-y-auto pe-1">
-            <p v-if="!filteredCategories.length" class="py-4 text-center text-xs text-muted-foreground">
-              Keine passenden Emojis gefunden.
-            </p>
-            <section v-for="group in filteredCategories" :key="group.id" class="space-y-1.5">
-              <h3 class="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                {{ group.label }}
-              </h3>
-              <div class="grid grid-cols-6 gap-1">
-                <Button
-                  v-for="entry in group.emojis"
-                  :key="group.id + entry.char"
-                  variant="ghost"
-                  size="icon-sm"
-                  class="text-lg"
-                  :aria-label="entry.char"
-                  @click="pickEmoji(entry.char)"
-                >
-                  {{ entry.char }}
-                </Button>
-              </div>
-            </section>
+    <template #content>
+      <UTabs
+        v-if="props.showStickers"
+        v-model="tab"
+        :items="pickerTabs"
+        aria-label="Auswahlmodus"
+        class="grid min-w-0 gap-3"
+        :ui="{
+          list: 'grid w-full grid-cols-2 rounded-xl p-1',
+          trigger: 'min-h-8 rounded-lg px-2 py-1 text-xs',
+          content: 'pt-1',
+        }"
+      >
+        <template #emojis>
+          <div class="space-y-2.5">
+            <SearchField v-model="search" label="Emoji suchen" placeholder="Emoji suchen …" maxlength="40" />
+            <div class="max-h-60 space-y-3 overflow-y-auto pe-1">
+              <p v-if="!filteredCategories.length" class="py-4 text-center text-xs text-muted-foreground">
+                Keine passenden Emojis gefunden.
+              </p>
+              <section v-for="group in filteredCategories" :key="group.id" class="space-y-1.5">
+                <h3 class="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                  {{ group.label }}
+                </h3>
+                <div class="grid grid-cols-6 gap-1">
+                  <UButton
+                    v-for="entry in group.emojis"
+                    :key="group.id + entry.char"
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    square
+                    class="text-lg"
+                    :aria-label="entry.char"
+                    @click="pickEmoji(entry.char)"
+                  >
+                    {{ entry.char }}
+                  </UButton>
+                </div>
+              </section>
+            </div>
           </div>
-        </div>
-      </template>
-      <template #stickers>
-        <div class="grid max-h-72 grid-cols-3 gap-2 overflow-y-auto pe-1">
-          <Button
-            v-for="item in STICKER_DEFS"
-            :key="item.id"
-            variant="outline"
-            class="h-auto flex-col gap-1.5 rounded-xl border-tone/35 surface-tone p-2.5 text-center hover:border-tone"
-            :class="item.tone"
-            :aria-label="'Sticker senden: ' + item.label"
-            @click="pickSticker(item.id)"
-          >
-            <span class="relative grid size-10 place-items-center rounded-xl bg-card/85 text-tone shadow-2xs">
-              <svg
-                viewBox="0 0 40 40"
-                aria-hidden="true"
-                class="pointer-events-none absolute inset-0 size-full text-tone/30"
-              >
-                <circle cx="8" cy="8" r="2" fill="currentColor" />
-                <circle cx="33" cy="10" r="1.5" fill="currentColor" />
-                <circle cx="31" cy="31" r="2" fill="currentColor" />
-              </svg>
-              <component :is="item.icon" class="relative size-5" aria-hidden="true" />
-            </span>
-            <span class="text-[0.6875rem] leading-tight font-semibold text-foreground">{{ item.label }}</span>
-          </Button>
-        </div>
-      </template>
-    </Tabs>
-
-    <div v-else class="space-y-2.5">
-      <SearchField v-model="search" label="Emoji suchen" placeholder="Emoji suchen …" maxlength="40" />
-      <div class="max-h-60 space-y-3 overflow-y-auto pe-1">
-        <p v-if="!filteredCategories.length" class="py-4 text-center text-xs text-muted-foreground">
-          Keine passenden Emojis gefunden.
-        </p>
-        <section v-for="group in filteredCategories" :key="group.id" class="space-y-1.5">
-          <h3 class="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-            {{ group.label }}
-          </h3>
-          <div class="grid grid-cols-6 gap-1">
-            <Button
-              v-for="entry in group.emojis"
-              :key="group.id + entry.char"
-              variant="ghost"
-              size="icon-sm"
-              class="text-lg"
-              :aria-label="entry.char"
-              @click="pickEmoji(entry.char)"
+        </template>
+        <template #stickers>
+          <div class="grid max-h-72 grid-cols-3 gap-2 overflow-y-auto pe-1">
+            <UButton
+              v-for="item in STICKER_DEFS"
+              :key="item.id"
+              color="neutral"
+              variant="outline"
+              class="h-auto flex-col gap-1.5 rounded-xl border-tone/35 surface-tone p-2.5 text-center hover:border-tone"
+              :class="item.tone"
+              :aria-label="'Sticker senden: ' + item.label"
+              @click="pickSticker(item.id)"
             >
-              {{ entry.char }}
-            </Button>
+              <span
+                class="relative grid size-10 place-items-center rounded-xl bg-card/85 text-tone shadow-2xs"
+              >
+                <svg
+                  viewBox="0 0 40 40"
+                  aria-hidden="true"
+                  class="pointer-events-none absolute inset-0 size-full text-tone/30"
+                >
+                  <circle cx="8" cy="8" r="2" fill="currentColor" />
+                  <circle cx="33" cy="10" r="1.5" fill="currentColor" />
+                  <circle cx="31" cy="31" r="2" fill="currentColor" />
+                </svg>
+                <UIcon :name="item.icon" class="relative size-5" aria-hidden="true" />
+              </span>
+              <span class="text-[0.6875rem] leading-tight font-semibold text-foreground">{{
+                item.label
+              }}</span>
+            </UButton>
           </div>
-        </section>
+        </template>
+      </UTabs>
+
+      <div v-else class="space-y-2.5">
+        <SearchField v-model="search" label="Emoji suchen" placeholder="Emoji suchen …" maxlength="40" />
+        <div class="max-h-60 space-y-3 overflow-y-auto pe-1">
+          <p v-if="!filteredCategories.length" class="py-4 text-center text-xs text-muted-foreground">
+            Keine passenden Emojis gefunden.
+          </p>
+          <section v-for="group in filteredCategories" :key="group.id" class="space-y-1.5">
+            <h3 class="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+              {{ group.label }}
+            </h3>
+            <div class="grid grid-cols-6 gap-1">
+              <UButton
+                v-for="entry in group.emojis"
+                :key="group.id + entry.char"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                square
+                class="text-lg"
+                :aria-label="entry.char"
+                @click="pickEmoji(entry.char)"
+              >
+                {{ entry.char }}
+              </UButton>
+            </div>
+          </section>
+        </div>
       </div>
-    </div>
-  </Popover>
+    </template>
+  </UPopover>
 </template>

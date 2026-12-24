@@ -1,16 +1,9 @@
 <script setup lang="ts">
-import { Download, X } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { applyArchive, archivePage } from '~/lib/course-archive'
@@ -202,165 +195,231 @@ async function confirm() {
     emit('changed')
   }
 }
+const sourceItems = [
+  { label: 'Aktuelle Kurse', value: 'active' },
+  { label: 'Archivierte Kurse', value: 'archive' },
+]
+const publishedItems = [
+  { label: 'Alle Status', value: 'all' },
+  { label: 'Veröffentlicht', value: 'published' },
+  { label: 'Entwurf', value: 'draft' },
+]
+const companyItems = computed(() => [
+  { label: 'Alle Unternehmen', value: 'all' },
+  ...companyOptions.value.map((company) => ({ label: company, value: company })),
+])
+function onSourceChange(value: unknown) {
+  if (value === 'active' || value === 'archive') source.value = value
+}
+function onPublishedChange(value: unknown) {
+  if (value === 'all' || value === 'published' || value === 'draft') publishedFilter.value = value
+}
+function onCompanyChange(value: unknown) {
+  if (typeof value === 'string') companyFilter.value = value
+}
 </script>
 <template>
-  <Button variant="outline" shape="pill" @click="open = true">Kursarchiv</Button>
-  <Dialog
+  <UButton color="neutral" variant="outline" class="rounded-full" @click="open = true">Kursarchiv</UButton>
+  <UModal
     v-model:open="open"
-    class="max-h-[90dvh] w-[min(56rem,calc(100%-2rem))]"
     title="Kursarchiv"
     :description="
       isAdmin
         ? 'Wähle mindestens eine Durchführung (Admin-Berechtigung). Der Veröffentlichungsstatus bleibt erhalten.'
         : 'Wähle mindestens zwei Durchführungen auf derselben Seite. Der Veröffentlichungsstatus bleibt erhalten.'
     "
+    :ui="{
+      content: 'max-h-[90dvh] w-[min(56rem,calc(100%-2rem))] max-w-none',
+      body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+    }"
   >
-    <div class="grid gap-3 text-sm">
-      <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-        <SearchField
-          v-model="search"
-          label="Kurse im Archiv durchsuchen"
-          placeholder="Titel oder Unternehmen"
-          :disabled="busy || review"
-        />
-        <Select v-model="source" aria-label="Archivstatus" :disabled="busy || review">
-          <option value="active">Aktuelle Kurse</option>
-          <option value="archive">Archivierte Kurse</option>
-        </Select>
-        <Select v-model="publishedFilter" aria-label="Veröffentlichungsstatus" :disabled="busy || review">
-          <option value="all">Alle Status</option>
-          <option value="published">Veröffentlicht</option>
-          <option value="draft">Entwurf</option>
-        </Select>
-      </div>
-      <div v-if="companyOptions.length > 1" class="grid gap-2 sm:grid-cols-2">
-        <Select v-model="companyFilter" aria-label="Unternehmen filtern" :disabled="busy || review">
-          <option value="all">Alle Unternehmen</option>
-          <option v-for="company in companyOptions" :key="company" :value="company">{{ company }}</option>
-        </Select>
-      </div>
-      <div v-if="activeFilters.length && !review" class="flex flex-wrap items-center gap-1.5">
-        <Button
-          v-for="pill in activeFilters"
-          :key="pill.key"
-          size="sm"
-          variant="secondary"
-          shape="pill"
-          class="h-7 gap-1 px-2.5 text-xs"
-          @click="pill.clear()"
-        >
-          {{ pill.label }}
-          <X class="size-3" aria-hidden="true" />
-        </Button>
-        <Button
-          v-if="activeFilters.length > 1"
-          size="sm"
-          variant="ghost"
-          shape="pill"
-          class="h-7 px-2.5 text-xs"
-          @click="resetFilters"
-        >
-          Filter zurücksetzen
-        </Button>
-      </div>
-      <p v-if="rows" class="text-xs text-muted-foreground">Aus den geladenen Kursen der Übersicht.</p>
-      <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
-      <AsyncState v-if="!value" :state="status" @retry="reload" />
-      <template v-else>
-        <Alert v-if="!filteredItems.length" tone="info" role="status"
-          >Keine Durchführungen auf dieser Seite.</Alert
-        >
-        <div v-else-if="!review" class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs text-muted-foreground tabular-nums">{{ selected.length }} ausgewählt</span>
-          <div class="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              shape="pill"
-              :disabled="busy || !filteredItems.length"
-              @click="exportArchiveCsv"
-            >
-              <Download class="size-3.5" aria-hidden="true" />
-              {{ items.length ? `Auswahl CSV (${items.length})` : 'CSV exportieren' }}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              shape="pill"
-              :disabled="busy || !!warning || !filteredItems.length"
-              @click="selectAll"
-              >Alle auswählen</Button
-            >
-            <Button
-              variant="ghost"
-              size="sm"
-              shape="pill"
-              :disabled="busy || !selected.length"
-              @click="clearSelection"
-              >Auswahl leeren</Button
-            >
-          </div>
+    <template #body>
+      <div class="grid gap-3 text-sm">
+        <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+          <SearchField
+            v-model="search"
+            label="Kurse im Archiv durchsuchen"
+            placeholder="Titel oder Unternehmen"
+            :disabled="busy || review"
+          />
+          <USelect
+            :model-value="source"
+            :items="sourceItems"
+            aria-label="Archivstatus"
+            :disabled="busy || review"
+            @update:model-value="onSourceChange"
+          />
+          <USelect
+            :model-value="publishedFilter"
+            :items="publishedItems"
+            aria-label="Veröffentlichungsstatus"
+            :disabled="busy || review"
+            @update:model-value="onPublishedChange"
+          />
         </div>
-        <ul
-          class="max-h-72 divide-y divide-hairline/80 overflow-y-auto rounded-xl border border-hairline/70 px-3"
-        >
-          <li
-            v-for="row in review ? items : filteredItems"
-            :key="row.id"
-            class="flex flex-wrap items-center justify-between gap-2 py-2.5"
+        <div v-if="companyOptions.length > 1" class="grid gap-2 sm:grid-cols-2">
+          <USelect
+            :model-value="companyFilter"
+            :items="companyItems"
+            aria-label="Unternehmen filtern"
+            :disabled="busy || review"
+            @update:model-value="onCompanyChange"
+          />
+        </div>
+        <div v-if="activeFilters.length && !review" class="flex flex-wrap items-center gap-1.5">
+          <UButton
+            v-for="pill in activeFilters"
+            :key="pill.key"
+            size="sm"
+            color="neutral"
+            variant="soft"
+            trailing-icon="i-lucide-x"
+            class="min-h-7 gap-1 rounded-full px-2.5 text-xs"
+            @click="pill.clear()"
           >
-            <span class="min-w-0 flex-1" @pointerdown="nextShiftKey = $event.shiftKey">
-              <Checkbox
-                :model-value="selected.includes(row.id)"
-                :disabled="busy || review || !!warning"
-                @update:model-value="toggle(row.id, Boolean($event))"
-              >
-                <span class="font-medium wrap-anywhere">{{ row.title }}</span>
-                <span class="block text-xs text-muted-foreground tabular-nums">
-                  {{ row.organisation_name }} ·
-                  {{ row.starts_at ? courseTime(row.starts_at, row.time_zone) : 'Ohne Termin' }}
-                </span>
-              </Checkbox>
-            </span>
-            <Badge :variant="row.archived_at ? 'neutral' : row.published ? 'success' : 'secondary'">
-              {{ row.archived_at ? 'Archiviert' : row.published ? 'Veröffentlicht' : 'Entwurf' }}
-            </Badge>
-          </li>
-        </ul>
-        <template v-if="review">
-          <Alert tone="warning">
-            {{
-              archived
-                ? 'Veröffentlichte Kurse werden wieder sichtbar.'
-                : 'Offene oder besetzte Aufträge können die Archivierung verhindern.'
-            }}
-          </Alert>
-          <div class="flex flex-wrap gap-2">
-            <Button variant="outline" shape="pill" :disabled="busy" @click="review = false"
-              >Auswahl ändern</Button
-            >
-            <Button shape="pill" class="tabular-nums" :disabled="busy || !!warning" @click="confirm"
-              >{{ items.length }} {{ items.length === 1 ? 'Kurs' : 'Kurse' }}
-              {{ archived ? 'wiederherstellen' : 'archivieren' }}</Button
-            >
-          </div>
-        </template>
+            {{ pill.label }}
+          </UButton>
+          <UButton
+            v-if="activeFilters.length > 1"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            class="min-h-7 rounded-full px-2.5 text-xs"
+            @click="resetFilters"
+          >
+            Filter zurücksetzen
+          </UButton>
+        </div>
+        <p v-if="rows" class="text-xs text-muted-foreground">Aus den geladenen Kursen der Übersicht.</p>
+        <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
+        <AsyncState v-if="!value" :state="status" @retry="reload" />
         <template v-else>
-          <div class="flex justify-between gap-2">
-            <Button v-if="offset" variant="outline" shape="pill" @click="offset -= 50">Vorherige Seite</Button
-            ><Button v-if="value.has_more" variant="outline" shape="pill" @click="offset += 50"
-              >Nächste Seite</Button
-            >
+          <UAlert
+            v-if="!filteredItems.length"
+            color="info"
+            variant="subtle"
+            role="status"
+            description="Keine Durchführungen auf dieser Seite."
+          />
+          <div v-else-if="!review" class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs text-muted-foreground tabular-nums">{{ selected.length }} ausgewählt</span>
+            <div class="flex flex-wrap gap-2">
+              <UButton
+                color="neutral"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-download"
+                class="rounded-full"
+                :disabled="busy || !filteredItems.length"
+                @click="exportArchiveCsv"
+              >
+                {{ items.length ? `Auswahl CSV (${items.length})` : 'CSV exportieren' }}
+              </UButton>
+              <UButton
+                color="neutral"
+                variant="outline"
+                size="sm"
+                class="rounded-full"
+                :disabled="busy || !!warning || !filteredItems.length"
+                @click="selectAll"
+                >Alle auswählen</UButton
+              >
+              <UButton
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                class="rounded-full"
+                :disabled="busy || !selected.length"
+                @click="clearSelection"
+                >Auswahl leeren</UButton
+              >
+            </div>
           </div>
-          <Button
-            shape="pill"
-            class="tabular-nums"
-            :disabled="items.length < minCount || !!warning"
-            @click="review = true"
-            >Auswahl prüfen ({{ items.length }})</Button
+          <ul
+            class="max-h-72 divide-y divide-hairline/80 overflow-y-auto rounded-xl border border-hairline/70 px-3"
           >
+            <li
+              v-for="row in review ? items : filteredItems"
+              :key="row.id"
+              class="flex flex-wrap items-center justify-between gap-2 py-2.5"
+            >
+              <span class="min-w-0 flex-1" @pointerdown="nextShiftKey = $event.shiftKey">
+                <UCheckbox
+                  :model-value="selected.includes(row.id)"
+                  :disabled="busy || review || !!warning"
+                  @update:model-value="toggle(row.id, $event === true)"
+                >
+                  <template #label>
+                    <span class="font-medium wrap-anywhere">{{ row.title }}</span>
+                    <span class="block text-xs text-muted-foreground tabular-nums">
+                      {{ row.organisation_name }} ·
+                      {{ row.starts_at ? courseTime(row.starts_at, row.time_zone) : 'Ohne Termin' }}
+                    </span>
+                  </template>
+                </UCheckbox>
+              </span>
+              <UBadge
+                :color="row.archived_at ? 'neutral' : row.published ? 'success' : 'neutral'"
+                :variant="row.archived_at ? 'outline' : row.published ? 'subtle' : 'soft'"
+              >
+                {{ row.archived_at ? 'Archiviert' : row.published ? 'Veröffentlicht' : 'Entwurf' }}
+              </UBadge>
+            </li>
+          </ul>
+          <template v-if="review">
+            <UAlert
+              color="warning"
+              variant="subtle"
+              role="status"
+              :description="
+                archived
+                  ? 'Veröffentlichte Kurse werden wieder sichtbar.'
+                  : 'Offene oder besetzte Aufträge können die Archivierung verhindern.'
+              "
+            />
+            <div class="flex flex-wrap gap-2">
+              <UButton
+                color="neutral"
+                variant="outline"
+                class="rounded-full"
+                :disabled="busy"
+                @click="review = false"
+                >Auswahl ändern</UButton
+              >
+              <UButton class="rounded-full tabular-nums" :disabled="busy || !!warning" @click="confirm"
+                >{{ items.length }} {{ items.length === 1 ? 'Kurs' : 'Kurse' }}
+                {{ archived ? 'wiederherstellen' : 'archivieren' }}</UButton
+              >
+            </div>
+          </template>
+          <template v-else>
+            <div class="flex justify-between gap-2">
+              <UButton
+                v-if="offset"
+                color="neutral"
+                variant="outline"
+                class="rounded-full"
+                @click="offset -= 50"
+                >Vorherige Seite</UButton
+              >
+              <UButton
+                v-if="value.has_more"
+                color="neutral"
+                variant="outline"
+                class="rounded-full"
+                @click="offset += 50"
+                >Nächste Seite</UButton
+              >
+            </div>
+            <UButton
+              class="rounded-full tabular-nums"
+              :disabled="items.length < minCount || !!warning"
+              @click="review = true"
+              >Auswahl prüfen ({{ items.length }})</UButton
+            >
+          </template>
         </template>
-      </template>
-    </div>
-  </Dialog>
+      </div>
+    </template>
+  </UModal>
 </template>

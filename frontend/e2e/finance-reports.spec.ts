@@ -1,6 +1,7 @@
 import { analytics, companyAccess } from '../tests/fixtures/finance'
 import { test, expect } from '@playwright/test'
 import { signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 import {
   access,
   ledger,
@@ -196,7 +197,7 @@ test('customer settlements hide staff journals, staff records payments and expor
   await page.getByRole('dialog').getByRole('button', { name: 'Schlie\u00dfen' }).click()
   await expect(page).toHaveURL(/\/admin\/finance\/accounting$/)
   await page.goto('/admin/finance/analytics?view=lecturer')
-  await page.getByRole('combobox', { name: 'Lehrkraft' }).selectOption(profile.id)
+  await selectUiOption(page, page.getByRole('combobox', { name: 'Lehrkraft' }), profile.display_name)
   await page.getByRole('button', { name: 'Abrechnung laden' }).click()
   await expect(page.getByText(/Grundlagen/)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

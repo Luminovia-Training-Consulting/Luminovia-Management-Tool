@@ -1,13 +1,6 @@
 <script setup lang="ts">
-import { AlertTriangle } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
 import {
   buildDeletionAttempt,
   confirmEntityDeletion,
@@ -215,136 +208,160 @@ async function resume() {
 </script>
 
 <template>
-  <Dialog
+  <UModal
     :open="props.open"
     :title="titles[props.kind]"
     :description="props.targetLabel"
+    :dismissible="!busy"
     @update:open="onDialogOpen"
   >
-    <div class="grid min-w-0 gap-4 text-sm">
-      <AsyncState v-if="loading" state="loading" />
-      <template v-else-if="failure">
-        <AsyncState v-if="failure === 'unavailable'" state="unavailable" @retry="loadPreview" />
-        <AsyncState v-else-if="failure === 'denied'" state="denied" :message="failureMessages.denied" />
-        <div v-else class="grid gap-3">
-          <Alert tone="destructive">{{ failureMessages[failure] }}</Alert>
-          <Button
-            v-if="failure === 'changed'"
-            variant="outline"
-            class="justify-self-start"
-            @click="loadPreview"
-          >
-            Neu prüfen
-          </Button>
-        </div>
-      </template>
-      <template v-else-if="plan">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <p class="min-w-0 font-semibold wrap-anywhere">{{ plan.label || props.targetLabel }}</p>
-          <Badge variant="outline" :title="props.kind">{{ deletableKindLabels[props.kind] }}</Badge>
-        </div>
-
-        <Alert tone="destructive">
-          <div class="flex items-start gap-2">
-            <AlertTriangle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <p>
-              Diese Aktion entfernt alle verknüpften Daten dauerhaft aus der Datenbank und kann nicht
-              rückgängig gemacht werden.
-            </p>
+    <template #body>
+      <div class="grid min-w-0 gap-4 text-sm">
+        <AsyncState v-if="loading" state="loading" />
+        <template v-else-if="failure">
+          <AsyncState v-if="failure === 'unavailable'" state="unavailable" @retry="loadPreview" />
+          <AsyncState v-else-if="failure === 'denied'" state="denied" :message="failureMessages.denied" />
+          <div v-else class="grid gap-3">
+            <UAlert color="error" variant="subtle" role="alert" :description="failureMessages[failure]" />
+            <UButton
+              v-if="failure === 'changed'"
+              color="neutral"
+              variant="outline"
+              class="justify-self-start"
+              @click="loadPreview"
+            >
+              Neu prüfen
+            </UButton>
           </div>
-        </Alert>
+        </template>
+        <template v-else-if="plan">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="min-w-0 font-semibold wrap-anywhere">{{ plan.label || props.targetLabel }}</p>
+            <UBadge color="neutral" variant="outline" :title="props.kind">
+              {{ deletableKindLabels[props.kind] }}
+            </UBadge>
+          </div>
 
-        <div v-if="countEntries.length" class="grid gap-2">
-          <p class="text-xs font-medium text-muted-foreground">Betroffene Einträge</p>
-          <dl class="grid gap-1.5 rounded-lg border border-hairline bg-surface-muted/40 p-3">
-            <div
-              v-for="[table, count] in countEntries"
-              :key="table"
-              class="flex items-center justify-between gap-3"
-            >
-              <dt class="min-w-0 wrap-anywhere text-muted-foreground" :title="table">
-                {{ humanizeDeletionDependency(table) }}
-              </dt>
-              <dd class="shrink-0 font-medium tabular-nums">{{ countFormatter.format(count) }}</dd>
-            </div>
-          </dl>
-        </div>
+          <UAlert
+            color="error"
+            variant="subtle"
+            role="alert"
+            icon="i-lucide-triangle-alert"
+            description="Diese Aktion entfernt alle verknüpften Daten dauerhaft aus der Datenbank und kann nicht rückgängig gemacht werden."
+          />
 
-        <Alert v-if="isBlocked" tone="warning">
-          <p class="font-medium">Die endgültige Löschung ist derzeit blockiert.</p>
-          <p class="mt-1">Bitte entferne oder bereinige zuerst die folgenden Verknüpfungen:</p>
-          <ul v-if="plan.blockers.length" class="mt-2 grid gap-1">
-            <li
-              v-for="(blocker, index) in plan.blockers"
-              :key="blocker.kind + '-' + index"
-              class="flex items-center justify-between gap-3"
-            >
-              <span class="min-w-0 wrap-anywhere" :title="blocker.kind">{{
-                humanizeDeletionDependency(blocker.kind)
-              }}</span>
-              <span class="shrink-0 font-medium tabular-nums">{{
-                countFormatter.format(blocker.count)
-              }}</span>
-            </li>
-          </ul>
-        </Alert>
+          <div v-if="countEntries.length" class="grid gap-2">
+            <p class="text-xs font-medium text-muted-foreground">Betroffene Einträge</p>
+            <dl class="grid gap-1.5 rounded-lg border border-hairline bg-surface-muted/40 p-3">
+              <div
+                v-for="[table, count] in countEntries"
+                :key="table"
+                class="flex items-center justify-between gap-3"
+              >
+                <dt class="min-w-0 wrap-anywhere text-muted-foreground" :title="table">
+                  {{ humanizeDeletionDependency(table) }}
+                </dt>
+                <dd class="shrink-0 font-medium tabular-nums">{{ countFormatter.format(count) }}</dd>
+              </div>
+            </dl>
+          </div>
 
-        <Alert v-else-if="hasPendingReceipt && receipt" tone="warning">
-          <p class="font-medium">
-            {{
+          <UAlert
+            v-if="isBlocked"
+            color="warning"
+            variant="subtle"
+            role="status"
+            title="Die endgültige Löschung ist derzeit blockiert."
+          >
+            <template #description>
+              <p>Bitte entferne oder bereinige zuerst die folgenden Verknüpfungen:</p>
+              <ul v-if="plan.blockers.length" class="mt-2 grid gap-1">
+                <li
+                  v-for="(blocker, index) in plan.blockers"
+                  :key="blocker.kind + '-' + index"
+                  class="flex items-center justify-between gap-3"
+                >
+                  <span class="min-w-0 wrap-anywhere" :title="blocker.kind">{{
+                    humanizeDeletionDependency(blocker.kind)
+                  }}</span>
+                  <span class="shrink-0 font-medium tabular-nums">{{
+                    countFormatter.format(blocker.count)
+                  }}</span>
+                </li>
+              </ul>
+            </template>
+          </UAlert>
+
+          <UAlert
+            v-else-if="hasPendingReceipt && receipt"
+            color="warning"
+            variant="subtle"
+            role="status"
+            :title="
               receipt.status === 'failed'
                 ? 'Der Löschvorgang wurde unterbrochen.'
                 : 'Der Löschvorgang wird noch verarbeitet.'
-            }}
-          </p>
-          <p class="mt-1">Setze den begonnenen Vorgang fort, um die Löschung abzuschließen.</p>
-        </Alert>
+            "
+            description="Setze den begonnenen Vorgang fort, um die Löschung abzuschließen."
+          />
 
-        <div v-else class="grid gap-3">
-          <Checkbox v-model="acknowledged" :disabled="busy">
-            Ich verstehe, dass diese Löschung unwiderruflich ist.
-          </Checkbox>
-          <div class="grid gap-1.5">
-            <p class="text-xs text-muted-foreground">Zur Bestätigung DELETE eingeben</p>
-            <Input
-              v-model="confirmation"
-              placeholder="DELETE"
-              aria-label="Zur Bestätigung DELETE eingeben"
-              autocomplete="off"
-              autocapitalize="off"
-              :spellcheck="false"
+          <div v-else class="grid gap-3">
+            <UCheckbox
+              v-model="acknowledged"
               :disabled="busy"
+              label="Ich verstehe, dass diese Löschung unwiderruflich ist."
             />
+            <div class="grid gap-1.5">
+              <p class="text-xs text-muted-foreground">Zur Bestätigung DELETE eingeben</p>
+              <UInput
+                v-model="confirmation"
+                placeholder="DELETE"
+                aria-label="Zur Bestätigung DELETE eingeben"
+                autocomplete="off"
+                autocapitalize="off"
+                :spellcheck="false"
+                :disabled="busy"
+                class="w-full"
+              />
+            </div>
           </div>
-        </div>
 
-        <Alert v-if="error" tone="destructive">{{ error }}</Alert>
-      </template>
-    </div>
+          <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
+        </template>
+      </div>
+    </template>
 
     <template #footer>
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" :disabled="busy" @click="close">Abbrechen</Button>
-        <Button
+      <div class="flex w-full flex-wrap justify-end gap-2">
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="close">Abbrechen</UButton>
+        <UButton
           v-if="props.canSkip && (isBlocked || failure || error)"
+          color="neutral"
           variant="outline"
           :disabled="busy"
           @click="emit('skip')"
         >
           Überspringen
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="plan && !isBlocked && hasPendingReceipt"
-          variant="destructive"
+          color="error"
+          variant="solid"
           :disabled="busy"
           @click="resume"
         >
           Löschvorgang fortsetzen
-        </Button>
-        <Button v-else-if="plan && !isBlocked" variant="destructive" :disabled="!canConfirm" @click="confirm">
+        </UButton>
+        <UButton
+          v-else-if="plan && !isBlocked"
+          color="error"
+          variant="solid"
+          :disabled="!canConfirm"
+          @click="confirm"
+        >
           Endgültig löschen
-        </Button>
+        </UButton>
       </div>
     </template>
-  </Dialog>
+  </UModal>
 </template>

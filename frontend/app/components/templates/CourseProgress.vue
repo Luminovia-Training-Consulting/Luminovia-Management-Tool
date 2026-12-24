@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Award, CheckCircle2, Download, FileCheck2, RefreshCw } from 'lucide-vue-next'
 import { defineAsyncComponent, ref, shallowRef } from 'vue'
 import { downloadCourseDocument } from '~/lib/document-download'
 import {
@@ -10,11 +9,8 @@ import {
   type QuizAction,
 } from '~/lib/course-quiz'
 import type { CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
+import { portalCardClass } from '~/lib/tones'
 const CourseQuiz = defineAsyncComponent(() => import('~/components/organisms/CourseQuiz.vue'))
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 const props = defineProps<{ ctx: WorkspaceContext; room: CourseWorkspace; disabled: boolean }>()
 const emit = defineEmits<{ reload: [] }>()
 const status = shallowRef<Completion>()
@@ -73,55 +69,65 @@ function download(id: string, kind: 'exam' | 'completion') {
       class="grid min-w-0 gap-4"
       :disabled="disabled || busy || locked"
     >
-      <Card
+      <UCard
         v-if="room.exams?.documents.length || room.exams?.required"
-        accent="mint"
-        class="grid min-w-0 gap-3 rounded-2xl p-4"
+        :class="[portalCardClass({ accent: 'mint' }), 'min-w-0']"
+        :ui="{ body: 'grid min-w-0 gap-3 p-4' }"
       >
         <h3 class="font-display flex items-center gap-2 font-semibold">
-          <FileCheck2 class="size-4 text-tone" aria-hidden="true" />
+          <UIcon name="i-lucide-file-check-2" class="size-4 text-tone" aria-hidden="true" />
           Prüfung
         </h3>
         <p v-if="!room.exams.documents.length" class="text-muted-foreground">
           Keine Prüfungsunterlagen freigegeben.
         </p>
-        <Button
+        <UButton
           v-for="document in room.exams.documents"
           :key="document.id"
+          color="neutral"
           variant="outline"
-          shape="pill"
-          class="min-w-0 justify-self-start wrap-anywhere"
+          icon="i-lucide-download"
+          class="min-w-0 justify-self-start rounded-full wrap-anywhere"
           @click="download(document.id, 'exam')"
-          ><Download class="size-4" aria-hidden="true" />{{ document.name }} · Version
-          {{ document.version }}</Button
+          >{{ document.name }} · Version {{ document.version }}</UButton
         >
-      </Card>
-      <Card
+      </UCard>
+      <UCard
         v-if="room.access.learner && !room.access.staff"
-        accent="yellow"
-        class="grid min-w-0 gap-3 rounded-2xl p-4"
+        :class="[portalCardClass({ accent: 'yellow' }), 'min-w-0']"
+        :ui="{ body: 'grid min-w-0 gap-3 p-4' }"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-display flex items-center gap-2 font-semibold">
-            <Award class="size-4 text-tone" aria-hidden="true" />
+            <UIcon name="i-lucide-award" class="size-4 text-tone" aria-hidden="true" />
             Abschluss &amp; Bescheinigung
           </h3>
-          <Badge v-if="room.completion || status?.state === 'issued'" variant="success">Ausgestellt</Badge>
-          <Badge v-else-if="status?.state === 'ready'" variant="success">Bereit</Badge>
-          <Badge v-else-if="status?.reverify_required" variant="warning">Prüfung nötig</Badge>
-          <Badge v-else-if="status" variant="secondary">Offen</Badge>
+          <UBadge v-if="room.completion || status?.state === 'issued'" color="success" variant="subtle"
+            >Ausgestellt</UBadge
+          >
+          <UBadge v-else-if="status?.state === 'ready'" color="success" variant="subtle">Bereit</UBadge>
+          <UBadge v-else-if="status?.reverify_required" color="warning" variant="subtle"
+            >Prüfung nötig</UBadge
+          >
+          <UBadge v-else-if="status" color="neutral" variant="soft">Offen</UBadge>
         </div>
-        <Button
+        <UButton
           v-if="room.completion"
+          color="neutral"
           variant="outline"
-          shape="pill"
-          class="justify-self-start"
+          icon="i-lucide-download"
+          class="justify-self-start rounded-full"
           @click="download(room.completion.id, 'completion')"
-          ><Download class="size-4" aria-hidden="true" />Bescheinigung herunterladen</Button
+          >Bescheinigung herunterladen</UButton
         >
         <template v-else>
-          <Button variant="outline" shape="pill" class="justify-self-start" @click="check"
-            ><CheckCircle2 class="size-4" aria-hidden="true" />Abschlussvoraussetzungen prüfen</Button
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-circle-check"
+            class="justify-self-start rounded-full"
+            @click="check"
+            >Abschlussvoraussetzungen prüfen</UButton
           >
           <template v-if="status">
             <div class="grid gap-1.5">
@@ -137,38 +143,48 @@ function download(id: string, kind: 'exam' | 'completion') {
               />
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <Badge :variant="status.enrolment_completed ? 'success' : 'secondary'">
+              <UBadge
+                :color="status.enrolment_completed ? 'success' : 'neutral'"
+                :variant="status.enrolment_completed ? 'subtle' : 'soft'"
+              >
                 {{ status.enrolment_completed ? 'Teilnahme abgeschlossen' : 'Teilnahme noch offen' }}
-              </Badge>
-              <Badge
+              </UBadge>
+              <UBadge
                 v-if="status.quiz_version !== null"
-                :variant="status.quiz_passed ? 'success' : 'secondary'"
+                :color="status.quiz_passed ? 'success' : 'neutral'"
+                :variant="status.quiz_passed ? 'subtle' : 'soft'"
               >
                 {{ status.quiz_passed ? 'Wissenscheck bestanden' : 'Wissenscheck noch offen' }}
-              </Badge>
+              </UBadge>
             </div>
-            <Alert v-if="status.reverify_required" tone="warning">
-              Erneute Prüfung der Anwesenheit erforderlich.
-            </Alert>
-            <Button
+            <UAlert
+              v-if="status.reverify_required"
+              color="warning"
+              variant="subtle"
+              description="Erneute Prüfung der Anwesenheit erforderlich."
+            />
+            <UButton
               v-if="room.writable && status.state === 'ready'"
-              shape="pill"
-              class="justify-self-start"
+              color="primary"
+              variant="solid"
+              icon="i-lucide-award"
+              class="justify-self-start rounded-full"
               @click="perform(() => issueCompletion(ctx, room), true)"
-              ><Award class="size-4" aria-hidden="true" />Bescheinigung ausstellen</Button
+              >Bescheinigung ausstellen</UButton
             >
-            <Button
+            <UButton
               v-if="status.state === 'issued'"
+              color="neutral"
               variant="outline"
-              shape="pill"
-              class="justify-self-start"
+              icon="i-lucide-refresh-cw"
+              class="justify-self-start rounded-full"
               @click="emit('reload')"
-              ><RefreshCw class="size-4" aria-hidden="true" />Bescheinigung laden</Button
+              >Bescheinigung laden</UButton
             >
           </template>
         </template>
-      </Card>
+      </UCard>
     </fieldset>
-    <Alert v-if="warning" tone="destructive">{{ warning }}</Alert>
+    <UAlert v-if="warning" color="error" variant="subtle" role="alert" :description="warning" />
   </div>
 </template>

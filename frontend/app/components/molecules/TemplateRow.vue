@@ -1,19 +1,6 @@
 <script setup lang="ts">
-import {
-  Archive,
-  ArchiveRestore,
-  ArrowUpRight,
-  Copy,
-  Layers,
-  MoreHorizontal,
-  Pencil,
-  Trash2,
-} from 'lucide-vue-next'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref } from 'vue'
-import Button from '~/components/ui/Button.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import { accentCardClass, featureAccent } from '~/lib/feature-accents'
 import { templateName, type CourseTemplate } from '~/lib/template-library'
 import { cn } from '~/lib/utils'
@@ -39,39 +26,40 @@ const emit = defineEmits<{
 const shiftPressed = ref(false)
 const accent = computed(() => featureAccent(props.item.id))
 const hasActions = computed(() => Boolean(props.editable || props.removable))
-const actionItems = computed<MenuActionItem[]>(() => [
-  ...(props.editable
-    ? [
-        { key: 'edit', label: 'Bearbeiten', icon: Pencil, disabled: props.busy } satisfies MenuActionItem,
-        { key: 'duplicate', label: 'Duplizieren', icon: Copy, disabled: props.busy } satisfies MenuActionItem,
-        {
-          key: 'archive',
-          label: props.item.archived_at ? 'Wiederherstellen' : 'Archivieren',
-          icon: props.item.archived_at ? ArchiveRestore : Archive,
-          disabled: props.busy,
-          separatorBefore: true,
-        } satisfies MenuActionItem,
-      ]
-    : []),
-  ...(props.removable
-    ? [
-        {
-          key: 'delete',
-          label: 'Löschen',
-          icon: Trash2,
-          destructive: true,
-          disabled: props.busy,
-          separatorBefore: Boolean(props.editable),
-        } satisfies MenuActionItem,
-      ]
-    : []),
-])
-function onMenuAction(key: string) {
-  if (key === 'edit') emit('edit')
-  else if (key === 'duplicate') emit('duplicate')
-  else if (key === 'archive') emit('toggleArchive')
-  else if (key === 'delete') emit('review')
-}
+const actionItems = computed<DropdownMenuItem[][]>(() => {
+  const groups: DropdownMenuItem[][] = []
+  if (props.editable) {
+    groups.push([
+      { label: 'Bearbeiten', icon: 'i-lucide-pencil', disabled: props.busy, onSelect: () => emit('edit') },
+      {
+        label: 'Duplizieren',
+        icon: 'i-lucide-copy',
+        disabled: props.busy,
+        onSelect: () => emit('duplicate'),
+      },
+    ])
+    groups.push([
+      {
+        label: props.item.archived_at ? 'Wiederherstellen' : 'Archivieren',
+        icon: props.item.archived_at ? 'i-lucide-archive-restore' : 'i-lucide-archive',
+        disabled: props.busy,
+        onSelect: () => emit('toggleArchive'),
+      },
+    ])
+  }
+  if (props.removable) {
+    groups.push([
+      {
+        label: 'Löschen',
+        icon: 'i-lucide-trash-2',
+        color: 'error',
+        disabled: props.busy,
+        onSelect: () => emit('review'),
+      },
+    ])
+  }
+  return groups
+})
 function onToggle() {
   const withShift = shiftPressed.value
   shiftPressed.value = false
@@ -95,32 +83,31 @@ function onToggle() {
       @pointerdown.capture="shiftPressed = $event.shiftKey"
       @click.stop
     >
-      <Checkbox
+      <UCheckbox
         :model-value="Boolean(checked)"
         :disabled="busy"
         :aria-label="templateName(item) + ' auswählen'"
-        class="min-h-8 min-w-8 justify-center gap-0 rounded-lg bg-card/85 p-1 backdrop-blur-xs"
+        class="min-h-8 min-w-8 items-center justify-center rounded-lg bg-card/85 p-1 backdrop-blur-xs"
         @update:model-value="onToggle"
       />
     </div>
     <div v-if="hasActions" class="absolute top-3 right-3 z-10" @click.stop>
-      <DropdownMenu :items="actionItems" align="end" @select="onMenuAction">
-        <template #trigger>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            shape="pill"
-            class="size-8 bg-card/85 backdrop-blur-xs hover:bg-card"
-            :disabled="busy"
-            :aria-label="'Aktionen für ' + templateName(item)"
-          >
-            <MoreHorizontal class="size-4" aria-hidden="true" />
-          </Button>
-        </template>
-      </DropdownMenu>
+      <UDropdownMenu :items="actionItems" :disabled="busy" :content="{ align: 'end', sideOffset: 6 }">
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          square
+          icon="i-lucide-more-horizontal"
+          class="min-h-8 size-8 rounded-full bg-card/85 backdrop-blur-xs hover:bg-card"
+          :disabled="busy"
+          :aria-label="'Aktionen für ' + templateName(item)"
+        />
+      </UDropdownMenu>
     </div>
-    <Button
+    <UButton
+      color="neutral"
       variant="ghost"
       class="flex h-auto w-full flex-1 flex-col items-stretch justify-start gap-3 rounded-xl p-0 text-left font-normal whitespace-normal hover:bg-transparent"
       :aria-expanded="selected"
@@ -137,14 +124,17 @@ function onToggle() {
         "
       >
         <span :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', accent.chip)">
-          <Layers class="size-5" aria-hidden="true" />
+          <UIcon name="i-lucide-layers" class="size-5" aria-hidden="true" />
         </span>
         <span class="flex flex-wrap justify-end gap-1.5">
-          <Badge :variant="item.owner_organisation_id ? 'info' : 'secondary'">
+          <UBadge
+            :color="item.owner_organisation_id ? 'info' : 'neutral'"
+            :variant="item.owner_organisation_id ? 'subtle' : 'soft'"
+          >
             {{ item.owner_organisation_id ? ownerName || 'Unternehmen' : 'Plattform' }}
-          </Badge>
-          <Badge v-if="item.archived_at" variant="outline">Archiviert</Badge>
-          <Badge v-if="item.exam_required" variant="warning">Prüfung</Badge>
+          </UBadge>
+          <UBadge v-if="item.archived_at" color="neutral" variant="outline">Archiviert</UBadge>
+          <UBadge v-if="item.exam_required" color="warning" variant="subtle">Prüfung</UBadge>
         </span>
       </span>
       <span class="order-3 mt-auto flex items-center justify-between gap-2 border-t border-hairline pt-3">
@@ -153,9 +143,9 @@ function onToggle() {
           aria-hidden="true"
           class="grid size-9 shrink-0 place-items-center rounded-full bg-primary/15 text-primary transition-colors duration-200 group-hover:bg-primary group-hover:text-primary-foreground"
         >
-          <ArrowUpRight class="size-4" />
+          <UIcon name="i-lucide-arrow-up-right" class="size-4" />
         </span>
       </span>
-    </Button>
+    </UButton>
   </li>
 </template>

@@ -2,7 +2,6 @@
 import { useRoute, useRouter } from '#app'
 import { computed, defineAsyncComponent, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
-import { FileJson, Layers, Plus } from 'lucide-vue-next'
 const CourseCatalogueExportDialog = defineAsyncComponent(
   () => import('~/components/templates/CourseCatalogueExportDialog.vue'),
 )
@@ -23,9 +22,7 @@ const CourseDirectoryInspector = defineAsyncComponent(
 )
 import { mayPlan } from '~/lib/course-planning'
 import { sessionRequest } from '~/lib/order-request'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useInstallation } from '~/composables/useInstallation'
 import type { CourseDetail } from '~/lib/course-library'
@@ -240,8 +237,20 @@ function saved(ids: string[]) {
     >
       <template #removal>
         <div class="grid gap-2">
-          <Alert v-if="duplicateNotice" tone="success" role="status">{{ duplicateNotice }}</Alert>
-          <Alert v-if="duplicateError" tone="destructive" role="alert">{{ duplicateError }}</Alert>
+          <UAlert
+            v-if="duplicateNotice"
+            color="success"
+            variant="soft"
+            role="status"
+            :description="duplicateNotice"
+          />
+          <UAlert
+            v-if="duplicateError"
+            color="error"
+            variant="soft"
+            role="alert"
+            :description="duplicateError"
+          />
           <CourseRemovalBanner
             :notice="removal.notice"
             :failure="removal.failure"
@@ -255,20 +264,40 @@ function saved(ids: string[]) {
         </div>
       </template>
       <template #actions>
-        <Button v-if="canPlan" variant="brand" shape="pill" @click="planning = { mode: 'single' }">
-          <Plus class="size-4" aria-hidden="true" />
+        <UButton
+          v-if="canPlan"
+          color="primary"
+          variant="solid"
+          icon="i-lucide-plus"
+          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+          @click="planning = { mode: 'single' }"
+        >
           Durchführung planen
-        </Button>
-        <Button v-if="canPlan" variant="tinted" size="sm" shape="pill" @click="planning = { mode: 'series' }">
-          <Layers class="size-4" aria-hidden="true" />
+        </UButton>
+        <UButton
+          v-if="canPlan"
+          color="primary"
+          variant="soft"
+          size="sm"
+          icon="i-lucide-layers"
+          class="rounded-full"
+          @click="planning = { mode: 'series' }"
+        >
           Kursserie planen
-        </Button>
-        <Button v-if="canPlan || isCompany" variant="outline" size="sm" shape="pill" as-child>
-          <NuxtLink to="/templates">Kursvorlagen</NuxtLink>
-        </Button>
+        </UButton>
+        <UButton
+          v-if="canPlan || isCompany"
+          to="/templates"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
+        >
+          Kursvorlagen
+        </UButton>
       </template>
       <template #export="{ rows }">
-        <Disclosure
+        <PortalDisclosure
           v-model:open="moreOpen"
           label="Weitere Aktionen"
           class="w-full"
@@ -280,13 +309,17 @@ function saved(ids: string[]) {
             <CourseArchive :rows="rows" @changed="refreshCourse" />
           </template>
           <CourseCatalogueExportDialog :actor="actor" />
-          <Button v-if="canPlan || isCompany" variant="outline" shape="pill" as-child>
-            <NuxtLink to="/courses/exchange">
-              <FileJson class="size-4" aria-hidden="true" />
-              JSON-Import / Export
-            </NuxtLink>
-          </Button>
-        </Disclosure>
+          <UButton
+            v-if="canPlan || isCompany"
+            to="/courses/exchange"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-file-json"
+            class="rounded-full"
+          >
+            JSON-Import / Export
+          </UButton>
+        </PortalDisclosure>
       </template>
     </CourseDirectoryPanel>
     <CourseDirectoryInspector

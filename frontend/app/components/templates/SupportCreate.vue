@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#imports'
-import { Send, Trash2 } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import {
   createTicket,
@@ -16,13 +15,9 @@ import {
 import { acceptedFiles, uploadDocument } from '~/lib/document-upload'
 import { formatBytesDe } from '~/lib/format-cache'
 import { invalidateDomainQueries } from '~/lib/query-client'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 
 interface QueuedAttachment {
   id: string
@@ -73,6 +68,13 @@ onScopeDispose(() => ctrl.abort())
 const storageKey = computed(() => `${DRAFT_KEY_PREFIX}${props.ctx.session.user.id}`)
 const totalQueueBytes = computed(() => queue.value.reduce((sum, item) => sum + item.file.size, 0))
 const hasDraftContent = computed(() => !isEmptyDraft(draft.value) || queue.value.length > 0)
+const categoryItems = Object.entries(categories).map(([value, label]) => selectItem(label, value))
+function relationItems(source: 'courses' | 'claims' | 'organisations') {
+  return [
+    selectItem('Keine Verknüpfung', ''),
+    ...props.ctx.context[source].map((row) => selectItem(row.label, row.id)),
+  ]
+}
 let restoring = false
 
 function readStoredDraft(key: string): Draft | null {
@@ -245,19 +247,34 @@ async function submit() {
 }
 </script>
 <template>
-  <Card accent="pink" class="max-w-3xl rounded-2xl p-4 sm:p-5">
+  <UCard :class="['max-w-3xl', portalCardClass({ accent: 'pink' })]" :ui="{ body: 'p-4 sm:p-5' }">
     <form class="grid min-w-0 gap-4" @submit.prevent="submit">
-      <Alert v-if="recoveredDraft && !createdId" tone="info">
-        Dein gespeicherter Entwurf wurde wiederhergestellt.
-      </Alert>
+      <UAlert
+        v-if="recoveredDraft && !createdId"
+        color="info"
+        variant="subtle"
+        role="status"
+        title="Dein gespeicherter Entwurf wurde wiederhergestellt."
+      />
       <label class="grid gap-1 text-sm font-medium"
-        >Titel<Input v-model="draft.title" maxlength="200" required :disabled="busy || !!createdId"
+        >Titel<UInput
+          :model-value="draft.title"
+          maxlength="200"
+          required
+          :disabled="busy || !!createdId"
+          class="w-full"
+          @update:model-value="draft.title = String($event ?? '')"
       /></label>
       <label class="grid gap-1 text-sm font-medium"
-        >Kategorie<Select v-model="draft.category" :disabled="busy || !!createdId"
-          ><option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option></Select
-        ></label
-      >
+        >Kategorie<USelect
+          :model-value="draft.category"
+          :items="categoryItems"
+          value-key="value"
+          label-key="label"
+          :disabled="busy || !!createdId"
+          class="w-full"
+          @update:model-value="draft.category = String($event ?? 'general') as Draft['category']"
+      /></label>
       <label class="grid gap-1 text-sm font-medium">
         <span class="flex flex-wrap items-center justify-between gap-2">
           <span>Beschreibung</span>
@@ -265,12 +282,14 @@ async function submit() {
             {{ draft.description.length }} / 12000
           </span>
         </span>
-        <Textarea
-          v-model="draft.description"
-          rows="7"
+        <UTextarea
+          :model-value="draft.description"
+          :rows="7"
           maxlength="12000"
           required
           :disabled="busy || !!createdId"
+          class="w-full"
+          @update:model-value="draft.description = String($event ?? '')"
         />
       </label>
       <div class="grid gap-2">
@@ -281,7 +300,7 @@ async function submit() {
             {{ formatBytesDe(totalQueueBytes) }}
           </span>
         </div>
-        <FilePicker
+        <PortalFilePicker
           label="Anhänge auswählen"
           :accept="acceptedFiles"
           multiple
@@ -306,17 +325,17 @@ async function submit() {
               >
               <span v-else-if="item.status === 'done'" class="text-xs text-success">Angehängt</span>
               <span v-else-if="item.status === 'error'" class="text-xs text-danger">Fehlgeschlagen</span>
-              <Button
+              <UButton
                 v-if="item.status !== 'done'"
                 type="button"
+                color="neutral"
                 variant="ghost"
-                size="icon"
+                square
+                icon="i-lucide-trash-2"
                 :aria-label="`${item.file.name} entfernen`"
                 :disabled="busy"
                 @click="removeFile(item.id)"
-              >
-                <Trash2 class="size-4" aria-hidden="true" />
-              </Button>
+              />
             </div>
           </li>
         </ul>
@@ -327,43 +346,47 @@ async function submit() {
       </div>
       <template v-for="[key, source, label] in relations" :key="key">
         <label v-if="ctx.context[source].length" class="grid gap-1 text-sm font-medium"
-          >{{ label }} (optional)<Select v-model="draft[key]" :disabled="busy || !!createdId"
-            ><option value="">Keine Verknüpfung</option>
-            <option v-for="row in ctx.context[source]" :key="row.id" :value="row.id">
-              {{ row.label }}
-            </option></Select
-          ></label
-        >
+          >{{ label }} (optional)<USelect
+            :model-value="toSelectValue(draft[key])"
+            :items="relationItems(source)"
+            value-key="value"
+            label-key="label"
+            :disabled="busy || !!createdId"
+            class="w-full"
+            @update:model-value="draft[key] = fromSelectValue($event)"
+        /></label>
       </template>
-      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+      <UAlert v-if="error" color="error" variant="subtle" role="alert" :title="error" />
       <div class="flex flex-wrap gap-2">
-        <Button
+        <UButton
           type="submit"
-          variant="brand"
-          shape="pill"
+          color="primary"
+          variant="solid"
+          icon="i-lucide-send"
+          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
           :disabled="busy || (!createdId && (!draft.title.trim() || !draft.description.trim()))"
-          ><Send aria-hidden="true" />{{
-            createdId ? 'Anhänge erneut hochladen' : 'Ticket erstellen'
-          }}</Button
+          >{{ createdId ? 'Anhänge erneut hochladen' : 'Ticket erstellen' }}</UButton
         >
-        <Button
+        <UButton
           v-if="hasDraftContent && !createdId"
           type="button"
+          color="neutral"
           variant="ghost"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="discardDraft"
-          >Entwurf verwerfen</Button
+          >Entwurf verwerfen</UButton
         >
-        <Button
+        <UButton
           v-if="createdId"
           type="button"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           @click="emit('created', createdId)"
-          >Ticket öffnen</Button
+          >Ticket öffnen</UButton
         >
       </div>
     </form>
-  </Card>
+  </UCard>
 </template>

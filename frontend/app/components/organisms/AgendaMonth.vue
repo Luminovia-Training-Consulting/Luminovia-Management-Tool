@@ -4,7 +4,6 @@ import { getISODay } from 'date-fns'
 import { parseCivilDate } from '../../../shared/courses/instants'
 import { dayKey, type Appointment } from '~/lib/agenda'
 import { tone, tones, type Palette } from '~/lib/agenda-display'
-import Button from '~/components/ui/Button.vue'
 const props = defineProps<{
   day: string
   days: string[]
@@ -68,12 +67,14 @@ function description(key: string) {
           day === cell.key ? 'bg-calendar/10 ring-2 ring-calendar ring-inset' : '',
         ]"
       >
-        <Button
+        <UButton
+          type="button"
+          color="neutral"
           variant="ghost"
           :aria-pressed="day === cell.key"
           :aria-label="description(cell.key)"
           :aria-current="cell.key === today ? 'date' : undefined"
-          class="absolute inset-0 h-auto rounded-none p-0 hover:bg-calendar/15 focus-visible:z-10"
+          class="absolute inset-0 h-auto min-h-0 rounded-none p-0 hover:bg-calendar/15 focus-visible:z-10"
           @click="$emit('select', cell.key)"
         />
         <span
@@ -100,16 +101,18 @@ function description(key: string) {
             :class="chip.tone.dot"
           />
         </span>
-        <Button
+        <UButton
           v-for="chip in cell.chips"
           :key="(chip.item.job ? 'job-' : '') + chip.item.id"
+          type="button"
+          color="neutral"
           variant="ghost"
           class="relative z-10 hidden h-auto min-h-0 min-w-0 justify-start truncate rounded-md border-l-[3px] px-1.5 py-0.5 text-left text-[0.7rem] leading-tight font-medium text-foreground md:block"
           :class="[chip.tone.chip, isSelectedChip(chip.item) ? 'ring-2 ring-primary/60' : '']"
           :aria-label="'Details: ' + chip.item.title"
           :aria-pressed="isSelectedChip(chip.item)"
           @click="$emit('open', chip.item, cell.key)"
-          >{{ chip.item.title }}</Button
+          >{{ chip.item.title }}</UButton
         >
         <span
           v-if="cell.items.length > 3"

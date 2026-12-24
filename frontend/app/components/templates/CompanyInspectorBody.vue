@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import type { TabsItem } from '@nuxt/ui'
 import { z } from 'zod'
-import { Ban, CheckCircle2, MapPin, Plus, Trash2 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompanyContacts from '~/components/molecules/CompanyContacts.vue'
 const CourseVenueForm = defineAsyncComponent(() => import('~/components/organisms/CourseVenueForm.vue'))
@@ -23,11 +24,6 @@ const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
 const TakeoverExemption = defineAsyncComponent(() => import('~/components/templates/TakeoverExemption.vue'))
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 import {
   companyFailure,
   rosterAccess,
@@ -260,14 +256,16 @@ const visibleMembersState = computed(() => ({
   rows: props.membersState.rows.filter((row) => !unlinkedIds.value.includes(row.id)),
 }))
 
-const tabItems = computed<TabItem[]>(() => [
-  { value: 'overview', label: 'Übersicht & Kontakte' },
-  ...(props.canViewMembers ? [{ value: 'members', label: 'Mitarbeitende' }] : []),
-  ...(canRoster.value ? [{ value: 'roster', label: 'Lehrkräfte & Sperren' }] : []),
-  ...(canVenues.value ? [{ value: 'venues', label: 'Standorte' }] : []),
-  ...(canContracts.value ? [{ value: 'contracts', label: 'Verträge' }] : []),
-  ...(canParticipants.value ? [{ value: 'participants', label: 'Teilnehmende' }] : []),
-  ...(canIntegrations.value ? [{ value: 'integrations', label: 'Integrationen & Webhooks' }] : []),
+const tabItems = computed<TabsItem[]>(() => [
+  { value: 'overview', slot: 'overview', label: 'Übersicht & Kontakte' },
+  ...(props.canViewMembers ? [{ value: 'members', slot: 'members', label: 'Mitarbeitende' }] : []),
+  ...(canRoster.value ? [{ value: 'roster', slot: 'roster', label: 'Lehrkräfte & Sperren' }] : []),
+  ...(canVenues.value ? [{ value: 'venues', slot: 'venues', label: 'Standorte' }] : []),
+  ...(canContracts.value ? [{ value: 'contracts', slot: 'contracts', label: 'Verträge' }] : []),
+  ...(canParticipants.value ? [{ value: 'participants', slot: 'participants', label: 'Teilnehmende' }] : []),
+  ...(canIntegrations.value
+    ? [{ value: 'integrations', slot: 'integrations', label: 'Integrationen & Webhooks' }]
+    : []),
 ])
 
 onMounted(async () => {
@@ -591,38 +589,41 @@ function confirmBlock() {
   <template v-else>
     <div class="grid gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        <Button variant="outline" :disabled="blocking" @click="$emit('start-edit')"
-          >Unternehmen bearbeiten</Button
+        <UButton color="neutral" variant="outline" :disabled="blocking" @click="$emit('start-edit')"
+          >Unternehmen bearbeiten</UButton
         >
         <template v-if="!confirmingBlock">
-          <Button
+          <UButton
             v-if="selected.archived_at"
+            color="neutral"
             variant="outline"
+            icon="i-lucide-circle-check"
             :disabled="blocking"
             @click="confirmingBlock = true"
           >
-            <CheckCircle2 class="size-4" aria-hidden="true" />
             Unternehmen entsperren
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-else
+            color="neutral"
             variant="outline"
+            icon="i-lucide-ban"
             class="border-danger/40 text-danger hover:bg-danger/10 hover:text-danger"
             :disabled="blocking"
             @click="confirmingBlock = true"
           >
-            <Ban class="size-4" aria-hidden="true" />
             Unternehmen sperren
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="detail && canDeleteOrganisation"
-            variant="destructive"
+            color="error"
+            variant="solid"
+            icon="i-lucide-trash-2"
             :disabled="blocking"
             @click="removal = { kind: 'organisation', id: selected.id, label: selected.name }"
           >
-            <Trash2 class="size-4" aria-hidden="true" />
             Endgültig löschen
-          </Button>
+          </UButton>
         </template>
       </div>
       <div
@@ -636,22 +637,42 @@ function confirmBlock() {
               : `${selected.name} sperren? Gesperrte Unternehmen bleiben im Verzeichnis sichtbar.`
           }}
         </p>
-        <Button
+        <UButton
           size="sm"
-          :variant="selected.archived_at ? 'default' : 'destructive'"
+          :color="selected.archived_at ? 'primary' : 'error'"
+          variant="solid"
           :disabled="blocking"
           @click="confirmBlock"
         >
           {{ selected.archived_at ? 'Entsperrung bestätigen' : 'Sperrung bestätigen' }}
-        </Button>
-        <Button size="sm" variant="outline" :disabled="blocking" @click="confirmingBlock = false">
+        </UButton>
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="outline"
+          :disabled="blocking"
+          @click="confirmingBlock = false"
+        >
           Abbrechen
-        </Button>
+        </UButton>
       </div>
-      <Alert v-if="blockError" tone="destructive">{{ blockError }}</Alert>
+      <UAlert v-if="blockError" color="error" variant="subtle" role="alert" :description="blockError" />
     </div>
 
-    <Tabs v-model="activeTab" :items="tabItems" label="Unternehmensbereiche" content-class="grid gap-4 pt-2">
+    <UTabs
+      :model-value="activeTab"
+      :items="tabItems"
+      aria-label="Unternehmensbereiche"
+      :ui="{
+        root: 'grid min-w-0 gap-3',
+        list: 'inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-hairline bg-surface-muted/80 p-1.5',
+        indicator: 'hidden',
+        trigger:
+          'min-h-10 cursor-pointer rounded-xl px-4 py-1.5 text-sm font-semibold text-muted-foreground transition-colors duration-150 hover:bg-card/60 hover:text-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm',
+        content: 'grid min-w-0 gap-4 pt-2',
+      }"
+      @update:model-value="activeTab = String($event)"
+    >
       <template #overview>
         <p v-if="selected.industry || selected.time_zone" class="text-sm text-muted-foreground wrap-anywhere">
           {{ [selected.industry, selected.time_zone].filter(Boolean).join(' · ') }}
@@ -664,7 +685,7 @@ function confirmBlock() {
           :id="selected.id"
           silent-denied
         />
-        <Disclosure
+        <PortalDisclosure
           v-if="
             !selected.archived_at &&
             (detail ||
@@ -683,9 +704,15 @@ function confirmBlock() {
             :contacts="contactsState.rows"
             @changed="$emit('refresh-contacts')"
           />
-          <Button v-if="canViewMembers" variant="outline" size="sm" as-child
-            ><NuxtLink :to="'/admin/accounts?company=' + selected.id">Firmenkonto einladen</NuxtLink></Button
+          <UButton
+            v-if="canViewMembers"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :to="'/admin/accounts?company=' + selected.id"
           >
+            Firmenkonto einladen
+          </UButton>
           <CustomerVisibility
             v-if="
               detail && permissions.includes('jobs.manage') && permissions.includes('organisations.manage')
@@ -694,7 +721,7 @@ function confirmBlock() {
             :ctx="detail"
             :company="selected.id"
           />
-        </Disclosure>
+        </PortalDisclosure>
         <CoursePresetEditor
           v-if="detail && !selected.archived_at && permissions.includes('courses.manage')"
           :key="'presets-' + selected.id"
@@ -711,11 +738,27 @@ function confirmBlock() {
           @changed="$emit('refresh-contacts')"
           @default-contact="onDefaultContact"
         />
-        <Alert v-if="contactBulkNotice" tone="success">{{ contactBulkNotice }}</Alert>
-        <Alert v-if="contactBulkError" tone="destructive">{{ contactBulkError }}</Alert>
-        <Alert v-if="activeContactDelete && contactDeleteTotal > 1" tone="info" role="status">
-          Löschfortschritt: {{ contactDeleteDone }} / {{ contactDeleteTotal }} Kontakte abgeschlossen.
-        </Alert>
+        <UAlert
+          v-if="contactBulkNotice"
+          color="success"
+          variant="subtle"
+          role="status"
+          :description="contactBulkNotice"
+        />
+        <UAlert
+          v-if="contactBulkError"
+          color="error"
+          variant="subtle"
+          role="alert"
+          :description="contactBulkError"
+        />
+        <UAlert
+          v-if="activeContactDelete && contactDeleteTotal > 1"
+          color="info"
+          variant="subtle"
+          role="status"
+          :description="`Löschfortschritt: ${contactDeleteDone} / ${contactDeleteTotal} Kontakte abgeschlossen.`"
+        />
         <CompanyContacts
           v-bind="contactsState"
           :can-delete="deletable.includes('organisation_contact')"
@@ -744,20 +787,27 @@ function confirmBlock() {
           <p class="text-sm text-muted-foreground">
             Das Unternehmen und abhängige Daten werden nach Prüfung endgültig entfernt.
           </p>
-          <Button
-            variant="destructive"
+          <UButton
+            color="error"
+            variant="solid"
             size="sm"
             class="justify-self-start"
             @click="removal = { kind: 'organisation', id: selected.id, label: selected.name }"
           >
             Unternehmen endgültig löschen
-          </Button>
+          </UButton>
         </section>
       </template>
 
       <template #members>
-        <Alert v-if="unlinkNotice" tone="success">{{ unlinkNotice }}</Alert>
-        <Alert v-if="unlinkError" tone="destructive">{{ unlinkError }}</Alert>
+        <UAlert
+          v-if="unlinkNotice"
+          color="success"
+          variant="subtle"
+          role="status"
+          :description="unlinkNotice"
+        />
+        <UAlert v-if="unlinkError" color="error" variant="subtle" role="alert" :description="unlinkError" />
         <CompanyMembers
           v-if="canViewMembers"
           v-bind="visibleMembersState"
@@ -792,12 +842,32 @@ function confirmBlock() {
         <section class="grid min-w-0 gap-3 text-sm" aria-label="Standorte">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-semibold">Standorte</h3>
-            <Button v-if="!venueForm" size="sm" variant="outline" :disabled="venueBusy" @click="startVenue()">
-              <Plus class="size-4" aria-hidden="true" />Neuer Standort
-            </Button>
+            <UButton
+              v-if="!venueForm"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-plus"
+              :disabled="venueBusy"
+              @click="startVenue()"
+            >
+              Neuer Standort
+            </UButton>
           </div>
-          <Alert v-if="venueNotice" tone="success">{{ venueNotice }}</Alert>
-          <Alert v-if="venueFormError" tone="destructive">{{ venueFormError }}</Alert>
+          <UAlert
+            v-if="venueNotice"
+            color="success"
+            variant="subtle"
+            role="status"
+            :description="venueNotice"
+          />
+          <UAlert
+            v-if="venueFormError"
+            color="error"
+            variant="subtle"
+            role="alert"
+            :description="venueFormError"
+          />
           <CourseVenueForm
             v-if="venueForm"
             v-model="venueForm"
@@ -818,43 +888,58 @@ function confirmBlock() {
               <li v-for="venue in venues" :key="venue.id" class="grid gap-2 py-3 wrap-anywhere">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex min-w-0 flex-wrap items-center gap-2">
-                    <MapPin class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <UIcon
+                      name="i-lucide-map-pin"
+                      class="size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                     <strong class="font-medium">{{ locationLabel(venue.details) || 'Standort' }}</strong>
-                    <Badge v-if="venue.is_default && !venue.archived_at" variant="secondary">Standard</Badge>
-                    <Badge v-if="venue.archived_at" variant="outline">Archiviert</Badge>
+                    <UBadge v-if="venue.is_default && !venue.archived_at" color="neutral" variant="subtle"
+                      >Standard</UBadge
+                    >
+                    <UBadge v-if="venue.archived_at" color="neutral" variant="outline">Archiviert</UBadge>
                   </div>
                   <div class="flex flex-wrap items-center gap-1">
-                    <Button
+                    <UButton
                       v-if="!venue.archived_at && !venue.is_default"
                       size="sm"
+                      color="neutral"
                       variant="outline"
                       :disabled="venueBusy"
                       @click="setDefaultVenue(venue)"
                     >
                       Als Standard-Standort
-                    </Button>
-                    <Button size="sm" variant="ghost" :disabled="venueBusy" @click="startVenue(venue)">
+                    </UButton>
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      :disabled="venueBusy"
+                      @click="startVenue(venue)"
+                    >
                       Bearbeiten
-                    </Button>
-                    <Button
+                    </UButton>
+                    <UButton
                       v-if="!venue.archived_at"
                       size="sm"
+                      color="neutral"
                       variant="ghost"
                       class="text-danger"
                       :disabled="venueBusy"
                       @click="toggleVenueArchive(venue)"
                     >
                       Archivieren
-                    </Button>
-                    <Button
+                    </UButton>
+                    <UButton
                       v-else
                       size="sm"
+                      color="neutral"
                       variant="outline"
                       :disabled="venueBusy"
                       @click="toggleVenueArchive(venue)"
                     >
                       Wiederherstellen
-                    </Button>
+                    </UButton>
                   </div>
                 </div>
                 <p
@@ -907,7 +992,7 @@ function confirmBlock() {
           :company="selected"
         />
       </template>
-    </Tabs>
+    </UTabs>
 
     <PermanentDeletionDialog
       v-if="detail && removal"

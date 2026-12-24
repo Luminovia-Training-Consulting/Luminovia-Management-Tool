@@ -1,19 +1,13 @@
 <script setup lang="ts">
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
-import { Archive, Copy, FolderOpen, Pencil, Trash2 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
 import { z } from 'zod'
 import PageHeader from '~/components/atoms/PageHeader.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FileList from '~/components/organisms/FileList.vue'
 import JobOverview, { type OfferDeliverySummary } from '~/components/organisms/JobOverview.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Select from '~/components/ui/Select.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -27,6 +21,15 @@ import { jobId } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
 import { invalidateDomainQueries } from '~/lib/query-client'
 import { scopedRpc } from '~/lib/scoped-rpc'
+import { selectItem, type PortalSelectItem } from '~/lib/select-items'
+
+const uploadScopeItems: PortalSelectItem[] = [
+  selectItem(scopes.job_before, 'job_before'),
+  selectItem(scopes.job_after, 'job_after'),
+]
+function onUploadScopeChange(value: unknown) {
+  if (value === 'job_before' || value === 'job_after') uploadScope.value = value
+}
 
 const JobStaffing = defineAsyncComponent(() => import('~/components/templates/JobStaffing.vue'))
 const JobPublication = defineAsyncComponent(() => import('~/components/templates/JobPublication.vue'))
@@ -488,8 +491,8 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
   <section class="mx-auto max-w-4xl min-w-0 space-y-4">
     <template v-if="!valid || !data">
       <header class="flex flex-wrap gap-2">
-        <Button variant="outline" shape="pill" as-child
-          ><RouterLink to="/job-board">Zur Auftragsverwaltung</RouterLink></Button
+        <UButton to="/job-board" color="neutral" variant="outline" class="rounded-full"
+          >Zur Auftragsverwaltung</UButton
         >
       </header>
       <AsyncState v-if="!valid" state="denied" message="Ungültiger Auftragslink." />
@@ -498,51 +501,70 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
     <template v-else>
       <PageHeader :level="2" accent="peach" eyebrow="Auftragsverwaltung" :title="data.detail.title">
         <template #actions>
-          <Button variant="outline" shape="pill" as-child
-            ><RouterLink to="/job-board">Zur Auftragsverwaltung</RouterLink></Button
+          <UButton to="/job-board" color="neutral" variant="outline" class="rounded-full"
+            >Zur Auftragsverwaltung</UButton
           >
-          <Button variant="outline" shape="pill" as-child
-            ><RouterLink :to="{ path: '/jobs', query: { job: data.detail.id } }"
-              >Angebot öffnen</RouterLink
-            ></Button
-          >
-          <Button v-if="canEdit" variant="outline" shape="pill" @click="editOpen = true">
-            <Pencil class="size-3.5" aria-hidden="true" />
-            Bearbeiten
-          </Button>
-          <Button
-            v-if="canDuplicate"
+          <UButton
+            :to="{ path: '/jobs', query: { job: data.detail.id } }"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
+            >Angebot öffnen</UButton
+          >
+          <UButton
+            v-if="canEdit"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-pencil"
+            class="rounded-full"
+            @click="editOpen = true"
+          >
+            Bearbeiten
+          </UButton>
+          <UButton
+            v-if="canDuplicate"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-copy"
+            class="rounded-full"
             :disabled="duplicating"
             @click="duplicateCurrentJob"
           >
-            <Copy class="size-3.5" aria-hidden="true" />
             {{ duplicating ? 'Wird dupliziert …' : 'Duplizieren' }}
-          </Button>
-          <Button v-if="canArchive" variant="outline" shape="pill" @click="archiveOpen = true">
-            <Archive class="size-3.5" aria-hidden="true" />
-            Archivieren
-          </Button>
-          <Button
-            v-if="canDeleteJob && deletionCtx"
+          </UButton>
+          <UButton
+            v-if="canArchive"
+            color="neutral"
             variant="outline"
-            shape="pill"
-            class="text-danger hover:border-danger/60 hover:bg-danger/10"
+            icon="i-lucide-archive"
+            class="rounded-full"
+            @click="archiveOpen = true"
+          >
+            Archivieren
+          </UButton>
+          <UButton
+            v-if="canDeleteJob && deletionCtx"
+            color="error"
+            variant="outline"
+            icon="i-lucide-trash-2"
+            class="rounded-full"
             @click="deletionOpen = true"
           >
-            <Trash2 class="size-3.5" aria-hidden="true" />
             Auftrag löschen
-          </Button>
+          </UButton>
         </template>
       </PageHeader>
-      <Alert v-if="saved" tone="success">{{ saved }}</Alert>
-      <Alert v-else-if="data.requested && !selected" tone="warning">
-        Dieser Antrag steht nicht zur Prüfung bereit.
-      </Alert>
-      <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
-      <Button v-if="data.requests.items.length" shape="pill" @click="open = true"
-        >Rückgaben prüfen · {{ data.requests.items.length }}</Button
+      <UAlert v-if="saved" color="success" variant="subtle" role="status" :title="saved" />
+      <UAlert
+        v-else-if="data.requested && !selected"
+        color="warning"
+        variant="subtle"
+        role="status"
+        title="Dieser Antrag steht nicht zur Prüfung bereit."
+      />
+      <UAlert v-if="actionError" color="error" variant="subtle" role="alert" :title="actionError" />
+      <UButton v-if="data.requests.items.length" class="rounded-full" @click="open = true"
+        >Rückgaben prüfen · {{ data.requests.items.length }}</UButton
       >
       <p v-else class="text-sm text-muted-foreground">Keine offenen Rückgaben zur Prüfung.</p>
       <JobOverview
@@ -554,7 +576,7 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
         @load-delivery="loadOfferDelivery(data.detail.id)"
       />
       <JobStaffing :key="`staffing-${data.detail.id}-${revisionKey}`" :job="data.detail" @changed="changed" />
-      <Disclosure
+      <PortalDisclosure
         v-if="!data.detail.dispatch_only"
         :open="filesOpen"
         label="Auftragsdateien"
@@ -563,8 +585,8 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
         @toggle="toggleJobFiles"
       >
         <template v-if="filesOpen">
-          <Alert v-if="filesNotice" tone="success">{{ filesNotice }}</Alert>
-          <Alert v-if="filesError" tone="destructive">{{ filesError }}</Alert>
+          <UAlert v-if="filesNotice" color="success" variant="subtle" role="status" :title="filesNotice" />
+          <UAlert v-if="filesError" color="error" variant="subtle" role="alert" :title="filesError" />
           <AsyncState v-if="filesLoading" state="loading" />
           <FileList
             v-else-if="jobFiles.length"
@@ -581,12 +603,17 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
           >
             <label class="grid gap-1 text-xs font-medium text-muted-foreground">
               Sichtbarkeit für neuen Upload
-              <Select v-model="uploadScope" :disabled="uploadBusy">
-                <option value="job_before">{{ scopes.job_before }}</option>
-                <option value="job_after">{{ scopes.job_after }}</option>
-              </Select>
+              <USelect
+                :model-value="uploadScope"
+                :items="uploadScopeItems"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+                :disabled="uploadBusy"
+                @update:model-value="onUploadScopeChange"
+              />
             </label>
-            <FilePicker
+            <PortalFilePicker
               label="Auftragsdatei auswählen"
               :accept="acceptedFiles"
               :disabled="uploadBusy"
@@ -594,19 +621,28 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
             />
             <div v-if="uploadFile" class="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span class="min-w-0 truncate font-medium">{{ uploadFile.name }}</span>
-              <Button size="sm" shape="pill" :disabled="uploadBusy" @click="submitJobFile(data.detail.id)">
+              <UButton
+                size="sm"
+                class="rounded-full"
+                :disabled="uploadBusy"
+                @click="submitJobFile(data.detail.id)"
+              >
                 {{ uploadBusy ? 'Wird hochgeladen …' : 'Hochladen' }}
-              </Button>
+              </UButton>
             </div>
           </div>
-          <Button variant="outline" size="sm" shape="pill" class="justify-self-start" as-child>
-            <RouterLink to="/files">
-              <FolderOpen class="size-4" aria-hidden="true" />
-              Dateibereich öffnen
-            </RouterLink>
-          </Button>
+          <UButton
+            to="/files"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-folder-open"
+            class="justify-self-start rounded-full"
+          >
+            Dateibereich öffnen
+          </UButton>
         </template>
-      </Disclosure>
+      </PortalDisclosure>
       <JobDirectEditDialog
         v-if="editOpen"
         :open="editOpen"
@@ -616,28 +652,34 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
         @update:open="editOpen = $event"
         @saved="onEdited"
       />
-      <Dialog
+      <UModal
         :open="archiveOpen"
+        :dismissible="!archiving"
+        :close="!archiving"
         title="Auftrag archivieren"
         :description="data.detail.title"
         @update:open="!$event && !archiving && (archiveOpen = false)"
       >
-        <div class="grid gap-3 text-sm">
-          <p>
-            Dieser ungebuchte Auftrag wird archiviert und ist danach nicht mehr im aktiven Auftragsangebot
-            sichtbar.
-          </p>
-          <Alert v-if="archiveError" tone="destructive">{{ archiveError }}</Alert>
-        </div>
-        <template #footer>
-          <div class="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" :disabled="archiving" @click="archiveOpen = false">Abbrechen</Button>
-            <Button :disabled="archiving" @click="confirmArchive">
-              {{ archiving ? 'Wird archiviert …' : 'Archivieren bestätigen' }}
-            </Button>
+        <template #body>
+          <div class="grid gap-3 text-sm">
+            <p>
+              Dieser ungebuchte Auftrag wird archiviert und ist danach nicht mehr im aktiven Auftragsangebot
+              sichtbar.
+            </p>
+            <UAlert v-if="archiveError" color="error" variant="subtle" role="alert" :title="archiveError" />
           </div>
         </template>
-      </Dialog>
+        <template #footer>
+          <div class="flex w-full flex-wrap justify-end gap-2">
+            <UButton color="neutral" variant="outline" :disabled="archiving" @click="archiveOpen = false"
+              >Abbrechen</UButton
+            >
+            <UButton :disabled="archiving" @click="confirmArchive">
+              {{ archiving ? 'Wird archiviert …' : 'Archivieren bestätigen' }}
+            </UButton>
+          </div>
+        </template>
+      </UModal>
       <PermanentDeletionDialog
         v-if="deletionOpen && deletionCtx"
         :open="deletionOpen"

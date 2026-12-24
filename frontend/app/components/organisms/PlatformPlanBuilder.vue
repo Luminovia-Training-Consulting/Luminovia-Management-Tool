@@ -1,13 +1,10 @@
 <script setup lang="ts">
-import { Download, FileJson } from 'lucide-vue-next'
+import type { SelectItem } from '@nuxt/ui'
 import { computed, ref } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import RecordPicker from '~/components/molecules/RecordPicker.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
 import { actionLabels, availableResources, sectionLabels, type Target } from '~/lib/platform-transfer'
+import { portalCardClass } from '~/lib/tones'
 import type { PlatformAction } from '../../../shared/platform/contracts'
 
 type Resources = ReturnType<typeof availableResources>
@@ -53,19 +50,42 @@ const filteredGroups = computed(() => {
     }))
     .filter((item) => item.entries.length > 0)
 })
+
+const kindItems = computed<SelectItem[][]>(() =>
+  filteredGroups.value.map((item) => [
+    { type: 'label' as const, label: item.label },
+    ...item.entries.map((entry) => ({ label: entry.label[0], value: entry.kind })),
+  ]),
+)
+
+const actionItems = computed(() =>
+  props.selection.actions.map((choice) => ({ label: actionLabels[choice], value: choice })),
+)
+
+function onKindUpdate(value: unknown) {
+  if (typeof value === 'string') kind.value = value
+}
+
+function onActionUpdate(value: unknown) {
+  const match = props.selection.actions.find((choice) => choice === value)
+  if (match) action.value = match
+}
 </script>
 
 <template>
-  <Card accent="lilac" class="grid min-w-0 gap-4 rounded-2xl p-4">
+  <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'grid min-w-0 gap-4 p-4' }">
     <div class="grid gap-2">
       <h3 class="font-display font-semibold">Kursdateien</h3>
       <p class="text-sm text-muted-foreground">
         Für Kurse und Aufträge mit Anhängen oder mehrere JSON-Dateien aus einem ZIP.
       </p>
-      <Button variant="outline" shape="pill" as-child
-        ><NuxtLink to="/courses/exchange"
-          ><FileJson aria-hidden="true" />Kursdaten übertragen</NuxtLink
-        ></Button
+      <UButton
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+        icon="i-lucide-file-json"
+        to="/courses/exchange"
+        >Kursdaten übertragen</UButton
       >
     </div>
     <div class="grid gap-3 border-t border-hairline pt-4">
@@ -76,34 +96,38 @@ const filteredGroups = computed(() => {
         placeholder="Ressource suchen"
         :disabled="busy"
       />
-      <Button
+      <UButton
         v-if="resourceSearch.trim()"
         type="button"
         size="sm"
+        color="neutral"
         variant="ghost"
-        shape="pill"
-        class="justify-self-start"
+        class="justify-self-start rounded-full"
         :disabled="busy"
         @click="resourceSearch = ''"
       >
         Filter zurücksetzen
-      </Button>
+      </UButton>
       <label class="grid min-w-0 gap-1 text-sm"
-        >Bereich<Select v-model="kind" class="min-w-0 truncate" :disabled="busy">
-          <optgroup v-for="item in filteredGroups" :key="item.group" :label="item.label">
-            <option v-for="entry in item.entries" :key="entry.kind" :value="entry.kind">
-              {{ entry.label[0] }}
-            </option>
-          </optgroup></Select
-        ></label
-      >
+        >Bereich<USelect
+          :model-value="kind"
+          :items="kindItems"
+          value-key="value"
+          label-key="label"
+          class="w-full min-w-0 truncate"
+          :disabled="busy"
+          @update:model-value="onKindUpdate"
+      /></label>
       <label class="grid min-w-0 gap-1 text-sm"
-        >Aktion<Select v-model="action" :disabled="busy">
-          <option v-for="choice in selection.actions" :key="choice" :value="choice">
-            {{ actionLabels[choice] }}
-          </option>
-        </Select></label
-      >
+        >Aktion<USelect
+          :model-value="action"
+          :items="actionItems"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+          :disabled="busy"
+          @update:model-value="onActionUpdate"
+      /></label>
       <template v-if="showTarget">
         <RecordPicker
           v-if="selection.targetKind"
@@ -119,26 +143,55 @@ const filteredGroups = computed(() => {
           @next="$emit('next')"
         />
         <label class="grid min-w-0 gap-1 text-sm"
-          >Datensatz-ID<Input v-model="target" :disabled="busy" class="font-mono" placeholder="UUID"
+          >Datensatz-ID<UInput
+            :model-value="target"
+            :disabled="busy"
+            class="w-full font-mono"
+            placeholder="UUID"
+            @update:model-value="target = String($event ?? '')"
         /></label>
       </template>
       <p v-if="['update', 'archive'].includes(action) && !revision" class="text-xs text-muted-foreground">
         Lies den Datensatz zuerst, um seine aktuelle Version zu erhalten.
       </p>
-      <Button :disabled="busy" variant="secondary" shape="pill" @click="$emit('scaffold')">{{
-        showTarget && !target ? 'Beispiel einsetzen' : 'Plan in den Editor laden'
-      }}</Button>
+      <UButton
+        :disabled="busy"
+        color="neutral"
+        variant="soft"
+        class="rounded-full"
+        @click="$emit('scaffold')"
+        >{{ showTarget && !target ? 'Beispiel einsetzen' : 'Plan in den Editor laden' }}</UButton
+      >
     </div>
     <div class="grid gap-2 border-t border-hairline pt-3">
-      <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="$emit('save-schema')"
-        ><Download aria-hidden="true" />JSON-Schema</Button
+      <UButton
+        size="sm"
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+        icon="i-lucide-download"
+        :disabled="busy"
+        @click="$emit('save-schema')"
+        >JSON-Schema</UButton
       >
-      <Button size="sm" variant="ghost" shape="pill" :disabled="busy" @click="$emit('save-linked')"
-        >Beispiel mit Verknüpfungen</Button
+      <UButton
+        size="sm"
+        color="neutral"
+        variant="ghost"
+        class="rounded-full"
+        :disabled="busy"
+        @click="$emit('save-linked')"
+        >Beispiel mit Verknüpfungen</UButton
       >
-      <Button size="sm" variant="ghost" shape="pill" :disabled="busy" @click="$emit('save-assignment')"
-        >Beispiel für einen Auftrag</Button
+      <UButton
+        size="sm"
+        color="neutral"
+        variant="ghost"
+        class="rounded-full"
+        :disabled="busy"
+        @click="$emit('save-assignment')"
+        >Beispiel für einen Auftrag</UButton
       >
     </div>
-  </Card>
+  </UCard>
 </template>

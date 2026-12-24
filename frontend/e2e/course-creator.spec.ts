@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 test('enquiry-linked course draft pins the company across save, close and resume', async ({ page }) => {
   page.setDefaultTimeout(10000)
@@ -134,7 +135,7 @@ test('enquiry-linked course draft pins the company across save, close and resume
   expect(writes).toEqual(['save'])
   await dialog.getByRole('button', { name: 'Weiter' }).click()
   await dialog.getByRole('button', { name: 'Firmenvorgaben' }).click()
-  await dialog.getByRole('combobox', { name: 'Firmenvorgabe' }).selectOption(actor)
+  await selectUiOption(page, dialog.getByRole('combobox', { name: 'Firmenvorgabe' }), 'Werktags')
   await expect(dialog.getByLabel('Zeitzone', { exact: true })).toHaveValue('Europe/Berlin')
   await dialog.getByRole('checkbox', { name: /Zeitzone ändern/ }).click()
   await dialog.getByRole('button', { name: 'Vorgaben übernehmen' }).click()

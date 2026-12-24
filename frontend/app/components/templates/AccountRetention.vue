@@ -1,12 +1,19 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { retention, type Policy, type SettingsContext } from '~/lib/account-settings'
-import Alert from '~/components/ui/Alert.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
+import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 const { ctx } = defineProps<{ ctx: SettingsContext }>()
+const retentionItems: PortalSelectItem[] = [
+  selectItem('Keine automatische Löschung', '0'),
+  selectItem('8 Stunden', '8'),
+  selectItem('7 Tage', '168'),
+  selectItem('14 Tage', '336'),
+]
+function onHoursChange(raw: unknown) {
+  hours.value = fromSelectValue(raw)
+  confirmed.value = false
+}
 const current = ref<Policy | null>(null),
   hours = ref(''),
   confirmed = ref(false),
@@ -43,7 +50,11 @@ async function request(change = false) {
 onMounted(() => request())
 </script>
 <template>
-  <Card v-if="current || message" accent="lilac" class="grid gap-4 rounded-2xl p-5">
+  <UCard
+    v-if="current || message"
+    :class="portalCardClass({ accent: 'lilac' })"
+    :ui="{ body: 'grid gap-4 p-5' }"
+  >
     <h2 class="font-display text-lg font-semibold tracking-tight">Globale Löschfrist für Chats</h2>
     <template v-if="current">
       <p>
@@ -51,33 +62,46 @@ onMounted(() => request())
         werden.
       </p>
       <label class="grid gap-1 text-sm font-medium"
-        >Standardfrist<Select
-          v-model="hours"
+        >Standardfrist<USelect
+          :model-value="hours"
+          :items="retentionItems"
+          value-key="value"
+          label-key="label"
           :disabled="busy || !current.can_edit"
-          @update:model-value="confirmed = false"
-        >
-          <option value="0">Keine automatische Löschung</option>
-          <option value="8">8 Stunden</option>
-          <option value="168">7 Tage</option>
-          <option value="336">14 Tage</option>
-        </Select></label
-      >
+          @update:model-value="onHoursChange"
+      /></label>
       <template v-if="current.can_edit && Number(hours) !== current.default_hours">
-        <Checkbox v-model="confirmed" :disabled="busy"
-          >Ich bestätige die Änderung für das gesamte Portal.</Checkbox
-        >
-        <Button
-          variant="destructive"
+        <UCheckbox
+          :model-value="confirmed"
+          :disabled="busy"
+          label="Ich bestätige die Änderung für das gesamte Portal."
+          @update:model-value="confirmed = $event === true"
+        />
+        <UButton
+          color="error"
+          variant="solid"
           class="justify-self-start"
           :disabled="busy || !confirmed"
           @click="request(true)"
-          >Globale Frist speichern</Button
+          >Globale Frist speichern</UButton
         >
       </template>
     </template>
-    <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
-    <Button v-if="!current" variant="outline" class="justify-self-start" :disabled="busy" @click="request()"
-      >Neu laden</Button
+    <UAlert
+      v-if="message"
+      :color="messageTone === 'destructive' ? 'error' : 'success'"
+      variant="subtle"
+      :role="messageTone === 'destructive' ? 'alert' : 'status'"
+      :description="message"
+    />
+    <UButton
+      v-if="!current"
+      color="neutral"
+      variant="outline"
+      class="justify-self-start"
+      :disabled="busy"
+      @click="request()"
+      >Neu laden</UButton
     >
-  </Card>
+  </UCard>
 </template>

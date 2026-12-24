@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { LearningAnalyticsReport } from '~/lib/finance-report-schema'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
+import { portalCardClass } from '~/lib/tones'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 
 const props = defineProps<{
@@ -16,6 +14,14 @@ const emit = defineEmits<{ page: [next: number] }>()
 
 type CourseSort = 'default' | 'title' | 'enrolments' | 'completion' | 'attendance'
 const sortBy = ref<CourseSort>('default')
+
+const sortItems: { label: string; value: CourseSort }[] = [
+  { label: 'Standardreihenfolge', value: 'default' },
+  { label: 'Titel (A–Z)', value: 'title' },
+  { label: 'Anmeldungen (absteigend)', value: 'enrolments' },
+  { label: 'Abschlussquote (%)', value: 'completion' },
+  { label: 'Anwesenheitsquote (%)', value: 'attendance' },
+]
 
 const statusLabels = {
   all: 'Alle Kurse',
@@ -62,19 +68,19 @@ const sortedCourses = computed(() => {
 </script>
 <template>
   <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Lernanalyse-Kennzahlen">
-    <Card accent="blue" class="grid gap-1 rounded-2xl p-4">
+    <UCard :class="portalCardClass({ accent: 'blue' })" :ui="{ body: 'grid gap-1 p-4' }">
       <span class="text-xs font-medium text-muted-foreground">Kurse</span>
       <span class="font-display text-2xl font-bold tabular-nums">{{ report.totals.courses }}</span>
       <span class="text-xs text-muted-foreground tabular-nums">{{ report.totals.upcoming }} anstehend</span>
-    </Card>
-    <Card accent="mint" class="grid gap-1 rounded-2xl p-4">
+    </UCard>
+    <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid gap-1 p-4' }">
       <span class="text-xs font-medium text-muted-foreground">Teilnehmende</span>
       <span class="font-display text-2xl font-bold tabular-nums">{{ report.totals.participants }}</span>
       <span class="text-xs text-muted-foreground tabular-nums">
         {{ report.totals.certificates }} Zertifikate
       </span>
-    </Card>
-    <Card accent="lilac" class="grid gap-1.5 rounded-2xl p-4">
+    </UCard>
+    <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'grid gap-1.5 p-4' }">
       <span class="text-xs font-medium text-muted-foreground">Abschlussquote</span>
       <span class="font-display text-2xl font-bold tabular-nums">{{ totalCompletionPct }} %</span>
       <progress
@@ -83,8 +89,8 @@ const sortedCourses = computed(() => {
         aria-label="Abschlussquote gesamt"
         class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
       />
-    </Card>
-    <Card accent="peach" class="grid gap-1.5 rounded-2xl p-4">
+    </UCard>
+    <UCard :class="portalCardClass({ accent: 'peach' })" :ui="{ body: 'grid gap-1.5 p-4' }">
       <span class="text-xs font-medium text-muted-foreground">Anwesenheitsquote</span>
       <span class="font-display text-2xl font-bold tabular-nums">{{ totalAttendancePct }} %</span>
       <progress
@@ -93,32 +99,29 @@ const sortedCourses = computed(() => {
         aria-label="Anwesenheitsquote gesamt"
         class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
       />
-    </Card>
+    </UCard>
   </div>
   <div class="flex flex-wrap items-center justify-between gap-2">
     <p class="text-sm text-muted-foreground tabular-nums">
       {{ report.time_zone }} · {{ report.totals.completions }} Abschlüsse ·
       {{ report.totals.certificates }} Zertifikate
     </p>
-    <Select
+    <USelect
       v-if="report.courses.length > 1"
       v-model="sortBy"
+      :items="sortItems"
+      value-key="value"
+      label-key="label"
       aria-label="Kursergebnisse sortieren"
       class="w-auto min-w-44"
-    >
-      <option value="default">Standardreihenfolge</option>
-      <option value="title">Titel (A–Z)</option>
-      <option value="enrolments">Anmeldungen (absteigend)</option>
-      <option value="completion">Abschlussquote (%)</option>
-      <option value="attendance">Anwesenheitsquote (%)</option>
-    </Select>
+    />
   </div>
   <AsyncState v-if="!report.courses.length" state="empty" />
-  <Card
+  <UCard
     v-for="course in sortedCourses"
     :key="course.id"
-    accent="pink"
-    class="grid gap-2.5 rounded-2xl wrap-anywhere"
+    :class="portalCardClass({ accent: 'pink' })"
+    :ui="{ body: 'grid gap-2.5 wrap-anywhere' }"
   >
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="min-w-0 space-y-0.5">
@@ -135,12 +138,25 @@ const sortedCourses = computed(() => {
         </h3>
       </div>
       <div class="flex flex-wrap gap-1.5">
-        <Button v-if="!academy" as-child variant="outline" size="sm" shape="pill">
-          <NuxtLink :to="{ path: '/courses', query: { run: course.id } }">Kurs</NuxtLink>
-        </Button>
-        <Button as-child variant="tinted" size="sm" shape="pill">
-          <NuxtLink :to="{ path: '/lms', query: { run: course.id } }">LMS</NuxtLink>
-        </Button>
+        <UButton
+          v-if="!academy"
+          :to="{ path: '/courses', query: { run: course.id } }"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
+        >
+          Kurs
+        </UButton>
+        <UButton
+          :to="{ path: '/lms', query: { run: course.id } }"
+          color="primary"
+          variant="soft"
+          size="sm"
+          class="rounded-full"
+        >
+          LMS
+        </UButton>
       </div>
     </div>
     <p class="text-sm tabular-nums">
@@ -179,18 +195,24 @@ const sortedCourses = computed(() => {
       {{ course.sessions }} Termine · {{ course.minutes }} Minuten · {{ course.present }} anwesend ·
       {{ course.excused }} entschuldigt · {{ course.absent }} abwesend
     </p>
-  </Card>
+  </UCard>
   <div v-if="page > 1 || page * 25 < report.totals.courses" class="flex flex-wrap items-center gap-3">
-    <Button variant="tinted" shape="pill" :disabled="page === 1" @click="emit('page', page - 1)"
-      >Zurück</Button
+    <UButton
+      color="primary"
+      variant="soft"
+      class="rounded-full"
+      :disabled="page === 1"
+      @click="emit('page', page - 1)"
+      >Zurück</UButton
     >
     <span class="text-sm text-muted-foreground tabular-nums">Seite {{ page }}</span>
-    <Button
-      variant="tinted"
-      shape="pill"
+    <UButton
+      color="primary"
+      variant="soft"
+      class="rounded-full"
       :disabled="page * 25 >= report.totals.courses"
       @click="emit('page', page + 1)"
-      >Weiter</Button
+      >Weiter</UButton
     >
   </div>
 </template>

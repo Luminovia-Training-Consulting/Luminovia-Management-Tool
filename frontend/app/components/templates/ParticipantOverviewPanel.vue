@@ -1,27 +1,8 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
 import { computed, ref, shallowRef, watch } from 'vue'
-import {
-  ArrowUpRight,
-  BookOpen,
-  Building2,
-  CalendarDays,
-  ClipboardList,
-  FolderOpen,
-  GraduationCap,
-  HelpCircle,
-  MessageSquareText,
-  MessagesSquare,
-  Star,
-  UserRound,
-} from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProgressRing from '~/components/atoms/ProgressRing.vue'
 import ParticipantInvitationList from '~/components/molecules/ParticipantInvitationList.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -35,8 +16,9 @@ import {
   type ParticipantInvitation,
 } from '~/lib/participant-invitations'
 import { accessDenied } from '~/lib/scoped-rpc'
+import { portalCardClass } from '~/lib/tones'
 
-type Shortcut = { to: string; label: string; description: string; icon: Component }
+type Shortcut = { to: string; label: string; description: string; icon: string }
 
 const { capabilities } = useInstallation()
 const { session } = usePortalAuth()
@@ -121,13 +103,13 @@ const shortcuts = computed<Shortcut[]>(() => {
         to: '/lms',
         label: 'Lernplattform',
         description: 'Kurse, Unterricht und Materialien öffnen',
-        icon: GraduationCap,
+        icon: 'i-lucide-graduation-cap',
       },
       {
         to: '/my-reviews',
         label: 'Meine Bewertungen',
         description: 'Dozenten und Kurse bewerten',
-        icon: Star,
+        icon: 'i-lucide-star',
       },
     )
   }
@@ -136,31 +118,31 @@ const shortcuts = computed<Shortcut[]>(() => {
       to: '/calendar?scope=courses',
       label: 'Kalender',
       description: 'Kurstermine und Veranstaltungen ansehen',
-      icon: CalendarDays,
+      icon: 'i-lucide-calendar-days',
     },
     {
       to: '/files',
       label: 'Dateien',
       description: 'Freigegebene Unterlagen verwalten',
-      icon: FolderOpen,
+      icon: 'i-lucide-folder-open',
     },
     {
       to: '/chat',
       label: 'Chats',
       description: 'Direktnachrichten und Kurschats',
-      icon: MessagesSquare,
+      icon: 'i-lucide-messages-square',
     },
     {
       to: '/chats/forum',
       label: 'Forum',
       description: 'Fragen und Austausch mit der Gruppe',
-      icon: MessageSquareText,
+      icon: 'i-lucide-message-square-text',
     },
     {
       to: '/assistance',
       label: 'Hilfe',
       description: 'Antworten und Support finden',
-      icon: HelpCircle,
+      icon: 'i-lucide-circle-help',
     },
   )
   return list
@@ -181,12 +163,16 @@ const shortcuts = computed<Shortcut[]>(() => {
           <span
             class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
           >
-            <component :is="item.icon" class="size-4" aria-hidden="true" />
+            <UIcon :name="item.icon" class="size-4" aria-hidden="true" />
           </span>
           <span class="grid min-w-0 flex-1 gap-0.5">
             <span class="flex items-center justify-between gap-2 text-sm font-semibold wrap-anywhere">
               <span>{{ item.label }}</span>
-              <ArrowUpRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <UIcon
+                name="i-lucide-arrow-up-right"
+                class="size-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
             </span>
             <span class="text-xs text-muted-foreground wrap-anywhere">{{ item.description }}</span>
           </span>
@@ -203,20 +189,26 @@ const shortcuts = computed<Shortcut[]>(() => {
       @accept="acceptInvite"
     />
 
-    <Alert v-if="capabilities && !capabilities.lms" tone="info">
-      Die Lernplattform ist für diese Installation derzeit deaktiviert. Kalender, Dateien und Hilfe bleiben
-      verfügbar.
-    </Alert>
+    <UAlert
+      v-if="capabilities && !capabilities.lms"
+      color="info"
+      variant="subtle"
+      role="status"
+      description="Die Lernplattform ist für diese Installation derzeit deaktiviert. Kalender, Dateien und Hilfe bleiben verfügbar."
+    />
     <template v-else-if="capabilities?.lms">
       <AsyncState v-if="value === undefined" :state="status" variant="cards" :count="3" @retry="reload" />
-      <Alert v-else-if="!value" tone="info">
-        Die Lernplattform ist für diese Installation derzeit deaktiviert.
-      </Alert>
+      <UAlert
+        v-else-if="!value"
+        color="info"
+        variant="subtle"
+        role="status"
+        description="Die Lernplattform ist für diese Installation derzeit deaktiviert."
+      />
       <template v-else>
-        <Card
-          accent="mint"
-          surface="hero"
-          class="flex min-w-0 flex-wrap items-center justify-between gap-4 rounded-3xl p-5 sm:p-6"
+        <UCard
+          :class="[portalCardClass({ accent: 'mint', surface: 'hero' }), 'min-w-0 rounded-3xl']"
+          :ui="{ body: 'flex min-w-0 flex-wrap items-center justify-between gap-4 p-5 sm:p-6' }"
         >
           <div class="flex min-w-0 items-center gap-4">
             <ProgressRing
@@ -243,53 +235,71 @@ const shortcuts = computed<Shortcut[]>(() => {
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
-            <Button v-if="primaryCourse" as-child shape="pill" size="sm">
-              <NuxtLink :to="{ path: '/lms', query: { run: primaryCourse.id } }">
-                <BookOpen class="size-4" aria-hidden="true" />
-                Weiterlernen
-              </NuxtLink>
-            </Button>
-            <Button as-child variant="outline" shape="pill" size="sm">
-              <NuxtLink to="/lms">
-                <GraduationCap class="size-4" aria-hidden="true" />
-                Alle Kurse
-              </NuxtLink>
-            </Button>
+            <UButton
+              v-if="primaryCourse"
+              :to="{ path: '/lms', query: { run: primaryCourse.id } }"
+              color="primary"
+              variant="solid"
+              size="sm"
+              icon="i-lucide-book-open"
+              class="rounded-full"
+            >
+              Weiterlernen
+            </UButton>
+            <UButton
+              to="/lms"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              icon="i-lucide-graduation-cap"
+              class="rounded-full"
+            >
+              Alle Kurse
+            </UButton>
           </div>
-        </Card>
+        </UCard>
         <div class="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Lernkennzahlen">
           <NuxtLink
             to="/lms"
             class="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Card accent="mint" surface="tile" interactive class="grid gap-1 p-4">
+            <UCard
+              :class="portalCardClass({ accent: 'mint', surface: 'tile', interactive: true })"
+              :ui="{ body: 'grid gap-1 p-4 sm:p-4' }"
+            >
               <span class="text-xs font-medium text-muted-foreground">Aktive Kurse</span>
               <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
                 value.items.length
               }}</strong>
-            </Card>
+            </UCard>
           </NuxtLink>
           <NuxtLink
             to="/calendar?scope=courses"
             class="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Card accent="blue" surface="tile" interactive class="grid gap-1 p-4">
+            <UCard
+              :class="portalCardClass({ accent: 'blue', surface: 'tile', interactive: true })"
+              :ui="{ body: 'grid gap-1 p-4 sm:p-4' }"
+            >
               <span class="text-xs font-medium text-muted-foreground">Vergangene Termine</span>
               <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
                 elapsedSessions
               }}</strong>
-            </Card>
+            </UCard>
           </NuxtLink>
           <NuxtLink
             to="/calendar?scope=courses"
             class="col-span-2 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:col-span-1"
           >
-            <Card accent="lilac" surface="tile" interactive class="grid gap-1 p-4">
+            <UCard
+              :class="portalCardClass({ accent: 'lilac', surface: 'tile', interactive: true })"
+              :ui="{ body: 'grid gap-1 p-4 sm:p-4' }"
+            >
               <span class="text-xs font-medium text-muted-foreground">Termine gesamt</span>
               <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
                 totalSessions
               }}</strong>
-            </Card>
+            </UCard>
           </NuxtLink>
         </div>
 
@@ -299,30 +309,34 @@ const shortcuts = computed<Shortcut[]>(() => {
           message="Derzeit sind noch keine Kurse in deinem Lernbereich hinterlegt."
         />
         <div v-else class="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <Card
+          <UCard
             v-for="row in value.items"
             :key="row.id"
-            :accent="featureAccent(row.id).tone"
-            interactive
-            class="flex min-w-0 flex-col gap-3 rounded-2xl p-4 text-sm wrap-anywhere"
+            :class="[
+              portalCardClass({ accent: featureAccent(row.id).tone, interactive: true }),
+              'flex min-w-0 flex-col rounded-2xl text-sm wrap-anywhere',
+            ]"
+            :ui="{ body: 'flex min-w-0 flex-1 flex-col gap-3 p-4 sm:p-4' }"
           >
             <div class="flex flex-wrap items-center gap-2">
-              <Badge v-if="row.organisation_name" variant="secondary">
-                <Building2 class="size-3.5" aria-hidden="true" />
+              <UBadge v-if="row.organisation_name" color="neutral" variant="soft" icon="i-lucide-building-2">
                 {{ row.organisation_name }}
-              </Badge>
-              <Badge :variant="row.lms_enabled ? 'success' : 'outline'">
+              </UBadge>
+              <UBadge
+                :color="row.lms_enabled ? 'success' : 'neutral'"
+                :variant="row.lms_enabled ? 'subtle' : 'outline'"
+              >
                 {{ row.lms_enabled ? 'LMS aktiv' : 'Basis' }}
-              </Badge>
+              </UBadge>
             </div>
             <div class="space-y-1">
               <h3 class="font-display text-base font-semibold tracking-tight">{{ row.title }}</h3>
               <p v-if="row.instructor_names.length" class="flex items-center gap-1.5 text-muted-foreground">
-                <UserRound class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
+                <UIcon name="i-lucide-user-round" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
                 <span>{{ row.instructor_names.join(', ') }}</span>
               </p>
               <p v-if="row.starts_at" class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <CalendarDays class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
+                <UIcon name="i-lucide-calendar-days" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
                 <span>{{ courseTime(row.starts_at, row.time_zone) }} · {{ row.time_zone }}</span>
               </p>
             </div>
@@ -341,26 +355,40 @@ const shortcuts = computed<Shortcut[]>(() => {
               />
             </div>
             <div class="mt-auto flex flex-wrap gap-2 pt-1">
-              <Button v-if="row.lms_enabled" as-child size="sm" shape="pill">
-                <NuxtLink :to="{ path: '/lms', query: { run: row.id } }">
-                  <BookOpen class="size-4" aria-hidden="true" />
-                  Unterricht
-                </NuxtLink>
-              </Button>
-              <Button v-if="row.lms_enabled" as-child size="sm" variant="outline" shape="pill">
-                <NuxtLink :to="{ path: '/lms', query: { run: row.id, section: 'assignments' } }">
-                  <ClipboardList class="size-4" aria-hidden="true" />
-                  Aufgaben
-                </NuxtLink>
-              </Button>
-              <Button as-child size="sm" variant="outline" shape="pill">
-                <NuxtLink :to="{ path: '/lms', query: { run: row.id, section: 'materials' } }">
-                  <FolderOpen class="size-4" aria-hidden="true" />
-                  Materialien
-                </NuxtLink>
-              </Button>
+              <UButton
+                v-if="row.lms_enabled"
+                :to="{ path: '/lms', query: { run: row.id } }"
+                color="primary"
+                variant="solid"
+                size="sm"
+                icon="i-lucide-book-open"
+                class="rounded-full"
+              >
+                Unterricht
+              </UButton>
+              <UButton
+                v-if="row.lms_enabled"
+                :to="{ path: '/lms', query: { run: row.id, section: 'assignments' } }"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-clipboard-list"
+                class="rounded-full"
+              >
+                Aufgaben
+              </UButton>
+              <UButton
+                :to="{ path: '/lms', query: { run: row.id, section: 'materials' } }"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-folder-open"
+                class="rounded-full"
+              >
+                Materialien
+              </UButton>
             </div>
-          </Card>
+          </UCard>
         </div>
       </template>
     </template>

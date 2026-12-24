@@ -1,25 +1,10 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import {
-  Activity,
-  ArrowRight,
-  Check,
-  Copy,
-  Download,
-  HardDrive,
-  MailWarning,
-  RefreshCw,
-  ScrollText,
-  ServerCog,
-} from 'lucide-vue-next'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import DataTable from '~/components/ui/DataTable.vue'
+import { portalCardClass } from '~/lib/tones'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
@@ -256,6 +241,69 @@ const formatDateTime = (value: string | null) =>
 
 const shortCommit = (value: string | null) => (value ? value.slice(0, 12) : 'Nicht gesetzt')
 const formatCount = (value: number) => value.toLocaleString('de-DE')
+
+type StorageKindRow = PlatformSystemOverview['storage']['by_kind'][number] & {
+  label: string
+  share: number
+}
+
+const storageColumns: TableColumn<StorageKindRow>[] = [
+  {
+    accessorKey: 'label',
+    header: 'Dokumenttyp',
+    enableSorting: true,
+    meta: {
+      class: {
+        th: 'px-4 py-2.5 text-left',
+        td: 'px-4 py-2.5 text-left font-medium text-foreground',
+      },
+    },
+  },
+  {
+    accessorKey: 'document_count',
+    header: 'Anzahl',
+    enableSorting: true,
+    meta: {
+      class: {
+        th: 'px-4 py-2.5 text-right',
+        td: 'px-4 py-2.5 text-right tabular-nums text-foreground',
+      },
+    },
+  },
+  {
+    accessorKey: 'total_bytes',
+    header: 'Volumen',
+    enableSorting: true,
+    meta: {
+      class: {
+        th: 'px-4 py-2.5 text-right',
+        td: 'px-4 py-2.5 text-right tabular-nums text-foreground',
+      },
+    },
+  },
+  {
+    accessorKey: 'share',
+    header: 'Anteil',
+    enableSorting: true,
+    meta: {
+      class: {
+        th: 'px-4 py-2.5 text-right',
+        td: 'px-4 py-2.5 text-right tabular-nums text-foreground',
+      },
+    },
+  },
+]
+
+const storageSorting = computed(() => [{ id: storageSortKey.value, desc: storageSortDir.value === 'desc' }])
+
+const tableUi = {
+  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-card shadow-2xs',
+  base: 'w-full border-collapse text-left text-sm',
+  thead: 'bg-surface-muted/60',
+  tbody: 'divide-y divide-hairline/70 [&>tr]:transition-colors [&>tr:hover]:bg-surface-muted/40',
+  th: 'px-4 py-2.5 font-display text-xs font-semibold tracking-wider text-muted-foreground uppercase',
+  td: 'px-4 py-2.5 text-sm text-foreground',
+}
 </script>
 
 <template>
@@ -267,22 +315,30 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
       description="Schreibgeschützte Übersicht über Edition, Speicherbelegung, Mail-Warteschlange, Audit-Aktivität und Laufzeithinweise."
     >
       <template #actions>
-        <Button
+        <UButton
           v-if="overview"
           type="button"
+          color="neutral"
           variant="outline"
-          shape="pill"
           size="sm"
+          icon="i-lucide-download"
+          class="rounded-full"
           :disabled="loading"
           @click="exportDiagnosticsJson"
         >
-          <Download class="size-4" aria-hidden="true" />
           Diagnose-JSON
-        </Button>
-        <Button type="button" variant="outline" shape="pill" :disabled="loading" @click="onRetry">
-          <RefreshCw class="size-4" aria-hidden="true" />
+        </UButton>
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-refresh-cw"
+          class="rounded-full"
+          :disabled="loading"
+          @click="onRetry"
+        >
           Aktualisieren
-        </Button>
+        </UButton>
       </template>
     </PageHeader>
 
@@ -318,9 +374,9 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
       </section>
 
       <section aria-label="Speicherverteilung" class="grid min-w-0 gap-4 lg:grid-cols-2">
-        <Card accent="blue" class="grid min-w-0 gap-4 rounded-2xl p-5">
+        <UCard :class="portalCardClass({ accent: 'blue' })" :ui="{ body: 'grid min-w-0 gap-4' }">
           <header class="flex items-center gap-2.5">
-            <HardDrive class="size-5 shrink-0 text-tone" aria-hidden="true" />
+            <UIcon name="i-lucide-hard-drive" class="size-5 shrink-0 text-tone" aria-hidden="true" />
             <div class="min-w-0">
               <h3 class="font-display text-lg font-semibold tracking-tight">Speicher nach Dokumenttyp</h3>
               <p class="text-sm text-muted-foreground">Aktuelles Datenvolumen in Bytes je Kategorie.</p>
@@ -333,9 +389,9 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
             :entries="donutEntries"
             :format="formatBytes"
           />
-        </Card>
+        </UCard>
 
-        <Card accent="mint" class="grid min-w-0 gap-4 rounded-2xl p-5">
+        <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid min-w-0 gap-4' }">
           <header class="space-y-0.5">
             <h3 class="font-display text-lg font-semibold tracking-tight">Dokumente nach Prüfstatus</h3>
             <p class="text-sm text-muted-foreground">
@@ -353,10 +409,10 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
             :series="statusSeries"
             :format="formatCount"
           />
-        </Card>
+        </UCard>
       </section>
 
-      <Card accent="blue" class="grid min-w-0 gap-4 rounded-2xl p-5">
+      <UCard :class="portalCardClass({ accent: 'blue' })" :ui="{ body: 'grid min-w-0 gap-4' }">
         <header class="flex flex-wrap items-baseline justify-between gap-2">
           <div class="space-y-0.5">
             <h3 class="font-display text-lg font-semibold tracking-tight">Speicheraufschlüsselung</h3>
@@ -365,121 +421,111 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <Badge variant="neutral" class="tabular-nums">
+            <UBadge color="neutral" variant="outline" class="tabular-nums">
               Versionen: {{ formatCount(overview.storage.version_count) }} ·
               {{ formatBytes(overview.storage.version_bytes) }}
-            </Badge>
-            <Button
+            </UBadge>
+            <UButton
               v-if="kindRows.length"
               type="button"
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
+              icon="i-lucide-download"
+              class="rounded-full"
               @click="exportStorageCsv"
             >
-              <Download class="size-3.5" aria-hidden="true" />
               CSV exportieren
-            </Button>
+            </UButton>
           </div>
         </header>
-        <p v-if="!kindRows.length" class="text-sm text-muted-foreground">
-          Noch keine Dateien im Speicher erfasst.
-        </p>
-        <DataTable v-else caption="Speicheraufschlüsselung nach Dokumenttyp">
-          <thead>
-            <tr>
-              <th
-                scope="col"
-                class="px-4 py-2.5"
-                :aria-sort="
-                  storageSortKey === 'label'
-                    ? storageSortDir === 'asc'
-                      ? 'ascending'
-                      : 'descending'
-                    : 'none'
-                "
-              >
-                <Button type="button" size="sm" variant="ghost" @click="toggleStorageSort('label')">
-                  Dokumenttyp{{ storageSortKey === 'label' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : '' }}
-                </Button>
-              </th>
-              <th
-                scope="col"
-                class="px-4 py-2.5 text-right"
-                :aria-sort="
-                  storageSortKey === 'document_count'
-                    ? storageSortDir === 'asc'
-                      ? 'ascending'
-                      : 'descending'
-                    : 'none'
-                "
-              >
-                <Button type="button" size="sm" variant="ghost" @click="toggleStorageSort('document_count')">
-                  Anzahl{{
-                    storageSortKey === 'document_count' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : ''
-                  }}
-                </Button>
-              </th>
-              <th
-                scope="col"
-                class="px-4 py-2.5 text-right"
-                :aria-sort="
-                  storageSortKey === 'total_bytes'
-                    ? storageSortDir === 'asc'
-                      ? 'ascending'
-                      : 'descending'
-                    : 'none'
-                "
-              >
-                <Button type="button" size="sm" variant="ghost" @click="toggleStorageSort('total_bytes')">
-                  Volumen{{
-                    storageSortKey === 'total_bytes' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : ''
-                  }}
-                </Button>
-              </th>
-              <th
-                scope="col"
-                class="px-4 py-2.5 text-right"
-                :aria-sort="
-                  storageSortKey === 'share'
-                    ? storageSortDir === 'asc'
-                      ? 'ascending'
-                      : 'descending'
-                    : 'none'
-                "
-              >
-                <Button type="button" size="sm" variant="ghost" @click="toggleStorageSort('share')">
-                  Anteil{{ storageSortKey === 'share' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : '' }}
-                </Button>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in kindRows" :key="row.kind" class="border-t border-hairline/70">
-              <th scope="row" class="px-4 py-2.5 text-left font-medium">{{ row.label }}</th>
-              <td class="px-4 py-2.5 text-right tabular-nums">{{ formatCount(row.document_count) }}</td>
-              <td class="px-4 py-2.5 text-right tabular-nums">{{ formatBytes(row.total_bytes) }}</td>
-              <td class="px-4 py-2.5 text-right tabular-nums">
-                {{ row.share.toLocaleString('de-DE', { maximumFractionDigits: 1 }) }} %
-              </td>
-            </tr>
-          </tbody>
-        </DataTable>
-      </Card>
+        <UTable
+          :data="kindRows"
+          :columns="storageColumns"
+          :sorting="storageSorting"
+          :manual-sorting="true"
+          caption="Speicheraufschlüsselung nach Dokumenttyp"
+          :get-row-id="(row) => row.kind"
+          :ui="tableUi"
+        >
+          <template #label-header>
+            <UButton
+              type="button"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              class="min-h-8 px-2"
+              @click="toggleStorageSort('label')"
+            >
+              Dokumenttyp{{ storageSortKey === 'label' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : '' }}
+            </UButton>
+          </template>
+          <template #document_count-header>
+            <UButton
+              type="button"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              class="min-h-8 px-2"
+              @click="toggleStorageSort('document_count')"
+            >
+              Anzahl{{ storageSortKey === 'document_count' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : '' }}
+            </UButton>
+          </template>
+          <template #total_bytes-header>
+            <UButton
+              type="button"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              class="min-h-8 px-2"
+              @click="toggleStorageSort('total_bytes')"
+            >
+              Volumen{{ storageSortKey === 'total_bytes' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : '' }}
+            </UButton>
+          </template>
+          <template #share-header>
+            <UButton
+              type="button"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              class="min-h-8 px-2"
+              @click="toggleStorageSort('share')"
+            >
+              Anteil{{ storageSortKey === 'share' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : '' }}
+            </UButton>
+          </template>
+          <template #document_count-cell="{ row }">
+            {{ formatCount(row.original.document_count) }}
+          </template>
+          <template #total_bytes-cell="{ row }">
+            {{ formatBytes(row.original.total_bytes) }}
+          </template>
+          <template #share-cell="{ row }">
+            {{ row.original.share.toLocaleString('de-DE', { maximumFractionDigits: 1 }) }} %
+          </template>
+          <template #empty>Noch keine Dateien im Speicher erfasst.</template>
+        </UTable>
+      </UCard>
 
       <section aria-label="Mail-Zustand und Aktivitätsprotokoll" class="grid min-w-0 gap-4 md:grid-cols-2">
-        <Card accent="yellow" class="grid min-w-0 gap-4 rounded-2xl p-5">
+        <UCard :class="portalCardClass({ accent: 'yellow' })" :ui="{ body: 'grid min-w-0 gap-4' }">
           <header class="flex items-start justify-between gap-3">
             <div class="flex min-w-0 items-start gap-2.5">
-              <MailWarning class="mt-0.5 size-5 shrink-0 text-tone" aria-hidden="true" />
+              <UIcon
+                name="i-lucide-mail-warning"
+                class="mt-0.5 size-5 shrink-0 text-tone"
+                aria-hidden="true"
+              />
               <div class="min-w-0">
                 <h3 class="font-display text-lg font-semibold tracking-tight">Mail-Zustand</h3>
                 <p class="text-sm text-muted-foreground">Aktuelle Auslieferungswarteschlange.</p>
               </div>
             </div>
-            <Badge :variant="overview.mail_queue.failed > 0 ? 'warning' : 'success'">
+            <UBadge :color="overview.mail_queue.failed > 0 ? 'warning' : 'success'" variant="subtle">
               {{ overview.mail_queue.failed > 0 ? 'Prüfung nötig' : 'Unauffällig' }}
-            </Badge>
+            </UBadge>
           </header>
           <div class="grid gap-3 sm:grid-cols-2">
             <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
@@ -496,18 +542,22 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
             </div>
           </div>
           <div>
-            <Button as-child variant="outline" shape="pill" size="sm">
-              <NuxtLink to="/admin/mail">
-                E-Mail und Zustellung öffnen
-                <ArrowRight class="size-3.5" aria-hidden="true" />
-              </NuxtLink>
-            </Button>
+            <UButton
+              to="/admin/mail"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              trailing-icon="i-lucide-arrow-right"
+              class="rounded-full"
+            >
+              E-Mail und Zustellung öffnen
+            </UButton>
           </div>
-        </Card>
+        </UCard>
 
-        <Card accent="lilac" class="grid min-w-0 gap-4 rounded-2xl p-5">
+        <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'grid min-w-0 gap-4' }">
           <header class="flex items-start gap-2.5">
-            <ScrollText class="mt-0.5 size-5 shrink-0 text-tone" aria-hidden="true" />
+            <UIcon name="i-lucide-scroll-text" class="mt-0.5 size-5 shrink-0 text-tone" aria-hidden="true" />
             <div class="min-w-0">
               <h3 class="font-display text-lg font-semibold tracking-tight">Aktivitätsprotokoll</h3>
               <p class="text-sm text-muted-foreground">Gesamtanzahl erfasster Audit-Ereignisse.</p>
@@ -528,20 +578,24 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
             </div>
           </div>
           <div>
-            <Button as-child variant="outline" shape="pill" size="sm">
-              <NuxtLink to="/admin/audit">
-                Aktivitätsprotokoll öffnen
-                <ArrowRight class="size-3.5" aria-hidden="true" />
-              </NuxtLink>
-            </Button>
+            <UButton
+              to="/admin/audit"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              trailing-icon="i-lucide-arrow-right"
+              class="rounded-full"
+            >
+              Aktivitätsprotokoll öffnen
+            </UButton>
           </div>
-        </Card>
+        </UCard>
       </section>
 
-      <Card accent="lilac" class="grid min-w-0 gap-4 rounded-2xl p-5">
+      <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'grid min-w-0 gap-4' }">
         <header class="flex flex-wrap items-start justify-between gap-3">
           <div class="flex min-w-0 items-start gap-2.5">
-            <ServerCog class="mt-0.5 size-5 shrink-0 text-tone" aria-hidden="true" />
+            <UIcon name="i-lucide-server-cog" class="mt-0.5 size-5 shrink-0 text-tone" aria-hidden="true" />
             <div class="min-w-0">
               <h3 class="font-display text-lg font-semibold tracking-tight">Release & Laufzeit</h3>
               <p class="text-sm text-muted-foreground">
@@ -550,17 +604,27 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
-            <Badge variant="tone">{{ editionLabel(overview.installation.edition) }}</Badge>
-            <Badge :variant="overview.installation.lms_enabled ? 'success' : 'neutral'">
+            <UBadge
+              color="neutral"
+              variant="subtle"
+              class="bg-tone/15 text-tone ring-1 ring-inset ring-tone/30"
+            >
+              {{ editionLabel(overview.installation.edition) }}
+            </UBadge>
+            <UBadge
+              :color="overview.installation.lms_enabled ? 'success' : 'neutral'"
+              :variant="overview.installation.lms_enabled ? 'subtle' : 'outline'"
+            >
               {{ overview.installation.lms_enabled ? 'LMS aktiv' : 'LMS deaktiviert' }}
-            </Badge>
-            <Badge v-if="hasReleaseDrift" variant="warning">Release-Abweichung</Badge>
-            <Badge
+            </UBadge>
+            <UBadge v-if="hasReleaseDrift" color="warning" variant="subtle">Release-Abweichung</UBadge>
+            <UBadge
               v-else-if="overview.installation.installed_release && overview.installation.licensed_release"
-              variant="success"
+              color="success"
+              variant="subtle"
             >
               Releases synchron
-            </Badge>
+            </UBadge>
           </div>
         </header>
 
@@ -571,18 +635,18 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
               <span :title="overview.installation.installed_release ?? undefined">
                 {{ shortCommit(overview.installation.installed_release) }}
               </span>
-              <Button
+              <UButton
                 v-if="overview.installation.installed_release"
                 type="button"
-                size="icon-sm"
+                size="sm"
+                square
+                color="neutral"
                 variant="ghost"
-                shape="pill"
+                class="size-9 min-h-0 rounded-full"
+                :icon="copiedKey === 'installed' ? 'i-lucide-check' : 'i-lucide-copy'"
                 aria-label="Installiertes Release kopieren"
                 @click="copyField('installed', overview.installation.installed_release)"
-              >
-                <Check v-if="copiedKey === 'installed'" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
-              </Button>
+              />
             </dd>
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
@@ -591,18 +655,18 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
               <span :title="overview.installation.licensed_release ?? undefined">
                 {{ shortCommit(overview.installation.licensed_release) }}
               </span>
-              <Button
+              <UButton
                 v-if="overview.installation.licensed_release"
                 type="button"
-                size="icon-sm"
+                size="sm"
+                square
+                color="neutral"
                 variant="ghost"
-                shape="pill"
+                class="size-9 min-h-0 rounded-full"
+                :icon="copiedKey === 'licensed' ? 'i-lucide-check' : 'i-lucide-copy'"
                 aria-label="Lizenziertes Release kopieren"
                 @click="copyField('licensed', overview.installation.licensed_release)"
-              >
-                <Check v-if="copiedKey === 'licensed'" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
-              </Button>
+              />
             </dd>
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
@@ -615,18 +679,17 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
             <dt class="text-xs text-muted-foreground">Updater-Dienst</dt>
             <dd class="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-xs font-medium break-all">
               <span>{{ overview.runtime_guidance.updater_unit }}</span>
-              <Button
+              <UButton
                 type="button"
-                size="icon-sm"
+                size="sm"
+                square
+                color="neutral"
                 variant="ghost"
-                shape="pill"
-                class="shrink-0"
+                class="size-9 min-h-0 shrink-0 rounded-full"
+                :icon="copiedKey === 'updater' ? 'i-lucide-check' : 'i-lucide-copy'"
                 aria-label="Updater-Dienst kopieren"
                 @click="copyField('updater', overview.runtime_guidance.updater_unit)"
-              >
-                <Check v-if="copiedKey === 'updater'" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
-              </Button>
+              />
             </dd>
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
@@ -638,70 +701,79 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
         </dl>
 
         <div class="flex flex-wrap items-center gap-2">
-          <Button
+          <UButton
             type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-activity"
+            class="rounded-full"
             :disabled="Boolean(probingTarget)"
             @click="runHealthProbe('live')"
           >
-            <Activity class="size-4" aria-hidden="true" />
             {{
               probingTarget === 'live'
                 ? 'Prüfe …'
                 : `Live-Probe (${overview.runtime_guidance.health_live_path})`
             }}
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-activity"
+            class="rounded-full"
             :disabled="Boolean(probingTarget)"
             @click="runHealthProbe('ready')"
           >
-            <Activity class="size-4" aria-hidden="true" />
             {{
               probingTarget === 'ready'
                 ? 'Prüfe …'
                 : `Ready-Probe (${overview.runtime_guidance.health_ready_path})`
             }}
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             type="button"
+            color="neutral"
             variant="ghost"
             size="sm"
-            shape="pill"
+            :icon="copiedKey === 'health_live' ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="rounded-full"
             @click="copyField('health_live', overview.runtime_guidance.health_live_path)"
           >
-            <Check v-if="copiedKey === 'health_live'" class="size-3.5" aria-hidden="true" />
-            <Copy v-else class="size-3.5" aria-hidden="true" />
             Live-Pfad kopieren
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             type="button"
+            color="neutral"
             variant="ghost"
             size="sm"
-            shape="pill"
+            :icon="copiedKey === 'health_ready' ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="rounded-full"
             @click="copyField('health_ready', overview.runtime_guidance.health_ready_path)"
           >
-            <Check v-if="copiedKey === 'health_ready'" class="size-3.5" aria-hidden="true" />
-            <Copy v-else class="size-3.5" aria-hidden="true" />
             Ready-Pfad kopieren
-          </Button>
+          </UButton>
         </div>
 
-        <Alert v-if="probeResults.live" :tone="probeResults.live.ok ? 'success' : 'destructive'">
-          {{ probeResults.live.message }}
-        </Alert>
-        <Alert v-if="probeResults.ready" :tone="probeResults.ready.ok ? 'success' : 'destructive'">
-          {{ probeResults.ready.message }}
-        </Alert>
+        <UAlert
+          v-if="probeResults.live"
+          :color="probeResults.live.ok ? 'success' : 'error'"
+          variant="subtle"
+          :role="probeResults.live.ok ? 'status' : 'alert'"
+          :description="probeResults.live.message"
+        />
+        <UAlert
+          v-if="probeResults.ready"
+          :color="probeResults.ready.ok ? 'success' : 'error'"
+          variant="subtle"
+          :role="probeResults.ready.ok ? 'status' : 'alert'"
+          :description="probeResults.ready.message"
+        />
 
-        <Alert tone="info">
-          <p class="font-medium">Betriebs- und Sicherungshinweise</p>
-          <p class="mt-1 text-muted-foreground">
+        <UAlert color="info" variant="subtle" role="status" title="Betriebs- und Sicherungshinweise">
+          <template #description>
             Updates erfolgen ausschließlich signiert über
             <code class="font-mono text-xs">{{ overview.runtime_guidance.updater_unit }}</code>
             (Sicherungsmodus:
@@ -712,11 +784,11 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
             und
             <code class="font-mono text-xs">{{ overview.runtime_guidance.health_ready_path }}</code>
             überwacht werden. Es werden keine Geheimnisse oder Zugangsdaten angezeigt.
-          </p>
-        </Alert>
-      </Card>
+          </template>
+        </UAlert>
+      </UCard>
 
-      <Card accent="mint" class="grid min-w-0 gap-4 rounded-2xl p-5">
+      <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid min-w-0 gap-4' }">
         <header class="space-y-0.5">
           <h3 class="font-display text-lg font-semibold tracking-tight">Aktive Plattformdaten</h3>
           <p class="text-sm text-muted-foreground">
@@ -749,7 +821,7 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
             </dd>
           </div>
         </dl>
-      </Card>
+      </UCard>
     </template>
   </div>
 </template>

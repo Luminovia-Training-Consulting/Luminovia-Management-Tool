@@ -7,7 +7,6 @@ import { usePortal } from '~/composables/usePortal'
 import type { AdminContext } from '~/lib/admin'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import Alert from '~/components/ui/Alert.vue'
 const props = withDefaults(defineProps<{ title: string; hideHeader?: boolean }>(), { hideHeader: false })
 const route = useRoute()
 const childOwnsHeader = computed(
@@ -49,9 +48,13 @@ watch(
 <template>
   <section v-if="ctx" :key="revision" class="grid min-w-0 gap-4">
     <PageHeader v-if="!childOwnsHeader" :level="2" accent="mint" compact :title="props.title" />
-    <Alert v-if="!ctx.academy?.writable" tone="info">
-      Die Lizenz befindet sich in der Kulanzphase. Änderungen sind eingeschränkt.
-    </Alert>
+    <UAlert
+      v-if="!ctx.academy?.writable"
+      color="info"
+      variant="subtle"
+      role="status"
+      description="Die Lizenz befindet sich in der Kulanzphase. Änderungen sind eingeschränkt."
+    />
     <slot :ctx="ctx" />
   </section>
   <AsyncState v-else-if="!authReady || installState === 'loading' || !capabilities" state="loading" />

@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import { RouterLink } from 'vue-router'
-import Button from '~/components/ui/Button.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Select from '~/components/ui/Select.vue'
+import { computed } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import type { Booking, StaffAction, assignmentRights, inspectStaffing } from '~/lib/job-staffing'
 import { jobTime, type JobDetail } from '~/lib/jobs'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 
 const classId = defineModel<string>('classId', { required: true })
 
 type StaffingInfo = Awaited<ReturnType<typeof inspectStaffing>>['info']
 type StaffingOptions = Awaited<ReturnType<typeof inspectStaffing>>['options']
 
-defineProps<{
+const props = defineProps<{
   job: JobDetail
   result: StaffingInfo
   options?: StaffingOptions
@@ -29,6 +28,11 @@ const emit = defineEmits<{
   block: [claim: Booking]
   retry: []
 }>()
+
+const classItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Keine Klasse', ''),
+  ...(props.options?.classes ?? []).map((row) => selectItem(row.name, row.id)),
+])
 </script>
 
 <template>
@@ -43,54 +47,68 @@ const emit = defineEmits<{
       <p>{{ contact.phone }}</p>
     </address>
     <template v-if="options && rights.dispatch">
-      <label>
+      <label class="grid gap-1">
         Klasse
-        <Select v-model="classId">
-          <option value="">Keine Klasse</option>
-          <option v-for="row in options.classes" :key="row.id" :value="row.id">
-            {{ row.name }}
-          </option>
-        </Select>
+        <USelect
+          :model-value="toSelectValue(classId)"
+          :items="classItems"
+          class="w-full"
+          @update:model-value="classId = fromSelectValue($event)"
+        />
       </label>
-      <Button
+      <UButton
         :disabled="classId === (result.class_id ?? '')"
+        color="neutral"
         variant="outline"
         @click="emit('operate', { action: 'dispatch', classId })"
-        >Klasse prüfen</Button
       >
+        Klasse prüfen
+      </UButton>
     </template>
     <template v-if="!job.dispatch_only">
-      <Button v-if="rights.assign" @click="emit('start')">Lehrkraft zuweisen</Button>
+      <UButton v-if="rights.assign" color="primary" variant="solid" @click="emit('start')">
+        Lehrkraft zuweisen
+      </UButton>
       <p
         v-else-if="blockingReasons?.length && !result.claims.some((c) => c.status === 'confirmed')"
         class="text-xs text-muted-foreground"
       >
         {{ blockingReasons.join(' ') }}
       </p>
-      <Disclosure
+      <PortalDisclosure
         v-if="rights.reopen || rights.duplicate || result.can_manage"
         label="Weitere Auftragsaktionen"
         trigger-class="text-xs text-muted-foreground"
         content-class="flex flex-wrap gap-2 pt-2"
       >
-        <Button
+        <UButton
           v-if="rights.reopen"
           size="sm"
+          color="neutral"
           variant="outline"
           @click="emit('operate', { action: 'reopen' })"
-          >Erneut ausschreiben</Button
         >
-        <Button
+          Erneut ausschreiben
+        </UButton>
+        <UButton
           v-if="rights.duplicate"
           size="sm"
+          color="neutral"
           variant="outline"
           @click="emit('operate', { action: 'duplicate' })"
-          >Angebot duplizieren</Button
         >
-        <Button v-if="result.can_manage" size="sm" variant="link" as-child>
-          <RouterLink :to="{ path: '/changes', query: { job: job.id } }">Änderungen ansehen</RouterLink>
-        </Button>
-      </Disclosure>
+          Angebot duplizieren
+        </UButton>
+        <UButton
+          v-if="result.can_manage"
+          size="sm"
+          color="primary"
+          variant="link"
+          :to="{ path: '/changes', query: { job: job.id } }"
+        >
+          Änderungen ansehen
+        </UButton>
+      </PortalDisclosure>
       <p v-if="!result.claims.length">Keine Zuweisungen.</p>
       <section v-for="claim in result.claims" :key="claim.id" class="space-y-2 border-t pt-2">
         <strong>{{ claim.lecturer_name }}</strong>
@@ -102,35 +120,47 @@ const emit = defineEmits<{
           {{ jobTime(job.time_zone, event.created_at) }} · {{ event.reason }}
         </p>
         <div class="flex flex-wrap gap-2">
-          <Button v-if="rights.replace(claim)" size="sm" variant="outline" @click="emit('start', claim)"
-            >Lehrkraft wechseln</Button
+          <UButton
+            v-if="rights.replace(claim)"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            @click="emit('start', claim)"
           >
-          <Button
+            Lehrkraft wechseln
+          </UButton>
+          <UButton
             v-if="rights.cancel(claim)"
             size="sm"
+            color="neutral"
             variant="outline"
             @click="emit('operate', { action: 'cancel', claim: claim.id, why: '' })"
-            >Zuweisung stornieren</Button
           >
-          <Button
+            Zuweisung stornieren
+          </UButton>
+          <UButton
             v-if="canBlock && claim.status === 'confirmed'"
             size="sm"
+            color="neutral"
             variant="outline"
             class="text-danger"
             :disabled="blocking"
             @click="emit('block', claim)"
-            >Für Unternehmen sperren</Button
           >
+            Für Unternehmen sperren
+          </UButton>
         </div>
       </section>
     </template>
-    <Button
+    <UButton
       v-if="
         !result.claims.length && job.dispatch_only && !options && !meeting && !contact && !result.class_name
       "
+      color="neutral"
       variant="outline"
       @click="emit('retry')"
-      >Keine Daten · Aktualisieren</Button
     >
+      Keine Daten · Aktualisieren
+    </UButton>
   </div>
 </template>

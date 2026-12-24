@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ArrowLeft, Download } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { invalidateDomainQueries } from '~/lib/query-client'
+import { portalCardClass } from '~/lib/tones'
 import {
   readTask,
   updateTask,
@@ -18,11 +18,6 @@ import {
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 
 type ListFilter = 'all' | 'open' | 'doing' | 'overdue' | 'done'
@@ -130,9 +125,9 @@ function exportJson() {
   )
 }
 
-function stateVariant(value: keyof typeof states) {
+function stateColor(value: keyof typeof states) {
   if (value === 'done') return 'success'
-  if (value === 'cancelled') return 'destructive'
+  if (value === 'cancelled') return 'error'
   if (value === 'doing') return 'info'
   return 'warning'
 }
@@ -250,39 +245,50 @@ watch(
       "
     >
       <template #actions>
-        <Button
+        <UButton
           v-if="!taskId && visibleItems.length"
           type="button"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          icon="i-lucide-download"
+          class="rounded-full"
           :disabled="busy"
           @click="exportCsv"
         >
-          <Download aria-hidden="true" />
           {{ selectedRows.length ? `Auswahl als CSV (${selectedRows.length})` : 'CSV exportieren' }}
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="!taskId && visibleItems.length"
           type="button"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          icon="i-lucide-download"
+          class="rounded-full"
           :disabled="busy"
           @click="exportJson"
         >
-          <Download aria-hidden="true" />
           JSON
-        </Button>
-        <Button v-if="taskId" as-child variant="outline" shape="pill">
-          <NuxtLink :to="escalation ? '/control-center' : '/workbench'">
-            <ArrowLeft aria-hidden="true" />{{ escalation ? 'Zur Leitstelle' : 'Zur Aufgabenliste' }}
-          </NuxtLink>
-        </Button>
+        </UButton>
+        <UButton
+          v-if="taskId"
+          :to="escalation ? '/control-center' : '/workbench'"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-arrow-left"
+          class="rounded-full"
+        >
+          {{ escalation ? 'Zur Leitstelle' : 'Zur Aufgabenliste' }}
+        </UButton>
       </template>
     </PageHeader>
     <AsyncState v-if="error" :state="error" @retry="load()" />
-    <Card v-else-if="task" :accent="escalation ? 'pink' : 'mint'" class="grid gap-3 rounded-2xl p-5 text-sm">
+    <UCard
+      v-else-if="task"
+      :class="[portalCardClass({ accent: escalation ? 'pink' : 'mint' }), 'rounded-2xl text-sm']"
+      :ui="{ body: 'grid gap-3 p-5' }"
+    >
       <div class="flex flex-wrap items-center gap-2">
-        <Badge :variant="stateVariant(task.state)">{{ states[task.state] }}</Badge>
+        <UBadge :color="stateColor(task.state)" variant="soft">{{ states[task.state] }}</UBadge>
         <span v-if="task.due_at" class="text-xs text-muted-foreground tabular-nums">
           Fällig am {{ dateTime(task.due_at, 'de', task.time_zone) }}
         </span>
@@ -290,30 +296,35 @@ watch(
       <p v-if="task.description" class="leading-relaxed whitespace-pre-wrap wrap-anywhere">
         {{ task.description }}
       </p>
-      <Button as-child variant="accent" shape="pill" size="sm" class="justify-self-start">
-        <NuxtLink
-          :to="
-            escalation
-              ? '/courses?run=' + task.course_run_id
-              : '/courses/' + task.course_run_id + '/workspace#course-closeout'
-          "
-          >{{ escalation ? 'Zum Kurs' : 'Zum Kursabschluss' }}</NuxtLink
-        >
-      </Button>
-      <Alert v-if="notice" tone="success">{{ notice }}</Alert>
+      <UButton
+        :to="
+          escalation
+            ? '/courses?run=' + task.course_run_id
+            : '/courses/' + task.course_run_id + '/workspace#course-closeout'
+        "
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="justify-self-start rounded-full border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
+      >
+        {{ escalation ? 'Zum Kurs' : 'Zum Kursabschluss' }}
+      </UButton>
+      <UAlert v-if="notice" color="success" variant="soft" role="status" :title="notice" />
       <div v-if="task.can_update" class="flex flex-wrap gap-2">
         <template v-for="(label, key) in actions" :key="key">
-          <Button
+          <UButton
             v-if="task.state !== key"
             :disabled="busy"
-            :variant="key === 'done' ? 'default' : 'outline'"
-            shape="pill"
+            :color="key === 'done' ? 'primary' : 'neutral'"
+            :variant="key === 'done' ? 'solid' : 'outline'"
+            class="rounded-full"
             @click="change(key)"
-            >{{ label }}</Button
           >
+            {{ label }}
+          </UButton>
         </template>
       </div>
-    </Card>
+    </UCard>
     <template v-else-if="page">
       <div v-if="page.items.length" class="space-y-3">
         <SearchField
@@ -323,70 +334,87 @@ watch(
           maxlength="200"
         />
         <div role="group" aria-label="Aufgaben filtern" class="flex flex-wrap items-center gap-2">
-          <Button
+          <UButton
             v-for="chip in filterChips"
             :key="chip.id"
             type="button"
             size="sm"
-            shape="pill"
-            :variant="statusFilter === chip.id ? 'tinted' : 'outline'"
+            :color="statusFilter === chip.id ? 'primary' : 'neutral'"
+            :variant="statusFilter === chip.id ? 'soft' : 'outline'"
+            :class="['rounded-full', statusFilter === chip.id && 'ring-1 ring-inset ring-primary/25']"
             :aria-pressed="statusFilter === chip.id"
             @click="statusFilter = chip.id"
           >
             {{ chip.label }}
             <span class="text-xs opacity-75 tabular-nums">{{ chip.count }}</span>
-          </Button>
+          </UButton>
         </div>
         <div v-if="visibleItems.length" class="flex flex-wrap items-center gap-2">
-          <Button
+          <UButton
             v-if="!allSelected"
             type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="selectAll"
-            >Alle auswählen</Button
           >
+            Alle auswählen
+          </UButton>
           <template v-if="selectedRows.length">
             <span class="text-sm text-muted-foreground tabular-nums"
               >{{ selectedRows.length }} ausgewählt</span
             >
-            <Button
+            <UButton
               type="button"
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy"
               @click="bulkChange('doing')"
-              >In Bearbeitung nehmen</Button
             >
-            <Button type="button" size="sm" shape="pill" :disabled="busy" @click="bulkChange('done')"
-              >Als erledigt markieren</Button
-            >
-            <Button
+              In Bearbeitung nehmen
+            </UButton>
+            <UButton
               type="button"
+              color="primary"
+              variant="solid"
+              size="sm"
+              class="rounded-full"
+              :disabled="busy"
+              @click="bulkChange('done')"
+            >
+              Als erledigt markieren
+            </UButton>
+            <UButton
+              type="button"
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy"
               @click="bulkChange('open')"
-              >Wieder öffnen</Button
             >
-            <Button
+              Wieder öffnen
+            </UButton>
+            <UButton
               type="button"
+              color="neutral"
               variant="ghost"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy"
               @click="clearSelection"
-              >Auswahl leeren</Button
             >
+              Auswahl leeren
+            </UButton>
           </template>
         </div>
       </div>
-      <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-      <Alert v-if="bulkError" tone="destructive">{{ bulkError }}</Alert>
+      <UAlert v-if="notice" color="success" variant="soft" role="status" :title="notice" />
+      <UAlert v-if="bulkError" color="error" variant="soft" role="alert" :title="bulkError" />
       <AsyncState
         v-if="!visibleItems.length"
         state="empty"
@@ -396,17 +424,17 @@ watch(
             : 'Keine offenen Aufgaben zum Kursabschluss.'
         "
       />
-      <Card
+      <UCard
         v-else
-        :accent="escalation ? 'pink' : 'mint'"
-        class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0"
+        :class="[portalCardClass({ accent: escalation ? 'pink' : 'mint' }), 'overflow-hidden rounded-2xl']"
+        :ui="{ body: 'divide-y divide-hairline/80 p-0' }"
       >
         <div
           v-for="row in visibleItems"
           :key="row.id"
           class="list-row-virtual flex items-center gap-2 px-4 transition-colors hover:bg-surface-muted/60"
         >
-          <Checkbox
+          <UCheckbox
             class="shrink-0"
             :model-value="selectedIds.has(row.id)"
             :disabled="busy"
@@ -423,8 +451,8 @@ watch(
             </div>
             <div class="flex flex-col items-start gap-1 sm:items-end">
               <div class="flex flex-wrap items-center gap-1.5">
-                <Badge v-if="isOverdue(row)" variant="destructive">Überfällig</Badge>
-                <Badge :variant="stateVariant(row.state)">{{ states[row.state] }}</Badge>
+                <UBadge v-if="isOverdue(row)" color="error" variant="soft">Überfällig</UBadge>
+                <UBadge :color="stateColor(row.state)" variant="soft">{{ states[row.state] }}</UBadge>
               </div>
               <span v-if="row.due_at" class="text-xs text-muted-foreground tabular-nums">
                 Fällig am {{ dateTime(row.due_at, 'de', row.time_zone) }}
@@ -432,7 +460,7 @@ watch(
             </div>
           </NuxtLink>
         </div>
-      </Card>
+      </UCard>
       <InfiniteSentinel v-if="page.next_cursor && !busy && !error" @visible="load(true)" />
     </template>
     <AsyncState v-else state="loading" />

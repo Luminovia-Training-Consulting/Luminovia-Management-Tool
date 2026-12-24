@@ -1,25 +1,12 @@
 <script setup lang="ts">
-import {
-  Archive,
-  CheckSquare,
-  GraduationCap,
-  Mail,
-  MessageSquarePlus,
-  RefreshCw,
-  RotateCcw,
-  UsersRound,
-} from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ChatRoomRow from '~/components/molecules/ChatRoomRow.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
 import type { ChatRoomKindFilter } from '~/composables/chat/useChatFilters'
 import type { ChatError, ChatRoom } from '~/lib/chat-history'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 
 const props = defineProps<{
   contactsOpen: boolean
@@ -160,6 +147,14 @@ function pendingTitle() {
     ? (props.rooms.find((item) => item.id === pending.value[0])?.title ?? 'Chat')
     : pending.value.length + ' Chats'
 }
+const categoryItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Alle Kategorien', ''),
+  ...Object.entries(props.categories).map(([kind, label]) => selectItem(label, kind)),
+])
+const choiceItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Alle Einträge', ''),
+  ...props.choices.map(([key, label]) => selectItem(label, key)),
+])
 </script>
 
 <template>
@@ -174,221 +169,263 @@ function pendingTitle() {
         <div class="flex items-center justify-between gap-2">
           <div class="flex min-w-0 items-center gap-2">
             <h2 class="truncate font-display text-base font-semibold tracking-tight">Unterhaltungen</h2>
-            <Badge variant="tone" class="tabular-nums">{{ filteredCount }}</Badge>
+            <UBadge
+              color="primary"
+              variant="subtle"
+              class="bg-tone/15 text-tone ring-1 ring-inset ring-tone/30 tabular-nums"
+              >{{ filteredCount }}</UBadge
+            >
           </div>
           <div class="flex shrink-0 items-center gap-1">
-            <Button
+            <UButton
+              color="neutral"
               variant="outline"
-              size="icon-sm"
-              shape="pill"
+              size="sm"
+              square
+              icon="i-lucide-square-check"
+              class="size-9 min-h-9 rounded-full"
               :aria-pressed="selecting"
               aria-label="Chats auswählen"
               title="Chats auswählen"
               @click="selecting ? stopSelecting() : (selecting = true)"
-              ><CheckSquare aria-hidden="true"
-            /></Button>
-            <Button
-              variant="tinted"
-              size="icon-sm"
-              shape="pill"
+            />
+            <UButton
+              color="primary"
+              variant="soft"
+              size="sm"
+              square
+              icon="i-lucide-message-square-plus"
+              class="size-9 min-h-9 rounded-full"
               aria-label="Neue Direktnachricht"
               title="Neue Direktnachricht"
               :disabled="actionBusy"
               @click="$emit('open-contacts')"
-              ><MessageSquarePlus aria-hidden="true"
-            /></Button>
-            <Button
+            />
+            <UButton
+              color="neutral"
               variant="outline"
-              size="icon-sm"
-              shape="pill"
+              size="sm"
+              square
+              icon="i-lucide-refresh-cw"
+              class="size-9 min-h-9 rounded-full"
               aria-label="Gespräche aktualisieren"
               title="Gespräche aktualisieren"
               :disabled="directoryLoading || actionBusy"
               @click="$emit('refresh')"
-              ><RefreshCw aria-hidden="true"
-            /></Button>
+            />
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
-          <Button
+          <UButton
             v-if="loungeAvailable && !hasLoungeRoom"
-            :variant="loungeActive ? 'default' : 'tinted'"
+            color="primary"
+            :variant="loungeActive ? 'solid' : 'soft'"
             size="sm"
-            shape="pill"
-            class="flex-1 justify-start font-semibold"
+            icon="i-lucide-graduation-cap"
+            class="flex-1 justify-start rounded-full font-semibold"
             :disabled="actionBusy"
             :aria-pressed="loungeActive"
             @click="$emit('open-lounge')"
           >
-            <GraduationCap aria-hidden="true" /> Lounge
-          </Button>
-          <Button
+            Lounge
+          </UButton>
+          <UButton
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
-            class="flex-1 justify-start"
+            icon="i-lucide-users-round"
+            class="flex-1 justify-start rounded-full"
             aria-label="Gruppen und Einladungen"
             title="Gruppen & Einladungen"
             @click="$emit('open-directory')"
           >
-            <UsersRound aria-hidden="true" /> Gruppen &amp; Einladungen
-          </Button>
+            Gruppen &amp; Einladungen
+          </UButton>
         </div>
         <div v-if="selecting" class="grid gap-2" role="status">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-sm">{{ picked.length }} ausgewählt</span>
             <div class="flex flex-wrap gap-1.5">
-              <Button
+              <UButton
                 size="sm"
+                color="neutral"
                 variant="outline"
-                shape="pill"
+                class="rounded-full"
                 :disabled="!sortedVisible.length || actionBusy"
                 @click="selectAllVisible"
-                >Alle auswählen</Button
+                >Alle auswählen</UButton
               >
-              <Button
+              <UButton
                 v-if="picked.length"
                 size="sm"
+                color="neutral"
                 variant="ghost"
-                shape="pill"
+                class="rounded-full"
                 :disabled="actionBusy"
                 @click="clearPicked"
-                >Auswahl leeren</Button
+                >Auswahl leeren</UButton
               >
             </div>
           </div>
           <div class="flex flex-wrap gap-1.5">
-            <Button
+            <UButton
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="!unreadPicked.length || actionBusy"
               @click="applyMarkRead"
-              >Als gelesen markieren</Button
+              >Als gelesen markieren</UButton
             >
-            <Button
+            <UButton
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="!readPicked.length || actionBusy"
               @click="applyMarkUnread"
-              >Als ungelesen</Button
+              >Als ungelesen</UButton
             >
-            <Button
+            <UButton
               v-if="pinnablePicked.length"
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="actionBusy"
               @click="applyPin(true)"
-              >Anpinnen</Button
+              >Anpinnen</UButton
             >
-            <Button
+            <UButton
               v-if="unpinnablePicked.length"
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="actionBusy"
               @click="applyPin(false)"
-              >Lösen</Button
+              >Lösen</UButton
             >
-            <Button
+            <UButton
               v-if="mutablePicked.length"
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="actionBusy"
               @click="applyMute(true)"
-              >Stummschalten</Button
+              >Stummschalten</UButton
             >
-            <Button
+            <UButton
               v-if="unmutablePicked.length"
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="actionBusy"
               @click="applyMute(false)"
-              >Ton an</Button
+              >Ton an</UButton
             >
-            <Button
+            <UButton
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="!archivablePicked.length || actionBusy"
               @click="applyArchive"
-              >{{ archive ? 'Aus Archiv holen' : 'Archivieren' }}</Button
+              >{{ archive ? 'Aus Archiv holen' : 'Archivieren' }}</UButton
             >
-            <Button
+            <UButton
               size="sm"
-              variant="destructive"
-              shape="pill"
+              color="error"
+              variant="solid"
+              class="rounded-full"
               :disabled="!picked.length || actionBusy"
               @click="pending = picked"
-              >Für mich löschen</Button
+              >Für mich löschen</UButton
             >
           </div>
         </div>
         <SearchField v-model="search" label="Chats durchsuchen" placeholder="Name oder Chat suchen" />
         <div class="flex flex-wrap gap-1.5" role="group" aria-label="Raumart filtern">
-          <Button
+          <UButton
             v-for="pill in roomKindPills"
             :key="pill.value"
             type="button"
             size="sm"
-            shape="pill"
-            :variant="roomKind === pill.value ? 'default' : 'outline'"
+            class="rounded-full"
+            :color="roomKind === pill.value ? 'primary' : 'neutral'"
+            :variant="roomKind === pill.value ? 'solid' : 'outline'"
             :aria-pressed="roomKind === pill.value"
             @click="roomKind = pill.value"
           >
             {{ pill.label }}
-          </Button>
+          </UButton>
         </div>
         <div class="flex flex-wrap gap-1.5">
-          <Button
+          <UButton
             size="sm"
-            shape="pill"
-            :variant="unread ? 'default' : 'outline'"
+            icon="i-lucide-mail"
+            class="rounded-full"
+            :color="unread ? 'primary' : 'neutral'"
+            :variant="unread ? 'solid' : 'outline'"
             :aria-pressed="unread"
             @click="unread = !unread"
           >
-            <Mail aria-hidden="true" /> Ungelesen
-          </Button>
-          <Button
+            Ungelesen
+          </UButton>
+          <UButton
             size="sm"
-            shape="pill"
-            :variant="archive ? 'default' : 'outline'"
+            icon="i-lucide-archive"
+            class="rounded-full"
+            :color="archive ? 'primary' : 'neutral'"
+            :variant="archive ? 'solid' : 'outline'"
             :aria-pressed="archive"
             @click="archive = !archive"
           >
-            <Archive aria-hidden="true" /> Archiv
-          </Button>
-          <Button
+            Archiv
+          </UButton>
+          <UButton
             size="sm"
-            shape="pill"
-            :variant="showFilters ? 'default' : 'outline'"
+            class="rounded-full"
+            :color="showFilters ? 'primary' : 'neutral'"
+            :variant="showFilters ? 'solid' : 'outline'"
             :aria-expanded="showFilters"
             @click="$emit('toggle-filters')"
-            >Filter</Button
+            >Filter</UButton
           >
-          <Button
+          <UButton
             v-if="hasActiveFilters"
             size="sm"
-            shape="pill"
+            color="neutral"
             variant="ghost"
+            icon="i-lucide-rotate-ccw"
+            class="rounded-full"
             @click="$emit('reset-filters')"
           >
-            <RotateCcw aria-hidden="true" />Zurücksetzen
-          </Button>
+            Zurücksetzen
+          </UButton>
         </div>
         <div v-if="showFilters" class="grid gap-1">
-          <Select v-model="category" aria-label="Gespräche nach Kategorie filtern">
-            <option value="">Alle Kategorien</option>
-            <option v-for="(label, kind) in categories" :key="kind" :value="kind">{{ label }}</option>
-          </Select>
-          <Select v-if="category" v-model="filterKey" aria-label="Gespräche eingrenzen">
-            <option value="">Alle Einträge</option>
-            <option v-for="[key, label] in choices" :key="key" :value="key">{{ label }}</option>
-          </Select>
+          <USelect
+            :model-value="toSelectValue(category)"
+            :items="categoryItems"
+            value-key="value"
+            label-key="label"
+            class="w-full"
+            aria-label="Gespräche nach Kategorie filtern"
+            @update:model-value="category = fromSelectValue($event)"
+          />
+          <USelect
+            v-if="category"
+            :model-value="toSelectValue(filterKey)"
+            :items="choiceItems"
+            value-key="value"
+            label-key="label"
+            class="w-full"
+            aria-label="Gespräche eingrenzen"
+            @update:model-value="filterKey = fromSelectValue($event)"
+          />
         </div>
         <p
           v-if="(showFilters || search.trim()) && rooms.length && !facetsLoaded"
@@ -398,7 +435,9 @@ function pendingTitle() {
           <template v-if="facetStatus === 'loading'">Filter werden geladen.</template>
           <template v-else
             >Zusatzfilter nicht verfügbar.
-            <Button variant="link" @click="$emit('retry-filters')">Erneut versuchen</Button></template
+            <UButton color="primary" variant="link" @click="$emit('retry-filters')"
+              >Erneut versuchen</UButton
+            ></template
           >
         </p>
         <p v-if="!pinsAvailable && rooms.length" role="status" class="text-xs text-muted-foreground">
@@ -434,18 +473,18 @@ function pendingTitle() {
         />
       </div>
     </template>
-    <Dialog
+    <UModal
       :open="pending.length > 0"
       title="Chat für mich löschen?"
       :description="pendingTitle() + ' wird nur für dich entfernt. Andere Teilnehmende behalten den Chat.'"
       @update:open="!$event && (pending = [])"
     >
       <template #footer>
-        <div class="flex justify-end gap-2">
-          <Button variant="outline" @click="pending = []">Abbrechen</Button>
-          <Button variant="destructive" @click="confirm">Chat für mich löschen</Button>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="outline" @click="pending = []">Abbrechen</UButton>
+          <UButton color="error" variant="solid" @click="confirm">Chat für mich löschen</UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </section>
 </template>

@@ -1,19 +1,4 @@
 <script lang="ts">
-import {
-  BookOpen,
-  CalendarCheck2,
-  CheckCircle2,
-  Coffee,
-  Heart,
-  HelpCircle,
-  Lightbulb,
-  PartyPopper,
-  Rocket,
-  Sparkles,
-  ThumbsUp,
-} from 'lucide-vue-next'
-import type { Component } from 'vue'
-
 export const STICKER_IDS = [
   'celebrate',
   'thumbsup',
@@ -35,22 +20,22 @@ export interface StickerDefinition {
   id: StickerId
   label: string
   tone: string
-  icon: Component
+  icon: string
 }
 
 export const STICKER_DEFS: readonly StickerDefinition[] = [
-  { id: 'celebrate', label: 'Geschafft!', tone: 'tone-pink', icon: PartyPopper },
-  { id: 'thumbsup', label: 'Super!', tone: 'tone-blue', icon: ThumbsUp },
-  { id: 'rocket', label: 'Los geht’s', tone: 'tone-lilac', icon: Rocket },
-  { id: 'coffee', label: 'Kaffeepause', tone: 'tone-peach', icon: Coffee },
-  { id: 'check', label: 'Erledigt', tone: 'tone-mint', icon: CheckCircle2 },
-  { id: 'thanks', label: 'Danke!', tone: 'tone-pink', icon: Heart },
-  { id: 'question', label: 'Kurze Frage', tone: 'tone-yellow', icon: HelpCircle },
-  { id: 'idea', label: 'Gute Idee', tone: 'tone-yellow', icon: Lightbulb },
-  { id: 'book', label: 'Lernstoff', tone: 'tone-blue', icon: BookOpen },
-  { id: 'calendar', label: 'Termin steht', tone: 'tone-mint', icon: CalendarCheck2 },
-  { id: 'heart', label: 'Klasse Team', tone: 'tone-peach', icon: Heart },
-  { id: 'sparkles', label: 'Highlight', tone: 'tone-lilac', icon: Sparkles },
+  { id: 'celebrate', label: 'Geschafft!', tone: 'tone-pink', icon: 'i-lucide-party-popper' },
+  { id: 'thumbsup', label: 'Super!', tone: 'tone-blue', icon: 'i-lucide-thumbs-up' },
+  { id: 'rocket', label: 'Los geht’s', tone: 'tone-lilac', icon: 'i-lucide-rocket' },
+  { id: 'coffee', label: 'Kaffeepause', tone: 'tone-peach', icon: 'i-lucide-coffee' },
+  { id: 'check', label: 'Erledigt', tone: 'tone-mint', icon: 'i-lucide-circle-check' },
+  { id: 'thanks', label: 'Danke!', tone: 'tone-pink', icon: 'i-lucide-heart' },
+  { id: 'question', label: 'Kurze Frage', tone: 'tone-yellow', icon: 'i-lucide-circle-help' },
+  { id: 'idea', label: 'Gute Idee', tone: 'tone-yellow', icon: 'i-lucide-lightbulb' },
+  { id: 'book', label: 'Lernstoff', tone: 'tone-blue', icon: 'i-lucide-book-open' },
+  { id: 'calendar', label: 'Termin steht', tone: 'tone-mint', icon: 'i-lucide-calendar-check-2' },
+  { id: 'heart', label: 'Klasse Team', tone: 'tone-peach', icon: 'i-lucide-heart' },
+  { id: 'sparkles', label: 'Highlight', tone: 'tone-lilac', icon: 'i-lucide-sparkles' },
 ]
 
 export const STICKER_MAP: ReadonlyMap<StickerId, StickerDefinition> = new Map(
@@ -75,11 +60,7 @@ export function formatChatBodyPreview(body: string | null | undefined): string {
 </script>
 
 <script setup lang="ts">
-import { Check, Copy, Ellipsis, Link2, Paperclip, Pencil, Reply, SmilePlus, Trash2 } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import Button from '~/components/ui/Button.vue'
-import Popover from '~/components/ui/Popover.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { chatTime, type ChatMessage } from '~/lib/chat-history'
 import { quickReactions } from '~/lib/chat-management'
 
@@ -199,9 +180,10 @@ function confirmRemove(mode: 'remove' | 'hide') {
       </header>
       <p v-if="message.deleted_at" class="italic text-muted-foreground">Nachricht gelöscht</p>
       <template v-else>
-        <Button
+        <UButton
           v-if="message.reply"
           type="button"
+          color="neutral"
           variant="ghost"
           :disabled="busy"
           class="h-auto w-full justify-start border-s-2 px-2 py-1 text-start text-xs text-muted-foreground"
@@ -212,7 +194,7 @@ function confirmRemove(mode: 'remove' | 'hide') {
             <strong>{{ message.reply.sender_name }}</strong>
             <span class="line-clamp-2">{{ formatChatBodyPreview(message.reply.body) }}</span></span
           >
-        </Button>
+        </UButton>
         <p v-if="message.mentions?.length" class="text-xs font-medium text-primary">
           {{ message.mentions.map((m) => '@' + m.display_name).join(' ') }}
         </p>
@@ -236,193 +218,217 @@ function confirmRemove(mode: 'remove' | 'hide') {
           <span
             class="relative grid size-14 place-items-center rounded-2xl bg-card/80 text-tone shadow-2xs ring-1 ring-tone/30"
           >
-            <component :is="sticker.icon" class="size-8" aria-hidden="true" />
+            <UIcon :name="sticker.icon" class="size-8" aria-hidden="true" />
           </span>
           <span class="relative text-xs font-semibold tracking-tight text-foreground">{{
             sticker.label
           }}</span>
         </div>
         <form v-if="editing" class="grid gap-2" @submit.prevent="submitInlineEdit">
-          <Textarea
+          <UTextarea
             v-model="editDraft"
-            rows="2"
+            :rows="2"
             maxlength="8000"
             aria-label="Nachricht bearbeiten"
             :disabled="busy || editSaving"
-            class="min-h-14"
+            class="w-full"
+            :ui="{ base: 'min-h-14 w-full' }"
             @keydown.escape.prevent="cancelInlineEdit"
           />
           <div class="flex flex-wrap justify-end gap-1.5">
-            <Button
+            <UButton
               type="button"
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy || editSaving"
               @click="cancelInlineEdit"
             >
               Abbrechen
-            </Button>
-            <Button
+            </UButton>
+            <UButton
               type="submit"
+              color="primary"
+              variant="solid"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy || editSaving || (!editDraft.trim() && !message.document_id)"
             >
               {{ editSaving ? 'Speichert …' : 'Speichern' }}
-            </Button>
+            </UButton>
           </div>
         </form>
         <p v-else-if="message.body" class="whitespace-pre-wrap">{{ message.body }}</p>
         <div v-if="!editing" class="flex flex-wrap items-center gap-1">
-          <Button
+          <UButton
             v-if="message.body && !sticker"
+            color="neutral"
             variant="ghost"
-            size="icon-sm"
-            shape="pill"
+            size="sm"
+            square
+            class="rounded-full"
+            :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
             aria-label="Nachrichtentext kopieren"
             title="Nachrichtentext kopieren"
             :disabled="busy"
             @click="copyBody"
-          >
-            <Check v-if="copied" aria-hidden="true" />
-            <Copy v-else aria-hidden="true" />
-          </Button>
-          <Button
+          />
+          <UButton
             v-if="canInlineEdit"
+            color="neutral"
             variant="ghost"
-            size="icon-sm"
-            shape="pill"
+            size="sm"
+            square
+            class="rounded-full"
+            icon="i-lucide-pencil"
             aria-label="Nachricht bearbeiten"
             title="Nachricht bearbeiten"
             :disabled="busy"
             @click="startInlineEdit"
-          >
-            <Pencil aria-hidden="true" />
-          </Button>
-          <Button
+          />
+          <UButton
             v-if="message.document_id"
+            color="neutral"
             variant="outline"
             size="sm"
+            icon="i-lucide-paperclip"
             :disabled="busy"
             @click="$emit('download', message.id)"
           >
-            <Paperclip aria-hidden="true" />Anhang laden
-          </Button>
-          <Button
+            Anhang laden
+          </UButton>
+          <UButton
             v-if="anchor === undefined"
+            color="neutral"
             variant="ghost"
             size="sm"
+            icon="i-lucide-reply"
             :disabled="busy"
             @click="$emit('reply', message.id)"
           >
-            <Reply aria-hidden="true" />Antworten
-          </Button>
-          <Popover v-if="anchor === undefined" v-model:open="reactOpen" align="start" class="w-auto p-1.5">
-            <template #trigger>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                shape="pill"
-                aria-label="Reaktion hinzufügen"
-                title="Reaktion hinzufügen"
-                :disabled="busy"
-              >
-                <SmilePlus aria-hidden="true" />
-              </Button>
+            Antworten
+          </UButton>
+          <UPopover
+            v-if="anchor === undefined"
+            v-model:open="reactOpen"
+            :content="{ align: 'start', side: 'bottom', sideOffset: 6 }"
+            :ui="{ content: 'w-auto p-1.5' }"
+          >
+            <UButton
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              square
+              class="rounded-full"
+              icon="i-lucide-smile-plus"
+              aria-label="Reaktion hinzufügen"
+              title="Reaktion hinzufügen"
+              :disabled="busy"
+            />
+            <template #content>
+              <div class="flex items-center gap-1" role="group" aria-label="Schnellreaktionen">
+                <UButton
+                  v-for="emoji in quickReactions"
+                  :key="emoji"
+                  :color="message.reactions.some((r) => r.emoji === emoji && r.mine) ? 'primary' : 'neutral'"
+                  :variant="message.reactions.some((r) => r.emoji === emoji && r.mine) ? 'soft' : 'ghost'"
+                  size="sm"
+                  square
+                  class="rounded-full"
+                  :aria-label="'Reaktion ' + emoji"
+                  :aria-pressed="message.reactions.some((r) => r.emoji === emoji && r.mine)"
+                  :disabled="busy"
+                  @click="pickReaction(emoji)"
+                >
+                  {{ emoji }}
+                </UButton>
+              </div>
             </template>
-            <div class="flex items-center gap-1" role="group" aria-label="Schnellreaktionen">
-              <Button
-                v-for="emoji in quickReactions"
-                :key="emoji"
-                :variant="message.reactions.some((r) => r.emoji === emoji && r.mine) ? 'tinted' : 'ghost'"
-                size="icon-sm"
-                shape="pill"
-                :aria-label="'Reaktion ' + emoji"
-                :aria-pressed="message.reactions.some((r) => r.emoji === emoji && r.mine)"
-                :disabled="busy"
-                @click="pickReaction(emoji)"
-              >
-                {{ emoji }}
-              </Button>
-            </div>
-          </Popover>
-          <Popover
+          </UPopover>
+          <UPopover
             v-if="anchor === undefined"
             v-model:open="deleteOpen"
-            align="end"
-            class="grid w-60 gap-2 p-3"
+            :content="{ align: 'end', side: 'bottom', sideOffset: 6 }"
+            :ui="{ content: 'grid w-60 gap-2 p-3' }"
           >
-            <template #trigger>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                shape="pill"
-                class="text-muted-foreground hover:text-destructive"
-                aria-label="Nachricht löschen"
-                title="Nachricht löschen"
-                :disabled="busy"
-              >
-                <Trash2 aria-hidden="true" />
-              </Button>
+            <UButton
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              square
+              class="rounded-full text-muted-foreground hover:text-destructive"
+              icon="i-lucide-trash-2"
+              aria-label="Nachricht löschen"
+              title="Nachricht löschen"
+              :disabled="busy"
+            />
+            <template #content>
+              <p class="text-xs text-muted-foreground">
+                {{
+                  canDeleteAll
+                    ? 'Diese Nachricht für alle löschen oder nur für dich ausblenden?'
+                    : 'Diese Nachricht für dich ausblenden?'
+                }}
+              </p>
+              <div class="flex flex-wrap justify-end gap-1.5">
+                <UButton color="neutral" variant="outline" size="sm" @click="deleteOpen = false"
+                  >Abbrechen</UButton
+                >
+                <UButton
+                  v-if="canDeleteAll"
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  :disabled="busy"
+                  @click="confirmRemove('hide')"
+                >
+                  Ausblenden
+                </UButton>
+                <UButton
+                  color="error"
+                  variant="solid"
+                  size="sm"
+                  :disabled="busy"
+                  @click="confirmRemove(canDeleteAll ? 'remove' : 'hide')"
+                >
+                  {{ canDeleteAll ? 'Löschen' : 'Ausblenden' }}
+                </UButton>
+              </div>
             </template>
-            <p class="text-xs text-muted-foreground">
-              {{
-                canDeleteAll
-                  ? 'Diese Nachricht für alle löschen oder nur für dich ausblenden?'
-                  : 'Diese Nachricht für dich ausblenden?'
-              }}
-            </p>
-            <div class="flex flex-wrap justify-end gap-1.5">
-              <Button variant="outline" size="sm" @click="deleteOpen = false">Abbrechen</Button>
-              <Button
-                v-if="canDeleteAll"
-                variant="outline"
-                size="sm"
-                :disabled="busy"
-                @click="confirmRemove('hide')"
-              >
-                Ausblenden
-              </Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                :disabled="busy"
-                @click="confirmRemove(canDeleteAll ? 'remove' : 'hide')"
-              >
-                {{ canDeleteAll ? 'Löschen' : 'Ausblenden' }}
-              </Button>
-            </div>
-          </Popover>
-          <Button
+          </UPopover>
+          <UButton
             v-if="anchor === undefined"
+            color="neutral"
             variant="ghost"
-            size="icon-sm"
-            shape="pill"
+            size="sm"
+            square
+            class="rounded-full"
+            icon="i-lucide-link-2"
             :disabled="busy"
             aria-label="Nachricht im Kontext öffnen"
             @click="$emit('context', message.id)"
-          >
-            <Link2 aria-hidden="true" />
-          </Button>
-          <Button
+          />
+          <UButton
             v-if="anchor === undefined"
+            color="neutral"
             variant="ghost"
-            size="icon-sm"
-            shape="pill"
+            size="sm"
+            square
+            class="rounded-full"
+            icon="i-lucide-ellipsis"
             aria-label="Nachrichtenaktionen"
             :disabled="busy"
             @click="$emit('options', message.id)"
-            ><Ellipsis aria-hidden="true"
-          /></Button>
+          />
         </div>
         <ul v-if="message.reactions.length" class="flex flex-wrap gap-1" aria-label="Reaktionen">
           <li v-for="reaction in message.reactions" :key="reaction.emoji">
-            <Button
+            <UButton
               size="sm"
-              shape="pill"
-              :variant="reaction.mine ? 'tinted' : 'outline'"
-              class="min-h-7 px-2.5 py-0.5 text-xs tabular-nums"
+              :color="reaction.mine ? 'primary' : 'neutral'"
+              :variant="reaction.mine ? 'soft' : 'outline'"
+              class="min-h-7 rounded-full px-2.5 py-0.5 text-xs tabular-nums"
               :aria-pressed="Boolean(reaction.mine)"
               :aria-label="`Reaktion ${reaction.emoji} (${reaction.count})`"
               :disabled="busy || anchor !== undefined"
@@ -430,7 +436,7 @@ function confirmRemove(mode: 'remove' | 'hide') {
             >
               <span>{{ reaction.emoji }}</span>
               <span>{{ reaction.count }}</span>
-            </Button>
+            </UButton>
           </li>
         </ul>
       </template>

@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
-import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, defineAsyncComponent, h, nextTick, ref, watch } from 'vue'
+import { USkeleton } from '#components'
 import { financeError, type FinanceError } from '~/lib/finance'
 import { reportOrganisations } from '~/lib/finance-reports'
 import { financeWorkspaceAccess, type FinanceRequest, type FinanceScope } from '~/lib/finance-routes'
+import { portalCardClass } from '~/lib/tones'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Skeleton from '~/components/ui/Skeleton.vue'
 
 const FinanceAnalytics = defineAsyncComponent({
   loader: () => import('~/components/templates/FinanceAnalytics.vue'),
-  loadingComponent: Skeleton,
+  loadingComponent: { render: () => h(USkeleton, { class: 'h-48 w-full rounded-xl' }) },
 })
 
 const props = defineProps<{
@@ -89,7 +87,11 @@ watch(
 )
 </script>
 <template>
-  <Card v-if="hasAnalyticsAccess" accent="yellow" class="rounded-2xl p-4">
+  <UCard
+    v-if="hasAnalyticsAccess"
+    :class="[portalCardClass({ accent: 'yellow' }), 'rounded-2xl']"
+    :ui="{ body: 'p-4' }"
+  >
     <section
       id="finance-analytics-export"
       ref="panel"
@@ -107,13 +109,25 @@ watch(
             Auswertung.
           </p>
         </div>
-        <Button v-if="canLecturerFinance" variant="tinted" shape="pill" as-child>
-          <RouterLink to="/admin/finance/analytics?view=lecturer">Abrechnung je Lehrkraft</RouterLink>
-        </Button>
+        <UButton
+          v-if="canLecturerFinance"
+          color="primary"
+          variant="soft"
+          to="/admin/finance/analytics?view=lecturer"
+          class="rounded-full ring-1 ring-inset ring-primary/25"
+        >
+          Abrechnung je Lehrkraft
+        </UButton>
       </div>
-      <Button v-if="!opened" variant="tinted" shape="pill" @click="opened = true"
-        >Auswertungsexport öffnen</Button
+      <UButton
+        v-if="!opened"
+        color="primary"
+        variant="soft"
+        class="rounded-full ring-1 ring-inset ring-primary/25"
+        @click="opened = true"
       >
+        Auswertungsexport öffnen
+      </UButton>
       <AsyncState v-else-if="loading" state="loading" />
       <AsyncState v-else-if="failure" :state="failure" @retry="retry++" />
       <FinanceAnalytics
@@ -125,5 +139,5 @@ watch(
         :request="request"
       />
     </section>
-  </Card>
+  </UCard>
 </template>

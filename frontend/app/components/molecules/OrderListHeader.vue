@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-vue-next'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
 
 defineProps<{
   receipt: string
@@ -19,45 +16,54 @@ const emit = defineEmits<{
 </script>
 <template>
   <header class="space-y-4 border-b border-hairline/80 surface-hero tone-peach p-5">
-    <Alert v-if="receipt" tone="info">{{ receipt }}</Alert>
+    <UAlert v-if="receipt" color="info" variant="soft" role="status" :title="receipt" />
     <div class="flex items-center justify-between gap-3">
       <h2 class="font-display text-xl font-semibold tracking-tight">Meine Aufträge</h2>
-      <Button
-        variant="tinted"
-        size="icon"
-        shape="pill"
+      <UButton
+        color="primary"
+        variant="soft"
+        size="sm"
+        square
+        icon="i-lucide-refresh-cw"
+        class="size-11 rounded-full"
         aria-label="Aufträge aktualisieren"
         @click="emit('refresh')"
-        ><RefreshCw aria-hidden="true"
-      /></Button>
+      />
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <Button
-        shape="pill"
-        :variant="month ? 'outline' : 'default'"
+      <UButton
+        :color="month ? 'neutral' : 'primary'"
+        :variant="month ? 'outline' : 'solid'"
+        class="rounded-full"
         :aria-pressed="!month"
         @click="emit('upcoming')"
-        >Bevorstehend</Button
+        >Bevorstehend</UButton
       >
-      <Button v-if="!month" variant="outline" shape="pill" @click="emit('move', 0)">Monatsansicht</Button>
+      <UButton v-if="!month" color="neutral" variant="outline" class="rounded-full" @click="emit('move', 0)"
+        >Monatsansicht</UButton
+      >
       <template v-else>
-        <Button
+        <UButton
+          color="neutral"
           variant="outline"
-          size="icon"
-          shape="pill"
+          size="sm"
+          square
+          icon="i-lucide-chevron-left"
+          class="size-11 rounded-full"
           aria-label="Vorheriger Monat"
           @click="emit('move', -1)"
-          ><ChevronLeft aria-hidden="true"
-        /></Button>
+        />
         <span class="font-display text-sm font-semibold" aria-live="polite">{{ monthLabel }}</span>
-        <Button
+        <UButton
+          color="neutral"
           variant="outline"
-          size="icon"
-          shape="pill"
+          size="sm"
+          square
+          icon="i-lucide-chevron-right"
+          class="size-11 rounded-full"
           aria-label="Nächster Monat"
           @click="emit('move', 1)"
-          ><ChevronRight aria-hidden="true"
-        /></Button>
+        />
       </template>
     </div>
     <SearchField v-model="query" label="Geladene Aufträge durchsuchen" placeholder="Auftrag suchen" />

@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
-import { FilePlus2, Plus } from 'lucide-vue-next'
-import { RouterLink } from 'vue-router'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
@@ -10,8 +8,6 @@ import FinanceLedgerToolbar from '~/components/molecules/FinanceLedgerToolbar.vu
 const FinanceSpending = defineAsyncComponent(() => import('~/components/organisms/FinanceSpending.vue'))
 const FinanceJournal = defineAsyncComponent(() => import('~/components/templates/FinanceJournal.vue'))
 const FinanceSettlement = defineAsyncComponent(() => import('~/components/templates/FinanceSettlement.vue'))
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
 import { ledgerSourceLabels, ledgerStatuses, useFinanceLedger } from '~/composables/useFinanceLedger'
 import type { FinanceRequest, FinanceScope } from '~/lib/finance-routes'
 
@@ -80,19 +76,28 @@ function onExportSelect(format: FinanceExportOption) {
         @saved="savedCustomer"
       />
       <template v-if="!linked">
-        <Alert v-if="saved" tone="success">Buchung gespeichert.</Alert>
-        <Button v-if="scope === 'personal' && !exportsOnly" variant="tinted" shape="pill" as-child>
-          <RouterLink to="/finance?invoice=new"
-            ><FilePlus2 aria-hidden="true" />Eigene Rechnung einreichen</RouterLink
-          >
-        </Button>
-        <Button
+        <UAlert v-if="saved" color="success" variant="soft" role="status" title="Buchung gespeichert." />
+        <UButton
+          v-if="scope === 'personal' && !exportsOnly"
+          color="primary"
+          variant="soft"
+          icon="i-lucide-file-plus-2"
+          to="/finance?invoice=new"
+          class="rounded-full ring-1 ring-inset ring-primary/25"
+        >
+          Eigene Rechnung einreichen
+        </UButton>
+        <UButton
           v-if="manager && source === 'customer' && !exportsOnly"
-          shape="pill"
+          color="primary"
+          variant="solid"
+          icon="i-lucide-plus"
+          class="rounded-full"
           :disabled="busy"
           @click="panel = 'new'"
-          ><Plus aria-hidden="true" />Kundenrechnung erfassen</Button
         >
+          Kundenrechnung erfassen
+        </UButton>
         <FinanceJournal v-if="canJournal && exportsOnly" />
         <FinanceSpending
           v-if="scope === 'company' && source === 'company'"

@@ -1,20 +1,14 @@
 <script setup lang="ts">
-import { Plus, Save, X } from 'lucide-vue-next'
+import { UCard } from '#components'
 import { computed, onMounted, ref, shallowRef, useId } from 'vue'
 import { z } from 'zod'
 import { editProfileAllowed, managedProfile, type Managed } from '~/lib/managed-account'
 import type { Person } from '~/lib/people-directory'
 import type { PeopleContext } from '~/lib/people-details'
 import { accessDenied, resolveCurrentSession, scopedRpc } from '~/lib/scoped-rpc'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import { validZone } from '../../../shared/courses/dates'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Input from '~/components/ui/Input.vue'
-import Label from '~/components/ui/Label.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 
 type TagField = 'languages' | 'labels'
@@ -74,6 +68,8 @@ const errorMessage = ref('')
 const noticeMessage = ref('')
 
 const zoneOptions = computed(() => Array.from(new Set([draft.value?.time_zone ?? 'UTC', 'UTC', ...zones])))
+const localeItems = [selectItem('Deutsch', 'de'), selectItem('English', 'en')]
+const zoneItems = computed(() => zoneOptions.value.map((zone) => selectItem(zone, zone)))
 const canSubmit = computed(() => !busy.value && Boolean(draft.value?.display_name.trim()))
 
 function cloneForm(value: FormState): FormState {
@@ -135,16 +131,16 @@ function updateField<K extends keyof FormState>(key: K, value: FormState[K]) {
   noticeMessage.value = ''
 }
 
-function updateDisplayName(value: string | undefined) {
-  updateField('display_name', value ?? '')
+function updateDisplayName(value: unknown) {
+  updateField('display_name', String(value ?? ''))
 }
 
-function updateLocale(value: string | undefined) {
-  updateField('locale', value === 'en' ? 'en' : 'de')
+function updateLocale(value: unknown) {
+  updateField('locale', fromSelectValue(value) === 'en' ? 'en' : 'de')
 }
 
-function updateTimeZone(value: string | undefined) {
-  updateField('time_zone', value ?? 'UTC')
+function updateTimeZone(value: unknown) {
+  updateField('time_zone', fromSelectValue(value) || 'UTC')
 }
 
 function normalizeTagList(values: readonly string[], limit: number, maxWidth: number): string[] {
@@ -389,89 +385,98 @@ onMounted(() => void load())
 
 <template>
   <component
-    :is="inDialog ? 'div' : Card"
-    v-bind="inDialog ? {} : { accent: 'mint' }"
-    :class="inDialog ? 'grid min-w-0 gap-4' : 'm-4 grid min-w-0 gap-4 rounded-2xl p-4 sm:p-5'"
+    :is="inDialog ? 'div' : UCard"
+    :class="inDialog ? 'grid min-w-0 gap-4' : [portalCardClass({ accent: 'mint' }), 'm-4']"
+    v-bind="inDialog ? {} : { ui: { body: 'grid min-w-0 gap-4 p-4 sm:p-5' } }"
   >
     <h3 v-if="!inDialog" class="font-display font-semibold">Kontoprofil bearbeiten</h3>
     <AsyncState v-if="!draft || failed" :state="failed ? 'unavailable' : 'loading'" @retry="load()" />
     <form v-else class="grid min-w-0 gap-4" :aria-busy="busy" @submit.prevent="save">
       <div class="grid min-w-0 gap-4 sm:grid-cols-2">
         <div class="grid min-w-0 gap-1.5 sm:col-span-2">
-          <Label :for="`${fieldId}-display-name`">Anzeigename</Label>
-          <Input
+          <label :for="`${fieldId}-display-name`" class="block text-sm font-medium leading-none">
+            Anzeigename
+          </label>
+          <UInput
             :id="`${fieldId}-display-name`"
             :model-value="draft.display_name"
             required
-            maxlength="120"
+            :maxlength="120"
             :disabled="busy"
+            class="w-full"
             @update:model-value="updateDisplayName"
           />
         </div>
 
         <div class="grid min-w-0 gap-1.5">
-          <Label :for="`${fieldId}-locale`">Sprache</Label>
-          <Select
+          <label :for="`${fieldId}-locale`" class="block text-sm font-medium leading-none">Sprache</label>
+          <USelect
             :id="`${fieldId}-locale`"
-            :model-value="draft.locale"
+            :model-value="toSelectValue(draft.locale)"
+            :items="localeItems"
+            value-key="value"
+            label-key="label"
             :disabled="busy"
+            class="w-full"
             @update:model-value="updateLocale"
-          >
-            <option value="de">Deutsch</option>
-            <option value="en">English</option>
-          </Select>
+          />
         </div>
 
         <div class="grid min-w-0 gap-1.5">
-          <Label :for="`${fieldId}-time-zone`">Zeitzone</Label>
-          <Select
+          <label :for="`${fieldId}-time-zone`" class="block text-sm font-medium leading-none">Zeitzone</label>
+          <USelect
             :id="`${fieldId}-time-zone`"
-            :model-value="draft.time_zone"
+            :model-value="toSelectValue(draft.time_zone)"
+            :items="zoneItems"
+            value-key="value"
+            label-key="label"
             :disabled="busy"
+            class="w-full"
             @update:model-value="updateTimeZone"
-          >
-            <option v-for="zone in zoneOptions" :key="zone" :value="zone">
-              {{ zone }}
-            </option>
-          </Select>
+          />
         </div>
 
         <template v-if="mode === 'full'">
           <div class="grid min-w-0 gap-1.5">
-            <Label :for="`${fieldId}-phone`">Telefon</Label>
-            <Input
+            <label :for="`${fieldId}-phone`" class="block text-sm font-medium leading-none">Telefon</label>
+            <UInput
               :id="`${fieldId}-phone`"
               :model-value="draft.phone"
               type="tel"
               autocomplete="tel"
-              maxlength="50"
+              :maxlength="50"
               :disabled="busy"
-              @update:model-value="(val) => updateField('phone', val ?? '')"
+              class="w-full"
+              @update:model-value="(val) => updateField('phone', String(val ?? ''))"
             />
           </div>
 
           <div class="grid min-w-0 gap-1.5">
-            <Label :for="`${fieldId}-country`">Land</Label>
-            <Input
+            <label :for="`${fieldId}-country`" class="block text-sm font-medium leading-none">Land</label>
+            <UInput
               :id="`${fieldId}-country`"
               :model-value="draft.country"
               autocomplete="country-name"
-              maxlength="100"
+              :maxlength="100"
               :disabled="busy"
-              @update:model-value="(val) => updateField('country', val ?? '')"
+              class="w-full"
+              @update:model-value="(val) => updateField('country', String(val ?? ''))"
             />
           </div>
 
           <div class="grid min-w-0 gap-1.5">
-            <Label :for="`${fieldId}-bio-de`">Kurzprofil (Deutsch)</Label>
-            <Textarea
+            <label :for="`${fieldId}-bio-de`" class="block text-sm font-medium leading-none">
+              Kurzprofil (Deutsch)
+            </label>
+            <UTextarea
               :id="`${fieldId}-bio-de`"
               :model-value="draft.bio_de"
-              rows="3"
-              maxlength="4000"
+              :rows="3"
+              :maxlength="4000"
               :disabled="busy"
               :aria-describedby="`${fieldId}-bio-de-count`"
-              @update:model-value="(val) => updateField('bio_de', val ?? '')"
+              class="w-full"
+              @update:model-value="(val) => updateField('bio_de', String(val ?? ''))"
             />
             <p :id="`${fieldId}-bio-de-count`" class="text-right text-xs text-muted-foreground tabular-nums">
               {{ draft.bio_de.length }} / 4000
@@ -479,15 +484,18 @@ onMounted(() => void load())
           </div>
 
           <div class="grid min-w-0 gap-1.5">
-            <Label :for="`${fieldId}-bio-en`">Kurzprofil (Englisch)</Label>
-            <Textarea
+            <label :for="`${fieldId}-bio-en`" class="block text-sm font-medium leading-none">
+              Kurzprofil (Englisch)
+            </label>
+            <UTextarea
               :id="`${fieldId}-bio-en`"
               :model-value="draft.bio_en"
-              rows="3"
-              maxlength="4000"
+              :rows="3"
+              :maxlength="4000"
               :disabled="busy"
               :aria-describedby="`${fieldId}-bio-en-count`"
-              @update:model-value="(val) => updateField('bio_en', val ?? '')"
+              class="w-full"
+              @update:model-value="(val) => updateField('bio_en', String(val ?? ''))"
             />
             <p :id="`${fieldId}-bio-en-count`" class="text-right text-xs text-muted-foreground tabular-nums">
               {{ draft.bio_en.length }} / 4000
@@ -496,65 +504,73 @@ onMounted(() => void load())
 
           <div class="grid min-w-0 gap-2 sm:col-span-2">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <Label :for="`${fieldId}-languages`">Unterrichtssprachen</Label>
+              <label :for="`${fieldId}-languages`" class="block text-sm font-medium leading-none">
+                Unterrichtssprachen
+              </label>
               <span class="text-xs text-muted-foreground tabular-nums">
                 {{ draft.languages.length }} / {{ MAX_LANGUAGES }}
               </span>
             </div>
             <div v-if="draft.languages.length" class="flex min-w-0 flex-wrap gap-2">
-              <Badge
+              <UBadge
                 v-for="(tag, index) in draft.languages"
                 :key="tag"
-                variant="secondary"
+                color="neutral"
+                variant="soft"
                 class="max-w-full gap-1 py-1 pr-1 pl-2.5 whitespace-normal"
               >
                 <span class="wrap-anywhere">{{ tag }}</span>
-                <Button
+                <UButton
                   type="button"
+                  color="neutral"
                   variant="ghost"
-                  size="icon-sm"
-                  shape="pill"
-                  class="size-5 text-muted-foreground hover:text-foreground"
+                  size="xs"
+                  square
+                  icon="i-lucide-x"
+                  class="min-h-5 size-5 rounded-full text-muted-foreground hover:text-foreground"
                   :aria-label="`${tag} entfernen`"
                   :disabled="busy"
                   @click="removeTag('languages', index)"
-                >
-                  <X class="size-3" aria-hidden="true" />
-                </Button>
-              </Badge>
+                />
+              </UBadge>
             </div>
             <div class="flex min-w-0 flex-col gap-2 sm:flex-row">
-              <Input
+              <UInput
                 :id="`${fieldId}-languages`"
                 v-model="languageInput"
                 :maxlength="MAX_LANGUAGE_WIDTH"
                 placeholder="z. B. Deutsch"
                 :disabled="busy"
-                class="flex-1"
+                class="min-w-0 flex-1"
                 @keydown.enter.prevent="addTag('languages')"
               />
-              <Button
+              <UButton
                 type="button"
+                color="neutral"
                 variant="outline"
-                shape="pill"
+                icon="i-lucide-plus"
+                class="rounded-full"
                 :disabled="busy || !languageInput.trim()"
                 @click="addTag('languages')"
               >
-                <Plus aria-hidden="true" />Hinzufügen
-              </Button>
+                Hinzufügen
+              </UButton>
             </div>
           </div>
 
           <div class="grid min-w-0 gap-1.5 sm:col-span-2">
-            <Label :for="`${fieldId}-experience`">Unterrichtserfahrung</Label>
-            <Textarea
+            <label :for="`${fieldId}-experience`" class="block text-sm font-medium leading-none">
+              Unterrichtserfahrung
+            </label>
+            <UTextarea
               :id="`${fieldId}-experience`"
               :model-value="draft.teaching_experience"
-              rows="4"
-              maxlength="4000"
+              :rows="4"
+              :maxlength="4000"
               :disabled="busy"
               :aria-describedby="`${fieldId}-experience-count`"
-              @update:model-value="(val) => updateField('teaching_experience', val ?? '')"
+              class="w-full"
+              @update:model-value="(val) => updateField('teaching_experience', String(val ?? ''))"
             />
             <p
               :id="`${fieldId}-experience-count`"
@@ -566,68 +582,102 @@ onMounted(() => void load())
 
           <div class="grid min-w-0 gap-2 sm:col-span-2">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <Label :for="`${fieldId}-labels`">Stichwörter / Labels</Label>
+              <label :for="`${fieldId}-labels`" class="block text-sm font-medium leading-none">
+                Stichwörter / Labels
+              </label>
               <span class="text-xs text-muted-foreground tabular-nums">
                 {{ draft.labels.length }} / {{ MAX_LABELS }}
               </span>
             </div>
             <div v-if="draft.labels.length" class="flex min-w-0 flex-wrap gap-2">
-              <Badge
+              <UBadge
                 v-for="(tag, index) in draft.labels"
                 :key="tag"
-                variant="info"
+                color="info"
+                variant="subtle"
                 class="max-w-full gap-1 py-1 pr-1 pl-2.5 whitespace-normal"
               >
                 <span class="wrap-anywhere">{{ tag }}</span>
-                <Button
+                <UButton
                   type="button"
+                  color="neutral"
                   variant="ghost"
-                  size="icon-sm"
-                  shape="pill"
-                  class="size-5 text-muted-foreground hover:text-foreground"
+                  size="xs"
+                  square
+                  icon="i-lucide-x"
+                  class="min-h-5 size-5 rounded-full text-muted-foreground hover:text-foreground"
                   :aria-label="`${tag} entfernen`"
                   :disabled="busy"
                   @click="removeTag('labels', index)"
-                >
-                  <X class="size-3" aria-hidden="true" />
-                </Button>
-              </Badge>
+                />
+              </UBadge>
             </div>
             <div class="flex min-w-0 flex-col gap-2 sm:flex-row">
-              <Input
+              <UInput
                 :id="`${fieldId}-labels`"
                 v-model="labelInput"
                 :maxlength="MAX_LABEL_WIDTH"
                 placeholder="z. B. Coaching"
                 :disabled="busy"
-                class="flex-1"
+                class="min-w-0 flex-1"
                 @keydown.enter.prevent="addTag('labels')"
               />
-              <Button
+              <UButton
                 type="button"
+                color="neutral"
                 variant="outline"
-                shape="pill"
+                icon="i-lucide-plus"
+                class="rounded-full"
                 :disabled="busy || !labelInput.trim()"
                 @click="addTag('labels')"
               >
-                <Plus aria-hidden="true" />Hinzufügen
-              </Button>
+                Hinzufügen
+              </UButton>
             </div>
           </div>
         </template>
       </div>
 
-      <Alert v-if="noticeMessage" tone="success">{{ noticeMessage }}</Alert>
-      <Alert v-if="errorMessage" tone="destructive">{{ errorMessage }}</Alert>
+      <UAlert
+        v-if="noticeMessage"
+        color="success"
+        variant="subtle"
+        role="status"
+        :description="noticeMessage"
+      />
+      <UAlert v-if="errorMessage" color="error" variant="subtle" role="alert" :description="errorMessage" />
 
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" shape="pill" :disabled="!canSubmit">
-          <Save aria-hidden="true" />Speichern
-        </Button>
-        <Button variant="outline" shape="pill" :disabled="busy" @click="load()">Neu laden</Button>
-        <Button type="button" variant="outline" shape="pill" :disabled="busy" @click="cancelEdit"
-          >Abbrechen</Button
+        <UButton
+          type="submit"
+          color="primary"
+          variant="solid"
+          icon="i-lucide-save"
+          class="rounded-full"
+          :disabled="!canSubmit"
         >
+          Speichern
+        </UButton>
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="load()"
+        >
+          Neu laden
+        </UButton>
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="cancelEdit"
+        >
+          Abbrechen
+        </UButton>
       </div>
     </form>
   </component>

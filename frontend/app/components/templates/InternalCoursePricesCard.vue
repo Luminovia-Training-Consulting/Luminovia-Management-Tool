@@ -1,16 +1,10 @@
 <script setup lang="ts">
+import type { TabsItem } from '@nuxt/ui'
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
-import { CalendarRange, FileJson, Plus, Trash2 } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Input from '~/components/ui/Input.vue'
-import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import type { CourseCursor } from '~/lib/course-library'
@@ -46,9 +40,9 @@ const rows = shallowRef<PricePeriod[]>([{ id: crypto.randomUUID(), from: '', to:
 const jsonText = ref('')
 let controller: AbortController | undefined
 
-const tabItems: readonly TabItem[] = [
-  { value: 'periods', label: 'Zeiträume' },
-  { value: 'json', label: 'JSON-Import' },
+const tabItems: TabsItem[] = [
+  { value: 'periods', slot: 'periods' as const, label: 'Zeiträume' },
+  { value: 'json', slot: 'json' as const, label: 'JSON-Import' },
 ]
 
 const openCount = computed(() => courses.value.filter((item) => item.existingAmount === null).length)
@@ -180,21 +174,21 @@ async function applyPreview(source: 'periods' | 'json') {
 </script>
 
 <template>
-  <Disclosure
+  <PortalDisclosure
     :open="open"
     label="Kundenpreise nach Zeitraum & JSON-Import"
     content-class="grid gap-4 p-4"
     @toggle="handleToggle"
   >
     <template #icon>
-      <CalendarRange class="size-4 text-primary" aria-hidden="true" />
+      <UIcon name="i-lucide-calendar-range" class="size-4 text-primary" aria-hidden="true" />
     </template>
     <template #summary>
       <span class="flex flex-wrap items-center gap-2">
         <span class="font-semibold">Kundenpreise nach Zeitraum &amp; JSON-Import</span>
-        <Badge v-if="loaded" :variant="openCount ? 'warning' : 'success'">
+        <UBadge v-if="loaded" :color="openCount ? 'warning' : 'success'" variant="subtle">
           {{ courses.length }} intern · {{ openCount }} ohne Preis
-        </Badge>
+        </UBadge>
       </span>
     </template>
 
@@ -205,16 +199,28 @@ async function applyPreview(source: 'periods' | 'json') {
 
       <AsyncState v-if="loading && !loaded" state="loading" />
       <div v-else-if="loadError" class="grid gap-2">
-        <Alert tone="destructive">{{ loadError }}</Alert>
-        <Button variant="outline" size="sm" class="justify-self-start" @click="fetchCourses()">
+        <UAlert color="error" variant="subtle" role="alert" :title="loadError" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="justify-self-start"
+          @click="fetchCourses()"
+        >
           Erneut laden
-        </Button>
+        </UButton>
       </div>
       <template v-else>
-        <Alert v-if="saveNotice" tone="success">{{ saveNotice }}</Alert>
-        <Alert v-if="saveError" tone="destructive">{{ saveError }}</Alert>
+        <UAlert v-if="saveNotice" color="success" variant="subtle" role="status" :title="saveNotice" />
+        <UAlert v-if="saveError" color="error" variant="subtle" role="alert" :title="saveError" />
 
-        <Tabs v-model="activeTab" :items="tabItems" label="Kundenpreise erfassen" class="grid gap-4">
+        <UTabs
+          :model-value="activeTab"
+          :items="tabItems"
+          aria-label="Kundenpreise erfassen"
+          class="grid gap-4"
+          @update:model-value="activeTab = $event === 'json' ? 'json' : 'periods'"
+        >
           <template #periods>
             <div class="grid gap-3">
               <div
@@ -224,8 +230,9 @@ async function applyPreview(source: 'periods' | 'json') {
               >
                 <label class="grid gap-1 text-xs font-medium text-muted-foreground">
                   Von (Zeitraum {{ index + 1 }})
-                  <Input
+                  <UInput
                     type="date"
+                    class="w-full"
                     :model-value="row.from"
                     :disabled="saving"
                     @update:model-value="updateRow(row.id, { from: String($event ?? '') })"
@@ -233,8 +240,9 @@ async function applyPreview(source: 'periods' | 'json') {
                 </label>
                 <label class="grid gap-1 text-xs font-medium text-muted-foreground">
                   Bis
-                  <Input
+                  <UInput
                     type="date"
+                    class="w-full"
                     :model-value="row.to"
                     :disabled="saving"
                     @update:model-value="updateRow(row.id, { to: String($event ?? '') })"
@@ -242,28 +250,36 @@ async function applyPreview(source: 'periods' | 'json') {
                 </label>
                 <label class="grid gap-1 text-xs font-medium text-muted-foreground">
                   Kundenpreis (EUR)
-                  <Input
+                  <UInput
                     type="text"
                     inputmode="decimal"
+                    class="w-full"
                     placeholder="z. B. 1800,00"
                     :model-value="row.amount"
                     :disabled="saving"
                     @update:model-value="updateRow(row.id, { amount: String($event ?? '') })"
                   />
                 </label>
-                <Button
+                <UButton
                   type="button"
-                  size="icon"
+                  size="sm"
+                  square
+                  color="neutral"
                   variant="ghost"
+                  icon="i-lucide-trash-2"
                   aria-label="Zeitraum entfernen"
                   :disabled="saving"
                   @click="removeRow(row.id)"
-                >
-                  <Trash2 class="size-4" aria-hidden="true" />
-                </Button>
+                />
               </div>
 
-              <Alert v-if="periodResult.error" tone="destructive">{{ periodResult.error }}</Alert>
+              <UAlert
+                v-if="periodResult.error"
+                color="error"
+                variant="subtle"
+                role="alert"
+                :title="periodResult.error"
+              />
               <p
                 v-else-if="periodResult.periods.length && periodPreview"
                 class="text-xs text-muted-foreground"
@@ -276,18 +292,25 @@ async function applyPreview(source: 'periods' | 'json') {
               </p>
 
               <div class="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" size="sm" :disabled="saving" @click="addPeriod">
-                  <Plus class="size-4" aria-hidden="true" />
+                <UButton
+                  type="button"
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  icon="i-lucide-plus"
+                  :disabled="saving"
+                  @click="addPeriod"
+                >
                   Zeitraum hinzufügen
-                </Button>
-                <Button
+                </UButton>
+                <UButton
                   type="button"
                   size="sm"
                   :disabled="saving || !periodPreview?.changes.length"
                   @click="applyPreview('periods')"
                 >
                   {{ saving ? 'Wird gespeichert …' : 'Preise übernehmen' }}
-                </Button>
+                </UButton>
               </div>
             </div>
           </template>
@@ -295,11 +318,18 @@ async function applyPreview(source: 'periods' | 'json') {
           <template #json>
             <div class="grid gap-3">
               <div class="flex flex-wrap items-center gap-2">
-                <Button type="button" variant="outline" size="sm" :disabled="saving" @click="insertExample">
-                  <FileJson class="size-4" aria-hidden="true" />
+                <UButton
+                  type="button"
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  icon="i-lucide-file-json"
+                  :disabled="saving"
+                  @click="insertExample"
+                >
                   Beispiel einfügen
-                </Button>
-                <FilePicker
+                </UButton>
+                <PortalFilePicker
                   label="JSON-Datei wählen"
                   accept=".json,application/json"
                   :disabled="saving"
@@ -309,16 +339,22 @@ async function applyPreview(source: 'periods' | 'json') {
 
               <label class="grid gap-1 text-xs font-medium text-muted-foreground">
                 Zeiträume als JSON (Felder: from/von, to/bis, amount/kundenpreis)
-                <Textarea
+                <UTextarea
                   v-model="jsonText"
-                  rows="6"
+                  :rows="6"
                   placeholder='[{"from":"2026-01-01","to":"2026-06-30","amount":1800}]'
-                  class="font-mono text-xs"
+                  class="w-full font-mono text-xs"
                   :disabled="saving"
                 />
               </label>
 
-              <Alert v-if="jsonResult?.error" tone="destructive">{{ jsonResult.error }}</Alert>
+              <UAlert
+                v-if="jsonResult?.error"
+                color="error"
+                variant="subtle"
+                role="alert"
+                :title="jsonResult.error"
+              />
               <template v-else-if="jsonPreview">
                 <p class="text-xs text-muted-foreground">
                   {{ jsonPreview.changes.length }} Kurse zugeordnet ·
@@ -339,7 +375,7 @@ async function applyPreview(source: 'periods' | 'json') {
                 </ul>
               </template>
 
-              <Button
+              <UButton
                 type="button"
                 size="sm"
                 class="justify-self-start"
@@ -347,10 +383,10 @@ async function applyPreview(source: 'periods' | 'json') {
                 @click="applyPreview('json')"
               >
                 {{ saving ? 'Wird gespeichert …' : 'JSON übernehmen &amp; speichern' }}
-              </Button>
+              </UButton>
             </div>
           </template>
-        </Tabs>
+        </UTabs>
         <p v-if="loadingMore" role="status" class="text-xs text-muted-foreground">
           Weitere Durchführungen werden geladen …
         </p>
@@ -360,5 +396,5 @@ async function applyPreview(source: 'periods' | 'json') {
         />
       </template>
     </template>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

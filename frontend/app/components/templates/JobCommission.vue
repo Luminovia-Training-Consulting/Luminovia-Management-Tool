@@ -8,13 +8,15 @@ import { invalidateDomainQueries } from '~/lib/query-client'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 const JobSplitCorrection = defineAsyncComponent(() => import('~/components/templates/JobSplitCorrection.vue'))
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
-import Input from '~/components/ui/Input.vue'
+import { selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{ job: JobDetail; internal: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
+const priceModeItems: PortalSelectItem[] = [
+  selectItem('Prozentanteil', 'percent'),
+  selectItem('Fest je Unterrichtstag', 'daily'),
+  selectItem('Fester Gesamtanteil', 'fixed'),
+]
 const open = ref(false),
   draft = ref<PriceDraft>(),
   confirm = ref(false),
@@ -38,23 +40,36 @@ function submit() {
   if (!quote.value || !d || !confirm.value) return
   void run((rpc, p) => savePrice(rpc, p, d), done)
 }
-function changeMode() {
-  if (draft.value) draft.value.share = ''
+function onModeChange(value: unknown) {
+  if (!draft.value || (value !== 'percent' && value !== 'daily' && value !== 'fixed')) return
+  if (draft.value.mode !== value) {
+    draft.value.mode = value
+    draft.value.share = ''
+  }
 }
 </script>
 <template>
-  <Card accent="peach" class="grid gap-3 rounded-2xl text-sm wrap-anywhere">
-    <Button
-      variant="tinted"
-      shape="pill"
-      class="justify-self-start"
+  <UCard
+    :class="[portalCardClass({ accent: 'peach' }), 'text-sm wrap-anywhere']"
+    :ui="{ body: 'grid gap-3' }"
+  >
+    <UButton
+      color="primary"
+      variant="soft"
+      class="justify-self-start rounded-full"
       :aria-expanded="open"
       :disabled="busy"
       @click="open = !open"
-      >Preise und Honorare</Button
+      >Preise und Honorare</UButton
     >
     <template v-if="open">
-      <Alert v-if="saved" tone="success">Preisänderung gespeichert.</Alert>
+      <UAlert
+        v-if="saved"
+        color="success"
+        variant="subtle"
+        role="status"
+        title="Preisänderung gespeichert."
+      />
       <AsyncState v-if="!data" :state="state" @retry="retry++" />
       <template v-else>
         <p v-if="job.capacity > 1" class="text-xs text-muted-foreground tabular-nums">
@@ -117,27 +132,30 @@ function changeMode() {
           </p>
         </div>
         <p v-if="!data.unlocked" class="text-muted-foreground">Der Kundenpreis ist gesperrt.</p>
-        <Button
+        <UButton
           v-else-if="!draft"
-          variant="accent"
-          shape="pill"
-          class="justify-self-start"
+          color="neutral"
+          variant="outline"
+          class="justify-self-start rounded-full border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
           @click="draft = initialPrice(data)"
-          >Preis konfigurieren</Button
+          >Preis konfigurieren</UButton
         >
         <fieldset v-else class="grid gap-3" :disabled="busy">
           <FieldLabel
             :label="`${job.rate_unit === 'fixed_total' ? 'Kundenpreis gesamt' : 'Kundenpreis je Einheit'} (${job.currency})`"
           >
-            <Input v-model="draft.gross" inputmode="decimal" />
+            <UInput v-model="draft.gross" class="w-full" inputmode="decimal" />
           </FieldLabel>
           <template v-if="internal">
             <FieldLabel label="Preismodell">
-              <Select v-model="draft.mode" @change="changeMode">
-                <option value="percent">Prozentanteil</option>
-                <option value="daily">Fest je Unterrichtstag</option>
-                <option value="fixed">Fester Gesamtanteil</option>
-              </Select>
+              <USelect
+                :model-value="draft.mode"
+                :items="priceModeItems"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+                @update:model-value="onModeChange"
+              />
             </FieldLabel>
             <FieldLabel
               :label="`Plattformanteil (${draft.mode === 'percent' ? '%' : job.currency})`"
@@ -150,7 +168,7 @@ function changeMode() {
                   : undefined
               "
             >
-              <Input v-model="draft.share" inputmode="decimal" />
+              <UInput v-model="draft.share" class="w-full" inputmode="decimal" />
             </FieldLabel>
           </template>
           <div
@@ -170,18 +188,26 @@ function changeMode() {
             </p>
           </div>
           <p v-else class="text-muted-foreground">Preis, Einheit und Plattformanteil prüfen.</p>
-          <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+          <UAlert v-if="error" color="error" variant="subtle" role="alert" :title="error" />
           <div class="flex flex-wrap gap-2">
-            <Button v-if="!confirm" shape="pill" :disabled="!quote" @click="confirm = true"
-              >Preis prüfen</Button
+            <UButton v-if="!confirm" class="rounded-full" :disabled="!quote" @click="confirm = true"
+              >Preis prüfen</UButton
             >
-            <Button v-else variant="brand" shape="pill" :disabled="!quote" @click="submit"
-              >Preisänderung bestätigen</Button
+            <UButton
+              v-else
+              color="primary"
+              variant="solid"
+              class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+              :disabled="!quote"
+              @click="submit"
+              >Preisänderung bestätigen</UButton
             >
-            <Button variant="outline" shape="pill" @click="draft = undefined">Abbrechen</Button>
+            <UButton color="neutral" variant="outline" class="rounded-full" @click="draft = undefined"
+              >Abbrechen</UButton
+            >
           </div>
         </fieldset>
       </template>
     </template>
-  </Card>
+  </UCard>
 </template>

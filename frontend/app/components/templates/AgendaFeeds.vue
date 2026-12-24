@@ -1,17 +1,10 @@
 <script setup lang="ts">
-import { Check, Copy } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRuntimeConfig } from '#app'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { subscriptions, subscriptionKey, rotateFeed, revokeFeed, type Subscription } from '~/lib/agenda-tools'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const config = useRuntimeConfig().public
@@ -27,6 +20,11 @@ const url = ref('')
 const copied = ref(false)
 const copyError = ref('')
 const statusFilter = ref<'all' | 'active' | 'revoked'>('active')
+const statusFilterItems: Array<{ label: string; value: 'all' | 'active' | 'revoked' }> = [
+  { label: 'Aktive', value: 'active' },
+  { label: 'Widerrufene', value: 'revoked' },
+  { label: 'Alle', value: 'all' },
+]
 const feedSearch = ref('')
 const selectedIds = shallowRef<string[]>([])
 let key: ReturnType<typeof subscriptionKey> | undefined
@@ -159,47 +157,64 @@ function replay() {
 <template>
   <div class="grid gap-3 text-sm">
     <CourseFeedback :notice="notice" :warning="warning" @reload="refresh" />
-    <Button v-if="warning && mode === 'save'" variant="outline" @click="replay"
-      >Unverändert erneut senden</Button
+    <UButton
+      v-if="warning && mode === 'save'"
+      type="button"
+      color="neutral"
+      variant="outline"
+      class="rounded-full"
+      @click="replay"
+      >Unverändert erneut senden</UButton
     >
     <template v-if="url">
       <p>
         Dieser persönliche Link ist nur jetzt sichtbar. Wer ihn kennt, kann deinen Kalender abrufen. Bewahre
         ihn vertraulich auf.
       </p>
-      <label
-        >Abo-Adresse<Input
+      <label class="grid gap-1"
+        >Abo-Adresse<UInput
           :model-value="url"
           readonly
           autocomplete="off"
           @focus="($event.target as HTMLInputElement).select()"
       /></label>
       <div class="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" @click="copyUrl">
-          <Check v-if="copied" class="size-4" aria-hidden="true" />
-          <Copy v-else class="size-4" aria-hidden="true" />
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
+          @click="copyUrl"
+        >
           {{ copied ? 'Kopiert' : 'Adresse kopieren' }}
-        </Button>
-        <Button @click="reset">Adresse ausblenden</Button>
+        </UButton>
+        <UButton type="button" color="primary" variant="solid" class="rounded-full" @click="reset"
+          >Adresse ausblenden</UButton
+        >
       </div>
-      <Alert v-if="copyError" tone="destructive">{{ copyError }}</Alert>
+      <UAlert v-if="copyError" color="error" variant="subtle" role="alert" :description="copyError" />
     </template>
     <AsyncState v-else-if="!value" :state="status" @retry="reload" />
     <fieldset v-else :disabled="busy || !!warning" class="grid min-w-0 gap-4">
       <form v-if="mode" class="grid gap-3" @submit.prevent="submit">
         <template v-if="mode === 'save'">
-          <label>Bezeichnung<Input v-model="label" required maxlength="80" /></label>
-          <Checkbox v-model="personal">Private Termine einschließen</Checkbox>
+          <label class="grid gap-1">Bezeichnung<UInput v-model="label" required maxlength="80" /></label>
+          <UCheckbox v-model="personal" label="Private Termine einschließen" />
           <p v-if="selected">Die bisherige Adresse wird ungültig.</p>
         </template>
         <p v-else>Das Abo „{{ label }}“ und den Zugriff über diese Adresse widerrufen?</p>
-        <Button type="submit">{{
+        <UButton type="submit" color="primary" variant="solid" class="rounded-full">{{
           mode === 'revoke' ? 'Abo widerrufen' : selected ? 'Adresse ersetzen' : 'Abo erstellen'
-        }}</Button>
-        <Button variant="outline" @click="reset">Abbrechen</Button>
+        }}</UButton>
+        <UButton type="button" color="neutral" variant="outline" class="rounded-full" @click="reset"
+          >Abbrechen</UButton
+        >
       </form>
       <template v-else>
-        <Button @click="choose('save')">Neues Kalenderabo</Button>
+        <UButton type="button" color="primary" variant="solid" class="rounded-full" @click="choose('save')"
+          >Neues Kalenderabo</UButton
+        >
         <div v-if="value.length" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
           <SearchField
             v-if="value.length > 3"
@@ -207,11 +222,13 @@ function replay() {
             label="Kalenderabos durchsuchen"
             placeholder="Bezeichnung suchen"
           />
-          <Select v-model="statusFilter" aria-label="Abo-Status filtern">
-            <option value="active">Aktive</option>
-            <option value="revoked">Widerrufene</option>
-            <option value="all">Alle</option>
-          </Select>
+          <USelect
+            v-model="statusFilter"
+            :items="statusFilterItems"
+            value-key="value"
+            label-key="label"
+            aria-label="Abo-Status filtern"
+          />
         </div>
         <div
           v-if="hasActiveFiltered"
@@ -220,42 +237,54 @@ function replay() {
           <span class="font-medium text-muted-foreground tabular-nums"
             >{{ selectedActiveFeeds.length }} ausgewählt</span
           >
-          <Button size="sm" variant="outline" shape="pill" @click="selectAllActive">Alle aktiven</Button>
-          <Button
-            v-if="selectedActiveFeeds.length"
+          <UButton
+            type="button"
             size="sm"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            @click="selectAllActive"
+            >Alle aktiven</UButton
+          >
+          <UButton
+            v-if="selectedActiveFeeds.length"
+            type="button"
+            size="sm"
+            color="neutral"
             variant="ghost"
-            shape="pill"
+            class="rounded-full"
             @click="clearSelection"
           >
             Auswahl aufheben
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="selectedActiveFeeds.length"
+            type="button"
             size="sm"
-            variant="destructive"
-            shape="pill"
+            color="error"
+            variant="solid"
+            class="rounded-full"
             @click="bulkRevoke"
           >
             Widerrufen ({{ selectedActiveFeeds.length }})
-          </Button>
+          </UButton>
         </div>
         <p v-if="!filteredFeeds.length">Keine passenden Kalenderabos.</p>
         <article v-for="row in filteredFeeds" :key="row.id" class="grid gap-2 border-t pt-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex min-w-0 items-center gap-2">
-              <Checkbox
+              <UCheckbox
                 v-if="!row.revoked_at"
-                class="min-h-6 shrink-0 gap-0"
+                class="min-h-6 shrink-0"
                 :model-value="selectedIds.includes(row.id)"
                 :aria-label="row.label + ' auswählen'"
-                @update:model-value="toggleSelect(row.id, Boolean($event))"
+                @update:model-value="toggleSelect(row.id, $event === true)"
               />
               <h3 class="wrap-anywhere font-semibold">{{ row.label }}</h3>
             </div>
-            <Badge :variant="row.revoked_at ? 'neutral' : 'success'">
+            <UBadge :color="row.revoked_at ? 'neutral' : 'success'" variant="subtle">
               {{ row.revoked_at ? 'Widerrufen' : 'Aktiv' }}
-            </Badge>
+            </UBadge>
           </div>
           <p class="text-muted-foreground">
             {{ row.include_private ? 'Mit privaten Terminen' : 'Nur Aufträge' }} ·
@@ -266,8 +295,23 @@ function replay() {
             }}
           </p>
           <div v-if="!row.revoked_at" class="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" @click="choose('save', row)">Adresse erneuern</Button
-            ><Button variant="ghost" size="sm" @click="choose('revoke', row)">Widerrufen</Button>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              class="rounded-full"
+              @click="choose('save', row)"
+              >Adresse erneuern</UButton
+            ><UButton
+              type="button"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              class="rounded-full"
+              @click="choose('revoke', row)"
+              >Widerrufen</UButton
+            >
           </div>
         </article>
       </template>

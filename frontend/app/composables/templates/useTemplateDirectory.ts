@@ -7,10 +7,17 @@ import { useSessionRoles } from '~/composables/useSessionRoles'
 import { membershipCompanies } from '~/lib/company-contracts'
 import { companyLimit } from '~/lib/company-directory'
 import { canManageTemplates, mayPlan, planCompanies } from '~/lib/course-planning'
+import { downloadCsv } from '~/lib/csv-export'
 import { deCollator } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
 import { fetchPortalQuery, invalidateDomainQueries } from '~/lib/query-client'
 import { portableExport, saveJson } from '~/lib/exchange-export'
+import {
+  deleteFilterPreset,
+  loadFilterPresets,
+  saveFilterPreset,
+  type FilterPreset,
+} from '~/lib/saved-presets'
 import {
   readTemplates,
   templateLimit,
@@ -45,6 +52,29 @@ export type BulkTemplateDeleteItem = {
   plan?: TemplatePlan
   linkedCount: number
   status: 'pending' | 'blocked' | 'deleted' | 'denied' | 'failed'
+}
+
+export type TemplateStatusFilter = 'all' | 'active' | 'archived'
+export type TemplateExamFilter = 'all' | 'required' | 'optional'
+export type TemplateSortBy = 'title' | 'status' | 'owner'
+
+export type TemplateFilterPreset = {
+  search: string
+  status: TemplateStatusFilter
+  exam: TemplateExamFilter
+  owner: string
+  sort: TemplateSortBy
+}
+
+export type TemplateArchiveConfirm = {
+  targets: CourseTemplate[]
+  archived: boolean
+}
+
+export type TemplateFilterChip = {
+  key: string
+  label: string
+  clear: () => void
 }
 
 /** Manages course template listing, filtering, selection, duplication, and guarded deletion workflows. */
@@ -653,6 +683,362 @@ export function useTemplateDirectory(initialSearch?: () => string) {
 
   const actorId = computed(() => session.value?.user.id ?? '')
 
+  // --- Filters, sort & saved presets ---
+  const statusFilter = ref<TemplateStatusFilter>('all')
+  const examFilter = ref<TemplateExamFilter>('all')
+  const ownerFilter = ref('all')
+  const sortBy = ref<TemplateSortBy>('title')
+
+  const presetScope = 'template-directory'
+  const filterPresets = shallowRef<FilterPreset<TemplateFilterPreset>[]>([])
+
+  watch(
+    actorId,
+    (id) => {
+      filterPresets.value = id ? loadFilterPresets<TemplateFilterPreset>(presetScope, id) : []
+    },
+    { immediate: true },
+  )
+
+  function saveCurrentPreset(name: string) {
+    const trimmed = name.trim()
+    if (!trimmed || !actorId.value) return
+    filterPresets.value = saveFilterPreset<TemplateFilterPreset>(presetScope, actorId.value, trimmed, {
+      search: search.value,
+      status: statusFilter.value,
+      exam: examFilter.value,
+      owner: ownerFilter.value,
+      sort: sortBy.value,
+    })
+  }
+
+  function applyPreset(preset: FilterPreset<TemplateFilterPreset>) {
+    search.value = preset.filters.search
+    statusFilter.value = preset.filters.status
+    examFilter.value = preset.filters.exam
+    ownerFilter.value = preset.filters.owner
+    sortBy.value = preset.filters.sort
+  }
+
+  function removePreset(id: string) {
+    if (!actorId.value) return
+    filterPresets.value = deleteFilterPreset<TemplateFilterPreset>(presetScope, actorId.value, id)
+  }
+
+  const ownerOptions = computed(() => {
+    const seen = new Map<string, string>()
+    for (const row of rows.value) {
+      if (row.owner_organisation_id) {
+        seen.set(row.owner_organisation_id, owners.value.get(row.owner_organisation_id) ?? 'Unternehmen')
+      }
+    }
+    return [...seen.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+  })
+
+  const hasPlatformTemplates = computed(() => rows.value.some((row) => !row.owner_organisation_id))
+
+  const filteredListItems = computed(() => {
+    const matched = listItems.value.filter((item) => {
+      const row = item.row
+      if (statusFilter.value === 'active' && row.archived_at) return false
+      if (statusFilter.value === 'archived' && !row.archived_at) return false
+      if (examFilter.value === 'required' && !row.exam_required) return false
+      if (examFilter.value === 'optional' && row.exam_required) return false
+      if (ownerFilter.value === 'platform' && row.owner_organisation_id) return false
+      if (
+        ownerFilter.value !== 'all' &&
+        ownerFilter.value !== 'platform' &&
+        row.owner_organisation_id !== ownerFilter.value
+      ) {
+        return false
+      }
+      return true
+    })
+    return [...matched].sort((a, b) => {
+      if (sortBy.value === 'status') {
+        const aArch = a.row.archived_at ? 1 : 0
+        const bArch = b.row.archived_at ? 1 : 0
+        if (aArch !== bArch) return aArch - bArch
+      } else if (sortBy.value === 'owner') {
+        const aOwner = a.row.owner_organisation_id
+          ? (owners.value.get(a.row.owner_organisation_id) ?? 'Unternehmen')
+          : 'Plattform'
+        const bOwner = b.row.owner_organisation_id
+          ? (owners.value.get(b.row.owner_organisation_id) ?? 'Unternehmen')
+          : 'Plattform'
+        const cmp = aOwner.localeCompare(bOwner, 'de')
+        if (cmp !== 0) return cmp
+      }
+      return templateName(a.row).localeCompare(templateName(b.row), 'de')
+    })
+  })
+  const filteredVisible = computed(() => filteredListItems.value.map((item) => item.row))
+
+  const activeFilters = computed<TemplateFilterChip[]>(() => {
+    const pills: TemplateFilterChip[] = []
+    if (search.value.trim()) {
+      pills.push({ key: 'search', label: `Suche: ${search.value.trim()}`, clear: () => (search.value = '') })
+    }
+    if (statusFilter.value !== 'all') {
+      pills.push({
+        key: 'status',
+        label: `Status: ${statusFilter.value === 'active' ? 'Aktiv' : 'Archiviert'}`,
+        clear: () => (statusFilter.value = 'all'),
+      })
+    }
+    if (examFilter.value !== 'all') {
+      pills.push({
+        key: 'exam',
+        label: `Prüfung: ${examFilter.value === 'required' ? 'Mit Prüfung' : 'Ohne Prüfung'}`,
+        clear: () => (examFilter.value = 'all'),
+      })
+    }
+    if (ownerFilter.value !== 'all') {
+      const label =
+        ownerFilter.value === 'platform'
+          ? 'Plattform'
+          : (owners.value.get(ownerFilter.value) ?? 'Unternehmen')
+      pills.push({
+        key: 'owner',
+        label: `Eigentümer: ${label}`,
+        clear: () => (ownerFilter.value = 'all'),
+      })
+    }
+    if (sortBy.value !== 'title') {
+      pills.push({
+        key: 'sort',
+        label: `Sortierung: ${sortBy.value === 'status' ? 'Status' : 'Eigentümer'}`,
+        clear: () => (sortBy.value = 'title'),
+      })
+    }
+    return pills
+  })
+
+  function clearFilter(key: string) {
+    activeFilters.value.find((pill) => pill.key === key)?.clear()
+  }
+
+  function resetAllFilters() {
+    search.value = ''
+    statusFilter.value = 'all'
+    examFilter.value = 'all'
+    ownerFilter.value = 'all'
+    sortBy.value = 'title'
+  }
+
+  // --- Duplicate template prompt ---
+  const duplicateTarget = shallowRef<CourseTemplate>()
+
+  function openDuplicate(row: CourseTemplate) {
+    duplicateTarget.value = row
+  }
+
+  function closeDuplicate() {
+    if (!duplicating.value) duplicateTarget.value = undefined
+  }
+
+  async function submitDuplicate(title: string) {
+    const target = duplicateTarget.value
+    if (!target || duplicating.value) return
+    const ok = await duplicateTemplate(target, title)
+    if (ok) duplicateTarget.value = undefined
+  }
+
+  // --- Archive confirmation dialog ---
+  const archiveConfirm = shallowRef<TemplateArchiveConfirm>()
+
+  function openArchiveConfirm(targets: CourseTemplate[], archived: boolean) {
+    if (!targets.length || saving.value) return
+    archiveConfirm.value = { targets, archived }
+  }
+
+  function closeArchiveConfirm() {
+    if (!saving.value) archiveConfirm.value = undefined
+  }
+
+  async function confirmArchiveAction() {
+    const pendingArchive = archiveConfirm.value
+    if (!pendingArchive || saving.value) return
+    archiveConfirm.value = undefined
+    const result = await archiveTemplates(pendingArchive.targets, pendingArchive.archived)
+    if (result.updated > 0) {
+      clearSelection()
+      bulkMode.value = false
+    }
+  }
+
+  // --- CSV export ---
+  function exportTemplatesCsv(selectedOnly = false) {
+    const source = selectedOnly
+      ? filteredVisible.value.filter((row) => selectedIds.value.has(row.id))
+      : filteredVisible.value
+    if (!source.length) return
+    const data = source.map((row) => [
+      templateName(row),
+      row.owner_organisation_id
+        ? (owners.value.get(row.owner_organisation_id) ?? 'Unternehmen')
+        : 'Plattform',
+      row.archived_at ? 'Archiviert' : 'Aktiv',
+      row.exam_required ? 'Mit Prüfung' : 'Ohne Prüfung',
+      row.id,
+    ])
+    downloadCsv(
+      selectedOnly ? 'luminovia-kursvorlagen-auswahl.csv' : 'luminovia-kursvorlagen.csv',
+      ['Titel', 'Eigentümer', 'Status', 'Prüfung', 'Vorlagen-ID'],
+      data,
+    )
+  }
+
+  // --- Multi-select bulk actions (admin & management) ---
+  const canBulkSelect = computed(() => canBulkManage.value && (bulkMode.value || rows.value.length > 0))
+  const bulkMode = ref(false)
+  const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+  const lastSelectedId = ref('')
+  const bulkDialogOpen = ref(false)
+  const bulkLoading = ref(false)
+  const bulkItems = shallowRef<BulkTemplateDeleteItem[]>([])
+  const bulkNotice = ref('')
+
+  const selectedTemplates = computed(() =>
+    listItems.value.filter((item) => selectedIds.value.has(item.row.id)),
+  )
+  const selectedTemplateRows = computed(() => selectedTemplates.value.map((item) => item.row))
+  const selectedActiveTemplates = computed(() =>
+    selectedTemplates.value.filter((item) => !item.row.archived_at).map((item) => item.row),
+  )
+  const selectedArchivedTemplates = computed(() =>
+    selectedTemplates.value.filter((item) => !!item.row.archived_at).map((item) => item.row),
+  )
+  const selectedRemovableTargets = computed(() =>
+    selectedTemplates.value.filter((item) => item.removable).map((item) => item.row),
+  )
+  const showBulkBar = computed(() => canBulkManage.value && (bulkMode.value || selectedIds.value.size > 0))
+
+  watch(bulkMode, (enabled) => {
+    if (!enabled) clearSelection()
+  })
+  watch(retry, () => {
+    clearSelection()
+  })
+
+  function openEdit(row: CourseTemplate) {
+    select(row)
+    editor.value = 'edit'
+  }
+
+  function toggleSelect(id: string, shiftKey = false) {
+    const next = new Set(selectedIds.value)
+    const shouldSelect = !next.has(id)
+    if (shiftKey && lastSelectedId.value && lastSelectedId.value !== id) {
+      const ordered = filteredListItems.value.map((item) => item.row.id)
+      const startIdx = ordered.indexOf(lastSelectedId.value)
+      const endIdx = ordered.indexOf(id)
+      if (startIdx >= 0 && endIdx >= 0) {
+        const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx]
+        for (let i = from; i <= to; i++) {
+          const rangeId = ordered[i]
+          if (!rangeId) continue
+          if (shouldSelect) next.add(rangeId)
+          else next.delete(rangeId)
+        }
+        selectedIds.value = next
+        lastSelectedId.value = id
+        return
+      }
+    }
+    if (shouldSelect) next.add(id)
+    else next.delete(id)
+    selectedIds.value = next
+    lastSelectedId.value = id
+  }
+
+  function selectAllVisible() {
+    selectedIds.value = new Set(filteredListItems.value.map((item) => item.row.id))
+  }
+
+  function clearSelection() {
+    selectedIds.value = new Set()
+    lastSelectedId.value = ''
+  }
+
+  function exitBulkMode() {
+    bulkMode.value = false
+    clearSelection()
+  }
+
+  async function runBulkDuplicate() {
+    const targets = selectedTemplateRows.value
+    if (!targets.length || saving.value || duplicating.value) return
+    const result = await duplicateTemplates(targets)
+    if (result.created > 0) {
+      clearSelection()
+      bulkMode.value = false
+    }
+  }
+
+  async function runBulkJsonExport() {
+    const targets = selectedTemplateRows.value
+    if (!targets.length || exporting.value) return
+    await exportTemplatesJson(targets)
+  }
+
+  function requestBulkArchive(archived: boolean) {
+    const targets = archived ? selectedActiveTemplates.value : selectedArchivedTemplates.value
+    if (!targets.length || saving.value) return
+    openArchiveConfirm(targets, archived)
+  }
+
+  async function openBulkDelete() {
+    const targets = selectedRemovableTargets.value
+    if (!targets.length || saving.value) return
+    bulkDialogOpen.value = true
+    bulkLoading.value = true
+    bulkNotice.value = ''
+    bulkItems.value = []
+    try {
+      bulkItems.value = await reviewBulkTemplates(targets)
+    } finally {
+      bulkLoading.value = false
+    }
+  }
+
+  function closeBulkDelete() {
+    if (!saving.value) bulkDialogOpen.value = false
+  }
+
+  async function executeBulkDelete(acknowledgedFlag: boolean, confirmText: string) {
+    const hasConfirmable = bulkItems.value.some((item) => item.status === 'pending' && item.plan)
+    if (
+      bulkLoading.value ||
+      saving.value ||
+      !hasConfirmable ||
+      !acknowledgedFlag ||
+      confirmText.trim() !== 'DELETE'
+    ) {
+      return
+    }
+    const result = await confirmBulkTemplates(bulkItems.value, acknowledgedFlag, confirmText)
+    bulkItems.value = result.items
+    if (result.failed === 0) {
+      bulkDialogOpen.value = false
+      clearSelection()
+      bulkMode.value = false
+    } else {
+      bulkNotice.value = `${result.deleted} gelöscht, ${result.failed} fehlgeschlagen.`
+    }
+  }
+
+  function handleBulkMenu(key: string) {
+    if (key === 'duplicate') void runBulkDuplicate()
+    else if (key === 'json') void runBulkJsonExport()
+    else if (key === 'csv') exportTemplatesCsv(true)
+    else if (key === 'archive') requestBulkArchive(true)
+    else if (key === 'restore') requestBulkArchive(false)
+    else if (key === 'delete') void openBulkDelete()
+  }
+
   return {
     actorId,
     permissions,
@@ -703,5 +1089,48 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     archiveTemplates,
     reviewBulkTemplates,
     confirmBulkTemplates,
+    statusFilter,
+    examFilter,
+    ownerFilter,
+    sortBy,
+    filterPresets,
+    saveCurrentPreset,
+    applyPreset,
+    removePreset,
+    ownerOptions,
+    hasPlatformTemplates,
+    filteredListItems,
+    filteredVisible,
+    activeFilters,
+    clearFilter,
+    resetAllFilters,
+    duplicateTarget,
+    openDuplicate,
+    closeDuplicate,
+    submitDuplicate,
+    archiveConfirm,
+    openArchiveConfirm,
+    closeArchiveConfirm,
+    confirmArchiveAction,
+    exportTemplatesCsv,
+    canBulkSelect,
+    bulkMode,
+    selectedIds,
+    bulkDialogOpen,
+    bulkLoading,
+    bulkItems,
+    bulkNotice,
+    selectedActiveTemplates,
+    selectedArchivedTemplates,
+    selectedRemovableTargets,
+    showBulkBar,
+    openEdit,
+    toggleSelect,
+    selectAllVisible,
+    clearSelection,
+    exitBulkMode,
+    closeBulkDelete,
+    executeBulkDelete,
+    handleBulkMenu,
   }
 }

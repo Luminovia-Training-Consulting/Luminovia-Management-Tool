@@ -1,15 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { BookPlus, Check, Copy, GraduationCap, Hash, Trash2, UserRoundCog } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
 import type { AssignableCourse, ManagedParticipant, ParticipantClassOption } from '~/lib/company-participants'
 import { formatDateDe, getDateTimeFormatter } from '~/lib/format-cache'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 
 const props = defineProps<{
   participant: ManagedParticipant
@@ -69,6 +64,10 @@ const classChanged = computed(() => (classChoice.value || null) !== props.partic
 const referenceChanged = computed(
   () => (referenceInput.value.trim() || null) !== props.participant.company_reference,
 )
+const classItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Keine Klasse', ''),
+  ...props.classes.map((option) => selectItem(option.name, option.id)),
+])
 
 function toggleCourse(runId: string, checked: boolean) {
   if (checked) {
@@ -104,41 +103,42 @@ function formatStart(value: string | null, timeZone: string) {
       <div class="grid min-w-0 gap-1.5 wrap-anywhere">
         <strong class="font-semibold">{{ participant.display_name }}</strong>
         <div class="flex flex-wrap items-center gap-1.5">
-          <Badge variant="outline" class="tabular-nums">{{ participant.luminovia_user_id }}</Badge>
-          <Button
+          <UBadge color="neutral" variant="outline" class="tabular-nums">{{
+            participant.luminovia_user_id
+          }}</UBadge>
+          <UButton
             v-if="participant.luminovia_user_id"
             type="button"
-            size="icon-sm"
+            size="sm"
+            square
+            color="neutral"
             variant="ghost"
-            shape="pill"
+            :icon="copiedId ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="size-9 min-h-9 rounded-full"
             aria-label="Benutzer-ID kopieren"
             @click="copyUserId"
-          >
-            <Check v-if="copiedId" class="size-3.5" aria-hidden="true" />
-            <Copy v-else class="size-3.5" aria-hidden="true" />
-          </Button>
-          <Badge v-if="participant.class_name" variant="secondary">
-            <GraduationCap class="size-3.5" aria-hidden="true" />
+          />
+          <UBadge v-if="participant.class_name" color="neutral" variant="soft" icon="i-lucide-graduation-cap">
             {{ participant.class_name }}
-          </Badge>
-          <Badge v-if="participant.company_reference" variant="info">
-            <Hash class="size-3.5" aria-hidden="true" />
+          </UBadge>
+          <UBadge v-if="participant.company_reference" color="info" variant="subtle" icon="i-lucide-hash">
             {{ participant.company_reference }}
-          </Badge>
+          </UBadge>
           <span class="text-xs text-muted-foreground">Beitritt am {{ joinedLabel }}</span>
         </div>
       </div>
-      <Button
+      <UButton
         size="sm"
+        color="neutral"
         variant="outline"
+        icon="i-lucide-user-round-cog"
         class="justify-self-start"
         :aria-expanded="expanded"
         :disabled="busy"
         @click="expanded = !expanded"
       >
-        <UserRoundCog class="size-4" aria-hidden="true" />
         {{ expanded ? 'Schließen' : 'Verwalten' }}
-      </Button>
+      </UButton>
     </div>
 
     <div v-if="expanded" class="grid min-w-0 gap-4 rounded-lg border border-hairline bg-surface-muted/30 p-3">
@@ -146,44 +146,62 @@ function formatStart(value: string | null, timeZone: string) {
         <form class="grid gap-2" @submit.prevent="emit('setClass', classChoice || null)">
           <label class="grid gap-1 text-sm">
             <span class="font-medium">Klasse zuordnen</span>
-            <Select v-model="classChoice" :disabled="busy">
-              <option value="">Keine Klasse</option>
-              <option v-for="option in classes" :key="option.id" :value="option.id">
-                {{ option.name }}
-              </option>
-            </Select>
+            <USelect
+              :model-value="toSelectValue(classChoice)"
+              :items="classItems"
+              value-key="value"
+              label-key="label"
+              class="w-full"
+              :disabled="busy"
+              @update:model-value="classChoice = fromSelectValue($event)"
+            />
           </label>
           <div class="flex flex-wrap gap-2">
-            <Button type="submit" size="sm" variant="outline" :disabled="busy || !classChanged">
-              <Check class="size-4" aria-hidden="true" />
+            <UButton
+              type="submit"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-check"
+              :disabled="busy || !classChanged"
+            >
               Klasse speichern
-            </Button>
+            </UButton>
           </div>
         </form>
 
         <form class="grid gap-2" @submit.prevent="emit('setReference', referenceInput.trim() || null)">
           <label class="grid gap-1 text-sm">
             <span class="font-medium">Interne Referenz</span>
-            <Input
+            <UInput
               v-model="referenceInput"
+              class="w-full"
               maxlength="64"
               placeholder="z. B. Personalnummer oder Kostenstelle"
               :disabled="busy"
             />
           </label>
           <div class="flex flex-wrap gap-2">
-            <Button type="submit" size="sm" variant="outline" :disabled="busy || !referenceChanged">
-              Referenz speichern
-            </Button>
-            <Button
-              v-if="participant.company_reference"
+            <UButton
+              type="submit"
               size="sm"
+              color="neutral"
+              variant="outline"
+              :disabled="busy || !referenceChanged"
+            >
+              Referenz speichern
+            </UButton>
+            <UButton
+              v-if="participant.company_reference"
+              type="button"
+              size="sm"
+              color="neutral"
               variant="ghost"
               :disabled="busy"
               @click="emit('setReference', null)"
             >
               Referenz löschen
-            </Button>
+            </UButton>
           </div>
         </form>
       </div>
@@ -191,15 +209,16 @@ function formatStart(value: string | null, timeZone: string) {
       <div v-if="lmsEnabled" class="grid gap-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <strong class="font-medium">In Kurse einschreiben</strong>
-          <Button
+          <UButton
             size="sm"
+            color="neutral"
             variant="outline"
+            icon="i-lucide-book-plus"
             :disabled="busy || coursesLoading"
             @click="emit('loadCourses', courseSearch, false)"
           >
-            <BookPlus class="size-4" aria-hidden="true" />
             {{ courses ? 'Kurse aktualisieren' : 'Verfügbare Kurse laden' }}
-          </Button>
+          </UButton>
         </div>
         <template v-if="courses">
           <form
@@ -213,27 +232,35 @@ function formatStart(value: string | null, timeZone: string) {
               placeholder="Kurstitel"
               :disabled="busy || coursesLoading"
             />
-            <Button type="submit" size="sm" variant="outline" :disabled="busy || coursesLoading">
+            <UButton
+              type="submit"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :disabled="busy || coursesLoading"
+            >
               Suchen
-            </Button>
+            </UButton>
           </form>
           <p v-if="!courses.length" class="text-xs text-muted-foreground">
             Keine weiteren verfügbaren Kurse gefunden.
           </p>
           <ul v-else class="divide-y rounded-lg border border-hairline bg-card px-3">
             <li v-for="course in courses" :key="course.run_id" class="flex items-start gap-2 py-2">
-              <Checkbox
+              <UCheckbox
                 :model-value="selectedRuns.includes(course.run_id)"
                 :disabled="busy"
-                @update:model-value="toggleCourse(course.run_id, Boolean($event))"
+                @update:model-value="toggleCourse(course.run_id, $event === true)"
               >
-                <span class="grid gap-0.5 text-sm wrap-anywhere">
-                  <span class="font-medium">{{ course.title }}</span>
-                  <span v-if="course.starts_at" class="text-xs text-muted-foreground">
-                    {{ formatStart(course.starts_at, course.time_zone) }} · {{ course.time_zone }}
+                <template #label>
+                  <span class="grid gap-0.5 text-sm wrap-anywhere">
+                    <span class="font-medium">{{ course.title }}</span>
+                    <span v-if="course.starts_at" class="text-xs text-muted-foreground">
+                      {{ formatStart(course.starts_at, course.time_zone) }} · {{ course.time_zone }}
+                    </span>
                   </span>
-                </span>
-              </Checkbox>
+                </template>
+              </UCheckbox>
             </li>
           </ul>
           <InfiniteSentinel
@@ -241,9 +268,9 @@ function formatStart(value: string | null, timeZone: string) {
             @visible="emit('loadCourses', courseSearch, true)"
           />
           <div v-if="courses.length" class="flex flex-wrap gap-2">
-            <Button size="sm" :disabled="busy || !selectedRuns.length" @click="submitCourses">
+            <UButton size="sm" :disabled="busy || !selectedRuns.length" @click="submitCourses">
               Ausgewählte Kurse zuweisen ({{ selectedRuns.length }})
-            </Button>
+            </UButton>
           </div>
         </template>
       </div>
@@ -253,24 +280,30 @@ function formatStart(value: string | null, timeZone: string) {
           <span class="text-xs text-muted-foreground">
             Verknüpfung mit {{ participant.display_name }} wirklich aufheben?
           </span>
-          <Button size="sm" variant="destructive" :disabled="busy" @click="emit('remove')">
+          <UButton size="sm" color="error" variant="solid" :disabled="busy" @click="emit('remove')">
             Entfernen bestätigen
-          </Button>
-          <Button size="sm" variant="ghost" :disabled="busy" @click="confirmingRemove = false">
+          </UButton>
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            :disabled="busy"
+            @click="confirmingRemove = false"
+          >
             Abbrechen
-          </Button>
+          </UButton>
         </template>
-        <Button
+        <UButton
           v-else
           size="sm"
+          color="error"
           variant="ghost"
-          class="text-danger"
+          icon="i-lucide-trash-2"
           :disabled="busy"
           @click="confirmingRemove = true"
         >
-          <Trash2 class="size-4" aria-hidden="true" />
           Aus Unternehmen entfernen
-        </Button>
+        </UButton>
       </div>
     </div>
   </div>

@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref } from 'vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Select from '~/components/ui/Select.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import CourseSessionFields from '~/components/molecules/CourseSessionFields.vue'
 import type { CreatorSnapshot, CreatorOptions } from '~/lib/course-creator'
 import type { SlotDraft } from '~/lib/course-planning'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 const props = defineProps<{
   options: CreatorOptions
   academy: boolean
@@ -35,6 +31,20 @@ const organisation = computed(() =>
   props.options.organisations.find((item) => item.id === run.value.organisation_id),
 )
 const selected = computed(() => templates.value.find((item) => item.id === run.value.template_id))
+const organisationItems = computed(() => [
+  selectItem(props.academy ? 'Bitte auswählen' : 'Ohne Organisation', '', props.academy),
+  ...props.options.organisations.map((row) => selectItem(row.name, row.id)),
+])
+const templateItems = computed(() => [
+  selectItem('Neue Vorlage anlegen', ''),
+  ...templates.value.map((row) => selectItem(row.title, row.id)),
+])
+const deliveryItems = [selectItem('Online', 'online'), selectItem('Vor Ort', 'onsite')]
+const languageItems = [
+  selectItem('Nicht festgelegt', ''),
+  selectItem('Deutsch', 'de'),
+  selectItem('Englisch', 'en'),
+]
 const validContent = computed(
   () =>
     (!run.value.organisation_id ? !props.academy : !!organisation.value) &&
@@ -54,9 +64,20 @@ const slots = computed<SlotDraft[]>({
       ...('source' in item && typeof item.source === 'string' ? { source_session_id: item.source } : {}),
     }))),
 })
-function organisationChanged() {
+function organisationChanged(value: unknown) {
+  run.value.organisation_id = fromSelectValue(value)
   run.value.template_id = ''
   run.value.operational_preset = null
+}
+function updateDelivery(value: unknown) {
+  if (value === 'online' || value === 'onsite') {
+    run.value.delivery_type = value
+    overrideDelivery()
+  }
+}
+function updateLanguage(value: unknown) {
+  const next = fromSelectValue(value)
+  if (next === '' || next === 'de' || next === 'en') run.value.teaching_language = next
 }
 function overrideDelivery() {
   if (run.value.operational_preset) run.value.operational_preset.apply_delivery = false
@@ -71,78 +92,90 @@ function change() {
     <p class="text-muted-foreground" role="status">Schritt {{ step + 1 }} von 3 · {{ steps[step] }}</p>
     <fieldset class="grid min-w-0 gap-3" :disabled="locked">
       <template v-if="step === 0">
-        <Disclosure v-if="academy" label="Organisation oder Vorlage suchen">
+        <PortalDisclosure v-if="academy" label="Organisation oder Vorlage suchen">
           <div class="mt-2 grid gap-2">
-            <label>Organisation suchen<Input v-model="org" maxlength="120" /></label
-            ><label>Vorlage suchen<Input v-model="title" maxlength="120" /></label
-            ><Button variant="outline" @click="emit('search', org, title)">Auswahl laden</Button>
+            <label class="grid gap-1"
+              >Organisation suchen<UInput v-model="org" :maxlength="120" class="w-full" /></label
+            ><label class="grid gap-1"
+              >Vorlage suchen<UInput v-model="title" :maxlength="120" class="w-full" /></label
+            ><UButton color="neutral" variant="outline" @click="emit('search', org, title)"
+              >Auswahl laden</UButton
+            >
           </div>
-        </Disclosure>
+        </PortalDisclosure>
         <InfiniteSentinel
           v-if="(options.companyCursor || options.templateCursor) && !locked && !saving"
           @visible="emit('search', '', '')"
         />
         <label class="grid gap-1"
-          >Organisation<Select
-            v-model="run.organisation_id"
+          >Organisation<USelect
+            :model-value="toSelectValue(run.organisation_id)"
+            :items="organisationItems"
             :disabled="enquiry"
             :required="academy"
-            @change="organisationChanged"
-            ><option value="" :disabled="academy">
-              {{ academy ? 'Bitte auswählen' : 'Ohne Organisation' }}
-            </option>
-            <option v-for="row in options.organisations" :key="row.id" :value="row.id">
-              {{ row.name }}
-            </option></Select
-          ></label
-        >
+            class="w-full"
+            @update:model-value="organisationChanged"
+        /></label>
         <p v-if="enquiry" class="text-muted-foreground">
           Die Organisation stammt aus der Anfrage und bleibt fest zugeordnet.
         </p>
         <label class="grid gap-1"
-          >Vorlage<Select v-model="run.template_id"
-            ><option value="">Neue Vorlage anlegen</option>
-            <option v-for="row in templates" :key="row.id" :value="row.id">{{ row.title }}</option></Select
-          ></label
-        >
+          >Vorlage<USelect
+            :model-value="toSelectValue(run.template_id)"
+            :items="templateItems"
+            class="w-full"
+            @update:model-value="run.template_id = fromSelectValue($event)"
+        /></label>
         <p v-if="(run.template_id && !selected) || (run.organisation_id && !organisation)" role="alert">
           Die gespeicherte Auswahl ist nicht geladen. Bitte prüfen.
         </p>
         <template v-if="!run.template_id">
           <label class="grid gap-1"
-            >Kurstitel<Input v-model="content.title" maxlength="200" required
+            >Kurstitel<UInput v-model="content.title" :maxlength="200" required class="w-full"
           /></label>
           <label class="grid gap-1"
-            >Beschreibung<Textarea v-model="content.description" maxlength="12000"
+            >Beschreibung<UTextarea v-model="content.description" :maxlength="12000" class="w-full"
           /></label>
-          <label class="grid gap-1">Lehrplan<Textarea v-model="content.syllabus" maxlength="30000" /></label>
           <label class="grid gap-1"
-            >Voraussetzungen<Textarea v-model="content.prerequisites" maxlength="8000"
+            >Lehrplan<UTextarea v-model="content.syllabus" :maxlength="30000" class="w-full"
+          /></label>
+          <label class="grid gap-1"
+            >Voraussetzungen<UTextarea v-model="content.prerequisites" :maxlength="8000" class="w-full"
           /></label>
         </template>
       </template>
       <template v-else-if="step === 1">
         <slot />
         <label class="grid gap-1"
-          >Zeitzone<Input v-model="run.time_zone" required placeholder="Europe/Berlin"
+          >Zeitzone<UInput v-model="run.time_zone" required placeholder="Europe/Berlin" class="w-full"
         /></label>
         <label class="grid gap-1"
-          >Format<Select v-model="run.delivery_type" @change="overrideDelivery"
-            ><option value="online">Online</option>
-            <option value="onsite">Vor Ort</option></Select
-          ></label
-        >
-        <label class="grid gap-1"
-          >Veranstaltungsort<Input v-model="run.venue" maxlength="500" @input="overrideDelivery"
+          >Format<USelect
+            :model-value="run.delivery_type"
+            :items="deliveryItems"
+            class="w-full"
+            @update:model-value="updateDelivery"
         /></label>
         <label class="grid gap-1"
-          >Unterrichtssprache<Select v-model="run.teaching_language"
-            ><option value="">Nicht festgelegt</option>
-            <option value="de">Deutsch</option>
-            <option value="en">Englisch</option></Select
-          ></label
-        >
-        <Checkbox v-if="!academy" v-model="run.exam_required">Prüfung erforderlich</Checkbox>
+          >Veranstaltungsort<UInput
+            v-model="run.venue"
+            :maxlength="500"
+            class="w-full"
+            @input="overrideDelivery"
+        /></label>
+        <label class="grid gap-1"
+          >Unterrichtssprache<USelect
+            :model-value="toSelectValue(run.teaching_language)"
+            :items="languageItems"
+            class="w-full"
+            @update:model-value="updateLanguage"
+        /></label>
+        <UCheckbox
+          v-if="!academy"
+          :model-value="Boolean(run.exam_required)"
+          label="Prüfung erforderlich"
+          @update:model-value="run.exam_required = $event === true"
+        />
         <CourseSessionFields v-model="slots" :time-zone="run.time_zone" :disabled="locked" />
       </template>
       <template v-else>
@@ -161,9 +194,13 @@ function change() {
         <p>Der Kurs bleibt bis zur Veröffentlichung ein Entwurf.</p>
       </template>
       <div class="flex flex-wrap gap-2">
-        <Button v-if="step" variant="outline" @click="step--">Zurück</Button>
-        <Button type="submit" :disabled="!validContent">{{ step === 2 ? 'Kurs anlegen' : 'Weiter' }}</Button>
-        <Button variant="ghost" :disabled="saving" @click="emit('save')">Entwurf speichern</Button>
+        <UButton v-if="step" color="neutral" variant="outline" @click="step--">Zurück</UButton>
+        <UButton type="submit" color="primary" variant="solid" :disabled="!validContent">{{
+          step === 2 ? 'Kurs anlegen' : 'Weiter'
+        }}</UButton>
+        <UButton color="neutral" variant="ghost" :disabled="saving" @click="emit('save')"
+          >Entwurf speichern</UButton
+        >
       </div>
     </fieldset>
     <p role="status" class="text-muted-foreground">{{ status }}</p>

@@ -1,14 +1,8 @@
 <script setup lang="ts">
-import { Download, X } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import {
@@ -41,6 +35,18 @@ const search = ref(''),
   filter = ref(''),
   localQuery = ref(''),
   rsvpFilter = ref<'all' | 'pending' | 'accepted' | 'tentative' | 'declined' | 'withdrawn'>('all')
+type RsvpFilterValue = typeof rsvpFilter.value
+const ownRsvpFilterItems: Array<{ label: string; value: RsvpFilterValue }> = [
+  { label: 'Alle Antworten', value: 'all' },
+  { label: 'Offen', value: 'pending' },
+  { label: 'Zugesagt', value: 'accepted' },
+  { label: 'Vielleicht', value: 'tentative' },
+  { label: 'Abgesagt', value: 'declined' },
+]
+const manageRsvpFilterItems: Array<{ label: string; value: RsvpFilterValue }> = [
+  ...ownRsvpFilterItems,
+  { label: 'Zurückgezogen', value: 'withdrawn' },
+]
 const pages = shallowRef<Cursor[]>([])
 const selectedIds = shallowRef<string[]>([])
 const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
@@ -58,10 +64,13 @@ const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
 watch(value, () => {
   selectedIds.value = []
 })
-function badgeVariant(statusKey: string, withdrawn = false) {
+function badgeColor(
+  statusKey: string,
+  withdrawn = false,
+): 'neutral' | 'success' | 'error' | 'info' | 'warning' {
   if (withdrawn) return 'neutral'
   if (statusKey === 'accepted') return 'success'
-  if (statusKey === 'declined') return 'destructive'
+  if (statusKey === 'declined') return 'error'
   if (statusKey === 'tentative') return 'info'
   return 'warning'
 }
@@ -286,29 +295,47 @@ function exportIcs() {
     <fieldset v-else :disabled="busy || !!warning" class="grid min-w-0 gap-4">
       <template v-if="value.kind === 'manage'">
         <form class="grid gap-2" @submit.prevent="search = filter.trim()">
-          <label
-            >Name oder Benutzercode<Input v-model="filter" required minlength="2" maxlength="100" /></label
-          ><Button type="submit" :disabled="filter.trim().length < 2">Person suchen</Button>
+          <label class="grid gap-1"
+            >Name oder Benutzercode<UInput v-model="filter" required minlength="2" maxlength="100" /></label
+          ><UButton
+            type="submit"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
+            :disabled="filter.trim().length < 2"
+            >Person suchen</UButton
+          >
         </form>
         <p v-if="search && !value.found.length">Keine weiteren Treffer.</p>
         <div v-for="row in value.found" :key="row.user_code" class="grid gap-2">
           <p>{{ row.name }} · {{ row.user_code }}</p>
-          <Button variant="outline" @click="update(row, true)">Einladen</Button>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            @click="update(row, true)"
+            >Einladen</UButton
+          >
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
           <h3 class="font-semibold">Einladungsliste · {{ value.roster.length }}</h3>
           <div class="flex flex-wrap gap-1.5">
-            <Badge variant="success" class="tabular-nums">Zugesagt: {{ rosterSummary.accepted }}</Badge>
-            <Badge variant="warning" class="tabular-nums">Offen: {{ rosterSummary.pending }}</Badge>
-            <Badge v-if="rosterSummary.tentative" variant="info" class="tabular-nums">
+            <UBadge color="success" variant="subtle" class="tabular-nums"
+              >Zugesagt: {{ rosterSummary.accepted }}</UBadge
+            >
+            <UBadge color="warning" variant="subtle" class="tabular-nums"
+              >Offen: {{ rosterSummary.pending }}</UBadge
+            >
+            <UBadge v-if="rosterSummary.tentative" color="info" variant="subtle" class="tabular-nums">
               Vielleicht: {{ rosterSummary.tentative }}
-            </Badge>
-            <Badge v-if="rosterSummary.declined" variant="destructive" class="tabular-nums">
+            </UBadge>
+            <UBadge v-if="rosterSummary.declined" color="error" variant="subtle" class="tabular-nums">
               Abgesagt: {{ rosterSummary.declined }}
-            </Badge>
-            <Badge v-if="rosterSummary.withdrawn" variant="neutral" class="tabular-nums">
+            </UBadge>
+            <UBadge v-if="rosterSummary.withdrawn" color="neutral" variant="subtle" class="tabular-nums">
               Zurückgezogen: {{ rosterSummary.withdrawn }}
-            </Badge>
+            </UBadge>
           </div>
         </div>
         <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -317,48 +344,50 @@ function exportIcs() {
             label="Einladungsliste filtern"
             placeholder="Name oder Benutzercode"
           />
-          <Select v-model="rsvpFilter" aria-label="Antwort filtern">
-            <option value="all">Alle Antworten</option>
-            <option value="pending">Offen</option>
-            <option value="accepted">Zugesagt</option>
-            <option value="tentative">Vielleicht</option>
-            <option value="declined">Abgesagt</option>
-            <option value="withdrawn">Zurückgezogen</option>
-          </Select>
+          <USelect
+            v-model="rsvpFilter"
+            :items="manageRsvpFilterItems"
+            value-key="value"
+            label-key="label"
+            aria-label="Antwort filtern"
+          />
         </div>
         <div v-if="localQuery.trim() || rsvpFilter !== 'all'" class="flex flex-wrap items-center gap-1.5">
-          <Button
+          <UButton
             v-if="localQuery.trim()"
+            type="button"
             size="sm"
-            variant="secondary"
-            shape="pill"
-            class="h-7 gap-1 px-2.5 text-xs"
+            color="neutral"
+            variant="soft"
+            trailing-icon="i-lucide-x"
+            class="h-7 min-h-0 rounded-full px-2.5 text-xs"
             @click="localQuery = ''"
           >
             Suche: {{ localQuery.trim() }}
-            <X class="size-3" aria-hidden="true" />
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="rsvpFilter !== 'all'"
+            type="button"
             size="sm"
-            variant="secondary"
-            shape="pill"
-            class="h-7 gap-1 px-2.5 text-xs"
+            color="neutral"
+            variant="soft"
+            trailing-icon="i-lucide-x"
+            class="h-7 min-h-0 rounded-full px-2.5 text-xs"
             @click="rsvpFilter = 'all'"
           >
             Filter: {{ rsvpFilter === 'withdrawn' ? 'Zurückgezogen' : labels[rsvpFilter] }}
-            <X class="size-3" aria-hidden="true" />
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="localQuery.trim() && rsvpFilter !== 'all'"
+            type="button"
             size="sm"
+            color="neutral"
             variant="ghost"
-            shape="pill"
-            class="h-7 px-2.5 text-xs"
+            class="h-7 min-h-0 rounded-full px-2.5 text-xs"
             @click="resetFilters"
           >
             Zurücksetzen
-          </Button>
+          </UButton>
         </div>
         <div
           v-if="filteredRoster.length"
@@ -367,101 +396,144 @@ function exportIcs() {
           <span class="font-medium text-muted-foreground tabular-nums"
             >{{ selectedIds.length }} ausgewählt</span
           >
-          <Button size="sm" variant="outline" shape="pill" @click="selectAllVisible">Alle auswählen</Button>
-          <Button v-if="selectedIds.length" size="sm" variant="ghost" shape="pill" @click="clearSelection">
-            Auswahl aufheben
-          </Button>
-          <Button size="sm" variant="outline" shape="pill" @click="exportCsv">
-            <Download class="size-3.5" aria-hidden="true" />
-            CSV
-          </Button>
-          <Button v-if="props.event" size="sm" variant="outline" shape="pill" @click="exportIcs">
-            <Download class="size-3.5" aria-hidden="true" />
-            ICS
-          </Button>
-          <Button
-            v-if="selectedRosterInvitable.length"
+          <UButton
+            type="button"
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
+            @click="selectAllVisible"
+            >Alle auswählen</UButton
+          >
+          <UButton
+            v-if="selectedIds.length"
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            class="rounded-full"
+            @click="clearSelection"
+          >
+            Auswahl aufheben
+          </UButton>
+          <UButton
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportCsv"
+          >
+            CSV
+          </UButton>
+          <UButton
+            v-if="props.event"
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportIcs"
+          >
+            ICS
+          </UButton>
+          <UButton
+            v-if="selectedRosterInvitable.length"
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
             @click="bulkInvite(true)"
           >
             Erneut einladen ({{ selectedRosterInvitable.length }})
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="selectedRosterWithdrawable.length"
+            type="button"
             size="sm"
-            variant="destructive"
-            shape="pill"
+            color="error"
+            variant="solid"
+            class="rounded-full"
             @click="bulkInvite(false)"
           >
             Zurückziehen ({{ selectedRosterWithdrawable.length }})
-          </Button>
+          </UButton>
         </div>
         <div v-for="row in filteredRoster" :key="row.user_code" class="grid gap-2 border-t pt-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
-              <Checkbox
-                class="min-h-6 shrink-0 gap-0"
+              <UCheckbox
+                class="min-h-6 shrink-0"
                 :model-value="selectedIds.includes(row.user_code)"
                 :aria-label="row.name + ' auswählen'"
-                @update:model-value="toggleSelect(row.user_code, Boolean($event))"
+                @update:model-value="toggleSelect(row.user_code, $event === true)"
               />
               <p class="font-medium">{{ row.name }}</p>
             </div>
-            <Badge :variant="badgeVariant(row.response, row.withdrawn)">
+            <UBadge :color="badgeColor(row.response, row.withdrawn)" variant="subtle">
               {{ row.withdrawn ? 'Zurückgezogen' : labels[row.response] }}
-            </Badge>
+            </UBadge>
           </div>
-          <Button variant="outline" class="justify-self-start" @click="update(row, row.withdrawn)">{{
-            row.withdrawn ? 'Erneut einladen' : 'Einladung zurückziehen'
-          }}</Button>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="justify-self-start rounded-full"
+            @click="update(row, row.withdrawn)"
+            >{{ row.withdrawn ? 'Erneut einladen' : 'Einladung zurückziehen' }}</UButton
+          >
         </div>
       </template>
       <template v-else>
         <div v-if="value.items.length" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
           <SearchField v-model="localQuery" label="Einladungen durchsuchen" placeholder="Titel suchen …" />
-          <Select v-model="rsvpFilter" aria-label="Antwort filtern">
-            <option value="all">Alle Antworten</option>
-            <option value="pending">Offen</option>
-            <option value="accepted">Zugesagt</option>
-            <option value="tentative">Vielleicht</option>
-            <option value="declined">Abgesagt</option>
-          </Select>
+          <USelect
+            v-model="rsvpFilter"
+            :items="ownRsvpFilterItems"
+            value-key="value"
+            label-key="label"
+            aria-label="Antwort filtern"
+          />
         </div>
         <div v-if="localQuery.trim() || rsvpFilter !== 'all'" class="flex flex-wrap items-center gap-1.5">
-          <Button
+          <UButton
             v-if="localQuery.trim()"
+            type="button"
             size="sm"
-            variant="secondary"
-            shape="pill"
-            class="h-7 gap-1 px-2.5 text-xs"
+            color="neutral"
+            variant="soft"
+            trailing-icon="i-lucide-x"
+            class="h-7 min-h-0 rounded-full px-2.5 text-xs"
             @click="localQuery = ''"
           >
             Suche: {{ localQuery.trim() }}
-            <X class="size-3" aria-hidden="true" />
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="rsvpFilter !== 'all'"
+            type="button"
             size="sm"
-            variant="secondary"
-            shape="pill"
-            class="h-7 gap-1 px-2.5 text-xs"
+            color="neutral"
+            variant="soft"
+            trailing-icon="i-lucide-x"
+            class="h-7 min-h-0 rounded-full px-2.5 text-xs"
             @click="rsvpFilter = 'all'"
           >
             Antwort: {{ labels[rsvpFilter] ?? rsvpFilter }}
-            <X class="size-3" aria-hidden="true" />
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="localQuery.trim() && rsvpFilter !== 'all'"
+            type="button"
             size="sm"
+            color="neutral"
             variant="ghost"
-            shape="pill"
-            class="h-7 px-2.5 text-xs"
+            class="h-7 min-h-0 rounded-full px-2.5 text-xs"
             @click="resetFilters"
           >
             Zurücksetzen
-          </Button>
+          </UButton>
         </div>
         <div
           v-if="filteredOwn.length"
@@ -470,63 +542,131 @@ function exportIcs() {
           <span class="font-medium text-muted-foreground tabular-nums"
             >{{ selectedIds.length }} ausgewählt</span
           >
-          <Button size="sm" variant="outline" shape="pill" @click="selectAllVisible">Alle auswählen</Button>
-          <Button v-if="selectedIds.length" size="sm" variant="ghost" shape="pill" @click="clearSelection">
+          <UButton
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            @click="selectAllVisible"
+            >Alle auswählen</UButton
+          >
+          <UButton
+            v-if="selectedIds.length"
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            class="rounded-full"
+            @click="clearSelection"
+          >
             Auswahl aufheben
-          </Button>
-          <Button size="sm" variant="outline" shape="pill" @click="exportCsv">
-            <Download class="size-3.5" aria-hidden="true" />
+          </UButton>
+          <UButton
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportCsv"
+          >
             CSV
-          </Button>
-          <Button size="sm" variant="outline" shape="pill" @click="exportIcs">
-            <Download class="size-3.5" aria-hidden="true" />
+          </UButton>
+          <UButton
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportIcs"
+          >
             ICS
-          </Button>
+          </UButton>
           <template v-if="selectedOwnFuture.length">
-            <Button size="sm" variant="outline" shape="pill" @click="bulkReply('accepted')">
+            <UButton
+              type="button"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              @click="bulkReply('accepted')"
+            >
               Zusagen ({{ selectedOwnFuture.length }})
-            </Button>
-            <Button size="sm" variant="outline" shape="pill" @click="bulkReply('tentative')">
+            </UButton>
+            <UButton
+              type="button"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              @click="bulkReply('tentative')"
+            >
               Vielleicht ({{ selectedOwnFuture.length }})
-            </Button>
-            <Button size="sm" variant="destructive" shape="pill" @click="bulkReply('declined')">
+            </UButton>
+            <UButton
+              type="button"
+              size="sm"
+              color="error"
+              variant="solid"
+              class="rounded-full"
+              @click="bulkReply('declined')"
+            >
               Absagen ({{ selectedOwnFuture.length }})
-            </Button>
+            </UButton>
           </template>
         </div>
         <p v-if="!filteredOwn.length">Keine Einladungen.</p>
         <article v-for="row in filteredOwn" :key="row.event_id" class="grid gap-2 border-b pb-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
-              <Checkbox
-                class="min-h-6 shrink-0 gap-0"
+              <UCheckbox
+                class="min-h-6 shrink-0"
                 :model-value="selectedIds.includes(row.event_id)"
                 :aria-label="row.title + ' auswählen'"
-                @update:model-value="toggleSelect(row.event_id, Boolean($event))"
+                @update:model-value="toggleSelect(row.event_id, $event === true)"
               />
               <h3 class="font-semibold">{{ row.title }}</h3>
             </div>
-            <Badge :variant="badgeVariant(row.response)">{{ labels[row.response] }}</Badge>
+            <UBadge :color="badgeColor(row.response)" variant="subtle">{{ labels[row.response] }}</UBadge>
           </div>
           <p class="tabular-nums text-muted-foreground">
             {{ courseTime(row.starts_at, row.time_zone) }} – {{ courseTime(row.ends_at, row.time_zone) }} ·
             {{ row.time_zone }}
           </p>
           <div v-if="Date.parse(row.ends_at) > Date.now()" class="flex flex-wrap gap-2">
-            <Button
+            <UButton
               v-for="(label, choice) in answers"
               :key="choice"
+              type="button"
+              color="neutral"
               variant="outline"
               size="sm"
+              class="rounded-full"
               :disabled="choice === row.response"
               @click="reply(row, choice)"
-              >{{ label }}</Button
+              >{{ label }}</UButton
             >
           </div>
         </article>
-        <Button v-if="pages.length" variant="outline" @click="pages = pages.slice(0, -1)">Zurück</Button>
-        <Button v-if="value.next_cursor" variant="outline" @click="pages = [...pages, value.next_cursor]"
-          >Weiter</Button
+        <UButton
+          v-if="pages.length"
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          @click="pages = pages.slice(0, -1)"
+          >Zurück</UButton
+        >
+        <UButton
+          v-if="value.next_cursor"
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          @click="pages = [...pages, value.next_cursor]"
+          >Weiter</UButton
         >
       </template>
     </fieldset>

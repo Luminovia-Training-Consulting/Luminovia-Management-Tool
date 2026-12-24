@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { Projection } from '~/lib/course-assignments'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 
-defineProps<{
+const props = defineProps<{
   assignments: Projection['assignments']
   selected: string
   creating: boolean
@@ -11,29 +11,42 @@ defineProps<{
   disabled: boolean
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   choose: [value: string | undefined]
   create: []
 }>()
+
+const assignmentItems = computed(() => [
+  selectItem('Aufgabe auswählen', ''),
+  ...props.assignments.map((item) =>
+    selectItem(
+      `${item.title} · ${item.published_version ? `v${item.published_version}` : 'Entwurf'}`,
+      item.id,
+    ),
+  ),
+])
+
+function onChoose(value: unknown) {
+  emit('choose', fromSelectValue(value))
+}
 </script>
 
 <template>
   <div class="flex flex-wrap items-end gap-2">
     <label v-if="assignments.length" class="grid min-w-0 flex-1 gap-1">
       Aufgabe auswählen
-      <Select
-        :model-value="creating ? '' : selected"
+      <USelect
+        :model-value="toSelectValue(creating ? '' : selected)"
+        :items="assignmentItems"
+        value-key="value"
+        label-key="label"
         :disabled="disabled"
-        @update:model-value="$emit('choose', $event)"
-      >
-        <option value="">Aufgabe auswählen</option>
-        <option v-for="item in assignments" :key="item.id" :value="item.id">
-          {{ item.title }} · {{ item.published_version ? `v${item.published_version}` : 'Entwurf' }}
-        </option>
-      </Select>
+        class="w-full"
+        @update:model-value="onChoose"
+      />
     </label>
-    <Button v-if="canManage" variant="secondary" :disabled="disabled" @click="$emit('create')"
-      >Neue Aufgabe</Button
+    <UButton v-if="canManage" color="neutral" variant="soft" :disabled="disabled" @click="$emit('create')"
+      >Neue Aufgabe</UButton
     >
   </div>
 

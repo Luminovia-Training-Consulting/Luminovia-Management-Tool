@@ -1,16 +1,12 @@
 <script setup lang="ts">
-import { Bell, Megaphone, MessageSquareText, MessagesSquare, Plus } from 'lucide-vue-next'
-import { computed, type Component } from 'vue'
+import { computed } from 'vue'
 import { useHead } from '#imports'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import { useLocale } from '~/composables/useLocale'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { useUnreadNotifications } from '~/composables/useUnreadNotifications'
-import type { Tone } from '~/lib/tones'
+import { portalCardClass, type Tone } from '~/lib/tones'
 
 const { word } = useLocale()
 const { permissions } = usePortalAuth()
@@ -27,13 +23,13 @@ const canAccessForum = computed(
 useHead(() => ({ title: word('Kommunikation', 'Communication') }))
 
 const entries = computed<
-  { to: string; title: string; description: string; icon: Component; tone: Tone; badge?: number }[]
+  { to: string; title: string; description: string; icon: string; tone: Tone; badge?: number }[]
 >(() => {
   const list: {
     to: string
     title: string
     description: string
-    icon: Component
+    icon: string
     tone: Tone
     badge?: number
   }[] = [
@@ -41,7 +37,7 @@ const entries = computed<
       to: '/chat',
       title: word('Chats', 'Chats'),
       description: word('Direktnachrichten und Gruppenchats.', 'Direct messages and group chats.'),
-      icon: MessagesSquare,
+      icon: 'i-lucide-messages-square',
       tone: 'blue',
     },
   ]
@@ -50,7 +46,7 @@ const entries = computed<
       to: '/chats/forum',
       title: word('Forum', 'Forum'),
       description: word('Themen diskutieren und Wissen teilen.', 'Discuss topics and share knowledge.'),
-      icon: MessageSquareText,
+      icon: 'i-lucide-message-square-text',
       tone: 'mint',
     })
   }
@@ -59,14 +55,14 @@ const entries = computed<
       to: '/announcements',
       title: word('Ankündigungen', 'Announcements'),
       description: word('Neuigkeiten und wichtige Hinweise.', 'News and important notices.'),
-      icon: Megaphone,
+      icon: 'i-lucide-megaphone',
       tone: 'peach',
     },
     {
       to: '/notifications',
       title: word('Benachrichtigungen', 'Notifications'),
       description: word('Deine aktuellen Hinweise und Aufgaben.', 'Your latest alerts and tasks.'),
-      icon: Bell,
+      icon: 'i-lucide-bell',
       tone: 'lilac',
       badge: unreadCount.value > 0 ? unreadCount.value : undefined,
     },
@@ -94,19 +90,28 @@ const entries = computed<
       "
     >
       <template #actions>
-        <Button v-if="canAccessForum" variant="outline" shape="pill" as-child>
-          <NuxtLink to="/chats/forum?compose=1">
-            <Plus class="size-4" aria-hidden="true" />
-            {{ word('Neues Forenthema', 'New forum topic') }}
-          </NuxtLink>
-        </Button>
-        <Button variant="tinted" shape="pill" as-child>
-          <NuxtLink to="/notifications">
-            <Bell class="size-4" aria-hidden="true" />
-            {{ word('Alle Benachrichtigungen', 'All notifications') }}
-            <Badge v-if="unreadCount > 0" variant="warning" class="tabular-nums">{{ unreadCount }}</Badge>
-          </NuxtLink>
-        </Button>
+        <UButton
+          v-if="canAccessForum"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-plus"
+          class="rounded-full"
+          to="/chats/forum?compose=1"
+        >
+          {{ word('Neues Forenthema', 'New forum topic') }}
+        </UButton>
+        <UButton
+          color="primary"
+          variant="soft"
+          icon="i-lucide-bell"
+          class="rounded-full ring-1 ring-inset ring-primary/25"
+          to="/notifications"
+        >
+          {{ word('Alle Benachrichtigungen', 'All notifications') }}
+          <UBadge v-if="unreadCount > 0" color="warning" variant="subtle" class="tabular-nums">{{
+            unreadCount
+          }}</UBadge>
+        </UButton>
       </template>
     </PageHeader>
     <nav
@@ -120,20 +125,23 @@ const entries = computed<
         :to="entry.to"
         class="rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
-        <Card :accent="entry.tone" interactive class="flex h-full items-start gap-3 rounded-2xl p-4">
+        <UCard
+          :class="[portalCardClass({ accent: entry.tone, interactive: true }), 'h-full']"
+          :ui="{ body: 'flex h-full items-start gap-3 p-4 sm:p-4' }"
+        >
           <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
-            <component :is="entry.icon" class="size-5" aria-hidden="true" />
+            <UIcon :name="entry.icon" class="size-5" aria-hidden="true" />
           </span>
           <span class="grid min-w-0 flex-1 gap-0.5">
             <span class="flex flex-wrap items-center gap-2">
               <span class="font-display text-base font-semibold tracking-tight">{{ entry.title }}</span>
-              <Badge v-if="entry.badge !== undefined" variant="warning" class="tabular-nums">
+              <UBadge v-if="entry.badge !== undefined" color="warning" variant="subtle" class="tabular-nums">
                 {{ entry.badge }}
-              </Badge>
+              </UBadge>
             </span>
             <span class="text-sm text-muted-foreground">{{ entry.description }}</span>
           </span>
-        </Card>
+        </UCard>
       </NuxtLink>
     </nav>
   </section>

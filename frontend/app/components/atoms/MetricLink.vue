@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import type { Component, HTMLAttributes } from 'vue'
+import type { HTMLAttributes } from 'vue'
 import { computed } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { ArrowUpRight } from 'lucide-vue-next'
 import { toneClass, type Tone } from '~/lib/tones'
 import { cn } from '~/lib/utils'
 
@@ -15,7 +14,7 @@ const legacyToneMap: Record<'primary' | 'success' | 'calendar', Tone> = {
 
 const props = withDefaults(
   defineProps<{
-    icon: Component
+    icon: string
     label: string
     shortLabel?: string
     value: string | number
@@ -52,7 +51,8 @@ const resolvedTone = computed<Tone>(() =>
         <span v-if="shortLabel" class="sm:hidden">{{ shortLabel }}</span>
         <span :class="shortLabel && 'max-sm:sr-only'">{{ label }}</span>
       </span>
-      <ArrowUpRight
+      <UIcon
+        name="i-lucide-arrow-up-right"
         aria-hidden="true"
         :class="
           cn(
@@ -71,7 +71,7 @@ const resolvedTone = computed<Tone>(() =>
         aria-hidden="true"
         class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone"
       >
-        <component :is="icon" class="size-5!" />
+        <UIcon :name="icon" class="size-5!" aria-hidden="true" />
       </span>
     </span>
   </NuxtLink>

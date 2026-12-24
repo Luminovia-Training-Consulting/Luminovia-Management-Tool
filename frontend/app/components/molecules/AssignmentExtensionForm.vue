@@ -4,9 +4,7 @@ import { zonedInstantForScheduleEdit } from '../../../shared/courses/dates'
 import { localDatetimeInput, type Task } from '~/lib/course-assignments'
 import type { CourseWorkspace } from '~/lib/course-workspace'
 import { courseTime } from '~/lib/course-library'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Button from '~/components/ui/Button.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 
 const props = defineProps<{
@@ -28,6 +26,10 @@ const extension = ref('')
 const people = computed(() =>
   props.roster.filter((p) => p.status === 'enrolled' && p.user_id !== props.actor),
 )
+const targetItems = computed(() => [
+  selectItem('Person auswählen', ''),
+  ...people.value.map((person) => selectItem(person.name, person.user_id)),
+])
 const selectedExtension = computed(() => props.task.extensions.find((e) => e.user_id === target.value))
 
 const local = (instant?: string | null) => (instant ? localDatetimeInput(instant, props.zone) : '')
@@ -77,21 +79,30 @@ function submit() {
     </ul>
     <form class="grid gap-3" @submit.prevent="submit">
       <FieldLabel label="Teilnehmende Person">
-        <Select v-model="target" :disabled="disabled" required>
-          <option value="">Person auswählen</option>
-          <option v-for="person in people" :key="person.user_id" :value="person.user_id">
-            {{ person.name }}
-          </option>
-        </Select>
+        <USelect
+          :model-value="toSelectValue(target)"
+          :items="targetItems"
+          value-key="value"
+          label-key="label"
+          :disabled="disabled"
+          required
+          class="w-full"
+          @update:model-value="target = fromSelectValue($event)"
+        />
       </FieldLabel>
       <p v-if="selectedExtension" class="text-xs text-muted-foreground">
         Aktuelle Verlängerung: {{ courseTime(selectedExtension.due_at, zone) }}
       </p>
       <FieldLabel :label="`Neue Frist (${zone})`">
-        <Input v-model="extension" type="datetime-local" :disabled="disabled" required />
+        <UInput v-model="extension" type="datetime-local" :disabled="disabled" required class="w-full" />
       </FieldLabel>
-      <Button type="submit" class="justify-self-start" :disabled="disabled || !target"
-        >Frist verlängern</Button
+      <UButton
+        type="submit"
+        color="primary"
+        variant="solid"
+        class="justify-self-start"
+        :disabled="disabled || !target"
+        >Frist verlängern</UButton
       >
     </form>
   </section>

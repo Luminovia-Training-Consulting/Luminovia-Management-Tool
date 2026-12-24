@@ -1,53 +1,20 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
-import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
-import {
-  Archive,
-  Bookmark,
-  CheckSquare,
-  Copy,
-  Download,
-  FileJson,
-  Plus,
-  SlidersHorizontal,
-  Trash2,
-  X,
-} from 'lucide-vue-next'
-import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import { defineAsyncComponent, watch } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import SearchField from '~/components/atoms/SearchField.vue'
-import ActiveFilterChips from '~/components/molecules/ActiveFilterChips.vue'
-import AsyncState from '~/components/molecules/AsyncState.vue'
-import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import TemplateRemovalNotices from '~/components/molecules/TemplateRemovalNotices.vue'
-import TemplateRow from '~/components/molecules/TemplateRow.vue'
+import TemplateDirectoryArchiveModal from '~/components/organisms/TemplateDirectoryArchiveModal.vue'
+import TemplateDirectoryBulkDeleteModal from '~/components/organisms/TemplateDirectoryBulkDeleteModal.vue'
+import TemplateDirectoryBulkSection from '~/components/organisms/TemplateDirectoryBulkSection.vue'
+import TemplateDirectoryDuplicateModal from '~/components/organisms/TemplateDirectoryDuplicateModal.vue'
+import TemplateDirectoryFilters from '~/components/organisms/TemplateDirectoryFilters.vue'
 import TemplateDirectoryList from '~/components/organisms/TemplateDirectoryList.vue'
+import { useTemplateDirectory } from '~/composables/templates/useTemplateDirectory'
+import { jobId } from '~/lib/jobs'
+
 const TemplateDirectoryInspector = defineAsyncComponent(
   () => import('~/components/templates/TemplateDirectoryInspector.vue'),
 )
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import type { MenuActionItem } from '~/components/ui/DropdownMenu.vue'
-import Input from '~/components/ui/Input.vue'
-import Popover from '~/components/ui/Popover.vue'
-import Select from '~/components/ui/Select.vue'
-import {
-  useTemplateDirectory,
-  type BulkTemplateDeleteItem,
-} from '~/composables/templates/useTemplateDirectory'
-import { downloadCsv } from '~/lib/csv-export'
-import { jobId } from '~/lib/jobs'
-import {
-  deleteFilterPreset,
-  loadFilterPresets,
-  saveFilterPreset,
-  type FilterPreset,
-} from '~/lib/saved-presets'
-import { templateName, type CourseTemplate } from '~/lib/template-library'
 
 const route = useRoute()
 
@@ -83,7 +50,6 @@ const {
   retry,
   owners,
   visible,
-  listItems,
   canShowActions,
   saved,
   cancelReview,
@@ -93,171 +59,50 @@ const {
   preview,
   confirm,
   execute,
-  duplicateTemplate,
-  duplicateTemplates,
-  exportTemplatesJson,
-  archiveTemplates,
-  reviewBulkTemplates,
-  confirmBulkTemplates,
+  statusFilter,
+  examFilter,
+  ownerFilter,
+  sortBy,
+  filterPresets,
+  saveCurrentPreset,
+  applyPreset,
+  removePreset,
+  ownerOptions,
+  hasPlatformTemplates,
+  filteredListItems,
+  filteredVisible,
+  activeFilters,
+  clearFilter,
+  resetAllFilters,
+  duplicateTarget,
+  openDuplicate,
+  closeDuplicate,
+  submitDuplicate,
+  archiveConfirm,
+  openArchiveConfirm,
+  closeArchiveConfirm,
+  confirmArchiveAction,
+  exportTemplatesCsv,
+  canBulkSelect,
+  bulkMode,
+  selectedIds,
+  bulkDialogOpen,
+  bulkLoading,
+  bulkItems,
+  bulkNotice,
+  selectedActiveTemplates,
+  selectedArchivedTemplates,
+  selectedRemovableTargets,
+  showBulkBar,
+  openEdit,
+  toggleSelect,
+  selectAllVisible,
+  clearSelection,
+  exitBulkMode,
+  closeBulkDelete,
+  executeBulkDelete,
+  handleBulkMenu,
 } = useTemplateDirectory(() => (typeof route.query.search === 'string' ? route.query.search : ''))
-
-// --- Filters & sort ---
-const statusFilter = ref<'all' | 'active' | 'archived'>('all')
-const examFilter = ref<'all' | 'required' | 'optional'>('all')
-const ownerFilter = ref('all')
-const sortBy = ref<'title' | 'status' | 'owner'>('title')
-
-type TemplateFilterPreset = {
-  search: string
-  status: 'all' | 'active' | 'archived'
-  exam: 'all' | 'required' | 'optional'
-  owner: string
-  sort: 'title' | 'status' | 'owner'
-}
-const presetScope = 'template-directory'
-const filterPresets = shallowRef<FilterPreset<TemplateFilterPreset>[]>([])
-const presetName = ref('')
-const filterOpen = ref(false)
-const popoverFilterCount = computed(() => {
-  let count = 0
-  if (statusFilter.value !== 'all') count++
-  if (examFilter.value !== 'all') count++
-  if (ownerFilter.value !== 'all') count++
-  if (sortBy.value !== 'title') count++
-  return count
-})
-
-watch(
-  actorId,
-  (id) => {
-    filterPresets.value = id ? loadFilterPresets<TemplateFilterPreset>(presetScope, id) : []
-  },
-  { immediate: true },
-)
-
-function saveCurrentPreset() {
-  const trimmed = presetName.value.trim()
-  if (!trimmed || !actorId.value) return
-  filterPresets.value = saveFilterPreset<TemplateFilterPreset>(presetScope, actorId.value, trimmed, {
-    search: search.value,
-    status: statusFilter.value,
-    exam: examFilter.value,
-    owner: ownerFilter.value,
-    sort: sortBy.value,
-  })
-  presetName.value = ''
-}
-
-function applyPreset(preset: FilterPreset<TemplateFilterPreset>) {
-  search.value = preset.filters.search
-  statusFilter.value = preset.filters.status
-  examFilter.value = preset.filters.exam
-  ownerFilter.value = preset.filters.owner
-  sortBy.value = preset.filters.sort
-  filterOpen.value = false
-}
-
-function removePreset(id: string) {
-  if (!actorId.value) return
-  filterPresets.value = deleteFilterPreset<TemplateFilterPreset>(presetScope, actorId.value, id)
-}
-
-const ownerOptions = computed(() => {
-  const seen = new Map<string, string>()
-  for (const row of rows.value) {
-    if (row.owner_organisation_id) {
-      seen.set(row.owner_organisation_id, owners.value.get(row.owner_organisation_id) ?? 'Unternehmen')
-    }
-  }
-  return [...seen.entries()]
-    .map(([id, name]) => ({ id, name }))
-    .sort((a, b) => a.name.localeCompare(b.name, 'de'))
-})
-
-const hasPlatformTemplates = computed(() => rows.value.some((row) => !row.owner_organisation_id))
-
-const filteredListItems = computed(() => {
-  const matched = listItems.value.filter((item) => {
-    const row = item.row
-    if (statusFilter.value === 'active' && row.archived_at) return false
-    if (statusFilter.value === 'archived' && !row.archived_at) return false
-    if (examFilter.value === 'required' && !row.exam_required) return false
-    if (examFilter.value === 'optional' && row.exam_required) return false
-    if (ownerFilter.value === 'platform' && row.owner_organisation_id) return false
-    if (
-      ownerFilter.value !== 'all' &&
-      ownerFilter.value !== 'platform' &&
-      row.owner_organisation_id !== ownerFilter.value
-    ) {
-      return false
-    }
-    return true
-  })
-  return [...matched].sort((a, b) => {
-    if (sortBy.value === 'status') {
-      const aArch = a.row.archived_at ? 1 : 0
-      const bArch = b.row.archived_at ? 1 : 0
-      if (aArch !== bArch) return aArch - bArch
-    } else if (sortBy.value === 'owner') {
-      const aOwner = a.row.owner_organisation_id
-        ? (owners.value.get(a.row.owner_organisation_id) ?? 'Unternehmen')
-        : 'Plattform'
-      const bOwner = b.row.owner_organisation_id
-        ? (owners.value.get(b.row.owner_organisation_id) ?? 'Unternehmen')
-        : 'Plattform'
-      const cmp = aOwner.localeCompare(bOwner, 'de')
-      if (cmp !== 0) return cmp
-    }
-    return templateName(a.row).localeCompare(templateName(b.row), 'de')
-  })
-})
-const filteredVisible = computed(() => filteredListItems.value.map((item) => item.row))
-
-const activeFilters = computed(() => {
-  const pills: Array<{ key: string; label: string; clear: () => void }> = []
-  if (search.value.trim()) {
-    pills.push({ key: 'search', label: `Suche: ${search.value.trim()}`, clear: () => (search.value = '') })
-  }
-  if (statusFilter.value !== 'all') {
-    pills.push({
-      key: 'status',
-      label: `Status: ${statusFilter.value === 'active' ? 'Aktiv' : 'Archiviert'}`,
-      clear: () => (statusFilter.value = 'all'),
-    })
-  }
-  if (examFilter.value !== 'all') {
-    pills.push({
-      key: 'exam',
-      label: `Prüfung: ${examFilter.value === 'required' ? 'Mit Prüfung' : 'Ohne Prüfung'}`,
-      clear: () => (examFilter.value = 'all'),
-    })
-  }
-  if (ownerFilter.value !== 'all') {
-    const label =
-      ownerFilter.value === 'platform' ? 'Plattform' : (owners.value.get(ownerFilter.value) ?? 'Unternehmen')
-    pills.push({
-      key: 'owner',
-      label: `Eigentümer: ${label}`,
-      clear: () => (ownerFilter.value = 'all'),
-    })
-  }
-  if (sortBy.value !== 'title') {
-    pills.push({
-      key: 'sort',
-      label: `Sortierung: ${sortBy.value === 'status' ? 'Status' : 'Eigentümer'}`,
-      clear: () => (sortBy.value = 'title'),
-    })
-  }
-  return pills
-})
-
-function resetAllFilters() {
-  search.value = ''
-  statusFilter.value = 'all'
-  examFilter.value = 'all'
-  ownerFilter.value = 'all'
-  sortBy.value = 'title'
-}
 
 // --- Deep-link ?template=<uuid> ---
 let appliedTemplateLink = ''
@@ -277,276 +122,6 @@ watch(
   },
   { immediate: true },
 )
-
-// --- Duplicate template prompt ---
-const duplicateTarget = shallowRef<CourseTemplate>()
-const duplicateTitle = ref('')
-const duplicateError = ref('')
-
-function openDuplicate(row: CourseTemplate) {
-  duplicateTarget.value = row
-  duplicateTitle.value = `${templateName(row)} (Kopie)`.slice(0, 200)
-  duplicateError.value = ''
-}
-
-async function submitDuplicate() {
-  const target = duplicateTarget.value
-  const title = duplicateTitle.value.trim()
-  if (!target || duplicating.value) return
-  if (!title || title.length > 200) {
-    duplicateError.value = 'Bitte einen gültigen Titel (1–200 Zeichen) eingeben.'
-    return
-  }
-  duplicateError.value = ''
-  const ok = await duplicateTemplate(target, title)
-  if (ok) duplicateTarget.value = undefined
-}
-
-// --- Archive confirmation dialog ---
-const archiveConfirm = shallowRef<{ targets: CourseTemplate[]; archived: boolean }>()
-function openArchiveConfirm(targets: CourseTemplate[], archived: boolean) {
-  if (!targets.length || saving.value) return
-  archiveConfirm.value = { targets, archived }
-}
-async function confirmArchiveAction() {
-  const pendingArchive = archiveConfirm.value
-  if (!pendingArchive || saving.value) return
-  archiveConfirm.value = undefined
-  const result = await archiveTemplates(pendingArchive.targets, pendingArchive.archived)
-  if (result.updated > 0) {
-    selectedIds.value = new Set()
-    lastSelectedId.value = ''
-    bulkMode.value = false
-  }
-}
-
-// --- CSV export ---
-function exportTemplatesCsv(selectedOnly = false) {
-  const source = selectedOnly
-    ? filteredVisible.value.filter((row) => selectedIds.value.has(row.id))
-    : filteredVisible.value
-  if (!source.length) return
-  const data = source.map((row) => [
-    templateName(row),
-    row.owner_organisation_id ? (owners.value.get(row.owner_organisation_id) ?? 'Unternehmen') : 'Plattform',
-    row.archived_at ? 'Archiviert' : 'Aktiv',
-    row.exam_required ? 'Mit Prüfung' : 'Ohne Prüfung',
-    row.id,
-  ])
-  downloadCsv(
-    selectedOnly ? 'luminovia-kursvorlagen-auswahl.csv' : 'luminovia-kursvorlagen.csv',
-    ['Titel', 'Eigentümer', 'Status', 'Prüfung', 'Vorlagen-ID'],
-    data,
-  )
-}
-
-// --- Multi-select bulk actions (admin & management) ---
-const canBulkSelect = computed(() => canBulkManage.value && (bulkMode.value || rows.value.length > 0))
-const bulkMode = ref(false)
-const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
-const lastSelectedId = ref('')
-const bulkDialogOpen = ref(false)
-const bulkLoading = ref(false)
-const bulkItems = shallowRef<BulkTemplateDeleteItem[]>([])
-const bulkAck = ref(false)
-const bulkConfirmText = ref('')
-const bulkNotice = ref('')
-
-const selectedTemplates = computed(() => listItems.value.filter((item) => selectedIds.value.has(item.row.id)))
-const selectedTemplateRows = computed(() => selectedTemplates.value.map((item) => item.row))
-const selectedActiveTemplates = computed(() =>
-  selectedTemplates.value.filter((item) => !item.row.archived_at).map((item) => item.row),
-)
-const selectedArchivedTemplates = computed(() =>
-  selectedTemplates.value.filter((item) => !!item.row.archived_at).map((item) => item.row),
-)
-const selectedRemovableTargets = computed(() =>
-  selectedTemplates.value.filter((item) => item.removable).map((item) => item.row),
-)
-const confirmableBulkItems = computed(() =>
-  bulkItems.value.filter((item) => item.status === 'pending' && item.plan),
-)
-const canConfirmBulk = computed(
-  () =>
-    !bulkLoading.value &&
-    !saving.value &&
-    confirmableBulkItems.value.length > 0 &&
-    bulkAck.value &&
-    bulkConfirmText.value.trim() === 'DELETE',
-)
-const showBulkBar = computed(() => canBulkManage.value && (bulkMode.value || selectedIds.value.size > 0))
-
-watch(bulkMode, (enabled) => {
-  if (!enabled) clearSelection()
-})
-watch(retry, () => {
-  selectedIds.value = new Set()
-  lastSelectedId.value = ''
-})
-
-function canEditTemplate(row: CourseTemplate) {
-  if (canPlan.value) return true
-  if (!canManage.value) return false
-  return Boolean(
-    row.owner_organisation_id && (owners.value.size === 0 || owners.value.has(row.owner_organisation_id)),
-  )
-}
-
-function openEdit(row: CourseTemplate) {
-  select(row)
-  editor.value = 'edit'
-}
-
-function toggleSelect(id: string, shiftKey = false) {
-  const next = new Set(selectedIds.value)
-  const shouldSelect = !next.has(id)
-  if (shiftKey && lastSelectedId.value && lastSelectedId.value !== id) {
-    const ordered = filteredListItems.value.map((item) => item.row.id)
-    const startIdx = ordered.indexOf(lastSelectedId.value)
-    const endIdx = ordered.indexOf(id)
-    if (startIdx >= 0 && endIdx >= 0) {
-      const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx]
-      for (let i = from; i <= to; i++) {
-        const rangeId = ordered[i]
-        if (!rangeId) continue
-        if (shouldSelect) next.add(rangeId)
-        else next.delete(rangeId)
-      }
-      selectedIds.value = next
-      lastSelectedId.value = id
-      return
-    }
-  }
-  if (shouldSelect) next.add(id)
-  else next.delete(id)
-  selectedIds.value = next
-  lastSelectedId.value = id
-}
-function selectAllVisible() {
-  selectedIds.value = new Set(filteredListItems.value.map((item) => item.row.id))
-}
-function clearSelection() {
-  selectedIds.value = new Set()
-  lastSelectedId.value = ''
-}
-function exitBulkMode() {
-  bulkMode.value = false
-  clearSelection()
-}
-async function runBulkDuplicate() {
-  const targets = selectedTemplateRows.value
-  if (!targets.length || saving.value || duplicating.value) return
-  const result = await duplicateTemplates(targets)
-  if (result.created > 0) {
-    clearSelection()
-    bulkMode.value = false
-  }
-}
-async function runBulkJsonExport() {
-  const targets = selectedTemplateRows.value
-  if (!targets.length || exporting.value) return
-  await exportTemplatesJson(targets)
-}
-function requestBulkArchive(archived: boolean) {
-  const targets = archived ? selectedActiveTemplates.value : selectedArchivedTemplates.value
-  if (!targets.length || saving.value) return
-  openArchiveConfirm(targets, archived)
-}
-async function openBulkDelete() {
-  const targets = selectedRemovableTargets.value
-  if (!targets.length || saving.value) return
-  bulkDialogOpen.value = true
-  bulkLoading.value = true
-  bulkAck.value = false
-  bulkConfirmText.value = ''
-  bulkNotice.value = ''
-  bulkItems.value = []
-  try {
-    bulkItems.value = await reviewBulkTemplates(targets)
-  } finally {
-    bulkLoading.value = false
-  }
-}
-async function executeBulkDelete() {
-  if (!canConfirmBulk.value) return
-  const result = await confirmBulkTemplates(bulkItems.value, bulkAck.value, bulkConfirmText.value)
-  bulkItems.value = result.items
-  if (result.failed === 0) {
-    bulkDialogOpen.value = false
-    selectedIds.value = new Set()
-    lastSelectedId.value = ''
-    bulkMode.value = false
-  } else {
-    bulkNotice.value = `${result.deleted} gelöscht, ${result.failed} fehlgeschlagen.`
-  }
-}
-
-const bulkMenuItems = computed<MenuActionItem[]>(() => [
-  ...(selectedIds.value.size > 0
-    ? [
-        {
-          key: 'duplicate',
-          label: `Duplizieren (${selectedIds.value.size})`,
-          icon: Copy,
-          disabled: Boolean(saving.value || duplicating.value),
-        } satisfies MenuActionItem,
-        {
-          key: 'json',
-          label: `Auswahl JSON (${selectedIds.value.size})`,
-          icon: FileJson,
-          disabled: Boolean(saving.value || exporting.value),
-        } satisfies MenuActionItem,
-        {
-          key: 'csv',
-          label: `Auswahl CSV (${selectedIds.value.size})`,
-          icon: Download,
-          disabled: Boolean(saving.value),
-        } satisfies MenuActionItem,
-      ]
-    : []),
-  ...(selectedActiveTemplates.value.length > 0
-    ? [
-        {
-          key: 'archive',
-          label: `Archivieren (${selectedActiveTemplates.value.length})`,
-          icon: Archive,
-          disabled: Boolean(saving.value),
-          separatorBefore: true,
-        } satisfies MenuActionItem,
-      ]
-    : []),
-  ...(selectedArchivedTemplates.value.length > 0
-    ? [
-        {
-          key: 'restore',
-          label: `Wiederherstellen (${selectedArchivedTemplates.value.length})`,
-          icon: Archive,
-          disabled: Boolean(saving.value),
-        } satisfies MenuActionItem,
-      ]
-    : []),
-  ...(selectedRemovableTargets.value.length > 0
-    ? [
-        {
-          key: 'delete',
-          label: `Endgültig löschen (${selectedRemovableTargets.value.length})`,
-          icon: Trash2,
-          destructive: true,
-          disabled: Boolean(saving.value),
-          separatorBefore: true,
-        } satisfies MenuActionItem,
-      ]
-    : []),
-])
-
-function handleBulkMenu(key: string) {
-  if (key === 'duplicate') void runBulkDuplicate()
-  else if (key === 'json') void runBulkJsonExport()
-  else if (key === 'csv') exportTemplatesCsv(true)
-  else if (key === 'archive') requestBulkArchive(true)
-  else if (key === 'restore') requestBulkArchive(false)
-  else if (key === 'delete') void openBulkDelete()
-}
 </script>
 
 <template>
@@ -565,189 +140,61 @@ function handleBulkMenu(key: string) {
           >
             {{ filteredListItems.length }} von {{ rows.length }} geladenen Vorlagen
           </span>
-          <Button
+          <UButton
             v-if="canBulkSelect"
-            :variant="bulkMode ? 'brand' : 'outline'"
+            type="button"
+            :color="bulkMode ? 'primary' : 'neutral'"
+            :variant="bulkMode ? 'solid' : 'outline'"
             size="sm"
-            shape="pill"
-            class="shrink-0"
+            icon="i-lucide-square-check"
+            :class="[
+              'shrink-0 rounded-full',
+              bulkMode
+                ? 'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
+                : '',
+            ]"
             :disabled="saving || reviewing"
             :aria-pressed="bulkMode"
             @click="bulkMode = !bulkMode"
           >
-            <CheckSquare aria-hidden="true" />
             Mehrfachauswahl
-          </Button>
-          <Button
+          </UButton>
+          <UButton
+            type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
-            class="shrink-0"
+            icon="i-lucide-download"
+            class="shrink-0 rounded-full"
             :disabled="!visible.length || !filteredVisible.length"
             @click="exportTemplatesCsv(false)"
           >
-            <Download aria-hidden="true" />
             CSV-Export
-          </Button>
+          </UButton>
         </template>
       </PageHeader>
-      <Card accent="lilac" class="grid gap-3 rounded-2xl p-4">
-        <div v-if="canManage" class="flex flex-wrap items-center gap-2">
-          <Button variant="brand" shape="pill" :disabled="saving || reviewing" @click="editor = 'new'">
-            <Plus aria-hidden="true" />
-            Vorlage anlegen
-          </Button>
-          <Button variant="outline" size="sm" shape="pill" as-child>
-            <NuxtLink to="/courses/exchange">
-              <FileJson aria-hidden="true" />
-              JSON-Import / Export
-            </NuxtLink>
-          </Button>
-        </div>
-        <div class="flex flex-wrap items-center gap-2.5">
-          <SearchField
-            v-model="search"
-            class="min-w-0 flex-1 basis-64"
-            label="Geladene Vorlagen durchsuchen"
-            placeholder="Titel, Beschreibung oder Eigentümer"
-          />
-          <Popover v-model:open="filterOpen" align="end" class="w-80 sm:w-96">
-            <template #trigger>
-              <Button
-                type="button"
-                :variant="popoverFilterCount > 0 ? 'tinted' : 'outline'"
-                size="sm"
-                shape="pill"
-                class="shrink-0 gap-1.5"
-                :aria-expanded="filterOpen"
-              >
-                <SlidersHorizontal class="size-4" aria-hidden="true" />
-                Filter &amp; Sortierung
-                <Badge
-                  v-if="popoverFilterCount > 0"
-                  variant="info"
-                  class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
-                >
-                  {{ popoverFilterCount }}
-                </Badge>
-              </Button>
-            </template>
-            <div class="grid gap-3">
-              <div class="flex items-center justify-between">
-                <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
-                <Button
-                  v-if="popoverFilterCount > 0"
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  class="h-auto px-2 py-1 text-xs"
-                  @click="resetAllFilters"
-                >
-                  Zurücksetzen
-                </Button>
-              </div>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-                Status
-                <Select v-model="statusFilter" aria-label="Status filtern">
-                  <option value="all">Alle Status</option>
-                  <option value="active">Aktiv</option>
-                  <option value="archived">Archiviert</option>
-                </Select>
-              </label>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-                Prüfung
-                <Select v-model="examFilter" aria-label="Prüfung filtern">
-                  <option value="all">Alle Prüfungsarten</option>
-                  <option value="required">Mit Prüfung</option>
-                  <option value="optional">Ohne Prüfung</option>
-                </Select>
-              </label>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-                Eigentümer
-                <Select v-model="ownerFilter" aria-label="Eigentümer filtern">
-                  <option value="all">Alle Eigentümer</option>
-                  <option v-if="hasPlatformTemplates" value="platform">Plattform</option>
-                  <option v-for="owner in ownerOptions" :key="owner.id" :value="owner.id">
-                    {{ owner.name }}
-                  </option>
-                </Select>
-              </label>
-              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-                Sortierung
-                <Select v-model="sortBy" aria-label="Sortierung">
-                  <option value="title">Titel (A–Z)</option>
-                  <option value="status">Status</option>
-                  <option value="owner">Eigentümer</option>
-                </Select>
-              </label>
-              <div v-if="actorId" class="grid gap-2 border-t border-hairline/70 pt-3">
-                <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                  <Bookmark class="size-3.5" aria-hidden="true" />
-                  Gespeicherte Ansichten
-                </p>
-                <form class="flex items-center gap-1.5" @submit.prevent="saveCurrentPreset">
-                  <Input
-                    v-model="presetName"
-                    placeholder="Name der Ansicht"
-                    maxlength="80"
-                    aria-label="Filteransicht benennen"
-                    class="h-8 min-w-0 flex-1 text-xs"
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="outline"
-                    shape="pill"
-                    :disabled="!presetName.trim()"
-                  >
-                    Speichern
-                  </Button>
-                </form>
-                <p v-if="!filterPresets.length" class="text-xs text-muted-foreground">
-                  Noch keine gespeicherten Filteransichten.
-                </p>
-                <div v-else class="flex flex-wrap gap-1.5">
-                  <div
-                    v-for="preset in filterPresets"
-                    :key="preset.id"
-                    class="inline-flex items-center gap-0.5 rounded-full border border-hairline bg-surface-muted/40 py-0.5 pl-2 pr-1"
-                  >
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      shape="pill"
-                      class="h-6 px-1.5 text-xs"
-                      @click="applyPreset(preset)"
-                    >
-                      {{ preset.name }}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      shape="pill"
-                      class="size-5"
-                      :aria-label="preset.name + ' löschen'"
-                      @click="removePreset(preset.id)"
-                    >
-                      <X class="size-3" aria-hidden="true" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </Popover>
-        </div>
-        <div v-if="activeFilters.length || refreshing" class="flex flex-wrap items-center gap-2">
-          <ActiveFilterChips
-            :chips="activeFilters"
-            @remove="(key) => activeFilters.find((pill) => pill.key === key)?.clear()"
-            @reset="resetAllFilters"
-          />
-          <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
-        </div>
-      </Card>
+      <TemplateDirectoryFilters
+        v-model:search="search"
+        v-model:status-filter="statusFilter"
+        v-model:exam-filter="examFilter"
+        v-model:owner-filter="ownerFilter"
+        v-model:sort-by="sortBy"
+        :can-manage="canManage"
+        :saving="saving"
+        :reviewing="reviewing"
+        :refreshing="refreshing"
+        :actor-id="actorId"
+        :owner-options="ownerOptions"
+        :has-platform-templates="hasPlatformTemplates"
+        :active-filters="activeFilters"
+        :filter-presets="filterPresets"
+        @open-new="editor = 'new'"
+        @remove-filter="clearFilter"
+        @reset-filters="resetAllFilters"
+        @save-preset="saveCurrentPreset"
+        @apply-preset="applyPreset"
+        @remove-preset="removePreset"
+      />
       <TemplateRemovalNotices
         :access-error="accessError"
         :success="success"
@@ -759,68 +206,39 @@ function handleBulkMenu(key: string) {
         @retry-attempt="execute()"
         @resume="execute"
       />
-      <BulkSelectionBar
-        :count="selectedIds.size"
-        :total="filteredListItems.length"
-        :label="selectedIds.size === 1 ? '1 Vorlage ausgewählt' : `${selectedIds.size} Vorlagen ausgewählt`"
-        :busy="saving"
-        :always-show="showBulkBar"
-        :items="bulkMenuItems"
-        actions-label="Aktionen"
+      <TemplateDirectoryBulkSection
+        :can-bulk-manage="canBulkManage"
+        :can-plan="canPlan"
+        :can-manage="canManage"
+        :show-bulk-bar="showBulkBar"
+        :bulk-mode="bulkMode"
+        :items="filteredListItems"
+        :selected-id="selected?.id"
+        :selected-ids="selectedIds"
+        :selected-active-count="selectedActiveTemplates.length"
+        :selected-archived-count="selectedArchivedTemplates.length"
+        :selected-removable-count="selectedRemovableTargets.length"
+        :owners="owners"
+        :loading="loading"
+        :list-failure="listFailure"
+        :more="more"
+        :saving="saving"
+        :duplicating="duplicating"
+        :exporting="exporting"
         @select-all="selectAllVisible"
         @clear="clearSelection"
         @action="handleBulkMenu"
-      >
-        <template #actions>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            shape="pill"
-            aria-label="Mehrfachauswahl beenden"
-            :disabled="saving"
-            @click="exitBulkMode"
-          >
-            <X class="size-4" aria-hidden="true" />
-          </Button>
-        </template>
-      </BulkSelectionBar>
-      <section v-if="canBulkManage" class="min-w-0 space-y-4" aria-label="Geladene Kursvorlagen">
-        <ul
-          v-if="filteredListItems.length"
-          class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4"
-        >
-          <TemplateRow
-            v-for="item in filteredListItems"
-            :key="item.row.id"
-            :item="item.row"
-            :selected="selected?.id === item.row.id"
-            :removable="item.removable"
-            :editable="canEditTemplate(item.row)"
-            :selectable="true"
-            :checked="selectedIds.has(item.row.id)"
-            :busy="saving"
-            :owner-name="
-              item.row.owner_organisation_id ? owners.get(item.row.owner_organisation_id) : undefined
-            "
-            @toggle-select="toggleSelect"
-            @select="bulkMode ? toggleSelect(item.row.id, false) : select(item.row)"
-            @edit="openEdit(item.row)"
-            @review="preview(item.row)"
-            @duplicate="openDuplicate(item.row)"
-            @toggle-archive="openArchiveConfirm([item.row], !item.row.archived_at)"
-          />
-        </ul>
-        <AsyncState v-if="loading" state="loading" :variant="filteredListItems.length ? 'inline' : 'cards'" />
-        <AsyncState v-else-if="listFailure" :state="listFailure" @retry="load" />
-        <AsyncState
-          v-else-if="!filteredListItems.length"
-          state="empty"
-          message="Keine passenden Vorlagen geladen."
-        />
-        <InfiniteSentinel v-if="more && !loading && !listFailure" @visible="load" />
-      </section>
+        @exit-bulk-mode="exitBulkMode"
+        @toggle-select="toggleSelect"
+        @select="select"
+        @edit="openEdit"
+        @review="preview"
+        @duplicate="openDuplicate"
+        @toggle-archive="openArchiveConfirm([$event], !$event.archived_at)"
+        @load="load"
+      />
       <TemplateDirectoryList
-        v-else
+        v-if="!canBulkManage"
         :total="rows.length"
         :items="filteredListItems"
         :selected-id="selected?.id"
@@ -859,156 +277,28 @@ function handleBulkMenu(key: string) {
       @saved="saved"
     />
 
-    <Dialog
-      :open="!!duplicateTarget"
-      title="Vorlage duplizieren"
-      :description="duplicateTarget ? templateName(duplicateTarget) : undefined"
-      @update:open="!$event && !duplicating && (duplicateTarget = undefined)"
-    >
-      <form class="grid gap-3 text-sm" @submit.prevent="submitDuplicate">
-        <label class="grid gap-1.5 font-medium">
-          Titel der neuen Vorlage
-          <Input v-model="duplicateTitle" maxlength="200" required :disabled="duplicating" />
-        </label>
-        <Alert v-if="duplicateError" tone="destructive">{{ duplicateError }}</Alert>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            :disabled="duplicating"
-            @click="duplicateTarget = undefined"
-          >
-            Abbrechen
-          </Button>
-          <Button type="submit" :disabled="duplicating || !duplicateTitle.trim()">
-            {{ duplicating ? 'Wird dupliziert …' : 'Duplizieren' }}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+    <TemplateDirectoryDuplicateModal
+      :target="duplicateTarget"
+      :duplicating="duplicating"
+      @close="closeDuplicate"
+      @submit="submitDuplicate"
+    />
 
-    <Dialog
+    <TemplateDirectoryBulkDeleteModal
       :open="bulkDialogOpen"
-      class="max-h-[90dvh] w-[min(46rem,calc(100%-2rem))]"
-      title="Kursvorlagen endgültig löschen"
-      description="Prüfung verknüpfter Durchführungen und schrittweise Löschung."
-      @update:open="!$event && !saving && (bulkDialogOpen = false)"
-    >
-      <div class="grid gap-4 text-sm">
-        <AsyncState v-if="bulkLoading" state="loading" variant="rows" :count="3" />
-        <template v-else>
-          <Alert v-if="bulkNotice" tone="warning">{{ bulkNotice }}</Alert>
-          <ul class="grid max-h-60 gap-2 overflow-y-auto">
-            <li
-              v-for="item in bulkItems"
-              :key="item.row.id"
-              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-surface-muted/40 p-3"
-            >
-              <div class="min-w-0">
-                <p class="font-medium wrap-anywhere">{{ templateName(item.row) }}</p>
-                <p v-if="item.linkedCount > 0" class="text-xs text-muted-foreground">
-                  {{ item.linkedCount }} verknüpfte Durchführung(en) verhindern die Löschung.
-                </p>
-              </div>
-              <Badge
-                :variant="
-                  item.status === 'pending'
-                    ? 'warning'
-                    : item.status === 'deleted'
-                      ? 'success'
-                      : 'destructive'
-                "
-              >
-                {{
-                  item.status === 'pending'
-                    ? 'Löschbar'
-                    : item.status === 'deleted'
-                      ? 'Gelöscht'
-                      : item.status === 'blocked'
-                        ? 'Blockiert'
-                        : item.status === 'denied'
-                          ? 'Kein Zugriff'
-                          : 'Fehlgeschlagen'
-                }}
-              </Badge>
-            </li>
-          </ul>
-          <div v-if="confirmableBulkItems.length" class="grid gap-3">
-            <Alert tone="destructive">
-              {{ confirmableBulkItems.length }}
-              {{ confirmableBulkItems.length === 1 ? 'Vorlage wird' : 'Vorlagen werden' }}
-              unwiderruflich gelöscht.
-            </Alert>
-            <Checkbox v-model="bulkAck" :disabled="saving">
-              Ich verstehe, dass diese Löschung unwiderruflich ist.
-            </Checkbox>
-            <label class="grid gap-1 text-xs text-muted-foreground">
-              Zur Bestätigung DELETE eingeben
-              <Input
-                v-model="bulkConfirmText"
-                placeholder="DELETE"
-                autocomplete="off"
-                autocapitalize="off"
-                :spellcheck="false"
-                :disabled="saving"
-              />
-            </label>
-          </div>
-          <Alert v-else tone="info">Keine der ausgewählten Vorlagen ist derzeit löschbar.</Alert>
-        </template>
-      </div>
-      <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" :disabled="saving" @click="bulkDialogOpen = false">Schließen</Button>
-          <Button
-            v-if="confirmableBulkItems.length"
-            variant="destructive"
-            :disabled="!canConfirmBulk"
-            @click="executeBulkDelete"
-          >
-            {{ confirmableBulkItems.length }} endgültig löschen
-          </Button>
-        </div>
-      </template>
-    </Dialog>
+      :loading="bulkLoading"
+      :saving="saving"
+      :items="bulkItems"
+      :notice="bulkNotice"
+      @close="closeBulkDelete"
+      @confirm="executeBulkDelete"
+    />
 
-    <Dialog
-      :open="!!archiveConfirm"
-      :title="archiveConfirm?.archived ? 'Vorlagen archivieren?' : 'Vorlagen wiederherstellen?'"
-      :description="
-        archiveConfirm
-          ? `${archiveConfirm.targets.length} ${archiveConfirm.targets.length === 1 ? 'Vorlage' : 'Vorlagen'}`
-          : undefined
-      "
-      @update:open="!$event && !saving && (archiveConfirm = undefined)"
-    >
-      <div v-if="archiveConfirm" class="grid gap-3 text-sm">
-        <p>
-          {{
-            archiveConfirm.archived
-              ? 'Die ausgewählten Vorlagen werden archiviert und aus der aktiven Standardansicht entfernt.'
-              : 'Die ausgewählten Vorlagen werden wiederhergestellt und sind erneut aktiv verfügbar.'
-          }}
-        </p>
-        <ul
-          class="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-hairline/70 bg-surface-muted/40 p-3 text-xs"
-        >
-          <li v-for="row in archiveConfirm.targets.slice(0, 10)" :key="row.id" class="truncate">
-            {{ templateName(row) }}
-          </li>
-          <li v-if="archiveConfirm.targets.length > 10" class="text-muted-foreground">
-            + {{ archiveConfirm.targets.length - 10 }} weitere
-          </li>
-        </ul>
-      </div>
-      <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" :disabled="saving" @click="archiveConfirm = undefined">Abbrechen</Button>
-          <Button :disabled="saving" @click="confirmArchiveAction">
-            {{ archiveConfirm?.archived ? 'Archivieren bestätigen' : 'Wiederherstellen bestätigen' }}
-          </Button>
-        </div>
-      </template>
-    </Dialog>
+    <TemplateDirectoryArchiveModal
+      :target="archiveConfirm"
+      :saving="saving"
+      @close="closeArchiveConfirm"
+      @confirm="confirmArchiveAction"
+    />
   </div>
 </template>

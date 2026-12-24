@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ArrowRight, Eye, EyeOff, LoaderCircle, ShieldCheck } from 'lucide-vue-next'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
 import AuthenticatorSetup from '~/components/molecules/AuthenticatorSetup.vue'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 
 const props = defineProps<{
   configured: boolean
@@ -44,6 +40,14 @@ function toggleRecovery() {
 const code = ref('')
 const selected = ref('')
 const challenge = computed(() => props.factors.length > 0)
+const factorItems = computed<PortalSelectItem[]>(() =>
+  props.factors.map((factor) => selectItem(factor.label, factor.id)),
+)
+
+function onFactorChange(value: unknown) {
+  selected.value = fromSelectValue(value)
+  code.value = ''
+}
 
 watch(
   () => props.factors,
@@ -81,7 +85,10 @@ function submit() {
 </script>
 
 <template>
-  <Card accent="blue" class="space-y-6 rounded-3xl p-6 shadow-md sm:p-8">
+  <UCard
+    :class="[portalCardClass({ accent: 'blue' }), 'rounded-3xl shadow-md']"
+    :ui="{ body: 'space-y-6 p-6 sm:p-8' }"
+  >
     <header class="space-y-2">
       <h1 class="font-display text-2xl font-semibold tracking-tight">
         {{ title }}
@@ -96,33 +103,43 @@ function submit() {
         Verwende die E-Mail-Adresse deines Luminovia-Kontos.
       </p>
     </header>
-    <Alert v-if="notice && recover" tone="success">{{ notice }}</Alert>
-    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+    <UAlert v-if="notice && recover" color="success" variant="subtle" role="status" :description="notice" />
+    <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     <p v-if="!ready" role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-      <LoaderCircle aria-hidden="true" class="size-4 animate-spin" /> Zugriff wird geprüft …
+      <UIcon name="i-lucide-loader-circle" aria-hidden="true" class="size-4 animate-spin" /> Zugriff wird
+      geprüft …
     </p>
     <div v-else-if="linkType && configured" class="grid gap-3">
-      <Button
+      <UButton
         v-if="linkType !== 'invalid'"
-        variant="brand"
-        shape="pill"
+        color="primary"
+        variant="solid"
+        class="justify-center rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
         :disabled="busy"
         @click="emit('accept')"
       >
         {{ linkType === 'invite' ? 'Einladung bestätigen' : 'Weiter zur Passworteingabe' }}
-      </Button>
-      <Button variant="ghost" shape="pill" :disabled="busy" @click="emit('dismiss')">Zur Anmeldung</Button>
+      </UButton>
+      <UButton
+        color="neutral"
+        variant="ghost"
+        class="justify-center rounded-full"
+        :disabled="busy"
+        @click="emit('dismiss')"
+      >
+        Zur Anmeldung
+      </UButton>
     </div>
-    <Button
+    <UButton
       v-else-if="enrollmentRequired"
-      variant="brand"
-      shape="pill"
-      class="w-full"
+      color="primary"
+      variant="solid"
+      class="w-full justify-center rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
       :disabled="busy"
       @click="emit('enroll')"
     >
       Authenticator verbinden
-    </Button>
+    </UButton>
     <form
       v-else-if="configured && (!connected || challenge || passwordRequired)"
       class="space-y-5"
@@ -133,30 +150,36 @@ function submit() {
         <AuthenticatorSetup v-if="enrollment" :enrollment="enrollment" />
         <div v-if="factors.length > 1" class="space-y-2">
           <label for="factor" class="text-sm font-medium">Gerät</label>
-          <Select id="factor" v-model="selected" :disabled="busy" @change="code = ''">
-            <option v-for="factor in factors" :key="factor.id" :value="factor.id">{{ factor.label }}</option>
-          </Select>
+          <USelect
+            id="factor"
+            :model-value="toSelectValue(selected)"
+            :items="factorItems"
+            :disabled="busy"
+            class="w-full"
+            @update:model-value="onFactorChange"
+          />
         </div>
         <div class="space-y-2">
           <label for="security-code" class="text-sm font-medium">Sicherheitscode</label>
-          <Input
+          <UInput
             id="security-code"
-            v-model="code"
+            :model-value="code"
             autocomplete="one-time-code"
             inputmode="numeric"
             pattern="[0-9]{6}"
             maxlength="6"
             required
             :disabled="busy"
-            class="font-mono tracking-widest"
+            class="w-full font-mono tracking-widest"
+            @update:model-value="code = String($event ?? '')"
           />
         </div>
       </template>
       <div v-else-if="passwordRequired" class="space-y-2">
         <label for="new-password" class="text-sm font-medium">Neues Passwort</label>
-        <Input
+        <UInput
           id="new-password"
-          v-model="password"
+          :model-value="password"
           type="password"
           autocomplete="new-password"
           required
@@ -164,6 +187,8 @@ function submit() {
           maxlength="128"
           aria-describedby="password-hint"
           :disabled="busy"
+          class="w-full"
+          @update:model-value="password = String($event ?? '')"
         />
         <p id="password-hint" class="text-sm text-muted-foreground">
           8 bis 128 Zeichen mit Groß- und Kleinbuchstaben, Zahl und Sonderzeichen.
@@ -172,9 +197,9 @@ function submit() {
       <template v-else>
         <div class="space-y-2">
           <label for="email" class="text-sm font-medium">E-Mail-Adresse</label>
-          <Input
+          <UInput
             id="email"
-            v-model="email"
+            :model-value="email"
             name="email"
             type="email"
             autocomplete="username"
@@ -183,39 +208,49 @@ function submit() {
             required
             maxlength="254"
             :disabled="busy"
+            class="w-full"
+            @update:model-value="email = String($event ?? '')"
           />
         </div>
         <div v-if="!recover" class="space-y-2">
           <label for="password" class="text-sm font-medium">Passwort</label>
           <div class="relative">
-            <Input
+            <UInput
               id="password"
-              v-model="password"
+              :model-value="password"
               name="password"
               :type="visible ? 'text' : 'password'"
               autocomplete="current-password"
               required
               :disabled="busy"
-              class="pr-12"
+              class="w-full pr-12"
+              @update:model-value="password = String($event ?? '')"
             />
-            <Button
+            <UButton
               type="button"
+              color="neutral"
               variant="ghost"
-              size="icon"
+              size="md"
+              square
+              :icon="visible ? 'i-lucide-eye-off' : 'i-lucide-eye'"
               class="absolute inset-y-0 right-0 text-muted-foreground"
               :aria-label="visible ? 'Passwort ausblenden' : 'Passwort anzeigen'"
               :disabled="busy"
               @click="visible = !visible"
-            >
-              <EyeOff v-if="visible" aria-hidden="true" />
-              <Eye v-else aria-hidden="true" />
-            </Button>
+            />
           </div>
         </div>
       </template>
-      <Button type="submit" variant="brand" shape="pill" class="w-full" :disabled="busy">
-        <LoaderCircle v-if="busy" class="animate-spin" aria-hidden="true" />
-        <ShieldCheck v-else-if="challenge" aria-hidden="true" />
+      <UButton
+        type="submit"
+        color="primary"
+        variant="solid"
+        :loading="busy"
+        :icon="!busy && challenge ? 'i-lucide-shield-check' : undefined"
+        :trailing-icon="!busy && !challenge ? 'i-lucide-arrow-right' : undefined"
+        class="w-full justify-center rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+        :disabled="busy"
+      >
         {{
           busy
             ? 'Bitte warten …'
@@ -227,33 +262,41 @@ function submit() {
                   ? 'Link anfordern'
                   : 'Anmelden'
         }}
-        <ArrowRight v-if="!busy && !challenge" aria-hidden="true" />
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="!connected"
         type="button"
-        class="w-full"
+        class="w-full justify-center rounded-full"
+        color="primary"
         variant="link"
-        shape="pill"
         :disabled="busy"
         @click="toggleRecovery"
       >
         {{ recover ? 'Zur Anmeldung' : 'Passwort vergessen?' }}
-      </Button>
+      </UButton>
     </form>
     <div v-if="ready && connected" class="grid gap-2">
-      <Button
+      <UButton
         v-if="!challenge"
         type="button"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="justify-center rounded-full"
         :disabled="busy"
         @click="emit('recheck')"
-        >Zugriff erneut prüfen</Button
       >
-      <Button type="button" variant="ghost" shape="pill" :disabled="busy" @click="emit('signOut')"
-        >Abmelden</Button
+        Zugriff erneut prüfen
+      </UButton>
+      <UButton
+        type="button"
+        color="neutral"
+        variant="ghost"
+        class="justify-center rounded-full"
+        :disabled="busy"
+        @click="emit('signOut')"
       >
+        Abmelden
+      </UButton>
     </div>
-  </Card>
+  </UCard>
 </template>

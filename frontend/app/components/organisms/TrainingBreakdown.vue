@@ -3,7 +3,6 @@ import { money } from '~/lib/finance'
 import { getNumberFormatter } from '~/lib/format-cache'
 import { kinds } from '~/lib/compensation'
 import type { CompensationProjection } from '../../../shared/courses/training-commercial-types'
-import Badge from '~/components/ui/Badge.vue'
 defineProps<{ value: CompensationProjection; label: string }>()
 const units = getNumberFormatter('de-DE', { maximumFractionDigits: 4 })
 </script>
@@ -11,7 +10,7 @@ const units = getNumberFormatter('de-DE', { maximumFractionDigits: 4 })
   <section class="grid min-w-0 gap-3 rounded-lg bg-muted/50 p-3 text-sm">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h4 class="font-semibold">{{ label }}</h4>
-      <Badge variant="outline">{{ value.paid_teaching_minutes }} bezahlte Minuten</Badge>
+      <UBadge color="neutral" variant="outline">{{ value.paid_teaching_minutes }} bezahlte Minuten</UBadge>
     </div>
     <p class="text-xs text-muted-foreground">
       {{ value.teaching_days }} Unterrichtstage · {{ value.physical_days }} vor Ort

@@ -3,8 +3,6 @@ import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import LtiSelectionCard from '~/components/organisms/LtiSelectionCard.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { isUuid, ltiSessionBoundary, reviewLtiSelection, type LtiSelection } from '~/lib/lti'
@@ -102,9 +100,13 @@ async function publishSelection() {
 <template>
   <section class="mx-auto max-w-2xl space-y-4 p-4">
     <PageHeader title="Gewähltes Lernmaterial prüfen" :level="2" />
-    <Alert v-if="state === 'invalid'" tone="destructive">
-      {{ failedMessage }}
-    </Alert>
+    <UAlert
+      v-if="state === 'invalid'"
+      color="error"
+      variant="subtle"
+      role="alert"
+      :description="failedMessage"
+    />
     <AsyncState v-else-if="state === 'loading'" state="loading" />
     <AsyncState
       v-else-if="state === 'unavailable'"
@@ -121,11 +123,13 @@ async function publishSelection() {
       @publish="publishSelection"
     >
       <template #footer>
-        <Button variant="outline" as-child>
-          <NuxtLink :to="`/courses?run=${encodeURIComponent(selection.run_id)}&view=course&section=lti`">
-            Zurück zu den Kurswerkzeugen
-          </NuxtLink>
-        </Button>
+        <UButton
+          color="neutral"
+          variant="outline"
+          :to="`/courses?run=${encodeURIComponent(selection.run_id)}&view=course&section=lti`"
+        >
+          Zurück zu den Kurswerkzeugen
+        </UButton>
       </template>
     </LtiSelectionCard>
   </section>

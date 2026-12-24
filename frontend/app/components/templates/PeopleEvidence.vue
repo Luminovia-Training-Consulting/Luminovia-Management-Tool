@@ -1,19 +1,12 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
-import { Archive, Download, FileText, Pencil, Trash2, Upload } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileUpload from '~/components/molecules/ProfileUpload.vue'
 import PeopleQualifications from '~/components/templates/PeopleQualifications.vue'
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import Label from '~/components/ui/Label.vue'
 import type { Person } from '~/lib/people-directory'
 import type { ProfileFile } from '~/lib/profile'
 import {
@@ -352,18 +345,17 @@ async function download(file: { id: string; current_version_id: string | null })
           Uploads werden dem persönlichen Konto von
           <strong class="wrap-anywhere">{{ person.display_name }}</strong> zugeordnet.
         </p>
-        <Button
+        <UButton
           v-if="ctx.permissions.includes('contracts.manage')"
-          as-child
+          :to="'/admin/contracts?user=' + person.id"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
-          class="ms-auto"
+          icon="i-lucide-file-text"
+          class="ms-auto min-h-9 rounded-full"
         >
-          <NuxtLink :to="'/admin/contracts?user=' + person.id">
-            <FileText aria-hidden="true" />Verträge verwalten
-          </NuxtLink>
-        </Button>
+          Verträge verwalten
+        </UButton>
       </div>
       <div class="grid min-w-0 gap-5 lg:grid-cols-2">
         <section v-for="kind in kinds" :key="kind" class="grid min-w-0 content-start gap-3">
@@ -379,8 +371,20 @@ async function download(file: { id: string; current_version_id: string | null })
             @submit="(file, request) => upload(kind, file, request)"
           />
           <template v-else>
-            <Alert v-if="errors[kind]" tone="destructive">{{ errors[kind] }}</Alert>
-            <Alert v-if="notices[kind]" tone="success">{{ notices[kind] }}</Alert>
+            <UAlert
+              v-if="errors[kind]"
+              color="error"
+              variant="subtle"
+              role="alert"
+              :description="errors[kind]"
+            />
+            <UAlert
+              v-if="notices[kind]"
+              color="success"
+              variant="subtle"
+              role="status"
+              :description="notices[kind]"
+            />
           </template>
           <AsyncState v-if="failed[kind]" state="unavailable" @retry="refresh(kind)" />
           <AsyncState v-else-if="!files[kind]" state="loading" />
@@ -390,74 +394,86 @@ async function download(file: { id: string; current_version_id: string | null })
           <ul v-else class="divide-y divide-hairline rounded-xl border border-hairline bg-elevated px-3">
             <li v-for="file in files[kind]" :key="file.id" class="grid min-w-0 gap-2 py-3">
               <div class="flex min-w-0 items-start gap-2">
-                <FileText class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <UIcon
+                  name="i-lucide-file-text"
+                  class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
                 <span class="min-w-0 flex-1 wrap-anywhere font-medium">{{ file.original_name }}</span>
-                <Badge v-if="file.status !== 'clean' || !file.current_version_id" variant="secondary">
+                <UBadge
+                  v-if="file.status !== 'clean' || !file.current_version_id"
+                  color="neutral"
+                  variant="soft"
+                >
                   {{ statusLabel(file.status) }}
-                </Badge>
+                </UBadge>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <Button
+                <UButton
                   v-if="file.status === 'clean' && file.current_version_id"
+                  color="neutral"
                   variant="outline"
                   size="sm"
-                  shape="pill"
+                  icon="i-lucide-download"
+                  class="min-h-9 rounded-full"
                   :aria-label="file.original_name + ' herunterladen'"
                   :disabled="!!downloading"
                   @click="download(file)"
                 >
-                  <Download class="size-4" aria-hidden="true" />
                   Herunterladen
-                </Button>
-                <Button
+                </UButton>
+                <UButton
                   v-if="canManageFile(file)"
+                  color="neutral"
                   variant="outline"
                   size="sm"
-                  shape="pill"
+                  icon="i-lucide-pencil"
+                  class="min-h-9 rounded-full"
                   :aria-label="file.original_name + ' umbenennen'"
                   :disabled="!!renaming || !!deleting || !!sending"
                   @click="openRenameDialog(file)"
                 >
-                  <Pencil class="size-4" aria-hidden="true" />
                   Umbenennen
-                </Button>
-                <Button
+                </UButton>
+                <UButton
                   v-if="editable"
+                  color="neutral"
                   variant="outline"
                   size="sm"
-                  shape="pill"
+                  icon="i-lucide-upload"
+                  class="min-h-9 rounded-full"
                   :aria-label="file.original_name + ' ersetzen oder neu hochladen'"
                   :disabled="!!sending || !!renaming || !!deleting"
                   @click="openReplaceDialog(file)"
                 >
-                  <Upload class="size-4" aria-hidden="true" />
                   Ersetzen / Neu hochladen
-                </Button>
-                <Button
+                </UButton>
+                <UButton
                   v-if="canManageFile(file)"
+                  color="neutral"
                   variant="outline"
                   size="sm"
-                  shape="pill"
+                  icon="i-lucide-archive"
+                  class="min-h-9 rounded-full"
                   :aria-label="file.original_name + ' archivieren'"
                   :disabled="!!deleting || !!renaming || !!downloading"
                   @click="openArchiveDialog(file)"
                 >
-                  <Archive class="size-4" aria-hidden="true" />
                   Archivieren
-                </Button>
-                <Button
+                </UButton>
+                <UButton
                   v-if="canPermanentDeleteDocument"
+                  color="error"
                   variant="ghost"
                   size="sm"
-                  shape="pill"
-                  class="text-danger hover:bg-danger/10 hover:text-danger"
+                  icon="i-lucide-trash-2"
+                  class="min-h-9 rounded-full"
                   :aria-label="file.original_name + ' endgültig löschen'"
                   :disabled="!!deleting || !!renaming || !!downloading"
                   @click="openPermanentDelete(kind, file)"
                 >
-                  <Trash2 class="size-4" aria-hidden="true" />
                   Endgültig löschen
-                </Button>
+                </UButton>
               </div>
               <p v-if="downloadError === file.id" class="text-sm text-danger" role="alert">
                 Download fehlgeschlagen. Aktualisiere die Dateiliste und versuche es erneut.
@@ -466,118 +482,154 @@ async function download(file: { id: string; current_version_id: string | null })
           </ul>
         </section>
       </div>
-      <Dialog
+      <UModal
         v-if="renamingFile"
         :open="!!renamingFile"
         title="Dokument umbenennen"
         :description="'Dateiname für ' + renamingFile.original_name + ' ändern.'"
-        class="w-[min(36rem,calc(100%-2rem))]"
+        :dismissible="!renaming"
+        :ui="{ content: 'w-[min(36rem,calc(100%-2rem))] sm:max-w-none' }"
         @update:open="closeRenameDialog"
       >
-        <form class="grid gap-4" @submit.prevent="submitRename">
-          <div class="grid gap-1.5">
-            <Label for="managed-document-name">Neuer Dateiname</Label>
-            <Input
-              id="managed-document-name"
-              v-model="renameValue"
-              maxlength="200"
-              required
-              :disabled="!!renaming"
+        <template #body>
+          <form class="grid gap-4" @submit.prevent="submitRename">
+            <div class="grid gap-1.5">
+              <label for="managed-document-name" class="block text-sm font-medium leading-none">
+                Neuer Dateiname
+              </label>
+              <UInput
+                id="managed-document-name"
+                v-model="renameValue"
+                :maxlength="200"
+                required
+                :disabled="!!renaming"
+                class="w-full"
+              />
+            </div>
+            <UAlert
+              v-if="renameError"
+              color="error"
+              variant="subtle"
+              role="alert"
+              :description="renameError"
             />
-          </div>
-          <Alert v-if="renameError" tone="destructive">{{ renameError }}</Alert>
-          <div class="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              shape="pill"
-              :disabled="!!renaming"
-              @click="closeRenameDialog(false)"
-            >
-              Abbrechen
-            </Button>
-            <Button type="submit" shape="pill" :disabled="!!renaming || !renameValue.trim()">
-              {{ renaming ? 'Wird gespeichert …' : 'Speichern' }}
-            </Button>
-          </div>
-        </form>
-      </Dialog>
-      <Dialog
+            <div class="flex flex-wrap justify-end gap-2">
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                class="rounded-full"
+                :disabled="!!renaming"
+                @click="closeRenameDialog(false)"
+              >
+                Abbrechen
+              </UButton>
+              <UButton
+                type="submit"
+                color="primary"
+                variant="solid"
+                class="rounded-full"
+                :disabled="!!renaming || !renameValue.trim()"
+              >
+                {{ renaming ? 'Wird gespeichert …' : 'Speichern' }}
+              </UButton>
+            </div>
+          </form>
+        </template>
+      </UModal>
+      <UModal
         v-if="replacingFile"
         :open="!!replacingFile"
         title="Ersetzen / Neu hochladen"
         :description="'Neue Datei im Bereich ' + labels[replacingFile.kind] + ' hinterlegen.'"
-        class="w-[min(36rem,calc(100%-2rem))]"
+        :dismissible="!sending"
+        :ui="{ content: 'w-[min(36rem,calc(100%-2rem))] sm:max-w-none' }"
         @update:open="closeReplaceDialog"
       >
-        <div class="grid gap-4">
-          <p class="text-sm text-muted-foreground">
-            Aktuelle Datei:
-            <strong class="wrap-anywhere text-foreground">{{ replacingFile.original_name }}</strong>
-          </p>
-          <Alert tone="info">
-            Die hochgeladene Datei wird als neues Dokument im Konto gespeichert. Die bisherige Datei bleibt
-            erhalten, bis du sie archivierst.
-          </Alert>
-          <ProfileUpload
-            :label="labels[replacingFile.kind]"
-            :disabled="!!sending"
-            :busy="sending === replacingFile.kind"
-            :error="replaceError"
-            notice=""
-            @edit="replaceError = ''"
-            @submit="(file, request) => replacingFile && upload(replacingFile.kind, file, request, true)"
-          />
-          <div class="flex justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              shape="pill"
+        <template #body>
+          <div class="grid gap-4">
+            <p class="text-sm text-muted-foreground">
+              Aktuelle Datei:
+              <strong class="wrap-anywhere text-foreground">{{ replacingFile.original_name }}</strong>
+            </p>
+            <UAlert
+              color="info"
+              variant="subtle"
+              role="status"
+              description="Die hochgeladene Datei wird als neues Dokument im Konto gespeichert. Die bisherige Datei bleibt erhalten, bis du sie archivierst."
+            />
+            <ProfileUpload
+              :label="labels[replacingFile.kind]"
               :disabled="!!sending"
-              @click="closeReplaceDialog(false)"
-            >
-              Abbrechen
-            </Button>
+              :busy="sending === replacingFile.kind"
+              :error="replaceError"
+              notice=""
+              @edit="replaceError = ''"
+              @submit="(file, request) => replacingFile && upload(replacingFile.kind, file, request, true)"
+            />
+            <div class="flex justify-end">
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                class="rounded-full"
+                :disabled="!!sending"
+                @click="closeReplaceDialog(false)"
+              >
+                Abbrechen
+              </UButton>
+            </div>
           </div>
-        </div>
-      </Dialog>
-      <Dialog
+        </template>
+      </UModal>
+      <UModal
         v-if="archivingFile"
         :open="!!archivingFile"
         title="Dokument archivieren"
         description="Die Datei wird aus der aktiven Übersicht entfernt."
-        class="w-[min(36rem,calc(100%-2rem))]"
+        :dismissible="!deleting"
+        :ui="{ content: 'w-[min(36rem,calc(100%-2rem))] sm:max-w-none' }"
         @update:open="closeArchiveDialog"
       >
-        <div class="grid gap-4">
-          <p class="text-sm text-muted-foreground">
-            Möchtest du
-            <strong class="wrap-anywhere text-foreground">{{ archivingFile.original_name }}</strong>
-            wirklich archivieren? Die Datei ist danach nicht mehr für Lehrkraft oder Kundschaft sichtbar.
-          </p>
-          <Alert v-if="archiveError" tone="destructive">{{ archiveError }}</Alert>
-          <div class="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              shape="pill"
-              :disabled="!!deleting"
-              @click="closeArchiveDialog(false)"
-            >
-              Abbrechen
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              shape="pill"
-              :disabled="!!deleting"
-              @click="confirmArchive"
-            >
-              {{ deleting ? 'Wird archiviert …' : 'Archivieren bestätigen' }}
-            </Button>
+        <template #body>
+          <div class="grid gap-4">
+            <p class="text-sm text-muted-foreground">
+              Möchtest du
+              <strong class="wrap-anywhere text-foreground">{{ archivingFile.original_name }}</strong>
+              wirklich archivieren? Die Datei ist danach nicht mehr für Lehrkraft oder Kundschaft sichtbar.
+            </p>
+            <UAlert
+              v-if="archiveError"
+              color="error"
+              variant="subtle"
+              role="alert"
+              :description="archiveError"
+            />
+            <div class="flex flex-wrap justify-end gap-2">
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                class="rounded-full"
+                :disabled="!!deleting"
+                @click="closeArchiveDialog(false)"
+              >
+                Abbrechen
+              </UButton>
+              <UButton
+                type="button"
+                color="error"
+                variant="solid"
+                class="rounded-full"
+                :disabled="!!deleting"
+                @click="confirmArchive"
+              >
+                {{ deleting ? 'Wird archiviert …' : 'Archivieren bestätigen' }}
+              </UButton>
+            </div>
           </div>
-        </div>
-      </Dialog>
+        </template>
+      </UModal>
       <PermanentDeletionDialog
         v-if="activeCtx && removingFile"
         :open="!!removingFile"
@@ -610,25 +662,28 @@ async function download(file: { id: string; current_version_id: string | null })
         Sprachen · {{ details.languages.join(', ') }}
       </p>
       <div v-if="details.topics.length" class="flex flex-wrap gap-2">
-        <Badge
+        <UBadge
           v-for="topic in details.topics"
           :key="topic.id"
-          :variant="topic.verified ? 'success' : 'outline'"
+          :color="topic.verified ? 'success' : 'neutral'"
+          :variant="topic.verified ? 'subtle' : 'outline'"
           class="whitespace-normal wrap-anywhere"
         >
           {{ topic.label_de || topic.label_en }}{{ topic.verified ? ' · bestätigt' : '' }}
-        </Badge>
+        </UBadge>
       </div>
       <template v-if="!hideDocuments">
-        <Button
+        <UButton
           v-if="details.cv"
+          color="neutral"
           variant="outline"
-          shape="pill"
-          class="justify-self-start"
+          icon="i-lucide-download"
+          class="justify-self-start rounded-full"
           :disabled="!!downloading"
           @click="download(details.cv)"
-          ><Download aria-hidden="true" />Lebenslauf herunterladen</Button
         >
+          Lebenslauf herunterladen
+        </UButton>
         <section v-if="detailCertificates.length" class="grid min-w-0 gap-2">
           <h4 class="font-display font-semibold">Qualifikationsnachweise / Zertifikate</h4>
           <ul class="divide-y divide-hairline rounded-xl border border-hairline bg-elevated px-3">
@@ -638,26 +693,35 @@ async function download(file: { id: string; current_version_id: string | null })
               class="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2"
             >
               <div class="flex min-w-0 items-center gap-2">
-                <FileText class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <UIcon
+                  name="i-lucide-file-text"
+                  class="size-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
                 <span class="min-w-0 wrap-anywhere">{{ cert.name }}</span>
               </div>
-              <Button
+              <UButton
+                color="neutral"
                 variant="outline"
                 size="sm"
-                shape="pill"
+                icon="i-lucide-download"
+                class="min-h-9 rounded-full"
                 :aria-label="cert.name + ' herunterladen'"
                 :disabled="!!downloading"
                 @click="download(cert)"
               >
-                <Download class="size-4" aria-hidden="true" />
                 Herunterladen
-              </Button>
+              </UButton>
             </li>
           </ul>
         </section>
-        <Alert v-if="downloadError" tone="destructive">
-          Download fehlgeschlagen. Öffne das Profil erneut.
-        </Alert>
+        <UAlert
+          v-if="downloadError"
+          color="error"
+          variant="subtle"
+          role="alert"
+          description="Download fehlgeschlagen. Öffne das Profil erneut."
+        />
       </template>
     </template>
     <AsyncState v-else-if="!failure" state="loading" />

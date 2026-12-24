@@ -1,13 +1,10 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed } from 'vue'
-import { Plus } from 'lucide-vue-next'
-import { blankLine, type Offer, type TrainingComponent, type TrainingPlan } from '~/lib/training-price'
-import { shortInstant } from '~/lib/review-command'
-import PriceComponent from '~/components/molecules/PriceComponent.vue'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
+import PriceComponent from '~/components/molecules/PriceComponent.vue'
+import { shortInstant } from '~/lib/review-command'
+import { blankLine, type Offer, type TrainingComponent, type TrainingPlan } from '~/lib/training-price'
 const props = defineProps<{ offer: Offer; disabled: boolean }>()
 const plan = defineModel<TrainingPlan>({ required: true })
 const physical = computed(() => props.offer.sessions.filter((s) => s.physical))
@@ -31,15 +28,16 @@ function unit(minutes: string | undefined) {
   <fieldset class="grid min-w-0 gap-3" :disabled="disabled">
     <legend class="sr-only">Preisbestandteile und Pausen</legend>
     <FieldLabel label="Minuten je Unterrichtseinheit"
-      ><Input
+      ><UInput
         type="number"
-        min="1"
-        max="1440"
-        step="1"
+        :min="1"
+        :max="1440"
+        :step="1"
         :model-value="String(plan.configuration.unit_minutes || '')"
-        @update:model-value="unit"
+        class="w-full"
+        @update:model-value="unit(String($event ?? ''))"
     /></FieldLabel>
-    <Disclosure
+    <PortalDisclosure
       v-if="offer.sessions.length"
       class="text-sm"
       trigger-class="font-medium"
@@ -47,16 +45,17 @@ function unit(minutes: string | undefined) {
     >
       <div class="grid gap-3 sm:grid-cols-2">
         <FieldLabel v-for="s in offer.sessions" :key="s.id" :label="shortInstant(s.starts_at)">
-          <Input
+          <UInput
             type="number"
-            min="0"
-            step="1"
+            :min="0"
+            :step="1"
             :model-value="String(plan.unpaid_breaks[s.id] ?? 0)"
-            @update:model-value="updatePause(s.id, $event)"
+            class="w-full"
+            @update:model-value="updatePause(s.id, String($event ?? ''))"
           />
         </FieldLabel>
       </div>
-    </Disclosure>
+    </PortalDisclosure>
     <PriceComponent
       v-for="(row, i) in plan.configuration.components"
       :key="i"
@@ -67,12 +66,14 @@ function unit(minutes: string | undefined) {
       @change="line(i, $event)"
       @remove="line(i)"
     />
-    <Button
+    <UButton
+      color="neutral"
       variant="outline"
       class="justify-self-start"
+      icon="i-lucide-plus"
       :disabled="plan.configuration.components.length >= 24"
       @click="line(plan.configuration.components.length, blankLine())"
-      ><Plus aria-hidden="true" />Position hinzufügen</Button
+      >Position hinzufügen</UButton
     >
   </fieldset>
 </template>

@@ -1,9 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import Label from '~/components/ui/Label.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -57,50 +53,60 @@ function onConfirm() {
 </script>
 
 <template>
-  <Dialog
+  <UModal
     :open="props.open"
     :title="props.title"
     :description="props.description"
+    :dismissible="!props.busy"
     @update:open="onUpdateOpen"
   >
-    <div class="space-y-4">
-      <slot />
-      <div v-if="requiresPhrase" class="space-y-2">
-        <Label :for="phraseId" :class="props.variant === 'destructive' ? 'text-danger' : ''">
-          Zur Bestätigung „{{ props.confirmPhrase }}“ eingeben
-        </Label>
-        <Input
-          :id="phraseId"
-          v-model="phraseInput"
-          :disabled="props.busy"
-          :placeholder="props.confirmPhrase"
-          autocomplete="off"
-          @keydown.enter.prevent="onConfirm"
-        />
+    <template #body>
+      <div class="space-y-4">
+        <slot />
+        <div v-if="requiresPhrase" class="space-y-2">
+          <label
+            :for="phraseId"
+            class="block text-sm font-medium leading-none"
+            :class="props.variant === 'destructive' ? 'text-danger' : ''"
+          >
+            Zur Bestätigung „{{ props.confirmPhrase }}“ eingeben
+          </label>
+          <UInput
+            :id="phraseId"
+            v-model="phraseInput"
+            :disabled="props.busy"
+            :placeholder="props.confirmPhrase"
+            autocomplete="off"
+            class="w-full"
+            @keydown.enter.prevent="onConfirm"
+          />
+        </div>
       </div>
-    </div>
+    </template>
     <template #footer>
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button
+      <div class="flex w-full flex-wrap justify-end gap-2">
+        <UButton
           type="button"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="props.busy"
           @click="onUpdateOpen(false)"
         >
           {{ props.cancelLabel }}
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           type="button"
-          :variant="props.variant === 'destructive' ? 'destructive' : 'default'"
-          shape="pill"
+          :color="props.variant === 'destructive' ? 'error' : 'primary'"
+          variant="solid"
+          class="rounded-full"
           :disabled="!canConfirm"
           :aria-busy="props.busy || undefined"
           @click="onConfirm"
         >
           {{ props.confirmLabel }}
-        </Button>
+        </UButton>
       </div>
     </template>
-  </Dialog>
+  </UModal>
 </template>

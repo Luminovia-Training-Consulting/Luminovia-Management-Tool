@@ -1,11 +1,6 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import { accountLimit, readAccounts, type Person } from '~/lib/people-directory'
 import { assignLecturerTopic, type TaxonomyTopic } from '~/lib/topics'
 import type { AdminContext } from '~/lib/admin'
@@ -200,92 +195,122 @@ async function assign() {
 </script>
 
 <template>
-  <Dialog v-model:open="open" title="Dozent:in zuordnen" :description="dialogDescription">
-    <form class="grid gap-3 text-sm" @submit.prevent="fetchBatch(false)">
-      <div class="flex flex-wrap items-end gap-2">
-        <label class="grid min-w-0 flex-1 gap-1 font-medium">
-          Person suchen
-          <SearchField
-            v-model="search"
-            label="Person suchen"
-            maxlength="100"
-            :disabled="busy"
-            placeholder="Name oder ID"
-            @keydown.enter.prevent="fetchBatch(false)"
-          />
-        </label>
-        <Button type="submit" variant="outline" shape="pill" :disabled="busy || loadingMore">Suchen</Button>
-      </div>
-      <div v-if="people.length" class="grid gap-2">
-        <div
-          class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-surface-muted/40 px-3 py-2 text-xs"
-        >
-          <div class="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" class="tabular-nums">{{ selectedIds.length }} ausgewählt</Badge>
-            <span class="text-muted-foreground tabular-nums">
-              {{ people.length }} geladen ({{ offset }} / {{ total }} Konten geprüft)
-            </span>
-          </div>
-          <div class="flex flex-wrap gap-1.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              shape="pill"
-              :disabled="busy || selectedIds.length === people.length"
-              @click="selectAllLoaded"
-            >
-              Alle auswählen
-            </Button>
-            <Button
-              v-if="selectedIds.length"
-              type="button"
-              variant="ghost"
-              size="sm"
-              shape="pill"
+  <UModal v-model:open="open" title="Dozent:in zuordnen" :description="dialogDescription">
+    <template #body>
+      <form class="grid gap-3 text-sm" @submit.prevent="fetchBatch(false)">
+        <div class="flex flex-wrap items-end gap-2">
+          <label class="grid min-w-0 flex-1 gap-1 font-medium">
+            Person suchen
+            <SearchField
+              v-model="search"
+              label="Person suchen"
+              maxlength="100"
               :disabled="busy"
-              @click="clearSelection"
-            >
-              Auswahl aufheben
-            </Button>
-          </div>
+              placeholder="Name oder ID"
+              @keydown.enter.prevent="fetchBatch(false)"
+            />
+          </label>
+          <UButton
+            type="submit"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy || loadingMore"
+            >Suchen</UButton
+          >
         </div>
-        <ul
-          class="max-h-64 divide-y divide-hairline/80 overflow-y-auto rounded-xl border border-hairline px-3"
-        >
-          <li v-for="person in people" :key="person.id" class="py-2">
-            <Checkbox
-              :model-value="selectedSet.has(person.id)"
-              :disabled="busy"
-              @update:model-value="togglePerson(person.id, Boolean($event))"
-            >
-              <span class="font-medium wrap-anywhere">{{ person.display_name }}</span>
-            </Checkbox>
-          </li>
-        </ul>
-        <Button
-          v-if="hasMore"
-          type="button"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="justify-self-start"
-          :disabled="busy || loadingMore"
-          @click="fetchBatch(true)"
-        >
-          {{ loadingMore ? 'Lädt weitere…' : 'Weitere laden' }}
-        </Button>
-      </div>
-      <Alert v-if="failed" tone="destructive">{{ failedMessage }}</Alert>
-      <Alert v-else-if="message" tone="success">{{ message }}</Alert>
-    </form>
+        <div v-if="people.length" class="grid gap-2">
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-surface-muted/40 px-3 py-2 text-xs"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <UBadge color="neutral" variant="outline" class="tabular-nums"
+                >{{ selectedIds.length }} ausgewählt</UBadge
+              >
+              <span class="text-muted-foreground tabular-nums">
+                {{ people.length }} geladen ({{ offset }} / {{ total }} Konten geprüft)
+              </span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                class="rounded-full"
+                :disabled="busy || selectedIds.length === people.length"
+                @click="selectAllLoaded"
+              >
+                Alle auswählen
+              </UButton>
+              <UButton
+                v-if="selectedIds.length"
+                type="button"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                class="rounded-full"
+                :disabled="busy"
+                @click="clearSelection"
+              >
+                Auswahl aufheben
+              </UButton>
+            </div>
+          </div>
+          <ul
+            class="max-h-64 divide-y divide-hairline/80 overflow-y-auto rounded-xl border border-hairline px-3"
+          >
+            <li v-for="person in people" :key="person.id" class="py-2">
+              <UCheckbox
+                :model-value="selectedSet.has(person.id)"
+                :disabled="busy"
+                @update:model-value="togglePerson(person.id, $event === true)"
+              >
+                <template #label>
+                  <span class="font-medium wrap-anywhere">{{ person.display_name }}</span>
+                </template>
+              </UCheckbox>
+            </li>
+          </ul>
+          <UButton
+            v-if="hasMore"
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            class="justify-self-start rounded-full"
+            :disabled="busy || loadingMore"
+            @click="fetchBatch(true)"
+          >
+            {{ loadingMore ? 'Lädt weitere…' : 'Weitere laden' }}
+          </UButton>
+        </div>
+        <UAlert v-if="failed" color="error" variant="subtle" role="alert" :title="failedMessage" />
+        <UAlert v-else-if="message" color="success" variant="subtle" role="status" :title="message" />
+      </form>
+    </template>
     <template #footer>
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" shape="pill" :disabled="busy" @click="open = false">Schließen</Button>
-        <Button shape="pill" :disabled="busy || loadingMore || !selectedIds.length" @click="assign">
+      <div class="flex w-full flex-wrap justify-end gap-2">
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="open = false"
+          >Schließen</UButton
+        >
+        <UButton
+          type="button"
+          color="primary"
+          variant="solid"
+          class="rounded-full"
+          :disabled="busy || loadingMore || !selectedIds.length"
+          @click="assign"
+        >
           {{ selectedIds.length > 1 ? `${selectedIds.length} zuordnen` : 'Zuordnen' }}
-        </Button>
+        </UButton>
       </div>
     </template>
-  </Dialog>
+  </UModal>
 </template>

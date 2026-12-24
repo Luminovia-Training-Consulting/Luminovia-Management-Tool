@@ -5,9 +5,6 @@ import CourseLtiLaunchList from '~/components/organisms/CourseLtiLaunchList.vue'
 const CourseLtiToolSettings = defineAsyncComponent(
   () => import('~/components/organisms/CourseLtiToolSettings.vue'),
 )
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { courseFailure } from '~/lib/course-library'
@@ -355,7 +352,7 @@ async function loadXapiStatements(payload: { from: string; until: string }) {
 <template>
   <section class="min-w-0 space-y-4" aria-label="Externe Lernwerkzeuge">
     <h2 class="text-lg font-semibold tracking-tight">Externe Lernwerkzeuge</h2>
-    <Alert v-if="actionNotice" tone="success">{{ actionNotice }}</Alert>
+    <UAlert v-if="actionNotice" color="success" variant="subtle" role="status" :description="actionNotice" />
     <AsyncState v-if="state === 'loading'" state="loading" variant="rows" />
     <AsyncState v-else-if="state === 'denied'" state="denied" />
     <AsyncState
@@ -398,32 +395,50 @@ async function loadXapiStatements(payload: { from: string; until: string }) {
         @load-xapi-monitor="loadXapiMonitor"
         @load-xapi-statements="loadXapiStatements"
       />
-      <Alert v-if="readOnly && toolList.can_manage" tone="info">
-        Für archivierte Kurse können Werkzeuge nicht geändert werden.
-      </Alert>
+      <UAlert
+        v-if="readOnly && toolList.can_manage"
+        color="info"
+        variant="subtle"
+        description="Für archivierte Kurse können Werkzeuge nicht geändert werden."
+      />
     </template>
-    <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
+    <UAlert v-if="actionError" color="error" variant="subtle" role="alert" :description="actionError" />
 
-    <Dialog
+    <UModal
       v-if="confirmingWithdraw"
       :open="!!confirmingWithdraw"
       title="Verknüpfung ausblenden"
       :description="confirmingWithdraw.title"
+      :dismissible="!busy"
       @update:open="!$event && !busy && (confirmingWithdraw = undefined)"
     >
-      <p class="text-sm text-muted-foreground">
-        Die ausgewählte Deep-Link-Verknüpfung wird für diesen Kurs ausgeblendet.
-      </p>
+      <template #body>
+        <p class="text-sm text-muted-foreground">
+          Die ausgewählte Deep-Link-Verknüpfung wird für diesen Kurs ausgeblendet.
+        </p>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmingWithdraw = undefined">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="confirmingWithdraw = undefined"
+          >
             Abbrechen
-          </Button>
-          <Button variant="destructive" shape="pill" :disabled="busy" @click="confirmWithdrawLink">
+          </UButton>
+          <UButton
+            color="error"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy"
+            @click="confirmWithdrawLink"
+          >
             Ausblenden bestätigen
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </section>
 </template>

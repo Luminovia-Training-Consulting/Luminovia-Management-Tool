@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import EmptyState from '~/components/ui/EmptyState.vue'
 import type { LtiTool } from '~/lib/lti'
+import { portalCardClass } from '~/lib/tones'
 
 defineProps<{
   tools: LtiTool[]
@@ -15,36 +13,43 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <Card v-if="tools.length" accent="lilac" class="space-y-3 rounded-2xl">
+  <UCard v-if="tools.length" :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'space-y-3' }">
     <ul class="space-y-3">
       <li v-for="tool in tools" :key="tool.id" class="space-y-2">
-        <Button
+        <UButton
           type="button"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :aria-label="`${tool.title} öffnen`"
           :disabled="busy"
           @click="emit('launch', tool.id)"
         >
           {{ tool.title }}
-        </Button>
+        </UButton>
         <ul v-if="tool.links?.length" class="space-y-1 pl-4">
           <li v-for="link in tool.links" :key="link.id">
-            <Button
+            <UButton
               type="button"
+              color="neutral"
               variant="ghost"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               :aria-label="`${link.title} öffnen`"
               :disabled="busy"
               @click="emit('launch', tool.id, link.id)"
             >
               {{ link.title }}
-            </Button>
+            </UButton>
           </li>
         </ul>
       </li>
     </ul>
-  </Card>
-  <EmptyState v-else message="Für diesen Kurs sind keine Lernwerkzeuge verfügbar." />
+  </UCard>
+  <UEmpty
+    v-else
+    role="status"
+    variant="outline"
+    description="Für diesen Kurs sind keine Lernwerkzeuge verfügbar."
+  />
 </template>

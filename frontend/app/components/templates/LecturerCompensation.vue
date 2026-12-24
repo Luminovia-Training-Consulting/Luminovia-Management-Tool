@@ -6,8 +6,7 @@ import { mayEditCompensation, readCompensation, saveCompensation, type PayDraft 
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { commandFailure } from '~/lib/review-command'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Button from '~/components/ui/Button.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompensationForm from '~/components/organisms/CompensationForm.vue'
 const props = defineProps<{ ctx: PeopleContext; person: Person }>()
@@ -68,7 +67,7 @@ async function save(draft: PayDraft) {
 }
 </script>
 <template>
-  <Disclosure v-if="allowed" v-model:open="open" label="Dozentenhonorar" class="mt-3" :disabled="busy">
+  <PortalDisclosure v-if="allowed" v-model:open="open" label="Dozentenhonorar" class="mt-3" :disabled="busy">
     <CompensationForm
       v-if="value"
       :key="person.id + '/' + value.version"
@@ -80,7 +79,8 @@ async function save(draft: PayDraft) {
     <AsyncState v-else :state="online ? state : 'unavailable'" @retry="retry" />
     <p v-if="saved" role="status" class="mt-2 text-sm text-success">Honorar gespeichert.</p>
     <div v-if="issue" role="alert" class="mt-2 flex flex-wrap items-center gap-2 text-sm text-danger">
-      {{ issue }}<Button size="sm" variant="outline" @click="retry">Honorar neu laden</Button>
+      {{ issue }}
+      <UButton size="sm" color="neutral" variant="outline" @click="retry">Honorar neu laden</UButton>
     </div>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

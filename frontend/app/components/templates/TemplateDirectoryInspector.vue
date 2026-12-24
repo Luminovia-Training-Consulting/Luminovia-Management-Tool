@@ -10,8 +10,6 @@ const TemplateEditor = defineAsyncComponent(() => import('./TemplateEditor.vue')
 import { templateName, type CourseTemplate } from '~/lib/template-library'
 import type { TemplatePlan } from '~/lib/template-removal'
 import TemplateDetailPanel from '~/components/organisms/TemplateDetailPanel.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 
 const props = defineProps<{
   selected?: CourseTemplate
@@ -104,47 +102,51 @@ function planned(ids: string[]) {
 </script>
 
 <template>
-  <Dialog
+  <UModal
     :open="!!selected && !editor"
-    class="max-h-[92dvh] w-[min(60rem,calc(100%-2rem))]"
     :title="selected ? templateName(selected) : 'Vorlage'"
     :description="
       selected?.owner_organisation_id ? ownerName || 'Unternehmen' : selected ? 'Plattform' : undefined
     "
+    :ui="{ content: 'max-h-[92dvh] w-[min(60rem,calc(100%-2rem))] max-w-none' }"
     @update:open="!$event && $emit('deselect')"
   >
-    <div v-if="selected" class="grid gap-4">
-      <div class="flex flex-wrap gap-2">
-        <Badge variant="secondary">{{ selected.archived_at ? 'Archiviert' : 'Aktiv' }}</Badge>
-        <Badge variant="outline">{{ selected.exam_required ? 'Mit Prüfung' : 'Ohne Prüfung' }}</Badge>
+    <template #body>
+      <div v-if="selected" class="grid gap-4">
+        <div class="flex flex-wrap gap-2">
+          <UBadge color="neutral" variant="soft">{{ selected.archived_at ? 'Archiviert' : 'Aktiv' }}</UBadge>
+          <UBadge color="neutral" variant="outline">{{
+            selected.exam_required ? 'Mit Prüfung' : 'Ohne Prüfung'
+          }}</UBadge>
+        </div>
+        <TemplateDetailPanel
+          v-model:acknowledged="acknowledged"
+          v-model:confirmation="confirmation"
+          :selected="selected"
+          :show-actions="showActions"
+          :can-plan="canPlan"
+          :owner-name="ownerName"
+          :budget="budget"
+          :reviewing="reviewing"
+          :removable="removable"
+          :saving="saving"
+          :duplicating="duplicating"
+          :checking="checking"
+          :plan="plan"
+          :linked="linked"
+          :review-error="reviewError"
+          @edit="editor = 'edit'"
+          @duplicate="$emit('duplicate', $event)"
+          @plan="editor = $event"
+          @export-json="(row) => void router.push({ path: '/courses/exchange', query: { template: row.id } })"
+          @open-courses="(row) => void router.push({ path: '/courses', query: { template: row.id } })"
+          @confirm="$emit('confirm')"
+          @cancel-review="$emit('cancelReview')"
+          @preview="$emit('preview', $event)"
+        />
       </div>
-      <TemplateDetailPanel
-        v-model:acknowledged="acknowledged"
-        v-model:confirmation="confirmation"
-        :selected="selected"
-        :show-actions="showActions"
-        :can-plan="canPlan"
-        :owner-name="ownerName"
-        :budget="budget"
-        :reviewing="reviewing"
-        :removable="removable"
-        :saving="saving"
-        :duplicating="duplicating"
-        :checking="checking"
-        :plan="plan"
-        :linked="linked"
-        :review-error="reviewError"
-        @edit="editor = 'edit'"
-        @duplicate="$emit('duplicate', $event)"
-        @plan="editor = $event"
-        @export-json="(row) => void router.push({ path: '/courses/exchange', query: { template: row.id } })"
-        @open-courses="(row) => void router.push({ path: '/courses', query: { template: row.id } })"
-        @confirm="$emit('confirm')"
-        @cancel-review="$emit('cancelReview')"
-        @preview="$emit('preview', $event)"
-      />
-    </div>
-  </Dialog>
+    </template>
+  </UModal>
   <TemplateEditor
     v-if="editor === 'new' || editor === 'edit'"
     :item="editor === 'edit' ? selected : undefined"

@@ -3,18 +3,14 @@ import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch 
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Select from '~/components/ui/Select.vue'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { deletionAccess } from '~/lib/entity-removal'
 import { archivePage, restoreFile, type ArchivedFile } from '~/lib/files'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import type { RequestContext } from '~/lib/scoped-rpc'
+import { selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
@@ -244,24 +240,45 @@ function exportArchiveJson() {
   )
 }
 
+const sortItems: PortalSelectItem[] = [
+  selectItem('Archiviert: Neueste zuerst', 'archived_desc'),
+  selectItem('Archiviert: Älteste zuerst', 'archived_asc'),
+  selectItem('Name: A–Z', 'name_asc'),
+  selectItem('Name: Z–A', 'name_desc'),
+]
+function setSort(value: unknown) {
+  if (
+    value === 'archived_desc' ||
+    value === 'archived_asc' ||
+    value === 'name_asc' ||
+    value === 'name_desc'
+  ) {
+    sort.value = value
+  }
+}
+
 void perform()
 </script>
 <template>
-  <Card accent="pink" class="grid min-w-0 gap-3 rounded-2xl p-4 text-sm">
+  <UCard
+    :class="[portalCardClass({ accent: 'pink' }), 'min-w-0 rounded-2xl text-sm']"
+    :ui="{ body: 'grid min-w-0 gap-3 p-4' }"
+  >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-display font-semibold">Archivierte persönliche Materialien</h3>
       <div class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           v-if="rows.length"
           type="button"
           size="sm"
-          :variant="selecting ? 'secondary' : 'outline'"
-          shape="pill"
+          color="neutral"
+          :variant="selecting ? 'soft' : 'outline'"
+          class="rounded-full"
           :disabled="busy"
           @click="toggleSelectionMode"
         >
           {{ selecting ? 'Auswahl beenden' : 'Archivauswahl' }}
-        </Button>
+        </UButton>
         <ExportButton format="csv" :disabled="!filteredRows.length || busy" @click="exportArchiveCsv">
           {{ selectedRows.length ? `CSV (${selectedRows.length})` : 'CSV' }}
         </ExportButton>
@@ -277,47 +294,69 @@ void perform()
         placeholder="Dateiname suchen"
         maxlength="120"
       />
-      <Select v-model="sort" aria-label="Archiv-Sortierung">
-        <option value="archived_desc">Archiviert: Neueste zuerst</option>
-        <option value="archived_asc">Archiviert: Älteste zuerst</option>
-        <option value="name_asc">Name: A–Z</option>
-        <option value="name_desc">Name: Z–A</option>
-      </Select>
+      <USelect
+        :model-value="sort"
+        :items="sortItems"
+        value-key="value"
+        label-key="label"
+        aria-label="Archiv-Sortierung"
+        class="w-full"
+        @update:model-value="setSort"
+      />
     </div>
     <div
       v-if="selecting && filteredRows.length"
       class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/40 p-2.5"
     >
-      <Badge variant="outline" class="tabular-nums">{{ selectedRows.length }} ausgewählt</Badge>
-      <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="selectAllFiltered">
+      <UBadge color="neutral" variant="outline" class="tabular-nums"
+        >{{ selectedRows.length }} ausgewählt</UBadge
+      >
+      <UButton
+        size="sm"
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+        :disabled="busy"
+        @click="selectAllFiltered"
+      >
         Alle geladenen ({{ filteredRows.length }})
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="selectedRows.length"
         size="sm"
+        color="neutral"
         variant="ghost"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="clearSelection"
       >
         Auswahl leeren
-      </Button>
-      <Button v-if="selectedRows.length" size="sm" shape="pill" :disabled="busy" @click="restoreSelected">
+      </UButton>
+      <UButton
+        v-if="selectedRows.length"
+        size="sm"
+        color="primary"
+        variant="solid"
+        class="rounded-full"
+        :disabled="busy"
+        @click="restoreSelected"
+      >
         Auswahl wiederherstellen ({{ selectedRows.length }})
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="canDeleteDocs && selectedRows.length"
         size="sm"
-        variant="destructive"
-        shape="pill"
+        color="error"
+        variant="solid"
+        class="rounded-full"
         :disabled="busy"
         @click="requestPermanentDeleteSelected"
       >
         Endgültig löschen ({{ selectedRows.length }})
-      </Button>
+      </UButton>
     </div>
-    <Alert v-if="error" role="alert" tone="destructive">{{ error }}</Alert>
-    <Alert v-if="notice" role="status" tone="success">{{ notice }}</Alert>
+    <UAlert v-if="error" role="alert" color="error" variant="soft" :description="error" />
+    <UAlert v-if="notice" role="status" color="success" variant="soft" :description="notice" />
     <p v-if="!rows.length && !busy && !more">Keine archivierten persönlichen Materialien.</p>
     <p v-else-if="rows.length && !filteredRows.length" class="text-muted-foreground">
       Keine archivierten Dateien entsprechen der Suche.
@@ -328,44 +367,69 @@ void perform()
       class="list-row-virtual flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-2"
     >
       <div class="flex min-w-0 items-center gap-2.5">
-        <Checkbox
+        <UCheckbox
           v-if="selecting"
           :model-value="selectedSet.has(row.id)"
           :disabled="busy"
           :aria-label="'Archivdatei ' + row.original_name + ' auswählen'"
-          @update:model-value="toggleRow(row.id, $event)"
+          @update:model-value="toggleRow(row.id, $event === true)"
         />
         <span class="wrap-anywhere">{{ row.original_name }} · {{ formatDateTimeDe(row.archived_at) }}</span>
       </div>
       <div v-if="selected === row.id" class="flex flex-wrap gap-2">
-        <Button size="sm" shape="pill" :disabled="busy" @click="perform(row)"
-          >Wiederherstellung bestätigen</Button
+        <UButton
+          size="sm"
+          color="primary"
+          variant="solid"
+          class="rounded-full"
+          :disabled="busy"
+          @click="perform(row)"
+          >Wiederherstellung bestätigen</UButton
         >
-        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="selected = ''"
-          >Abbrechen</Button
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
+          :disabled="busy"
+          @click="selected = ''"
+          >Abbrechen</UButton
         >
       </div>
       <div v-else class="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="selected = row.id"
-          >Wiederherstellen</Button
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="selected = row.id"
+          >Wiederherstellen</UButton
         >
-        <Button
+        <UButton
           v-if="canDeleteDocs"
           size="sm"
-          variant="destructive"
-          shape="pill"
+          color="error"
+          variant="solid"
+          class="rounded-full"
           :disabled="busy"
           @click="requestSinglePermanentDelete(row)"
         >
           Endgültig löschen
-        </Button>
+        </UButton>
       </div>
     </article>
     <p v-if="busy" role="status" class="text-muted-foreground">Wird geladen …</p>
     <InfiniteSentinel v-else-if="more && !error" @visible="perform()" />
-    <Button v-else-if="more && error" variant="outline" shape="pill" @click="perform()">
+    <UButton
+      v-else-if="more && error"
+      color="neutral"
+      variant="outline"
+      class="rounded-full"
+      @click="perform()"
+    >
       Erneut versuchen
-    </Button>
+    </UButton>
     <PermanentDeletionDialog
       v-if="canDeleteDocs && activeDeleteTarget"
       :key="activeDeleteTarget.id"
@@ -381,5 +445,5 @@ void perform()
       @update:open="onDeleteDialogOpen"
       @deleted="onItemDeleted"
     />
-  </Card>
+  </UCard>
 </template>

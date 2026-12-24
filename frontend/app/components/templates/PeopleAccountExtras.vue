@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { defineAsyncComponent, ref } from 'vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import type { PeopleContext } from '~/lib/people-details'
 import type { Person } from '~/lib/people-directory'
 import { canManageTakeover } from '~/lib/takeover'
@@ -50,50 +49,62 @@ function onBusy(active: boolean) {
     :silent-denied="!person.account"
     @saved="emit('saved')"
   />
-  <Dialog
+  <UModal
     v-if="editing === 'profile-' + person.id"
     :open="true"
+    :dismissible="!dialogBusy"
+    :close="!dialogBusy"
     title="Kontoprofil bearbeiten"
     :description="person.display_name || person.id"
-    class="max-h-[92dvh] w-[min(48rem,calc(100%-2rem))]"
+    :ui="{ content: 'max-h-[92dvh] w-[min(48rem,calc(100%-2rem))] sm:max-w-none' }"
     @update:open="!$event && !dialogBusy && emit('close')"
   >
-    <PeopleManaged
-      :ctx="ctx"
-      :person="person"
-      in-dialog
-      @busy="onBusy"
-      @saved="(msg) => emit('saved', msg, 'success')"
-      @cancel="emit('close')"
-    />
-  </Dialog>
-  <Dialog
+    <template #body>
+      <PeopleManaged
+        :ctx="ctx"
+        :person="person"
+        in-dialog
+        @busy="onBusy"
+        @saved="(msg) => emit('saved', msg, 'success')"
+        @cancel="emit('close')"
+      />
+    </template>
+  </UModal>
+  <UModal
     v-if="editing === 'api-' + person.id"
     :open="true"
+    :dismissible="!dialogBusy"
+    :close="!dialogBusy"
     title="Planungs-API"
     :description="person.display_name || person.id"
-    class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+    :ui="{ content: 'max-h-[92dvh] w-[min(46rem,calc(100%-2rem))] sm:max-w-none' }"
     @update:open="!$event && !dialogBusy && emit('close')"
   >
-    <PeopleApi :ctx="ctx" :person="person" in-dialog @busy="onBusy" />
-  </Dialog>
-  <Dialog
+    <template #body>
+      <PeopleApi :ctx="ctx" :person="person" in-dialog @busy="onBusy" />
+    </template>
+  </UModal>
+  <UModal
     v-if="editing === person.id"
     :open="true"
+    :dismissible="!dialogBusy"
+    :close="!dialogBusy"
     title="Rollen bearbeiten"
     :description="person.display_name || person.id"
-    class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+    :ui="{ content: 'max-h-[92dvh] w-[min(46rem,calc(100%-2rem))] sm:max-w-none' }"
     @update:open="!$event && !dialogBusy && emit('close')"
   >
-    <PeopleRoles
-      :ctx="ctx"
-      :person="person"
-      in-dialog
-      @busy="onBusy"
-      @saved="(msg, tone) => emit('saved', msg, tone)"
-      @close="emit('close')"
-    />
-  </Dialog>
+    <template #body>
+      <PeopleRoles
+        :ctx="ctx"
+        :person="person"
+        in-dialog
+        @busy="onBusy"
+        @saved="(msg, tone) => emit('saved', msg, tone)"
+        @close="emit('close')"
+      />
+    </template>
+  </UModal>
   <LecturerCompensation v-if="selected" :ctx="ctx" :person="person" />
   <PeopleEvidence v-if="selected" :ctx="ctx" :person="person" />
 </template>

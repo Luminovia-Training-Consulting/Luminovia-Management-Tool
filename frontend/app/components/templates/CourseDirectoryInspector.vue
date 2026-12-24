@@ -24,7 +24,6 @@ const CourseWorkspace = defineAsyncComponent(() => import('~/components/template
 const CourseAdminEditDialog = defineAsyncComponent(
   () => import('~/components/templates/CourseAdminEditDialog.vue'),
 )
-import Dialog from '~/components/ui/Dialog.vue'
 
 const props = defineProps<{
   actor?: string
@@ -269,60 +268,65 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <Dialog
+  <UModal
     v-model:open="open"
-    class="max-h-[92dvh] w-[min(72rem,calc(100%-2rem))]"
     :title="course ? courseTitle(course) : 'Kursdetails'"
     :description="course?.organisations?.name"
+    :ui="{
+      content: 'max-h-[92dvh] w-[min(72rem,calc(100%-2rem))] max-w-none',
+      body: 'min-h-0 flex-1 overflow-y-auto p-5',
+    }"
   >
-    <div class="flex flex-col gap-5">
-      <CourseInspectorActions
-        v-model:acknowledged="acknowledged"
-        v-model:confirmation="confirmation"
-        :course="course"
-        :can-plan="canPlan"
-        :manage-orders="manageOrders"
-        :can-remove="canRemove"
-        :delete-loading="deleteLoading"
-        :reviewing="reviewing"
-        :allowed="allowed"
-        :saving="saving"
-        :duplicating="duplicating"
-        :checking="checking"
-        :has-attempt="hasAttempt"
-        :has-pending-selected="hasPendingSelected"
-        :plan="plan"
-        :failure="failure"
-        :preview-error="previewError"
-        @edit="$emit('edit', $event)"
-        @admin-edit="adminEditOpen = true"
-        @duplicate="$emit('duplicate', $event)"
-        @open-templates="
-          (run) => void router.push({ path: '/templates', query: { search: courseTitle(run) } })
-        "
-        @cancel="$emit('cancel')"
-        @confirm="$emit('confirm')"
-        @review="$emit('review')"
-      />
-      <CourseWorkspace
-        v-if="course"
-        :key="course.id"
-        :course="course"
-        :manage-orders="manageOrders"
-        :show-prices="showPrices"
-        :price="price"
-        @price-request="togglePrice"
-        @reload="reloadFresh"
-      />
-      <AsyncState
-        v-else
-        :state="detailState"
-        variant="detail"
-        :message="detailState === 'empty' ? 'Dieser Kurs ist nicht verfügbar.' : undefined"
-        @retry="reloadFresh"
-      />
-    </div>
-  </Dialog>
+    <template #body>
+      <div class="flex flex-col gap-5">
+        <CourseInspectorActions
+          v-model:acknowledged="acknowledged"
+          v-model:confirmation="confirmation"
+          :course="course"
+          :can-plan="canPlan"
+          :manage-orders="manageOrders"
+          :can-remove="canRemove"
+          :delete-loading="deleteLoading"
+          :reviewing="reviewing"
+          :allowed="allowed"
+          :saving="saving"
+          :duplicating="duplicating"
+          :checking="checking"
+          :has-attempt="hasAttempt"
+          :has-pending-selected="hasPendingSelected"
+          :plan="plan"
+          :failure="failure"
+          :preview-error="previewError"
+          @edit="$emit('edit', $event)"
+          @admin-edit="adminEditOpen = true"
+          @duplicate="$emit('duplicate', $event)"
+          @open-templates="
+            (run) => void router.push({ path: '/templates', query: { search: courseTitle(run) } })
+          "
+          @cancel="$emit('cancel')"
+          @confirm="$emit('confirm')"
+          @review="$emit('review')"
+        />
+        <CourseWorkspace
+          v-if="course"
+          :key="course.id"
+          :course="course"
+          :manage-orders="manageOrders"
+          :show-prices="showPrices"
+          :price="price"
+          @price-request="togglePrice"
+          @reload="reloadFresh"
+        />
+        <AsyncState
+          v-else
+          :state="detailState"
+          variant="detail"
+          :message="detailState === 'empty' ? 'Dieser Kurs ist nicht verfügbar.' : undefined"
+          @retry="reloadFresh"
+        />
+      </div>
+    </template>
+  </UModal>
   <CourseAdminEditDialog
     v-if="adminEditOpen && course"
     v-model:open="adminEditOpen"

@@ -1,12 +1,9 @@
 <script setup lang="ts">
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
+import { computed } from 'vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import { invoiceDate, money } from '~/lib/finance'
 import type { SeriesAction, SeriesData, SeriesForm } from '~/lib/finance-series'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 
 type SeriesTarget =
   | SeriesData['entries'][number]
@@ -15,7 +12,7 @@ type SeriesTarget =
 type SeriesRules = NonNullable<SeriesData['options']> | NonNullable<SeriesData['adjustments']['options']>
 type SeriesTextField = Exclude<keyof SeriesForm, 'action'>
 
-defineProps<{
+const props = defineProps<{
   form: SeriesForm
   target?: SeriesTarget
   earningTitle?: string
@@ -36,6 +33,16 @@ const emit = defineEmits<{
   submit: []
   back: []
 }>()
+
+const contractItems = computed(() => [
+  selectItem('Bitte auswählen', ''),
+  ...(props.rules?.contracts ?? []).map((contract) =>
+    selectItem(
+      `${contract.kind === 'master' ? 'Hauptvertrag' : 'Nachtrag'} · Version ${contract.version}`,
+      contract.id,
+    ),
+  ),
+])
 </script>
 <template>
   <div class="space-y-3 text-sm wrap-anywhere">
@@ -54,78 +61,90 @@ const emit = defineEmits<{
         {{ money(rules.credited, rules.currency) }}
       </p>
       <label class="grid gap-1 font-medium"
-        >Vertragsversion<Select
-          :model-value="form.contract"
+        >Vertragsversion<USelect
+          :model-value="toSelectValue(form.contract)"
+          :items="contractItems"
+          value-key="value"
+          label-key="label"
           :disabled="busy"
-          @update:model-value="emit('updateField', 'contract', $event ?? '')"
-          ><option value="">Bitte auswählen</option>
-          <option v-for="contract in rules.contracts" :key="contract.id" :value="contract.id">
-            {{ contract.kind === 'master' ? 'Hauptvertrag' : 'Nachtrag' }} · Version {{ contract.version }}
-          </option></Select
-        ></label
-      >
+          @update:model-value="emit('updateField', 'contract', fromSelectValue($event))"
+      /></label>
     </template>
     <template v-if="isDocument">
       <label class="grid gap-1 font-medium"
-        >Rechnungsnummer<Input
+        >Rechnungsnummer<UInput
           :model-value="form.number"
           maxlength="80"
           :disabled="busy"
-          @update:model-value="emit('updateField', 'number', $event ?? '')"
+          @update:model-value="emit('updateField', 'number', String($event ?? ''))"
       /></label>
-      <FilePicker label="Rechnungsdatei" accept=".pdf" :disabled="busy" @select="emit('pick', $event)" />
+      <PortalFilePicker
+        label="Rechnungsdatei"
+        accept=".pdf"
+        :disabled="busy"
+        @select="emit('pick', $event)"
+      />
       <p v-if="file" class="text-muted-foreground wrap-anywhere">{{ file.name }}</p>
-      <Button
+      <UButton
         v-if="!form.document"
-        variant="tinted"
-        shape="pill"
+        color="primary"
+        variant="soft"
+        class="rounded-full"
         :disabled="busy || !file"
         @click="emit('upload')"
-        >PDF hochladen</Button
+        >PDF hochladen</UButton
       >
-      <Alert v-else tone="success">PDF geprüft und gespeichert</Alert>
+      <UAlert v-else color="success" variant="soft" role="status" title="PDF geprüft und gespeichert" />
     </template>
     <label v-if="rules || form.action === 'repayment'" class="grid gap-1 font-medium"
       >{{ form.action === 'propose' ? 'Geprüfter Gesamtbetrag' : 'Betrag'
-      }}<Input
+      }}<UInput
         inputmode="decimal"
         :model-value="form.amount"
         :disabled="busy"
         placeholder="0,00"
-        @update:model-value="emit('updateField', 'amount', $event ?? '')"
+        @update:model-value="emit('updateField', 'amount', String($event ?? ''))"
     /></label>
     <label v-if="rules || isDocument || form.action === 'repayment'" class="grid gap-1 font-medium"
       >{{ isDocument ? 'Ausstellungsdatum' : form.action === 'repayment' ? 'Zahlungseingang' : 'Fälligkeit'
-      }}<Input
+      }}<UInput
         type="date"
         :model-value="form.due"
         :disabled="busy"
-        @update:model-value="emit('updateField', 'due', $event ?? '')"
+        @update:model-value="emit('updateField', 'due', String($event ?? ''))"
     /></label>
     <label v-if="!isDocument && form.action !== 'acknowledge'" class="grid gap-1 font-medium"
       >{{
         form.action === 'repayment'
           ? 'Referenz (mindestens 3 Zeichen)'
           : 'Begründung (mindestens 10 Zeichen)'
-      }}<Textarea
+      }}<UTextarea
         :model-value="form.note"
         :maxlength="form.action === 'repayment' ? 200 : 1000"
         :disabled="busy"
-        @update:model-value="emit('updateField', 'note', $event ?? '')"
+        @update:model-value="emit('updateField', 'note', String($event ?? ''))"
     /></label>
-    <Button
+    <UButton
       :aria-pressed="confirmed"
-      :variant="confirmed ? 'tinted' : 'outline'"
-      shape="pill"
+      :color="confirmed ? 'primary' : 'neutral'"
+      :variant="confirmed ? 'soft' : 'outline'"
+      class="rounded-full"
       :disabled="busy || !canSubmitCommand"
       @click="emit('toggleConfirmed')"
-      >{{ confirmed ? '✓ ' : '' }}Angaben geprüft</Button
+      >{{ confirmed ? '✓ ' : '' }}Angaben geprüft</UButton
     >
-    <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
+    <UAlert v-if="errorText" color="error" variant="soft" role="alert" :title="errorText" />
     <div class="flex flex-wrap gap-2">
-      <Button shape="pill" :disabled="busy || !confirmed || !canSubmitCommand" @click="emit('submit')">{{
-        labels[form.action]
-      }}</Button><Button shape="pill" :disabled="busy" variant="ghost" @click="emit('back')">Zurück</Button>
+      <UButton
+        color="primary"
+        variant="solid"
+        class="rounded-full"
+        :disabled="busy || !confirmed || !canSubmitCommand"
+        @click="emit('submit')"
+        >{{ labels[form.action] }}</UButton
+      ><UButton color="neutral" variant="ghost" class="rounded-full" :disabled="busy" @click="emit('back')"
+        >Zurück</UButton
+      >
     </div>
   </div>
 </template>

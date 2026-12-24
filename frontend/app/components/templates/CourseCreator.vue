@@ -9,9 +9,6 @@ import type { Installation } from '~/lib/installation'
 import { drafts, manageDraft, type CreatorContext, type Draft } from '~/lib/course-creator'
 import { mayPlan } from '~/lib/course-planning'
 import type { Options } from '~/lib/academy-courses'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseDraftList from '~/components/organisms/CourseDraftList.vue'
 const CourseCreatorEditor = defineAsyncComponent(() => import('./CourseCreatorEditor.vue'))
@@ -170,46 +167,64 @@ function reload() {
 }
 </script>
 <template>
-  <Button variant="outline" shape="pill" @click="library = true">Kursentwürfe</Button>
-  <Dialog
+  <UButton color="neutral" variant="outline" class="rounded-full" @click="library = true"
+    >Kursentwürfe</UButton
+  >
+  <UModal
     :open="open"
-    class="max-h-[90dvh] w-[min(64rem,calc(100%-2rem))]"
     :title="key ? 'Kurs erstellen' : 'Meine Kursentwürfe'"
     description="Persönliche Entwürfe und angelegte Kurse"
+    :ui="{
+      content: 'max-h-[90dvh] w-[min(64rem,calc(100%-2rem))] max-w-none',
+      body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+    }"
     @update:open="!$event && navigate()"
   >
-    <AsyncState v-if="stage !== 'ready'" :state="stage" @retry="reload" />
-    <CourseCreatorEditor
-      v-if="key && ctx"
-      v-model:busy="busy"
-      v-model:saving="saving"
-      v-model:dirty="dirty"
-      v-model:error="error"
-      v-model:stage="stage"
-      :ctx="ctx"
-      :draft-id="key"
-      :fresh="route.query.startCreator === '1'"
-      :flags="flags"
-      :initial-options="initialOptions"
-      :plan-from="minute(route.query.planFrom)"
-      :plan-until="minute(route.query.planUntil)"
-      :plan-zone="minute(route.query.planZone)"
-      @open-course="showCourse"
-    />
-    <CourseDraftList
-      v-else-if="stage === 'ready'"
-      v-model:discard="discard"
-      :entries="entries"
-      :busy="busy"
-      @start="start"
-      @open-course="showCourse"
-      @continue="navigate"
-      @duplicate="manage($event, true)"
-      @discard-confirm="manage($event, false)"
-    />
-    <Alert v-if="error" tone="destructive" class="mt-4 flex flex-wrap items-center justify-between gap-3">
-      <span>{{ error }}</span>
-      <Button variant="outline" size="sm" shape="pill" @click="reload">Stand laden</Button>
-    </Alert>
-  </Dialog>
+    <template #body>
+      <AsyncState v-if="stage !== 'ready'" :state="stage" @retry="reload" />
+      <CourseCreatorEditor
+        v-if="key && ctx"
+        v-model:busy="busy"
+        v-model:saving="saving"
+        v-model:dirty="dirty"
+        v-model:error="error"
+        v-model:stage="stage"
+        :ctx="ctx"
+        :draft-id="key"
+        :fresh="route.query.startCreator === '1'"
+        :flags="flags"
+        :initial-options="initialOptions"
+        :plan-from="minute(route.query.planFrom)"
+        :plan-until="minute(route.query.planUntil)"
+        :plan-zone="minute(route.query.planZone)"
+        @open-course="showCourse"
+      />
+      <CourseDraftList
+        v-else-if="stage === 'ready'"
+        v-model:discard="discard"
+        :entries="entries"
+        :busy="busy"
+        @start="start"
+        @open-course="showCourse"
+        @continue="navigate"
+        @duplicate="manage($event, true)"
+        @discard-confirm="manage($event, false)"
+      />
+      <UAlert
+        v-if="error"
+        color="error"
+        variant="subtle"
+        orientation="horizontal"
+        role="alert"
+        class="mt-4"
+        :description="error"
+      >
+        <template #actions>
+          <UButton color="neutral" variant="outline" size="sm" class="rounded-full" @click="reload"
+            >Stand laden</UButton
+          >
+        </template>
+      </UAlert>
+    </template>
+  </UModal>
 </template>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { Change, Task } from '~/lib/course-assignments'
 import AssignmentAttempt from '~/components/organisms/AssignmentAttempt.vue'
-import Button from '~/components/ui/Button.vue'
 
 defineProps<{
   attempts: Task['attempts']
@@ -38,21 +37,23 @@ defineEmits<{
       />
     </div>
     <div class="flex flex-wrap gap-2">
-      <Button
+      <UButton
         v-if="offset > 0"
+        color="neutral"
         variant="outline"
         size="sm"
         :disabled="paginationDisabled"
         @click="$emit('previous')"
-        >Vorherige</Button
+        >Vorherige</UButton
       >
-      <Button
+      <UButton
         v-if="attempts.length === 25"
+        color="neutral"
         variant="outline"
         size="sm"
         :disabled="paginationDisabled"
         @click="$emit('next')"
-        >Nächste</Button
+        >Nächste</UButton
       >
     </div>
   </section>

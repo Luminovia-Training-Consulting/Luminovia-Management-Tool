@@ -1,25 +1,6 @@
 <script setup lang="ts">
-import {
-  Archive,
-  ArchiveRestore,
-  ArrowUpRight,
-  CalendarDays,
-  Copy,
-  Eye,
-  EyeOff,
-  GraduationCap,
-  MapPin,
-  Monitor,
-  MoreHorizontal,
-  Pencil,
-  Trash2,
-  UserRound,
-} from 'lucide-vue-next'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, inject, ref, type ShallowRef } from 'vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import {
   courseOfferBadge,
   courseStatus,
@@ -69,47 +50,66 @@ const readinessMap = inject<ShallowRef<ReadonlyMap<string, CourseRowReadiness>> 
 )
 const accent = computed(() => featureAccent(props.entry.row.id))
 const offer = computed(() => courseOfferBadge(props.entry.row))
+const offerBadgeColor = computed<'success' | 'warning' | 'neutral'>(() => {
+  if (offer.value.variant === 'success') return 'success'
+  if (offer.value.variant === 'warning') return 'warning'
+  return 'neutral'
+})
+const offerBadgeVariant = computed<'subtle' | 'outline'>(() =>
+  offer.value.variant === 'outline' ? 'outline' : 'subtle',
+)
 const showStatus = computed(() => showCourseStatusBadge(props.entry.row, offer.value))
 const readinessBadge = computed(() => {
   const item = readinessMap?.value.get(props.entry.row.id)
   if (!item) return undefined
   const detail = `Vorbereitung: ${item.completed_count} von ${item.applicable_count} (${item.percentage}%)`
-  if (item.status === 'blocked') return { label: 'Blockiert', variant: 'destructive' as const, detail }
+  if (item.status === 'blocked') return { label: 'Blockiert', color: 'error' as const, detail }
   if (item.completed_count >= item.applicable_count || item.percentage >= 100) {
-    return { label: 'Bereit', variant: 'success' as const, detail }
+    return { label: 'Bereit', color: 'success' as const, detail }
   }
-  return { label: 'Offen', variant: 'warning' as const, detail }
+  return { label: 'Offen', color: 'warning' as const, detail }
 })
-const actionItems = computed<MenuActionItem[]>(() => [
-  { key: 'edit', label: 'Bearbeiten', icon: Pencil, disabled: props.busy },
-  ...(canTogglePublish.value
-    ? [
-        {
-          key: 'publish',
-          label: props.entry.row.published ? 'Auf Entwurf setzen' : 'Veröffentlichen',
-          icon: props.entry.row.published ? EyeOff : Eye,
-          disabled: props.busy,
-        } satisfies MenuActionItem,
-      ]
-    : []),
-  { key: 'duplicate', label: 'Duplizieren', icon: Copy, disabled: props.busy },
-  {
-    key: 'archive',
-    label: props.entry.row.archived_at ? 'Wiederherstellen' : 'Archivieren',
-    icon: props.entry.row.archived_at ? ArchiveRestore : Archive,
-    disabled: props.busy,
-    separatorBefore: true,
-  },
-  { key: 'delete', label: 'Löschen', icon: Trash2, destructive: true, disabled: props.busy },
+const actionItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: 'Bearbeiten',
+      icon: 'i-lucide-pencil',
+      disabled: props.busy,
+      onSelect: () => emit('editCourse', props.entry.row.id),
+    },
+    ...(canTogglePublish.value
+      ? [
+          {
+            label: props.entry.row.published ? 'Auf Entwurf setzen' : 'Veröffentlichen',
+            icon: props.entry.row.published ? 'i-lucide-eye-off' : 'i-lucide-eye',
+            disabled: props.busy,
+            onSelect: () => emit('togglePublish', props.entry.row.id, !props.entry.row.published),
+          } satisfies DropdownMenuItem,
+        ]
+      : []),
+    {
+      label: 'Duplizieren',
+      icon: 'i-lucide-copy',
+      disabled: props.busy,
+      onSelect: () => emit('duplicate', props.entry.row.id),
+    },
+  ],
+  [
+    {
+      label: props.entry.row.archived_at ? 'Wiederherstellen' : 'Archivieren',
+      icon: props.entry.row.archived_at ? 'i-lucide-archive-restore' : 'i-lucide-archive',
+      disabled: props.busy,
+      onSelect: () => emit('toggleArchive', props.entry.row.id, !props.entry.row.archived_at),
+    },
+    {
+      label: 'Löschen',
+      icon: 'i-lucide-trash-2',
+      color: 'error',
+      disabled: props.busy,
+      onSelect: () => emit('deleteCourse', props.entry.row.id),
+    },
+  ],
 ])
-function onMenuAction(key: string) {
-  const id = props.entry.row.id
-  if (key === 'edit') emit('editCourse', id)
-  else if (key === 'publish') emit('togglePublish', id, !props.entry.row.published)
-  else if (key === 'duplicate') emit('duplicate', id)
-  else if (key === 'archive') emit('toggleArchive', id, !props.entry.row.archived_at)
-  else if (key === 'delete') emit('deleteCourse', id)
-}
 function onToggle() {
   const withShift = shiftPressed.value
   shiftPressed.value = false
@@ -133,32 +133,31 @@ function onToggle() {
       @pointerdown.capture="shiftPressed = $event.shiftKey"
       @click.stop
     >
-      <Checkbox
+      <UCheckbox
         :model-value="Boolean(selected)"
         :disabled="busy"
         :aria-label="entry.title + ' auswählen'"
-        class="min-h-8 min-w-8 justify-center gap-0 rounded-lg bg-card/85 p-1 backdrop-blur-xs"
+        class="min-h-8 min-w-8 justify-center rounded-lg bg-card/85 p-1 backdrop-blur-xs"
         @update:model-value="onToggle"
       />
     </div>
     <div v-if="selectable" class="absolute top-3 right-3 z-10" @click.stop>
-      <DropdownMenu :items="actionItems" align="end" @select="onMenuAction">
-        <template #trigger>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            shape="pill"
-            class="size-8 bg-card/85 backdrop-blur-xs hover:bg-card"
-            :disabled="busy"
-            :aria-label="'Aktionen für ' + entry.title"
-          >
-            <MoreHorizontal class="size-4" aria-hidden="true" />
-          </Button>
-        </template>
-      </DropdownMenu>
+      <UDropdownMenu :items="actionItems" :content="{ align: 'end' }">
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          square
+          icon="i-lucide-ellipsis"
+          class="size-8 min-h-8 justify-center rounded-full bg-card/85 backdrop-blur-xs hover:bg-card"
+          :disabled="busy"
+          :aria-label="'Aktionen für ' + entry.title"
+        />
+      </UDropdownMenu>
     </div>
-    <Button
+    <UButton
+      color="neutral"
       variant="ghost"
       class="flex h-auto w-full flex-1 flex-col items-stretch justify-start gap-3 rounded-none p-5 text-left font-normal whitespace-normal hover:bg-transparent"
       :aria-current="active ? 'true' : undefined"
@@ -166,25 +165,32 @@ function onToggle() {
     >
       <span :class="cn('flex items-start justify-between gap-2', selectable && 'pr-9 pl-9')">
         <span :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', accent.chip)">
-          <GraduationCap class="size-5" aria-hidden="true" />
+          <UIcon name="i-lucide-graduation-cap" class="size-5" aria-hidden="true" />
         </span>
         <span class="flex flex-wrap justify-end gap-1.5">
-          <Badge :variant="offer.variant" class="rounded-full px-2.5 font-semibold">{{ offer.label }}</Badge>
-          <Badge
+          <UBadge
+            :color="offerBadgeColor"
+            :variant="offerBadgeVariant"
+            class="rounded-full px-2.5 font-semibold"
+            >{{ offer.label }}</UBadge
+          >
+          <UBadge
             v-if="showStatus"
-            :variant="entry.row.archived_at ? 'outline' : entry.row.published ? 'success' : 'secondary'"
+            :color="entry.row.archived_at ? 'neutral' : entry.row.published ? 'success' : 'neutral'"
+            :variant="entry.row.archived_at ? 'outline' : 'subtle'"
             class="rounded-full px-2.5 font-semibold"
           >
             {{ courseStatus(entry.row) }}
-          </Badge>
-          <Badge
+          </UBadge>
+          <UBadge
             v-if="readinessBadge"
-            :variant="readinessBadge.variant"
+            :color="readinessBadge.color"
+            variant="subtle"
             :title="readinessBadge.detail"
             class="rounded-full px-2.5 font-semibold"
           >
             {{ readinessBadge.label }}
-          </Badge>
+          </UBadge>
         </span>
       </span>
       <span class="grid min-w-0 gap-1">
@@ -205,7 +211,11 @@ function onToggle() {
       <span class="mt-auto flex items-end justify-between gap-3 border-t border-hairline pt-3">
         <span class="grid min-w-0 gap-1 text-xs text-muted-foreground">
           <span class="inline-flex items-center gap-1.5">
-            <CalendarDays :class="cn('size-4 shrink-0', accent.ink)" aria-hidden="true" />
+            <UIcon
+              name="i-lucide-calendar-days"
+              :class="cn('size-4 shrink-0', accent.ink)"
+              aria-hidden="true"
+            />
             {{
               entry.row.course_sessions[0]
                 ? courseTime(entry.row.course_sessions[0].starts_at, entry.row.time_zone)
@@ -213,16 +223,22 @@ function onToggle() {
             }}
           </span>
           <span v-if="entry.lecturers.length" class="inline-flex min-w-0 items-center gap-1.5">
-            <UserRound :class="cn('size-4 shrink-0', accent.ink)" aria-hidden="true" />
+            <UIcon name="i-lucide-user-round" :class="cn('size-4 shrink-0', accent.ink)" aria-hidden="true" />
             <span class="truncate">{{ entry.lecturers.join(', ') }}</span>
           </span>
           <span v-if="entry.row.delivery_type" class="inline-flex min-w-0 items-center gap-1.5">
-            <Monitor
+            <UIcon
               v-if="entry.row.delivery_type === 'online'"
+              name="i-lucide-monitor"
               :class="cn('size-4 shrink-0', accent.ink)"
               aria-hidden="true"
             />
-            <MapPin v-else :class="cn('size-4 shrink-0', accent.ink)" aria-hidden="true" />
+            <UIcon
+              v-else
+              name="i-lucide-map-pin"
+              :class="cn('size-4 shrink-0', accent.ink)"
+              aria-hidden="true"
+            />
             <span class="truncate">{{
               entry.row.delivery_type === 'online' ? 'Online' : entry.row.venue || 'Vor Ort'
             }}</span>
@@ -232,9 +248,9 @@ function onToggle() {
           aria-hidden="true"
           class="grid size-9 shrink-0 place-items-center rounded-full bg-primary/15 text-primary transition-colors duration-200 group-hover:bg-primary group-hover:text-primary-foreground"
         >
-          <ArrowUpRight class="size-4" />
+          <UIcon name="i-lucide-arrow-up-right" class="size-4" />
         </span>
       </span>
-    </Button>
+    </UButton>
   </div>
 </template>

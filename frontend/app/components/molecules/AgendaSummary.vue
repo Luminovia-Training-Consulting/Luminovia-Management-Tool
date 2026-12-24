@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpRight, CalendarCheck, GraduationCap } from 'lucide-vue-next'
+import { computed } from 'vue'
 import type { Appointment } from '~/lib/agenda'
 const props = defineProps<{
   item: Appointment
@@ -8,7 +8,6 @@ const props = defineProps<{
   time: Intl.DateTimeFormat
   endDate: Intl.DateTimeFormat
 }>()
-import { computed } from 'vue'
 const start = computed(() => new Date(props.item.start))
 const end = computed(() => new Date(props.item.end))
 </script>
@@ -26,8 +25,8 @@ const end = computed(() => new Date(props.item.end))
     <span
       class="flex w-fit items-center gap-1.5 rounded-full bg-calendar/10 px-2 py-0.5 text-[0.7rem] font-semibold tracking-wide text-muted-foreground uppercase"
     >
-      <component
-        :is="course ? GraduationCap : CalendarCheck"
+      <UIcon
+        :name="course ? 'i-lucide-graduation-cap' : 'i-lucide-calendar-check'"
         aria-hidden="true"
         class="size-3.5 text-calendar"
       />
@@ -39,5 +38,5 @@ const end = computed(() => new Date(props.item.end))
       item.topics.join(' · ')
     }}</span>
   </span>
-  <ArrowUpRight aria-hidden="true" class="shrink-0 text-muted-foreground" />
+  <UIcon name="i-lucide-arrow-up-right" aria-hidden="true" class="size-4 shrink-0 text-muted-foreground" />
 </template>

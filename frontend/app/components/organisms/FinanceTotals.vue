@@ -3,12 +3,11 @@ import { computed } from 'vue'
 import FinanceBarChart from '~/components/atoms/FinanceBarChart.vue'
 import FinanceDonut from '~/components/atoms/FinanceDonut.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { money, type FinanceOverview } from '~/lib/finance'
 import { deltaTone, formatDeltaPercent, summarizeOverviewSeries } from '~/lib/finance-analytics-metrics'
 import { monthLabel, type ChartSeries, type DonutSlice } from '~/lib/finance-charts'
+import { portalCardClass } from '~/lib/tones'
 
 const props = defineProps<{ overview: FinanceOverview }>()
 const emit = defineEmits<{
@@ -93,7 +92,11 @@ function onSliceSelect(_index: number, slice: DonutSlice, currency: CurrencyGrou
 </script>
 <template>
   <section class="space-y-4" aria-label="Gesamtsummen je Währung">
-    <Card v-for="entry in currencyViews" :key="entry.currency" accent="yellow" class="rounded-2xl">
+    <UCard
+      v-for="entry in currencyViews"
+      :key="entry.currency"
+      :class="[portalCardClass({ accent: 'yellow' }), 'rounded-2xl']"
+    >
       <h3 class="mb-4 text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
         Gesamt · {{ entry.currency }}
       </h3>
@@ -122,17 +125,26 @@ function onSliceSelect(_index: number, slice: DonutSlice, currency: CurrencyGrou
           tone="peach"
         />
       </div>
-    </Card>
+    </UCard>
     <p v-if="overview.totals.length" class="text-xs text-muted-foreground">
       Die Summen berücksichtigen alle Zeiträume und bleiben beim Filtern unverändert.
     </p>
     <div v-for="entry in currencyViews" :key="'charts-' + entry.currency" class="grid gap-4 lg:grid-cols-3">
-      <Card v-if="entry.labels.length" accent="blue" class="space-y-3 rounded-2xl lg:col-span-2">
+      <UCard
+        v-if="entry.labels.length"
+        :class="[portalCardClass({ accent: 'blue' }), 'rounded-2xl lg:col-span-2']"
+        :ui="{ body: 'space-y-3' }"
+      >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-display text-base font-semibold tracking-tight">
             Monatlicher Rechnungs- &amp; Zahlungsverlauf · {{ entry.currency }}
           </h3>
-          <Badge variant="tone" class="tabular-nums">{{ entry.labels.length }} Monate</Badge>
+          <UBadge
+            color="neutral"
+            variant="soft"
+            class="bg-tone/15 text-tone ring-1 ring-inset ring-tone/30 tabular-nums"
+            >{{ entry.labels.length }} Monate</UBadge
+          >
         </div>
         <FinanceBarChart
           :label="`Monatlicher Rechnungs- und Zahlungsverlauf in ${entry.currency}`"
@@ -141,20 +153,23 @@ function onSliceSelect(_index: number, slice: DonutSlice, currency: CurrencyGrou
           :format="entry.format"
           @select-index="onMonthSelect($event, entry.currency)"
         />
-      </Card>
-      <Card
+      </UCard>
+      <UCard
         v-if="entry.hasStatusData"
-        accent="mint"
-        class="space-y-3 rounded-2xl"
-        :class="!entry.labels.length ? 'lg:col-span-3' : ''"
+        :class="[
+          portalCardClass({ accent: 'mint' }),
+          'rounded-2xl',
+          !entry.labels.length ? 'lg:col-span-3' : '',
+        ]"
+        :ui="{ body: 'space-y-3' }"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-display text-base font-semibold tracking-tight">
             Zahlungsstatus &amp; Einzugsquote
           </h3>
-          <Badge :variant="entry.rate >= 80 ? 'success' : 'warning'" class="tabular-nums">
+          <UBadge :color="entry.rate >= 80 ? 'success' : 'warning'" variant="soft" class="tabular-nums">
             {{ entry.rate }} %
-          </Badge>
+          </UBadge>
         </div>
         <FinanceDonut
           :label="`Zahlungsstatus in ${entry.currency}`"
@@ -168,9 +183,13 @@ function onSliceSelect(_index: number, slice: DonutSlice, currency: CurrencyGrou
           ({{ money(entry.group.paid, entry.currency) }} von
           {{ money(entry.group.invoiced, entry.currency) }})
         </p>
-      </Card>
+      </UCard>
     </div>
-    <Disclosure v-if="overview.months.length" trigger-class="text-sm font-medium" label="Monatsübersicht">
+    <PortalDisclosure
+      v-if="overview.months.length"
+      trigger-class="text-sm font-medium"
+      label="Monatsübersicht"
+    >
       <ul class="mt-3 divide-y divide-hairline">
         <li
           v-for="group in overview.months"
@@ -184,6 +203,6 @@ function onSliceSelect(_index: number, slice: DonutSlice, currency: CurrencyGrou
           </div>
         </li>
       </ul>
-    </Disclosure>
+    </PortalDisclosure>
   </section>
 </template>

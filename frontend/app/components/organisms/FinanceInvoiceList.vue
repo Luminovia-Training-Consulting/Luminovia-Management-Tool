@@ -6,14 +6,6 @@ import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import FinanceInvoiceRow from '~/components/molecules/FinanceInvoiceRow.vue'
 import FinanceLedgerFilters from '~/components/molecules/FinanceLedgerFilters.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import {
@@ -25,6 +17,7 @@ import {
 } from '~/lib/finance'
 import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
 import type { Payment } from '~/lib/finance-details'
+import { portalCardClass } from '~/lib/tones'
 
 const props = defineProps<{
   linked: boolean
@@ -256,7 +249,7 @@ function onExportSelect(format: FinanceExportOption) {
 }
 </script>
 <template>
-  <Card accent="yellow" class="overflow-hidden rounded-2xl p-0">
+  <UCard :class="[portalCardClass({ accent: 'yellow' }), 'overflow-hidden']" :ui="{ body: 'p-0' }">
     <FinanceLedgerFilters
       v-model:search="search"
       v-model:status="status"
@@ -269,14 +262,13 @@ function onExportSelect(format: FinanceExportOption) {
     <div
       class="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/80 bg-surface-muted/35 px-4 py-2 text-sm"
     >
-      <Checkbox
+      <UCheckbox
         v-if="invoices.length"
+        :label="'Alle auswählen (' + invoices.length + ')'"
         :model-value="invoices.length > 0 && selectedAllInvoices.length === invoices.length"
         :disabled="bulkBusy"
-        @update:model-value="$event ? selectAllLoaded() : clearSelection()"
-      >
-        Alle auswählen ({{ invoices.length }})
-      </Checkbox>
+        @update:model-value="$event === true ? selectAllLoaded() : clearSelection()"
+      />
       <div v-else />
       <FinanceExportMenu
         :options="['csv', 'json']"
@@ -294,78 +286,90 @@ function onExportSelect(format: FinanceExportOption) {
       @clear="clearSelection"
     >
       <template v-if="selectedCurrencyTotals.length">
-        <Badge
+        <UBadge
           v-for="sum in selectedCurrencyTotals"
           :key="sum.currency"
-          variant="neutral"
+          color="neutral"
+          variant="outline"
           class="tabular-nums"
         >
           {{ sum.currency }} · Gesamt {{ money(sum.total, sum.currency) }} · Bezahlt
           {{ money(sum.paid, sum.currency) }} · Offen {{ money(sum.open, sum.currency) }}
-        </Badge>
+        </UBadge>
       </template>
       <template #actions>
-        <Button
+        <UButton
           v-if="staff && selectedReviewableInvoices.length"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="bulkBusy"
           @click="openBulkDialog('approved')"
         >
           Freigeben ({{ selectedReviewableInvoices.length }})
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="staff && selectedReviewableInvoices.length"
           size="sm"
-          variant="destructive"
-          shape="pill"
+          color="error"
+          variant="solid"
+          class="rounded-full"
           :disabled="bulkBusy"
           @click="openBulkDialog('rejected')"
         >
           Ablehnen ({{ selectedReviewableInvoices.length }})
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="staff && selectedCancellableInvoices.length"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="bulkBusy"
           @click="openBulkDialog('cancelled')"
         >
           Stornieren ({{ selectedCancellableInvoices.length }})
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="staff && selectedAllInvoices.length"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="bulkBusy"
           @click="openBulkLabelsDialog"
         >
           Schlagwörter ({{ selectedAllInvoices.length }})
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="staff && selectedPayableInvoices.length"
           size="sm"
-          variant="tinted"
-          shape="pill"
+          color="primary"
+          variant="soft"
+          class="rounded-full"
           :disabled="bulkBusy"
           @click="openBulkPayDialog"
         >
           Als bezahlt markieren ({{ selectedPayableInvoices.length }})
-        </Button>
+        </UButton>
       </template>
     </BulkSelectionBar>
-    <Alert v-if="bulkMessage" tone="success" class="m-3">{{ bulkMessage }}</Alert>
-    <Alert v-if="bulkError" tone="destructive" class="m-3">{{ bulkError }}</Alert>
+    <UAlert v-if="bulkMessage" color="success" variant="subtle" class="m-3" :description="bulkMessage" />
+    <UAlert
+      v-if="bulkError"
+      color="error"
+      variant="subtle"
+      role="alert"
+      class="m-3"
+      :description="bulkError"
+    />
     <div class="divide-y" role="list">
       <div v-for="item in invoices" :key="item.id" role="listitem" class="flex items-start gap-2 ps-4">
         <div class="pt-4">
-          <Checkbox
+          <UCheckbox
             :model-value="selectedSet.has(item.id)"
             :disabled="bulkBusy"
             :aria-label="'Rechnung ' + item.number + ' auswählen'"
-            @update:model-value="toggleSelection(item.id, $event)"
+            @update:model-value="toggleSelection(item.id, $event === true)"
           />
         </div>
         <ul role="presentation" class="m-0 min-w-0 flex-1 list-none p-0">
@@ -390,8 +394,10 @@ function onExportSelect(format: FinanceExportOption) {
     <AsyncState v-else-if="!invoices.length" state="empty" message="Keine passenden Rechnungen." />
     <InfiniteSentinel v-else-if="cursor" @visible="emit('loadMore')" />
 
-    <Dialog
+    <UModal
       :open="dialogOpen"
+      :dismissible="!bulkBusy"
+      :close="!bulkBusy"
       :title="
         dialogStatus === 'approved'
           ? 'Rechnungen freigeben'
@@ -402,20 +408,28 @@ function onExportSelect(format: FinanceExportOption) {
       :description="`${dialogTargets.length} ausgewählte Rechnungen`"
       @update:open="!bulkBusy && (dialogOpen = $event)"
     >
-      <div class="grid gap-3 text-sm">
-        <label class="grid gap-1 font-medium">
-          {{ dialogStatus === 'approved' ? 'Prüfvermerk (optional)' : 'Begründung (erforderlich)' }}
-          <Textarea v-model="dialogNote" maxlength="2000" :required="dialogStatus !== 'approved'" />
-        </label>
-      </div>
+      <template #body>
+        <div class="grid gap-3 text-sm">
+          <label class="grid gap-1 font-medium">
+            {{ dialogStatus === 'approved' ? 'Prüfvermerk (optional)' : 'Begründung (erforderlich)' }}
+            <UTextarea v-model="dialogNote" maxlength="2000" :required="dialogStatus !== 'approved'" />
+          </label>
+        </div>
+      </template>
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="bulkBusy" @click="dialogOpen = false">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="bulkBusy"
+            @click="dialogOpen = false"
+          >
             Abbrechen
-          </Button>
-          <Button
-            :variant="dialogStatus === 'approved' ? 'default' : 'destructive'"
-            shape="pill"
+          </UButton>
+          <UButton
+            :color="dialogStatus === 'approved' ? 'primary' : 'error'"
+            class="rounded-full"
             :disabled="!canConfirmBulk"
             @click="confirmBulkReview"
           >
@@ -426,66 +440,86 @@ function onExportSelect(format: FinanceExportOption) {
                   ? 'Jetzt stornieren'
                   : 'Jetzt ablehnen'
             }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
 
-    <Dialog
+    <UModal
       :open="labelDialogOpen"
+      :dismissible="!bulkBusy"
+      :close="!bulkBusy"
       title="Schlagwörter setzen"
       :description="`${selectedAllInvoices.length} ausgewählte Rechnungen (kommagetrennt, ersetzt vorhandene Schlagwörter)`"
       @update:open="!bulkBusy && (labelDialogOpen = $event)"
     >
-      <div class="grid gap-3 text-sm">
-        <label class="grid gap-1 font-medium">
-          Schlagwörter
-          <Input
-            v-model="labelText"
-            maxlength="400"
-            placeholder="z. B. Q4, geprüft, Sammelzahlung"
-            :disabled="bulkBusy"
-          />
-        </label>
-      </div>
-      <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="bulkBusy" @click="labelDialogOpen = false">
-            Abbrechen
-          </Button>
-          <Button shape="pill" :disabled="!canConfirmBulkLabels" @click="confirmBulkLabels">
-            Speichern
-          </Button>
+      <template #body>
+        <div class="grid gap-3 text-sm">
+          <label class="grid gap-1 font-medium">
+            Schlagwörter
+            <UInput
+              v-model="labelText"
+              maxlength="400"
+              placeholder="z. B. Q4, geprüft, Sammelzahlung"
+              :disabled="bulkBusy"
+            />
+          </label>
         </div>
       </template>
-    </Dialog>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="bulkBusy"
+            @click="labelDialogOpen = false"
+          >
+            Abbrechen
+          </UButton>
+          <UButton class="rounded-full" :disabled="!canConfirmBulkLabels" @click="confirmBulkLabels">
+            Speichern
+          </UButton>
+        </div>
+      </template>
+    </UModal>
 
-    <Dialog
+    <UModal
       :open="payDialogOpen"
+      :dismissible="!bulkBusy"
+      :close="!bulkBusy"
       title="Ausgewählte Rechnungen als bezahlt markieren"
       :description="`${selectedPayableInvoices.length} freigegebene Rechnung(en) werden mit ihrem offenen Restbetrag verbucht.`"
       @update:open="!bulkBusy && (payDialogOpen = $event)"
     >
-      <div class="grid gap-3 text-sm">
-        <label class="grid gap-1 font-medium">
-          Zahlungszeitpunkt
-          <Input v-model="payAt" type="datetime-local" required :disabled="bulkBusy" />
-        </label>
-        <label class="grid gap-1 font-medium">
-          Zahlungsreferenz (optional)
-          <Input v-model="payReference" maxlength="200" :disabled="bulkBusy" />
-        </label>
-      </div>
-      <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="bulkBusy" @click="payDialogOpen = false">
-            Abbrechen
-          </Button>
-          <Button shape="pill" :disabled="!canConfirmBulkPay" @click="confirmBulkPay">
-            Zahlungen verbuchen
-          </Button>
+      <template #body>
+        <div class="grid gap-3 text-sm">
+          <label class="grid gap-1 font-medium">
+            Zahlungszeitpunkt
+            <UInput v-model="payAt" type="datetime-local" required :disabled="bulkBusy" />
+          </label>
+          <label class="grid gap-1 font-medium">
+            Zahlungsreferenz (optional)
+            <UInput v-model="payReference" maxlength="200" :disabled="bulkBusy" />
+          </label>
         </div>
       </template>
-    </Dialog>
-  </Card>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="bulkBusy"
+            @click="payDialogOpen = false"
+          >
+            Abbrechen
+          </UButton>
+          <UButton class="rounded-full" :disabled="!canConfirmBulkPay" @click="confirmBulkPay">
+            Zahlungen verbuchen
+          </UButton>
+        </div>
+      </template>
+    </UModal>
+  </UCard>
 </template>

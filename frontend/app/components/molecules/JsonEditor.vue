@@ -1,10 +1,7 @@
 <script setup lang="ts">
-import { Check, Copy, FileCheck2, FileDown, WrapText } from 'lucide-vue-next'
 import { onBeforeUnmount, ref, useId } from 'vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Textarea from '~/components/ui/Textarea.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
+
 const id = useId()
 defineProps<{ label: string; hint: string; disabled?: boolean; busy?: boolean }>()
 const value = defineModel<string>({ required: true })
@@ -46,37 +43,61 @@ async function copyJson() {
       <label class="text-sm font-semibold" :for="id">{{ label }}</label>
       <p :id="id + '-hint'" class="text-sm text-muted-foreground">{{ hint }}</p>
     </div>
-    <FilePicker
+    <PortalFilePicker
       label="JSON-Datei auswählen"
       accept=".json,application/json"
       :disabled="disabled"
       @select="$emit('select', $event)"
     />
-    <Textarea
+    <UTextarea
       :id="id"
       v-model="value"
       :aria-describedby="id + '-hint'"
-      class="min-h-72 font-mono text-sm leading-relaxed"
+      class="w-full"
+      :ui="{ base: 'min-h-72 font-mono text-sm leading-relaxed' }"
       :spellcheck="false"
       autocapitalize="off"
       autocomplete="off"
       :disabled="disabled"
     />
-    <Alert v-if="formatError" tone="destructive">{{ formatError }}</Alert>
+    <UAlert v-if="formatError" color="error" variant="soft" role="alert" :title="formatError" />
     <div class="flex flex-wrap gap-2">
-      <Button shape="pill" :disabled="disabled || !value.trim()" @click="$emit('check')"
-        ><FileCheck2 aria-hidden="true" />{{ busy ? 'Wird geprüft …' : 'Vorschau prüfen' }}</Button
+      <UButton
+        color="primary"
+        variant="solid"
+        icon="i-lucide-file-check-2"
+        class="rounded-full"
+        :disabled="disabled || !value.trim()"
+        @click="$emit('check')"
+        >{{ busy ? 'Wird geprüft …' : 'Vorschau prüfen' }}</UButton
       >
-      <Button variant="outline" shape="pill" :disabled="disabled || !value.trim()" @click="formatJson"
-        ><WrapText aria-hidden="true" />Formatieren</Button
+      <UButton
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-wrap-text"
+        class="rounded-full"
+        :disabled="disabled || !value.trim()"
+        @click="formatJson"
+        >Formatieren</UButton
       >
-      <Button variant="outline" shape="pill" :disabled="disabled || !value.trim()" @click="copyJson">
-        <Check v-if="copied" aria-hidden="true" />
-        <Copy v-else aria-hidden="true" />
+      <UButton
+        color="neutral"
+        variant="outline"
+        :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
+        class="rounded-full"
+        :disabled="disabled || !value.trim()"
+        @click="copyJson"
+      >
         {{ copied ? 'Kopiert' : 'JSON kopieren' }}
-      </Button>
-      <Button variant="outline" shape="pill" :disabled="disabled || !value.trim()" @click="$emit('save')"
-        ><FileDown aria-hidden="true" />Plan exportieren</Button
+      </UButton>
+      <UButton
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-file-down"
+        class="rounded-full"
+        :disabled="disabled || !value.trim()"
+        @click="$emit('save')"
+        >Plan exportieren</UButton
       >
     </div>
   </div>

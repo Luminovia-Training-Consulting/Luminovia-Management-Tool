@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
-import { RefreshCw } from 'lucide-vue-next'
 const CourseClassroom = defineAsyncComponent(() => import('~/components/organisms/CourseClassroom.vue'))
 const CourseAttendance = defineAsyncComponent(() => import('./CourseAttendance.vue'))
 const CourseProgress = defineAsyncComponent(() => import('./CourseProgress.vue'))
@@ -11,10 +10,8 @@ const CourseAssignments = defineAsyncComponent(() => import('./CourseAssignments
 const CourseSubmissions = defineAsyncComponent(() => import('./CourseSubmissions.vue'))
 const AcademyPlanning = defineAsyncComponent(() => import('./AcademyPlanning.vue'))
 const CourseSeriesRevision = defineAsyncComponent(() => import('./CourseSeriesRevision.vue'))
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import type { ClassroomChange, CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
+import { portalCardClass } from '~/lib/tones'
 
 defineProps<{
   ctx?: WorkspaceContext
@@ -37,18 +34,20 @@ defineEmits<{
 </script>
 
 <template>
-  <Alert v-if="busy" tone="info">Änderung wird gespeichert …</Alert>
-  <Alert v-if="error" tone="destructive">{{ error }}</Alert>
-  <Card v-if="workspace.academy && workspace.access.manager" accent="blue" class="min-w-0 rounded-2xl">
+  <UAlert v-if="busy" color="info" variant="subtle" role="status" description="Änderung wird gespeichert …" />
+  <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
+  <UCard
+    v-if="workspace.academy && workspace.access.manager"
+    :class="[portalCardClass({ accent: 'blue' }), 'min-w-0']"
+  >
     <AcademyPlanning :room="workspace" :disabled="busy || locked" @reload="$emit('refresh')" />
-  </Card>
-  <Card
+  </UCard>
+  <UCard
     v-if="workspace.academy && workspace.access.manager && workspace.writable"
-    accent="peach"
-    class="min-w-0 rounded-2xl"
+    :class="[portalCardClass({ accent: 'peach' }), 'min-w-0']"
   >
     <CourseSeriesRevision :run="run" :disabled="busy || locked" @changed="$emit('refresh')" />
-  </Card>
+  </UCard>
   <CourseStudio
     v-if="(workspace.academy || workspace.lms) && (workspace.access.learner || workspace.access.staff)"
     :room="workspace"
@@ -117,17 +116,23 @@ defineEmits<{
     v-if="workspace.lms && (workspace.access.staff || workspace.access.learner)"
     :room="workspace"
   />
-  <Card v-if="workspace.registerSessions.length" accent="mint" class="min-w-0 rounded-2xl">
+  <UCard v-if="workspace.registerSessions.length" :class="[portalCardClass({ accent: 'mint' }), 'min-w-0']">
     <CourseAttendance
       :room="workspace"
       :zone="zone ?? workspace.zone ?? null"
       @download="$emit('download', $event)"
     />
-  </Card>
+  </UCard>
   <div class="flex justify-start">
-    <Button variant="tinted" shape="pill" :disabled="busy" @click="$emit('refresh')">
-      <RefreshCw class="size-4" aria-hidden="true" />
+    <UButton
+      color="primary"
+      variant="soft"
+      icon="i-lucide-refresh-cw"
+      class="rounded-full"
+      :disabled="busy"
+      @click="$emit('refresh')"
+    >
       Unterricht aktualisieren
-    </Button>
+    </UButton>
   </div>
 </template>

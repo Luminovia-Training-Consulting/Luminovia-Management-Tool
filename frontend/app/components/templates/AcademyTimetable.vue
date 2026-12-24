@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import { Download } from 'lucide-vue-next'
 import { computed, ref, shallowRef } from 'vue'
 import { calendarFile } from '../../../shared/calendar/ical'
 import PageTitle from '~/components/atoms/PageTitle.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { useInstallation } from '~/composables/useInstallation'
 import {
@@ -30,6 +26,15 @@ const until = ref(shiftDay(from.value, 6))
 const invalid = ref(false)
 const search = ref('')
 const deliveryFilter = ref<'all' | 'online' | 'onsite'>('all')
+const deliveryItems: PortalSelectItem[] = [
+  selectItem('Alle Formate', 'all'),
+  selectItem('Online', 'online'),
+  selectItem('Präsenz', 'onsite'),
+]
+function onDeliveryFilterChange(raw: unknown) {
+  const next = fromSelectValue(raw)
+  if (next === 'all' || next === 'online' || next === 'onsite') deliveryFilter.value = next
+}
 const filter = shallowRef({ p_from: from.value, p_until: until.value, pages: [] as AcademyTimetableCursor[] })
 const { value, status, reload } = useCourseQuery(
   () => (capabilities.value?.academy ? JSON.stringify(filter.value) : ''),
@@ -171,15 +176,50 @@ function exportIcs() {
     />
     <template v-else>
       <div class="flex flex-wrap gap-1.5" role="group" aria-label="Zeitraum-Vorlagen">
-        <Button size="sm" variant="outline" shape="pill" @click="applyPreset('today')">Heute</Button>
-        <Button size="sm" variant="outline" shape="pill" @click="applyPreset('week')">Diese Woche</Button>
-        <Button size="sm" variant="outline" shape="pill" @click="applyPreset('next7')">Nächste 7 Tage</Button>
-        <Button size="sm" variant="outline" shape="pill" @click="applyPreset('month')">Dieser Monat</Button>
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          @click="applyPreset('today')"
+          >Heute</UButton
+        >
+        <UButton size="sm" color="neutral" variant="outline" class="rounded-full" @click="applyPreset('week')"
+          >Diese Woche</UButton
+        >
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          @click="applyPreset('next7')"
+          >Nächste 7 Tage</UButton
+        >
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          @click="applyPreset('month')"
+          >Dieser Monat</UButton
+        >
       </div>
       <form class="grid min-w-0 items-end gap-3 text-sm sm:grid-cols-3" @submit.prevent="apply()">
-        <label>Von<Input v-model="from" type="date" required /></label>
-        <label>Bis<Input v-model="until" type="date" required /></label>
-        <Button type="submit" shape="pill">Anzeigen</Button>
+        <label
+          >Von<UInput
+            :model-value="from"
+            type="date"
+            required
+            @update:model-value="from = String($event ?? '')"
+        /></label>
+        <label
+          >Bis<UInput
+            :model-value="until"
+            type="date"
+            required
+            @update:model-value="until = String($event ?? '')"
+        /></label>
+        <UButton type="submit" color="primary" class="rounded-full">Anzeigen</UButton>
       </form>
       <div class="flex flex-wrap items-center gap-2">
         <SearchField
@@ -188,28 +228,48 @@ function exportIcs() {
           label="Termine durchsuchen"
           placeholder="Kurs oder Ort suchen …"
         />
-        <Select v-model="deliveryFilter" aria-label="Durchführungsart filtern" class="w-auto min-w-36">
-          <option value="all">Alle Formate</option>
-          <option value="online">Online</option>
-          <option value="onsite">Präsenz</option>
-        </Select>
+        <USelect
+          :model-value="deliveryFilter"
+          :items="deliveryItems"
+          value-key="value"
+          label-key="label"
+          aria-label="Durchführungsart filtern"
+          class="w-auto min-w-36"
+          @update:model-value="onDeliveryFilterChange"
+        />
       </div>
       <p v-if="invalid" role="alert" class="text-danger">
         Bitte einen Zeitraum von höchstens 31 Tagen auswählen.
       </p>
       <div class="flex flex-wrap items-center gap-2">
-        <Button variant="outline" shape="pill" @click="apply(-1)">Vorheriger Zeitraum</Button>
-        <Button variant="outline" shape="pill" @click="apply(1)">Nächster Zeitraum</Button>
-        <Button variant="ghost" shape="pill" @click="reload">Aktualisieren</Button>
+        <UButton color="neutral" variant="outline" class="rounded-full" @click="apply(-1)"
+          >Vorheriger Zeitraum</UButton
+        >
+        <UButton color="neutral" variant="outline" class="rounded-full" @click="apply(1)"
+          >Nächster Zeitraum</UButton
+        >
+        <UButton color="neutral" variant="ghost" class="rounded-full" @click="reload">Aktualisieren</UButton>
         <div v-if="filteredRows.length" class="ml-auto flex flex-wrap gap-1.5">
-          <Button variant="outline" size="sm" shape="pill" @click="exportCsv">
-            <Download class="size-3.5" aria-hidden="true" />
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportCsv"
+          >
             CSV
-          </Button>
-          <Button variant="outline" size="sm" shape="pill" @click="exportIcs">
-            <Download class="size-3.5" aria-hidden="true" />
+          </UButton>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportIcs"
+          >
             ICS
-          </Button>
+          </UButton>
         </div>
       </div>
       <AsyncState v-if="!value" :state="status" variant="rows" :count="4" @retry="reload" />
@@ -219,9 +279,12 @@ function exportIcs() {
           <section v-for="day in groupedDays" :key="day.key" class="grid gap-2">
             <header class="flex flex-wrap items-center gap-2 px-1">
               <h2 class="font-display text-base font-semibold tracking-tight">{{ day.label }}</h2>
-              <Badge variant="secondary" class="tabular-nums">{{ day.rows.length }}</Badge>
+              <UBadge color="neutral" variant="soft" class="tabular-nums">{{ day.rows.length }}</UBadge>
             </header>
-            <Card accent="blue" class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0">
+            <UCard
+              :class="[portalCardClass({ accent: 'blue' }), 'overflow-hidden']"
+              :ui="{ body: 'divide-y divide-hairline/80 p-0' }"
+            >
               <NuxtLink
                 v-for="row in day.rows"
                 :key="row.session_id"
@@ -230,9 +293,12 @@ function exportIcs() {
               >
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <h3 class="font-display font-semibold">{{ row.course_title }}</h3>
-                  <Badge :variant="row.delivery_type === 'online' ? 'info' : 'outline'">
+                  <UBadge
+                    :color="row.delivery_type === 'online' ? 'info' : 'neutral'"
+                    :variant="row.delivery_type === 'online' ? 'subtle' : 'outline'"
+                  >
                     {{ row.delivery_type === 'online' ? 'Online' : 'Präsenz' }}
-                  </Badge>
+                  </UBadge>
                 </div>
                 <p class="tabular-nums">
                   {{ courseTime(row.starts_at, row.time_zone) }} –
@@ -240,7 +306,7 @@ function exportIcs() {
                 </p>
                 <p v-if="row.venue" class="text-muted-foreground">{{ row.venue }}</p>
               </NuxtLink>
-            </Card>
+            </UCard>
           </section>
         </div>
         <nav
@@ -248,12 +314,22 @@ function exportIcs() {
           class="flex items-center justify-between"
           aria-label="Terminseiten"
         >
-          <Button variant="outline" shape="pill" :disabled="!filter.pages.length" @click="page()"
-            >Zurück</Button
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="!filter.pages.length"
+            @click="page()"
+            >Zurück</UButton
           >
           Seite {{ filter.pages.length + 1 }}
-          <Button variant="outline" shape="pill" :disabled="!value.next" @click="page(value.next)"
-            >Weiter</Button
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="!value.next"
+            @click="page(value.next)"
+            >Weiter</UButton
           >
         </nav>
       </template>

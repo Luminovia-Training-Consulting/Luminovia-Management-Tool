@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import { Award, FileJson, History } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileTopicPicker from '~/components/molecules/ProfileTopicPicker.vue'
 import ProfileEvidence from '~/components/organisms/ProfileEvidence.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import type { Qualification } from '~/lib/profile'
 import type { Certificate, Review } from '~/lib/profile-evidence'
+import { portalCardClass } from '~/lib/tones'
 
 defineProps<{
   qualifications?: Qualification[]
@@ -48,33 +44,34 @@ function verification(row: Qualification) {
   if (row.validUntil && Date.parse(row.validUntil) <= Date.now()) return 'Abgelaufen'
   return row.validUntil ? 'Bestätigt bis ' + date.format(new Date(row.validUntil)) : 'Bestätigt'
 }
-function verificationVariant(row: Qualification) {
+function verificationColor(row: Qualification): 'warning' | 'error' | 'success' {
   if (!row.verified) return 'warning'
-  if (row.validUntil && Date.parse(row.validUntil) <= Date.now()) return 'danger'
+  if (row.validUntil && Date.parse(row.validUntil) <= Date.now()) return 'error'
   return 'success'
 }
 </script>
 
 <template>
-  <Card accent="yellow" class="min-w-0 space-y-4 rounded-2xl">
+  <UCard :class="portalCardClass({ accent: 'yellow' })" :ui="{ body: 'min-w-0 space-y-4 p-5' }">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
         <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
-          <Award class="size-5" aria-hidden="true" />
+          <UIcon name="i-lucide-award" class="size-5" aria-hidden="true" />
         </span>
         <h2 class="font-display text-lg font-semibold tracking-tight">Qualifikationen</h2>
       </div>
-      <Button
+      <UButton
         v-if="showPassport"
         type="button"
         size="sm"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
+        icon="i-lucide-file-json"
         @click="$emit('open-passport')"
       >
-        <FileJson class="size-4" aria-hidden="true" />
         Qualifikationspass
-      </Button>
+      </UButton>
     </div>
     <AsyncState v-if="failed" state="unavailable" @retry="$emit('retry')" />
     <AsyncState v-else-if="!qualifications" state="loading" />
@@ -88,32 +85,34 @@ function verificationVariant(row: Qualification) {
             {{ row.title }} {{ row.archived ? '(archiviert)' : '' }}
           </span>
           <div class="flex flex-wrap items-center justify-between gap-2 sm:contents">
-            <Badge :variant="verificationVariant(row)" class="w-fit sm:justify-self-start">
+            <UBadge :color="verificationColor(row)" variant="subtle" class="w-fit sm:justify-self-start">
               {{ verification(row) }}
-            </Badge>
+            </UBadge>
             <div class="flex flex-wrap items-center gap-1.5">
-              <Button
+              <UButton
                 v-if="showHistory"
                 type="button"
                 size="sm"
+                color="neutral"
                 variant="ghost"
-                shape="pill"
+                class="rounded-full"
+                icon="i-lucide-history"
                 :aria-label="'Verlauf für ' + row.title"
                 @click="$emit('open-history', row.id)"
               >
-                <History class="size-4" aria-hidden="true" />
                 Verlauf
-              </Button>
-              <Button
+              </UButton>
+              <UButton
                 size="sm"
+                color="neutral"
                 variant="outline"
-                shape="pill"
+                class="rounded-full"
                 :disabled="proofBusy || uploading || editingTopics"
                 :aria-expanded="proofTopic === row.id"
                 @click="$emit('open-evidence', proofTopic === row.id ? '' : row.id)"
               >
                 {{ proofTopic === row.id ? 'Schließen' : 'Nachweis' }}
-              </Button>
+              </UButton>
             </div>
           </div>
         </div>
@@ -134,15 +133,22 @@ function verificationVariant(row: Qualification) {
         />
       </li>
     </ul>
-    <Alert v-if="topicError" tone="destructive">{{ topicError }}</Alert>
-    <Button v-if="topicError" variant="outline" size="sm" shape="pill" @click="$emit('retry-topics')">
+    <UAlert v-if="topicError" color="error" variant="subtle" role="alert" :description="topicError" />
+    <UButton
+      v-if="topicError"
+      color="neutral"
+      variant="outline"
+      size="sm"
+      class="rounded-full"
+      @click="$emit('retry-topics')"
+    >
       Neu laden
-    </Button>
+    </UButton>
     <ProfileTopicPicker
       v-else-if="qualifications && topics.length"
       :topics="topics"
       :busy="editingTopics || proofBusy || uploading"
       @select="$emit('select-topic', $event)"
     />
-  </Card>
+  </UCard>
 </template>

@@ -2,7 +2,6 @@
 import type { CourseSubmissionEntry } from '~/lib/course-submissions'
 import { courseTime } from '~/lib/course-library'
 import { fileSize } from '~/lib/files'
-import Button from '~/components/ui/Button.vue'
 
 defineProps<{
   entries: CourseSubmissionEntry[]
@@ -34,33 +33,50 @@ defineEmits<{
         }}
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" :disabled="disabled" @click="$emit('download', entry)"
-          >Herunterladen</Button
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          :disabled="disabled"
+          @click="$emit('download', entry)"
         >
-        <Button
+          Herunterladen
+        </UButton>
+        <UButton
           v-if="writable && entry.can_withdraw"
+          color="neutral"
           variant="ghost"
           size="sm"
           :disabled="disabled"
           @click="$emit('withdraw', entry)"
-          >Zurückziehen</Button
         >
+          Zurückziehen
+        </UButton>
       </div>
     </li>
   </ul>
   <p v-else class="text-muted-foreground">Noch keine Abgaben vorhanden.</p>
 
   <div class="flex flex-wrap gap-2">
-    <Button
+    <UButton
       v-if="hasPrevious"
+      color="neutral"
       variant="outline"
       size="sm"
       :disabled="paginationDisabled"
       @click="$emit('previous')"
-      >Vorherige</Button
     >
-    <Button v-if="hasNext" variant="outline" size="sm" :disabled="paginationDisabled" @click="$emit('next')"
-      >Nächste</Button
+      Vorherige
+    </UButton>
+    <UButton
+      v-if="hasNext"
+      color="neutral"
+      variant="outline"
+      size="sm"
+      :disabled="paginationDisabled"
+      @click="$emit('next')"
     >
+      Nächste
+    </UButton>
   </div>
 </template>

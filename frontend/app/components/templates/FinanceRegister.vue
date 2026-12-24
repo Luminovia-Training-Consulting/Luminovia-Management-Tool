@@ -2,12 +2,8 @@
 import { useRuntimeConfig } from '#app'
 import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { invoiceMetadataTemplate, readInvoiceMetadata } from '../../../shared/finance/invoice-metadata'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import FinanceClaimSelector from '~/components/organisms/FinanceClaimSelector.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { saveBlob } from '~/lib/document-download'
@@ -202,45 +198,61 @@ onMounted(() => load())
     />
     <label class="grid gap-1 font-medium">
       {{ invoice ? 'Gutschriftnummer' : 'Rechnungsnummer' }}
-      <Input v-model="fields.number" maxlength="80" :disabled="busy" />
+      <UInput v-model="fields.number" maxlength="80" :disabled="busy" />
     </label>
     <label class="grid gap-1 font-medium">
       Ausstellungsdatum
-      <Input v-model="fields.issued" type="date" :disabled="busy" />
+      <UInput v-model="fields.issued" type="date" :disabled="busy" />
     </label>
     <label v-if="!invoice" class="grid gap-1 font-medium">
       Fälligkeit
-      <Input v-model="fields.due" type="date" :disabled="busy" />
+      <UInput v-model="fields.due" type="date" :disabled="busy" />
     </label>
     <label class="grid gap-1 font-medium">
       Betrag {{ invoice?.currency ?? chosen[0]?.currency }}
-      <Input v-model="fields.amount" inputmode="decimal" placeholder="0,00" :disabled="busy" />
+      <UInput v-model="fields.amount" inputmode="decimal" placeholder="0,00" :disabled="busy" />
     </label>
     <label class="grid gap-1 font-medium">
       {{ invoice ? 'Grund' : 'Grund bei abweichendem Betrag' }} (mindestens 5 Zeichen)
-      <Textarea v-model="fields.reason" maxlength="1000" :disabled="busy" />
+      <UTextarea v-model="fields.reason" maxlength="1000" :disabled="busy" />
     </label>
-    <FilePicker label="PDF auswählen" accept=".pdf" :disabled="busy" @select="select" />
+    <PortalFilePicker label="PDF auswählen" accept=".pdf" :disabled="busy" @select="select" />
     <p v-if="file" class="text-muted-foreground wrap-anywhere">{{ file.name }}</p>
-    <Button v-if="!version" :disabled="busy || !file" variant="tinted" shape="pill" @click="upload"
-      >PDF hochladen</Button
+    <UButton
+      v-if="!version"
+      :disabled="busy || !file"
+      color="primary"
+      variant="soft"
+      class="rounded-full ring-1 ring-inset ring-primary/25"
+      @click="upload"
     >
-    <Alert v-else tone="success">PDF geprüft und gespeichert</Alert>
-    <Button
+      PDF hochladen
+    </UButton>
+    <UAlert v-else color="success" variant="soft" role="status" title="PDF geprüft und gespeichert" />
+    <UButton
       :aria-pressed="confirmed"
-      :variant="confirmed ? 'tinted' : 'outline'"
-      shape="pill"
+      :color="confirmed ? 'primary' : 'neutral'"
+      :variant="confirmed ? 'soft' : 'outline'"
+      :class="['rounded-full whitespace-normal', confirmed && 'ring-1 ring-inset ring-primary/25']"
       :disabled="busy || !command"
-      class="whitespace-normal"
       @click="confirmed = !confirmed"
-      >{{ confirmed ? '✓ ' : '' }}Ausgestellten Beleg und Angaben geprüft</Button
     >
-    <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
+      {{ confirmed ? '✓ ' : '' }}Ausgestellten Beleg und Angaben geprüft
+    </UButton>
+    <UAlert v-if="errorText" color="error" variant="soft" role="alert" :title="errorText" />
     <div class="flex flex-wrap gap-2">
-      <Button shape="pill" :disabled="busy || !confirmed || !command" @click="submit">{{
-        invoice ? 'Gutschrift speichern' : 'Rechnung speichern'
-      }}</Button>
-      <Button shape="pill" :disabled="busy" variant="ghost" @click="emit('cancel')">Abbrechen</Button>
+      <UButton
+        color="primary"
+        variant="solid"
+        class="rounded-full"
+        :disabled="busy || !confirmed || !command"
+        @click="submit"
+      >
+        {{ invoice ? 'Gutschrift speichern' : 'Rechnung speichern' }}
+      </UButton>
+      <UButton color="neutral" variant="ghost" class="rounded-full" :disabled="busy" @click="emit('cancel')">
+        Abbrechen
+      </UButton>
     </div>
   </div>
 </template>

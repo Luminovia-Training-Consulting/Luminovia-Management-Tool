@@ -1,14 +1,10 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
-import { Bell, CheckCheck, Download } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AnnouncementCard from '~/components/organisms/AnnouncementCard.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
 import { useNoticeRevision, useNotices } from '~/composables/useNotices'
 import {
   acknowledge,
@@ -258,21 +254,45 @@ function confirmSelected() {
     >
       <template #actions>
         <template v-if="activeRows.length">
-          <Button type="button" variant="outline" shape="pill" @click="exportCsv">
-            <Download aria-hidden="true" />
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportCsv"
+          >
             {{ selectedRows.length ? `Auswahl als CSV (${selectedRows.length})` : 'CSV exportieren' }}
-          </Button>
-          <Button type="button" variant="outline" shape="pill" @click="exportJson">
-            <Download aria-hidden="true" />
+          </UButton>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportJson"
+          >
             {{ selectedRows.length ? `Auswahl als JSON (${selectedRows.length})` : 'JSON exportieren' }}
-          </Button>
+          </UButton>
         </template>
-        <Button as-child variant="outline" shape="pill">
-          <RouterLink to="/notifications"><Bell aria-hidden="true" />Benachrichtigungen</RouterLink>
-        </Button>
-        <Button v-if="allowed" as-child variant="tinted" shape="pill">
-          <RouterLink to="/admin/announcements">Verwalten</RouterLink>
-        </Button>
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-bell"
+          class="rounded-full"
+          to="/notifications"
+        >
+          Benachrichtigungen
+        </UButton>
+        <UButton
+          v-if="allowed"
+          color="primary"
+          variant="soft"
+          class="rounded-full ring-1 ring-inset ring-primary/25"
+          to="/admin/announcements"
+        >
+          Verwalten
+        </UButton>
       </template>
     </PageHeader>
     <form class="flex flex-wrap gap-2" @submit.prevent="go(0)">
@@ -283,72 +303,80 @@ function confirmSelected() {
         placeholder="Ankündigungen suchen"
         maxlength="160"
       />
-      <Button type="submit" shape="pill" :disabled="busy">Suchen</Button>
-      <Button
+      <UButton type="submit" color="primary" variant="solid" class="rounded-full" :disabled="busy"
+        >Suchen</UButton
+      >
+      <UButton
         type="button"
-        shape="pill"
-        :variant="onlyUnacknowledged ? 'secondary' : 'outline'"
+        class="rounded-full"
+        color="neutral"
+        :variant="onlyUnacknowledged ? 'soft' : 'outline'"
         :aria-pressed="onlyUnacknowledged"
         @click="onlyUnacknowledged = !onlyUnacknowledged"
-        >Nur unbestätigte</Button
+        >Nur unbestätigte</UButton
       >
-      <Button
+      <UButton
         type="button"
-        shape="pill"
-        :variant="onlyImportant ? 'secondary' : 'outline'"
+        class="rounded-full"
+        color="neutral"
+        :variant="onlyImportant ? 'soft' : 'outline'"
         :aria-pressed="onlyImportant"
         @click="onlyImportant = !onlyImportant"
       >
         Nur wichtige
         <span class="text-xs opacity-75 tabular-nums">{{ importantCount }}</span>
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="unacknowledgedRows.length"
         type="button"
-        variant="tinted"
-        shape="pill"
+        color="primary"
+        variant="soft"
+        icon="i-lucide-check-check"
+        class="rounded-full ring-1 ring-inset ring-primary/25"
         :disabled="busy"
         @click="confirmAll"
-        ><CheckCheck aria-hidden="true" />Alle bestätigen ({{ unacknowledgedRows.length }})</Button
+        >Alle bestätigen ({{ unacknowledgedRows.length }})</UButton
       >
     </form>
-    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+    <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     <AsyncState v-if="!rows" :state="state" variant="cards" @retry="retry++" />
     <template v-else>
       <p v-if="refreshing" role="status" class="text-xs text-muted-foreground">Wird aktualisiert …</p>
       <div v-if="activeRows.length" class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           v-if="!allSelected"
           type="button"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="selectAll"
-          >Alle auswählen</Button
+          >Alle auswählen</UButton
         >
         <template v-if="selectedRows.length">
           <span class="text-sm text-muted-foreground tabular-nums">{{ selectedRows.length }} ausgewählt</span>
-          <Button
+          <UButton
             v-if="selectedUnacknowledgedRows.length"
             type="button"
-            variant="tinted"
+            color="primary"
+            variant="soft"
             size="sm"
-            shape="pill"
+            icon="i-lucide-check-check"
+            class="rounded-full ring-1 ring-inset ring-primary/25"
             :disabled="busy"
             @click="confirmSelected"
-            ><CheckCheck aria-hidden="true" />Auswahl bestätigen ({{
-              selectedUnacknowledgedRows.length
-            }})</Button
+            >Auswahl bestätigen ({{ selectedUnacknowledgedRows.length }})</UButton
           >
-          <Button
+          <UButton
             type="button"
+            color="neutral"
             variant="ghost"
             size="sm"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="clearSelection"
-            >Auswahl leeren</Button
+            >Auswahl leeren</UButton
           >
         </template>
       </div>
@@ -377,10 +405,17 @@ function confirmSelected() {
         @acknowledge="confirm"
       />
       <nav v-if="next || cursors.length" class="flex justify-between gap-2" aria-label="Ankündigungen">
-        <Button variant="outline" shape="pill" :disabled="!cursors.length || busy" @click="go(-1)"
-          >Zurück</Button
+        <UButton
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="!cursors.length || busy"
+          @click="go(-1)"
+          >Zurück</UButton
         >
-        <Button shape="pill" :disabled="!next || busy" @click="go(1)">Weiter</Button>
+        <UButton color="primary" variant="solid" class="rounded-full" :disabled="!next || busy" @click="go(1)"
+          >Weiter</UButton
+        >
       </nav>
     </template>
   </section>

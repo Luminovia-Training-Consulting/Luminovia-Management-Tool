@@ -1,14 +1,7 @@
 <script setup lang="ts">
-import { EyeOff, ShieldCheck, Star, Trash2 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Label from '~/components/ui/Label.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { companyFailure } from '~/lib/company-directory'
 import { getNumberFormatter } from '~/lib/format-cache'
 import {
@@ -233,144 +226,183 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
         <p class="text-sm text-muted-foreground">
           Aktive Lehrkräfte mit bestätigten Qualifikationen und anonymen Bewertungen
         </p>
-        <Button as-child size="sm" variant="tinted" shape="pill">
-          <NuxtLink to="/my-reviews">
-            <Star class="size-4" aria-hidden="true" />
-            Meine Bewertungen
-          </NuxtLink>
-        </Button>
+        <UButton
+          to="/my-reviews"
+          size="sm"
+          color="primary"
+          variant="soft"
+          icon="i-lucide-star"
+          class="min-h-9 rounded-full"
+        >
+          Meine Bewertungen
+        </UButton>
       </div>
       <AsyncState v-if="!list.lecturers.length" state="empty" />
       <ul class="divide-y divide-hairline/80">
         <li v-for="row in list.lecturers" :key="row.id" class="flex items-center justify-between gap-2 py-1">
-          <Button
-            class="min-w-0 flex-1 justify-start whitespace-normal text-left wrap-anywhere"
+          <UButton
+            class="min-w-0 flex-1 justify-start rounded-full whitespace-normal text-left wrap-anywhere"
+            color="neutral"
             variant="ghost"
-            shape="pill"
             :aria-expanded="selected === row.id"
             @click="selected = row.id"
-            >{{ row.display_name || 'Lehrkraft' }}</Button
           >
-          <Badge v-if="ratings[row.id]" variant="secondary" class="shrink-0 tabular-nums">
-            <Star class="size-3.5" aria-hidden="true" />
+            {{ row.display_name || 'Lehrkraft' }}
+          </UButton>
+          <UBadge
+            v-if="ratings[row.id]"
+            color="neutral"
+            variant="soft"
+            icon="i-lucide-star"
+            class="shrink-0 tabular-nums"
+          >
             {{ ratings[row.id]!.avg }} / 5
-          </Badge>
+          </UBadge>
         </li>
       </ul>
       <div v-if="pages.length || list.next" class="flex flex-wrap gap-2">
-        <Button variant="outline" shape="pill" :disabled="!pages.length" @click="pages = pages.slice(0, -1)"
-          >Zurück</Button
-        >
-        <Button
+        <UButton
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
+          :disabled="!pages.length"
+          @click="pages = pages.slice(0, -1)"
+        >
+          Zurück
+        </UButton>
+        <UButton
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
           :disabled="!list.next || pages.includes(list.next)"
           @click="list.next && (pages = [...pages, list.next])"
-          >Weiter</Button
         >
+          Weiter
+        </UButton>
       </div>
     </div>
-    <Dialog
+    <UModal
       v-if="selected"
       :open="!!selected"
       :title="list.lecturers.find((row) => row.id === selected)?.display_name || 'Lehrkraft'"
-      class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+      :ui="{ content: 'max-h-[92dvh] w-[min(46rem,calc(100%-2rem))] sm:max-w-none' }"
       @update:open="!$event && (selected = '')"
     >
-      <div class="grid gap-4">
-        <div class="flex flex-wrap gap-2 border-b border-hairline/80 pb-3">
-          <Badge v-if="ratings[selected]" variant="secondary" class="tabular-nums">
-            <Star class="size-3.5" aria-hidden="true" />
-            {{ ratings[selected]!.avg }} / 5 ({{ ratings[selected]!.count }})
-          </Badge>
-          <LecturerDirectLinks :lecturer-id="selected" />
+      <template #body>
+        <div class="grid gap-4">
+          <div class="flex flex-wrap gap-2 border-b border-hairline/80 pb-3">
+            <UBadge
+              v-if="ratings[selected]"
+              color="neutral"
+              variant="soft"
+              icon="i-lucide-star"
+              class="tabular-nums"
+            >
+              {{ ratings[selected]!.avg }} / 5 ({{ ratings[selected]!.count }})
+            </UBadge>
+            <LecturerDirectLinks :lecturer-id="selected" />
+          </div>
+          <UAlert
+            v-if="moderationNotice"
+            color="success"
+            variant="subtle"
+            role="status"
+            :description="moderationNotice"
+          />
+          <AsyncState v-if="unavailable" :state="unavailable" @retry="refresh++" />
+          <AsyncState v-else-if="!details" state="loading" />
+          <template v-else>
+            <p class="text-sm tabular-nums">
+              Unterrichtszeit {{ details.lecturer.teaching_minutes.toLocaleString('de') }} Min.
+            </p>
+            <div v-if="details.qualifications.length" class="flex flex-wrap gap-2">
+              <UBadge
+                v-for="topic in details.qualifications"
+                :key="topic.id"
+                color="neutral"
+                variant="outline"
+                class="whitespace-normal wrap-anywhere"
+              >
+                {{ topic.label_de || topic.label_en }}
+              </UBadge>
+            </div>
+            <h3 class="font-display font-semibold">Bewertungen</h3>
+            <p v-if="!details.reviews.length" class="text-sm text-muted-foreground">
+              Keine Bewertungen vorhanden.
+            </p>
+            <ul v-else class="divide-y divide-hairline/80">
+              <li v-for="item in details.reviews" :key="item.id" class="grid gap-2 py-2 text-sm">
+                <div class="flex items-center justify-between gap-2">
+                  <span>{{ item.rater_role === 'company' ? 'Unternehmen' : 'Teilnehmende' }}</span>
+                  <UBadge color="neutral" variant="outline" class="tabular-nums">{{ item.score }} / 5</UBadge>
+                </div>
+                <div v-if="isModerator || isAdmin" class="flex flex-wrap gap-2">
+                  <UButton
+                    v-if="isModerator"
+                    size="sm"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-eye-off"
+                    class="min-h-9 rounded-full"
+                    @click="openModeration(item, true)"
+                  >
+                    Ausblenden
+                  </UButton>
+                  <UButton
+                    v-if="isModerator"
+                    size="sm"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-shield-check"
+                    class="min-h-9 rounded-full"
+                    @click="openModeration(item, false)"
+                  >
+                    Wiederherstellen / Freigeben
+                  </UButton>
+                  <UButton
+                    v-if="isAdmin"
+                    size="sm"
+                    color="error"
+                    variant="ghost"
+                    icon="i-lucide-trash-2"
+                    class="min-h-9 rounded-full"
+                    @click="
+                      deletingReview = {
+                        id: item.id,
+                        label: `Bewertung (${item.score} / 5)`,
+                      }
+                    "
+                  >
+                    Endgültig löschen
+                  </UButton>
+                </div>
+              </li>
+            </ul>
+            <div v-if="reviews.length || details.next" class="flex flex-wrap gap-2">
+              <UButton
+                color="neutral"
+                variant="outline"
+                class="rounded-full"
+                :disabled="!reviews.length"
+                @click="reviews = reviews.slice(0, -1)"
+              >
+                Zurück
+              </UButton>
+              <UButton
+                color="neutral"
+                variant="outline"
+                class="rounded-full"
+                :disabled="!details.next || reviews.includes(details.next)"
+                @click="details.next && (reviews = [...reviews, details.next])"
+              >
+                Weiter
+              </UButton>
+            </div>
+          </template>
         </div>
-        <Alert v-if="moderationNotice" tone="success">{{ moderationNotice }}</Alert>
-        <AsyncState v-if="unavailable" :state="unavailable" @retry="refresh++" />
-        <AsyncState v-else-if="!details" state="loading" />
-        <template v-else>
-          <p class="text-sm tabular-nums">
-            Unterrichtszeit {{ details.lecturer.teaching_minutes.toLocaleString('de') }} Min.
-          </p>
-          <div v-if="details.qualifications.length" class="flex flex-wrap gap-2">
-            <Badge
-              v-for="topic in details.qualifications"
-              :key="topic.id"
-              variant="outline"
-              class="whitespace-normal wrap-anywhere"
-              >{{ topic.label_de || topic.label_en }}</Badge
-            >
-          </div>
-          <h3 class="font-display font-semibold">Bewertungen</h3>
-          <p v-if="!details.reviews.length" class="text-sm text-muted-foreground">
-            Keine Bewertungen vorhanden.
-          </p>
-          <ul v-else class="divide-y divide-hairline/80">
-            <li v-for="item in details.reviews" :key="item.id" class="grid gap-2 py-2 text-sm">
-              <div class="flex items-center justify-between gap-2">
-                <span>{{ item.rater_role === 'company' ? 'Unternehmen' : 'Teilnehmende' }}</span>
-                <Badge variant="outline" class="tabular-nums">{{ item.score }} / 5</Badge>
-              </div>
-              <div v-if="isModerator || isAdmin" class="flex flex-wrap gap-2">
-                <Button
-                  v-if="isModerator"
-                  size="sm"
-                  variant="outline"
-                  shape="pill"
-                  @click="openModeration(item, true)"
-                >
-                  <EyeOff class="size-4" aria-hidden="true" />
-                  Ausblenden
-                </Button>
-                <Button
-                  v-if="isModerator"
-                  size="sm"
-                  variant="outline"
-                  shape="pill"
-                  @click="openModeration(item, false)"
-                >
-                  <ShieldCheck class="size-4" aria-hidden="true" />
-                  Wiederherstellen / Freigeben
-                </Button>
-                <Button
-                  v-if="isAdmin"
-                  size="sm"
-                  variant="ghost"
-                  shape="pill"
-                  class="text-danger hover:bg-danger/10 hover:text-danger"
-                  @click="
-                    deletingReview = {
-                      id: item.id,
-                      label: `Bewertung (${item.score} / 5)`,
-                    }
-                  "
-                >
-                  <Trash2 class="size-4" aria-hidden="true" />
-                  Endgültig löschen
-                </Button>
-              </div>
-            </li>
-          </ul>
-          <div v-if="reviews.length || details.next" class="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              shape="pill"
-              :disabled="!reviews.length"
-              @click="reviews = reviews.slice(0, -1)"
-              >Zurück</Button
-            >
-            <Button
-              variant="outline"
-              shape="pill"
-              :disabled="!details.next || reviews.includes(details.next)"
-              @click="details.next && (reviews = [...reviews, details.next])"
-              >Weiter</Button
-            >
-          </div>
-        </template>
-      </div>
-    </Dialog>
-    <Dialog
+      </template>
+    </UModal>
+    <UModal
       v-if="moderatingReview"
       :open="!!moderatingReview"
       :title="moderationHidden ? 'Bewertung ausblenden' : 'Bewertung wiederherstellen / freigeben'"
@@ -379,47 +411,61 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
           ? `Bewertung (${moderatingReview.score} / 5) wird mit Begründung ausgeblendet.`
           : `Bewertung (${moderatingReview.score} / 5) wird mit Begründung freigegeben.`
       "
+      :dismissible="!moderationBusy"
       @update:open="!$event && closeModeration()"
     >
-      <form class="grid gap-3 text-sm" @submit.prevent="submitModeration">
-        <div class="grid gap-1.5">
-          <Label for="review-moderation-reason">Begründung</Label>
-          <Textarea
-            id="review-moderation-reason"
-            v-model="moderationReason"
-            rows="3"
-            maxlength="1000"
-            required
-            :placeholder="
-              moderationHidden
-                ? 'z. B. Verstößt gegen Bewertungsrichtlinien.'
-                : 'z. B. Prüfung abgeschlossen, Bewertung ist zulässig.'
-            "
-            :disabled="moderationBusy"
+      <template #body>
+        <form class="grid gap-3 text-sm" @submit.prevent="submitModeration">
+          <div class="grid gap-1.5">
+            <label for="review-moderation-reason" class="block text-sm font-medium leading-none"
+              >Begründung</label
+            >
+            <UTextarea
+              id="review-moderation-reason"
+              v-model="moderationReason"
+              :rows="3"
+              :maxlength="1000"
+              required
+              :placeholder="
+                moderationHidden
+                  ? 'z. B. Verstößt gegen Bewertungsrichtlinien.'
+                  : 'z. B. Prüfung abgeschlossen, Bewertung ist zulässig.'
+              "
+              :disabled="moderationBusy"
+              class="w-full"
+            />
+          </div>
+          <UAlert
+            v-if="moderationError"
+            color="error"
+            variant="subtle"
+            role="alert"
+            :description="moderationError"
           />
-        </div>
-        <Alert v-if="moderationError" tone="destructive">{{ moderationError }}</Alert>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            shape="pill"
-            :disabled="moderationBusy"
-            @click="closeModeration"
-          >
-            Abbrechen
-          </Button>
-          <Button
-            type="submit"
-            :variant="moderationHidden ? 'destructive' : 'default'"
-            shape="pill"
-            :disabled="moderationBusy || !moderationReason.trim()"
-          >
-            {{ moderationBusy ? 'Wird gespeichert …' : moderationHidden ? 'Ausblenden' : 'Freigeben' }}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+          <div class="flex flex-wrap justify-end gap-2">
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="moderationBusy"
+              @click="closeModeration"
+            >
+              Abbrechen
+            </UButton>
+            <UButton
+              type="submit"
+              :color="moderationHidden ? 'error' : 'primary'"
+              variant="solid"
+              class="rounded-full"
+              :disabled="moderationBusy || !moderationReason.trim()"
+            >
+              {{ moderationBusy ? 'Wird gespeichert …' : moderationHidden ? 'Ausblenden' : 'Freigeben' }}
+            </UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
     <PermanentDeletionDialog
       v-if="deletingReview"
       :open="!!deletingReview"

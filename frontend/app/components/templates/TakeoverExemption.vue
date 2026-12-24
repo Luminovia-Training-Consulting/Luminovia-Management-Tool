@@ -1,13 +1,8 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import { LoaderCircle, ShieldCheck } from 'lucide-vue-next'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 import { accessDenied, type RequestContext } from '~/lib/scoped-rpc'
 import { takeover, type TakeoverKind } from '~/lib/takeover'
+import { portalCardClass } from '~/lib/tones'
 
 const props = withDefaults(
   defineProps<{
@@ -174,15 +169,23 @@ watch(
 )
 </script>
 <template>
-  <Card v-if="visible" accent="yellow" class="grid gap-3 rounded-2xl p-4 text-sm">
+  <UCard
+    v-if="visible"
+    :class="portalCardClass({ accent: 'yellow' })"
+    :ui="{ body: 'grid gap-3 p-4 text-sm' }"
+  >
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2">
-        <ShieldCheck class="size-4 shrink-0 text-primary" aria-hidden="true" />
+        <UIcon name="i-lucide-shield-check" class="size-4 shrink-0 text-primary" aria-hidden="true" />
         <h3 class="font-display font-semibold text-foreground">{{ copy.heading }}</h3>
       </div>
-      <Badge v-if="current !== undefined" :variant="current ? 'success' : 'secondary'">
+      <UBadge
+        v-if="current !== undefined"
+        :color="current ? 'success' : 'neutral'"
+        :variant="current ? 'subtle' : 'soft'"
+      >
         {{ current ? copy.activeBadge : copy.inactiveBadge }}
-      </Badge>
+      </UBadge>
     </div>
 
     <p class="leading-relaxed text-muted-foreground">
@@ -194,41 +197,53 @@ watch(
       class="flex items-center gap-2 text-muted-foreground"
       role="status"
     >
-      <LoaderCircle class="size-4 shrink-0 animate-spin" aria-hidden="true" />
+      <UIcon name="i-lucide-loader-circle" class="size-4 shrink-0 animate-spin" aria-hidden="true" />
       <span>Status wird geladen…</span>
     </div>
 
     <div v-else-if="current !== undefined" class="flex flex-wrap items-center gap-2">
-      <Checkbox :model-value="current" :disabled="busy" @update:model-value="toggle">
-        <span class="font-medium text-foreground">{{ copy.checkboxLabel }}</span>
-      </Checkbox>
-      <LoaderCircle
+      <UCheckbox :model-value="current" :disabled="busy" @update:model-value="toggle($event === true)">
+        <template #label>
+          <span class="font-medium text-foreground">{{ copy.checkboxLabel }}</span>
+        </template>
+      </UCheckbox>
+      <UIcon
         v-if="busy"
+        name="i-lucide-loader-circle"
         class="size-4 shrink-0 animate-spin text-muted-foreground"
         aria-hidden="true"
       />
     </div>
 
     <div v-else-if="!error">
-      <Button variant="outline" size="sm" shape="pill" :disabled="busy || loading" @click="load()"
-        >Status laden</Button
+      <UButton
+        type="button"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="rounded-full"
+        :disabled="busy || loading"
+        @click="load()"
+        >Status laden</UButton
       >
     </div>
 
-    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
+    <UAlert v-if="notice" color="success" variant="subtle" role="status" :title="notice" />
 
-    <Alert v-if="error" tone="destructive" class="grid justify-items-start gap-2">
-      <p>{{ error }}</p>
-      <Button
-        variant="outline"
-        size="sm"
-        shape="pill"
-        class="text-foreground"
-        :disabled="busy || loading"
-        @click="load()"
-      >
-        Status neu laden
-      </Button>
-    </Alert>
-  </Card>
+    <UAlert v-if="error" color="error" variant="subtle" role="alert" orientation="vertical" :title="error">
+      <template #actions>
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full text-foreground"
+          :disabled="busy || loading"
+          @click="load()"
+        >
+          Status neu laden
+        </UButton>
+      </template>
+    </UAlert>
+  </UCard>
 </template>

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
 import { adminFailure, brandColorPresets, type AdminContext } from '~/lib/admin'
 import {
   type Setup,
@@ -13,13 +12,9 @@ import {
 } from '~/lib/admin-brand'
 import { assertCurrent } from '~/lib/portal-setup'
 import { saveBlob } from '~/lib/document-download'
-import Alert from '~/components/ui/Alert.vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Label from '~/components/ui/Label.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ ctx: AdminContext }>()
@@ -47,6 +42,13 @@ const parsedObject = computed<Record<string, unknown> | null>(() => {
     return null
   }
 })
+
+const companyItems = computed(() => [
+  selectItem('Bitte auswählen', ''),
+  ...(companies.value ?? []).map((company) => selectItem(company.name, company.id)),
+])
+
+const localeItems = [selectItem('Deutsch (de)', 'de'), selectItem('Englisch (en)', 'en')]
 
 function readNested(path: string[]): string {
   let cursor: unknown = parsedObject.value
@@ -228,40 +230,56 @@ async function download() {
     />
     <div v-if="companies" class="flex flex-wrap items-end gap-2">
       <label class="grid min-w-60 flex-1 gap-1 text-sm font-medium"
-        >Unternehmen<Select v-model="id" :disabled="busy"
-          ><option value="">Bitte auswählen</option>
-          <option v-for="company in companies" :key="company.id" :value="company.id">
-            {{ company.name }}
-          </option></Select
-        ></label
+        >Unternehmen<USelect
+          :model-value="toSelectValue(id)"
+          :items="companyItems"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+          :disabled="busy"
+          @update:model-value="id = fromSelectValue($event)"
+      /></label>
+      <UButton
+        v-if="!id"
+        type="button"
+        color="primary"
+        variant="soft"
+        class="rounded-full"
+        :disabled="busy"
+        @click="retry++"
+        >Neu laden</UButton
       >
-      <Button v-if="!id" variant="tinted" shape="pill" :disabled="busy" @click="retry++">Neu laden</Button>
     </div>
     <AsyncState v-if="failed" :state="failed" @retry="retry++" />
     <AsyncState v-else-if="!companies || (id && !current)" state="loading" />
-    <Card v-else-if="current" accent="lilac" class="grid min-w-0 gap-3 rounded-2xl p-4">
+    <UCard
+      v-else-if="current"
+      :class="portalCardClass({ accent: 'lilac' })"
+      :ui="{ body: 'grid min-w-0 gap-3 p-4' }"
+    >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <strong class="font-display text-base font-semibold tabular-nums"
           >Einrichtungsentwurf · Revision {{ current.revision }}</strong
         >
-        <Button
+        <UButton
           v-if="!proposal"
           type="button"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="insertScaffold"
         >
           Vorlage einfügen
-        </Button>
+        </UButton>
       </div>
       <p class="text-sm text-muted-foreground">
         Die E-Mail-Adresse der ersten Administration muss als Unternehmenskontakt hinterlegt sein. Keine
         Passwörter oder Schlüssel eingeben.
       </p>
       <template v-if="!proposal">
-        <FilePicker
+        <PortalFilePicker
           label="JSON-Entwurf auswählen und prüfen"
           accept=".json,application/json"
           :disabled="busy"
@@ -273,108 +291,112 @@ async function download() {
         >
           <p class="font-medium sm:col-span-2">Schnellbearbeitung</p>
           <div class="grid gap-1">
-            <Label for="wl-legal-name">Rechtlicher Kundenname</Label>
-            <Input
+            <label for="wl-legal-name" class="text-sm font-medium">Rechtlicher Kundenname</label>
+            <UInput
               id="wl-legal-name"
               :model-value="readNested(['legal_customer_name'])"
               maxlength="120"
               :disabled="busy"
-              @update:model-value="updateNested(['legal_customer_name'], $event ?? '')"
+              @update:model-value="updateNested(['legal_customer_name'], String($event ?? ''))"
             />
           </div>
           <div class="grid gap-1">
-            <Label for="wl-brand-name">Anzeigename (Branding)</Label>
-            <Input
+            <label for="wl-brand-name" class="text-sm font-medium">Anzeigename (Branding)</label>
+            <UInput
               id="wl-brand-name"
               :model-value="readNested(['branding', 'name'])"
               maxlength="72"
               :disabled="busy"
-              @update:model-value="updateNested(['branding', 'name'], $event ?? '')"
+              @update:model-value="updateNested(['branding', 'name'], String($event ?? ''))"
             />
           </div>
           <div class="grid gap-1">
-            <Label for="wl-brand-short">Kurzname</Label>
-            <Input
+            <label for="wl-brand-short" class="text-sm font-medium">Kurzname</label>
+            <UInput
               id="wl-brand-short"
               :model-value="readNested(['branding', 'short_name'])"
               maxlength="20"
               :disabled="busy"
-              @update:model-value="updateNested(['branding', 'short_name'], $event ?? '')"
+              @update:model-value="updateNested(['branding', 'short_name'], String($event ?? ''))"
             />
           </div>
           <div class="grid gap-1">
-            <Label for="wl-brand-color">Designfarbe (Hex)</Label>
-            <Input
+            <label for="wl-brand-color" class="text-sm font-medium">Designfarbe (Hex)</label>
+            <UInput
               id="wl-brand-color"
               :model-value="readNested(['branding', 'theme_color'])"
               maxlength="7"
               :disabled="busy"
-              @update:model-value="updateNested(['branding', 'theme_color'], $event ?? '')"
+              @update:model-value="updateNested(['branding', 'theme_color'], String($event ?? ''))"
             />
           </div>
           <div class="grid gap-1">
-            <Label for="wl-admin-email">E-Mail erste Administration</Label>
-            <Input
+            <label for="wl-admin-email" class="text-sm font-medium">E-Mail erste Administration</label>
+            <UInput
               id="wl-admin-email"
               type="email"
               :model-value="readNested(['initial_administrator', 'email'])"
               maxlength="254"
               :disabled="busy"
-              @update:model-value="updateNested(['initial_administrator', 'email'], $event ?? '')"
+              @update:model-value="updateNested(['initial_administrator', 'email'], String($event ?? ''))"
             />
           </div>
           <div class="grid gap-1">
-            <Label for="wl-origin">Portal-Origin (HTTPS)</Label>
-            <Input
+            <label for="wl-origin" class="text-sm font-medium">Portal-Origin (HTTPS)</label>
+            <UInput
               id="wl-origin"
               type="url"
               :model-value="readNested(['target', 'portal_origin'])"
               maxlength="261"
               :disabled="busy"
-              @update:model-value="updateNested(['target', 'portal_origin'], $event ?? '')"
+              @update:model-value="updateNested(['target', 'portal_origin'], String($event ?? ''))"
             />
           </div>
           <div class="grid gap-1">
-            <Label for="wl-seats">Lizenzierte Plätze</Label>
-            <Input
+            <label for="wl-seats" class="text-sm font-medium">Lizenzierte Plätze</label>
+            <UInput
               id="wl-seats"
               type="number"
               min="1"
               :model-value="readNested(['licence', 'limits', 'seat_count'])"
               :disabled="busy"
-              @update:model-value="updateNested(['licence', 'limits', 'seat_count'], $event ?? '', true)"
+              @update:model-value="
+                updateNested(['licence', 'limits', 'seat_count'], String($event ?? ''), true)
+              "
             />
           </div>
           <div class="grid gap-1">
-            <Label for="wl-locale">Sprache</Label>
-            <Select
+            <label for="wl-locale" class="text-sm font-medium">Sprache</label>
+            <USelect
               id="wl-locale"
-              :model-value="readNested(['preferences', 'locale'])"
+              :model-value="readNested(['preferences', 'locale']) || undefined"
+              :items="localeItems"
+              value-key="value"
+              label-key="label"
+              placeholder="Bitte auswählen"
+              class="w-full"
               :disabled="busy"
-              @update:model-value="updateNested(['preferences', 'locale'], $event ?? '')"
-            >
-              <option value="de">Deutsch (de)</option>
-              <option value="en">Englisch (en)</option>
-            </Select>
+              @update:model-value="updateNested(['preferences', 'locale'], fromSelectValue($event))"
+            />
           </div>
           <div class="grid gap-1 sm:col-span-2">
-            <Label for="wl-tz">Zeitzone</Label>
-            <Input
+            <label for="wl-tz" class="text-sm font-medium">Zeitzone</label>
+            <UInput
               id="wl-tz"
               :model-value="readNested(['preferences', 'time_zone'])"
               maxlength="80"
               :disabled="busy"
-              @update:model-value="updateNested(['preferences', 'time_zone'], $event ?? '')"
+              @update:model-value="updateNested(['preferences', 'time_zone'], String($event ?? ''))"
             />
           </div>
         </div>
         <label class="grid gap-1 text-sm font-medium"
-          >JSON-Entwurf<Textarea
+          >JSON-Entwurf<UTextarea
             v-model="draft"
-            rows="16"
+            :rows="16"
             maxlength="65536"
             spellcheck="false"
-            class="font-mono text-xs"
+            class="w-full font-mono text-xs"
             :disabled="busy"
         /></label>
       </template>
@@ -382,19 +404,53 @@ async function download() {
         {{ proposal.legal_customer_name }} · {{ proposal.target.portal_origin }} ·
         {{ proposal.initial_administrator.email }} · {{ proposal.licence.limits.seat_count }} Plätze
       </p>
-      <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
+      <UAlert
+        v-if="message"
+        :color="messageTone === 'destructive' ? 'error' : messageTone"
+        variant="subtle"
+        :role="messageTone === 'destructive' ? 'alert' : 'status'"
+        :description="message"
+      />
       <div class="flex flex-wrap gap-2">
-        <Button shape="pill" :disabled="!draft || busy" @click="submit">{{
-          proposal ? 'Entwurf bestätigen' : 'Entwurf prüfen'
-        }}</Button>
-        <Button v-if="proposal" variant="outline" shape="pill" :disabled="busy" @click="proposal = undefined"
-          >Abbrechen</Button
+        <UButton
+          type="button"
+          color="primary"
+          variant="solid"
+          class="rounded-full"
+          :disabled="!draft || busy"
+          @click="submit"
+          >{{ proposal ? 'Entwurf bestätigen' : 'Entwurf prüfen' }}</UButton
         >
-        <Button v-if="current.settings" variant="outline" shape="pill" :disabled="busy" @click="download"
-          >Gespeichertes JSON laden</Button
+        <UButton
+          v-if="proposal"
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="proposal = undefined"
+          >Abbrechen</UButton
         >
-        <Button variant="tinted" shape="pill" :disabled="busy" @click="retry++">Neu laden</Button>
+        <UButton
+          v-if="current.settings"
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="download"
+          >Gespeichertes JSON laden</UButton
+        >
+        <UButton
+          type="button"
+          color="primary"
+          variant="soft"
+          class="rounded-full"
+          :disabled="busy"
+          @click="retry++"
+          >Neu laden</UButton
+        >
       </div>
-    </Card>
+    </UCard>
   </section>
 </template>

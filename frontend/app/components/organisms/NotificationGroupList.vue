@@ -2,7 +2,6 @@
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import NotificationRow from '~/components/molecules/NotificationRow.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 import type { NotificationItem } from '~/lib/notifications'
 import type { NotificationAction } from '~/lib/notification-actions'
 
@@ -28,7 +27,7 @@ const emit = defineEmits<{
     <h3 class="font-display text-sm font-semibold text-muted-foreground">{{ group.label }}</h3>
     <ul class="divide-y divide-hairline/80">
       <li v-for="row in group.rows" :key="row.item.id" class="list-row-virtual flex items-start gap-2">
-        <Checkbox
+        <UCheckbox
           :model-value="selectedIds.has(row.item.id)"
           :disabled="busy"
           :aria-label="'Benachrichtigung auswählen: ' + (row.item.title || 'Benachrichtigung')"

@@ -13,11 +13,9 @@ import {
   type ReviewedOffer,
 } from '~/lib/training-price'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
-import Input from '~/components/ui/Input.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 const props = defineProps<{ offer: Offer; request: ScopedRpc; review?: ReviewedOffer; disabled: boolean }>()
 const plan = defineModel<TrainingPlan>({ required: true })
 const emit = defineEmits<{ busy: [value: boolean] }>()
@@ -33,6 +31,10 @@ const {
 const selected = ref('')
 const name = ref('')
 const current = computed(() => presets.value?.find((p) => p.id === selected.value))
+const presetItems = computed(() => [
+  selectItem('Neue Vorlage', ''),
+  ...(presets.value ?? []).map((p) => selectItem(`${p.name} · ${p.currency}`, p.id)),
+])
 const matches = computed(() => current.value?.currency === props.offer.currency)
 const saving = ref(false)
 const valid = computed(() => !!name.value.trim() && !!props.review?.preview)
@@ -109,48 +111,82 @@ function refresh() {
 }
 </script>
 <template>
-  <Disclosure v-model:open="open" label="Preisvorlagen des Unternehmens" :disabled="saving">
+  <PortalDisclosure v-model:open="open" label="Preisvorlagen des Unternehmens" :disabled="saving">
     <AsyncState v-if="!presets" :state="state" @retry="reload" />
     <div v-else class="grid min-w-0 gap-3 text-sm">
       <fieldset :disabled="disabled || saving || !!warning" class="grid min-w-0 gap-3">
         <FieldLabel label="Vorlage auswählen">
-          <Select v-model="selected"
-            ><option value="">Neue Vorlage</option>
-            <option v-for="p in presets" :key="p.id" :value="p.id">
-              {{ p.name }} · {{ p.currency }}
-            </option></Select
-          >
+          <USelect
+            :model-value="toSelectValue(selected)"
+            :items="presetItems"
+            value-key="value"
+            label-key="label"
+            class="w-full"
+            @update:model-value="selected = fromSelectValue($event)"
+          />
         </FieldLabel>
         <p v-if="current && !matches" class="text-muted-foreground">Diese Vorlage hat eine andere Währung.</p>
-        <Button v-if="matches" size="sm" variant="outline" @click="copy">Positionen übernehmen</Button>
+        <UButton v-if="matches" type="button" color="neutral" variant="outline" size="sm" @click="copy"
+          >Positionen übernehmen</UButton
+        >
         <FieldLabel
           label="Name der Preisvorlage"
           hint="Enthält die geprüften Positionen und den Basissatz. Pausen und einzelne Terminpreise bleiben beim Auftrag."
-          ><Input v-model="name" maxlength="120"
+          ><UInput
+            :model-value="name"
+            maxlength="120"
+            class="w-full"
+            @update:model-value="name = String($event ?? '')"
         /></FieldLabel>
         <div v-if="!confirm" class="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" :disabled="!valid" @click="mutate('new')"
-            >Als neue Vorlage speichern</Button
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :disabled="!valid"
+            @click="mutate('new')"
+            >Als neue Vorlage speichern</UButton
           >
-          <Button v-if="matches" size="sm" variant="outline" :disabled="!valid" @click="confirm = 'replace'"
-            >Vorlage ersetzen</Button
+          <UButton
+            v-if="matches"
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :disabled="!valid"
+            @click="confirm = 'replace'"
+            >Vorlage ersetzen</UButton
           >
-          <Button v-if="current" size="sm" variant="ghost" @click="confirm = 'archive'"
-            >Vorlage archivieren</Button
+          <UButton
+            v-if="current"
+            type="button"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            @click="confirm = 'archive'"
+            >Vorlage archivieren</UButton
           >
         </div>
         <div v-else-if="current" class="flex flex-wrap items-center gap-2">
           <span class="wrap-anywhere"
             >{{ current.name }} wirklich {{ confirm === 'archive' ? 'archivieren' : 'ersetzen' }}?</span
           >
-          <Button size="sm" @click="mutate(confirm)">Bestätigen</Button>
-          <Button size="sm" variant="outline" @click="confirm = undefined">Abbrechen</Button>
+          <UButton type="button" color="primary" variant="solid" size="sm" @click="mutate(confirm)"
+            >Bestätigen</UButton
+          >
+          <UButton type="button" color="neutral" variant="outline" size="sm" @click="confirm = undefined"
+            >Abbrechen</UButton
+          >
         </div>
       </fieldset>
       <div v-if="warning" role="alert" class="text-danger">
-        {{ warning }} <Button variant="link" size="sm" @click="refresh">Vorlagen neu laden</Button>
+        {{ warning }}
+        <UButton type="button" color="primary" variant="link" size="sm" @click="refresh"
+          >Vorlagen neu laden</UButton
+        >
       </div>
       <p v-if="notice" role="status" class="text-success">{{ notice }}</p>
     </div>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

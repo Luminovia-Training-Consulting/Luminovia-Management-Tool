@@ -4,8 +4,7 @@ import { useCourseQuery } from '~/composables/useCourseQuery'
 import { useInstallation } from '~/composables/useInstallation'
 import { readLicence } from '~/lib/academy-admin'
 import { fileSize } from '~/lib/files'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
+import { portalCardClass } from '~/lib/tones'
 const { capabilities } = useInstallation()
 const { value, status, reload } = useCourseQuery(
   () => (capabilities.value?.academy ? 'licence' : ''),
@@ -18,7 +17,11 @@ const refresh = setInterval(() => {
 onScopeDispose(() => clearInterval(refresh))
 </script>
 <template>
-  <Card v-if="value" accent="blue" class="grid grid-cols-2 gap-4 rounded-2xl text-sm lg:grid-cols-4">
+  <UCard
+    v-if="value"
+    :class="portalCardClass({ accent: 'blue' })"
+    :ui="{ body: 'grid grid-cols-2 gap-4 p-5 text-sm lg:grid-cols-4' }"
+  >
     <div>
       <h3 class="font-display font-semibold">
         {{ value.state === 'grace' ? 'Nachfrist bis' : 'Lizenz gültig bis' }}
@@ -43,8 +46,13 @@ onScopeDispose(() => clearInterval(refresh))
       <p class="font-display font-semibold">API-Anfragen</p>
       <span class="text-muted-foreground tabular-nums">{{ value.api_requests_per_minute }} pro Minute</span>
     </div>
-  </Card>
-  <Button v-else-if="status === 'unavailable'" variant="outline" shape="pill" @click="reload"
-    >Lizenz erneut laden</Button
+  </UCard>
+  <UButton
+    v-else-if="status === 'unavailable'"
+    color="neutral"
+    variant="outline"
+    class="rounded-full"
+    @click="reload"
+    >Lizenz erneut laden</UButton
   >
 </template>

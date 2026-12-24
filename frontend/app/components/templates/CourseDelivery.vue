@@ -1,9 +1,6 @@
 <script setup lang="ts">
 import { featureAccent } from '~/lib/feature-accents'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
 import CourseDeliveryFacts from '~/components/molecules/CourseDeliveryFacts.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseDeliveryForm from '~/components/organisms/CourseDeliveryForm.vue'
@@ -183,10 +180,15 @@ async function save() {
 </script>
 <template>
   <div class="grid min-w-0 gap-4">
-    <Alert v-if="success" tone="success">{{ success }}</Alert>
-    <Alert v-if="failure" tone="destructive">{{ failure }}</Alert>
-    <Button v-if="locked" variant="outline" class="justify-self-start" @click="emit('reload')"
-      >Kurs neu laden</Button
+    <UAlert v-if="success" color="success" variant="subtle" role="status" :description="success" />
+    <UAlert v-if="failure" color="error" variant="subtle" role="alert" :description="failure" />
+    <UButton
+      v-if="locked"
+      color="neutral"
+      variant="outline"
+      class="justify-self-start"
+      @click="emit('reload')"
+      >Kurs neu laden</UButton
     >
     <AsyncState v-if="view === undefined" :state="state" @retry="emit('reload')" />
     <p v-else-if="!view" class="text-muted-foreground">
@@ -195,14 +197,18 @@ async function save() {
     <CourseVenueForm v-else-if="venue" v-model="venue" :busy="busy" @cancel="cancel" @save="save" />
     <template v-else-if="draft">
       <div v-if="isOverride" class="flex flex-wrap items-center gap-2">
-        <Badge variant="warning">Admin-Override aktiv</Badge>
+        <UBadge color="warning" variant="subtle">Admin-Override aktiv</UBadge>
         <span class="text-xs text-muted-foreground">
           Änderung erfolgt außerhalb der regulären Sperre und wird protokolliert.
         </span>
       </div>
-      <Alert v-if="venueUnavailable" tone="warning">
-        Das Ortsverzeichnis konnte nicht geladen werden. Bereits gewählte Orte bleiben gespeichert.
-      </Alert>
+      <UAlert
+        v-if="venueUnavailable"
+        color="warning"
+        variant="subtle"
+        role="status"
+        description="Das Ortsverzeichnis konnte nicht geladen werden. Bereits gewählte Orte bleiben gespeichert."
+      />
       <CourseDeliveryForm
         v-model="draft"
         :view="view"
@@ -217,10 +223,10 @@ async function save() {
     </template>
     <template v-else>
       <div v-if="editable" class="flex flex-wrap items-center gap-2.5">
-        <Button :disabled="busy" class="whitespace-normal" @click="edit">{{
+        <UButton :disabled="busy" class="whitespace-normal" @click="edit">{{
           busy ? 'Wird geladen …' : 'Ort und Meeting-Link einrichten'
-        }}</Button>
-        <Badge v-if="isOverride" variant="warning">Admin-Override aktiv</Badge>
+        }}</UButton>
+        <UBadge v-if="isOverride" color="warning" variant="subtle">Admin-Override aktiv</UBadge>
       </div>
       <p
         v-else-if="mayPlan(permissions) || (view.organisation_id && !course.archived_at)"

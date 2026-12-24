@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
+import UIcon from '@nuxt/ui/components/Icon.vue'
 import { mount } from '@vue/test-utils'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import PortalToggleGroup from '../app/components/atoms/PortalToggleGroup.vue'
 import ThemePicker from '../app/components/atoms/ThemePicker.vue'
 import CourseRow from '../app/components/molecules/CourseRow.vue'
 import TemplateRow from '../app/components/molecules/TemplateRow.vue'
 import JobStaffingCandidateForm from '../app/components/organisms/JobStaffingCandidateForm.vue'
-import ToggleGroup from '../app/components/ui/ToggleGroup.vue'
 import { coursePage, indexCourse } from '../app/lib/course-library'
 import { localReview, reviewedAction, type Access } from '../app/lib/exchange-review'
 import { saveRequirements } from '../app/lib/job-matching'
@@ -115,8 +116,8 @@ describe('Wave N regression suite', () => {
     tplWrapper.unmount()
   })
 
-  it('ToggleGroup ignores empty deselect in single mode and ThemePicker localizes labels', async () => {
-    const group = mount(ToggleGroup, {
+  it('PortalToggleGroup ignores empty deselect in single mode and ThemePicker localizes labels', async () => {
+    const group = mount(PortalToggleGroup, {
       props: {
         type: 'single',
         modelValue: 'light',
@@ -126,18 +127,45 @@ describe('Wave N regression suite', () => {
         ],
       },
     })
+    expect(group.attributes('role')).toBe('radiogroup')
+    expect(group.get('button[aria-label="Hell"]').attributes('aria-checked')).toBe('true')
+    expect(group.get('button[aria-label="Hell"]').attributes('data-state')).toBe('on')
     await group.get('button[aria-label="Hell"]').trigger('click')
     expect(group.emitted('update:modelValue')).toBeUndefined()
     await group.get('button[aria-label="Dunkel"]').trigger('click')
     expect(group.emitted('update:modelValue')).toEqual([['dark']])
     group.unmount()
 
+    const multi = mount(PortalToggleGroup, {
+      props: {
+        type: 'multiple',
+        modelValue: ['a'],
+        items: [
+          { value: 'a', label: 'Alpha' },
+          { value: 'b', label: 'Beta' },
+        ],
+      },
+    })
+    expect(multi.attributes('role')).toBe('group')
+    await multi.get('button[aria-label="Beta"]').trigger('click')
+    expect(multi.emitted('update:modelValue')).toEqual([[['a', 'b']]])
+    await multi.get('button[aria-label="Alpha"]').trigger('click')
+    expect(multi.emitted('update:modelValue')?.at(-1)).toEqual([[]])
+    multi.unmount()
+
     const pickerDe = mount(ThemePicker, { props: { modelValue: 'system', locale: 'de' } })
+    expect(pickerDe.attributes('aria-label')).toBe('Farbschema')
     expect(pickerDe.text()).toContain('Hell')
     expect(pickerDe.text()).toContain('Dunkel')
+    expect(pickerDe.findAllComponents(UIcon).map((icon) => icon.props('name'))).toEqual([
+      'i-lucide-sun',
+      'i-lucide-moon',
+      'i-lucide-monitor',
+    ])
     pickerDe.unmount()
 
     const pickerEn = mount(ThemePicker, { props: { modelValue: 'system', locale: 'en' } })
+    expect(pickerEn.attributes('aria-label')).toBe('Color scheme')
     expect(pickerEn.text()).toContain('Light')
     expect(pickerEn.text()).toContain('Dark')
     pickerEn.unmount()

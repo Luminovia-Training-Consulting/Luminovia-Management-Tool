@@ -2,7 +2,6 @@
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import HelpArticleCard from '~/components/molecules/HelpArticleCard.vue'
 import HelpSidebar from '~/components/molecules/HelpSidebar.vue'
-import Button from '~/components/ui/Button.vue'
 import type { GuideArea, GuideModule, HelpCatalogue } from '../../../shared/help/guide'
 
 const props = withDefaults(
@@ -196,14 +195,26 @@ watch(normalizedTopic, async () => {
           {{ word('Hilfe', 'Help') }}
         </h1>
         <div class="flex flex-wrap gap-2">
-          <Button variant="outline" shape="pill" @click="emit('toggle-lang')">{{
+          <UButton color="neutral" variant="outline" class="rounded-full" @click="emit('toggle-lang')">{{
             word('English', 'Deutsch')
-          }}</Button>
-          <Button v-if="authenticated && isInternal" variant="tinted" shape="pill" as-child>
-            <slot name="support-link">
-              <a href="/support?new=1">{{ word('Support kontaktieren', 'Contact support') }}</a>
-            </slot>
-          </Button>
+          }}</UButton>
+          <template v-if="authenticated && isInternal">
+            <div
+              v-if="$slots['support-link']"
+              class="[&>a]:inline-flex [&>a]:min-h-11 [&>a]:shrink-0 [&>a]:items-center [&>a]:justify-center [&>a]:gap-2 [&>a]:rounded-full [&>a]:bg-primary/15 [&>a]:px-4 [&>a]:py-2 [&>a]:text-sm [&>a]:font-semibold [&>a]:text-primary [&>a]:ring-1 [&>a]:ring-inset [&>a]:ring-primary/25 [&>a]:transition-all [&>a]:duration-150 hover:[&>a]:bg-primary/25 focus-visible:[&>a]:outline-2 focus-visible:[&>a]:outline-offset-2 focus-visible:[&>a]:outline-ring"
+            >
+              <slot name="support-link" />
+            </div>
+            <UButton
+              v-else
+              href="/support?new=1"
+              color="primary"
+              variant="soft"
+              class="rounded-full ring-1 ring-inset ring-primary/25"
+            >
+              {{ word('Support kontaktieren', 'Contact support') }}
+            </UButton>
+          </template>
           <slot name="header-actions" />
         </div>
       </header>
@@ -211,9 +222,14 @@ watch(normalizedTopic, async () => {
         <h2 class="font-display text-xl font-semibold tracking-tight">
           {{ word('Hilfe & FAQ', 'Help & FAQ') }}
         </h2>
-        <Button variant="outline" size="sm" shape="pill" @click="emit('toggle-lang')">{{
-          word('English', 'Deutsch')
-        }}</Button>
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
+          @click="emit('toggle-lang')"
+          >{{ word('English', 'Deutsch') }}</UButton
+        >
       </div>
       <div class="grid min-w-0 items-start gap-5 lg:grid-cols-[20rem_1fr]">
         <HelpSidebar

@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { locationLabel, modes, platforms, type CourseVenue, type DeliveryConfig } from '~/lib/course-delivery'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 const props = defineProps<{
   value: DeliveryConfig
   venues: CourseVenue[]
@@ -13,6 +11,27 @@ const props = defineProps<{
 const emit = defineEmits<{ change: [value: DeliveryConfig] }>()
 const currentMode = computed(() => props.value.mode ?? props.inherit?.mode)
 const labels = { meeting_url: 'Meeting-URL', meeting_id: 'Meeting-ID', meeting_access: 'Zugangshinweise' }
+const modeItems = computed<PortalSelectItem[]>(() => [
+  ...(props.inherit ? [selectItem('Kursstandard', '')] : []),
+  ...Object.entries(modes).map(([id, label]) => selectItem(label, id)),
+])
+const venueItems = computed<PortalSelectItem[]>(() => [
+  selectItem(props.inherit ? 'Kursstandard' : 'Ort auswählen', ''),
+  ...(props.inherit ? [selectItem('Kein Ort', 'none')] : []),
+  ...(props.value.venue_id && !props.venues.some((v) => v.id === props.value.venue_id)
+    ? [
+        selectItem(
+          props.value.venue ? locationLabel(props.value.venue) : 'Gespeicherter Ort',
+          props.value.venue_id,
+        ),
+      ]
+    : []),
+  ...props.venues.map((venue) => selectItem(locationLabel(venue.details), venue.id)),
+])
+const platformItems = computed<PortalSelectItem[]>(() => [
+  selectItem(props.inherit ? 'Kursstandard' : 'Keine Angabe', ''),
+  ...Object.entries(platforms).map(([id, label]) => selectItem(label, id)),
+])
 function update(key: keyof DeliveryConfig, value?: string) {
   const next = { ...props.value }
   if (!value && (props.inherit || key === 'mode')) delete next[key]
@@ -25,26 +44,25 @@ function update(key: keyof DeliveryConfig, value?: string) {
   <div class="grid min-w-0 gap-3">
     <label class="grid min-w-0 gap-1"
       >Durchführungsform
-      <Select :model-value="value.mode ?? ''" @update:model-value="update('mode', $event)">
-        <option v-if="inherit" value="">Kursstandard</option>
-        <option v-for="(label, id) in modes" :key="id" :value="id">{{ label }}</option>
-      </Select>
+      <USelect
+        :model-value="toSelectValue(value.mode)"
+        :items="modeItems"
+        value-key="value"
+        label-key="label"
+        class="w-full"
+        @update:model-value="update('mode', fromSelectValue($event))"
+      />
     </label>
     <label v-if="currentMode !== 'online'" class="grid min-w-0 gap-1"
       >Veranstaltungsort
-      <Select
-        :model-value="value.venue_id ?? (inherit && value.venue_id === null ? 'none' : '')"
-        @update:model-value="update('venue_id', $event)"
-      >
-        <option value="">{{ inherit ? 'Kursstandard' : 'Ort auswählen' }}</option>
-        <option v-if="inherit" value="none">Kein Ort</option>
-        <option v-if="value.venue_id && !venues.some((v) => v.id === value.venue_id)" :value="value.venue_id">
-          {{ value.venue ? locationLabel(value.venue) : 'Gespeicherter Ort' }}
-        </option>
-        <option v-for="venue in venues" :key="venue.id" :value="venue.id">
-          {{ locationLabel(venue.details) }}
-        </option>
-      </Select>
+      <USelect
+        :model-value="toSelectValue(value.venue_id ?? (inherit && value.venue_id === null ? 'none' : ''))"
+        :items="venueItems"
+        value-key="value"
+        label-key="label"
+        class="w-full"
+        @update:model-value="update('venue_id', fromSelectValue($event))"
+      />
     </label>
     <p v-if="companyPlatform" class="text-xs text-muted-foreground">
       Für diesen Kurs gilt die Firmenplattform. Eigene Meeting-Links sind nicht aktiv.
@@ -52,34 +70,37 @@ function update(key: keyof DeliveryConfig, value?: string) {
     <template v-else-if="currentMode !== 'onsite'">
       <label class="grid gap-1"
         >Online-Plattform
-        <Select
-          :model-value="value.meeting_platform ?? ''"
-          @update:model-value="update('meeting_platform', $event)"
-        >
-          <option value="">{{ inherit ? 'Kursstandard' : 'Keine Angabe' }}</option>
-          <option v-for="(label, id) in platforms" :key="id" :value="id">{{ label }}</option>
-        </Select>
+        <USelect
+          :model-value="toSelectValue(value.meeting_platform)"
+          :items="platformItems"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+          @update:model-value="update('meeting_platform', fromSelectValue($event))"
+        />
       </label>
       <label v-for="(label, key) in labels" :key="key" class="grid min-w-0 gap-1"
         >{{ label }}
-        <Input
+        <UInput
           :model-value="value[key] ?? ''"
           :type="key === 'meeting_url' ? 'url' : 'text'"
           maxlength="2000"
           autocomplete="off"
           :spellcheck="false"
           :placeholder="inherit ? 'Kursstandard' : key === 'meeting_url' ? 'https://…' : ''"
-          @update:model-value="update(key, $event)"
+          class="w-full"
+          @update:model-value="update(key, String($event ?? ''))"
         />
       </label>
     </template>
     <label class="grid gap-1"
       >Unterrichtshinweise
-      <Textarea
+      <UTextarea
         :model-value="value.teaching_instructions ?? ''"
         :placeholder="inherit ? 'Kursstandard' : ''"
         maxlength="2000"
-        @update:model-value="update('teaching_instructions', $event)"
+        class="w-full"
+        @update:model-value="update('teaching_instructions', String($event ?? ''))"
       />
     </label>
   </div>

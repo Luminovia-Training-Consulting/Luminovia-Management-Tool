@@ -3,8 +3,7 @@ import { defineAsyncComponent } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const AssignmentEditor = defineAsyncComponent(() => import('~/components/organisms/AssignmentEditor.vue'))
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 import type { ChangeCandidate, ChangeForm } from '~/lib/assignment-changes'
 import type { commandFailure } from '~/lib/review-command'
 
@@ -45,18 +44,25 @@ const emit = defineEmits<{
       state="empty"
       message="Keine passenden Aufträge für Änderungen freigegeben."
     />
-    <Card
+    <UCard
       v-for="opt in visible"
       :key="opt.claim_id"
-      accent="blue"
-      class="flex flex-wrap items-center justify-between gap-3 rounded-2xl"
+      :class="portalCardClass({ accent: 'blue' })"
+      :ui="{ body: 'flex flex-wrap items-center justify-between gap-3' }"
     >
       <div class="min-w-0 wrap-anywhere">
         <h3 class="font-semibold">{{ opt.title }}</h3>
         <p class="text-sm text-muted-foreground">{{ opt.lecturer_name }}</p>
       </div>
-      <Button variant="outline" shape="pill" :disabled="busy" @click="emit('start', opt)">Auswählen</Button>
-    </Card>
+      <UButton
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+        :disabled="busy"
+        @click="emit('start', opt)"
+        >Auswählen</UButton
+      >
+    </UCard>
   </template>
   <AssignmentEditor
     v-if="selected && form"

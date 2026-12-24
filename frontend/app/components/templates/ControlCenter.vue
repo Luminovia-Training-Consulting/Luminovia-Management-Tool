@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { addDays, addMonths, addQuarters, format, startOfMonth, startOfQuarter } from 'date-fns'
 import { validZone } from '../../../shared/courses/instants'
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Download, FileJson, Printer } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import { adminFailure, type AdminContext } from '~/lib/admin'
@@ -28,15 +28,10 @@ import {
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import OperationsQueue from '~/components/molecules/OperationsQueue.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
-import Input from '~/components/ui/Input.vue'
 const StartPlanning = defineAsyncComponent(() => import('./StartPlanning.vue'))
 const TrainingIndicators = defineAsyncComponent(() => import('./TrainingIndicators.vue'))
 const props = defineProps<{ ctx: AdminContext }>()
@@ -280,17 +275,18 @@ const hiddenEmptyQueues = computed(() => {
   ]
 })
 
-const exportMenuItems = computed<MenuActionItem[]>(() => [
-  { key: 'csv', label: 'CSV-Export', icon: Download, disabled: !report.value },
-  { key: 'json', label: 'JSON-Export', icon: FileJson, disabled: !report.value },
-  { key: 'print', label: 'Drucken', icon: Printer, separatorBefore: true },
+const exportMenuItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    { label: 'CSV-Export', icon: 'i-lucide-download', disabled: !report.value, onSelect: exportOverviewCsv },
+    {
+      label: 'JSON-Export',
+      icon: 'i-lucide-file-json',
+      disabled: !report.value,
+      onSelect: exportOverviewJson,
+    },
+  ],
+  [{ label: 'Drucken', icon: 'i-lucide-printer', onSelect: printOverview }],
 ])
-
-function onExportMenuSelect(key: string) {
-  if (key === 'csv') exportOverviewCsv()
-  else if (key === 'json') exportOverviewJson()
-  else if (key === 'print') printOverview()
-}
 
 function exportOverviewCsv() {
   if (!report.value) return
@@ -483,66 +479,93 @@ void refresh()
       description="Tagesbetrieb, offene Anfragen und bestätigte Finanzwerte."
     >
       <template #actions>
-        <DropdownMenu label="Export &amp; Druck" :items="exportMenuItems" @select="onExportMenuSelect">
-          <template #trigger>
-            <Button type="button" variant="outline" size="sm" shape="pill">
-              <Download class="size-4" aria-hidden="true" />
-              Exportieren / Drucken
-              <ChevronDown class="size-3.5 text-muted-foreground" aria-hidden="true" />
-            </Button>
-          </template>
-        </DropdownMenu>
-        <Button variant="outline" shape="pill" as-child>
-          <NuxtLink to="/changes">Änderungsanträge</NuxtLink>
-        </Button>
-        <Button v-if="has('audit.read') || has('audit.activity.read')" variant="tinted" shape="pill" as-child>
-          <NuxtLink to="/admin/audit">Aktivitätsprotokoll</NuxtLink>
-        </Button>
+        <UDropdownMenu :items="exportMenuItems" :content="{ align: 'end', sideOffset: 6 }">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-download"
+            trailing-icon="i-lucide-chevron-down"
+            class="rounded-full"
+            aria-label="Export & Druck"
+          >
+            Exportieren / Drucken
+          </UButton>
+        </UDropdownMenu>
+        <UButton to="/changes" color="neutral" variant="outline" class="rounded-full">
+          Änderungsanträge
+        </UButton>
+        <UButton
+          v-if="has('audit.read') || has('audit.activity.read')"
+          to="/admin/audit"
+          color="primary"
+          variant="soft"
+          class="rounded-full"
+        >
+          Aktivitätsprotokoll
+        </UButton>
       </template>
     </PageHeader>
     <div class="flex flex-wrap items-end justify-between gap-3">
       <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="refresh(true)">
-        <label class="grid gap-1 text-sm">Von<Input v-model="draft.from" type="date" required /></label
-        ><label class="grid gap-1 text-sm"
-          >Bis (exklusiv)<Input v-model="draft.until" type="date" required /></label
-        ><Button type="submit" shape="pill" :disabled="!validPeriod(draft) || exporting"
-          >Aktualisieren</Button
+        <label class="grid gap-1 text-sm">Von<UInput v-model="draft.from" type="date" required /></label>
+        <label class="grid gap-1 text-sm"
+          >Bis (exklusiv)<UInput v-model="draft.until" type="date" required
+        /></label>
+        <UButton type="submit" class="rounded-full" :disabled="!validPeriod(draft) || exporting"
+          >Aktualisieren</UButton
         >
       </form>
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Schnellauswahl Zeitraum">
-        <Button
+        <UButton
           v-for="preset in periodPresets"
           :key="preset.id"
           type="button"
           size="sm"
-          shape="pill"
-          :variant="isPresetActive(preset.id) ? 'tinted' : 'outline'"
+          class="rounded-full"
+          :color="isPresetActive(preset.id) ? 'primary' : 'neutral'"
+          :variant="isPresetActive(preset.id) ? 'soft' : 'outline'"
           :disabled="exporting"
           @click="applyPreset(preset.id)"
         >
           {{ preset.label }}
-        </Button>
+        </UButton>
       </div>
     </div>
-    <Alert v-if="!validPeriod(draft)" tone="warning" role="alert">
-      Bitte einen Zeitraum von 1 bis 93 Tagen wählen.
-    </Alert>
+    <UAlert
+      v-if="!validPeriod(draft)"
+      color="warning"
+      variant="subtle"
+      role="alert"
+      description="Bitte einen Zeitraum von 1 bis 93 Tagen wählen."
+    />
     <AsyncState v-if="error && !report" :state="error" @retry="refresh(true)" />
     <AsyncState v-else-if="!report" state="loading" variant="grid" :count="6" />
     <template v-else>
-      <Alert v-if="error" tone="destructive">
-        Aktualisierung fehlgeschlagen. Der zuletzt geladene Stand bleibt sichtbar.
-      </Alert>
+      <UAlert
+        v-if="error"
+        color="error"
+        variant="subtle"
+        role="alert"
+        description="Aktualisierung fehlgeschlagen. Der zuletzt geladene Stand bleibt sichtbar."
+      />
       <div class="flex flex-wrap items-center justify-between gap-3">
         <p class="text-sm text-muted-foreground">
           {{ invoiceDate(report.from) }} bis vor {{ invoiceDate(report.until) }} · {{ report.time_zone
           }}<span v-if="refreshing"> · Aktualisiere …</span>
         </p>
-        <Button type="button" size="sm" variant="outline" shape="pill" @click="toggleAllSections">
-          <ChevronsDownUp v-if="allSectionsOpen" class="size-4" aria-hidden="true" />
-          <ChevronsUpDown v-else class="size-4" aria-hidden="true" />
+        <UButton
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          :icon="allSectionsOpen ? 'i-lucide-chevrons-down-up' : 'i-lucide-chevrons-up-down'"
+          class="rounded-full"
+          @click="toggleAllSections"
+        >
           {{ allSectionsOpen ? 'Alle einklappen' : 'Alle ausklappen' }}
-        </Button>
+        </UButton>
       </div>
       <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Kennzahlenübersicht">
         <FinanceKpi tone="peach" label="Offene Anfragen" :value="String(report.requests.length)" />
@@ -569,7 +592,7 @@ void refresh()
           :hint="`von ${groups.length + 1} Bereichen`"
         />
       </div>
-      <Disclosure
+      <PortalDisclosure
         v-model:open="sectionOpen.operations"
         class="rounded-2xl"
         trigger-class="rounded-2xl px-5 py-4"
@@ -578,8 +601,10 @@ void refresh()
         <template #summary>
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="font-display text-lg font-semibold tracking-tight">Tagesgeschäft</h2>
-            <Badge variant="info" class="tabular-nums">{{ openQueueCount + requests.length }}</Badge>
-            <Badge variant="neutral" class="tabular-nums">{{ activeSections }} aktiv</Badge>
+            <UBadge color="info" variant="subtle" class="tabular-nums">{{
+              openQueueCount + requests.length
+            }}</UBadge>
+            <UBadge color="neutral" variant="outline" class="tabular-nums">{{ activeSections }} aktiv</UBadge>
           </div>
         </template>
         <div class="flex flex-wrap items-center gap-3">
@@ -589,16 +614,17 @@ void refresh()
             label="Tagesgeschäft durchsuchen"
             placeholder="Rubrik, Unternehmen, Titel oder Detail"
           />
-          <Button
+          <UButton
             type="button"
             size="sm"
-            shape="pill"
-            :variant="onlyActiveSections ? 'tinted' : 'outline'"
+            class="rounded-full"
+            :color="onlyActiveSections ? 'primary' : 'neutral'"
+            :variant="onlyActiveSections ? 'soft' : 'outline'"
             :aria-pressed="onlyActiveSections"
             @click="toggleOnlyActive"
           >
             Nur aktive Rubriken
-          </Button>
+          </UButton>
         </div>
         <p v-if="!showRequestsSection && !filteredGroups.length" class="text-sm text-muted-foreground">
           Keine aktiven Rubriken für diesen Filter gefunden.
@@ -628,21 +654,21 @@ void refresh()
           class="flex flex-wrap items-center gap-1.5 border-t border-hairline/70 pt-3 text-xs text-muted-foreground"
         >
           <span>Ohne Einträge ({{ hiddenEmptyQueues.length }}):</span>
-          <Button
+          <UButton
             v-for="label in hiddenEmptyQueues"
             :key="label"
             type="button"
+            color="neutral"
             variant="ghost"
             size="sm"
-            shape="pill"
-            class="h-6 px-2 text-xs text-muted-foreground"
+            class="min-h-6 rounded-full px-2 text-xs text-muted-foreground"
             @click="showAllSectionsFromPill"
           >
             {{ label }} (0)
-          </Button>
+          </UButton>
         </div>
-      </Disclosure>
-      <Disclosure
+      </PortalDisclosure>
+      <PortalDisclosure
         v-if="showTrainingSection"
         v-model:open="sectionOpen.training"
         class="rounded-2xl"
@@ -652,12 +678,14 @@ void refresh()
         <template #summary>
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="font-display text-lg font-semibold tracking-tight">Trainingssteuerung</h2>
-            <Badge variant="neutral">{{ sectionOpen.training ? 'Geöffnet' : 'Minimiert' }}</Badge>
+            <UBadge color="neutral" variant="outline">{{
+              sectionOpen.training ? 'Geöffnet' : 'Minimiert'
+            }}</UBadge>
           </div>
         </template>
         <TrainingIndicators v-if="sectionOpen.training" :period="period" :ctx="ctx" :embedded="true" />
-      </Disclosure>
-      <Disclosure
+      </PortalDisclosure>
+      <PortalDisclosure
         v-if="showFinanceSection"
         v-model:open="sectionOpen.finance"
         class="rounded-2xl"
@@ -669,8 +697,9 @@ void refresh()
             <h2 class="font-display text-lg font-semibold tracking-tight">
               Bestätigte Aufträge &amp; Zahlungen
             </h2>
-            <Badge
-              :variant="financeError ? 'destructive' : finance ? 'success' : 'neutral'"
+            <UBadge
+              :color="financeError ? 'error' : finance ? 'success' : 'neutral'"
+              :variant="financeError || finance ? 'subtle' : 'outline'"
               class="tabular-nums"
             >
               {{
@@ -682,7 +711,7 @@ void refresh()
                       ? 'Lädt …'
                       : 'Minimiert'
               }}
-            </Badge>
+            </UBadge>
           </div>
         </template>
         <template v-if="sectionOpen.finance">
@@ -701,8 +730,8 @@ void refresh()
               class="grid gap-2 border-t border-hairline/80 pt-2 tabular-nums md:grid-cols-2 xl:grid-cols-5"
             >
               <strong>{{ formatMonth(month.month) }} · {{ month.currency }}</strong>
-              <span>Honorare {{ money(month.accepted_lecturer_cost, month.currency) }}</span
-              ><span>Zahlungen {{ money(month.lecturer_invoice_payments, month.currency) }}</span>
+              <span>Honorare {{ money(month.accepted_lecturer_cost, month.currency) }}</span>
+              <span>Zahlungen {{ money(month.lecturer_invoice_payments, month.currency) }}</span>
               <template v-if="finance.gross_authorized"
                 ><span
                   >Umsatz
@@ -724,8 +753,8 @@ void refresh()
             </div></template
           >
         </template>
-      </Disclosure>
-      <Disclosure
+      </PortalDisclosure>
+      <PortalDisclosure
         v-if="showStartSection"
         v-model:open="sectionOpen.startPlanning"
         class="rounded-2xl"
@@ -735,10 +764,12 @@ void refresh()
         <template #summary>
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="font-display text-lg font-semibold tracking-tight">Kursstart &amp; Zuständigkeiten</h2>
-            <Badge v-if="startPlanCount !== undefined" variant="info" class="tabular-nums">
+            <UBadge v-if="startPlanCount !== undefined" color="info" variant="subtle" class="tabular-nums">
               {{ startPlanCount }}
-            </Badge>
-            <Badge v-else variant="neutral">{{ sectionOpen.startPlanning ? 'Lädt …' : 'Minimiert' }}</Badge>
+            </UBadge>
+            <UBadge v-else color="neutral" variant="outline">{{
+              sectionOpen.startPlanning ? 'Lädt …' : 'Minimiert'
+            }}</UBadge>
           </div>
         </template>
         <StartPlanning
@@ -747,7 +778,7 @@ void refresh()
           :embedded="true"
           @loaded="startPlanCount = $event"
         />
-      </Disclosure>
+      </PortalDisclosure>
     </template>
   </div>
 </template>

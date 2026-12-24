@@ -483,7 +483,7 @@ describe('CompanyListCard', () => {
     expect(blockedTile.text()).toContain('Gesperrt')
     expect(blockedTile.text()).toContain('Kein LMS')
     const badge = blockedTile.findAll('span').find((span) => span.text().trim() === 'Gesperrt')
-    expect(badge?.classes()).toContain('text-danger')
+    expect(badge?.classes()).toContain('text-error')
 
     await openDropdownByAriaLabel(wrapper, 'Aktionen für Aktiv GmbH')
     const items = Array.from(document.body.querySelectorAll('[role="menuitem"]'))

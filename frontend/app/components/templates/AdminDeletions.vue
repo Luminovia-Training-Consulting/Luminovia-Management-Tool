@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Check, Copy } from 'lucide-vue-next'
 import {
   defineAsyncComponent,
   ref,
@@ -15,6 +14,8 @@ import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { isDeletableKind, type DeletableKind } from '~/lib/entity-removal'
 import { deCollator } from '~/lib/format-cache'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import {
   kindNames,
   deletionStatus,
@@ -23,13 +24,7 @@ import {
   type Receipt,
   type ResourcePage,
 } from '~/lib/admin-deletions'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Select from '~/components/ui/Select.vue'
-import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
+import PortalToggleGroup, { type ToggleGroupChoice } from '~/components/atoms/PortalToggleGroup.vue'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -103,6 +98,14 @@ const filteredLog = computed(() => {
 const sortedKinds = computed(() =>
   [...(state.value?.kinds ?? [])].sort((a, b) => deCollator.compare(kindNames[a] ?? a, kindNames[b] ?? b)),
 )
+const logKindItems = computed(() => [
+  selectItem('Alle Typen', ''),
+  ...logKinds.value.map((key) => selectItem(kindNames[key] ?? key, key)),
+])
+const searchKindItems = computed(() => [
+  selectItem('Datensatztyp auswählen', ''),
+  ...sortedKinds.value.map((key) => selectItem(kindNames[key] ?? key, key)),
+])
 const log = computed(() => filteredLog.value.slice(0, limit.value))
 const hasSearched = computed(() => searchPages.value.length > 0)
 const searchItems = computed(() => {
@@ -477,10 +480,16 @@ onUnmounted(() => {
       title="Löschvorgänge"
       description="Status der Löschvorgänge einsehen. Endgültige Löschungen starten erst nach Auswahl eines Datensatzes und werden vor der Ausführung geprüft."
     />
-    <Alert v-if="resumeFeedback" :tone="resumeFeedback.tone">{{ resumeFeedback.text }}</Alert>
+    <UAlert
+      v-if="resumeFeedback"
+      :color="resumeFeedback.tone === 'destructive' ? 'error' : resumeFeedback.tone"
+      variant="subtle"
+      :role="resumeFeedback.tone === 'destructive' ? 'alert' : 'status'"
+      :description="resumeFeedback.text"
+    />
     <AsyncState v-if="!state" :state="error ?? 'loading'" variant="rows" @retry="refresh" />
     <template v-else>
-      <Card accent="pink" class="grid min-w-0 gap-3 rounded-2xl p-4">
+      <UCard :class="portalCardClass({ accent: 'pink' })" :ui="{ body: 'grid min-w-0 gap-3 p-4' }">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-display text-lg font-semibold tabular-nums">
             Vorgänge ({{ filteredLog.length }}
@@ -493,8 +502,14 @@ onUnmounted(() => {
             <ExportButton format="json" :disabled="!filteredLog.length" @click="exportLogJson">
               JSON exportieren
             </ExportButton>
-            <Button variant="outline" shape="pill" :disabled="refreshBusy" @click="refresh"
-              >Aktualisieren</Button
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="refreshBusy"
+              @click="refresh"
+              >Aktualisieren</UButton
             >
           </div>
         </div>
@@ -505,11 +520,16 @@ onUnmounted(() => {
             label="Vorgänge durchsuchen"
             placeholder="Vorgangs-ID, Datensatz-ID oder Typ"
           />
-          <Select v-model="logKind" class="w-full sm:w-48" aria-label="Vorgangs-Datensatztyp filtern">
-            <option value="">Alle Typen</option>
-            <option v-for="key in logKinds" :key="key" :value="key">{{ kindNames[key] ?? key }}</option>
-          </Select>
-          <ToggleGroup
+          <USelect
+            :model-value="toSelectValue(logKind)"
+            :items="logKindItems"
+            value-key="value"
+            label-key="label"
+            class="w-full sm:w-48"
+            aria-label="Vorgangs-Datensatztyp filtern"
+            @update:model-value="logKind = fromSelectValue($event)"
+          />
+          <PortalToggleGroup
             :model-value="logStatus"
             :items="logStatusItems"
             label="Vorgangsstatus filtern"
@@ -525,45 +545,46 @@ onUnmounted(() => {
           >
             <div class="flex flex-wrap items-center justify-between gap-2">
               <strong>{{ kindNames[row.kind] ?? row.kind }} · {{ labels[row.status] }}</strong>
-              <Button
+              <UButton
                 v-if="row.status !== 'completed' && isDeletableKind(row.kind)"
                 type="button"
+                color="neutral"
                 variant="outline"
                 size="sm"
-                shape="pill"
+                class="rounded-full"
                 :disabled="Boolean(resumingId) || refreshBusy"
                 @click="resumeOperation(row)"
               >
                 {{ resumingId === row.operation_id ? 'Wird fortgesetzt …' : 'Fortsetzen' }}
-              </Button>
+              </UButton>
             </div>
             <div class="flex flex-wrap items-center gap-1.5 text-muted-foreground tabular-nums">
               <span>Vorgang {{ row.operation_id }}</span>
-              <Button
+              <UButton
                 type="button"
-                size="icon-sm"
+                size="sm"
+                square
+                color="neutral"
                 variant="ghost"
-                shape="pill"
+                class="size-9 min-h-0 rounded-full"
+                :icon="copiedKey === 'op:' + row.operation_id ? 'i-lucide-check' : 'i-lucide-copy'"
                 aria-label="Vorgangs-ID kopieren"
                 @click="copyValue('op:' + row.operation_id, row.operation_id)"
-              >
-                <Check v-if="copiedKey === 'op:' + row.operation_id" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
-              </Button>
+              />
             </div>
             <div class="flex flex-wrap items-center gap-1.5 text-muted-foreground tabular-nums">
               <span>Datensatz {{ row.id }}</span>
-              <Button
+              <UButton
                 type="button"
-                size="icon-sm"
+                size="sm"
+                square
+                color="neutral"
                 variant="ghost"
-                shape="pill"
+                class="size-9 min-h-0 rounded-full"
+                :icon="copiedKey === 'rec:' + row.operation_id ? 'i-lucide-check' : 'i-lucide-copy'"
                 aria-label="Datensatz-ID kopieren"
                 @click="copyValue('rec:' + row.operation_id, row.id)"
-              >
-                <Check v-if="copiedKey === 'rec:' + row.operation_id" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
-              </Button>
+              />
             </div>
           </li>
         </ul>
@@ -573,14 +594,25 @@ onUnmounted(() => {
           </p>
           <InfiniteSentinel :key="limit" @visible="limit += 25" />
         </template>
-      </Card>
-      <Card v-if="state.kinds.length" accent="lilac" class="grid min-w-0 gap-3 rounded-2xl p-4">
+      </UCard>
+      <UCard
+        v-if="state.kinds.length"
+        :class="portalCardClass({ accent: 'lilac' })"
+        :ui="{ body: 'grid min-w-0 gap-3 p-4' }"
+      >
         <h3 class="font-display text-lg font-semibold">Datensätze prüfen</h3>
         <form class="grid gap-3 md:grid-cols-[1fr_1fr_auto]" @submit.prevent="search()">
-          <Select v-model="kind" aria-label="Datensatztyp" required :disabled="searchBusy">
-            <option value="">Datensatztyp auswählen</option>
-            <option v-for="key in sortedKinds" :key="key" :value="key">{{ kindNames[key] ?? key }}</option>
-          </Select>
+          <USelect
+            :model-value="toSelectValue(kind)"
+            :items="searchKindItems"
+            value-key="value"
+            label-key="label"
+            class="w-full"
+            aria-label="Datensatztyp"
+            required
+            :disabled="searchBusy"
+            @update:model-value="kind = fromSelectValue($event)"
+          />
           <SearchField
             v-model="query"
             label="Datensätze durchsuchen"
@@ -588,7 +620,14 @@ onUnmounted(() => {
             maxlength="120"
             :disabled="searchBusy"
           />
-          <Button type="submit" variant="outline" shape="pill" :disabled="searchBusy || !kind">Suchen</Button>
+          <UButton
+            type="submit"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="searchBusy || !kind"
+            >Suchen</UButton
+          >
         </form>
         <p v-if="searchBusy && !hasSearched" class="text-sm text-muted-foreground">Suche läuft…</p>
         <template v-if="hasSearched">
@@ -617,22 +656,26 @@ onUnmounted(() => {
                 JSON exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
               </ExportButton>
               <template v-if="searchPages.length > 1">
-                <Button
+                <UButton
+                  type="button"
+                  color="neutral"
                   variant="outline"
                   size="sm"
-                  shape="pill"
+                  class="rounded-full"
                   :disabled="searchBusy"
                   @click="previousSearchPage"
-                  >Vorherige Seite</Button
+                  >Vorherige Seite</UButton
                 >
-                <Button
+                <UButton
                   v-if="searchPages.length > 2"
+                  type="button"
+                  color="neutral"
                   variant="ghost"
                   size="sm"
-                  shape="pill"
+                  class="rounded-full"
                   :disabled="searchBusy"
                   @click="resetSearchToFirst"
-                  >Zum Anfang</Button
+                  >Zum Anfang</UButton
                 >
               </template>
             </div>
@@ -641,48 +684,73 @@ onUnmounted(() => {
             v-if="deletableItems.length"
             class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3 text-sm"
           >
-            <Badge variant="outline" class="tabular-nums">{{ selectedTargets.length }} ausgewählt</Badge>
-            <Button
+            <UBadge color="neutral" variant="outline" class="tabular-nums"
+              >{{ selectedTargets.length }} ausgewählt</UBadge
+            >
+            <UButton
+              type="button"
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               :disabled="searchBusy"
               @click="selectAllDeletable"
             >
               Alle auswählbaren auswählen ({{ deletableItems.length }})
-            </Button>
-            <Button
+            </UButton>
+            <UButton
               v-if="selectedTargets.length"
+              type="button"
+              color="neutral"
               variant="ghost"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               @click="clearSelection"
             >
               Auswahl aufheben
-            </Button>
-            <Button
+            </UButton>
+            <UButton
               v-if="selectedTargets.length"
-              variant="destructive"
+              type="button"
+              color="error"
+              variant="solid"
               size="sm"
-              shape="pill"
+              class="rounded-full"
               @click="startQueue"
             >
               Auswahl schrittweise löschen ({{ selectedTargets.length }})
-            </Button>
+            </UButton>
           </div>
-          <Alert v-if="queue.length" tone="info">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="tabular-nums">
-                Warteschlange: Eintrag {{ queueIndex + 1 }} von {{ queue.length }}
-              </span>
-              <div class="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" shape="pill" @click="skipQueueItem">Überspringen</Button>
-                <Button variant="ghost" size="sm" shape="pill" @click="stopQueue">
-                  Warteschlange beenden
-                </Button>
+          <UAlert v-if="queue.length" color="info" variant="subtle" role="status">
+            <template #description>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="tabular-nums">
+                  Warteschlange: Eintrag {{ queueIndex + 1 }} von {{ queue.length }}
+                </span>
+                <div class="flex flex-wrap gap-2">
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    size="sm"
+                    class="rounded-full"
+                    @click="skipQueueItem"
+                    >Überspringen</UButton
+                  >
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    class="rounded-full"
+                    @click="stopQueue"
+                  >
+                    Warteschlange beenden
+                  </UButton>
+                </div>
               </div>
-            </div>
-          </Alert>
+            </template>
+          </UAlert>
           <p v-if="!searchItems.length" class="text-sm text-muted-foreground">Keine Treffer.</p>
           <ul v-else class="divide-y divide-hairline/80">
             <li
@@ -690,72 +758,78 @@ onUnmounted(() => {
               :key="item.id"
               class="list-row-virtual flex min-w-0 flex-wrap items-start gap-3 py-2 text-sm wrap-anywhere"
             >
-              <Checkbox
+              <UCheckbox
                 v-if="item.can_delete && isDeletableKind(item.kind)"
                 :model-value="selectedSet.has(item.id)"
                 :aria-label="item.label + ' für Warteschlange auswählen'"
-                @update:model-value="toggleSelection(item.id, $event)"
+                @update:model-value="toggleSelection(item.id, $event === true)"
               />
               <div class="grid min-w-0 flex-1 gap-1">
                 <strong>{{ item.label }}</strong>
                 <div class="flex flex-wrap items-center gap-1.5 text-muted-foreground tabular-nums">
                   <span>{{ item.owner_label }} {{ item.id }}</span>
-                  <Button
+                  <UButton
                     type="button"
-                    size="icon-sm"
+                    size="sm"
+                    square
+                    color="neutral"
                     variant="ghost"
-                    shape="pill"
+                    class="size-9 min-h-0 rounded-full"
+                    :icon="copiedKey === 'item:' + item.id ? 'i-lucide-check' : 'i-lucide-copy'"
                     aria-label="Datensatz-ID kopieren"
                     @click="copyValue('item:' + item.id, item.id)"
-                  >
-                    <Check v-if="copiedKey === 'item:' + item.id" class="size-3.5" aria-hidden="true" />
-                    <Copy v-else class="size-3.5" aria-hidden="true" />
-                  </Button>
+                  />
                 </div>
-                <Button
+                <UButton
                   v-if="item.can_delete && isDeletableKind(item.kind)"
+                  type="button"
+                  color="neutral"
                   variant="outline"
                   size="sm"
-                  shape="pill"
-                  class="justify-self-start text-danger"
+                  class="justify-self-start rounded-full text-danger"
                   @click="
                     ((queue = []),
                     (removing = { id: item.id, kind: item.kind as DeletableKind, label: item.label }))
                   "
-                  >Endgültig löschen</Button
+                  >Endgültig löschen</UButton
                 >
               </div>
             </li>
           </ul>
-          <Alert v-if="searchError" tone="destructive">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span>Weitere Treffer konnten nicht geladen werden.</span>
-              <Button
-                v-if="nextCursor"
-                size="sm"
-                variant="outline"
-                shape="pill"
-                :disabled="searchBusy"
-                @click="search(nextCursor)"
-                >Erneut versuchen</Button
-              >
-            </div>
-          </Alert>
+          <UAlert v-if="searchError" color="error" variant="subtle" role="alert">
+            <template #description>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span>Weitere Treffer konnten nicht geladen werden.</span>
+                <UButton
+                  v-if="nextCursor"
+                  type="button"
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  class="rounded-full"
+                  :disabled="searchBusy"
+                  @click="search(nextCursor)"
+                  >Erneut versuchen</UButton
+                >
+              </div>
+            </template>
+          </UAlert>
           <p v-else-if="searchBusy" class="text-xs text-muted-foreground">
             Weitere Datensätze werden geladen…
           </p>
-          <Button
+          <UButton
             v-else-if="autoLoadPaused && nextCursor"
+            type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
-            class="justify-self-start"
+            class="justify-self-start rounded-full"
             @click="resumeAutoLoad"
-            >Weiter laden</Button
+            >Weiter laden</UButton
           >
           <InfiniteSentinel v-else-if="nextCursor" :key="nextCursor" @visible="search(nextCursor)" />
         </template>
-      </Card>
+      </UCard>
     </template>
     <PermanentDeletionDialog
       v-if="removing"

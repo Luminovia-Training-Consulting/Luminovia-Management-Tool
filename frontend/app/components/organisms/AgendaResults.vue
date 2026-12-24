@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { AlertTriangle } from 'lucide-vue-next'
 import type { Appointment } from '~/lib/agenda'
 import type { Palette } from '~/lib/agenda-display'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AgendaList from '~/components/organisms/AgendaList.vue'
 import AgendaMonth from '~/components/organisms/AgendaMonth.vue'
@@ -45,15 +42,19 @@ const showGrid = computed(
 const showProgressBar = computed(() => Boolean(props.hydrating || props.status === 'loading'))
 </script>
 <template>
-  <Alert v-if="warning" tone="warning" role="alert" class="flex flex-wrap items-center justify-between gap-3">
-    <span class="flex min-w-0 items-start gap-2">
-      <AlertTriangle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <span>{{ warning }}</span>
-    </span>
-    <Button v-if="warningCanRetry" variant="outline" size="sm" @click="emit('retry')">
-      Erneut versuchen
-    </Button>
-  </Alert>
+  <UAlert
+    v-if="warning"
+    color="warning"
+    variant="subtle"
+    role="alert"
+    icon="i-lucide-alert-triangle"
+    orientation="horizontal"
+    :title="warning"
+  >
+    <template v-if="warningCanRetry" #actions>
+      <UButton color="neutral" variant="outline" size="sm" @click="emit('retry')"> Erneut versuchen </UButton>
+    </template>
+  </UAlert>
   <p v-if="status === 'loading' && items.length" role="status" class="text-sm text-muted-foreground">
     Weitere Termine werden geladen …
   </p>

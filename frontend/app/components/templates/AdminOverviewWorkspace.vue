@@ -13,10 +13,7 @@ import {
   type AdminContext,
 } from '~/lib/academy-admin'
 import type { AcademyManagedAccount } from '~/lib/academy-schema'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AdminOverviewNav from '~/components/molecules/AdminOverviewNav.vue'
 import AdminOverviewDirectory from '~/components/organisms/AdminOverviewDirectory.vue'
@@ -185,9 +182,15 @@ async function bulkSetActive(ids: string[], targetActive: boolean) {
       :client="client"
       :session="session"
     />
-    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-    <Alert v-if="error && !modal" tone="destructive">{{ error }}</Alert>
-    <Alert v-if="!writable" tone="info"> Organisationen und Konten sind derzeit nur lesbar. </Alert>
+    <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
+    <UAlert v-if="error && !modal" color="error" variant="subtle" role="alert" :description="error" />
+    <UAlert
+      v-if="!writable"
+      color="info"
+      variant="subtle"
+      role="status"
+      description="Organisationen und Konten sind derzeit nur lesbar."
+    />
     <AdminOverviewDirectory
       v-model:tab="tab"
       v-model:query="query"
@@ -207,37 +210,61 @@ async function bulkSetActive(ids: string[], targetActive: boolean) {
       @open-account="modal = $event"
       @bulk-set-active="bulkSetActive"
     />
-    <Dialog
+    <UModal
       v-if="modal"
       :open="true"
+      :dismissible="!busy"
+      :close="!busy"
       :title="modal.title"
       :description="'row' in modal ? modal.row.display_name : 'Akademieverwaltung'"
-      class="max-h-[92dvh] w-[min(44rem,calc(100%-2rem))]"
+      :ui="{
+        content: 'max-h-[92dvh] w-[min(44rem,calc(100%-2rem))] max-w-none',
+        body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain',
+      }"
       @update:open="!$event && !busy && (modal = undefined)"
     >
-      <AcademyGrants
-        v-if="modal.kind === 'roles'"
-        :id="modal.row.id"
-        :directory="directory"
-        @changed="changed()"
-      />
-      <AcademyCreate
-        v-else-if="modal.kind === 'account' || modal.kind === 'organisation'"
-        :kind="modal.kind"
-        :directory="directory"
-        :busy="busy"
-        @create="submit"
-      />
-      <div v-else class="grid gap-3">
-        <p>Diese Änderung jetzt bestätigen?</p>
-        <Button shape="pill" :disabled="busy || !!error" @click="submit()">{{ modal.title }}</Button>
-      </div>
-      <Alert v-if="error" tone="destructive" class="mt-4 grid gap-2">
-        <span>{{ error }}</span>
-        <Button variant="outline" shape="pill" class="justify-self-start" @click="reload"
-          >Stand aktualisieren</Button
-        >
-      </Alert>
-    </Dialog>
+      <template #body>
+        <AcademyGrants
+          v-if="modal.kind === 'roles'"
+          :id="modal.row.id"
+          :directory="directory"
+          @changed="changed()"
+        />
+        <AcademyCreate
+          v-else-if="modal.kind === 'account' || modal.kind === 'organisation'"
+          :kind="modal.kind"
+          :directory="directory"
+          :busy="busy"
+          @create="submit"
+        />
+        <div v-else class="grid gap-3">
+          <p>Diese Änderung jetzt bestätigen?</p>
+          <UButton
+            type="button"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy || !!error"
+            @click="submit()"
+            >{{ modal.title }}</UButton
+          >
+        </div>
+        <UAlert v-if="error" color="error" variant="subtle" role="alert" class="mt-4">
+          <template #description>
+            <div class="grid gap-2">
+              <span>{{ error }}</span>
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                class="justify-self-start rounded-full"
+                @click="reload"
+                >Stand aktualisieren</UButton
+              >
+            </div>
+          </template>
+        </UAlert>
+      </template>
+    </UModal>
   </div>
 </template>

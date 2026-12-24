@@ -1,36 +1,21 @@
 <script setup lang="ts">
-import {
-  Ban,
-  CheckCircle2,
-  CheckSquare,
-  ChevronDown,
-  Download,
-  Plus,
-  RefreshCw,
-  Trash2,
-  Upload,
-} from 'lucide-vue-next'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
+import PortalToggleGroup, { type ToggleGroupChoice } from '~/components/atoms/PortalToggleGroup.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import ActiveFilterChips, { type ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
-import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
+import BulkSelectionBar, { type MenuActionItem } from '~/components/molecules/BulkSelectionBar.vue'
 import CompanyListCard from '~/components/organisms/CompanyListCard.vue'
 import CompanyTransfer from '~/components/templates/CompanyTransfer.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
-import Select from '~/components/ui/Select.vue'
-import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import { useCompanyDirectory } from '~/composables/company/useCompanyDirectory'
 import { useSelection } from '~/composables/useSelection'
 import type { Company } from '~/lib/company-directory'
 import { downloadCsv, downloadJson } from '~/lib/csv-export'
 import { deCollator } from '~/lib/format-cache'
 import { invalidatePortalQueries } from '~/lib/query-client'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 
 const CompanyEdit = defineAsyncComponent(() => import('~/components/templates/CompanyEdit.vue'))
 const CompanyInspectorBody = defineAsyncComponent(
@@ -229,49 +214,66 @@ const statusItems = computed<ToggleGroupChoice[]>(() => [
 
 const transferCanImport = computed(() => Boolean(directory.value && transferRef.value?.canImport))
 
-const headerActionItems = computed<MenuActionItem[]>(() => {
+const industryItems = computed(() => [
+  selectItem('Alle Branchen', ''),
+  ...industries.value.map((industry) => selectItem(industry, industry)),
+])
+
+const sortItems: Array<{ label: string; value: typeof sortBy.value }> = [
+  { label: 'Name (A–Z)', value: 'name_asc' },
+  { label: 'Name (Z–A)', value: 'name_desc' },
+  { label: 'Stadt (A–Z)', value: 'city_asc' },
+  { label: 'Status (Aktiv zuerst)', value: 'status' },
+]
+
+const headerActionItems = computed<DropdownMenuItem[][]>(() => {
   const suffix = selection.count.value ? ` (${selection.count.value})` : ''
-  const items: MenuActionItem[] = []
+  const primaryGroup: DropdownMenuItem[] = []
   if (transferCanImport.value) {
-    items.push({
-      key: 'import',
+    primaryGroup.push({
       label: 'Unternehmen importieren',
-      icon: Upload,
+      icon: 'i-lucide-upload',
       disabled: Boolean(transferRef.value?.busy || page.value.loading),
+      onSelect: () => {
+        void transferRef.value?.open()
+      },
     })
   }
-  items.push(
+  primaryGroup.push(
     {
-      key: 'export-csv',
       label: `CSV exportieren${suffix}`,
-      icon: Download,
+      icon: 'i-lucide-download',
       disabled: page.value.loading || !displayedRows.value.length,
+      onSelect: exportCompaniesCsv,
     },
     {
-      key: 'export-json',
       label: `JSON exportieren${suffix}`,
-      icon: Download,
+      icon: 'i-lucide-download',
       disabled: page.value.loading || !displayedRows.value.length,
+      onSelect: exportCompaniesJson,
     },
+  )
+  const secondaryGroup: DropdownMenuItem[] = [
     {
-      key: 'select-all',
       label: 'Alle auswählen',
-      icon: CheckSquare,
-      separatorBefore: true,
+      icon: 'i-lucide-square-check',
       disabled:
         blocking.value ||
         bulkBusy.value ||
         !displayedRows.value.length ||
         selection.count.value === displayedRows.value.length,
+      onSelect: selectAllDisplayed,
     },
     {
-      key: 'refresh',
       label: 'Aktualisieren',
-      icon: RefreshCw,
+      icon: 'i-lucide-refresh-cw',
       disabled: page.value.loading,
+      onSelect: () => {
+        void refreshCompanies()
+      },
     },
-  )
-  return items
+  ]
+  return [primaryGroup, secondaryGroup]
 })
 
 const bulkActionItems = computed<MenuActionItem[]>(() => {
@@ -279,13 +281,13 @@ const bulkActionItems = computed<MenuActionItem[]>(() => {
     {
       key: 'unblock',
       label: 'Ausgewählte entsperren',
-      icon: CheckCircle2,
+      icon: 'i-lucide-circle-check',
       disabled: blocking.value || bulkBusy.value,
     },
     {
       key: 'block',
       label: 'Ausgewählte sperren',
-      icon: Ban,
+      icon: 'i-lucide-ban',
       destructive: true,
       disabled: blocking.value || bulkBusy.value,
     },
@@ -294,7 +296,7 @@ const bulkActionItems = computed<MenuActionItem[]>(() => {
     items.push({
       key: 'delete',
       label: 'Ausgewählte löschen',
-      icon: Trash2,
+      icon: 'i-lucide-trash-2',
       destructive: true,
       separatorBefore: true,
       disabled: blocking.value || bulkBusy.value,
@@ -309,14 +311,6 @@ function onStatusChange(value: unknown) {
 
 async function refreshCompanies() {
   await resetAndLoadCompanies()
-}
-
-function onHeaderAction(key: string) {
-  if (key === 'import') void transferRef.value?.open()
-  else if (key === 'export-csv') exportCompaniesCsv()
-  else if (key === 'export-json') exportCompaniesJson()
-  else if (key === 'select-all') selectAllDisplayed()
-  else if (key === 'refresh') void refreshCompanies()
 }
 
 function onBulkAction(key: string) {
@@ -473,18 +467,26 @@ function onDeleteDialogOpen(open: boolean) {
         description="Kundenorganisationen durchsuchen, bearbeiten und Kontakte verwalten."
       >
         <template #actions>
-          <Button shape="pill" :disabled="page.loading" @click="create = true">
-            <Plus class="size-4" aria-hidden="true" />
+          <UButton
+            color="primary"
+            variant="solid"
+            icon="i-lucide-plus"
+            class="rounded-full"
+            :disabled="page.loading"
+            @click="create = true"
+          >
             Unternehmen anlegen
-          </Button>
-          <DropdownMenu :items="headerActionItems" align="end" @select="onHeaderAction">
-            <template #trigger>
-              <Button variant="outline" shape="pill">
-                Aktionen
-                <ChevronDown class="size-4" aria-hidden="true" />
-              </Button>
-            </template>
-          </DropdownMenu>
+          </UButton>
+          <UDropdownMenu :items="headerActionItems" :content="{ align: 'end' }">
+            <UButton
+              color="neutral"
+              variant="outline"
+              trailing-icon="i-lucide-chevron-down"
+              class="rounded-full"
+            >
+              Aktionen
+            </UButton>
+          </UDropdownMenu>
           <CompanyTransfer
             v-if="directory"
             ref="transferRef"
@@ -495,7 +497,7 @@ function onDeleteDialogOpen(open: boolean) {
         </template>
       </PageHeader>
 
-      <Card accent="mint" class="grid gap-3 rounded-2xl p-4">
+      <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid gap-3 p-4 sm:p-4' }">
         <div class="flex flex-wrap items-center gap-3">
           <SearchField
             v-model="search"
@@ -503,24 +505,25 @@ function onDeleteDialogOpen(open: boolean) {
             label="Geladene Unternehmen durchsuchen"
             placeholder="Name, Ort oder Branche"
           />
-          <Select
+          <USelect
             v-if="industries.length"
-            v-model="industryFilter"
+            :model-value="toSelectValue(industryFilter)"
+            :items="industryItems"
+            value-key="value"
+            label-key="label"
             class="w-full sm:w-44"
             aria-label="Nach Branche filtern"
-          >
-            <option value="">Alle Branchen</option>
-            <option v-for="industry in industries" :key="industry" :value="industry">
-              {{ industry }}
-            </option>
-          </Select>
-          <Select v-model="sortBy" class="w-full sm:w-44" aria-label="Unternehmen sortieren">
-            <option value="name_asc">Name (A–Z)</option>
-            <option value="name_desc">Name (Z–A)</option>
-            <option value="city_asc">Stadt (A–Z)</option>
-            <option value="status">Status (Aktiv zuerst)</option>
-          </Select>
-          <ToggleGroup
+            @update:model-value="industryFilter = fromSelectValue($event)"
+          />
+          <USelect
+            v-model="sortBy"
+            :items="sortItems"
+            value-key="value"
+            label-key="label"
+            class="w-full sm:w-44"
+            aria-label="Unternehmen sortieren"
+          />
+          <PortalToggleGroup
             :model-value="statusFilter"
             :items="statusItems"
             label="Unternehmensstatus filtern"
@@ -528,7 +531,7 @@ function onDeleteDialogOpen(open: boolean) {
           />
         </div>
         <ActiveFilterChips :chips="activeFilterChips" @remove="removeFilterChip" @reset="resetFilters" />
-      </Card>
+      </UCard>
 
       <CompanyListCard
         :filtered="displayedRows"
@@ -550,11 +553,15 @@ function onDeleteDialogOpen(open: boolean) {
         @load-more="loadCompanies"
       >
         <template #header-actions>
-          <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-          <Alert v-if="blockError" tone="destructive">{{ blockError }}</Alert>
-          <Alert v-if="activeDeleteTarget && deleteTotal > 1" tone="info" role="status">
-            Löschfortschritt: {{ deleteDone }} / {{ deleteTotal }} abgeschlossen.
-          </Alert>
+          <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
+          <UAlert v-if="blockError" color="error" variant="subtle" role="alert" :description="blockError" />
+          <UAlert
+            v-if="activeDeleteTarget && deleteTotal > 1"
+            color="info"
+            variant="subtle"
+            role="status"
+            :description="`Löschfortschritt: ${deleteDone} / ${deleteTotal} abgeschlossen.`"
+          />
         </template>
       </CompanyListCard>
 
@@ -569,131 +576,180 @@ function onDeleteDialogOpen(open: boolean) {
       />
     </section>
 
-    <Dialog
+    <UModal
       v-if="create && directory"
       :open="create"
       title="Unternehmen anlegen"
       description="Neues Kundenunternehmen erfassen und optional direkt ein Firmenkonto anlegen oder einladen."
-      class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+      :ui="{
+        content: 'max-h-[92dvh] w-[min(46rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
+        header: 'surface-hero tone-blue',
+        body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+      }"
       @update:open="!$event && closeEdit()"
     >
-      <CompanyEdit :ctx="directory" @cancel="closeEdit" @saved="saved" />
-    </Dialog>
+      <template #body>
+        <CompanyEdit :ctx="directory" @cancel="closeEdit" @saved="saved" />
+      </template>
+    </UModal>
 
-    <Dialog
+    <UModal
       :open="!!selected"
       :title="selected?.name ?? 'Unternehmen'"
       :description="[selected?.city, selected?.country].filter(Boolean).join(', ')"
-      class="max-h-[92dvh] w-[min(72rem,calc(100%-2rem))]"
+      :ui="{
+        content: 'max-h-[92dvh] w-[min(72rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
+        header: 'surface-hero tone-blue',
+        body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+      }"
       @update:open="!$event && (selected = undefined)"
     >
-      <div v-if="selected" class="grid gap-4">
-        <div class="flex flex-wrap gap-2 border-b border-hairline/80 pb-3">
-          <Badge :variant="selected.archived_at ? 'destructive' : 'success'">{{
-            selected.archived_at ? 'Gesperrt' : 'Aktiv'
-          }}</Badge>
-          <Badge v-for="tag in selected.tags" :key="tag" variant="outline" class="wrap-anywhere">{{
-            tag
-          }}</Badge>
+      <template #body>
+        <div v-if="selected" class="grid gap-4">
+          <div class="flex flex-wrap gap-2 border-b border-hairline/80 pb-3">
+            <UBadge :color="selected.archived_at ? 'error' : 'success'" variant="subtle">{{
+              selected.archived_at ? 'Gesperrt' : 'Aktiv'
+            }}</UBadge>
+            <UBadge
+              v-for="tag in selected.tags"
+              :key="tag"
+              color="neutral"
+              variant="outline"
+              class="wrap-anywhere"
+              >{{ tag }}</UBadge
+            >
+          </div>
+          <CompanyInspectorBody
+            :key="selected.id"
+            :detail="detail"
+            :selected="selected"
+            :edit="edit"
+            :contact="contact"
+            :permissions="permissions"
+            :actor="session?.user.id ?? ''"
+            :can-view-members="canViewMembers"
+            :can-delete-companies="canDeleteCompanies"
+            :contacts-state="contacts.props.value"
+            :members-state="members.props.value"
+            :member-meta="memberMeta"
+            :member-meta-loading="memberMetaLoading"
+            :dispatch-tick="dispatchTick"
+            :states="states"
+            :busy="busy"
+            :blocking="blocking"
+            :block-error="blockError"
+            @cancel="closeEdit"
+            @saved="saved"
+            @start-edit="edit = true"
+            @toggle-block="toggleCompanyBlock(selected)"
+            @refresh-contacts="refreshContacts"
+            @load-contacts="loadContacts"
+            @edit-contact="contact = $event"
+            @load-members="loadMembers"
+            @member-unlinked="removeMemberLocal"
+            @refresh-member-meta="loadMemberMeta(true)"
+            @setup="setup"
+            @bulk-setup="bulkSetup"
+          />
         </div>
-        <CompanyInspectorBody
-          :key="selected.id"
-          :detail="detail"
-          :selected="selected"
-          :edit="edit"
-          :contact="contact"
-          :permissions="permissions"
-          :actor="session?.user.id ?? ''"
-          :can-view-members="canViewMembers"
-          :can-delete-companies="canDeleteCompanies"
-          :contacts-state="contacts.props.value"
-          :members-state="members.props.value"
-          :member-meta="memberMeta"
-          :member-meta-loading="memberMetaLoading"
-          :dispatch-tick="dispatchTick"
-          :states="states"
-          :busy="busy"
-          :blocking="blocking"
-          :block-error="blockError"
-          @cancel="closeEdit"
-          @saved="saved"
-          @start-edit="edit = true"
-          @toggle-block="toggleCompanyBlock(selected)"
-          @refresh-contacts="refreshContacts"
-          @load-contacts="loadContacts"
-          @edit-contact="contact = $event"
-          @load-members="loadMembers"
-          @member-unlinked="removeMemberLocal"
-          @refresh-member-meta="loadMemberMeta(true)"
-          @setup="setup"
-          @bulk-setup="bulkSetup"
-        />
-      </div>
-    </Dialog>
+      </template>
+    </UModal>
 
-    <Dialog
+    <UModal
       v-if="confirmSingleBlock"
       :open="!!confirmSingleBlock"
+      :dismissible="!blocking"
       :title="confirmSingleBlock.archived_at ? 'Unternehmen entsperren' : 'Unternehmen sperren'"
       :description="confirmSingleBlock.name"
+      :ui="{
+        content: 'w-[min(32rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
+        header: 'surface-hero tone-blue',
+        body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+        footer: 'rounded-b-2xl border-t border-hairline bg-surface-muted/35 px-5 py-4',
+      }"
       @update:open="!$event && !blocking && (confirmSingleBlock = undefined)"
     >
-      <p class="text-sm text-muted-foreground">
-        {{
-          confirmSingleBlock.archived_at
-            ? `${confirmSingleBlock.name} wieder freigeben?`
-            : 'Gesperrte Unternehmen bleiben im Verzeichnis sichtbar, sind jedoch für Buchungen und Self-Service deaktiviert.'
-        }}
-      </p>
+      <template #body>
+        <p class="text-sm text-muted-foreground">
+          {{
+            confirmSingleBlock.archived_at
+              ? `${confirmSingleBlock.name} wieder freigeben?`
+              : 'Gesperrte Unternehmen bleiben im Verzeichnis sichtbar, sind jedoch für Buchungen und Self-Service deaktiviert.'
+          }}
+        </p>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="blocking" @click="confirmSingleBlock = undefined">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="blocking"
+            @click="confirmSingleBlock = undefined"
+          >
             Abbrechen
-          </Button>
-          <Button
-            :variant="confirmSingleBlock.archived_at ? 'default' : 'destructive'"
-            shape="pill"
+          </UButton>
+          <UButton
+            :color="confirmSingleBlock.archived_at ? 'primary' : 'error'"
+            variant="solid"
+            class="rounded-full"
             :disabled="blocking"
             @click="runSingleBlock"
           >
             {{ confirmSingleBlock.archived_at ? 'Entsperrung bestätigen' : 'Sperrung bestätigen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
 
-    <Dialog
+    <UModal
       v-if="confirmBulk"
       :open="!!confirmBulk"
+      :dismissible="!bulkBusy"
       :title="
         confirmBulk === 'block' ? 'Ausgewählte Unternehmen sperren' : 'Ausgewählte Unternehmen entsperren'
       "
       :description="`${selection.count.value} ausgewählte Unternehmen.`"
+      :ui="{
+        content: 'w-[min(32rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
+        header: 'surface-hero tone-blue',
+        body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+        footer: 'rounded-b-2xl border-t border-hairline bg-surface-muted/35 px-5 py-4',
+      }"
       @update:open="!$event && !bulkBusy && (confirmBulk = null)"
     >
-      <p class="text-sm text-muted-foreground">
-        {{
-          confirmBulk === 'block'
-            ? 'Gesperrte Unternehmen bleiben im Verzeichnis sichtbar, sind jedoch für Buchungen und Self-Service deaktiviert.'
-            : 'Die ausgewählten gesperrten Unternehmen werden wieder freigegeben.'
-        }}
-      </p>
+      <template #body>
+        <p class="text-sm text-muted-foreground">
+          {{
+            confirmBulk === 'block'
+              ? 'Gesperrte Unternehmen bleiben im Verzeichnis sichtbar, sind jedoch für Buchungen und Self-Service deaktiviert.'
+              : 'Die ausgewählten gesperrten Unternehmen werden wieder freigegeben.'
+          }}
+        </p>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="bulkBusy" @click="confirmBulk = null">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="bulkBusy"
+            @click="confirmBulk = null"
+          >
             Abbrechen
-          </Button>
-          <Button
-            :variant="confirmBulk === 'block' ? 'destructive' : 'default'"
-            shape="pill"
+          </UButton>
+          <UButton
+            :color="confirmBulk === 'block' ? 'error' : 'primary'"
+            variant="solid"
+            class="rounded-full"
             :disabled="bulkBusy"
             @click="runBulkBlock"
           >
             {{ confirmBulk === 'block' ? 'Sperren bestätigen' : 'Entsperren bestätigen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
 
     <PermanentDeletionDialog
       v-if="activeDeleteTarget && deleteCtx"

@@ -1,8 +1,4 @@
 <script setup lang="ts">
-import { AlertTriangle } from 'lucide-vue-next'
-import { RouterLink } from 'vue-router'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
 import type { TemplatePlan, RunPlan } from '~/lib/template-removal'
 
 defineProps<{
@@ -53,24 +49,25 @@ const dependencyNames: Record<string, string> = {
 <template>
   <section class="space-y-4 border-t border-hairline pt-4 text-sm" aria-label="Löschvorschau">
     <h3 class="flex items-center gap-2 font-semibold text-danger">
-      <AlertTriangle class="size-4" aria-hidden="true" />{{ run ? 'Durchführung' : 'Vorlage' }} endgültig
-      löschen
+      <UIcon name="i-lucide-alert-triangle" class="size-4" aria-hidden="true" />{{
+        run ? 'Durchführung' : 'Vorlage'
+      }}
+      endgültig löschen
     </h3>
     <p v-if="busy" role="status">Anfrage wird verarbeitet …</p>
     <p v-else-if="failure" role="alert">{{ failure }}</p>
     <div v-else-if="linked.length" class="space-y-2">
       <p role="alert">Diese Vorlage wird noch verwendet. Verknüpfte Kurse verhindern die Löschung.</p>
-      <Button
-        v-for="(run, index) in linked"
-        :key="run.id"
-        as-child
+      <UButton
+        v-for="(linkedRun, index) in linked"
+        :key="linkedRun.id"
+        :to="{ path: '/courses', query: { run: linkedRun.id } }"
+        color="primary"
         variant="link"
         class="w-full justify-start px-0"
       >
-        <RouterLink :to="{ path: '/courses', query: { run: run.id } }"
-          >Durchführung {{ index + 1 }} öffnen</RouterLink
-        >
-      </Button>
+        Durchführung {{ index + 1 }} öffnen
+      </UButton>
     </div>
     <template v-else-if="plan">
       <p class="font-medium wrap-anywhere">{{ plan.label }}</p>
@@ -96,37 +93,47 @@ const dependencyNames: Record<string, string> = {
           <li>Themenzuordnungen ({{ plan.counts['public.course_template_topics'] ?? 0 }})</li>
           <li>Planungsbudgets ({{ plan.counts['private.course_template_planning_budgets'] ?? 0 }})</li>
         </ul>
-        <Button
+        <UButton
+          color="neutral"
           variant="outline"
           type="button"
           class="w-full whitespace-normal aria-pressed:bg-secondary"
           :aria-pressed="acknowledged"
           @click="acknowledged = !acknowledged"
-          >{{ acknowledged ? 'Löschumfang bestätigt' : 'Löschumfang bestätigen' }}</Button
+          >{{ acknowledged ? 'Löschumfang bestätigt' : 'Löschumfang bestätigen' }}</UButton
         >
         <label class="grid gap-2">
           Zur Bestätigung DELETE eingeben
-          <Input v-model="confirmation" autocomplete="off" autocapitalize="off" :spellcheck="false" />
+          <UInput
+            :model-value="confirmation"
+            autocomplete="off"
+            autocapitalize="off"
+            :spellcheck="false"
+            class="w-full"
+            @update:model-value="confirmation = String($event ?? '')"
+          />
         </label>
-        <Button
+        <UButton
           type="button"
-          variant="destructive"
+          color="error"
+          variant="solid"
           class="w-full whitespace-normal"
           :disabled="!acknowledged || confirmation !== 'DELETE'"
           @click="$emit('confirm')"
-          >Jetzt endgültig löschen</Button
+          >Jetzt endgültig löschen</UButton
         >
       </template>
     </template>
     <div v-if="!busy" class="flex flex-wrap gap-2">
-      <Button variant="outline" @click="$emit('cancel')">Abbrechen</Button>
-      <Button
+      <UButton color="neutral" variant="outline" @click="$emit('cancel')">Abbrechen</UButton>
+      <UButton
         v-if="failure || linked.length || plan?.blockers.length || !plan?.can_confirm"
+        color="neutral"
         variant="ghost"
         @click="$emit('retry')"
       >
         Neu prüfen
-      </Button>
+      </UButton>
     </div>
   </section>
 </template>

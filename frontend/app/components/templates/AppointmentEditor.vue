@@ -1,11 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, ref, onScopeDispose, watch } from 'vue'
-import Alert from '~/components/ui/Alert.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import AppointmentForm from '~/components/organisms/AppointmentForm.vue'
 import AppointmentRecurrence from '~/components/molecules/AppointmentRecurrence.vue'
-import Button from '~/components/ui/Button.vue'
 import { seriesPreview, seriesDefaults, saveSeries, cancelSeries } from '~/lib/agenda-series'
 import { courseTime } from '~/lib/course-library'
 import { usePortal } from '~/composables/usePortal'
@@ -118,67 +114,82 @@ function close() {
 </script>
 
 <template>
-  <Dialog
-    open
-    class="max-h-[92dvh] w-[min(48rem,calc(100%-2rem))]"
+  <UModal
+    :open="true"
+    :dismissible="!busy"
     :title="item ? 'Termin bearbeiten' : 'Privater Termin'"
     :description="
       item?.personal?.series ? 'Nur dieser Termin der Serie wird geändert.' : 'Nur für dich sichtbar.'
     "
+    :ui="{
+      content: 'max-h-[92dvh] w-[min(48rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
+      header: 'surface-hero tone-blue',
+      body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+    }"
     @update:open="!$event && close()"
   >
-    <div v-if="preview || cancelling" class="grid gap-3 text-sm">
-      <p v-if="cancelling">Alle zukünftigen Termine dieser privaten Serie endgültig löschen?</p>
-      <template v-else-if="preview">
-        <h3 class="wrap-anywhere font-semibold tabular-nums">
-          {{ preview.p_title }} · {{ activeOccurrences.length }} von
-          {{ preview.p_occurrences.length }} Termine
-        </h3>
-        <ul class="max-h-60 divide-y overflow-y-auto rounded-xl border border-hairline/70 px-3">
-          <li v-for="row in preview.p_occurrences" :key="row.starts_at" class="py-1.5">
-            <Checkbox
-              :model-value="selectedOccurrenceStarts.has(row.starts_at)"
-              :disabled="
-                busy || (selectedOccurrenceStarts.has(row.starts_at) && selectedOccurrenceStarts.size <= 2)
-              "
-              @update:model-value="toggleOccurrence(row.starts_at, Boolean($event))"
-            >
-              <span class="tabular-nums">
-                {{ courseTime(row.starts_at, zone) }} – {{ courseTime(row.ends_at, zone) }}
-              </span>
-            </Checkbox>
-          </li>
-        </ul>
-      </template>
-      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
-      <Button
-        :variant="cancelling ? 'destructive' : 'default'"
-        :disabled="busy || (!cancelling && activeOccurrences.length < 2)"
-        @click="series"
-        >{{ cancelling ? 'Zukünftige Termine löschen' : 'Serie speichern' }}</Button
+    <template #body>
+      <div v-if="preview || cancelling" class="grid gap-3 text-sm">
+        <p v-if="cancelling">Alle zukünftigen Termine dieser privaten Serie endgültig löschen?</p>
+        <template v-else-if="preview">
+          <h3 class="wrap-anywhere font-semibold tabular-nums">
+            {{ preview.p_title }} · {{ activeOccurrences.length }} von
+            {{ preview.p_occurrences.length }} Termine
+          </h3>
+          <ul class="max-h-60 divide-y overflow-y-auto rounded-xl border border-hairline/70 px-3">
+            <li v-for="row in preview.p_occurrences" :key="row.starts_at" class="py-1.5">
+              <UCheckbox
+                :model-value="selectedOccurrenceStarts.has(row.starts_at)"
+                :disabled="
+                  busy || (selectedOccurrenceStarts.has(row.starts_at) && selectedOccurrenceStarts.size <= 2)
+                "
+                @update:model-value="toggleOccurrence(row.starts_at, $event === true)"
+              >
+                <template #label>
+                  <span class="tabular-nums">
+                    {{ courseTime(row.starts_at, zone) }} – {{ courseTime(row.ends_at, zone) }}
+                  </span>
+                </template>
+              </UCheckbox>
+            </li>
+          </ul>
+        </template>
+        <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
+        <UButton
+          :color="cancelling ? 'error' : 'primary'"
+          variant="solid"
+          :disabled="busy || (!cancelling && activeOccurrences.length < 2)"
+          @click="series"
+          >{{ cancelling ? 'Zukünftige Termine löschen' : 'Serie speichern' }}</UButton
+        >
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="back">Zurück</UButton>
+      </div>
+      <AppointmentForm
+        v-else
+        v-model="draft"
+        :series="!!rule.frequency"
+        :editing="!!item"
+        :zone="zone"
+        :busy="busy"
+        :error="error"
+        :confirming="confirming"
+        @confirm="confirming = $event"
+        @cancel="close"
+        @save="submit()"
+        @remove="submit(true)"
       >
-      <Button variant="outline" :disabled="busy" @click="back">Zurück</Button>
-    </div>
-    <AppointmentForm
-      v-else
-      v-model="draft"
-      :series="!!rule.frequency"
-      :editing="!!item"
-      :zone="zone"
-      :busy="busy"
-      :error="error"
-      :confirming="confirming"
-      @confirm="confirming = $event"
-      @cancel="close"
-      @save="submit()"
-      @remove="submit(true)"
-    >
-      <template #repeat><AppointmentRecurrence v-if="!item" v-model="rule" /></template>
-      <template #actions
-        ><Button v-if="item?.personal?.series" variant="outline" :disabled="busy" @click="cancelling = true"
-          >Serie beenden</Button
-        ></template
-      >
-    </AppointmentForm>
-  </Dialog>
+        <template #repeat><AppointmentRecurrence v-if="!item" v-model="rule" /></template>
+        <template #actions
+          ><UButton
+            v-if="item?.personal?.series"
+            color="neutral"
+            variant="outline"
+            :disabled="busy"
+            @click="cancelling = true"
+            >Serie beenden</UButton
+          ></template
+        >
+      </AppointmentForm>
+    </template>
+  </UModal>
 </template>

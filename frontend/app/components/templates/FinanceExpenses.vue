@@ -11,20 +11,14 @@ import {
   subMonths,
 } from 'date-fns'
 import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
-import { Plus, Wallet } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 const FinanceExpenseEditor = defineAsyncComponent(
   () => import('~/components/organisms/FinanceExpenseEditor.vue'),
 )
 import FinanceExpenseFilterBar from '~/components/organisms/FinanceExpenseFilterBar.vue'
 import FinanceExpenseList, { type BulkExpenseAction } from '~/components/organisms/FinanceExpenseList.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Select from '~/components/ui/Select.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { downloadExpenseReceipt, saveBlob } from '~/lib/document-download'
 import { uploadDocument } from '~/lib/document-upload'
@@ -53,6 +47,12 @@ const visible = ref(props.embedded)
 const isOpen = computed(() => props.embedded || visible.value)
 const limit = ref(25)
 const sortBy = ref<'date_desc' | 'date_asc' | 'amount_desc' | 'title_asc'>('date_desc')
+const sortItems: { label: string; value: 'date_desc' | 'date_asc' | 'amount_desc' | 'title_asc' }[] = [
+  { label: 'Neueste zuerst', value: 'date_desc' },
+  { label: 'Älteste zuerst', value: 'date_asc' },
+  { label: 'Höchster Betrag', value: 'amount_desc' },
+  { label: 'Titel A–Z', value: 'title_asc' },
+]
 const correctionOpen = ref(false)
 const correctionNote = ref('')
 const editor = ref<ExpenseEditor>()
@@ -450,39 +450,59 @@ function close() {
 
 <template>
   <section class="space-y-3" :class="{ 'w-full': isOpen }">
-    <Button
+    <UButton
       v-if="!embedded"
-      variant="tinted"
-      shape="pill"
+      color="primary"
+      variant="soft"
+      icon="i-lucide-wallet"
+      class="rounded-full ring-1 ring-inset ring-primary/25"
       :aria-expanded="visible"
       :disabled="busy"
       @click="visible = !visible"
-      ><Wallet aria-hidden="true" />Auslagen</Button
     >
-    <Card v-if="isOpen" accent="peach" class="space-y-3 rounded-2xl p-4">
+      Auslagen
+    </UButton>
+    <UCard
+      v-if="isOpen"
+      :class="[portalCardClass({ accent: 'peach' }), 'rounded-2xl']"
+      :ui="{ body: 'space-y-3 p-4' }"
+    >
       <div class="flex flex-wrap items-center gap-2">
         <h2 class="me-auto font-display text-lg font-semibold tracking-tight">
           {{ mode === 'staff' ? 'Auslagen prüfen' : 'Meine Auslagen' }}
         </h2>
-        <Select v-if="data" v-model="sortBy" aria-label="Sortierung" class="max-w-44" :disabled="busy">
-          <option value="date_desc">Neueste zuerst</option>
-          <option value="date_asc">Älteste zuerst</option>
-          <option value="amount_desc">Höchster Betrag</option>
-          <option value="title_asc">Titel A–Z</option>
-        </Select>
-        <Button v-if="data && mode === 'personal'" shape="pill" :disabled="busy" @click="edit()"
-          ><Plus aria-hidden="true" />Auslage einreichen</Button
+        <USelect
+          v-if="data"
+          v-model="sortBy"
+          :items="sortItems"
+          value-key="value"
+          label-key="label"
+          aria-label="Sortierung"
+          class="max-w-44"
+          :disabled="busy"
+        />
+        <UButton
+          v-if="data && mode === 'personal'"
+          color="primary"
+          variant="solid"
+          icon="i-lucide-plus"
+          class="rounded-full"
+          :disabled="busy"
+          @click="edit()"
         >
-        <Button
+          Auslage einreichen
+        </UButton>
+        <UButton
           v-if="data && mode === 'staff' && correctionTargets.length"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="openCorrectionDialog"
         >
           Korrektur anfordern ({{ correctionTargets.length }})
-        </Button>
+        </UButton>
         <FinanceExportMenu
           v-if="data"
           :options="['csv', 'datev', 'json']"
@@ -500,8 +520,14 @@ function close() {
         @apply="apply"
         @reset="reset"
       />
-      <Alert v-if="saved" tone="success">{{ saved }}</Alert>
-      <Alert v-if="(actionError || error) && !editor" tone="destructive">{{ actionError || error }}</Alert>
+      <UAlert v-if="saved" color="success" variant="soft" role="status" :title="saved" />
+      <UAlert
+        v-if="(actionError || error) && !editor"
+        color="error"
+        variant="soft"
+        role="alert"
+        :title="actionError || error"
+      />
       <AsyncState v-if="!data" :state="state" variant="rows" :count="4" @retry="retry++" />
       <FinanceExpenseList
         v-else
@@ -517,49 +543,66 @@ function close() {
         @bulk-action="bulkAction"
         @selection-change="selectedExportRows = $event"
       />
-      <Dialog
+      <UModal
         v-if="editor"
-        open
+        :open="true"
         :title="mode === 'staff' ? 'Auslage bearbeiten' : 'Auslage einreichen'"
-        class="max-h-[min(92dvh,56rem)] w-[min(52rem,calc(100%-2rem))]"
+        :dismissible="!busy"
+        :ui="{
+          content: 'max-h-[min(92dvh,56rem)] w-[min(52rem,calc(100%-2rem))] max-w-none',
+          body: 'min-h-0 flex-1 overflow-y-auto',
+        }"
         @update:open="!$event && close()"
       >
-        <FinanceExpenseEditor
-          v-model="editor"
-          :busy="busy"
-          :error="error"
-          @download="editor.row && download(editor.row)"
-          @upload="upload"
-          @save="save"
-        />
-      </Dialog>
-      <Dialog
+        <template #body>
+          <FinanceExpenseEditor
+            v-model="editor"
+            :busy="busy"
+            :error="error"
+            @download="editor.row && download(editor.row)"
+            @upload="upload"
+            @save="save"
+          />
+        </template>
+      </UModal>
+      <UModal
         :open="correctionOpen"
         title="Korrektur anfordern"
         :description="`${correctionTargets.length} ausgewählte Auslage(n)`"
+        :dismissible="!busy"
         @update:open="!busy && (correctionOpen = $event)"
       >
-        <div class="grid gap-3 text-sm">
-          <label class="grid gap-1 font-medium">
-            Hinweis zur Korrektur (erforderlich)
-            <Textarea v-model="correctionNote" maxlength="1000" required :disabled="busy" />
-          </label>
-        </div>
+        <template #body>
+          <div class="grid gap-3 text-sm">
+            <label class="grid gap-1 font-medium">
+              Hinweis zur Korrektur (erforderlich)
+              <UTextarea v-model="correctionNote" maxlength="1000" required :disabled="busy" />
+            </label>
+          </div>
+        </template>
         <template #footer>
           <div class="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" shape="pill" :disabled="busy" @click="correctionOpen = false">
+            <UButton
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="busy"
+              @click="correctionOpen = false"
+            >
               Abbrechen
-            </Button>
-            <Button
-              shape="pill"
+            </UButton>
+            <UButton
+              color="primary"
+              variant="solid"
+              class="rounded-full"
               :disabled="busy || !correctionNote.trim() || !correctionTargets.length"
               @click="confirmBulkCorrection"
             >
               Korrektur anfordern
-            </Button>
+            </UButton>
           </div>
         </template>
-      </Dialog>
-    </Card>
+      </UModal>
+    </UCard>
   </section>
 </template>

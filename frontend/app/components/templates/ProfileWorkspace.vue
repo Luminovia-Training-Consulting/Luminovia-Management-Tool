@@ -1,18 +1,6 @@
 <script setup lang="ts">
-import {
-  CalendarDays,
-  Camera,
-  Check,
-  CheckCircle2,
-  CircleDashed,
-  Copy,
-  Download,
-  FileJson,
-  FolderOpen,
-  History,
-  SlidersHorizontal,
-} from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { useToast } from '#imports'
 import { z } from 'zod'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -20,19 +8,11 @@ import ProgressRing from '~/components/atoms/ProgressRing.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileEditor from '~/components/organisms/ProfileEditor.vue'
 import ProfileDetailsCard from '~/components/templates/ProfileDetailsCard.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
-import Tabs from '~/components/ui/Tabs.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { useLocale } from '~/composables/useLocale'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useProfileAvatar } from '~/composables/useProfileAvatar'
-import { useToast } from '~/composables/useToast'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateDe, formatDateTimeDe } from '~/lib/format-cache'
@@ -47,6 +27,8 @@ import {
   type Qualification,
 } from '~/lib/profile'
 import { scopedRpc } from '~/lib/scoped-rpc'
+import { fromSelectValue, selectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 
 const JobPreferences = defineAsyncComponent(() => import('~/components/templates/JobPreferences.vue'))
 const ProfileAvatar = defineAsyncComponent(() => import('~/components/templates/ProfileAvatar.vue'))
@@ -267,7 +249,7 @@ async function save(fields: ProfileFields) {
     if (signal.aborted) return
     profile.value = saved
     notice.value = 'Profil gespeichert.'
-    toast.success('Profil gespeichert.')
+    toast.add({ title: 'Profil gespeichert.', color: 'success' })
   } catch (reason) {
     if (signal.aborted) return
     const code = reason instanceof Error ? reason.message : ''
@@ -278,7 +260,7 @@ async function save(fields: ProfileFields) {
           ? 'Prüfe deine Eingaben und die Zeitzone.'
           : 'Speichern nicht bestätigt. Bitte prüfe den aktuellen Stand.'
     error.value = message
-    toast.danger(message)
+    toast.add({ description: message, color: 'error' })
   } finally {
     if (!signal.aborted) saving.value = false
   }
@@ -515,10 +497,22 @@ const completeness = computed(() => {
     missing,
   }
 })
+const historyTopicItems = computed(() =>
+  historyTopics.value.map((topic) =>
+    selectItem(`${topic.title}${topic.archived ? ' (archiviert)' : ''}`, topic.id),
+  ),
+)
+function onHistoryTopicChange(value: unknown) {
+  const id = fromSelectValue(value)
+  historyTopicId.value = id
+  if (id) void loadHistoryEntries(id, false)
+}
 const activeTab = ref('profile')
 const tabItems = computed(() => [
-  { value: 'profile', label: word('Profil', 'Profile') },
-  ...(hasContractsTab.value ? [{ value: 'contracts', label: word('Meine Verträge', 'My contracts') }] : []),
+  { value: 'profile', slot: 'profile', label: word('Profil', 'Profile') },
+  ...(hasContractsTab.value
+    ? [{ value: 'contracts', slot: 'contracts', label: word('Meine Verträge', 'My contracts') }]
+    : []),
 ])
 watch(tabItems, (items) => {
   if (!items.some((item) => item.value === activeTab.value)) {
@@ -544,48 +538,81 @@ watch(tabItems, (items) => {
       "
     >
       <template #actions>
-        <Button v-if="hasTeachingRole" variant="outline" shape="pill" @click="openPassport">
-          <FileJson aria-hidden="true" />{{ word('Qualifikationspass', 'Qualification passport') }}
-        </Button>
-        <Button v-if="hasTeachingRole" variant="outline" shape="pill" @click="openHistory()">
-          <History aria-hidden="true" />{{ word('Verlauf', 'History') }}
-        </Button>
-        <Button v-if="showPreferences" variant="outline" shape="pill" as-child>
-          <NuxtLink to="/calendar"
-            ><CalendarDays aria-hidden="true" />{{ word('Verfügbarkeiten', 'Availability') }}</NuxtLink
-          >
-        </Button>
-        <Button variant="tinted" shape="pill" as-child>
-          <NuxtLink to="/settings"
-            ><SlidersHorizontal aria-hidden="true" />{{ word('Einstellungen', 'Settings') }}</NuxtLink
-          >
-        </Button>
-        <Button variant="outline" shape="pill" as-child>
-          <NuxtLink to="/files"
-            ><FolderOpen aria-hidden="true" />{{ word('Meine Dateien', 'My files') }}</NuxtLink
-          >
-        </Button>
+        <UButton
+          v-if="hasTeachingRole"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-file-json"
+          class="rounded-full"
+          @click="openPassport"
+        >
+          {{ word('Qualifikationspass', 'Qualification passport') }}
+        </UButton>
+        <UButton
+          v-if="hasTeachingRole"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-history"
+          class="rounded-full"
+          @click="openHistory()"
+        >
+          {{ word('Verlauf', 'History') }}
+        </UButton>
+        <UButton
+          v-if="showPreferences"
+          to="/calendar"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-calendar-days"
+          class="rounded-full"
+        >
+          {{ word('Verfügbarkeiten', 'Availability') }}
+        </UButton>
+        <UButton
+          to="/settings"
+          color="primary"
+          variant="soft"
+          icon="i-lucide-sliders-horizontal"
+          class="rounded-full"
+        >
+          {{ word('Einstellungen', 'Settings') }}
+        </UButton>
+        <UButton
+          to="/files"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-folder-open"
+          class="rounded-full"
+        >
+          {{ word('Meine Dateien', 'My files') }}
+        </UButton>
       </template>
     </PageHeader>
-    <Tabs
-      v-model="activeTab"
+    <UTabs
+      :model-value="activeTab"
       :items="tabItems"
-      :label="word('Profilbereiche', 'Profile sections')"
-      content-class="pt-2"
+      :aria-label="word('Profilbereiche', 'Profile sections')"
+      class="w-full min-w-0"
+      :ui="{ content: 'min-w-0 pt-2' }"
+      @update:model-value="activeTab = String($event)"
     >
       <template #profile>
         <div class="grid min-w-0 gap-5">
-          <Card
-            :accent="completeness.percent === 100 ? 'mint' : 'blue'"
-            surface="tinted"
-            class="grid gap-4 rounded-2xl p-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+          <UCard
+            :class="
+              portalCardClass({
+                accent: completeness.percent === 100 ? 'mint' : 'blue',
+                surface: 'tinted',
+              })
+            "
+            :ui="{ body: 'grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center' }"
             :aria-label="word('Profilübersicht', 'Profile overview')"
           >
             <div class="flex min-w-0 items-center gap-4">
-              <Button
+              <UButton
                 type="button"
+                color="neutral"
                 variant="ghost"
-                shape="square"
                 class="group relative size-20 shrink-0 overflow-hidden rounded-full border-2 border-hairline bg-surface-muted p-0 shadow-sm hover:border-primary"
                 :aria-label="word('Profilbild bearbeiten', 'Edit profile picture')"
                 @click="avatarDialogOpen = true"
@@ -605,9 +632,9 @@ watch(tabItems, (items) => {
                 <span
                   class="absolute inset-x-0 bottom-0 grid place-items-center bg-background/80 py-1 text-foreground transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-visible:opacity-100"
                 >
-                  <Camera class="size-3.5" aria-hidden="true" />
+                  <UIcon name="i-lucide-camera" class="size-3.5" aria-hidden="true" />
                 </span>
-              </Button>
+              </UButton>
               <div class="grid min-w-0 gap-1.5">
                 <h3 class="truncate font-display text-xl font-semibold tracking-tight">
                   {{ profile.display_name || session?.user.email || word('Mein Profil', 'My profile') }}
@@ -616,21 +643,26 @@ watch(tabItems, (items) => {
                   {{ session.user.email }}
                 </p>
                 <div v-if="roles?.length" class="flex flex-wrap gap-1.5">
-                  <Badge v-for="role in roles" :key="role" variant="tone">
+                  <UBadge
+                    v-for="role in roles"
+                    :key="role"
+                    :color="completeness.percent === 100 ? 'success' : 'primary'"
+                    variant="soft"
+                  >
                     {{ roleLabels[role] ?? role }}
-                  </Badge>
+                  </UBadge>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 pt-1">
-                  <Badge
+                  <UBadge
                     v-for="item in completeness.checks"
                     :key="item.label"
-                    :variant="item.complete ? 'success' : 'warning'"
+                    :color="item.complete ? 'success' : 'warning'"
+                    variant="soft"
+                    :icon="item.complete ? 'i-lucide-circle-check' : 'i-lucide-circle-dashed'"
                     class="tabular-nums"
                   >
-                    <CheckCircle2 v-if="item.complete" aria-hidden="true" class="size-3.5" />
-                    <CircleDashed v-else aria-hidden="true" class="size-3.5" />
                     {{ item.label }}
-                  </Badge>
+                  </UBadge>
                 </div>
               </div>
             </div>
@@ -649,10 +681,10 @@ watch(tabItems, (items) => {
                 }}
               </span>
             </div>
-          </Card>
+          </UCard>
           <div class="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <div class="grid min-w-0 gap-5">
-              <Card accent="blue" class="min-w-0 rounded-2xl">
+              <UCard :class="portalCardClass({ accent: 'blue' })">
                 <ProfileEditor
                   :profile="profile"
                   :busy="saving"
@@ -662,7 +694,7 @@ watch(tabItems, (items) => {
                   @save="save"
                   @reload="load"
                 />
-              </Card>
+              </UCard>
               <ProfileDetailsCard
                 v-if="client && session && controller"
                 :key="'details-' + profile.id"
@@ -689,8 +721,8 @@ watch(tabItems, (items) => {
         </div>
       </template>
       <template #contracts><ContractsWorkspace embedded /></template>
-    </Tabs>
-    <Dialog
+    </UTabs>
+    <UModal
       v-if="avatarDialogOpen && client && session && controller"
       :open="avatarDialogOpen"
       :title="word('Profilbild bearbeiten', 'Edit profile picture')"
@@ -700,108 +732,125 @@ watch(tabItems, (items) => {
           'Upload a new profile picture or hide your current image.',
         )
       "
-      class="w-[min(32rem,calc(100%-2rem))]"
+      :ui="{ content: 'w-[min(32rem,calc(100%-2rem))] max-w-none' }"
       @update:open="avatarDialogOpen = $event"
     >
-      <ProfileAvatar :key="profile.id" :ctx="{ client, session, permissions, signal: controller.signal }" />
-    </Dialog>
-    <Dialog
+      <template #body>
+        <ProfileAvatar :key="profile.id" :ctx="{ client, session, permissions, signal: controller.signal }" />
+      </template>
+    </UModal>
+    <UModal
       v-if="passportOpen"
       :open="passportOpen"
       title="Qualifikationspass"
       description="Signierter Stand deiner hinterlegten und bestätigten Qualifikationen."
-      class="w-[min(46rem,calc(100%-2rem))]"
+      :ui="{ content: 'w-[min(46rem,calc(100%-2rem))] max-w-none' }"
       @update:open="!$event && closePassport()"
     >
-      <div class="grid gap-4 text-sm">
-        <AsyncState v-if="passportLoading" state="loading" />
-        <AsyncState v-else-if="passportError" :state="passportError" @retry="openPassport" />
-        <template v-else-if="passportData">
-          <div class="grid gap-1.5 rounded-xl border border-hairline bg-surface-muted/35 p-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <strong class="font-semibold wrap-anywhere">
-                {{ passportData.data.display_name || profile.display_name }}
-              </strong>
-              <time class="text-xs text-muted-foreground tabular-nums" :datetime="passportData.issued_at">
-                Stand: {{ formatDateTimeDe(passportData.issued_at) }}
-              </time>
-            </div>
-            <p class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground break-all">
-              <span>SHA-256: <code>{{ passportData.hash }}</code></span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                class="size-6 shrink-0 rounded-full"
-                aria-label="SHA-256-Prüfsumme kopieren"
-                @click="copyPassportHash"
-              >
-                <Check v-if="copiedHash" class="size-3" aria-hidden="true" />
-                <Copy v-else class="size-3" aria-hidden="true" />
-              </Button>
-            </p>
-            <p v-if="passportData.data.self_declared.languages.length" class="text-xs text-muted-foreground">
-              Sprachen: {{ passportData.data.self_declared.languages.join(', ') }}
-            </p>
-          </div>
-          <div
-            v-if="passportData.data.qualifications.length"
-            class="flex flex-wrap gap-1.5"
-            role="group"
-            aria-label="Qualifikationsstatus filtern"
-          >
-            <Button
-              v-for="opt in passportFilterOptions"
-              :key="opt.value"
-              type="button"
-              size="sm"
-              shape="pill"
-              :variant="passportStatusFilter === opt.value ? 'default' : 'outline'"
-              :aria-pressed="passportStatusFilter === opt.value"
-              @click="passportStatusFilter = opt.value"
-            >
-              {{ opt.label }}
-            </Button>
-          </div>
-          <AsyncState
-            v-if="!passportData.data.qualifications.length"
-            state="empty"
-            message="Keine Qualifikationen im Pass enthalten."
-          />
-          <AsyncState
-            v-else-if="!filteredPassportQualifications.length"
-            state="empty"
-            message="Keine Qualifikationen entsprechen dem gewählten Status."
-          />
-          <ul v-else class="divide-y divide-hairline/80 rounded-xl border border-hairline">
-            <li
-              v-for="item in filteredPassportQualifications"
-              :key="item.topic_id"
-              class="flex flex-wrap items-center justify-between gap-2 p-3"
-            >
-              <div class="min-w-0">
-                <p class="font-medium wrap-anywhere">
-                  {{ item.label_de || item.label_en || item.topic_id }}
-                  {{ item.archived ? '(archiviert)' : '' }}
-                </p>
-                <p v-if="item.valid_until" class="text-xs text-muted-foreground tabular-nums">
-                  Gültig bis {{ formatDateDe(item.valid_until) }}
-                </p>
+      <template #body>
+        <div class="grid gap-4 text-sm">
+          <AsyncState v-if="passportLoading" state="loading" />
+          <AsyncState v-else-if="passportError" :state="passportError" @retry="openPassport" />
+          <template v-else-if="passportData">
+            <div class="grid gap-1.5 rounded-xl border border-hairline bg-surface-muted/35 p-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <strong class="font-semibold wrap-anywhere">
+                  {{ passportData.data.display_name || profile.display_name }}
+                </strong>
+                <time class="text-xs text-muted-foreground tabular-nums" :datetime="passportData.issued_at">
+                  Stand: {{ formatDateTimeDe(passportData.issued_at) }}
+                </time>
               </div>
-              <Badge
-                :variant="
-                  item.status === 'verified' ? 'success' : item.status === 'expired' ? 'danger' : 'warning'
-                "
+              <p class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground break-all">
+                <span>SHA-256: <code>{{ passportData.hash }}</code></span>
+                <UButton
+                  type="button"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  square
+                  :icon="copiedHash ? 'i-lucide-check' : 'i-lucide-copy'"
+                  class="size-6 min-h-6 shrink-0 rounded-full p-0"
+                  aria-label="SHA-256-Prüfsumme kopieren"
+                  @click="copyPassportHash"
+                />
+              </p>
+              <p
+                v-if="passportData.data.self_declared.languages.length"
+                class="text-xs text-muted-foreground"
               >
-                {{ passportStatusLabels[item.status] }}
-              </Badge>
-            </li>
-          </ul>
-        </template>
-      </div>
+                Sprachen: {{ passportData.data.self_declared.languages.join(', ') }}
+              </p>
+            </div>
+            <div
+              v-if="passportData.data.qualifications.length"
+              class="flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="Qualifikationsstatus filtern"
+            >
+              <UButton
+                v-for="opt in passportFilterOptions"
+                :key="opt.value"
+                type="button"
+                size="sm"
+                class="rounded-full"
+                :color="passportStatusFilter === opt.value ? 'primary' : 'neutral'"
+                :variant="passportStatusFilter === opt.value ? 'solid' : 'outline'"
+                :aria-pressed="passportStatusFilter === opt.value"
+                @click="passportStatusFilter = opt.value"
+              >
+                {{ opt.label }}
+              </UButton>
+            </div>
+            <AsyncState
+              v-if="!passportData.data.qualifications.length"
+              state="empty"
+              message="Keine Qualifikationen im Pass enthalten."
+            />
+            <AsyncState
+              v-else-if="!filteredPassportQualifications.length"
+              state="empty"
+              message="Keine Qualifikationen entsprechen dem gewählten Status."
+            />
+            <ul v-else class="divide-y divide-hairline/80 rounded-xl border border-hairline">
+              <li
+                v-for="item in filteredPassportQualifications"
+                :key="item.topic_id"
+                class="flex flex-wrap items-center justify-between gap-2 p-3"
+              >
+                <div class="min-w-0">
+                  <p class="font-medium wrap-anywhere">
+                    {{ item.label_de || item.label_en || item.topic_id }}
+                    {{ item.archived ? '(archiviert)' : '' }}
+                  </p>
+                  <p v-if="item.valid_until" class="text-xs text-muted-foreground tabular-nums">
+                    Gültig bis {{ formatDateDe(item.valid_until) }}
+                  </p>
+                </div>
+                <UBadge
+                  :color="
+                    item.status === 'verified' ? 'success' : item.status === 'expired' ? 'error' : 'warning'
+                  "
+                  variant="soft"
+                >
+                  {{ passportStatusLabels[item.status] }}
+                </UBadge>
+              </li>
+            </ul>
+          </template>
+        </div>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" shape="pill" @click="closePassport">Schließen</Button>
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            @click="closePassport"
+          >
+            Schließen
+          </UButton>
           <ExportButton
             v-if="passportData"
             format="csv"
@@ -810,102 +859,118 @@ watch(tabItems, (items) => {
           >
             CSV exportieren
           </ExportButton>
-          <Button v-if="passportData" type="button" variant="brand" shape="pill" @click="exportPassportJson">
-            <Download class="size-4" aria-hidden="true" />
+          <UButton
+            v-if="passportData"
+            type="button"
+            color="primary"
+            variant="solid"
+            icon="i-lucide-download"
+            class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+            @click="exportPassportJson"
+          >
             JSON exportieren
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
-    <Dialog
+    </UModal>
+    <UModal
       v-if="historyOpen"
       :open="historyOpen"
       title="Qualifikationsverlauf"
       description="Prüf- und Änderungsprotokoll je Thema."
-      class="w-[min(42rem,calc(100%-2rem))]"
+      :ui="{ content: 'w-[min(42rem,calc(100%-2rem))] max-w-none' }"
       @update:open="!$event && closeHistory()"
     >
-      <div class="grid gap-3 text-sm">
-        <AsyncState v-if="historyTopicsLoading" state="loading" />
-        <AsyncState
-          v-else-if="historyError && !historyTopics.length"
-          :state="historyError"
-          @retry="openHistory(historyTopicId || undefined)"
-        />
-        <AsyncState
-          v-else-if="!historyTopics.length"
-          state="empty"
-          message="Noch keine Qualifikationen hinterlegt."
-        />
-        <template v-else>
-          <Select
-            v-model="historyTopicId"
-            aria-label="Qualifikation auswählen"
-            :disabled="historyLoading"
-            @update:model-value="(val) => val && loadHistoryEntries(String(val), false)"
-          >
-            <option v-for="topic in historyTopics" :key="topic.id" :value="topic.id">
-              {{ topic.title }}{{ topic.archived ? ' (archiviert)' : '' }}
-            </option>
-          </Select>
-          <AsyncState v-if="historyLoading && !historyItems.length" state="loading" />
+      <template #body>
+        <div class="grid gap-3 text-sm">
+          <AsyncState v-if="historyTopicsLoading" state="loading" />
           <AsyncState
-            v-else-if="historyError && !historyItems.length"
+            v-else-if="historyError && !historyTopics.length"
             :state="historyError"
-            @retry="loadHistoryEntries(historyTopicId, false)"
+            @retry="openHistory(historyTopicId || undefined)"
           />
           <AsyncState
-            v-else-if="!historyItems.length"
+            v-else-if="!historyTopics.length"
             state="empty"
-            message="Noch keine Verlaufseinträge für dieses Thema."
+            message="Noch keine Qualifikationen hinterlegt."
           />
-          <ul
-            v-else
-            class="divide-y divide-hairline/80 rounded-xl border border-hairline bg-surface-muted/30"
-          >
-            <li v-for="entry in historyItems" :key="entry.id" class="grid gap-1.5 p-3">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-2">
-                  <Badge
-                    :variant="entry.verified ? 'success' : entry.verified === false ? 'warning' : 'outline'"
-                  >
-                    {{ historyActionLabels[entry.action] ?? entry.action }}
-                  </Badge>
-                  <span class="text-xs text-muted-foreground tabular-nums">v{{ entry.version }}</span>
+          <template v-else>
+            <USelect
+              :model-value="historyTopicId || undefined"
+              :items="historyTopicItems"
+              value-key="value"
+              label-key="label"
+              aria-label="Qualifikation auswählen"
+              :disabled="historyLoading"
+              class="w-full"
+              @update:model-value="onHistoryTopicChange"
+            />
+            <AsyncState v-if="historyLoading && !historyItems.length" state="loading" />
+            <AsyncState
+              v-else-if="historyError && !historyItems.length"
+              :state="historyError"
+              @retry="loadHistoryEntries(historyTopicId, false)"
+            />
+            <AsyncState
+              v-else-if="!historyItems.length"
+              state="empty"
+              message="Noch keine Verlaufseinträge für dieses Thema."
+            />
+            <ul
+              v-else
+              class="divide-y divide-hairline/80 rounded-xl border border-hairline bg-surface-muted/30"
+            >
+              <li v-for="entry in historyItems" :key="entry.id" class="grid gap-1.5 p-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <UBadge
+                      :color="entry.verified ? 'success' : entry.verified === false ? 'warning' : 'neutral'"
+                      :variant="entry.verified === null ? 'outline' : 'soft'"
+                    >
+                      {{ historyActionLabels[entry.action] ?? entry.action }}
+                    </UBadge>
+                    <span class="text-xs text-muted-foreground tabular-nums">v{{ entry.version }}</span>
+                  </div>
+                  <time class="text-xs text-muted-foreground tabular-nums" :datetime="entry.created_at">
+                    {{ formatDateTimeDe(entry.created_at) }}
+                  </time>
                 </div>
-                <time class="text-xs text-muted-foreground tabular-nums" :datetime="entry.created_at">
-                  {{ formatDateTimeDe(entry.created_at) }}
-                </time>
-              </div>
-              <p v-if="entry.actor_name" class="text-xs text-muted-foreground wrap-anywhere">
-                Durch: {{ entry.actor_name }}
-              </p>
-              <p v-if="entry.valid_until" class="text-xs text-muted-foreground tabular-nums">
-                Gültig bis: {{ formatDateTimeDe(entry.valid_until) }}
-              </p>
-              <p v-if="entry.basis" class="text-xs wrap-anywhere">{{ entry.basis }}</p>
-            </li>
-          </ul>
-          <Alert v-if="historyError && historyItems.length" tone="destructive">
-            Weitere Einträge konnten nicht geladen werden.
-          </Alert>
-          <Button
-            v-if="historyMore"
-            type="button"
-            variant="outline"
-            size="sm"
-            shape="pill"
-            class="justify-self-start"
-            :disabled="historyLoading"
-            @click="loadHistoryEntries(historyTopicId, true)"
-          >
-            {{ historyLoading ? 'Wird geladen …' : 'Ältere Einträge laden' }}
-          </Button>
-        </template>
-      </div>
+                <p v-if="entry.actor_name" class="text-xs text-muted-foreground wrap-anywhere">
+                  Durch: {{ entry.actor_name }}
+                </p>
+                <p v-if="entry.valid_until" class="text-xs text-muted-foreground tabular-nums">
+                  Gültig bis: {{ formatDateTimeDe(entry.valid_until) }}
+                </p>
+                <p v-if="entry.basis" class="text-xs wrap-anywhere">{{ entry.basis }}</p>
+              </li>
+            </ul>
+            <UAlert
+              v-if="historyError && historyItems.length"
+              role="alert"
+              color="error"
+              variant="subtle"
+              title="Weitere Einträge konnten nicht geladen werden."
+            />
+            <UButton
+              v-if="historyMore"
+              type="button"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              class="justify-self-start rounded-full"
+              :disabled="historyLoading"
+              @click="loadHistoryEntries(historyTopicId, true)"
+            >
+              {{ historyLoading ? 'Wird geladen …' : 'Ältere Einträge laden' }}
+            </UButton>
+          </template>
+        </div>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" shape="pill" @click="closeHistory">Schließen</Button>
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton type="button" color="neutral" variant="outline" class="rounded-full" @click="closeHistory">
+            Schließen
+          </UButton>
           <ExportButton v-if="historyItems.length" format="csv" @click="exportHistoryCsv">
             CSV exportieren
           </ExportButton>
@@ -914,6 +979,6 @@ watch(tabItems, (items) => {
           </ExportButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </div>
 </template>

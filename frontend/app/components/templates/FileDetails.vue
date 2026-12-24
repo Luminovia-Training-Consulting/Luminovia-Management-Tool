@@ -1,13 +1,7 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { defineAsyncComponent, ref, shallowRef, onScopeDispose, computed } from 'vue'
-import { Check, Copy, Download, Eye, Link } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { downloadDocument, downloadVersion, readDocument } from '~/lib/document-download'
 import { deletionAccess } from '~/lib/entity-removal'
 import { formatDateTimeDe } from '~/lib/format-cache'
@@ -306,36 +300,48 @@ function save() {
       @update:open="(value: boolean) => (previewOpen = value)"
       @download="transfer()"
     />
-    <Dialog
+    <UModal
       v-if="mediaOpen"
       :open="mediaOpen"
       :title="item.original_name"
       :description="`${item.mime_type} · ${fileSize(item.size_bytes)}`"
-      class="max-h-[min(92dvh,56rem)] w-[min(60rem,calc(100%-2rem))]"
+      :ui="{
+        content: 'max-h-[min(92dvh,56rem)] w-[calc(100%-2rem)] sm:max-w-[60rem]',
+        body: 'overflow-y-auto overscroll-contain',
+      }"
       @update:open="(value: boolean) => (mediaOpen = value)"
     >
-      <div class="grid gap-3">
-        <Alert v-if="previewError" tone="destructive">{{ previewError }}</Alert>
-        <p v-else-if="busy && !mediaUrl" role="status" class="py-8 text-center text-muted-foreground">
-          Vorschau wird geladen …
-        </p>
-        <audio v-else-if="mediaKind === 'audio' && mediaUrl" controls :src="mediaUrl" class="w-full" />
-        <video
-          v-else-if="mediaKind === 'video' && mediaUrl"
-          controls
-          :src="mediaUrl"
-          class="max-h-[70dvh] w-full rounded-xl border border-hairline"
-        />
-      </div>
-      <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button v-if="transferable" variant="outline" :disabled="busy" @click="transfer()">
-            <Download aria-hidden="true" />Herunterladen
-          </Button>
-          <Button @click="mediaOpen = false">Schließen</Button>
+      <template #body>
+        <div class="grid gap-3">
+          <UAlert v-if="previewError" color="error" variant="soft" role="alert" :description="previewError" />
+          <p v-else-if="busy && !mediaUrl" role="status" class="py-8 text-center text-muted-foreground">
+            Vorschau wird geladen …
+          </p>
+          <audio v-else-if="mediaKind === 'audio' && mediaUrl" controls :src="mediaUrl" class="w-full" />
+          <video
+            v-else-if="mediaKind === 'video' && mediaUrl"
+            controls
+            :src="mediaUrl"
+            class="max-h-[70dvh] w-full rounded-xl border border-hairline"
+          />
         </div>
       </template>
-    </Dialog>
+      <template #footer>
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            v-if="transferable"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            :disabled="busy"
+            @click="transfer()"
+          >
+            Herunterladen
+          </UButton>
+          <UButton color="primary" variant="solid" @click="mediaOpen = false">Schließen</UButton>
+        </div>
+      </template>
+    </UModal>
     <PermanentDeletionDialog
       v-if="canDelete && deleting"
       :open="deleting"
@@ -350,41 +356,60 @@ function save() {
     <p v-if="message" role="status">{{ message }}</p>
     <template v-if="!mode">
       <div class="flex flex-wrap gap-2">
-        <Button v-if="transferable" :disabled="busy" @click="transfer()"
-          ><Download aria-hidden="true" />Herunterladen</Button
+        <UButton
+          v-if="transferable"
+          color="primary"
+          variant="solid"
+          icon="i-lucide-download"
+          :disabled="busy"
+          @click="transfer()"
+          >Herunterladen</UButton
         >
-        <Button variant="outline" :disabled="busy" @click="copy"
-          ><Link aria-hidden="true" />Link kopieren</Button
+        <UButton color="neutral" variant="outline" icon="i-lucide-link" :disabled="busy" @click="copy"
+          >Link kopieren</UButton
         >
-        <Button v-if="previewable && transferable" variant="outline" :disabled="busy" @click="transfer(true)"
-          ><Eye aria-hidden="true" />Vorschau</Button
+        <UButton
+          v-if="previewable && transferable"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-eye"
+          :disabled="busy"
+          @click="transfer(true)"
+          >Vorschau</UButton
         >
-        <Button
+        <UButton
           v-if="item.personal_version !== undefined"
+          color="neutral"
           variant="outline"
           :disabled="busy"
           @click="mode = 'labels'"
-          >Ordner und Tags</Button
+          >Ordner und Tags</UButton
         >
-        <Button v-if="renamable" variant="outline" :disabled="busy" @click="mode = 'rename'"
-          >Umbenennen</Button
+        <UButton v-if="renamable" color="neutral" variant="outline" :disabled="busy" @click="mode = 'rename'"
+          >Umbenennen</UButton
         >
-        <Button
+        <UButton
           v-if="replacement(ctx, item, teaching)"
+          color="neutral"
           variant="outline"
           :disabled="busy"
           @click="mode = 'replace'"
-          >Neue Version</Button
+          >Neue Version</UButton
         >
-        <Button v-if="archivable" variant="outline" :disabled="busy" @click="mode = 'archive'"
-          >Archivieren</Button
+        <UButton
+          v-if="archivable"
+          color="neutral"
+          variant="outline"
+          :disabled="busy"
+          @click="mode = 'archive'"
+          >Archivieren</UButton
         >
-        <Button v-if="canDelete" variant="destructive" :disabled="busy" @click="deleting = true"
-          >Endgültig löschen</Button
+        <UButton v-if="canDelete" color="error" variant="solid" :disabled="busy" @click="deleting = true"
+          >Endgültig löschen</UButton
         >
       </div>
-      <Button v-if="!history" variant="secondary" :disabled="busy" @click="loadVersions"
-        >Versionen anzeigen</Button
+      <UButton v-if="!history" color="neutral" variant="soft" :disabled="busy" @click="loadVersions"
+        >Versionen anzeigen</UButton
       >
       <section v-else class="grid min-w-0 gap-3">
         <strong>Versionen</strong>
@@ -398,35 +423,42 @@ function save() {
           <span>{{ entry.original_name }} · {{ formatDateTimeDe(entry.created_at) }}</span>
           <div v-if="entry.sha256" class="flex flex-wrap items-center gap-1.5">
             <small class="font-mono text-xs text-muted-foreground">SHA-256 {{ entry.sha256 }}</small>
-            <Button
+            <UButton
               type="button"
+              color="neutral"
               variant="ghost"
-              size="icon"
-              class="size-6 shrink-0 rounded-full"
+              size="xs"
+              square
+              :icon="copiedSha === entry.sha256 ? 'i-lucide-check' : 'i-lucide-copy'"
+              class="size-6 min-h-6 shrink-0 justify-center rounded-full"
               :aria-label="'SHA-256 für Version ' + entry.version + ' kopieren'"
               @click="copySha(entry.sha256)"
-            >
-              <Check v-if="copiedSha === entry.sha256" class="size-3" aria-hidden="true" />
-              <Copy v-else class="size-3" aria-hidden="true" />
-            </Button>
+            />
           </div>
           <div v-if="entry.status === 'clean' && entry.sha256" class="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" :disabled="busy" @click="downloadOld(entry)"
-              >Version {{ entry.version }} laden</Button
+            <UButton color="neutral" variant="outline" size="sm" :disabled="busy" @click="downloadOld(entry)"
+              >Version {{ entry.version }} laden</UButton
             >
-            <Button
+            <UButton
               v-if="previewable"
+              color="neutral"
               variant="outline"
               size="sm"
+              icon="i-lucide-eye"
               :disabled="busy"
               @click="previewVersion(entry)"
-              ><Eye aria-hidden="true" />Vorschau</Button
+              >Vorschau</UButton
             >
           </div>
         </article>
         <InfiniteSentinel v-if="more && !busy && !error" @visible="loadVersions" />
-        <Button v-else-if="more && error" variant="outline" :disabled="busy" @click="loadVersions"
-          >Weitere Versionen erneut laden</Button
+        <UButton
+          v-else-if="more && error"
+          color="neutral"
+          variant="outline"
+          :disabled="busy"
+          @click="loadVersions"
+          >Weitere Versionen erneut laden</UButton
         >
       </section>
     </template>
@@ -440,27 +472,42 @@ function save() {
       />
       <template v-else-if="mode === 'labels'">
         <label class="grid gap-1 text-sm font-medium"
-          >Mein Ordner<Input v-model="folder" maxlength="80"
+          >Mein Ordner<UInput
+            :model-value="folder"
+            maxlength="80"
+            class="w-full"
+            @update:model-value="folder = String($event ?? '')"
         /></label>
         <label class="grid gap-1 text-sm font-medium"
-          >Meine Tags (einer pro Zeile)<Textarea v-model="tags" rows="4"
+          >Meine Tags (einer pro Zeile)<UTextarea
+            :model-value="tags"
+            :rows="4"
+            class="w-full"
+            @update:model-value="tags = String($event ?? '')"
         /></label>
       </template>
       <label v-else-if="mode === 'rename'" class="grid gap-1 text-sm font-medium"
-        >Dateiname<Input v-model="name" maxlength="200"
+        >Dateiname<UInput
+          :model-value="name"
+          maxlength="200"
+          class="w-full"
+          @update:model-value="name = String($event ?? '')"
       /></label>
       <p v-else>
         Diese Datei wird archiviert und aus der aktiven Dateibibliothek entfernt. Persönliche Materialien
         können im Archiv wiederhergestellt werden.
       </p>
-      <Button
+      <UButton
         v-if="mode !== 'replace'"
-        :variant="mode === 'archive' ? 'destructive' : 'default'"
+        :color="mode === 'archive' ? 'error' : 'primary'"
+        variant="solid"
         :disabled="busy"
         @click="save"
-        >{{ mode === 'archive' ? 'Archivierung bestätigen' : 'Speichern' }}</Button
+        >{{ mode === 'archive' ? 'Archivierung bestätigen' : 'Speichern' }}</UButton
       >
-      <Button variant="outline" :disabled="busy" @click="mode = undefined">Abbrechen</Button>
+      <UButton color="neutral" variant="outline" :disabled="busy" @click="mode = undefined"
+        >Abbrechen</UButton
+      >
     </template>
   </div>
 </template>

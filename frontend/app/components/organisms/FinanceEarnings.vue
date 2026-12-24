@@ -1,17 +1,13 @@
 <script setup lang="ts">
-import { FilePlus2 } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import { computed, ref } from 'vue'
 import { money, type FinanceError } from '~/lib/finance'
 import { earningStatus, financeTime, type Earning } from '~/lib/finance-details'
+import { earningTrend, monthLabel } from '~/lib/finance-charts'
+import { portalCardClass } from '~/lib/tones'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import FinanceLineChart from '~/components/atoms/FinanceLineChart.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
-import { earningTrend, monthLabel } from '~/lib/finance-charts'
-import ExportButton from '~/components/atoms/ExportButton.vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Select from '~/components/ui/Select.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{
   rows: Earning[]
@@ -23,6 +19,7 @@ const props = defineProps<{
 defineEmits<{ reconcile: [row: Earning]; retry: []; clear: []; series: [claim: string] }>()
 const limit = ref(25)
 const currencies = computed(() => [...new Set(props.rows.map((row) => row.currency))])
+const currencyItems = computed(() => currencies.value.map((code) => ({ label: code, value: code })))
 const chosenCurrency = ref('')
 const trendCurrency = computed<Earning['currency']>(() =>
   currencies.value.includes(chosenCurrency.value as Earning['currency'])
@@ -43,35 +40,38 @@ function canSubmitInvoice(row: Earning) {
     Date.parse(row.invoice_eligible_at) <= Date.now()
   )
 }
-function stageVariant(stage: Earning['stage']) {
+function stageColor(stage: Earning['stage']): 'success' | 'info' | 'warning' | 'primary' | 'neutral' {
   if (stage === 'paid') return 'success'
   if (stage === 'invoiced') return 'info'
   if (stage === 'review') return 'warning'
-  if (stage === 'completed') return 'default'
-  return 'secondary'
+  if (stage === 'completed') return 'primary'
+  return 'neutral'
 }
-function reviewVariant(status: Earning['invoice_review_status']) {
+function reviewColor(status: Earning['invoice_review_status']): 'success' | 'warning' | 'error' {
   if (status === 'resolved') return 'success'
   if (status === 'pending') return 'warning'
-  return 'destructive'
+  return 'error'
 }
 </script>
 <template>
-  <Card accent="blue" class="space-y-3 rounded-2xl">
+  <UCard :class="portalCardClass({ accent: 'blue' })" :ui="{ body: 'space-y-3' }">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="font-semibold">{{ linked ? 'Auftragshonorar' : 'Honorare' }}</h2>
       <div class="flex flex-wrap items-center gap-2">
         <label v-if="currencies.length > 1" class="flex items-center gap-2 text-xs font-medium">
           <span>Diagrammwährung</span>
-          <Select
+          <USelect
             class="min-h-9 w-24 text-xs"
             :model-value="trendCurrency"
+            :items="currencyItems"
+            value-key="value"
+            label-key="label"
             @update:model-value="chosenCurrency = $event ?? ''"
-          >
-            <option v-for="code in currencies" :key="code" :value="code">{{ code }}</option>
-          </Select>
+          />
         </label>
-        <Button v-if="linked" variant="link" size="sm" @click="$emit('clear')">Alle Honorare</Button>
+        <UButton v-if="linked" color="primary" variant="link" size="sm" @click="$emit('clear')"
+          >Alle Honorare</UButton
+        >
       </div>
     </div>
     <AsyncState v-if="loading" state="loading" />
@@ -102,16 +102,21 @@ function reviewVariant(status: Earning['invoice_review_status']) {
             <span class="font-semibold tabular-nums">{{ money(row.total_amount, row.currency) }}</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <Button v-if="staff" variant="outline" size="sm" @click="$emit('reconcile', row)"
-              >Auftragsabrechnung</Button
+            <UButton v-if="staff" color="neutral" variant="outline" size="sm" @click="$emit('reconcile', row)"
+              >Auftragsabrechnung</UButton
             >
             <ExportButton v-else format="pdf" size="sm" @click="$emit('reconcile', row)"
               >Auftragsbestätigung als PDF</ExportButton
             >
-            <Button v-if="staff" variant="outline" size="sm" @click="$emit('series', row.claim_id)"
-              >Teil- und Schlussrechnungen</Button
+            <UButton
+              v-if="staff"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              @click="$emit('series', row.claim_id)"
+              >Teil- und Schlussrechnungen</UButton
             >
-            <Badge :variant="stageVariant(row.stage)">{{ earningStatus[row.stage] }}</Badge>
+            <UBadge :color="stageColor(row.stage)" variant="subtle">{{ earningStatus[row.stage] }}</UBadge>
             <RouterLink
               v-if="row.invoice_id"
               class="text-primary underline"
@@ -123,15 +128,18 @@ function reviewVariant(status: Earning['invoice_review_status']) {
               }"
               >Rechnung anzeigen</RouterLink
             >
-            <Button v-else-if="!staff && canSubmitInvoice(row)" as-child size="sm">
-              <RouterLink :to="{ path: '/finance', query: { invoice: 'new', claim: row.claim_id } }">
-                <FilePlus2 aria-hidden="true" />Rechnung einreichen
-              </RouterLink>
-            </Button>
+            <UButton
+              v-else-if="!staff && canSubmitInvoice(row)"
+              :to="{ path: '/finance', query: { invoice: 'new', claim: row.claim_id } }"
+              icon="i-lucide-file-plus-2"
+              size="sm"
+            >
+              Rechnung einreichen
+            </UButton>
           </div>
           <div v-if="row.invoice_review_required" class="flex flex-wrap items-center gap-2">
             <span class="text-muted-foreground">Abrechnungsprüfung</span>
-            <Badge :variant="reviewVariant(row.invoice_review_status)">
+            <UBadge :color="reviewColor(row.invoice_review_status)" variant="subtle">
               {{
                 row.invoice_review_status === 'resolved'
                   ? 'abgeschlossen'
@@ -139,7 +147,7 @@ function reviewVariant(status: Earning['invoice_review_status']) {
                     ? 'läuft'
                     : 'erforderlich'
               }}
-            </Badge>
+            </UBadge>
           </div>
           <p v-else-if="row.invoice_eligible_at && (row.stage === 'expected' || row.stage === 'completed')">
             Abrechenbar ab {{ financeTime(row.invoice_eligible_at) }}
@@ -149,5 +157,5 @@ function reviewVariant(status: Earning['invoice_review_status']) {
       </ul>
       <InfiniteSentinel v-if="rows.length > limit" @visible="limit += 25" />
     </template>
-  </Card>
+  </UCard>
 </template>

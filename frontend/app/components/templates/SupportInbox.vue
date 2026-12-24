@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { RefreshCw, SlidersHorizontal, UserCheck } from 'lucide-vue-next'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { useRoute, useRouter } from '#app'
 import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { adminFailure } from '~/lib/admin'
@@ -15,6 +14,8 @@ import {
   swrPortalQuery,
 } from '~/lib/query-client'
 import { scopedRpc } from '~/lib/scoped-rpc'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import {
   availableStatusTargets,
   categories,
@@ -28,15 +29,6 @@ import {
   type Cursor,
   type Inbox,
 } from '~/lib/support'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Popover from '~/components/ui/Popover.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import ActiveFilterChips, { type ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -255,6 +247,29 @@ const assigneeOptions = computed(() => {
   }
   return [...names].sort((a, b) => a.localeCompare(b, 'de'))
 })
+const statusFilterItems = [
+  selectItem('Alle Status', ''),
+  ...Object.entries(choices).map(([value, label]) => selectItem(label, value)),
+]
+const categoryFilterItems = [
+  selectItem('Alle Kategorien', ''),
+  ...Object.entries(categories).map(([value, label]) => selectItem(label, value)),
+]
+const priorityFilterItems = [
+  selectItem('Alle Prioritäten', ''),
+  ...Object.entries(priorities).map(([value, label]) => selectItem(label, value)),
+]
+const priorityItems = Object.entries(priorities).map(([value, label]) => selectItem(label, value))
+const assigneeFilterItems = computed(() => [
+  selectItem('Alle Zuständigen', ''),
+  selectItem('Nicht zugewiesen', '__unassigned__'),
+  ...assigneeOptions.value.map((name) => selectItem(name, name)),
+])
+const sortFilterItems = [
+  selectItem('Zuletzt aktualisiert', 'updated'),
+  selectItem('Priorität (höchste zuerst)', 'priority'),
+  selectItem('Titel (A–Z)', 'title'),
+]
 
 const visibleItems = computed(() => {
   const items = data.value?.items ?? []
@@ -312,6 +327,23 @@ const eligibleReopenRows = computed(() =>
 const triageStatusOptions = computed(() =>
   triageTarget.value ? availableStatusTargets(props.ctx, triageTarget.value) : [],
 )
+const triageStatusItems = computed(() =>
+  triageStatusOptions.value.map((option) =>
+    selectItem(`${states[option.status]}${option.override ? ' (Admin-Überschreibung)' : ''}`, option.status),
+  ),
+)
+const bulkStatusItems = computed(() =>
+  bulkStatusChoices.value.map((option) =>
+    selectItem(
+      `${states[option.status]}${option.overrideEligible ? ' (inkl. Admin-Überschreibung)' : ''}`,
+      option.status,
+    ),
+  ),
+)
+const bulkAssigneeItems = computed(() => [
+  selectItem('Nicht zugewiesen', ''),
+  ...props.ctx.context.staff.map((member) => selectItem(member.name, member.id)),
+])
 const triageSelectedIsOverride = computed(() =>
   triageTarget.value ? needsAdminOverride(triageTarget.value.status, triageStatus.value) : false,
 )
@@ -665,16 +697,19 @@ const empty = computed(() => {
   if (status) return `Keine Tickets mit dem Status „${choices[status]}“.`
   return 'Es gibt noch keine Tickets.'
 })
-function statusVariant(state: keyof typeof states) {
-  if (state === 'resolved') return 'success'
-  if (state === 'closed') return 'secondary'
-  if (state === 'waiting_for_user') return 'warning'
-  if (state === 'in_progress') return 'info'
-  return 'default'
+function statusBadge(state: keyof typeof states): {
+  color: 'success' | 'neutral' | 'warning' | 'info' | 'primary'
+  variant: 'subtle' | 'soft'
+} {
+  if (state === 'resolved') return { color: 'success', variant: 'subtle' }
+  if (state === 'closed') return { color: 'neutral', variant: 'soft' }
+  if (state === 'waiting_for_user') return { color: 'warning', variant: 'subtle' }
+  if (state === 'in_progress') return { color: 'info', variant: 'subtle' }
+  return { color: 'primary', variant: 'subtle' }
 }
 </script>
 <template>
-  <Disclosure
+  <PortalDisclosure
     v-if="ctx.staff && ctx.context.report.length"
     trigger-class="py-2.5 text-sm font-medium"
     label="Auswertung nach Kategorie"
@@ -687,22 +722,22 @@ function statusVariant(state: keyof typeof states) {
         >
       </li>
     </ul>
-  </Disclosure>
-  <Card accent="pink" class="grid gap-2.5 rounded-2xl p-3 sm:p-4">
+  </PortalDisclosure>
+  <UCard :class="portalCardClass({ accent: 'pink' })" :ui="{ body: 'grid gap-2.5 p-3 sm:p-4' }">
     <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Statusübersicht">
-      <Button
+      <UButton
         v-for="pill in summaryPills"
         :key="pill.value || 'all'"
         type="button"
         size="sm"
-        shape="pill"
-        :variant="draft.status === pill.value ? 'default' : 'outline'"
+        :color="draft.status === pill.value ? 'primary' : 'neutral'"
+        :variant="draft.status === pill.value ? 'solid' : 'outline'"
         :aria-pressed="draft.status === pill.value"
-        class="h-7 px-2.5 text-xs tabular-nums"
+        class="min-h-0 h-7 rounded-full px-2.5 text-xs tabular-nums"
         @click="draft.status = pill.value"
       >
         {{ pill.label }}<template v-if="pill.count !== undefined">: {{ pill.count }}</template>
-      </Button>
+      </UButton>
     </div>
     <form
       class="flex flex-wrap items-center gap-2"
@@ -717,169 +752,251 @@ function statusVariant(state: keyof typeof states) {
         maxlength="200"
         placeholder="Tickets suchen"
       />
-      <Popover v-model:open="filterOpen" align="end" class="w-80">
-        <template #trigger>
-          <Button
-            type="button"
-            :variant="popoverFilterCount > 0 ? 'tinted' : 'outline'"
-            size="sm"
-            shape="pill"
-            class="shrink-0 gap-1.5"
-            :aria-expanded="filterOpen"
+      <UPopover
+        v-model:open="filterOpen"
+        :content="{ align: 'end', side: 'bottom', sideOffset: 6 }"
+        :ui="{ content: 'w-80 max-w-[calc(100vw-2rem)] p-4' }"
+      >
+        <UButton
+          type="button"
+          :color="popoverFilterCount > 0 ? 'primary' : 'neutral'"
+          :variant="popoverFilterCount > 0 ? 'soft' : 'outline'"
+          size="sm"
+          icon="i-lucide-sliders-horizontal"
+          class="shrink-0 gap-1.5 rounded-full"
+          :aria-expanded="filterOpen"
+        >
+          Filter
+          <UBadge
+            v-if="popoverFilterCount > 0"
+            color="info"
+            variant="subtle"
+            class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
           >
-            <SlidersHorizontal class="size-4" aria-hidden="true" />
-            Filter
-            <Badge
-              v-if="popoverFilterCount > 0"
-              variant="info"
-              class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
-            >
-              {{ popoverFilterCount }}
-            </Badge>
-          </Button>
-        </template>
-        <div class="grid gap-3">
-          <div class="flex items-center justify-between">
-            <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
-            <Button
-              v-if="filtered"
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="h-auto px-2 py-1 text-xs"
-              @click="reset"
-            >
-              Zurücksetzen
-            </Button>
+            {{ popoverFilterCount }}
+          </UBadge>
+        </UButton>
+        <template #content>
+          <div class="grid gap-3">
+            <div class="flex items-center justify-between">
+              <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
+              <UButton
+                v-if="filtered"
+                type="button"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                class="min-h-0 h-auto px-2 py-1 text-xs"
+                @click="reset"
+              >
+                Zurücksetzen
+              </UButton>
+            </div>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Status
+              <USelect
+                :model-value="toSelectValue(draft.status)"
+                :items="statusFilterItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Status"
+                class="w-full"
+                @update:model-value="draft.status = fromSelectValue($event)"
+              />
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Kategorie
+              <USelect
+                :model-value="toSelectValue(categoryFilter)"
+                :items="categoryFilterItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Kategorie filtern"
+                class="w-full"
+                @update:model-value="categoryFilter = fromSelectValue($event)"
+              />
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Priorität
+              <USelect
+                :model-value="toSelectValue(priorityFilter)"
+                :items="priorityFilterItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Priorität filtern"
+                class="w-full"
+                @update:model-value="priorityFilter = fromSelectValue($event)"
+              />
+            </label>
+            <label v-if="ctx.staff" class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Zuständige Person
+              <USelect
+                :model-value="toSelectValue(assigneeFilter)"
+                :items="assigneeFilterItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Zuweisung filtern"
+                class="w-full"
+                @update:model-value="assigneeFilter = fromSelectValue($event)"
+              />
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Sortierung
+              <USelect
+                :model-value="sortBy"
+                :items="sortFilterItems"
+                value-key="value"
+                label-key="label"
+                aria-label="Sortierung"
+                class="w-full"
+                @update:model-value="sortBy = String($event ?? 'updated') as 'updated' | 'priority' | 'title'"
+              />
+            </label>
           </div>
-          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-            Status
-            <Select v-model="draft.status" aria-label="Status">
-              <option value="">Alle Status</option>
-              <option v-for="(label, key) in choices" :key="key" :value="key">{{ label }}</option>
-            </Select>
-          </label>
-          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-            Kategorie
-            <Select v-model="categoryFilter" aria-label="Kategorie filtern">
-              <option value="">Alle Kategorien</option>
-              <option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option>
-            </Select>
-          </label>
-          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-            Priorität
-            <Select v-model="priorityFilter" aria-label="Priorität filtern">
-              <option value="">Alle Prioritäten</option>
-              <option v-for="(label, key) in priorities" :key="key" :value="key">{{ label }}</option>
-            </Select>
-          </label>
-          <label v-if="ctx.staff" class="grid gap-1 text-xs font-medium text-muted-foreground">
-            Zuständige Person
-            <Select v-model="assigneeFilter" aria-label="Zuweisung filtern">
-              <option value="">Alle Zuständigen</option>
-              <option value="__unassigned__">Nicht zugewiesen</option>
-              <option v-for="name in assigneeOptions" :key="name" :value="name">{{ name }}</option>
-            </Select>
-          </label>
-          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-            Sortierung
-            <Select v-model="sortBy" aria-label="Sortierung">
-              <option value="updated">Zuletzt aktualisiert</option>
-              <option value="priority">Priorität (höchste zuerst)</option>
-              <option value="title">Titel (A–Z)</option>
-            </Select>
-          </label>
-        </div>
-      </Popover>
-      <Button
+        </template>
+      </UPopover>
+      <UButton
         v-if="visibleItems.length"
         type="button"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="bulkBusy"
         @click="exportCsv"
       >
         {{ selectedIds.size ? `CSV (${selectedIds.size})` : 'CSV' }}
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="visibleItems.length"
         type="button"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="bulkBusy"
         @click="exportJson"
       >
         {{ selectedIds.size ? `JSON (${selectedIds.size})` : 'JSON' }}
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         type="button"
-        variant="tinted"
-        size="icon-sm"
-        shape="pill"
+        color="primary"
+        variant="soft"
+        size="sm"
+        square
+        icon="i-lucide-refresh-cw"
+        class="rounded-full"
         aria-label="Tickets aktualisieren"
         :disabled="busy || bulkBusy"
         @click="load(stack, true)"
-      >
-        <RefreshCw aria-hidden="true" />
-      </Button>
+      />
     </form>
     <ActiveFilterChips :chips="activeFilterChips" @remove="removeChip" @reset="reset" />
     <div v-if="canBulkManage && visibleItems.length" class="flex flex-wrap items-center gap-2 pt-0.5">
-      <Button
+      <UButton
         v-if="!allSelected"
+        type="button"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="bulkBusy"
         @click="selectAll"
-        >Alle auswählen</Button
+        >Alle auswählen</UButton
       >
       <template v-if="selectedIds.size">
         <span class="text-xs font-medium text-muted-foreground tabular-nums"
           >{{ selectedIds.size }} ausgewählt</span
         >
-        <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('status')"
-          >Status ändern</Button
-        >
-        <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('priority')"
-          >Priorität ändern</Button
-        >
-        <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('assign')"
-          >Zuweisen</Button
-        >
-        <Button
-          v-if="eligibleReopenRows.length"
+        <UButton
+          type="button"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          class="rounded-full"
+          :disabled="bulkBusy"
+          @click="openBulk('status')"
+          >Status ändern</UButton
+        >
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
+          :disabled="bulkBusy"
+          @click="openBulk('priority')"
+          >Priorität ändern</UButton
+        >
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
+          :disabled="bulkBusy"
+          @click="openBulk('assign')"
+          >Zuweisen</UButton
+        >
+        <UButton
+          v-if="eligibleReopenRows.length"
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
           :disabled="bulkBusy"
           @click="openBulk('reopen')"
-          >Erneut öffnen</Button
+          >Erneut öffnen</UButton
         >
-        <Button variant="destructive" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('delete')"
-          >Löschen</Button
+        <UButton
+          type="button"
+          color="error"
+          variant="solid"
+          size="sm"
+          class="rounded-full"
+          :disabled="bulkBusy"
+          @click="openBulk('delete')"
+          >Löschen</UButton
         >
-        <Button variant="ghost" size="sm" shape="pill" :disabled="bulkBusy" @click="clearSelection"
-          >Auswahl leeren</Button
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          class="rounded-full"
+          :disabled="bulkBusy"
+          @click="clearSelection"
+          >Auswahl leeren</UButton
         >
       </template>
     </div>
-  </Card>
-  <Alert v-if="bulkMessage" tone="success">{{ bulkMessage }}</Alert>
-  <Alert v-if="bulkError" tone="destructive">{{ bulkError }}</Alert>
+  </UCard>
+  <UAlert v-if="bulkMessage" color="success" variant="subtle" role="status" :title="bulkMessage" />
+  <UAlert v-if="bulkError" color="error" variant="subtle" role="alert" :title="bulkError" />
   <AsyncState v-if="error" :state="error" @retry="load(stack, true)" />
   <AsyncState v-else-if="!data" state="loading" variant="rows" :count="5" />
   <div v-else-if="!visibleItems.length" class="grid justify-items-center gap-2">
     <AsyncState state="empty" :message="empty" />
-    <Button v-if="filtered" variant="outline" shape="pill" @click="reset">Filter zurücksetzen</Button>
+    <UButton
+      v-if="filtered"
+      type="button"
+      color="neutral"
+      variant="outline"
+      class="rounded-full"
+      @click="reset"
+      >Filter zurücksetzen</UButton
+    >
   </div>
-  <Card
+  <UCard
     v-else
-    accent="pink"
-    class="min-w-0 overflow-hidden rounded-2xl p-0 transition-opacity"
-    :class="{ 'opacity-60': busy || bulkBusy }"
+    :class="[
+      'overflow-hidden transition-opacity',
+      portalCardClass({ accent: 'pink' }),
+      { 'opacity-60': busy || bulkBusy },
+    ]"
+    :ui="{ body: 'p-0' }"
     :aria-busy="busy || bulkBusy"
     ><ul class="divide-y divide-hairline/80">
       <li
@@ -887,7 +1004,7 @@ function statusVariant(state: keyof typeof states) {
         :key="item.id"
         class="list-row-virtual flex flex-wrap items-center gap-2 pe-3"
       >
-        <Checkbox
+        <UCheckbox
           v-if="canBulkManage"
           :model-value="selectedIds.has(item.id)"
           :disabled="bulkBusy"
@@ -895,92 +1012,106 @@ function statusVariant(state: keyof typeof states) {
           class="ms-4 shrink-0"
           @update:model-value="toggleSelect(item.id)"
         />
-        <Button
-          as-child
+        <UButton
+          :to="{
+            path: base + '/' + item.id,
+            query: { q: applied.search || undefined, status: applied.status },
+          }"
+          color="neutral"
           variant="ghost"
           class="h-auto min-w-52 flex-1 justify-start rounded-none p-4 text-left whitespace-normal"
         >
-          <NuxtLink
-            :to="{
-              path: base + '/' + item.id,
-              query: { q: applied.search || undefined, status: applied.status },
-            }"
-          >
-            <span class="grid min-w-0 flex-1 gap-1 wrap-anywhere"
-              ><strong class="font-display">{{ item.title }}</strong>
-              <span class="text-xs font-normal text-muted-foreground tabular-nums"
-                >{{ item.requester_name }} · {{ categories[item.category] }} ·
-                {{ priorities[item.priority] }} · {{ formatDateTimeDe(item.updated_at) }}</span
-              >
-              <span v-if="ctx.staff && item.assigned_name" class="text-xs text-muted-foreground">{{
-                item.assigned_name
-              }}</span> </span
-            ><Badge :variant="statusVariant(item.status)">{{ states[item.status] }}</Badge>
-          </NuxtLink></Button
-        >
+          <span class="grid min-w-0 flex-1 gap-1 wrap-anywhere"
+            ><strong class="font-display">{{ item.title }}</strong>
+            <span class="text-xs font-normal text-muted-foreground tabular-nums"
+              >{{ item.requester_name }} · {{ categories[item.category] }} · {{ priorities[item.priority] }} ·
+              {{ formatDateTimeDe(item.updated_at) }}</span
+            >
+            <span v-if="ctx.staff && item.assigned_name" class="text-xs text-muted-foreground">{{
+              item.assigned_name
+            }}</span> </span
+          ><UBadge :color="statusBadge(item.status).color" :variant="statusBadge(item.status).variant">{{
+            states[item.status]
+          }}</UBadge>
+        </UButton>
         <div
           v-if="canBulkManage"
           class="flex flex-wrap items-center gap-1.5 ps-4 pb-3 sm:ps-0 sm:pb-0"
           role="group"
           :aria-label="'Schnellbearbeitung: ' + item.title"
         >
-          <Button
+          <UButton
             v-if="canAssignSelf && !isAssignedToMe(item)"
             type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-user-check"
+            class="rounded-full"
             :disabled="bulkBusy || Boolean(triageBusyId)"
             @click="assignToMe(item)"
           >
-            <UserCheck class="size-3.5" aria-hidden="true" />
             Mir zuweisen
-          </Button>
-          <Select
+          </UButton>
+          <USelect
             :model-value="item.priority"
+            :items="priorityItems"
+            value-key="value"
+            label-key="label"
             :disabled="bulkBusy || Boolean(triageBusyId)"
             :aria-label="'Priorität ändern: ' + item.title"
-            class="h-8 w-28 text-xs"
-            @update:model-value="changeRowPriority(item, $event)"
-          >
-            <option v-for="(label, key) in priorities" :key="key" :value="key">{{ label }}</option>
-          </Select>
-          <Button
+            class="min-h-0 h-8 w-28 text-xs"
+            @update:model-value="changeRowPriority(item, $event ? String($event) : undefined)"
+          />
+          <UButton
             v-if="availableStatusTargets(ctx, item).length"
             type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            class="rounded-full"
             :disabled="bulkBusy || Boolean(triageBusyId)"
             @click="openTriageStatus(item)"
           >
             Status
-          </Button>
+          </UButton>
         </div>
       </li>
-    </ul></Card
+    </ul></UCard
   >
   <div v-if="data" class="flex flex-wrap items-center gap-2">
-    <Button
+    <UButton
+      type="button"
+      color="neutral"
       variant="outline"
-      shape="pill"
+      class="rounded-full"
       :disabled="!stack.length || busy || bulkBusy"
       @click="load(stack.slice(0, -1))"
-      >Zurück</Button
+      >Zurück</UButton
     >
-    <Button variant="tinted" shape="pill" :disabled="busy || bulkBusy" @click="load(stack, true)"
-      >Aktualisieren</Button
+    <UButton
+      type="button"
+      color="primary"
+      variant="soft"
+      class="rounded-full"
+      :disabled="busy || bulkBusy"
+      @click="load(stack, true)"
+      >Aktualisieren</UButton
     >
-    <Button
+    <UButton
+      type="button"
+      color="neutral"
       variant="outline"
-      shape="pill"
+      class="rounded-full"
       :disabled="!data.next_cursor || busy || bulkBusy"
       @click="data.next_cursor && load([...stack, data.next_cursor])"
-      >Weiter</Button
+      >Weiter</UButton
     >
   </div>
-  <Dialog
+  <UModal
     :open="Boolean(triageTarget)"
+    :dismissible="!triageBusyId"
+    :close="!triageBusyId"
     :title="triageTarget ? 'Status ändern: ' + triageTarget.title : 'Status ändern'"
     :description="
       triageTarget
@@ -989,52 +1120,82 @@ function statusVariant(state: keyof typeof states) {
     "
     @update:open="(value: boolean) => !value && (triageTarget = undefined)"
   >
-    <div v-if="triageTarget" class="grid gap-3 text-sm">
-      <label class="grid gap-1 font-medium">
-        Zielstatus
-        <Select v-model="triageStatus" :disabled="Boolean(triageBusyId)">
-          <option v-for="option in triageStatusOptions" :key="option.status" :value="option.status">
-            {{ states[option.status] }}{{ option.override ? ' (Admin-Überschreibung)' : '' }}
-          </option>
-        </Select>
-      </label>
-      <Alert v-if="triageSelectedIsOverride" tone="warning">
-        Dieser Statuswechsel nutzt die Admin-Überschreibung und überspringt Zwischenschritte.
-      </Alert>
-      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Begründungsvorlagen">
-        <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
-        <Button
-          v-for="preset in supportReasonPresets"
-          :key="preset"
-          type="button"
-          size="sm"
-          shape="pill"
-          variant="outline"
-          class="h-auto px-2.5 py-1 text-xs"
-          :disabled="Boolean(triageBusyId)"
-          @click="triageReason = preset"
-        >
-          {{ preset }}
-        </Button>
-      </div>
-      <label class="grid gap-1 font-medium">
-        Begründung
-        <Textarea v-model="triageReason" maxlength="2000" :disabled="Boolean(triageBusyId)" />
-      </label>
-    </div>
-    <template #footer>
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" :disabled="Boolean(triageBusyId)" @click="triageTarget = undefined">
-          Abbrechen
-        </Button>
-        <Button :disabled="Boolean(triageBusyId) || !triageReason.trim()" @click="confirmTriageStatus">
-          Status speichern
-        </Button>
+    <template #body>
+      <div v-if="triageTarget" class="grid gap-3 text-sm">
+        <label class="grid gap-1 font-medium">
+          Zielstatus
+          <USelect
+            :model-value="triageStatus"
+            :items="triageStatusItems"
+            value-key="value"
+            label-key="label"
+            :disabled="Boolean(triageBusyId)"
+            class="w-full"
+            @update:model-value="triageStatus = String($event ?? 'in_progress') as keyof typeof states"
+          />
+        </label>
+        <UAlert
+          v-if="triageSelectedIsOverride"
+          color="warning"
+          variant="subtle"
+          role="status"
+          title="Dieser Statuswechsel nutzt die Admin-Überschreibung und überspringt Zwischenschritte."
+        />
+        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Begründungsvorlagen">
+          <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
+          <UButton
+            v-for="preset in supportReasonPresets"
+            :key="preset"
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="min-h-0 h-auto rounded-full px-2.5 py-1 text-xs"
+            :disabled="Boolean(triageBusyId)"
+            @click="triageReason = preset"
+          >
+            {{ preset }}
+          </UButton>
+        </div>
+        <label class="grid gap-1 font-medium">
+          Begründung
+          <UTextarea
+            :model-value="triageReason"
+            maxlength="2000"
+            :disabled="Boolean(triageBusyId)"
+            class="w-full"
+            @update:model-value="triageReason = String($event ?? '')"
+          />
+        </label>
       </div>
     </template>
-  </Dialog>
-  <Dialog
+    <template #footer>
+      <div class="flex w-full flex-wrap justify-end gap-2">
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          :disabled="Boolean(triageBusyId)"
+          @click="triageTarget = undefined"
+        >
+          Abbrechen
+        </UButton>
+        <UButton
+          type="button"
+          color="primary"
+          variant="solid"
+          :disabled="Boolean(triageBusyId) || !triageReason.trim()"
+          @click="confirmTriageStatus"
+        >
+          Status speichern
+        </UButton>
+      </div>
+    </template>
+  </UModal>
+  <UModal
     :open="!!bulkMode"
+    :dismissible="!bulkBusy"
+    :close="!bulkBusy"
     :title="
       bulkMode === 'status'
         ? 'Status für Auswahl ändern'
@@ -1049,100 +1210,147 @@ function statusVariant(state: keyof typeof states) {
     :description="selectedRows.length + ' Ticket(s) ausgewählt.'"
     @update:open="(value: boolean) => !value && (bulkMode = undefined)"
   >
-    <div v-if="bulkMode === 'priority'" class="grid gap-3 text-sm">
-      <label class="grid gap-1">
-        Neue Priorität
-        <Select v-model="bulkPriority" :disabled="bulkBusy">
-          <option v-for="(label, key) in priorities" :key="key" :value="key">{{ label }}</option>
-        </Select>
-      </label>
-    </div>
-    <div v-else-if="bulkMode === 'assign'" class="grid gap-3 text-sm">
-      <label class="grid gap-1">
-        Zuständige Person
-        <Select v-model="bulkAssignee" :disabled="bulkBusy">
-          <option value="">Nicht zugewiesen</option>
-          <option v-for="member in ctx.context.staff" :key="member.id" :value="member.id">
-            {{ member.name }}
-          </option>
-        </Select>
-      </label>
-    </div>
-    <div v-else-if="bulkMode === 'reopen'" class="grid gap-3 text-sm">
-      <p class="text-xs text-muted-foreground">
-        {{ eligibleReopenRows.length }} von {{ selectedRows.length }} Ticket(s) sind gelöst oder geschlossen
-        und können erneut geöffnet werden.
-      </p>
-      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Begründungsvorlagen">
-        <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
-        <Button
-          v-for="preset in supportReasonPresets"
-          :key="preset"
-          type="button"
-          size="sm"
-          shape="pill"
-          variant="outline"
-          class="h-auto px-2.5 py-1 text-xs"
-          :disabled="bulkBusy"
-          @click="bulkReason = preset"
-        >
-          {{ preset }}
-        </Button>
+    <template #body>
+      <div v-if="bulkMode === 'priority'" class="grid gap-3 text-sm">
+        <label class="grid gap-1">
+          Neue Priorität
+          <USelect
+            :model-value="bulkPriority"
+            :items="priorityItems"
+            value-key="value"
+            label-key="label"
+            :disabled="bulkBusy"
+            class="w-full"
+            @update:model-value="bulkPriority = String($event ?? 'normal') as keyof typeof priorities"
+          />
+        </label>
       </div>
-      <label class="grid gap-1">
-        Begründung
-        <Textarea v-model="bulkReason" maxlength="2000" :disabled="bulkBusy" />
-      </label>
-    </div>
-    <div v-else-if="bulkMode === 'status'" class="grid gap-3 text-sm">
-      <label class="grid gap-1">
-        Zielstatus
-        <Select v-model="bulkStatus" :disabled="bulkBusy">
-          <option v-for="option in bulkStatusChoices" :key="option.status" :value="option.status">
-            {{ states[option.status] }}{{ option.overrideEligible ? ' (inkl. Admin-Überschreibung)' : '' }}
-          </option>
-        </Select>
-      </label>
-      <p class="text-xs text-muted-foreground">
-        {{ eligibleStatusRows.length }} von {{ selectedRows.length }} Ticket(s) erlauben diesen
-        Statusübergang.
-      </p>
-      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Begründungsvorlagen">
-        <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
-        <Button
-          v-for="preset in supportReasonPresets"
-          :key="preset"
-          type="button"
-          size="sm"
-          shape="pill"
-          variant="outline"
-          class="h-auto px-2.5 py-1 text-xs"
-          :disabled="bulkBusy"
-          @click="bulkReason = preset"
-        >
-          {{ preset }}
-        </Button>
+      <div v-else-if="bulkMode === 'assign'" class="grid gap-3 text-sm">
+        <label class="grid gap-1">
+          Zuständige Person
+          <USelect
+            :model-value="toSelectValue(bulkAssignee)"
+            :items="bulkAssigneeItems"
+            value-key="value"
+            label-key="label"
+            :disabled="bulkBusy"
+            class="w-full"
+            @update:model-value="bulkAssignee = fromSelectValue($event)"
+          />
+        </label>
       </div>
-      <label class="grid gap-1">
-        Begründung
-        <Textarea v-model="bulkReason" maxlength="2000" :disabled="bulkBusy" />
-      </label>
-    </div>
-    <div v-else-if="bulkMode === 'delete'" class="grid gap-3 text-sm">
-      <p class="text-muted-foreground">
-        Diese Aktion löscht die ausgewählten Tickets dauerhaft. Bitte gib eine Begründung an.
-      </p>
-      <label class="grid gap-1">
-        Begründung (mindestens 5 Zeichen)
-        <Textarea v-model="bulkReason" maxlength="2000" :disabled="bulkBusy" />
-      </label>
-      <Checkbox v-model="bulkConfirmDelete" :disabled="bulkBusy">Endgültige Löschung bestätigen</Checkbox>
-    </div>
+      <div v-else-if="bulkMode === 'reopen'" class="grid gap-3 text-sm">
+        <p class="text-xs text-muted-foreground">
+          {{ eligibleReopenRows.length }} von {{ selectedRows.length }} Ticket(s) sind gelöst oder geschlossen
+          und können erneut geöffnet werden.
+        </p>
+        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Begründungsvorlagen">
+          <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
+          <UButton
+            v-for="preset in supportReasonPresets"
+            :key="preset"
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="min-h-0 h-auto rounded-full px-2.5 py-1 text-xs"
+            :disabled="bulkBusy"
+            @click="bulkReason = preset"
+          >
+            {{ preset }}
+          </UButton>
+        </div>
+        <label class="grid gap-1">
+          Begründung
+          <UTextarea
+            :model-value="bulkReason"
+            maxlength="2000"
+            :disabled="bulkBusy"
+            class="w-full"
+            @update:model-value="bulkReason = String($event ?? '')"
+          />
+        </label>
+      </div>
+      <div v-else-if="bulkMode === 'status'" class="grid gap-3 text-sm">
+        <label class="grid gap-1">
+          Zielstatus
+          <USelect
+            :model-value="bulkStatus"
+            :items="bulkStatusItems"
+            value-key="value"
+            label-key="label"
+            :disabled="bulkBusy"
+            class="w-full"
+            @update:model-value="bulkStatus = String($event ?? 'in_progress') as keyof typeof states"
+          />
+        </label>
+        <p class="text-xs text-muted-foreground">
+          {{ eligibleStatusRows.length }} von {{ selectedRows.length }} Ticket(s) erlauben diesen
+          Statusübergang.
+        </p>
+        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Begründungsvorlagen">
+          <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
+          <UButton
+            v-for="preset in supportReasonPresets"
+            :key="preset"
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="min-h-0 h-auto rounded-full px-2.5 py-1 text-xs"
+            :disabled="bulkBusy"
+            @click="bulkReason = preset"
+          >
+            {{ preset }}
+          </UButton>
+        </div>
+        <label class="grid gap-1">
+          Begründung
+          <UTextarea
+            :model-value="bulkReason"
+            maxlength="2000"
+            :disabled="bulkBusy"
+            class="w-full"
+            @update:model-value="bulkReason = String($event ?? '')"
+          />
+        </label>
+      </div>
+      <div v-else-if="bulkMode === 'delete'" class="grid gap-3 text-sm">
+        <p class="text-muted-foreground">
+          Diese Aktion löscht die ausgewählten Tickets dauerhaft. Bitte gib eine Begründung an.
+        </p>
+        <label class="grid gap-1">
+          Begründung (mindestens 5 Zeichen)
+          <UTextarea
+            :model-value="bulkReason"
+            maxlength="2000"
+            :disabled="bulkBusy"
+            class="w-full"
+            @update:model-value="bulkReason = String($event ?? '')"
+          />
+        </label>
+        <UCheckbox
+          :model-value="bulkConfirmDelete"
+          :disabled="bulkBusy"
+          label="Endgültige Löschung bestätigen"
+          @update:model-value="bulkConfirmDelete = $event === true"
+        />
+      </div>
+    </template>
     <template #footer>
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" :disabled="bulkBusy" @click="bulkMode = undefined">Abbrechen</Button>
-        <Button
-          :variant="bulkMode === 'delete' ? 'destructive' : 'default'"
+      <div class="flex w-full flex-wrap justify-end gap-2">
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          :disabled="bulkBusy"
+          @click="bulkMode = undefined"
+          >Abbrechen</UButton
+        >
+        <UButton
+          type="button"
+          :color="bulkMode === 'delete' ? 'error' : 'primary'"
+          variant="solid"
           :disabled="
             bulkBusy ||
             (bulkMode === 'status' && (!bulkReason.trim() || !eligibleStatusRows.length)) ||
@@ -1152,8 +1360,8 @@ function statusVariant(state: keyof typeof states) {
           @click="confirmBulk"
         >
           {{ bulkMode === 'delete' ? 'Tickets endgültig löschen' : 'Bestätigen' }}
-        </Button>
+        </UButton>
       </div>
     </template>
-  </Dialog>
+  </UModal>
 </template>

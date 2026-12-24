@@ -8,9 +8,6 @@ import {
 import { zonedInstantForScheduleEdit } from '../../../shared/courses/dates'
 import { localDatetimeInput, type Task, type Change } from '~/lib/course-assignments'
 import type { CourseWorkspace } from '~/lib/course-workspace'
-import Input from '~/components/ui/Input.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Button from '~/components/ui/Button.vue'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import AssignmentRubric from '~/components/molecules/AssignmentRubric.vue'
 
@@ -105,17 +102,28 @@ function submit() {
 
 <template>
   <form class="grid min-w-0 gap-3 rounded-lg border p-3" @submit.prevent="submit">
-    <FieldLabel label="Gruppenname"><Input v-model="title" maxlength="100" required /></FieldLabel>
+    <FieldLabel label="Gruppenname"
+      ><UInput v-model="title" maxlength="100" required class="w-full"
+    /></FieldLabel>
     <FieldLabel :label="`Abgabefrist in ${zone} (optional)`"
-      ><Input v-model="due" type="datetime-local"
+      ><UInput v-model="due" type="datetime-local" class="w-full"
     /></FieldLabel>
     <FieldLabel label="Versuche (optional)"
-      ><Input v-model="attempts" type="number" min="1" max="10"
+      ><UInput
+        :model-value="attempts"
+        type="number"
+        min="1"
+        max="10"
+        class="w-full"
+        @update:model-value="attempts = String($event ?? '')"
     /></FieldLabel>
     <div class="grid gap-2">
-      <Checkbox :model-value="customRubric" :disabled="disabled" @update:model-value="toggleCustomRubric"
-        >Eigenes Bewertungsraster für diese Gruppe verwenden</Checkbox
-      >
+      <UCheckbox
+        :model-value="customRubric"
+        :disabled="disabled"
+        label="Eigenes Bewertungsraster für diese Gruppe verwenden"
+        @update:model-value="toggleCustomRubric($event === true)"
+      />
       <AssignmentRubric v-if="customRubric" v-model="rubric" />
     </div>
     <fieldset class="grid gap-1" :disabled="disabled || !!current?.locked">
@@ -126,25 +134,29 @@ function submit() {
       <p v-if="!memberChoices.length" class="text-xs text-muted-foreground">
         Keine eingeschriebenen Teilnehmenden verfügbar.
       </p>
-      <Checkbox
+      <UCheckbox
         v-for="person in memberChoices"
         :key="person.user_id"
         :model-value="members.includes(person.user_id)"
         :disabled="disabled || !!current?.locked"
-        @update:model-value="toggleMember(person.user_id, $event)"
-        >{{ person.name }}</Checkbox
-      >
+        :label="person.name"
+        @update:model-value="toggleMember(person.user_id, $event === true)"
+      />
     </fieldset>
     <div class="flex flex-wrap gap-2">
-      <Button type="submit" :disabled="disabled">Gruppe speichern</Button>
-      <Button
+      <UButton type="submit" color="primary" variant="solid" :disabled="disabled">Gruppe speichern</UButton>
+      <UButton
         v-if="current && !current.locked"
-        variant="destructive"
+        type="button"
+        color="error"
+        variant="solid"
         :disabled="disabled"
         @click="$emit('remove', current)"
-        >Gruppe entfernen</Button
+        >Gruppe entfernen</UButton
       >
-      <Button variant="outline" :disabled="disabled" @click="$emit('cancel')">Abbrechen</Button>
+      <UButton type="button" color="neutral" variant="outline" :disabled="disabled" @click="$emit('cancel')"
+        >Abbrechen</UButton
+      >
     </div>
   </form>
 </template>

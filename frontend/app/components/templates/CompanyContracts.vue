@@ -1,18 +1,11 @@
 <script setup lang="ts">
-import { Download } from 'lucide-vue-next'
 import { useRuntimeConfig } from '#app'
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import PortalToggleGroup, { type ToggleGroupChoice } from '~/components/atoms/PortalToggleGroup.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ContractUpload from '~/components/molecules/ContractUpload.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import {
   companyContracts,
   reviewContract,
@@ -352,71 +345,82 @@ onMounted(() => {
 <template>
   <section class="grid min-w-0 gap-3 text-sm">
     <div v-if="!autoOpen" class="flex flex-wrap items-center gap-2">
-      <Button
-        class="justify-self-start whitespace-normal wrap-anywhere"
+      <UButton
+        class="justify-self-start rounded-full whitespace-normal wrap-anywhere"
+        color="neutral"
         variant="outline"
-        shape="pill"
         :disabled="busy"
         :aria-expanded="open"
         @click="toggle"
-        >{{ management ? 'Rahmenverträge' : company.name }}</Button
+        >{{ management ? 'Rahmenverträge' : company.name }}</UButton
       >
-      <Button
+      <UButton
         v-if="open && filteredRows.length"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        icon="i-lucide-download"
+        class="rounded-full"
         :disabled="busy"
         @click="exportContractsCsv"
       >
-        <Download class="size-4" aria-hidden="true" />
         CSV exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="open && filteredRows.length"
+        color="neutral"
         variant="outline"
         size="sm"
-        shape="pill"
+        icon="i-lucide-download"
+        class="rounded-full"
         :disabled="busy"
         @click="exportContractsJson"
       >
-        <Download class="size-4" aria-hidden="true" />
         JSON exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
-      </Button>
+      </UButton>
     </div>
     <div v-else class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-semibold">{{ management ? 'Rahmenverträge' : company.name }}</h3>
       <div class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           v-if="open && filteredRows.length"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          icon="i-lucide-download"
+          class="rounded-full"
           :disabled="busy"
           @click="exportContractsCsv"
         >
-          <Download class="size-4" aria-hidden="true" />
           CSV exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="open && filteredRows.length"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          icon="i-lucide-download"
+          class="rounded-full"
           :disabled="busy"
           @click="exportContractsJson"
         >
-          <Download class="size-4" aria-hidden="true" />
           JSON exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
-        </Button>
-        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="run(() => load(true))">
+        </UButton>
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
+          :disabled="busy"
+          @click="run(() => load(true))"
+        >
           Liste aktualisieren
-        </Button>
+        </UButton>
       </div>
     </div>
     <template v-if="open">
-      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
-      <Alert v-if="notice" tone="success">{{ notice }}</Alert>
+      <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
+      <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
       <AsyncState v-if="busy && !loaded" state="loading" />
       <template v-if="loaded">
         <ContractUpload v-if="!company.archived_at" :key="revision" :busy="busy" @upload="upload" />
@@ -427,67 +431,72 @@ onMounted(() => {
             label="Verträge durchsuchen"
             placeholder="Dateiname oder Ablaufdatum"
           />
-          <ToggleGroup
+          <PortalToggleGroup
             :model-value="statusFilter"
             :items="statusItems"
             label="Vertragsstatus filtern"
             :disabled="busy"
             @update:model-value="onStatusFilterChange"
           />
-          <Button
+          <UButton
             v-if="hasActiveFilters"
             size="sm"
+            color="neutral"
             variant="ghost"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="resetFilters"
           >
             Filter zurücksetzen
-          </Button>
+          </UButton>
         </div>
         <div
           v-if="review && !company.archived_at && filteredRows.length"
           class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
         >
           <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
-          <Button
+          <UButton
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy || selectedIds.length === filteredRows.length"
             @click="selectAllVisible"
           >
             Alle auswählen
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="selectedIds.length"
             size="sm"
+            color="neutral"
             variant="ghost"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="clearSelection"
           >
             Auswahl aufheben
-          </Button>
+          </UButton>
           <template v-if="selectedIds.length">
-            <Button
+            <UButton
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy"
               @click="openBulkDialog('approve')"
             >
               Freigeben
-            </Button>
-            <Button
+            </UButton>
+            <UButton
               size="sm"
-              variant="destructive"
-              shape="pill"
+              color="error"
+              variant="solid"
+              class="rounded-full"
               :disabled="busy"
               @click="openBulkDialog('revoke')"
             >
               Freigabe aufheben
-            </Button>
+            </UButton>
           </template>
         </div>
         <AsyncState v-if="!rows.length" state="empty" message="Keine Vertragsdateien hinterlegt." />
@@ -502,69 +511,77 @@ onMounted(() => {
           class="list-row-virtual grid min-w-0 gap-2 border-t border-hairline pt-3"
         >
           <div class="flex flex-wrap items-center gap-2">
-            <Checkbox
+            <UCheckbox
               v-if="review && !company.archived_at"
               :model-value="selectedIds.includes(row.id)"
               :disabled="busy"
               :aria-label="'Vertrag auswählen: ' + row.file_name"
               class="shrink-0"
               @click.capture="onCheckboxPointer"
-              @update:model-value="toggleSelect(row.id, Boolean($event))"
+              @update:model-value="toggleSelect(row.id, $event === true)"
             />
-            <Button
-              class="justify-self-start whitespace-normal wrap-anywhere"
+            <UButton
+              class="justify-self-start rounded-full whitespace-normal wrap-anywhere"
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
               :disabled="busy"
               @click="download(row)"
-              >{{ row.file_name }}</Button
+              >{{ row.file_name }}</UButton
             >
-            <Badge :variant="row.active ? 'success' : row.approved ? 'warning' : 'secondary'">
+            <UBadge :color="row.active ? 'success' : row.approved ? 'warning' : 'neutral'" variant="subtle">
               {{ row.active ? 'Aktiv' : row.approved ? 'Abgelaufen' : 'Nicht freigegeben' }}
-            </Badge>
+            </UBadge>
             <span v-if="row.valid_until" class="text-xs text-muted-foreground">
               Gültig bis {{ formatDate(row.valid_until) }}
             </span>
           </div>
           <template v-if="review && !company.archived_at">
-            <Button
+            <UButton
               v-if="editing?.id !== row.id"
+              color="neutral"
               variant="ghost"
               size="sm"
-              shape="pill"
-              class="justify-self-start"
+              class="justify-self-start rounded-full"
               :disabled="busy"
               @click="edit(row)"
-              >Freigabe bearbeiten</Button
+              >Freigabe bearbeiten</UButton
             >
             <div v-else class="grid gap-2">
               <label class="grid gap-1 text-sm">
                 <span class="font-medium">Gültig bis (optional)</span>
-                <Input v-model="expiry" type="date" :disabled="busy" />
+                <UInput v-model="expiry" type="date" :disabled="busy" class="w-full" />
               </label>
               <div class="flex flex-wrap gap-2">
-                <Button size="sm" shape="pill" :disabled="busy" @click="decide(true)"
-                  >Freigabe speichern</Button
+                <UButton
+                  size="sm"
+                  color="primary"
+                  variant="solid"
+                  class="rounded-full"
+                  :disabled="busy"
+                  @click="decide(true)"
+                  >Freigabe speichern</UButton
                 >
-                <Button
+                <UButton
                   v-if="row.approved"
                   size="sm"
-                  shape="pill"
-                  variant="destructive"
+                  color="error"
+                  variant="solid"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="decide(false)"
-                  >Freigabe aufheben</Button
+                  >Freigabe aufheben</UButton
                 >
-                <Button
+                <UButton
                   size="sm"
-                  shape="pill"
+                  color="neutral"
                   variant="outline"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="editing = undefined"
                 >
                   Abbrechen
-                </Button>
+                </UButton>
               </div>
             </div>
           </template>
@@ -572,35 +589,51 @@ onMounted(() => {
         <InfiniteSentinel v-if="more && !busy && !error" @visible="run(() => load())" />
       </template>
     </template>
-    <Dialog
+    <UModal
       v-if="bulkDialog"
       :open="!!bulkDialog"
+      :dismissible="!busy"
       :title="bulkDialog === 'approve' ? 'Ausgewählte Verträge freigeben' : 'Freigaben für Auswahl aufheben'"
       :description="`${selectedIds.length} ausgewählte Verträge für ${company.name}.`"
+      :ui="{
+        content: 'w-[min(32rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
+        header: 'surface-hero tone-blue',
+        body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+        footer: 'rounded-b-2xl border-t border-hairline bg-surface-muted/35 px-5 py-4',
+      }"
       @update:open="!$event && !busy && (bulkDialog = null)"
     >
-      <div class="grid gap-3 text-sm">
-        <label v-if="bulkDialog === 'approve'" class="grid gap-1">
-          <span class="font-medium">Gemeinsames Ablaufdatum (optional)</span>
-          <Input v-model="bulkExpiry" type="date" :disabled="busy" />
-        </label>
-        <p v-else class="text-muted-foreground">Die Freigabe der ausgewählten Verträge wird aufgehoben.</p>
-      </div>
+      <template #body>
+        <div class="grid gap-3 text-sm">
+          <label v-if="bulkDialog === 'approve'" class="grid gap-1">
+            <span class="font-medium">Gemeinsames Ablaufdatum (optional)</span>
+            <UInput v-model="bulkExpiry" type="date" :disabled="busy" class="w-full" />
+          </label>
+          <p v-else class="text-muted-foreground">Die Freigabe der ausgewählten Verträge wird aufgehoben.</p>
+        </div>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy" @click="bulkDialog = null">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="bulkDialog = null"
+          >
             Abbrechen
-          </Button>
-          <Button
-            :variant="bulkDialog === 'approve' ? 'default' : 'destructive'"
-            shape="pill"
+          </UButton>
+          <UButton
+            :color="bulkDialog === 'approve' ? 'primary' : 'error'"
+            variant="solid"
+            class="rounded-full"
             :disabled="busy"
             @click="runBulkDecision"
           >
             {{ bulkDialog === 'approve' ? 'Freigeben bestätigen' : 'Aufheben bestätigen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </section>
 </template>

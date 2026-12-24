@@ -1,13 +1,7 @@
 <script setup lang="ts">
-import { Loader2 } from 'lucide-vue-next'
 import { computed } from 'vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { eligibility, matchReasons, type Booking, type Candidate } from '~/lib/job-staffing'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 import { cn } from '~/lib/utils'
 
 const search = defineModel<string>('search', { required: true })
@@ -46,6 +40,13 @@ const selectPeople = computed(() => {
   return filteredPeople.value
 })
 
+const personItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Bitte auswählen', ''),
+  ...selectPeople.value.map((person) =>
+    selectItem(`${person.name} · ${eligibility[person.eligibility] || 'Nicht zuweisbar'}`, person.id),
+  ),
+])
+
 const allUnavailable = computed(
   () =>
     !props.loading &&
@@ -54,7 +55,7 @@ const allUnavailable = computed(
     props.people.every((person) => person.eligibility === 'unavailable'),
 )
 
-function eligibilityVariant(status: string): 'success' | 'warning' | 'destructive' | 'secondary' {
+function eligibilityColor(status: string): 'success' | 'warning' | 'error' | 'neutral' {
   if (status === 'eligible') return 'success'
   if (status === 'exception_available') return 'warning'
   if (
@@ -64,9 +65,9 @@ function eligibilityVariant(status: string): 'success' | 'warning' | 'destructiv
     status === 'quote_unavailable' ||
     status === 'not_eligible'
   ) {
-    return 'destructive'
+    return 'error'
   }
-  return 'secondary'
+  return 'neutral'
 }
 
 function formatQuote(quote: NonNullable<Candidate['quote']>) {
@@ -92,47 +93,64 @@ function formatMatchReasons(tags?: string[]) {
         Die Zuweisung umfasst alle Termine des Auftrags. Verfügbarkeit und Konditionen werden bei Bestätigung
         geprüft.
       </p>
-      <Alert v-if="blockingReasons?.length" tone="warning">
-        <p class="font-medium">Zuweisung derzeit blockiert:</p>
-        <ul class="mt-1 list-disc space-y-0.5 pl-4">
-          <li v-for="item in blockingReasons" :key="item">{{ item }}</li>
-        </ul>
-      </Alert>
+      <UAlert v-if="blockingReasons?.length" color="warning" variant="subtle" role="status">
+        <template #description>
+          <p class="font-medium">Zuweisung derzeit blockiert:</p>
+          <ul class="mt-1 list-disc space-y-0.5 pl-4">
+            <li v-for="item in blockingReasons" :key="item">{{ item }}</li>
+          </ul>
+        </template>
+      </UAlert>
       <label class="grid gap-1">
         Lehrkraft suchen
-        <Input
-          v-model="search"
+        <UInput
+          :model-value="search"
           maxlength="200"
           placeholder="Nach Namen filtern oder serverweit suchen …"
+          class="w-full"
+          @update:model-value="search = String($event ?? '')"
           @keydown.enter.prevent="emit('lookup')"
         />
       </label>
-      <Button type="button" variant="outline" :disabled="submitting || loading" @click="emit('lookup')">
-        <Loader2 v-if="loading" class="size-4 animate-spin" aria-hidden="true" />
+      <UButton
+        type="button"
+        color="neutral"
+        variant="outline"
+        :loading="loading"
+        :disabled="submitting || loading"
+        @click="emit('lookup')"
+      >
         {{ loading ? 'Kandidaten werden geladen …' : 'Kandidaten laden' }}
-      </Button>
+      </UButton>
       <p v-if="loading" role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+        <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" aria-hidden="true" />
         Lehrkräfte werden geladen …
       </p>
-      <Alert v-if="allUnavailable" tone="info">
-        Alle geladenen Lehrkräfte sind aktuell als „Nicht verfügbar“ markiert. Prüfe Annahmefrist, Kurstermine
-        sowie Vertrags- und Verfügbarkeitsdaten.
-      </Alert>
+      <UAlert
+        v-if="allUnavailable"
+        color="info"
+        variant="subtle"
+        role="status"
+        description="Alle geladenen Lehrkräfte sind aktuell als „Nicht verfügbar“ markiert. Prüfe Annahmefrist, Kurstermine sowie Vertrags- und Verfügbarkeitsdaten."
+      />
       <template v-if="!loading || people.length">
         <label v-if="selectPeople.length" class="grid gap-1">
           Lehrkraft
-          <Select v-model="chosen" aria-label="Lehrkraft" :disabled="submitting || pending">
-            <option value="">Bitte auswählen</option>
-            <option v-for="person in selectPeople" :key="person.id" :value="person.id">
-              {{ person.name }} · {{ eligibility[person.eligibility] || 'Nicht zuweisbar' }}
-            </option>
-          </Select>
+          <USelect
+            :model-value="toSelectValue(chosen)"
+            :items="personItems"
+            name="lecturer"
+            aria-label="Lehrkraft"
+            :disabled="submitting || pending"
+            class="w-full"
+            @update:model-value="chosen = fromSelectValue($event)"
+          />
         </label>
         <ul v-if="filteredPeople.length" class="grid max-h-64 gap-2 overflow-y-auto pr-0.5" role="list">
           <li v-for="person in filteredPeople" :key="person.id">
-            <Button
+            <UButton
               type="button"
+              color="neutral"
               variant="outline"
               :disabled="submitting || pending"
               :aria-pressed="chosen === person.id"
@@ -146,9 +164,9 @@ function formatMatchReasons(tags?: string[]) {
             >
               <span class="flex w-full flex-wrap items-center justify-between gap-2">
                 <span class="font-medium wrap-anywhere">{{ person.name }}</span>
-                <Badge :variant="eligibilityVariant(person.eligibility)">
+                <UBadge :color="eligibilityColor(person.eligibility)" variant="subtle">
                   {{ eligibility[person.eligibility] || 'Nicht zuweisbar' }}
-                </Badge>
+                </UBadge>
               </span>
               <span
                 v-if="formatMatchReasons(person.match_reasons) || person.quote"
@@ -159,7 +177,7 @@ function formatMatchReasons(tags?: string[]) {
                   {{ formatQuote(person.quote) }}
                 </span>
               </span>
-            </Button>
+            </UButton>
           </li>
         </ul>
         <p v-else-if="!loading" class="text-sm text-muted-foreground">
@@ -182,31 +200,66 @@ function formatMatchReasons(tags?: string[]) {
         </p>
         <label v-if="replacement" class="grid gap-1">
           Wechsel begründen
-          <Textarea v-model="reason" minlength="5" maxlength="1000" required :disabled="submitting" />
+          <UTextarea
+            :model-value="reason"
+            minlength="5"
+            maxlength="1000"
+            required
+            :disabled="submitting"
+            class="w-full"
+            @update:model-value="reason = String($event ?? '')"
+          />
         </label>
-        <Button
+        <UButton
           v-if="!replacement && selected.eligibility === 'exception_available'"
           type="button"
+          color="neutral"
           variant="outline"
           role="checkbox"
           class="whitespace-normal"
           :disabled="submitting || pending"
           :aria-checked="exception"
           @click="exception = !exception"
-          >{{ exception ? '✓ ' : '' }}Zwangsweise zuweisen (Vertragsausnahme bestätigen)</Button
         >
+          {{ exception ? '✓ ' : '' }}Zwangsweise zuweisen (Vertragsausnahme bestätigen)
+        </UButton>
       </div>
     </fieldset>
     <div class="mt-3 grid gap-2">
-      <Button type="submit" :disabled="submitting || loading || (!pending && !canSubmit)">{{
-        pending ? 'Gleiche Anfrage wiederholen' : replacement ? 'Wechsel bestätigen' : 'Zuweisung bestätigen'
-      }}</Button>
-      <Button v-if="!pending" type="button" variant="outline" :disabled="submitting" @click="emit('reset')"
-        >Abbrechen</Button
+      <UButton
+        type="submit"
+        color="primary"
+        variant="solid"
+        :disabled="submitting || loading || (!pending && !canSubmit)"
       >
-      <Button v-else type="button" variant="outline" :disabled="submitting || loading" @click="emit('retry')"
-        >Stand neu laden</Button
+        {{
+          pending
+            ? 'Gleiche Anfrage wiederholen'
+            : replacement
+              ? 'Wechsel bestätigen'
+              : 'Zuweisung bestätigen'
+        }}
+      </UButton>
+      <UButton
+        v-if="!pending"
+        type="button"
+        color="neutral"
+        variant="outline"
+        :disabled="submitting"
+        @click="emit('reset')"
       >
+        Abbrechen
+      </UButton>
+      <UButton
+        v-else
+        type="button"
+        color="neutral"
+        variant="outline"
+        :disabled="submitting || loading"
+        @click="emit('retry')"
+      >
+        Stand neu laden
+      </UButton>
     </div>
   </form>
 </template>

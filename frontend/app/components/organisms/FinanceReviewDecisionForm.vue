@@ -1,20 +1,17 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-const FinanceWorksheet = defineAsyncComponent(() => import('~/components/organisms/FinanceWorksheet.vue'))
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { invoiceDate, money, type financeCurrencies } from '~/lib/finance'
 import { formatDateDe } from '~/lib/format-cache'
 import type { Decision, ExceptionOptions } from '~/lib/finance-review'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import type { WorksheetSummary } from '~/lib/finance-worksheet'
+const FinanceWorksheet = defineAsyncComponent(() => import('~/components/organisms/FinanceWorksheet.vue'))
 
 const decision = defineModel<Decision>('decision', { required: true })
 const attachment = defineModel<WorksheetSummary | undefined>('attachment')
 
-defineProps<{
+const props = defineProps<{
   actionLabel: string
   terms?: ExceptionOptions
   termsState: 'loading' | 'unavailable' | 'denied' | 'empty'
@@ -29,6 +26,16 @@ const emit = defineEmits<{
   retryTerms: []
   submit: []
 }>()
+
+const contractItems = computed(() => [
+  selectItem('Bitte wählen', ''),
+  ...(props.terms?.contracts ?? []).map((row) =>
+    selectItem(
+      `${row.kind === 'master' ? 'Rahmenvertrag' : 'Nachtrag'} v${row.version} · ${formatDateDe(row.effective_from)}`,
+      row.id,
+    ),
+  ),
+])
 </script>
 
 <template>
@@ -46,21 +53,23 @@ const emit = defineEmits<{
         <template v-else-if="decision.action === 'approve' && terms.can_approve && terms.contracts.length">
           <label class="block">
             Vertrag
-            <Select v-model="decision.contract" required :disabled="busy">
-              <option value="">Bitte wählen</option>
-              <option v-for="row in terms.contracts" :key="row.id" :value="row.id">
-                {{ row.kind === 'master' ? 'Rahmenvertrag' : 'Nachtrag' }} v{{ row.version }} ·
-                {{ formatDateDe(row.effective_from) }}
-              </option>
-            </Select>
+            <USelect
+              :model-value="toSelectValue(decision.contract)"
+              :items="contractItems"
+              value-key="value"
+              label-key="label"
+              required
+              :disabled="busy"
+              @update:model-value="decision.contract = fromSelectValue($event)"
+            />
           </label>
           <label class="block">
             Betrag bis {{ money(terms.maximum_amount, terms.currency) }}
-            <Input v-model="decision.amount" inputmode="decimal" :disabled="busy" required />
+            <UInput v-model="decision.amount" inputmode="decimal" :disabled="busy" required />
           </label>
           <label class="block">
             Fällig am
-            <Input v-model="decision.due" type="date" :disabled="busy" required />
+            <UInput v-model="decision.due" type="date" :disabled="busy" required />
           </label>
         </template>
         <p v-else>Keine passende Freigabe verfügbar.</p>
@@ -70,12 +79,13 @@ const emit = defineEmits<{
         <p v-if="attachment" class="whitespace-pre-line">
           Anhang für die Lehrkraft<br />{{ attachment.text }}
         </p>
-        <Button
+        <UButton
           v-if="attachment && attachment.cents > 0 && decision.action === 'approve'"
+          color="neutral"
           variant="outline"
           :disabled="busy"
           @click="decision.amount = (attachment.cents / 100).toFixed(2)"
-          >Offenen Betrag übernehmen</Button
+          >Offenen Betrag übernehmen</UButton
         >
         <p v-if="noteLength > 1000" role="alert">
           Der Vermerk inklusive Anhang darf maximal 1.000 Zeichen enthalten.
@@ -86,10 +96,10 @@ const emit = defineEmits<{
       </p>
       <label class="block">
         Begründung (mindestens 10 Zeichen)
-        <Textarea v-model="decision.note" required minlength="10" maxlength="1000" :disabled="busy" />
+        <UTextarea v-model="decision.note" required minlength="10" maxlength="1000" :disabled="busy" />
       </label>
     </template>
     <p v-if="error" role="alert">{{ error }}</p>
-    <Button :disabled="!allowed" @click="emit('submit')">{{ actionLabel }}</Button>
+    <UButton :disabled="!allowed" @click="emit('submit')">{{ actionLabel }}</UButton>
   </div>
 </template>

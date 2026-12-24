@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import { invoiceDate, money } from '~/lib/finance'
 import type { SeriesAction, SeriesData } from '~/lib/finance-series'
+import { portalCardClass } from '~/lib/tones'
 
 type SeriesStatus =
   | SeriesData['entries'][number]['state']
@@ -21,9 +19,9 @@ const emit = defineEmits<{
   select: [action: SeriesAction, id?: string]
 }>()
 
-function statusVariant(status: SeriesStatus) {
+function statusColor(status: SeriesStatus): 'success' | 'error' | 'info' | 'neutral' | 'warning' {
   if (status === 'paid' || status === 'settled' || status === 'acknowledged') return 'success'
-  if (status === 'disputed' || status === 'revoked') return 'destructive'
+  if (status === 'disputed' || status === 'revoked') return 'error'
   if (status === 'approved' || status === 'ready') return 'info'
   if (status === 'withdrawn') return 'neutral'
   return 'warning'
@@ -31,7 +29,9 @@ function statusVariant(status: SeriesStatus) {
 </script>
 <template>
   <div class="space-y-3 text-sm wrap-anywhere">
-    <Button variant="tinted" shape="pill" @click="emit('refresh')">Aktualisieren</Button>
+    <UButton color="primary" variant="soft" class="rounded-full" @click="emit('refresh')"
+      >Aktualisieren</UButton
+    >
     <template v-if="state.options">
       <div class="space-y-2">
         <h3 class="font-display font-semibold tracking-tight">
@@ -42,18 +42,19 @@ function statusVariant(status: SeriesStatus) {
           {{ money(state.options.credited, state.options.currency) }}
         </p>
         <div class="flex flex-wrap gap-2">
-          <Button
+          <UButton
             v-if="state.options.contracts.length && (state.options.can_interim || state.options.can_final)"
-            shape="pill"
+            class="rounded-full"
             @click="emit('select', 'approve')"
-            >{{ state.options.can_interim ? 'Teilrechnung' : 'Schlussrechnung' }} freigeben</Button
+            >{{ state.options.can_interim ? 'Teilrechnung' : 'Schlussrechnung' }} freigeben</UButton
           >
-          <Button
+          <UButton
             v-if="state.canCorrect && state.adjustments.options?.can_propose"
-            variant="tinted"
-            shape="pill"
+            color="primary"
+            variant="soft"
+            class="rounded-full"
             @click="emit('select', 'propose')"
-            >{{ labels.propose }}</Button
+            >{{ labels.propose }}</UButton
           >
         </div>
       </div>
@@ -67,12 +68,17 @@ function statusVariant(status: SeriesStatus) {
       "
       state="empty"
     />
-    <Card v-for="entry in state.entries" :key="entry.id" accent="mint" class="space-y-2 rounded-2xl">
+    <UCard
+      v-for="entry in state.entries"
+      :key="entry.id"
+      :class="portalCardClass({ accent: 'mint' })"
+      :ui="{ body: 'space-y-2' }"
+    >
       <div class="flex flex-wrap items-center gap-2">
         <h3 class="font-display font-semibold tracking-tight">
           {{ entry.title }} · {{ entry.kind === 'interim' ? 'Teilrechnung' : 'Schlussrechnung' }}
         </h3>
-        <Badge :variant="statusVariant(entry.state)">{{ statuses[entry.state] }}</Badge>
+        <UBadge :color="statusColor(entry.state)" variant="subtle">{{ statuses[entry.state] }}</UBadge>
       </div>
       <p class="text-muted-foreground">Vertrag {{ entry.contract_version }} · {{ entry.invoice_number }}</p>
       <p class="tabular-nums">
@@ -85,40 +91,46 @@ function statusVariant(status: SeriesStatus) {
         {{ credit.invoice_number }} · {{ money(credit.amount, entry.currency) }}
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button
+        <UButton
           v-if="!state.staff && canSubmit && entry.state === 'ready'"
-          shape="pill"
+          class="rounded-full"
           @click="emit('select', 'submit', entry.id)"
-          >{{ labels.submit }}</Button
+          >{{ labels.submit }}</UButton
         >
-        <Button
+        <UButton
           v-if="state.staff && (entry.state === 'ready' || entry.state === 'stale')"
-          variant="tinted"
-          shape="pill"
+          color="primary"
+          variant="soft"
+          class="rounded-full"
           @click="emit('select', 'revoke', entry.id)"
-          >{{ labels.revoke }}</Button
+          >{{ labels.revoke }}</UButton
         >
       </div>
-    </Card>
-    <Card v-for="entry in state.exceptions" :key="entry.id" accent="peach" class="space-y-2 rounded-2xl">
+    </UCard>
+    <UCard
+      v-for="entry in state.exceptions"
+      :key="entry.id"
+      :class="portalCardClass({ accent: 'peach' })"
+      :ui="{ body: 'space-y-2' }"
+    >
       <h3 class="font-display font-semibold tracking-tight">{{ entry.title }} · Ausnahme</h3>
       <p class="tabular-nums">
         {{ money(entry.amount, entry.currency) }} · Fällig {{ invoiceDate(entry.due_on) }} · Vertrag
         {{ entry.contract_version }}
       </p>
-      <Button v-if="canSubmit" shape="pill" @click="emit('select', 'exception', entry.id)">{{
+      <UButton v-if="canSubmit" class="rounded-full" @click="emit('select', 'exception', entry.id)">{{
         labels.exception
-      }}</Button>
-    </Card>
-    <Card
+      }}</UButton>
+    </UCard>
+    <UCard
       v-for="entry in state.adjustments.entries"
       :key="entry.id"
-      accent="yellow"
-      class="space-y-2 rounded-2xl"
+      :class="portalCardClass({ accent: 'yellow' })"
+      :ui="{ body: 'space-y-2' }"
     >
       <div class="flex flex-wrap items-center gap-2">
         <h3 class="font-display font-semibold tracking-tight">{{ entry.title }} · Korrektur</h3>
-        <Badge :variant="statusVariant(entry.state)">{{ statuses[entry.state] }}</Badge>
+        <UBadge :color="statusColor(entry.state)" variant="subtle">{{ statuses[entry.state] }}</UBadge>
       </div>
       <p class="text-muted-foreground">
         Fällig {{ invoiceDate(entry.due_on) }} · Vertrag {{ entry.contract_version }}
@@ -147,38 +159,44 @@ function statusVariant(status: SeriesStatus) {
           {{ payment.reference }}
         </p>
         <p v-if="payment.voided_at" class="text-muted-foreground">Storniert · {{ payment.void_note }}</p>
-        <Button
+        <UButton
           v-else-if="state.canCorrect"
-          variant="tinted"
-          shape="pill"
+          color="primary"
+          variant="soft"
+          class="rounded-full"
           size="sm"
           @click="emit('select', 'void', payment.id)"
-          >{{ labels.void }}</Button
+          >{{ labels.void }}</UButton
         >
       </div>
       <div class="flex flex-wrap gap-2">
         <template v-if="!state.staff && entry.state === 'proposed'"
-          ><Button shape="pill" @click="emit('select', 'acknowledge', entry.id)">{{
+          ><UButton class="rounded-full" @click="emit('select', 'acknowledge', entry.id)">{{
             labels.acknowledge
-          }}</Button
-          ><Button variant="tinted" shape="pill" @click="emit('select', 'dispute', entry.id)">{{
-            labels.dispute
-          }}</Button></template
+          }}</UButton
+          ><UButton
+            color="primary"
+            variant="soft"
+            class="rounded-full"
+            @click="emit('select', 'dispute', entry.id)"
+            >{{ labels.dispute }}</UButton
+          ></template
         >
-        <Button
+        <UButton
           v-if="state.canCorrect && entry.state === 'acknowledged'"
-          shape="pill"
+          class="rounded-full"
           @click="emit('select', 'repayment', entry.id)"
-          >{{ labels.repayment }}</Button
+          >{{ labels.repayment }}</UButton
         >
-        <Button
+        <UButton
           v-if="state.canCorrect && entry.state !== 'withdrawn' && !entry.repaid"
-          variant="tinted"
-          shape="pill"
+          color="primary"
+          variant="soft"
+          class="rounded-full"
           @click="emit('select', 'withdraw', entry.id)"
-          >{{ labels.withdraw }}</Button
+          >{{ labels.withdraw }}</UButton
         >
       </div>
-    </Card>
+    </UCard>
   </div>
 </template>

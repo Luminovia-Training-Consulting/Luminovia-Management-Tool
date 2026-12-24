@@ -1,11 +1,6 @@
 <script setup lang="ts">
 import { onScopeDispose, ref, watch } from 'vue'
-import { Check, Copy } from 'lucide-vue-next'
-import Alert from '~/components/ui/Alert.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Button from '~/components/ui/Button.vue'
 import { financeTime, type Payment } from '~/lib/finance-details'
-import Badge from '~/components/ui/Badge.vue'
 import { financeStatuses, money, invoiceDate, type FinanceInvoice } from '~/lib/finance'
 
 const props = defineProps<{
@@ -41,9 +36,9 @@ function selectPayment(id = '') {
   reversingId.value = id
   reason.value = ''
 }
-function statusVariant(status: FinanceInvoice['status']) {
+function statusColor(status: FinanceInvoice['status']) {
   if (status === 'paid') return 'success'
-  if (status === 'rejected' || status === 'cancelled') return 'destructive'
+  if (status === 'rejected' || status === 'cancelled') return 'error'
   if (status === 'approved') return 'info'
   return 'warning'
 }
@@ -57,18 +52,25 @@ watch(
     <div class="min-w-0 space-y-1.5">
       <div class="flex flex-wrap items-center gap-2">
         <strong class="wrap-anywhere">{{ invoice.number }}</strong>
-        <Button
+        <UButton
           type="button"
+          color="neutral"
           variant="ghost"
-          size="icon"
-          class="size-7 rounded-full"
+          size="sm"
+          square
+          class="size-7 min-h-0 rounded-full p-0"
           :aria-label="'Rechnungsnummer ' + invoice.number + ' kopieren'"
           @click="copyText(invoice.number, 'number')"
         >
-          <Check v-if="copiedKey === 'number'" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
-        </Button>
-        <Badge :variant="statusVariant(invoice.status)">{{ financeStatuses[invoice.status] }}</Badge>
+          <UIcon
+            :name="copiedKey === 'number' ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="size-3.5"
+            aria-hidden="true"
+          />
+        </UButton>
+        <UBadge :color="statusColor(invoice.status)" variant="soft">{{
+          financeStatuses[invoice.status]
+        }}</UBadge>
       </div>
       <p v-if="staff" class="wrap-anywhere">{{ invoice.user_name }}</p>
       <p v-if="invoice.note" class="whitespace-pre-line wrap-anywhere">{{ invoice.note }}</p>
@@ -85,20 +87,42 @@ watch(
     </div>
     <div class="w-full space-y-2">
       <div class="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="tinted" shape="pill" @click="$emit('inspect')">{{
+        <UButton color="primary" variant="soft" size="sm" class="rounded-full" @click="$emit('inspect')">{{
           staff ? 'Rechnung prüfen' : 'Rechnungsdetails'
-        }}</Button>
-        <Button variant="link" size="sm" shape="pill" :aria-expanded="open" @click="$emit('payments')"
-          >Zahlungsverlauf</Button
+        }}</UButton>
+        <UButton
+          color="primary"
+          variant="link"
+          size="sm"
+          class="rounded-full"
+          :aria-expanded="open"
+          @click="$emit('payments')"
+          >Zahlungsverlauf</UButton
         >
       </div>
       <template v-if="open">
-        <Alert v-if="loading" tone="info">Zahlungen werden geladen …</Alert>
-        <Alert v-else-if="failure" tone="destructive">
-          Zahlungen nicht verfügbar.
-          <Button variant="link" shape="pill" size="sm" @click="$emit('retry')">Erneut versuchen</Button>
-        </Alert>
-        <Alert v-else-if="!payments.length" tone="default">Keine Zahlungen erfasst.</Alert>
+        <UAlert v-if="loading" color="info" variant="soft" role="status" title="Zahlungen werden geladen …" />
+        <UAlert
+          v-else-if="failure"
+          color="error"
+          variant="soft"
+          role="alert"
+          orientation="horizontal"
+          title="Zahlungen nicht verfügbar."
+        >
+          <template #actions>
+            <UButton color="primary" variant="link" size="sm" class="rounded-full" @click="$emit('retry')"
+              >Erneut versuchen</UButton
+            >
+          </template>
+        </UAlert>
+        <UAlert
+          v-else-if="!payments.length"
+          color="neutral"
+          variant="soft"
+          role="status"
+          title="Keine Zahlungen erfasst."
+        />
         <ol
           v-else
           class="space-y-2 divide-y divide-hairline/80 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3"
@@ -112,49 +136,66 @@ watch(
                 }}</span>
                 {{ item.reference }}
               </span>
-              <Button
+              <UButton
                 v-if="item.reference"
                 type="button"
+                color="neutral"
                 variant="ghost"
-                size="icon"
-                class="size-6 rounded-full"
+                size="sm"
+                square
+                class="size-6 min-h-0 rounded-full p-0"
                 :aria-label="'Zahlungsreferenz ' + item.reference + ' kopieren'"
                 @click="copyText(item.reference, 'pay-' + item.id)"
               >
-                <Check v-if="copiedKey === 'pay-' + item.id" class="size-3" aria-hidden="true" />
-                <Copy v-else class="size-3" aria-hidden="true" />
-              </Button>
+                <UIcon
+                  :name="copiedKey === 'pay-' + item.id ? 'i-lucide-check' : 'i-lucide-copy'"
+                  class="size-3"
+                  aria-hidden="true"
+                />
+              </UButton>
             </span>
             <span v-if="item.voided_at" class="text-muted-foreground">Storniert {{ item.void_reason }}</span>
             <template v-if="staff && !item.voided_at">
-              <Button
+              <UButton
                 v-if="reversingId !== item.id"
+                color="primary"
                 variant="link"
                 size="sm"
-                shape="pill"
+                class="rounded-full"
                 :disabled="reversing"
                 @click="selectPayment(item.id)"
-                >Zahlung stornieren</Button
+                >Zahlung stornieren</UButton
               >
               <form v-else class="mt-2 space-y-2" @submit.prevent="$emit('reverse', item, reason)">
                 <label class="grid gap-1 font-medium"
-                  >Stornogrund<Textarea v-model="reason" :disabled="reversing" required maxlength="2000"
+                  >Stornogrund<UTextarea v-model="reason" :disabled="reversing" required maxlength="2000"
                 /></label>
                 <div class="flex flex-wrap gap-2">
-                  <Button
+                  <UButton
                     type="submit"
-                    shape="pill"
-                    variant="destructive"
+                    color="error"
+                    variant="solid"
+                    class="rounded-full"
                     :disabled="!reason.trim() || reversing"
-                    >Stornierung bestätigen</Button
+                    >Stornierung bestätigen</UButton
                   >
-                  <Button variant="ghost" shape="pill" :disabled="reversing" @click="selectPayment()"
-                    >Abbrechen</Button
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="ghost"
+                    class="rounded-full"
+                    :disabled="reversing"
+                    @click="selectPayment()"
+                    >Abbrechen</UButton
                   >
                 </div>
-                <Alert v-if="reverseError" tone="destructive">
-                  Stornierung nicht bestätigt. Aktualisiere die Zahlungen.
-                </Alert>
+                <UAlert
+                  v-if="reverseError"
+                  color="error"
+                  variant="soft"
+                  role="alert"
+                  title="Stornierung nicht bestätigt. Aktualisiere die Zahlungen."
+                />
               </form>
             </template>
           </li>

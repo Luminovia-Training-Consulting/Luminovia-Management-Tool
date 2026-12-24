@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 test('template → conflicting preview → reviewed series → interrupted deletion', async ({ page }) => {
   const id = '6f247166-721f-4109-a502-ff50c241f372'
@@ -186,12 +187,12 @@ test('template → conflicting preview → reviewed series → interrupted delet
   await click('Speichern')
   await page.getByRole('button', { name: /^Kursplanung/ }).click()
   await click('Kursserie planen')
-  await page.getByRole('combobox', { name: 'Firma', exact: true }).selectOption(company)
+  await selectUiOption(page, page.getByRole('combobox', { name: 'Firma', exact: true }), 'Beispiel GmbH')
   await click('Termine prüfen')
   await expect(page.getByText(/Raum belegt/)).toBeVisible()
   await expect(button('Serie anlegen')).toBeDisabled()
   await click('Anpassen')
-  await page.getByRole('combobox', { name: 'Abstand in Wochen' }).selectOption('2')
+  await selectUiOption(page, page.getByRole('combobox', { name: 'Abstand in Wochen' }), '2')
   await click('Termine prüfen')
   await expect(button('Serie anlegen')).toBeEnabled()
   expect(writes).toEqual(['save_course_template'])
@@ -200,7 +201,7 @@ test('template → conflicting preview → reviewed series → interrupted delet
   await page.getByRole('tab', { name: 'Ort & Zugang' }).click()
   await expect(page).toHaveURL(/section=delivery/)
   await click('Ort und Meeting-Link einrichten')
-  await page.getByRole('combobox', { name: 'Online-Plattform' }).selectOption('teams')
+  await selectUiOption(page, page.getByRole('combobox', { name: 'Online-Plattform' }), 'Microsoft Teams')
   await page.getByLabel('Meeting-URL', { exact: true }).fill('https://example.invalid/course')
   await click('Einzeltermine anpassen')
   await page.getByLabel('Meeting-URL', { exact: true }).last().fill('https://example.invalid/session')

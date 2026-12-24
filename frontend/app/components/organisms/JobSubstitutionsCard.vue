@@ -1,13 +1,6 @@
 <script setup lang="ts">
-import { ArrowUpRight, RefreshCw, UserPlus } from 'lucide-vue-next'
 import { shallowRef } from 'vue'
-import { RouterLink } from 'vue-router'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import {
   formatSubstitutionAmount,
   formatSubstitutionTime,
@@ -15,6 +8,7 @@ import {
   substitutionStatusVariant,
   type JobSubstitution,
 } from '~/lib/job-substitutions'
+import { portalCardClass } from '~/lib/tones'
 
 defineProps<{
   items: readonly JobSubstitution[]
@@ -38,6 +32,13 @@ const emit = defineEmits<{
 
 const pendingAction = shallowRef<{ item: JobSubstitution; kind: 'decline' | 'withdraw' }>()
 
+function substitutionBadgeColor(status: string): 'warning' | 'success' | 'error' | 'neutral' | 'info' {
+  const variant = substitutionStatusVariant(status)
+  if (variant === 'destructive') return 'error'
+  if (variant === 'secondary') return 'neutral'
+  return variant
+}
+
 function confirmPending() {
   const current = pendingAction.value
   pendingAction.value = undefined
@@ -54,33 +55,36 @@ function confirmPending() {
         Direkte Vertretungsanfragen für deine Einsätze und bestätigten Aufträge.
       </p>
       <div class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           v-if="canPropose"
-          variant="accent"
+          color="neutral"
+          variant="outline"
           size="sm"
-          shape="pill"
+          icon="i-lucide-user-plus"
+          class="rounded-full border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
           :disabled="busy"
           @click="emit('propose')"
         >
-          <UserPlus aria-hidden="true" />
           Vertretung vorschlagen
-        </Button>
-        <Button
+        </UButton>
+        <UButton
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          icon="i-lucide-refresh-cw"
+          :ui="{ leadingIcon: busy ? 'animate-spin' : '' }"
+          class="rounded-full"
           :disabled="busy"
           aria-label="Vertretungen aktualisieren"
           @click="emit('refresh')"
         >
-          <RefreshCw aria-hidden="true" :class="{ 'animate-spin': busy }" />
           Aktualisieren
-        </Button>
+        </UButton>
       </div>
     </div>
 
-    <Alert v-if="notice" tone="success" role="status">{{ notice }}</Alert>
-    <Alert v-if="error" tone="destructive" role="alert">{{ error }}</Alert>
+    <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
+    <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
 
     <AsyncState v-if="state" :state="state" @retry="emit('retry')" />
     <AsyncState
@@ -90,7 +94,7 @@ function confirmPending() {
     />
     <ul v-else class="grid gap-3">
       <li v-for="item in items" :key="item.id" class="list-row-virtual">
-        <Card accent="blue" class="grid gap-3 rounded-xl p-4">
+        <UCard :class="[portalCardClass({ accent: 'blue' }), 'rounded-xl']" :ui="{ body: 'grid gap-3 p-4' }">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div class="min-w-0">
               <h3 class="font-display text-sm font-semibold wrap-anywhere">
@@ -102,11 +106,11 @@ function confirmPending() {
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
-              <Badge :variant="substitutionStatusVariant(item.status)">
+              <UBadge :color="substitutionBadgeColor(item.status)" variant="subtle">
                 {{ substitutionStatusLabel(item.status) }}
-              </Badge>
-              <Badge v-if="item.can_accept" variant="warning">Antwort offen</Badge>
-              <Badge v-else-if="item.can_withdraw" variant="secondary">Zurückziehbar</Badge>
+              </UBadge>
+              <UBadge v-if="item.can_accept" color="warning" variant="subtle">Antwort offen</UBadge>
+              <UBadge v-else-if="item.can_withdraw" color="neutral" variant="subtle">Zurückziehbar</UBadge>
             </div>
           </div>
 
@@ -152,48 +156,54 @@ function confirmPending() {
 
           <div class="flex flex-wrap justify-end gap-2">
             <template v-if="item.status === 'pending' && item.can_accept">
-              <Button
+              <UButton
                 size="sm"
-                shape="pill"
+                color="primary"
+                variant="solid"
+                class="rounded-full"
                 :disabled="busy || actingId === item.id || !item.quote_hash"
                 @click="emit('accept', item)"
               >
                 Annehmen
-              </Button>
-              <Button
+              </UButton>
+              <UButton
+                color="neutral"
                 variant="outline"
                 size="sm"
-                shape="pill"
-                class="text-danger hover:border-danger/60 hover:bg-danger/10"
+                class="rounded-full text-danger hover:border-danger/60 hover:bg-danger/10"
                 :disabled="busy || actingId === item.id"
                 @click="pendingAction = { item, kind: 'decline' }"
               >
                 Ablehnen
-              </Button>
+              </UButton>
             </template>
-            <Button
+            <UButton
               v-if="item.status === 'pending' && item.can_withdraw"
+              color="neutral"
               variant="ghost"
               size="sm"
-              shape="pill"
-              class="text-danger hover:bg-danger/10"
+              class="rounded-full text-danger hover:bg-danger/10"
               :disabled="busy || actingId === item.id"
               @click="pendingAction = { item, kind: 'withdraw' }"
             >
               Zurückziehen
-            </Button>
-            <Button variant="outline" size="sm" shape="pill" as-child>
-              <RouterLink :to="{ path: '/orders', query: { job: item.job_id } }">
-                Auftrag öffnen
-                <ArrowUpRight aria-hidden="true" />
-              </RouterLink>
-            </Button>
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              trailing-icon="i-lucide-arrow-up-right"
+              class="rounded-full"
+              :to="{ path: '/orders', query: { job: item.job_id } }"
+            >
+              Auftrag öffnen
+            </UButton>
           </div>
-        </Card>
+        </UCard>
       </li>
     </ul>
 
-    <Dialog
+    <UModal
       v-if="pendingAction"
       :open="!!pendingAction"
       :title="
@@ -202,23 +212,37 @@ function confirmPending() {
       :description="pendingAction.item.quote.title || 'Vertretungsanfrage'"
       @update:open="!$event && (pendingAction = undefined)"
     >
-      <p class="text-sm text-muted-foreground">
-        {{
-          pendingAction.kind === 'decline'
-            ? 'Möchtest du diese Vertretungsanfrage wirklich ablehnen?'
-            : 'Möchtest du diese Vertretungsanfrage wirklich zurückziehen?'
-        }}
-      </p>
+      <template #body>
+        <p class="text-sm text-muted-foreground">
+          {{
+            pendingAction.kind === 'decline'
+              ? 'Möchtest du diese Vertretungsanfrage wirklich ablehnen?'
+              : 'Möchtest du diese Vertretungsanfrage wirklich zurückziehen?'
+          }}
+        </p>
+      </template>
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy" @click="pendingAction = undefined">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="pendingAction = undefined"
+          >
             Abbrechen
-          </Button>
-          <Button variant="destructive" shape="pill" :disabled="busy" @click="confirmPending">
+          </UButton>
+          <UButton
+            color="error"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy"
+            @click="confirmPending"
+          >
             {{ pendingAction.kind === 'decline' ? 'Ablehnen bestätigen' : 'Zurückziehen bestätigen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </div>
 </template>

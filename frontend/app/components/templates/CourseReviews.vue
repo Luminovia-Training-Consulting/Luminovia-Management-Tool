@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Star } from 'lucide-vue-next'
+import type { TabsItem } from '@nuxt/ui'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import ExportButton from '~/components/atoms/ExportButton.vue'
@@ -8,11 +8,6 @@ import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import CourseRating from '~/components/organisms/CourseRating.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
-import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -22,9 +17,18 @@ import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { deCollator, formatDateDe } from '~/lib/format-cache'
 import { scopedRpc } from '~/lib/scoped-rpc'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 
 type ReviewFilter = 'all' | 'open' | 'rated' | 'hidden'
 type ReviewSort = 'date_desc' | 'date_asc' | 'title_asc' | 'rating_desc'
+
+const sortItems: PortalSelectItem[] = [
+  selectItem('Kursende: Neueste zuerst', 'date_desc'),
+  selectItem('Kursende: Älteste zuerst', 'date_asc'),
+  selectItem('Titel: A–Z', 'title_asc'),
+  selectItem('Bewertung: Höchste zuerst', 'rating_desc'),
+]
 
 const receivedReviewSchema = z.object({
   id: z.string(),
@@ -51,9 +55,9 @@ const hasLecturerRole = computed(() =>
 )
 
 const activeTab = ref('given')
-const tabItems = computed<readonly TabItem[]>(() => [
-  { value: 'given', label: 'Abgegebene Bewertungen' },
-  ...(hasLecturerRole.value ? [{ value: 'received', label: 'Erhaltene Bewertungen' }] : []),
+const tabItems = computed<TabsItem[]>(() => [
+  { value: 'given', label: 'Abgegebene Bewertungen', slot: 'given' },
+  ...(hasLecturerRole.value ? [{ value: 'received', label: 'Erhaltene Bewertungen', slot: 'received' }] : []),
 ])
 watch(tabItems, (items) => {
   if (!items.some((item) => item.value === activeTab.value)) activeTab.value = 'given'
@@ -131,6 +135,18 @@ const { value, status, reload, save, busy, notice, warning } = useCourseQuery(()
 const search = ref('')
 const statusFilter = ref<ReviewFilter>('all')
 const sort = ref<ReviewSort>('date_desc')
+
+function onSortChange(next: unknown) {
+  const normalized = fromSelectValue(next)
+  if (
+    normalized === 'date_desc' ||
+    normalized === 'date_asc' ||
+    normalized === 'title_asc' ||
+    normalized === 'rating_desc'
+  ) {
+    sort.value = normalized
+  }
+}
 
 const filterPills: { value: ReviewFilter; label: string }[] = [
   { value: 'all', label: 'Alle' },
@@ -247,12 +263,12 @@ function review(course: OwnReview, change: ReviewChange) {
           : 'Rückmeldungen zu abgeschlossenen Kursen abgeben, aktualisieren oder zurückziehen.'
       "
     />
-    <Tabs
+    <UTabs
       v-if="hasLecturerRole"
       v-model="activeTab"
       :items="tabItems"
-      label="Bewertungsbereiche"
-      content-class="grid gap-6 pt-2"
+      aria-label="Bewertungsbereiche"
+      :ui="{ content: 'grid gap-6 pt-2' }"
     >
       <template #given>
         <div class="grid gap-6">
@@ -264,14 +280,16 @@ function review(course: OwnReview, change: ReviewChange) {
             message="Zurzeit kannst du keine Kurse bewerten."
           />
           <template v-else>
-            <Card accent="pink" class="grid gap-3 rounded-2xl p-4">
+            <UCard :class="portalCardClass({ accent: 'pink' })" :ui="{ body: 'grid gap-3 p-4' }">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
-                  <Badge variant="neutral">Gesamt: {{ kpis.total }}</Badge>
-                  <Badge variant="warning">Offen: {{ kpis.open }}</Badge>
-                  <Badge variant="success">Bewertet: {{ kpis.rated }}</Badge>
-                  <Badge v-if="kpis.hidden" variant="destructive">Ausgeblendet: {{ kpis.hidden }}</Badge>
-                  <Badge v-if="kpis.average" variant="info">Ø {{ kpis.average }} / 5</Badge>
+                  <UBadge color="neutral" variant="outline">Gesamt: {{ kpis.total }}</UBadge>
+                  <UBadge color="warning" variant="subtle">Offen: {{ kpis.open }}</UBadge>
+                  <UBadge color="success" variant="subtle">Bewertet: {{ kpis.rated }}</UBadge>
+                  <UBadge v-if="kpis.hidden" color="error" variant="subtle"
+                    >Ausgeblendet: {{ kpis.hidden }}</UBadge
+                  >
+                  <UBadge v-if="kpis.average" color="info" variant="subtle">Ø {{ kpis.average }} / 5</UBadge>
                 </div>
                 <div class="flex flex-wrap gap-2">
                   <ExportButton format="csv" :disabled="!filteredRows.length" @click="exportCsv"
@@ -289,45 +307,57 @@ function review(course: OwnReview, change: ReviewChange) {
                   placeholder="Kurs, Lehrkraft oder Kommentar"
                   maxlength="120"
                 />
-                <Select v-model="sort" aria-label="Sortierung">
-                  <option value="date_desc">Kursende: Neueste zuerst</option>
-                  <option value="date_asc">Kursende: Älteste zuerst</option>
-                  <option value="title_asc">Titel: A–Z</option>
-                  <option value="rating_desc">Bewertung: Höchste zuerst</option>
-                </Select>
+                <USelect
+                  :model-value="toSelectValue(sort)"
+                  :items="sortItems"
+                  value-key="value"
+                  label-key="label"
+                  aria-label="Sortierung"
+                  class="w-full"
+                  @update:model-value="onSortChange"
+                />
               </div>
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap gap-1.5" role="group" aria-label="Bewertungsstatus">
-                  <Button
+                  <UButton
                     v-for="pill in filterPills"
                     :key="pill.value"
                     type="button"
                     size="sm"
-                    shape="pill"
-                    :variant="statusFilter === pill.value ? 'default' : 'outline'"
+                    class="rounded-full"
+                    :color="statusFilter === pill.value ? 'primary' : 'neutral'"
+                    :variant="statusFilter === pill.value ? 'solid' : 'outline'"
                     :aria-pressed="statusFilter === pill.value"
                     @click="statusFilter = pill.value"
                   >
                     {{ pill.label }}
-                  </Button>
+                  </UButton>
                 </div>
-                <Button
+                <UButton
                   v-if="hasActiveFilters"
                   type="button"
                   size="sm"
+                  color="neutral"
                   variant="ghost"
-                  shape="pill"
+                  class="rounded-full"
                   @click="resetFilters"
                 >
                   Filter zurücksetzen
-                </Button>
+                </UButton>
               </div>
-            </Card>
+            </UCard>
             <div v-if="!filteredRows.length" class="grid justify-items-center gap-2">
               <AsyncState state="empty" message="Keine Kurse entsprechen den aktuellen Filtern." />
-              <Button type="button" size="sm" variant="outline" shape="pill" @click="resetFilters">
+              <UButton
+                type="button"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                class="rounded-full"
+                @click="resetFilters"
+              >
                 Filter zurücksetzen
-              </Button>
+              </UButton>
             </div>
             <div v-else class="grid gap-4 lg:grid-cols-2">
               <CourseRating
@@ -351,27 +381,30 @@ function review(course: OwnReview, change: ReviewChange) {
             message="Noch keine Bewertungen für deine Kurse vorhanden."
           />
           <template v-else>
-            <Card accent="peach" class="flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+            <UCard
+              :class="portalCardClass({ accent: 'peach' })"
+              :ui="{ body: 'flex flex-wrap items-center justify-between gap-3 p-4' }"
+            >
               <div class="flex flex-wrap items-center gap-2">
-                <Badge v-if="receivedKpis.average" variant="info" class="tabular-nums">
+                <UBadge v-if="receivedKpis.average" color="info" variant="subtle" class="tabular-nums">
                   Ø {{ receivedKpis.average }} / 5
-                </Badge>
-                <Badge variant="neutral" class="tabular-nums">
+                </UBadge>
+                <UBadge color="neutral" variant="outline" class="tabular-nums">
                   {{ receivedKpis.count }} Bewertung{{ receivedKpis.count === 1 ? '' : 'en' }}
-                </Badge>
+                </UBadge>
               </div>
               <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
                 <span v-for="bucket in receivedKpis.buckets" :key="bucket.stars">
                   {{ bucket.stars }}★: {{ bucket.count }}
                 </span>
               </div>
-            </Card>
+            </UCard>
             <div class="grid gap-4 lg:grid-cols-2">
-              <Card
+              <UCard
                 v-for="item in received"
                 :key="item.id"
-                accent="pink"
-                class="grid min-w-0 content-start gap-2 rounded-2xl p-5 text-sm"
+                :class="[portalCardClass({ accent: 'pink' }), 'min-w-0']"
+                :ui="{ body: 'grid min-w-0 content-start gap-2 p-5 text-sm' }"
               >
                 <header class="flex flex-wrap items-start justify-between gap-2">
                   <div class="min-w-0">
@@ -383,36 +416,39 @@ function review(course: OwnReview, change: ReviewChange) {
                     </p>
                   </div>
                   <div class="inline-flex items-center gap-0.5" :aria-label="`${item.rating} von 5 Sternen`">
-                    <Star
+                    <UIcon
                       v-for="n in 5"
                       :key="n"
+                      name="i-lucide-star"
                       class="size-4"
-                      :class="n <= item.rating ? 'fill-warning text-warning' : 'text-muted-foreground/40'"
+                      :class="n <= item.rating ? 'text-warning' : 'text-muted-foreground/40'"
                       aria-hidden="true"
                     />
                   </div>
                 </header>
                 <p v-if="item.comment" class="whitespace-pre-line wrap-anywhere">{{ item.comment }}</p>
                 <p v-else class="text-xs text-muted-foreground">Kein Kommentar hinterlassen.</p>
-              </Card>
+              </UCard>
             </div>
           </template>
         </div>
       </template>
-    </Tabs>
+    </UTabs>
     <template v-else>
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
       <AsyncState v-if="!value" :state="status" variant="cards" @retry="reload" />
       <AsyncState v-else-if="!value.length" state="empty" message="Zurzeit kannst du keine Kurse bewerten." />
       <template v-else>
-        <Card accent="pink" class="grid gap-3 rounded-2xl p-4">
+        <UCard :class="portalCardClass({ accent: 'pink' })" :ui="{ body: 'grid gap-3 p-4' }">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
-              <Badge variant="neutral">Gesamt: {{ kpis.total }}</Badge>
-              <Badge variant="warning">Offen: {{ kpis.open }}</Badge>
-              <Badge variant="success">Bewertet: {{ kpis.rated }}</Badge>
-              <Badge v-if="kpis.hidden" variant="destructive">Ausgeblendet: {{ kpis.hidden }}</Badge>
-              <Badge v-if="kpis.average" variant="info">Ø {{ kpis.average }} / 5</Badge>
+              <UBadge color="neutral" variant="outline">Gesamt: {{ kpis.total }}</UBadge>
+              <UBadge color="warning" variant="subtle">Offen: {{ kpis.open }}</UBadge>
+              <UBadge color="success" variant="subtle">Bewertet: {{ kpis.rated }}</UBadge>
+              <UBadge v-if="kpis.hidden" color="error" variant="subtle"
+                >Ausgeblendet: {{ kpis.hidden }}</UBadge
+              >
+              <UBadge v-if="kpis.average" color="info" variant="subtle">Ø {{ kpis.average }} / 5</UBadge>
             </div>
             <div class="flex flex-wrap gap-2">
               <ExportButton format="csv" :disabled="!filteredRows.length" @click="exportCsv"
@@ -430,45 +466,57 @@ function review(course: OwnReview, change: ReviewChange) {
               placeholder="Kurs, Lehrkraft oder Kommentar"
               maxlength="120"
             />
-            <Select v-model="sort" aria-label="Sortierung">
-              <option value="date_desc">Kursende: Neueste zuerst</option>
-              <option value="date_asc">Kursende: Älteste zuerst</option>
-              <option value="title_asc">Titel: A–Z</option>
-              <option value="rating_desc">Bewertung: Höchste zuerst</option>
-            </Select>
+            <USelect
+              :model-value="toSelectValue(sort)"
+              :items="sortItems"
+              value-key="value"
+              label-key="label"
+              aria-label="Sortierung"
+              class="w-full"
+              @update:model-value="onSortChange"
+            />
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap gap-1.5" role="group" aria-label="Bewertungsstatus">
-              <Button
+              <UButton
                 v-for="pill in filterPills"
                 :key="pill.value"
                 type="button"
                 size="sm"
-                shape="pill"
-                :variant="statusFilter === pill.value ? 'default' : 'outline'"
+                class="rounded-full"
+                :color="statusFilter === pill.value ? 'primary' : 'neutral'"
+                :variant="statusFilter === pill.value ? 'solid' : 'outline'"
                 :aria-pressed="statusFilter === pill.value"
                 @click="statusFilter = pill.value"
               >
                 {{ pill.label }}
-              </Button>
+              </UButton>
             </div>
-            <Button
+            <UButton
               v-if="hasActiveFilters"
               type="button"
               size="sm"
+              color="neutral"
               variant="ghost"
-              shape="pill"
+              class="rounded-full"
               @click="resetFilters"
             >
               Filter zurücksetzen
-            </Button>
+            </UButton>
           </div>
-        </Card>
+        </UCard>
         <div v-if="!filteredRows.length" class="grid justify-items-center gap-2">
           <AsyncState state="empty" message="Keine Kurse entsprechen den aktuellen Filtern." />
-          <Button type="button" size="sm" variant="outline" shape="pill" @click="resetFilters">
+          <UButton
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            @click="resetFilters"
+          >
             Filter zurücksetzen
-          </Button>
+          </UButton>
         </div>
         <div v-else class="grid gap-4 lg:grid-cols-2">
           <CourseRating

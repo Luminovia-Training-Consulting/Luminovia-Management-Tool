@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
-import { Upload } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -9,12 +8,7 @@ import FileFiltersBar, {
   type FileSortOrder,
 } from '~/components/organisms/FileFiltersBar.vue'
 import FileList from '~/components/organisms/FileList.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
+import { selectItem, type PortalSelectItem } from '~/lib/select-items'
 import { downloadCsv } from '~/lib/csv-export'
 import { downloadDocument, saveBlob } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
@@ -837,6 +831,24 @@ watch(
   },
   { immediate: true },
 )
+const dropKindItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Material', 'material'),
+  selectItem('Lebenslauf', 'cv'),
+  selectItem('Zertifikat', 'certificate'),
+  selectItem('Vertrag (nur PDF)', 'contract'),
+  ...(props.teaching ? [selectItem('Rechnung (nur PDF)', 'invoice')] : []),
+])
+function setDropKind(value: unknown) {
+  if (
+    value === 'material' ||
+    value === 'cv' ||
+    value === 'certificate' ||
+    value === 'contract' ||
+    (value === 'invoice' && props.teaching)
+  ) {
+    dropKind.value = value
+  }
+}
 </script>
 
 <template>
@@ -854,7 +866,7 @@ watch(
     >
       <div class="grid justify-items-center gap-2 text-center">
         <span class="grid size-12 place-items-center rounded-2xl bg-primary/15 text-primary">
-          <Upload class="size-6" aria-hidden="true" />
+          <UIcon name="i-lucide-upload" class="size-6" aria-hidden="true" />
         </span>
         <p class="text-base font-semibold">Dateien hier ablegen</p>
         <p class="text-sm text-muted-foreground">
@@ -920,51 +932,72 @@ watch(
     <AsyncState v-else-if="error" :state="error" @retry="load(Boolean(more))" />
     <div v-else-if="!sortedRows.length && more" class="grid justify-items-center gap-2">
       <AsyncState state="empty" message="Auf den bisher geladenen Seiten keine passenden Dateien gefunden." />
-      <Button type="button" variant="outline" size="sm" shape="pill" @click="load(true)">
+      <UButton
+        type="button"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="rounded-full"
+        @click="load(true)"
+      >
         Weitere Dateien durchsuchen
-      </Button>
+      </UButton>
     </div>
     <AsyncState v-else-if="!sortedRows.length" state="empty" message="Keine passenden Dateien gefunden." />
     <InfiniteSentinel v-else-if="more" @visible="load(true)" />
   </div>
-  <Dialog
+  <UModal
     :open="dropDialogOpen && dropQueue.length > 0"
     title="Abgelegte Dateien hochladen?"
     :description="`${dropQueue.length} Datei(en) als persönliches Dokument hochladen.`"
     @update:open="(value: boolean) => !value && closeDropDialog()"
   >
-    <div class="grid gap-3 text-sm">
-      <label class="grid gap-1 font-medium">
-        Kategorie
-        <Select v-model="dropKind" aria-label="Kategorie wählen" :disabled="!!batch">
-          <option value="material">Material</option>
-          <option value="cv">Lebenslauf</option>
-          <option value="certificate">Zertifikat</option>
-          <option value="contract">Vertrag (nur PDF)</option>
-          <option v-if="teaching" value="invoice">Rechnung (nur PDF)</option>
-        </Select>
-      </label>
-      <label class="grid gap-1 font-medium">
-        Ordner (optional)
-        <Input v-model="dropFolder" maxlength="80" placeholder="z. B. Kursunterlagen" :disabled="!!batch" />
-      </label>
-      <p v-if="dropKind === 'contract' || dropKind === 'invoice'" class="text-xs text-muted-foreground">
-        Hinweis: Für Verträge und Rechnungen sind nur PDF-Dateien zulässig.
-      </p>
-      <ul class="grid gap-1 text-sm">
-        <li v-for="file in dropQueue" :key="file.name + file.size" class="wrap-anywhere">
-          {{ file.name }} ({{ fileSize(file.size) }})
-        </li>
-      </ul>
-    </div>
-    <template #footer>
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" @click="closeDropDialog">Abbrechen</Button>
-        <Button :disabled="!!batch" @click="confirmDropUpload">Hochladen</Button>
+    <template #body>
+      <div class="grid gap-3 text-sm">
+        <label class="grid gap-1 font-medium">
+          Kategorie
+          <USelect
+            :model-value="dropKind"
+            :items="dropKindItems"
+            value-key="value"
+            label-key="label"
+            aria-label="Kategorie wählen"
+            :disabled="!!batch"
+            class="w-full"
+            @update:model-value="setDropKind"
+          />
+        </label>
+        <label class="grid gap-1 font-medium">
+          Ordner (optional)
+          <UInput
+            :model-value="dropFolder"
+            maxlength="80"
+            placeholder="z. B. Kursunterlagen"
+            :disabled="!!batch"
+            class="w-full"
+            @update:model-value="dropFolder = String($event ?? '')"
+          />
+        </label>
+        <p v-if="dropKind === 'contract' || dropKind === 'invoice'" class="text-xs text-muted-foreground">
+          Hinweis: Für Verträge und Rechnungen sind nur PDF-Dateien zulässig.
+        </p>
+        <ul class="grid gap-1 text-sm">
+          <li v-for="file in dropQueue" :key="file.name + file.size" class="wrap-anywhere">
+            {{ file.name }} ({{ fileSize(file.size) }})
+          </li>
+        </ul>
       </div>
     </template>
-  </Dialog>
-  <Dialog
+    <template #footer>
+      <div class="flex w-full flex-wrap justify-end gap-2">
+        <UButton color="neutral" variant="outline" @click="closeDropDialog">Abbrechen</UButton>
+        <UButton color="primary" variant="solid" :disabled="!!batch" @click="confirmDropUpload"
+          >Hochladen</UButton
+        >
+      </div>
+    </template>
+  </UModal>
+  <UModal
     :open="archiveDialogOpen && archiveTargets.length > 0"
     title="Dateien archivieren?"
     :description="
@@ -973,84 +1006,101 @@ watch(
         : archiveTargets.length + ' Datei(en) werden für alle Zugriffsberechtigten archiviert.') +
       (archiveSkippedCount ? ' ' + archiveSkippedCount + ' ohne Archivrecht werden übersprungen.' : '')
     "
+    :dismissible="!batch"
     @update:open="(value: boolean) => !value && ((archiveDialogOpen = false), (archiveTargets = []))"
   >
     <template #footer>
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button
+      <div class="flex w-full flex-wrap justify-end gap-2">
+        <UButton
+          color="neutral"
           variant="outline"
           :disabled="!!batch"
           @click="((archiveDialogOpen = false), (archiveTargets = []))"
-          >Abbrechen</Button
+          >Abbrechen</UButton
         >
-        <Button variant="destructive" :disabled="!!batch || !archiveTargets.length" @click="confirmArchive">
+        <UButton
+          color="error"
+          variant="solid"
+          :disabled="!!batch || !archiveTargets.length"
+          @click="confirmArchive"
+        >
           Archivierung bestätigen
-        </Button>
+        </UButton>
       </div>
     </template>
-  </Dialog>
-  <Dialog
+  </UModal>
+  <UModal
     :open="labelDialogOpen"
     title="Ordner und Tags zuweisen"
     :description="labelableRows.length + ' ausgewählte Datei(en) werden aktualisiert.'"
     @update:open="(value: boolean) => (labelDialogOpen = value)"
   >
-    <div class="grid gap-3 text-sm">
-      <Checkbox v-model="applyFolder" :disabled="!!batch">Ordner aktualisieren</Checkbox>
-      <label class="grid gap-1 font-medium">
-        Ordner (leer zum Entfernen)
-        <Input
-          :model-value="bulkFolder"
-          maxlength="80"
-          :disabled="!!batch"
-          @update:model-value="onBulkFolderInput(String($event))"
-        />
-      </label>
-      <Checkbox v-model="applyTags" :disabled="!!batch">Tags aktualisieren</Checkbox>
-      <div v-if="applyTags" class="flex flex-wrap gap-2" role="group" aria-label="Tag-Modus">
-        <Button
-          type="button"
-          size="sm"
-          shape="pill"
-          :variant="tagMode === 'replace' ? 'default' : 'outline'"
-          :disabled="!!batch"
-          @click="tagMode = 'replace'"
-        >
-          Ersetzen
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          shape="pill"
-          :variant="tagMode === 'merge' ? 'default' : 'outline'"
-          :disabled="!!batch"
-          @click="tagMode = 'merge'"
-        >
-          Hinzufügen (Zusammenführen)
-        </Button>
+    <template #body>
+      <div class="grid gap-3 text-sm">
+        <UCheckbox v-model="applyFolder" label="Ordner aktualisieren" :disabled="!!batch" />
+        <label class="grid gap-1 font-medium">
+          Ordner (leer zum Entfernen)
+          <UInput
+            :model-value="bulkFolder"
+            maxlength="80"
+            :disabled="!!batch"
+            class="w-full"
+            @update:model-value="onBulkFolderInput(String($event ?? ''))"
+          />
+        </label>
+        <UCheckbox v-model="applyTags" label="Tags aktualisieren" :disabled="!!batch" />
+        <div v-if="applyTags" class="flex flex-wrap gap-2" role="group" aria-label="Tag-Modus">
+          <UButton
+            type="button"
+            size="sm"
+            :color="tagMode === 'replace' ? 'primary' : 'neutral'"
+            :variant="tagMode === 'replace' ? 'solid' : 'outline'"
+            class="rounded-full"
+            :disabled="!!batch"
+            @click="tagMode = 'replace'"
+          >
+            Ersetzen
+          </UButton>
+          <UButton
+            type="button"
+            size="sm"
+            :color="tagMode === 'merge' ? 'primary' : 'neutral'"
+            :variant="tagMode === 'merge' ? 'solid' : 'outline'"
+            class="rounded-full"
+            :disabled="!!batch"
+            @click="tagMode = 'merge'"
+          >
+            Hinzufügen (Zusammenführen)
+          </UButton>
+        </div>
+        <label class="grid gap-1 font-medium">
+          Tags (einer pro Zeile{{ tagMode === 'replace' ? ', leer zum Entfernen' : '' }})
+          <UTextarea
+            :model-value="bulkTags"
+            :rows="4"
+            :disabled="!!batch"
+            class="w-full"
+            @update:model-value="onBulkTagsInput(String($event ?? ''))"
+          />
+        </label>
       </div>
-      <label class="grid gap-1 font-medium">
-        Tags (einer pro Zeile{{ tagMode === 'replace' ? ', leer zum Entfernen' : '' }})
-        <Textarea
-          :model-value="bulkTags"
-          rows="4"
-          :disabled="!!batch"
-          @update:model-value="onBulkTagsInput(String($event))"
-        />
-      </label>
-    </div>
+    </template>
     <template #footer>
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" :disabled="!!batch" @click="labelDialogOpen = false">Abbrechen</Button>
-        <Button
+      <div class="flex w-full flex-wrap justify-end gap-2">
+        <UButton color="neutral" variant="outline" :disabled="!!batch" @click="labelDialogOpen = false"
+          >Abbrechen</UButton
+        >
+        <UButton
+          color="primary"
+          variant="solid"
           :disabled="!!batch || (!applyFolder && !applyTags) || !labelableRows.length"
           @click="confirmBulkLabels"
         >
           Speichern
-        </Button>
+        </UButton>
       </div>
     </template>
-  </Dialog>
+  </UModal>
   <PermanentDeletionDialog
     v-if="canDeleteDocs && activeDeleteTarget"
     :key="activeDeleteTarget.id"

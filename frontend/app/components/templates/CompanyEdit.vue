@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import { Check, Copy, Eye, EyeOff, RefreshCw } from 'lucide-vue-next'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import { editFields, freshFields, saveCompanyFields, type CompanyDraft } from '~/lib/company-edits'
 import type { CompanyContext, Company, CompanyContact } from '~/lib/company-directory'
@@ -228,6 +221,14 @@ async function submit() {
     if (!ctx.signal.aborted) busy.value = false
   }
 }
+const companyStatusItems = [
+  { label: 'Aktiv', value: 'active' },
+  { label: 'Gesperrt / Archiviert', value: 'archived' },
+]
+const accountModeItems: Array<{ label: string; value: 'invite' | 'create' }> = [
+  { label: 'Einladungslink per E-Mail', value: 'invite' },
+  { label: 'Konto direkt erstellen & Zugangsmail senden', value: 'create' },
+]
 </script>
 <template>
   <form class="grid min-w-0 gap-3 text-sm" @submit.prevent="submit">
@@ -239,35 +240,44 @@ async function submit() {
     <AsyncState v-else-if="!original" state="loading" />
     <fieldset v-else class="grid min-w-0 gap-3" :disabled="busy || !!createdCompanyId">
       <label class="grid gap-1 font-medium"
-        >Name<Input v-model="draft.name" :maxlength="person === undefined ? 200 : 120" required
+        >Name<UInput
+          v-model="draft.name"
+          :maxlength="person === undefined ? 200 : 120"
+          required
+          class="w-full"
       /></label>
       <template v-if="person !== undefined">
         <label class="grid gap-1 font-medium"
-          >Position<Input v-model="draft.position" maxlength="120"
+          >Position<UInput v-model="draft.position" maxlength="120" class="w-full"
         /></label>
         <label class="grid gap-1 font-medium"
-          >E-Mail-Adresse<Input v-model="draft.email" type="email" maxlength="254"
+          >E-Mail-Adresse<UInput v-model="draft.email" type="email" maxlength="254" class="w-full"
         /></label>
         <label class="grid gap-1 font-medium"
-          >Telefon<Input v-model="draft.phone" type="tel" maxlength="50"
+          >Telefon<UInput v-model="draft.phone" type="tel" maxlength="50" class="w-full"
         /></label>
       </template>
       <template v-else>
         <div class="grid gap-3 sm:grid-cols-2">
-          <label class="grid gap-1 font-medium">Ort<Input v-model="draft.city" maxlength="120" /></label>
-          <label class="grid gap-1 font-medium">Land<Input v-model="draft.country" maxlength="100" /></label>
+          <label class="grid gap-1 font-medium"
+            >Ort<UInput v-model="draft.city" maxlength="120" class="w-full"
+          /></label>
+          <label class="grid gap-1 font-medium"
+            >Land<UInput v-model="draft.country" maxlength="100" class="w-full"
+          /></label>
         </div>
         <div class="grid gap-3 sm:grid-cols-2">
           <label class="grid gap-1 font-medium"
-            >Branche<Input v-model="draft.industry" maxlength="120"
+            >Branche<UInput v-model="draft.industry" maxlength="120" class="w-full"
           /></label>
           <label class="grid gap-1 font-medium">
             Zeitzone
-            <Input
+            <UInput
               v-model="draft.time_zone"
               :list="timeZoneListId"
               placeholder="z. B. Europe/Berlin"
               required
+              class="w-full"
             />
             <datalist :id="timeZoneListId">
               <option v-for="zone in timeZoneSuggestions" :key="zone" :value="zone" />
@@ -275,20 +285,25 @@ async function submit() {
           </label>
         </div>
         <label class="grid gap-1 font-medium"
-          >Schlagwörter, mit Komma getrennt<Input v-model="draft.tags" maxlength="1200"
+          >Schlagwörter, mit Komma getrennt<UInput v-model="draft.tags" maxlength="1200" class="w-full"
         /></label>
       </template>
       <label class="grid gap-1 font-medium"
-        >Interne Notizen<Textarea v-model="draft.notes" :maxlength="person === undefined ? 8000 : 4000"
+        >Interne Notizen<UTextarea
+          v-model="draft.notes"
+          :rows="3"
+          :maxlength="person === undefined ? 8000 : 4000"
+          class="w-full"
       /></label>
       <label class="grid gap-1 font-medium"
-        >Status<Select
+        >Status<USelect
           :model-value="draft.archived ? 'archived' : 'active'"
-          @update:model-value="draft.archived = $event === 'archived'"
-          ><option value="active">Aktiv</option>
-          <option value="archived">Gesperrt / Archiviert</option></Select
-        ></label
-      >
+          :items="companyStatusItems"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+          @update:model-value="draft.archived = String($event) === 'archived'"
+      /></label>
     </fieldset>
 
     <section
@@ -296,32 +311,42 @@ async function submit() {
       class="grid gap-3 rounded-xl border border-hairline bg-surface-muted/35 p-4"
       aria-label="Direkt Firmenkonto anlegen und Mail senden"
     >
-      <Checkbox v-model="inviteAccount" :disabled="busy || !!createdCompanyId">
-        Direkt Firmenkonto anlegen &amp; Mail senden
-      </Checkbox>
+      <UCheckbox
+        v-model="inviteAccount"
+        :disabled="busy || !!createdCompanyId"
+        label="Direkt Firmenkonto anlegen & Mail senden"
+      />
       <fieldset v-if="inviteAccount" class="grid min-w-0 gap-3" :disabled="busy">
         <label class="grid gap-1 font-medium">
           Zugangsart
-          <Select v-model="accountMode">
-            <option value="invite">Einladungslink per E-Mail</option>
-            <option value="create">Konto direkt erstellen &amp; Zugangsmail senden</option>
-          </Select>
+          <USelect
+            v-model="accountMode"
+            :items="accountModeItems"
+            value-key="value"
+            label-key="label"
+            class="w-full"
+          />
         </label>
         <div class="grid gap-3 sm:grid-cols-2">
           <label class="grid gap-1 font-medium">
             E-Mail-Adresse (Firmenkonto)
-            <Input v-model="accountEmail" type="email" maxlength="254" required />
+            <UInput v-model="accountEmail" type="email" maxlength="254" required class="w-full" />
           </label>
           <label class="grid gap-1 font-medium">
             Anzeigename{{ accountMode === 'create' ? '' : ' (optional)' }}
-            <Input v-model="accountName" maxlength="120" :required="accountMode === 'create'" />
+            <UInput
+              v-model="accountName"
+              maxlength="120"
+              :required="accountMode === 'create'"
+              class="w-full"
+            />
           </label>
         </div>
         <div v-if="accountMode === 'create'" class="grid gap-1.5">
           <label class="grid gap-1 font-medium">
             Temporäres Startpasswort
             <div class="flex flex-wrap items-center gap-2">
-              <Input
+              <UInput
                 v-model="accountPassword"
                 :type="showAccountPassword ? 'text' : 'password'"
                 autocomplete="new-password"
@@ -329,43 +354,43 @@ async function submit() {
                 required
                 class="min-w-44 flex-1 font-mono"
               />
-              <Button
+              <UButton
                 type="button"
-                variant="outline"
-                size="icon-sm"
-                shape="pill"
-                :aria-label="showAccountPassword ? 'Passwort verbergen' : 'Passwort anzeigen'"
-                :aria-pressed="showAccountPassword"
-                :disabled="busy"
-                @click="showAccountPassword = !showAccountPassword"
-              >
-                <EyeOff v-if="showAccountPassword" class="size-3.5" aria-hidden="true" />
-                <Eye v-else class="size-3.5" aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
+                color="neutral"
                 variant="outline"
                 size="sm"
-                shape="pill"
+                square
+                :icon="showAccountPassword ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+                :aria-label="showAccountPassword ? 'Passwort verbergen' : 'Passwort anzeigen'"
+                :aria-pressed="showAccountPassword"
+                class="size-9 justify-center rounded-full"
+                :disabled="busy"
+                @click="showAccountPassword = !showAccountPassword"
+              />
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                :icon="copiedAccountPassword ? 'i-lucide-check' : 'i-lucide-copy'"
+                class="rounded-full"
                 :disabled="busy || !accountPassword"
                 @click="copyAccountPassword"
               >
-                <Check v-if="copiedAccountPassword" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
                 {{ copiedAccountPassword ? 'Kopiert' : 'Kopieren' }}
-              </Button>
-              <Button
+              </UButton>
+              <UButton
                 type="button"
+                color="neutral"
                 variant="outline"
                 size="sm"
-                shape="pill"
-                class="whitespace-nowrap"
+                icon="i-lucide-refresh-cw"
+                class="rounded-full whitespace-nowrap"
                 :disabled="busy"
                 @click="regeneratePassword"
               >
-                <RefreshCw class="size-3.5" aria-hidden="true" />
                 Neu erzeugen
-              </Button>
+              </UButton>
             </div>
           </label>
           <p class="text-xs text-muted-foreground">
@@ -376,23 +401,38 @@ async function submit() {
       </fieldset>
     </section>
 
-    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
-    <Alert v-if="inviteError" tone="warning">{{ inviteError }}</Alert>
+    <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
+    <UAlert v-if="inviteError" color="warning" variant="subtle" role="status" :description="inviteError" />
     <div class="flex flex-wrap justify-end gap-2">
-      <Button
+      <UButton
         v-if="createdCompanyId"
         type="button"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="emit('saved', createdCompanyId, 'Unternehmen angelegt (ohne bestätigte E-Mail).')"
       >
         Ohne Mail fortfahren
-      </Button>
-      <Button v-else type="button" variant="outline" shape="pill" :disabled="busy" @click="emit('cancel')">
+      </UButton>
+      <UButton
+        v-else
+        type="button"
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+        :disabled="busy"
+        @click="emit('cancel')"
+      >
         Abbrechen
-      </Button>
-      <Button type="submit" shape="pill" :disabled="busy || !original || inviteInvalid">
+      </UButton>
+      <UButton
+        type="submit"
+        color="primary"
+        variant="solid"
+        class="rounded-full"
+        :disabled="busy || !original || inviteInvalid"
+      >
         {{
           createdCompanyId
             ? 'Mail erneut versuchen'
@@ -402,7 +442,7 @@ async function submit() {
                 : 'Unternehmen anlegen & einladen'
               : 'Speichern'
         }}
-      </Button>
+      </UButton>
     </div>
   </form>
 </template>

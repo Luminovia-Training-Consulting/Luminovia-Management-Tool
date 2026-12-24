@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useRouter } from '#app'
-import { Download, RefreshCw, X } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -8,20 +7,13 @@ import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CasePagination from '~/components/molecules/CasePagination.vue'
 import AssignmentChangePicker from '~/components/organisms/AssignmentChangePicker.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { canReadOrders } from '~/lib/orders'
+import { portalCardClass } from '~/lib/tones'
 import {
   allowedDecisions,
   changeRights,
@@ -109,12 +101,32 @@ function needsMyDecision(rowId: string): boolean {
   )
 }
 
-function statusVariant(status: keyof typeof changeStatus) {
+function statusColor(status: keyof typeof changeStatus): 'success' | 'error' | 'neutral' | 'warning' {
   if (status === 'accepted' || status === 'applied') return 'success'
-  if (status === 'rejected') return 'destructive'
-  if (status === 'withdrawn' || status === 'draft') return 'secondary'
+  if (status === 'rejected') return 'error'
+  if (status === 'withdrawn' || status === 'draft') return 'neutral'
   return 'warning'
 }
+const statusFilterItems = [
+  { label: 'Alle Status', value: 'all' as const },
+  ...(Object.entries(changeStatus) as [keyof typeof changeStatus, string][]).map(([value, label]) => ({
+    label,
+    value,
+  })),
+]
+const withdrawalStatusFilterItems = [
+  { label: 'Alle Status', value: 'all' as const },
+  ...(Object.entries(releaseStatus) as [keyof typeof releaseStatus, string][]).map(([value, label]) => ({
+    label,
+    value,
+  })),
+]
+const sortByItems: Array<{ label: string; value: ListSort }> = [
+  { label: 'Neueste zuerst', value: 'newest' },
+  { label: 'Älteste zuerst', value: 'oldest' },
+  { label: 'Titel (A–Z)', value: 'title-asc' },
+  { label: 'Nach Status', value: 'status' },
+]
 const picking = ref(props.begin)
 const releases = ref(false)
 const cursors = shallowRef<AssignmentChangeCaseCursor[]>([])
@@ -638,74 +650,83 @@ function location(all: boolean) {
       description="Termin- und Honoraränderungen abstimmen, vorbereiten und dokumentieren."
     >
       <template #actions>
-        <Button
+        <UButton
           v-if="canPrepareChanges && !props.history && !picking"
-          variant="accent"
-          shape="pill"
+          color="neutral"
+          variant="outline"
+          class="rounded-full border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
           @click="beginPicking"
-          >Änderung vorbereiten</Button
+          >Änderung vorbereiten</UButton
         >
-        <Button v-if="scoped" as-child variant="outline" shape="pill">
-          <RouterLink to="/changes">Alle Änderungsanträge</RouterLink>
-        </Button>
-        <Button v-if="canOpenOrders" as-child variant="outline" shape="pill">
-          <RouterLink to="/orders">Bestätigte Aufträge</RouterLink>
-        </Button>
-        <Button v-if="capabilities?.lms" as-child variant="tinted" shape="pill">
-          <RouterLink to="/delivery">Klassenbuch</RouterLink>
-        </Button>
+        <UButton v-if="scoped" color="neutral" variant="outline" class="rounded-full" to="/changes">
+          Alle Änderungsanträge
+        </UButton>
+        <UButton v-if="canOpenOrders" color="neutral" variant="outline" class="rounded-full" to="/orders">
+          Bestätigte Aufträge
+        </UButton>
+        <UButton
+          v-if="capabilities?.lms"
+          color="primary"
+          variant="soft"
+          class="rounded-full ring-1 ring-inset ring-primary/25"
+          to="/delivery"
+        >
+          Klassenbuch
+        </UButton>
       </template>
     </PageHeader>
-    <Alert v-if="notice" tone="success" role="status">{{ notice }}</Alert>
+    <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
     <div
       class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline/80 bg-surface-muted/40 p-2"
     >
       <div class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           v-for="view in [false, true]"
           :key="String(view)"
-          as-child
-          shape="pill"
           size="sm"
-          :variant="view === props.history && !picking && !releases ? 'default' : 'ghost'"
+          class="rounded-full"
+          :color="view === props.history && !picking && !releases ? 'primary' : 'neutral'"
+          :variant="view === props.history && !picking && !releases ? 'solid' : 'ghost'"
+          :to="location(view)"
+          @click="changeTab(false)"
         >
-          <RouterLink :to="location(view)" @click="changeTab(false)">{{
-            view ? 'Verlauf' : 'Offene Änderungen'
-          }}</RouterLink>
-        </Button>
-        <Button
+          {{ view ? 'Verlauf' : 'Offene Änderungen' }}
+        </UButton>
+        <UButton
           v-if="!scoped"
-          shape="pill"
           size="sm"
-          :variant="releases ? 'default' : 'ghost'"
+          class="rounded-full"
+          :color="releases ? 'primary' : 'neutral'"
+          :variant="releases ? 'solid' : 'ghost'"
           :aria-pressed="releases"
           @click="changeTab(!releases)"
-          >Rücktritte</Button
+          >Rücktritte</UButton
         >
       </div>
       <div v-if="!picking" class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           type="button"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          icon="i-lucide-download"
+          class="rounded-full"
           :disabled="!hasExportableRows"
           @click="exportCurrentCsv(false)"
         >
-          <Download aria-hidden="true" />
           CSV-Export
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           type="button"
-          size="icon"
-          variant="tinted"
-          shape="pill"
+          square
+          color="primary"
+          variant="soft"
+          icon="i-lucide-refresh-cw"
           aria-label="Aktualisieren"
+          class="size-11 justify-center rounded-full ring-1 ring-inset ring-primary/25"
           :disabled="busy"
           @click="reloadCurrentList"
-        >
-          <RefreshCw aria-hidden="true" />
-        </Button>
+        />
       </div>
     </div>
     <div v-if="online && !picking" class="grid gap-3">
@@ -715,87 +736,95 @@ function location(all: boolean) {
           label="Einträge durchsuchen"
           placeholder="Titel, Lehrkraft oder Grund suchen"
         />
-        <Select v-if="!releases" v-model="statusFilter" aria-label="Status filtern">
-          <option value="all">Alle Status</option>
-          <option v-for="(label, statusKey) in changeStatus" :key="statusKey" :value="statusKey">
-            {{ label }}
-          </option>
-        </Select>
-        <Select v-else v-model="withdrawalStatusFilter" aria-label="Rücktritt-Status filtern">
-          <option value="all">Alle Status</option>
-          <option v-for="(label, statusKey) in releaseStatus" :key="statusKey" :value="statusKey">
-            {{ label }}
-          </option>
-        </Select>
-        <Select v-model="sortBy" aria-label="Sortierung">
-          <option value="newest">Neueste zuerst</option>
-          <option value="oldest">Älteste zuerst</option>
-          <option value="title-asc">Titel (A–Z)</option>
-          <option value="status">Nach Status</option>
-        </Select>
+        <USelect
+          v-if="!releases"
+          v-model="statusFilter"
+          :items="statusFilterItems"
+          value-key="value"
+          label-key="label"
+          aria-label="Status filtern"
+          class="w-full"
+        />
+        <USelect
+          v-else
+          v-model="withdrawalStatusFilter"
+          :items="withdrawalStatusFilterItems"
+          value-key="value"
+          label-key="label"
+          aria-label="Rücktritt-Status filtern"
+          class="w-full"
+        />
+        <USelect
+          v-model="sortBy"
+          :items="sortByItems"
+          value-key="value"
+          label-key="label"
+          aria-label="Sortierung"
+          class="w-full"
+        />
       </div>
       <div v-if="!releases || activeFilters.length" class="flex flex-wrap items-center gap-2">
         <template v-if="!releases">
-          <Button
+          <UButton
             v-if="!props.history"
             type="button"
-            :variant="myDecisionOnly ? 'default' : 'outline'"
+            :color="myDecisionOnly ? 'primary' : 'neutral'"
+            :variant="myDecisionOnly ? 'solid' : 'outline'"
             size="sm"
-            shape="pill"
-            class="h-7 px-3 text-xs tabular-nums"
+            class="h-7 min-h-7 rounded-full px-3 text-xs tabular-nums"
             :aria-pressed="myDecisionOnly"
             @click="myDecisionOnly = !myDecisionOnly"
           >
             Meine Entscheidung offen
             <span v-if="myDecisionCount > 0" class="ms-1 opacity-80">({{ myDecisionCount }})</span>
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             type="button"
-            :variant="cancelOnly ? 'default' : 'outline'"
+            :color="cancelOnly ? 'primary' : 'neutral'"
+            :variant="cancelOnly ? 'solid' : 'outline'"
             size="sm"
-            shape="pill"
-            class="h-7 px-3 text-xs"
+            class="h-7 min-h-7 rounded-full px-3 text-xs"
             :aria-pressed="cancelOnly"
             @click="cancelOnly = !cancelOnly"
           >
             Nur Stornierungen
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             type="button"
-            :variant="coordinationOnly ? 'default' : 'outline'"
+            :color="coordinationOnly ? 'primary' : 'neutral'"
+            :variant="coordinationOnly ? 'solid' : 'outline'"
             size="sm"
-            shape="pill"
-            class="h-7 px-3 text-xs"
+            class="h-7 min-h-7 rounded-full px-3 text-xs"
             :aria-pressed="coordinationOnly"
             @click="coordinationOnly = !coordinationOnly"
           >
             Abstimmung offen
-          </Button>
+          </UButton>
         </template>
-        <Button
+        <UButton
           v-for="pill in activeFilters"
           :key="pill.key"
           type="button"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
-          class="h-7 gap-1 px-2.5 text-xs"
+          trailing-icon="i-lucide-x"
+          class="h-7 min-h-7 gap-1 rounded-full px-2.5 text-xs"
           @click="clearFilter(pill.key)"
         >
           {{ pill.label }}
-          <X class="size-3" aria-hidden="true" />
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="activeFilters.length"
           type="button"
+          color="neutral"
           variant="ghost"
           size="sm"
-          shape="pill"
-          class="h-7 px-2.5 text-xs"
+          class="h-7 min-h-7 rounded-full px-2.5 text-xs"
           @click="resetFilters"
         >
           Filter zurücksetzen
-        </Button>
+        </UButton>
       </div>
       <div
         v-if="hasExportableRows"
@@ -805,53 +834,59 @@ function location(all: boolean) {
       >
         <span class="font-medium tabular-nums">{{ currentSelectionCount }} ausgewählt</span>
         <div class="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" :disabled="busy" @click="selectAllVisible">
+          <UButton color="neutral" variant="outline" size="sm" :disabled="busy" @click="selectAllVisible">
             Alle auswählen
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="!releases && !props.history && selectedApproveTargets.length"
-            variant="tinted"
+            color="primary"
+            variant="soft"
             size="sm"
+            class="ring-1 ring-inset ring-primary/25"
             :disabled="busy"
             @click="openDecisionDialog('approve', selectedApproveTargets)"
           >
             Genehmigen / Zustimmen ({{ selectedApproveTargets.length }})
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="!releases && !props.history && selectedRejectTargets.length"
-            variant="destructive"
+            color="error"
+            variant="solid"
             size="sm"
             :disabled="busy"
             @click="openDecisionDialog('reject', selectedRejectTargets)"
           >
             Ablehnen ({{ selectedRejectTargets.length }})
-          </Button>
-          <Button
+          </UButton>
+          <UButton
+            color="neutral"
             variant="outline"
             size="sm"
+            icon="i-lucide-download"
             :disabled="busy || currentSelectionCount === 0"
             @click="exportCurrentCsv(true)"
           >
-            <Download class="size-3.5" aria-hidden="true" />
             Auswahl CSV ({{ currentSelectionCount }})
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="!releases && !props.history"
+            color="neutral"
             variant="outline"
             size="sm"
             :disabled="busy || selectedCases.length === 0"
             @click="openBulkWithdraw"
           >
             Zurückziehen ({{ selectedCases.length }})
-          </Button>
-          <Button
+          </UButton>
+          <UButton
+            color="neutral"
             variant="ghost"
             size="sm"
             :disabled="busy || currentSelectionCount === 0"
             @click="clearSelection"
           >
             Auswahl leeren
-          </Button>
+          </UButton>
         </div>
       </div>
     </div>
@@ -882,14 +917,14 @@ function location(all: boolean) {
       <AsyncState v-if="!withdrawals" :state="withdrawState" @retry="reloadWithdrawals" />
       <AsyncState v-else-if="!filteredWithdrawals.length" state="empty" message="Keine Rücktrittsanfragen." />
       <div v-else class="grid gap-3" @pointerdown.capture="nextShiftKey = $event.shiftKey">
-        <Card
+        <UCard
           v-for="w in filteredWithdrawals"
           :key="w.id"
-          accent="peach"
-          class="flex flex-wrap items-center justify-between gap-3 rounded-2xl"
+          :class="portalCardClass({ accent: 'peach' })"
+          :ui="{ body: 'flex flex-wrap items-center justify-between gap-3' }"
         >
           <div class="flex min-w-0 items-start gap-2.5">
-            <Checkbox
+            <UCheckbox
               :model-value="selectedWithdrawalIds.has(w.id)"
               :disabled="busy"
               :aria-label="`Rücktritt auswählen: ${w.job_title}`"
@@ -897,24 +932,27 @@ function location(all: boolean) {
               @update:model-value="toggleSelectRow(w.id)"
             />
             <div class="min-w-0 wrap-anywhere">
-              <Badge>{{ releaseStatus[w.status] }}</Badge>
+              <UBadge color="primary" variant="subtle">{{ releaseStatus[w.status] }}</UBadge>
               <h3 class="mt-2 font-semibold">{{ w.job_title }}</h3>
               <p class="text-sm text-muted-foreground">
                 {{ w.lecturer_name }} · {{ shortInstant(w.created_at) }}
               </p>
             </div>
           </div>
-          <Button v-if="(w.can_review && manage) || canOpenOrders" as-child variant="outline" shape="pill">
-            <RouterLink
-              :to="
-                w.can_review && manage
-                  ? { path: '/job-board', query: { job: w.job_id, withdrawal: w.id } }
-                  : { path: '/orders', query: { job: w.job_id } }
-              "
-              >Auftrag öffnen</RouterLink
-            >
-          </Button>
-        </Card>
+          <UButton
+            v-if="(w.can_review && manage) || canOpenOrders"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :to="
+              w.can_review && manage
+                ? { path: '/job-board', query: { job: w.job_id, withdrawal: w.id } }
+                : { path: '/orders', query: { job: w.job_id } }
+            "
+          >
+            Auftrag öffnen
+          </UButton>
+        </UCard>
       </div>
     </template>
     <AsyncState v-else-if="!cases" :state="caseState" @retry="reload" />
@@ -923,10 +961,10 @@ function location(all: boolean) {
       state="empty"
       message="Keine Auftragsänderungen in dieser Ansicht."
     />
-    <Card
+    <UCard
       v-else
-      accent="yellow"
-      class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0"
+      :class="[portalCardClass({ accent: 'yellow' }), 'overflow-hidden']"
+      :ui="{ body: 'divide-y divide-hairline/80 p-0 sm:p-0' }"
       @pointerdown.capture="nextShiftKey = $event.shiftKey"
     >
       <div
@@ -934,7 +972,7 @@ function location(all: boolean) {
         :key="row.id"
         class="list-row-virtual flex flex-wrap items-start gap-3 px-5 py-4 transition-colors hover:bg-surface-muted/60"
       >
-        <Checkbox
+        <UCheckbox
           :model-value="selectedCaseIds.has(row.id)"
           :disabled="busy"
           :aria-label="`Änderung auswählen: ${row.original.title}`"
@@ -943,12 +981,14 @@ function location(all: boolean) {
         />
         <RouterLink :to="'/changes/' + row.id" class="grid min-w-0 flex-1 gap-1 wrap-anywhere">
           <div class="flex flex-wrap items-center gap-2">
-            <Badge :variant="statusVariant(row.status)">{{ changeStatus[row.status] }}</Badge>
-            <Badge v-if="row.proposed.cancel" variant="destructive">Stornierung</Badge>
-            <Badge v-if="row.awaiting_coordination" variant="outline">Abstimmung offen</Badge>
-            <Badge v-if="!props.history && needsMyDecision(row.id)" variant="info">
+            <UBadge :color="statusColor(row.status)" variant="subtle">{{ changeStatus[row.status] }}</UBadge>
+            <UBadge v-if="row.proposed.cancel" color="error" variant="subtle">Stornierung</UBadge>
+            <UBadge v-if="row.awaiting_coordination" color="neutral" variant="outline"
+              >Abstimmung offen</UBadge
+            >
+            <UBadge v-if="!props.history && needsMyDecision(row.id)" color="info" variant="subtle">
               Entscheidung offen
-            </Badge>
+            </UBadge>
             <span class="text-sm text-muted-foreground tabular-nums">{{
               shortInstant(row.created_at, row.original.time_zone)
             }}</span>
@@ -961,11 +1001,12 @@ function location(all: boolean) {
           v-if="!props.history && caseDetails.get(row.id) && needsMyDecision(row.id)"
           class="flex shrink-0 flex-wrap items-center gap-1.5"
         >
-          <Button
+          <UButton
             v-if="pendingActionFor(caseDetails.get(row.id))"
             size="sm"
-            variant="tinted"
-            shape="pill"
+            color="primary"
+            variant="soft"
+            class="rounded-full ring-1 ring-inset ring-primary/25"
             :disabled="busy"
             @click="openDecisionDialog('approve', [caseDetails.get(row.id)!])"
           >
@@ -976,69 +1017,88 @@ function location(all: boolean) {
                   ? 'Abstimmen'
                   : 'Zustimmen'
             }}
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="allowedDecisions(caseDetails.get(row.id)!).includes('reject')"
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
-            class="text-danger hover:bg-danger/10"
+            class="rounded-full text-danger hover:bg-danger/10"
             :disabled="busy"
             @click="openDecisionDialog('reject', [caseDetails.get(row.id)!])"
           >
             Ablehnen
-          </Button>
+          </UButton>
         </div>
       </div>
-    </Card>
+    </UCard>
     <CasePagination v-if="!picking" :page="page" :more="!!next" @previous="backward" @next="forward" />
 
-    <Dialog
+    <UModal
       :open="!!decisionDialog"
+      :dismissible="!busy"
       :title="
         decisionDialog?.action === 'approve' ? 'Änderungen genehmigen / zustimmen' : 'Änderungen ablehnen'
       "
       :description="`${decisionDialog?.targets.length ?? 0} ausgewählte Einträge.`"
+      :ui="{
+        content: 'w-[min(32rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
+        header: 'surface-hero tone-blue',
+        body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+        footer: 'rounded-b-2xl border-t border-hairline bg-surface-muted/35 px-5 py-4',
+      }"
       @update:open="!$event && !busy && (decisionDialog = null)"
     >
-      <div v-if="decisionDialog" class="grid gap-3 text-sm">
-        <Alert v-if="decisionDialog.error" tone="destructive">{{ decisionDialog.error }}</Alert>
-        <ul
-          class="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-hairline bg-surface-muted/40 p-3 text-xs"
-        >
-          <li v-for="detail in decisionDialog.targets" :key="detail.id" class="truncate">
-            {{ detail.original.title }}
-          </li>
-        </ul>
-        <label class="grid gap-1">
-          {{
-            decisionDialog.action === 'reject' ? 'Begründung (mindestens 5 Zeichen)' : 'Optionale Anmerkung'
-          }}
-          <Textarea
-            :model-value="decisionDialog.note"
-            maxlength="2000"
-            :disabled="busy"
-            placeholder="Kurze Begründung oder Notiz …"
-            @update:model-value="
-              decisionDialog = { ...decisionDialog, note: String($event ?? ''), error: '' }
-            "
+      <template #body>
+        <div v-if="decisionDialog" class="grid gap-3 text-sm">
+          <UAlert
+            v-if="decisionDialog.error"
+            color="error"
+            variant="subtle"
+            role="alert"
+            :description="decisionDialog.error"
           />
-        </label>
-        <Checkbox
-          v-if="decisionDialog.action === 'approve'"
-          :model-value="decisionDialog.consent"
-          :disabled="busy"
-          @update:model-value="decisionDialog = { ...decisionDialog, consent: Boolean($event), error: '' }"
-        >
-          Ich habe die ausgewählten Änderungen geprüft und stimme verbindlich zu.
-        </Checkbox>
-      </div>
+          <ul
+            class="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-hairline bg-surface-muted/40 p-3 text-xs"
+          >
+            <li v-for="detail in decisionDialog.targets" :key="detail.id" class="truncate">
+              {{ detail.original.title }}
+            </li>
+          </ul>
+          <label class="grid gap-1">
+            {{
+              decisionDialog.action === 'reject' ? 'Begründung (mindestens 5 Zeichen)' : 'Optionale Anmerkung'
+            }}
+            <UTextarea
+              :model-value="decisionDialog.note"
+              :rows="3"
+              maxlength="2000"
+              :disabled="busy"
+              placeholder="Kurze Begründung oder Notiz …"
+              class="w-full"
+              @update:model-value="
+                decisionDialog = { ...decisionDialog, note: String($event ?? ''), error: '' }
+              "
+            />
+          </label>
+          <UCheckbox
+            v-if="decisionDialog.action === 'approve'"
+            :model-value="decisionDialog.consent"
+            :disabled="busy"
+            label="Ich habe die ausgewählten Änderungen geprüft und stimme verbindlich zu."
+            @update:model-value="decisionDialog = { ...decisionDialog, consent: $event === true, error: '' }"
+          />
+        </div>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" :disabled="busy" @click="decisionDialog = null">Abbrechen</Button>
-          <Button
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton color="neutral" variant="ghost" :disabled="busy" @click="decisionDialog = null"
+            >Abbrechen</UButton
+          >
+          <UButton
             v-if="decisionDialog"
-            :variant="decisionDialog.action === 'reject' ? 'destructive' : 'default'"
+            :color="decisionDialog.action === 'reject' ? 'error' : 'primary'"
+            variant="solid"
             :disabled="
               busy ||
               (decisionDialog.action === 'reject' && Array.from(decisionDialog.note.trim()).length < 5) ||
@@ -1051,65 +1111,90 @@ function location(all: boolean) {
                 ? `${decisionDialog.targets.length} ablehnen`
                 : `${decisionDialog.targets.length} bestätigen`
             }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
 
-    <Dialog
+    <UModal
       :open="bulkWithdrawOpen"
+      :dismissible="!busy"
       title="Eigene Änderungsanträge zurückziehen"
       description="Es werden nur Anträge zurückgezogen, für die du zum Rückzug berechtigt bist."
+      :ui="{
+        content: 'w-[min(32rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
+        header: 'surface-hero tone-blue',
+        body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+        footer: 'rounded-b-2xl border-t border-hairline bg-surface-muted/35 px-5 py-4',
+      }"
       @update:open="!$event && !busy && (bulkWithdrawOpen = false)"
     >
-      <div class="grid gap-3 text-sm">
-        <AsyncState v-if="bulkWithdrawLoading" state="loading" />
-        <template v-else>
-          <Alert v-if="bulkWithdrawError" tone="destructive">{{ bulkWithdrawError }}</Alert>
-          <Alert v-if="!eligibleWithdrawals.length" tone="info">
-            Keiner der ausgewählten Anträge kann von dir zurückgezogen werden.
-          </Alert>
+      <template #body>
+        <div class="grid gap-3 text-sm">
+          <AsyncState v-if="bulkWithdrawLoading" state="loading" />
           <template v-else>
-            <p>
-              <strong>{{ eligibleWithdrawals.length }}</strong>
-              {{ eligibleWithdrawals.length === 1 ? 'Antrag kann' : 'Anträge können' }} zurückgezogen werden.
-              <span v-if="skippedWithdrawCount > 0" class="text-muted-foreground">
-                ({{ skippedWithdrawCount }} übersprungen)
-              </span>
-            </p>
-            <ul
-              class="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-hairline bg-surface-muted/40 p-3 text-xs"
-            >
-              <li v-for="detail in eligibleWithdrawals" :key="detail.id" class="truncate">
-                {{ detail.original.title }}
-              </li>
-            </ul>
-            <label class="grid gap-1">
-              Begründung (mindestens 5 Zeichen)
-              <Textarea
-                v-model="bulkWithdrawNote"
-                minlength="5"
-                maxlength="2000"
-                :disabled="busy"
-                placeholder="Warum werden die Anträge zurückgezogen?"
-              />
-            </label>
+            <UAlert
+              v-if="bulkWithdrawError"
+              color="error"
+              variant="subtle"
+              role="alert"
+              :description="bulkWithdrawError"
+            />
+            <UAlert
+              v-if="!eligibleWithdrawals.length"
+              color="info"
+              variant="subtle"
+              role="status"
+              description="Keiner der ausgewählten Anträge kann von dir zurückgezogen werden."
+            />
+            <template v-else>
+              <p>
+                <strong>{{ eligibleWithdrawals.length }}</strong>
+                {{ eligibleWithdrawals.length === 1 ? 'Antrag kann' : 'Anträge können' }} zurückgezogen
+                werden.
+                <span v-if="skippedWithdrawCount > 0" class="text-muted-foreground">
+                  ({{ skippedWithdrawCount }} übersprungen)
+                </span>
+              </p>
+              <ul
+                class="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-hairline bg-surface-muted/40 p-3 text-xs"
+              >
+                <li v-for="detail in eligibleWithdrawals" :key="detail.id" class="truncate">
+                  {{ detail.original.title }}
+                </li>
+              </ul>
+              <label class="grid gap-1">
+                Begründung (mindestens 5 Zeichen)
+                <UTextarea
+                  v-model="bulkWithdrawNote"
+                  :rows="3"
+                  minlength="5"
+                  maxlength="2000"
+                  :disabled="busy"
+                  placeholder="Warum werden die Anträge zurückgezogen?"
+                  class="w-full"
+                />
+              </label>
+            </template>
           </template>
-        </template>
-      </div>
+        </div>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" :disabled="busy" @click="bulkWithdrawOpen = false">Abbrechen</Button>
-          <Button
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton color="neutral" variant="ghost" :disabled="busy" @click="bulkWithdrawOpen = false"
+            >Abbrechen</UButton
+          >
+          <UButton
             v-if="eligibleWithdrawals.length"
-            variant="destructive"
+            color="error"
+            variant="solid"
             :disabled="busy || bulkWithdrawLoading || Array.from(bulkWithdrawNote.trim()).length < 5"
             @click="confirmBulkWithdraw"
           >
             {{ eligibleWithdrawals.length }} zurückziehen
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </div>
 </template>

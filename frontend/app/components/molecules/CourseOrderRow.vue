@@ -1,10 +1,7 @@
 <script setup lang="ts">
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed } from 'vue'
-import { Archive, ExternalLink, MoreHorizontal, Pencil, ReceiptText, Trash2 } from 'lucide-vue-next'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import type { CourseOrder, PriceView } from '~/lib/course-library'
 
@@ -48,93 +45,92 @@ const statuses: Record<string, string> = {
   archived: 'Archiviert',
 }
 
-const manageItems = computed<MenuActionItem[]>(() => [
-  ...(props.canEdit
+const manageItems = computed<DropdownMenuItem[][]>(() => {
+  const primary: DropdownMenuItem[] = [
+    ...(props.canEdit
+      ? [
+          {
+            label: 'Auftrag bearbeiten',
+            icon: 'i-lucide-pencil',
+            disabled: props.actionBusy,
+            onSelect: () => emit('edit', props.order.id),
+          } satisfies DropdownMenuItem,
+        ]
+      : []),
+    ...(props.canArchive
+      ? [
+          {
+            label: 'Archivieren',
+            icon: 'i-lucide-archive',
+            disabled: props.actionBusy,
+            onSelect: () => emit('archive', props.order.id),
+          } satisfies DropdownMenuItem,
+        ]
+      : []),
+  ]
+  const destructive: DropdownMenuItem[] = props.canDelete
     ? [
         {
-          key: 'edit',
-          label: 'Auftrag bearbeiten',
-          icon: Pencil,
-          disabled: props.actionBusy,
-        } satisfies MenuActionItem,
-      ]
-    : []),
-  ...(props.canArchive
-    ? [
-        {
-          key: 'archive',
-          label: 'Archivieren',
-          icon: Archive,
-          disabled: props.actionBusy,
-        } satisfies MenuActionItem,
-      ]
-    : []),
-  ...(props.canDelete
-    ? [
-        {
-          key: 'delete',
           label: 'Auftrag löschen',
-          icon: Trash2,
-          destructive: true,
+          icon: 'i-lucide-trash-2',
+          color: 'error',
           disabled: props.actionBusy,
-          separatorBefore: Boolean(props.canEdit || props.canArchive),
-        } satisfies MenuActionItem,
+          onSelect: () => emit('delete', props.order.id),
+        } satisfies DropdownMenuItem,
       ]
-    : []),
-])
-
-function onManageAction(key: string) {
-  if (key === 'edit') emit('edit', props.order.id)
-  else if (key === 'archive') emit('archive', props.order.id)
-  else if (key === 'delete') emit('delete', props.order.id)
-}
+    : []
+  return [primary, destructive].filter((group) => group.length > 0)
+})
 </script>
 
 <template>
   <li class="list-row-virtual space-y-2 rounded-lg border p-3">
     <div class="flex items-start justify-between gap-2">
       <h4 class="min-w-0 text-sm font-medium wrap-anywhere">{{ order.title }}</h4>
-      <DropdownMenu v-if="manageItems.length" :items="manageItems" align="end" @select="onManageAction">
-        <template #trigger>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            shape="pill"
-            class="size-8 shrink-0"
-            :disabled="actionBusy"
-            :aria-label="'Aktionen für ' + order.title"
-          >
-            <MoreHorizontal class="size-4" aria-hidden="true" />
-          </Button>
-        </template>
-      </DropdownMenu>
+      <UDropdownMenu v-if="manageItems.length" :items="manageItems" :content="{ align: 'end' }">
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          square
+          icon="i-lucide-ellipsis"
+          class="size-8 min-h-8 shrink-0 justify-center rounded-full"
+          :disabled="actionBusy"
+          :aria-label="'Aktionen für ' + order.title"
+        />
+      </UDropdownMenu>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <Badge variant="secondary">{{ statuses[order.status] ?? order.status }}</Badge>
-      <Badge v-if="order.company_internal" variant="outline">Firmenintern</Badge>
+      <UBadge color="neutral" variant="subtle">{{ statuses[order.status] ?? order.status }}</UBadge>
+      <UBadge v-if="order.company_internal" color="neutral" variant="outline">Firmenintern</UBadge>
       <span v-if="order.capacity && order.job_claims" class="text-xs text-muted-foreground">
         {{ order.job_claims.length }} von {{ order.capacity }} besetzt
       </span>
     </div>
     <div v-if="allowJobLink || (showPrices && !order.company_internal)" class="flex flex-wrap gap-2">
-      <Button v-if="allowJobLink" as-child size="sm" variant="outline" shape="pill">
-        <NuxtLink :to="{ path: '/jobs', query: { job: order.id } }">
-          <ExternalLink class="size-4" aria-hidden="true" />
-          Auftrag öffnen
-        </NuxtLink>
-      </Button>
-      <Button
+      <UButton
+        v-if="allowJobLink"
+        :to="{ path: '/jobs', query: { job: order.id } }"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-external-link"
+        class="rounded-full"
+      >
+        Auftrag öffnen
+      </UButton>
+      <UButton
         v-if="showPrices && !order.company_internal"
         size="sm"
+        color="neutral"
         variant="outline"
-        shape="pill"
-        class="w-fit"
+        icon="i-lucide-receipt-text"
+        class="w-fit rounded-full"
         :disabled="price?.state === 'loading'"
         :aria-expanded="!!price"
         @click="emit('priceRequest', order.id)"
       >
-        <ReceiptText aria-hidden="true" />
         {{
           price?.state === 'loading'
             ? 'Lädt …'
@@ -144,7 +140,7 @@ function onManageAction(key: string) {
                 ? 'Preis ausblenden'
                 : 'Preis anzeigen'
         }}
-      </Button>
+      </UButton>
     </div>
     <div v-for="(claim, index) in order.job_claims" :key="index" class="grid gap-1 text-xs wrap-anywhere">
       <p>{{ claim.profiles?.display_name || 'Lehrkraft bestätigt' }}</p>

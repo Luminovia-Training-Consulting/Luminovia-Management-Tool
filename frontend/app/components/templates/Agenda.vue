@@ -2,7 +2,6 @@
 import { ref, shallowRef, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from '#app'
 import { queryOptions, useQueries, useQuery, type QueryKey } from '@tanstack/vue-query'
-import { CalendarClock, Download } from 'lucide-vue-next'
 import { z } from 'zod'
 import { addMonths, format, parseISO } from 'date-fns'
 import { getDateTimeFormatter } from '~/lib/format-cache'
@@ -56,9 +55,6 @@ import {
   eventRows,
   type Appointment,
 } from '~/lib/agenda'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import DateToolbar from '~/components/molecules/DateToolbar.vue'
 import AgendaSearchBar, { type AgendaCategoryFilter } from '~/components/molecules/AgendaSearchBar.vue'
 import AgendaCompactHeader from '~/components/molecules/AgendaCompactHeader.vue'
@@ -860,20 +856,27 @@ watch(
           @refresh="refetchActive"
           @clear-run="navigate(day, true, '')"
         >
-          <Button
+          <UButton
+            type="button"
+            color="neutral"
             variant="outline"
-            shape="pill"
-            class="shrink-0"
+            icon="i-lucide-download"
+            class="shrink-0 rounded-full"
             :disabled="!visible.length"
             @click="exportVisibleIcs"
           >
-            <Download class="size-4" aria-hidden="true" />
             .ics exportieren
-          </Button>
-          <Button variant="outline" shape="pill" class="shrink-0" @click="availabilityOpen = true">
-            <CalendarClock class="size-4" aria-hidden="true" />
+          </UButton>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-calendar-clock"
+            class="shrink-0 rounded-full"
+            @click="availabilityOpen = true"
+          >
             Verfügbarkeit &amp; Team
-          </Button>
+          </UButton>
           <AgendaTools
             :key="session?.user.id"
             v-model:zone="zone"
@@ -885,8 +888,14 @@ watch(
           />
         </AgendaSearchBar>
         <p class="text-xs text-muted-foreground">Zeitzone · {{ zone }} · Kürzel: ←/→ Zeitraum, T Heute</p>
-        <Alert v-if="saved" tone="success">Kalender aktualisiert.</Alert>
-        <Alert v-if="actionError" tone="destructive" role="alert">{{ actionError }}</Alert>
+        <UAlert
+          v-if="saved"
+          color="success"
+          variant="subtle"
+          role="status"
+          description="Kalender aktualisiert."
+        />
+        <UAlert v-if="actionError" color="error" variant="subtle" role="alert" :description="actionError" />
       </div>
       <AgendaResults
         :status="status"
@@ -940,20 +949,25 @@ watch(
       @close="editor = undefined"
       @saved="completed"
     />
-    <Dialog
+    <UModal
       v-if="!props.compact"
       v-model:open="availabilityOpen"
-      class="max-h-[92dvh] w-[min(64rem,calc(100%-2rem))]"
+      :ui="{
+        content: 'max-h-[92dvh] w-[min(64rem,calc(100%-2rem))] max-w-none',
+        body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain',
+      }"
       title="Verfügbarkeit & Team"
       description="Eigene Verfügbarkeiten pflegen und freigegebene Team-Kapazitäten einsehen."
     >
-      <AgendaAvailability
-        v-if="availabilityOpen"
-        :from="range.start"
-        :to="range.end"
-        :zone="zone"
-        @changed="toolsChanged"
-      />
-    </Dialog>
+      <template #body>
+        <AgendaAvailability
+          v-if="availabilityOpen"
+          :from="range.start"
+          :to="range.end"
+          :zone="zone"
+          @changed="toolsChanged"
+        />
+      </template>
+    </UModal>
   </div>
 </template>

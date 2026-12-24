@@ -1,15 +1,8 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { Check, Copy } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { invoiceDate, money, type FinanceMode } from '~/lib/finance'
 import { expenseActions, expenseNames, type Expense, type expenses } from '~/lib/finance-expenses'
 import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
@@ -193,14 +186,13 @@ function confirmDialog() {
       maxlength="120"
       class="min-w-44 flex-1 basis-52"
     />
-    <Checkbox
+    <UCheckbox
       v-if="filteredItems.length"
+      :label="'Alle auswählen (' + filteredItems.length + ')'"
       :model-value="filteredItems.length > 0 && selectedRows.length === filteredItems.length"
       :disabled="busy"
-      @update:model-value="$event ? selectAll() : clearSelection()"
-    >
-      Alle auswählen ({{ filteredItems.length }})
-    </Checkbox>
+      @update:model-value="$event === true ? selectAll() : clearSelection()"
+    />
   </div>
   <BulkSelectionBar
     :count="selectedRows.length"
@@ -210,41 +202,49 @@ function confirmDialog() {
     @clear="clearSelection"
   >
     <template v-if="selectedCurrencyTotals.length">
-      <Badge v-for="sum in selectedCurrencyTotals" :key="sum.currency" variant="neutral" class="tabular-nums">
+      <UBadge
+        v-for="sum in selectedCurrencyTotals"
+        :key="sum.currency"
+        color="neutral"
+        variant="outline"
+        class="tabular-nums"
+      >
         {{ sum.currency }} · Beantragt {{ money(sum.requested, sum.currency) }} · Freigegeben
         {{ money(sum.approved, sum.currency) }}
-      </Badge>
+      </UBadge>
     </template>
     <template #actions>
-      <Button
+      <UButton
         v-if="mode === 'staff' && selectedSubmitted.length"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="openDialog('approve')"
       >
         Freigeben ({{ selectedSubmitted.length }})
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="mode === 'staff' && selectedSubmitted.length"
         size="sm"
-        variant="destructive"
-        shape="pill"
+        color="error"
+        variant="solid"
+        class="rounded-full"
         :disabled="busy"
         @click="openDialog('rejected')"
       >
         Ablehnen ({{ selectedSubmitted.length }})
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="mode === 'staff' && selectedApproved.length"
         size="sm"
-        variant="tinted"
-        shape="pill"
+        color="primary"
+        variant="soft"
+        class="rounded-full"
         :disabled="busy"
         @click="openDialog('reimburse')"
       >
         Als erstattet markieren ({{ selectedApproved.length }})
-      </Button>
+      </UButton>
     </template>
   </BulkSelectionBar>
   <p v-if="!items.length">Keine Auslagen im gewählten Zeitraum.</p>
@@ -256,11 +256,11 @@ function confirmDialog() {
     :key="row.id"
     class="list-row-virtual flex flex-wrap items-start gap-3 border-t pt-3 text-sm wrap-anywhere"
   >
-    <Checkbox
+    <UCheckbox
       :model-value="selectedSet.has(row.id)"
       :disabled="busy"
       :aria-label="'Auslage ' + row.title + ' auswählen'"
-      @update:model-value="toggleRow(row.id, $event)"
+      @update:model-value="toggleRow(row.id, $event === true)"
     />
     <div class="min-w-0 flex-1 space-y-2">
       <h3 class="font-semibold">{{ row.title }} · {{ expenseNames[row.state] }}</h3>
@@ -274,46 +274,50 @@ function confirmDialog() {
         <span>Freigegeben {{ money(row.approved_amount, row.currency) }}</span>
         <span v-if="row.invoice_number" class="inline-flex items-center gap-1">
           <span>{{ row.invoice_number }}</span>
-          <Button
+          <UButton
             type="button"
+            color="neutral"
             variant="ghost"
-            size="icon"
-            class="size-6 rounded-full"
+            size="xs"
+            square
+            :icon="copiedKey === 'inv-' + row.id ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="size-6 min-h-0 rounded-full p-0"
             :aria-label="'Rechnungsnummer ' + row.invoice_number + ' kopieren'"
             @click="copyText(row.invoice_number, 'inv-' + row.id)"
-          >
-            <Check v-if="copiedKey === 'inv-' + row.id" class="size-3" aria-hidden="true" />
-            <Copy v-else class="size-3" aria-hidden="true" />
-          </Button>
+          />
         </span>
         <span v-if="row.paid_on">{{ invoiceDate(row.paid_on) }}</span>
         <span v-if="row.payment_reference" class="inline-flex items-center gap-1">
           <span>{{ row.payment_reference }}</span>
-          <Button
+          <UButton
             type="button"
+            color="neutral"
             variant="ghost"
-            size="icon"
-            class="size-6 rounded-full"
+            size="xs"
+            square
+            :icon="copiedKey === 'ref-' + row.id ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="size-6 min-h-0 rounded-full p-0"
             :aria-label="'Zahlungsreferenz ' + row.payment_reference + ' kopieren'"
             @click="copyText(row.payment_reference, 'ref-' + row.id)"
-          >
-            <Check v-if="copiedKey === 'ref-' + row.id" class="size-3" aria-hidden="true" />
-            <Copy v-else class="size-3" aria-hidden="true" />
-          </Button>
+          />
         </span>
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" :disabled="busy" @click="emit('download', row)">Beleg laden</Button>
-        <Button v-if="expenseActions(mode, actor, row).length" :disabled="busy" @click="emit('edit', row)">{{
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('download', row)"
+          >Beleg laden</UButton
+        >
+        <UButton v-if="expenseActions(mode, actor, row).length" :disabled="busy" @click="emit('edit', row)">{{
           mode === 'personal' ? 'Korrigieren' : 'Auslage bearbeiten'
-        }}</Button>
+        }}</UButton>
       </div>
     </div>
   </article>
   <InfiniteSentinel v-if="limit < filteredItems.length && !busy" @visible="emit('more')" />
 
-  <Dialog
+  <UModal
     :open="dialogOpen"
+    :dismissible="!busy"
+    :close="!busy"
     :title="
       dialogAction === 'approve'
         ? 'Auslagen freigeben'
@@ -324,39 +328,47 @@ function confirmDialog() {
     :description="`${dialogTargetCount} ausgewählte Auslagen`"
     @update:open="!busy && (dialogOpen = $event)"
   >
-    <div class="grid gap-3 text-sm">
-      <template v-if="dialogAction === 'reimburse'">
-        <label class="grid gap-1 font-medium">
-          Zahlungsdatum
-          <Input v-model="dialogPaidOn" type="date" required :disabled="busy" />
+    <template #body>
+      <div class="grid gap-3 text-sm">
+        <template v-if="dialogAction === 'reimburse'">
+          <label class="grid gap-1 font-medium">
+            Zahlungsdatum
+            <UInput v-model="dialogPaidOn" type="date" required :disabled="busy" />
+          </label>
+          <label class="grid gap-1 font-medium">
+            Zahlungsreferenz
+            <UInput v-model="dialogReference" maxlength="200" required :disabled="busy" />
+          </label>
+          <p class="text-xs text-muted-foreground">
+            Das Zahlungsdatum muss ab dem jeweiligen Ausgabedatum liegen.
+          </p>
+        </template>
+        <label v-else class="grid gap-1 font-medium">
+          {{ dialogAction === 'rejected' ? 'Begründung (erforderlich)' : 'Vermerk (optional)' }}
+          <UTextarea v-model="dialogNote" maxlength="1000" :required="dialogAction === 'rejected'" />
         </label>
-        <label class="grid gap-1 font-medium">
-          Zahlungsreferenz
-          <Input v-model="dialogReference" maxlength="200" required :disabled="busy" />
-        </label>
-        <p class="text-xs text-muted-foreground">
-          Das Zahlungsdatum muss ab dem jeweiligen Ausgabedatum liegen.
-        </p>
-      </template>
-      <label v-else class="grid gap-1 font-medium">
-        {{ dialogAction === 'rejected' ? 'Begründung (erforderlich)' : 'Vermerk (optional)' }}
-        <Textarea v-model="dialogNote" maxlength="1000" :required="dialogAction === 'rejected'" />
-      </label>
-    </div>
+      </div>
+    </template>
     <template #footer>
       <div class="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" shape="pill" :disabled="busy" @click="dialogOpen = false">
+        <UButton
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="dialogOpen = false"
+        >
           Abbrechen
-        </Button>
-        <Button
-          :variant="dialogAction === 'rejected' ? 'destructive' : 'default'"
-          shape="pill"
+        </UButton>
+        <UButton
+          :color="dialogAction === 'rejected' ? 'error' : 'primary'"
+          class="rounded-full"
           :disabled="!canConfirmDialog"
           @click="confirmDialog"
         >
           Bestätigen
-        </Button>
+        </UButton>
       </div>
     </template>
-  </Dialog>
+  </UModal>
 </template>

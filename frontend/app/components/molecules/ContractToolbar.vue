@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Button from '~/components/ui/Button.vue'
 
 const props = defineProps<{
   count: number
@@ -32,20 +31,33 @@ const resolvedTimeZone = computed(
     <span class="text-muted-foreground tabular-nums">
       {{ count }} Verträge · Zeiten in {{ resolvedTimeZone }}
     </span>
-    <Button v-if="target" variant="outline" size="sm" shape="pill" as-child
-      ><NuxtLink to="/admin/contracts">Alle Personen</NuxtLink></Button
-    >
-    <Button
-      v-else-if="manager"
-      :variant="mine ? 'tinted' : 'outline'"
+    <UButton
+      v-if="target"
+      to="/admin/contracts"
+      color="neutral"
+      variant="outline"
       size="sm"
-      shape="pill"
+      class="rounded-full"
+      >Alle Personen</UButton
+    >
+    <UButton
+      v-else-if="manager"
+      :color="mine ? 'primary' : 'neutral'"
+      :variant="mine ? 'soft' : 'outline'"
+      size="sm"
+      class="rounded-full"
       :aria-pressed="mine"
       @click="emit('toggleMine')"
-      >{{ mine ? 'Alle Personen' : 'Nur meine Verträge' }}</Button
+      >{{ mine ? 'Alle Personen' : 'Nur meine Verträge' }}</UButton
     >
-    <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="emit('retry')"
-      >Aktualisieren</Button
+    <UButton
+      color="neutral"
+      variant="ghost"
+      size="sm"
+      class="rounded-full"
+      :disabled="busy"
+      @click="emit('retry')"
+      >Aktualisieren</UButton
     >
   </div>
 </template>

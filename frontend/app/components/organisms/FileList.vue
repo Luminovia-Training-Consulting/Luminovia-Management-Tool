@@ -1,24 +1,7 @@
 <script setup lang="ts">
-import {
-  ChevronRight,
-  Download,
-  File,
-  FileArchive,
-  FileAudio,
-  FileCode,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  FileVideo,
-  Trash2,
-} from 'lucide-vue-next'
-import { computed, ref, type Component } from 'vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Popover from '~/components/ui/Popover.vue'
+import { computed, ref } from 'vue'
 import { fileSize, kinds, scopes, statuses, type LibraryFile } from '~/lib/files'
+import { portalCardClass } from '~/lib/tones'
 
 const props = withDefaults(
   defineProps<{
@@ -55,19 +38,19 @@ const allSelected = computed(
 )
 const selectedCount = computed(() => props.rows.filter((row) => props.selection.has(row.id)).length)
 
-function mimeIcon(row: LibraryFile): Component {
+function mimeIcon(row: LibraryFile): string {
   const mime = row.mime_type.toLowerCase()
   const name = row.original_name.toLowerCase()
-  if (mime.startsWith('image/')) return FileImage
-  if (mime.startsWith('audio/')) return FileAudio
-  if (mime.startsWith('video/')) return FileVideo
+  if (mime.startsWith('image/')) return 'i-lucide-file-image'
+  if (mime.startsWith('audio/')) return 'i-lucide-file-audio'
+  if (mime.startsWith('video/')) return 'i-lucide-file-video'
   if (
     mime.includes('spreadsheet') ||
     mime.includes('excel') ||
     mime === 'text/csv' ||
     /\.(xlsx?|csv|ods)$/.test(name)
   ) {
-    return FileSpreadsheet
+    return 'i-lucide-file-spreadsheet'
   }
   if (
     mime.includes('zip') ||
@@ -75,7 +58,7 @@ function mimeIcon(row: LibraryFile): Component {
     mime.includes('gzip') ||
     /\.(zip|7z|rar|tar|gz)$/.test(name)
   ) {
-    return FileArchive
+    return 'i-lucide-file-archive'
   }
   if (
     mime.includes('json') ||
@@ -83,7 +66,7 @@ function mimeIcon(row: LibraryFile): Component {
     mime.includes('javascript') ||
     /\.(json|xml|html|css|ts|js|md)$/.test(name)
   ) {
-    return FileCode
+    return 'i-lucide-file-code'
   }
   if (
     mime.includes('pdf') ||
@@ -91,9 +74,9 @@ function mimeIcon(row: LibraryFile): Component {
     mime.includes('word') ||
     /\.(pdf|docx?|odt|txt|rtf)$/.test(name)
   ) {
-    return FileText
+    return 'i-lucide-file-text'
   }
-  return File
+  return 'i-lucide-file'
 }
 
 function canDownloadRow(row: LibraryFile) {
@@ -128,20 +111,19 @@ function requestPermanentDelete(row: LibraryFile) {
 </script>
 
 <template>
-  <Card accent="pink" class="min-w-0 overflow-hidden rounded-2xl p-0">
+  <UCard :class="portalCardClass({ accent: 'pink' })" class="overflow-hidden" :ui="{ body: 'p-0 sm:p-0' }">
     <div
       v-if="selectable && rows.length"
       class="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/80 bg-surface-muted/40 px-4 py-2 text-xs text-muted-foreground"
     >
-      <Checkbox
+      <UCheckbox
         :model-value="allSelected"
         :disabled="batchActive"
         class="min-h-8 text-xs font-medium text-foreground"
         aria-label="Alle geladenen Dateien auswählen"
-        @update:model-value="emit('toggle-all', $event)"
-      >
-        {{ selectedCount ? `${selectedCount} / ${rows.length} ausgewählt` : 'Alle auswählen' }}
-      </Checkbox>
+        :label="selectedCount ? `${selectedCount} / ${rows.length} ausgewählt` : 'Alle auswählen'"
+        @update:model-value="emit('toggle-all', $event === true)"
+      />
       <span v-if="rows.length > 1" class="hidden sm:inline">Umschalt + Klick für Bereichsauswahl</span>
     </div>
     <ul class="divide-y divide-hairline/80">
@@ -152,7 +134,7 @@ function requestPermanentDelete(row: LibraryFile) {
         :class="selection.has(row.id) ? 'bg-accent/35' : ''"
       >
         <div v-if="selectable" class="flex shrink-0 items-center ps-3" @click.capture="captureShift">
-          <Checkbox
+          <UCheckbox
             :model-value="selection.has(row.id)"
             :disabled="batchActive"
             :aria-label="`${row.original_name} auswählen`"
@@ -160,91 +142,102 @@ function requestPermanentDelete(row: LibraryFile) {
             @update:model-value="onCheckboxToggle(row)"
           />
         </div>
-        <Button
+        <UButton
+          color="neutral"
           variant="ghost"
-          shape="square"
           class="h-auto min-w-0 flex-1 justify-start gap-3 rounded-none p-4 text-left whitespace-normal"
           :class="selectable ? 'ps-2' : ''"
           :aria-pressed="selecting ? selection.has(row.id) : selectedId === row.id"
           :disabled="selecting && batchActive"
           @click="onRowClick($event, row)"
         >
-          <Badge v-if="selecting && selection.has(row.id)">Ausgewählt</Badge>
-          <component :is="mimeIcon(row)" v-else class="shrink-0 text-tone" aria-hidden="true" />
+          <UBadge v-if="selecting && selection.has(row.id)" color="primary" variant="subtle">
+            Ausgewählt
+          </UBadge>
+          <UIcon v-else :name="mimeIcon(row)" class="size-4 shrink-0 text-tone" aria-hidden="true" />
           <span class="grid min-w-0 flex-1 gap-1">
             <strong class="wrap-anywhere">{{ row.original_name }}</strong>
-            <span class="text-xs font-normal text-muted-foreground"
-              >{{ kinds[row.kind as keyof typeof kinds] ?? row.kind }} · {{ scopes[row.scope] }} ·
-              {{ fileSize(row.size_bytes) }}</span
-            >
+            <span class="text-xs font-normal text-muted-foreground">
+              {{ kinds[row.kind as keyof typeof kinds] ?? row.kind }} · {{ scopes[row.scope] }} ·
+              {{ fileSize(row.size_bytes) }}
+            </span>
             <span
               v-if="row.personal_folder || row.personal_tags?.length"
               class="text-xs font-normal wrap-anywhere"
-              >{{ [row.personal_folder, ...(row.personal_tags ?? [])].filter(Boolean).join(' · ') }}</span
             >
+              {{ [row.personal_folder, ...(row.personal_tags ?? [])].filter(Boolean).join(' · ') }}
+            </span>
           </span>
-          <Badge v-if="row.status !== 'clean'" variant="secondary">{{
-            statuses[row.status] ?? row.status
-          }}</Badge>
-          <ChevronRight class="shrink-0 text-muted-foreground" aria-hidden="true" />
-        </Button>
+          <UBadge v-if="row.status !== 'clean'" color="neutral" variant="soft">
+            {{ statuses[row.status] ?? row.status }}
+          </UBadge>
+          <UIcon
+            name="i-lucide-chevron-right"
+            class="size-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+        </UButton>
         <div v-if="!selecting" class="flex shrink-0 items-center gap-0.5 pe-2">
-          <Button
+          <UButton
             v-if="canDownloadRow(row)"
+            color="neutral"
             variant="ghost"
-            size="icon-sm"
-            shape="pill"
-            class="text-muted-foreground hover:text-foreground"
+            size="sm"
+            square
+            icon="i-lucide-download"
+            class="rounded-full text-muted-foreground hover:text-foreground"
             :aria-label="`${row.original_name} herunterladen`"
             title="Herunterladen"
             :disabled="batchActive"
             @click="emit('download', row)"
-          >
-            <Download aria-hidden="true" />
-          </Button>
-          <Popover
+          />
+          <UPopover
             v-if="hasRowDeleteActions(row)"
             :open="openMenuId === row.id"
-            align="end"
-            class="grid w-52 gap-1 p-2"
+            :content="{ align: 'end', side: 'bottom', sideOffset: 6 }"
+            :ui="{ content: 'grid w-52 gap-1 p-2' }"
             @update:open="(value: boolean) => (openMenuId = value ? row.id : undefined)"
           >
-            <template #trigger>
-              <Button
+            <UButton
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              square
+              icon="i-lucide-trash-2"
+              class="rounded-full text-muted-foreground hover:text-destructive"
+              aria-label="Dateioptionen"
+              title="Dateioptionen"
+              :disabled="batchActive"
+            />
+            <template #content>
+              <UButton
+                v-if="canSoftDelete(row)"
+                color="neutral"
                 variant="ghost"
-                size="icon-sm"
-                shape="pill"
-                class="text-muted-foreground hover:text-destructive"
-                aria-label="Dateioptionen"
-                title="Dateioptionen"
+                size="sm"
+                icon="i-lucide-trash-2"
+                class="w-full justify-start"
                 :disabled="batchActive"
+                @click="requestSoftDelete(row)"
               >
-                <Trash2 aria-hidden="true" />
-              </Button>
+                Archivieren
+              </UButton>
+              <UButton
+                v-if="canDeleteDocs"
+                color="error"
+                variant="ghost"
+                size="sm"
+                icon="i-lucide-trash-2"
+                class="w-full justify-start"
+                :disabled="batchActive"
+                @click="requestPermanentDelete(row)"
+              >
+                Endgültig löschen
+              </UButton>
             </template>
-            <Button
-              v-if="canSoftDelete(row)"
-              variant="ghost"
-              size="sm"
-              class="w-full justify-start"
-              :disabled="batchActive"
-              @click="requestSoftDelete(row)"
-            >
-              <Trash2 aria-hidden="true" />Archivieren
-            </Button>
-            <Button
-              v-if="canDeleteDocs"
-              variant="ghost"
-              size="sm"
-              class="w-full justify-start text-destructive hover:bg-destructive/10 hover:text-destructive"
-              :disabled="batchActive"
-              @click="requestPermanentDelete(row)"
-            >
-              <Trash2 aria-hidden="true" />Endgültig löschen
-            </Button>
-          </Popover>
+          </UPopover>
         </div>
       </li>
     </ul>
-  </Card>
+  </UCard>
 </template>

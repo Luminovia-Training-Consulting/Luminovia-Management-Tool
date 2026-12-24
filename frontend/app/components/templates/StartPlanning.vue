@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { UCard } from '#components'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import type { AdminContext } from '~/lib/admin'
@@ -6,13 +7,11 @@ import { courseStarts, setStart, type StartPlan } from '~/lib/control'
 import { checkLabels } from '~/lib/course-readiness'
 import { downloadCsv } from '~/lib/csv-export'
 import { invalidateDomainQueries } from '~/lib/query-client'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
 const props = withDefaults(defineProps<{ ctx: AdminContext; embedded?: boolean }>(), { embedded: false })
 const emit = defineEmits<{ loaded: [count: number] }>()
 let activeController: AbortController | undefined
@@ -31,11 +30,27 @@ const statuses = {
   overdue: 'Überfällig',
   unscheduled: 'Ohne Termin',
 }
-function statusVariant(status: keyof typeof statuses) {
+function statusColor(status: keyof typeof statuses) {
   if (status === 'ready') return 'success'
-  if (status === 'overdue') return 'destructive'
+  if (status === 'overdue') return 'error'
   if (status === 'pending') return 'warning'
   return 'neutral'
+}
+const statusFilterItems = computed(() => [
+  selectItem(`Alle Status (${plan.value?.items.length ?? 0})`, 'all'),
+  ...Object.entries(statuses).map(([key, label]) => selectItem(label, key)),
+])
+const ownerItems = computed(() => [
+  selectItem('Bitte auswählen', ''),
+  ...(plan.value?.staff ?? []).map((person) => selectItem(person.name, person.id)),
+])
+const backupItems = computed(() => [
+  selectItem('Keine', ''),
+  ...(plan.value?.staff ?? []).map((person) => selectItem(person.name, person.id, owner.value === person.id)),
+])
+function onStatusFilterChange(value: unknown) {
+  const next = fromSelectValue(value)
+  if (next === 'all' || next in statuses) statusFilter.value = next as 'all' | keyof typeof statuses
 }
 const filteredItems = computed(() => {
   const list = plan.value?.items ?? []
@@ -104,10 +119,10 @@ watch(
 </script>
 <template>
   <component
-    :is="embedded ? 'div' : Card"
+    :is="embedded ? 'div' : UCard"
     id="course-starts"
-    v-bind="embedded ? {} : { accent: 'peach' }"
-    :class="embedded ? 'grid gap-3 text-sm' : 'grid gap-3 rounded-2xl p-4 text-sm'"
+    :class="embedded ? 'grid gap-3 text-sm' : portalCardClass({ accent: 'peach' })"
+    v-bind="embedded ? {} : { ui: { body: 'grid gap-3 p-4 text-sm' } }"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 v-if="!embedded" class="font-display font-semibold">Kursstart und Zuständigkeiten</h2>
@@ -138,10 +153,15 @@ watch(
           label="Kursstarts durchsuchen"
           placeholder="Kurs oder verantwortliche Person"
         />
-        <Select v-model="statusFilter" aria-label="Startstatus filtern">
-          <option value="all">Alle Status ({{ plan.items.length }})</option>
-          <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
-        </Select>
+        <USelect
+          :model-value="toSelectValue(statusFilter)"
+          :items="statusFilterItems"
+          value-key="value"
+          label-key="label"
+          aria-label="Startstatus filtern"
+          class="min-w-44"
+          @update:model-value="onStatusFilterChange"
+        />
       </div>
       <p v-if="!filteredItems.length" class="text-xs text-muted-foreground">
         Keine Kursstarts entsprechen den aktuellen Filtern.
@@ -156,7 +176,9 @@ watch(
             course.title
           }}</NuxtLink>
           <div class="flex flex-wrap items-center gap-2">
-            <Badge :variant="statusVariant(course.status)">{{ statuses[course.status] }}</Badge>
+            <UBadge :color="statusColor(course.status)" variant="subtle">{{
+              statuses[course.status]
+            }}</UBadge>
             <span v-if="course.starts_at" class="text-xs text-muted-foreground tabular-nums">
               {{ dateTime(course.starts_at, 'de', course.time_zone) }}
             </span>
@@ -171,42 +193,59 @@ watch(
           Offen · {{ course.missing.map((item) => checkLabels[item]).join(', ') }}
         </p>
         <div v-if="plan.can_manage" class="grid gap-2">
-          <Button
+          <UButton
             v-if="run !== course.id"
-            class="justify-self-start"
+            class="min-h-9 justify-self-start rounded-full"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
             :disabled="busy"
             @click="edit(course)"
-            >Zuständigkeit zuweisen / ändern</Button
           >
+            Zuständigkeit zuweisen / ändern
+          </UButton>
           <form v-else class="flex flex-wrap items-end gap-2" @submit.prevent="load(true)">
-            <label class="grid gap-1 text-xs font-medium"
-              >Verantwortlich<Select v-model="owner" required
-                ><option value="">Bitte auswählen</option>
-                <option v-for="person in plan.staff" :key="person.id" :value="person.id">
-                  {{ person.name }}
-                </option></Select
-              ></label
+            <label class="grid gap-1 text-xs font-medium">
+              Verantwortlich
+              <USelect
+                :model-value="toSelectValue(owner)"
+                :items="ownerItems"
+                value-key="value"
+                label-key="label"
+                class="min-w-44"
+                @update:model-value="owner = fromSelectValue($event)"
+              />
+            </label>
+            <label class="grid gap-1 text-xs font-medium">
+              Vertretung
+              <USelect
+                :model-value="toSelectValue(backup)"
+                :items="backupItems"
+                value-key="value"
+                label-key="label"
+                class="min-w-44"
+                @update:model-value="backup = fromSelectValue($event)"
+              />
+            </label>
+            <UButton
+              type="submit"
+              color="primary"
+              variant="solid"
+              class="rounded-full"
+              :disabled="busy || !owner || owner === backup"
             >
-            <label class="grid gap-1 text-xs font-medium"
-              >Vertretung<Select v-model="backup"
-                ><option value="">Keine</option>
-                <option
-                  v-for="person in plan.staff"
-                  :key="person.id"
-                  :value="person.id"
-                  :disabled="owner === person.id"
-                >
-                  {{ person.name }}
-                </option></Select
-              ></label
+              Speichern
+            </UButton>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="ghost"
+              class="rounded-full"
+              :disabled="busy"
+              @click="run = ''"
             >
-            <Button type="submit" shape="pill" :disabled="busy || !owner || owner === backup"
-              >Speichern</Button
-            >
-            <Button variant="ghost" shape="pill" :disabled="busy" @click="run = ''">Abbrechen</Button>
+              Abbrechen
+            </UButton>
           </form>
         </div>
       </div>

@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import { Download } from 'lucide-vue-next'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
 import type { Review } from '~/lib/profile-evidence'
 
 const expiry = defineModel<string>('expiry', { required: true })
@@ -34,31 +31,65 @@ const emit = defineEmits<{
   </p>
   <template v-if="review.evidence">
     <p class="wrap-anywhere">{{ review.evidence.name }}</p>
-    <Button variant="outline" class="justify-self-start" :disabled="downloading" @click="emit('download')"
-      ><Download aria-hidden="true" />Freigegebenen Beleg laden</Button
+    <UButton
+      type="button"
+      color="neutral"
+      variant="outline"
+      icon="i-lucide-download"
+      class="justify-self-start"
+      :disabled="downloading"
+      @click="emit('download')"
     >
+      Freigegebenen Beleg laden
+    </UButton>
   </template>
   <p v-else>Kein Beleg freigegeben.</p>
   <p v-if="notice" role="status">{{ notice }}</p>
-  <label v-if="decision !== 'revoke'"
-    >Gültig bis (UTC, optional)<Input v-model="expiry" type="datetime-local" :disabled="!!decision"
-  /></label>
+  <label v-if="decision !== 'revoke'" class="grid gap-1">
+    Gültig bis (UTC, optional)
+    <UInput
+      :model-value="expiry"
+      type="datetime-local"
+      :disabled="!!decision"
+      class="w-full"
+      @update:model-value="expiry = String($event ?? '')"
+    />
+  </label>
   <div v-if="!decision" class="flex flex-wrap gap-2">
-    <Button
+    <UButton
       v-if="editable && !review.verified"
+      type="button"
       size="sm"
+      color="neutral"
       variant="outline"
       :disabled="downloading"
       @click="emit('removeTopic')"
-      >Expertise entfernen</Button
     >
-    <Button size="sm" variant="outline" @click="decision = 'attest'">Fachlich bestätigen</Button>
-    <Button v-if="review.evidence" size="sm" variant="outline" @click="decision = 'evidence'"
-      >Mit Beleg bestätigen</Button
+      Expertise entfernen
+    </UButton>
+    <UButton type="button" size="sm" color="neutral" variant="outline" @click="decision = 'attest'">
+      Fachlich bestätigen
+    </UButton>
+    <UButton
+      v-if="review.evidence"
+      type="button"
+      size="sm"
+      color="neutral"
+      variant="outline"
+      @click="decision = 'evidence'"
     >
-    <Button v-if="review.verified" size="sm" variant="outline" @click="decision = 'revoke'"
-      >Bestätigung zurückziehen</Button
+      Mit Beleg bestätigen
+    </UButton>
+    <UButton
+      v-if="review.verified"
+      type="button"
+      size="sm"
+      color="neutral"
+      variant="outline"
+      @click="decision = 'revoke'"
     >
+      Bestätigung zurückziehen
+    </UButton>
   </div>
   <div v-else class="flex flex-wrap gap-2">
     <p class="w-full">
@@ -70,7 +101,18 @@ const emit = defineEmits<{
             : 'Diese Qualifikation ohne Beleg bestätigen?'
       }}
     </p>
-    <Button size="sm" :disabled="saving" @click="emit('save')">Änderung bestätigen</Button>
-    <Button size="sm" variant="outline" :disabled="saving" @click="decision = undefined">Abbrechen</Button>
+    <UButton type="button" size="sm" color="primary" variant="solid" :disabled="saving" @click="emit('save')">
+      Änderung bestätigen
+    </UButton>
+    <UButton
+      type="button"
+      size="sm"
+      color="neutral"
+      variant="outline"
+      :disabled="saving"
+      @click="decision = undefined"
+    >
+      Abbrechen
+    </UButton>
   </div>
 </template>

@@ -8,9 +8,7 @@ import { assignmentFile, assignmentPeriod, earningsFile } from '~/lib/finance-as
 import type { FinanceMode } from '~/lib/finance'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Input from '~/components/ui/Input.vue'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{ mode: FinanceMode }>()
 const now = new Date(),
   p_from = ref(format(startOfMonth(now), 'yyyy-MM-dd')),
@@ -49,7 +47,7 @@ function onAssignmentsExport(format: FinanceExportOption) {
 }
 </script>
 <template>
-  <Card accent="yellow" class="space-y-3 rounded-2xl p-4">
+  <UCard :class="[portalCardClass({ accent: 'yellow' }), 'rounded-2xl']" :ui="{ body: 'space-y-3 p-4' }">
     <header class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="font-semibold">
         {{ mode === 'staff' ? 'Honorare und Auftragsabrechnung' : 'Meine Honorare' }}
@@ -61,10 +59,10 @@ function onAssignmentsExport(format: FinanceExportOption) {
     <template v-if="mode === 'staff'">
       <div class="flex flex-wrap items-end gap-2 text-sm">
         <label class="grid gap-1 text-sm font-medium"
-          >Abrechnung von<Input type="date" v-model="p_from" :disabled="busy"
+          >Abrechnung von<UInput v-model="p_from" type="date" :disabled="busy"
         /></label>
         <label class="grid gap-1 text-sm font-medium"
-          >Abrechnung bis<Input type="date" v-model="p_through" :disabled="busy"
+          >Abrechnung bis<UInput v-model="p_through" type="date" :disabled="busy"
         /></label>
         <FinanceExportMenu
           variant="default"
@@ -74,11 +72,21 @@ function onAssignmentsExport(format: FinanceExportOption) {
           @select="onAssignmentsExport"
         />
       </div>
-      <Alert v-if="!period.success" tone="warning">Bitte höchstens 93 Tage wählen.</Alert>
+      <UAlert
+        v-if="!period.success"
+        color="warning"
+        variant="soft"
+        role="status"
+        title="Bitte höchstens 93 Tage wählen."
+      />
     </template>
-    <Alert v-if="status" tone="info">{{ status }}</Alert>
-    <Alert v-if="error || (!data && state === 'denied')" tone="destructive">
-      Export nicht verfügbar. Bitte Zugriff und Zeitraum prüfen.
-    </Alert>
-  </Card>
+    <UAlert v-if="status" color="info" variant="soft" role="status" :title="status" />
+    <UAlert
+      v-if="error || (!data && state === 'denied')"
+      color="error"
+      variant="soft"
+      role="alert"
+      title="Export nicht verfügbar. Bitte Zugriff und Zeitraum prüfen."
+    />
+  </UCard>
 </template>

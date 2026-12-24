@@ -2,8 +2,6 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PeopleRolesFields from '~/components/organisms/PeopleRolesFields.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
 import type { PeopleContext } from '~/lib/people-details'
 import type { Person } from '~/lib/people-directory'
 import {
@@ -270,14 +268,22 @@ function dismiss() {
     <strong v-if="!inDialog" class="font-display">{{
       person ? 'Rollen bearbeiten' : 'Konto einladen'
     }}</strong>
-    <Alert v-if="created" tone="success">Unternehmen angelegt · {{ created }}</Alert>
+    <UAlert
+      v-if="created"
+      color="success"
+      variant="subtle"
+      role="status"
+      :description="'Unternehmen angelegt · ' + created"
+    />
     <AsyncState v-if="failed" state="unavailable" @retry="retry++" />
     <AsyncState v-else-if="!available" state="loading" />
     <AsyncState v-else-if="!available.length" state="denied" />
     <template v-else-if="message">
-      <Alert :tone="messageTone">{{ message }}</Alert>
+      <UAlert :color="messageTone" variant="subtle" role="status" :description="message" />
       <div class="flex justify-end">
-        <Button type="button" variant="outline" shape="pill" @click="dismiss">Schließen</Button>
+        <UButton type="button" color="neutral" variant="outline" class="rounded-full" @click="dismiss">
+          Schließen
+        </UButton>
       </div>
     </template>
     <template v-else>
@@ -303,35 +309,45 @@ function dismiss() {
           <p v-else-if="needsCompany">
             {{ companies?.find((item) => item.id === fields.organisation)?.name }}
           </p>
-          <Alert v-if="own && !selected.includes('admin') && !selected.includes('owner')" tone="warning">
-            Du gibst deine Administrationsrechte ab und verlierst den Zugriff auf geschützte Bereiche.
-          </Alert>
+          <UAlert
+            v-if="own && !selected.includes('admin') && !selected.includes('owner')"
+            color="warning"
+            variant="subtle"
+            role="status"
+            description="Du gibst deine Administrationsrechte ab und verlierst den Zugriff auf geschützte Bereiche."
+          />
         </template>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button
+          <UButton
             v-if="inDialog"
             type="button"
+            color="neutral"
             variant="ghost"
-            shape="pill"
+            class="rounded-full"
             :disabled="pending"
             @click="cancel"
-            >Zurück</Button
           >
-          <Button
+            Zurück
+          </UButton>
+          <UButton
             type="button"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="pending"
             @click="inDialog ? dismiss() : cancel()"
-            >Abbrechen</Button
           >
-          <Button type="submit" shape="pill" :disabled="pending">{{
-            person
-              ? 'Änderung bestätigen'
-              : mode === 'create'
-                ? 'Konto erstellen & Mail senden'
-                : 'Einladung senden'
-          }}</Button>
+            Abbrechen
+          </UButton>
+          <UButton type="submit" color="primary" variant="solid" class="rounded-full" :disabled="pending">
+            {{
+              person
+                ? 'Änderung bestätigen'
+                : mode === 'create'
+                  ? 'Konto erstellen & Mail senden'
+                  : 'Einladung senden'
+            }}
+          </UButton>
         </div>
       </template>
       <PeopleRolesFields
@@ -358,7 +374,7 @@ function dismiss() {
         @regenerate-password="regeneratePassword"
         @cancel="dismiss"
       />
-      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+      <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     </template>
   </form>
 </template>

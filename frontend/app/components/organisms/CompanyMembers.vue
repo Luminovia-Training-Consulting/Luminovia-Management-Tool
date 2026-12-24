@@ -1,12 +1,7 @@
 <script setup lang="ts">
-import { Download, Mail, RefreshCw, ShieldCheck } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import {
   canCheckCompanySetup,
   type Company,
@@ -165,20 +160,33 @@ function metaFor(id: string) {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-semibold">Mitarbeitendenkonten</h3>
       <div v-if="rows.length" class="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" shape="pill" :disabled="loading" @click="exportMembersCsv">
-          <Download class="size-3.5" aria-hidden="true" />
-          CSV exportieren
-        </Button>
-        <Button
+        <UButton
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          icon="i-lucide-download"
+          class="rounded-full"
+          :disabled="loading"
+          @click="exportMembersCsv"
+        >
+          CSV exportieren
+        </UButton>
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
           :disabled="!!memberMetaLoading || loading"
           @click="$emit('refresh-meta')"
         >
-          <RefreshCw class="size-3.5" :class="memberMetaLoading && 'animate-spin'" aria-hidden="true" />
+          <UIcon
+            name="i-lucide-refresh-cw"
+            class="size-3.5 shrink-0"
+            :class="memberMetaLoading && 'animate-spin'"
+            aria-hidden="true"
+          />
           Kontostatus prüfen
-        </Button>
+        </UButton>
       </div>
     </div>
     <div
@@ -188,53 +196,57 @@ function metaFor(id: string) {
       aria-label="Sammelaktionen für Mitarbeitende"
     >
       <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
-      <Button
+      <UButton
         size="sm"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="!!busy || loading || selectedIds.length === selectableRows.length"
         @click="selectAll"
       >
         Alle auswählen
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="selectedIds.length"
         size="sm"
+        color="neutral"
         variant="ghost"
-        shape="pill"
+        class="rounded-full"
         :disabled="!!busy || loading"
         @click="clearSelection"
       >
         Auswahl aufheben
-      </Button>
+      </UButton>
       <template v-if="selectedIds.length">
-        <Button
+        <UButton
           v-if="bulkEligibleSetup.length"
           size="sm"
-          variant="tinted"
-          shape="pill"
+          color="primary"
+          variant="soft"
+          icon="i-lucide-mail"
+          class="rounded-full"
           :disabled="!!busy || loading"
           @click="runBulkSetup"
         >
-          <Mail class="size-3.5" aria-hidden="true" />
           Bestätigungsmail erneut senden ({{ bulkEligibleSetup.length }})
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="bulkEligibleUnlink.length"
           size="sm"
-          variant="destructive"
-          shape="pill"
+          color="error"
+          variant="solid"
+          class="rounded-full"
           :disabled="!!busy || loading"
           @click="confirmBulkUnlink = true"
         >
           Zuordnung aufheben ({{ bulkEligibleUnlink.length }})
-        </Button>
+        </UButton>
       </template>
     </div>
     <ul class="divide-y divide-hairline text-sm">
       <li v-for="member in rows" :key="member.id" class="space-y-2 py-3">
         <div class="flex flex-wrap items-center gap-2">
-          <Checkbox
+          <UCheckbox
             v-if="
               canCheckCompanySetup(company, member, actor) ||
               (canUnlink && member.can_manage && member.id !== actor)
@@ -243,24 +255,26 @@ function metaFor(id: string) {
             :model-value="selectedSet.has(member.id)"
             :disabled="!!busy || loading"
             :aria-label="(member.display_name || 'Firmenkonto') + ' auswählen'"
-            @update:model-value="toggleSelect(member.id, Boolean($event))"
+            @update:model-value="toggleSelect(member.id, $event === true)"
           />
           <strong class="font-medium wrap-anywhere">{{ member.display_name || 'Firmenkonto' }}</strong>
-          <Badge :variant="member.active ? 'success' : 'secondary'">{{
-            member.active ? 'Aktiv' : 'Deaktiviert'
-          }}</Badge>
-          <Badge v-if="metaFor(member.id)?.email_confirmed_at" variant="success">
+          <UBadge
+            :color="member.active ? 'success' : 'neutral'"
+            :variant="member.active ? 'subtle' : 'soft'"
+            >{{ member.active ? 'Aktiv' : 'Deaktiviert' }}</UBadge
+          >
+          <UBadge v-if="metaFor(member.id)?.email_confirmed_at" color="success" variant="subtle">
             E-Mail bestätigt · {{ formatDateTimeDe(metaFor(member.id)!.email_confirmed_at!) }}
-          </Badge>
-          <Badge v-else-if="metaFor(member.id)?.invite_status === 'failed'" variant="destructive">
+          </UBadge>
+          <UBadge v-else-if="metaFor(member.id)?.invite_status === 'failed'" color="error" variant="subtle">
             Mail-Zustellung fehlgeschlagen
-          </Badge>
-          <Badge v-else-if="metaFor(member.id)?.invite_status === 'sent'" variant="warning">
+          </UBadge>
+          <UBadge v-else-if="metaFor(member.id)?.invite_status === 'sent'" color="warning" variant="subtle">
             Einladungsmail gesendet · Bestätigung offen
             <template v-if="metaFor(member.id)?.invite_sent_at">
               · {{ formatDateTimeDe(metaFor(member.id)!.invite_sent_at!) }}
             </template>
-          </Badge>
+          </UBadge>
         </div>
         <p v-if="metaFor(member.id)?.email" class="text-xs text-muted-foreground wrap-anywhere">
           {{ metaFor(member.id)!.email }}
@@ -278,17 +292,18 @@ function metaFor(id: string) {
         <p v-if="states[member.id]" role="status" class="text-xs text-muted-foreground">
           {{ labels[states[member.id]!] }}
         </p>
-        <Button
+        <UButton
           v-if="
             canCheckCompanySetup(company, member, actor) &&
             (!states[member.id] || states[member.id] === 'eligible' || states[member.id] === 'unavailable')
           "
+          color="neutral"
           variant="outline"
+          :icon="states[member.id] === 'eligible' ? 'i-lucide-mail' : 'i-lucide-shield-check'"
           class="w-full whitespace-normal"
           :disabled="!!busy || loading"
           @click="$emit('setup', member)"
         >
-          <component :is="states[member.id] === 'eligible' ? Mail : ShieldCheck" aria-hidden="true" />
           {{
             busy === member.id
               ? 'Anfrage läuft …'
@@ -297,34 +312,41 @@ function metaFor(id: string) {
                 : 'Einrichtung prüfen'
           }}
           <span class="sr-only"> für {{ member.display_name || 'Firmenkonto' }}</span>
-        </Button>
+        </UButton>
         <div class="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" shape="pill" as-child>
-            <NuxtLink :to="'/admin/accounts?user=' + member.id">Konto und Zuordnung verwalten</NuxtLink>
-          </Button>
-          <Button
-            v-if="canUnlink && member.can_manage && member.id !== actor"
+          <UButton
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            class="rounded-full"
+            :to="'/admin/accounts?user=' + member.id"
+          >
+            Konto und Zuordnung verwalten
+          </UButton>
+          <UButton
+            v-if="canUnlink && member.can_manage && member.id !== actor"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            class="rounded-full"
             :disabled="!!busy || loading"
             @click="pendingUnlink = member"
           >
             Zuordnung aufheben
             <span class="sr-only"> für {{ member.display_name || 'Firmenkonto' }}</span>
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="canDelete && member.can_manage"
+            color="error"
             variant="ghost"
             size="sm"
-            shape="pill"
-            class="text-danger"
+            class="rounded-full"
             :disabled="!!busy || loading"
             @click="$emit('remove', member)"
           >
             Konto löschen
             <span class="sr-only"> für {{ member.display_name || 'Firmenkonto' }}</span>
-          </Button>
+          </UButton>
         </div>
       </li>
     </ul>
@@ -334,31 +356,31 @@ function metaFor(id: string) {
       Keine Mitarbeitendenkonten verknüpft.
     </p>
     <InfiniteSentinel v-else-if="more && !busy" @visible="$emit('load')" />
-    <Dialog
+    <UModal
       :open="!!pendingUnlink"
       title="Zuordnung aufheben?"
       :description="`${pendingUnlink?.display_name || 'Firmenkonto'} wird von ${company.name} getrennt. Das Benutzerkonto selbst bleibt bestehen.`"
       @update:open="!$event && (pendingUnlink = undefined)"
     >
       <template #footer>
-        <div class="flex justify-end gap-2">
-          <Button variant="outline" @click="pendingUnlink = undefined">Abbrechen</Button>
-          <Button variant="destructive" @click="confirmUnlink">Zuordnung aufheben</Button>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="outline" @click="pendingUnlink = undefined">Abbrechen</UButton>
+          <UButton color="error" variant="solid" @click="confirmUnlink">Zuordnung aufheben</UButton>
         </div>
       </template>
-    </Dialog>
-    <Dialog
+    </UModal>
+    <UModal
       :open="confirmBulkUnlink"
       title="Ausgewählte Zuordnungen aufheben?"
       :description="`${bulkEligibleUnlink.length} ausgewählte Konten werden von ${company.name} getrennt. Die Benutzerkonten bleiben bestehen.`"
       @update:open="!$event && (confirmBulkUnlink = false)"
     >
       <template #footer>
-        <div class="flex justify-end gap-2">
-          <Button variant="outline" @click="confirmBulkUnlink = false">Abbrechen</Button>
-          <Button variant="destructive" @click="runBulkUnlink">Zuordnungen aufheben</Button>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="outline" @click="confirmBulkUnlink = false">Abbrechen</UButton>
+          <UButton color="error" variant="solid" @click="runBulkUnlink">Zuordnungen aufheben</UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </section>
 </template>

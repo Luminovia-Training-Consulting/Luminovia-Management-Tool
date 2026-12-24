@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { useRouter, useRuntimeConfig } from '#app'
-import { Check, Copy, Download, Link2, MoreHorizontal } from 'lucide-vue-next'
+import type { DropdownMenuItem } from '#ui/types'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { invalidateDomainQueries } from '~/lib/query-client'
+import { portalCardClass } from '~/lib/tones'
 import {
   ticket,
   ticketDraft,
@@ -25,11 +26,6 @@ import {
 } from '~/lib/support'
 import { uploadDocument } from '~/lib/document-upload'
 import { documentEndpoint, downloadTicketAttachment } from '~/lib/document-download'
-import Alert from '~/components/ui/Alert.vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Badge from '~/components/ui/Badge.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import SupportTicketHistory, { type AttachmentPreview } from '~/components/molecules/SupportTicketHistory.vue'
 
@@ -73,17 +69,24 @@ const primaryActions = computed(() => {
   if (list.length <= 2) return list
   return list.filter((name) => name === 'reply' || name === 'attach' || name === 'reopen')
 })
-const secondaryMenuItems = computed<MenuActionItem[]>(() => {
+const secondaryMenuItems = computed<DropdownMenuItem[][]>(() => {
   const list = availableActions.value
   if (list.length <= 2) return []
-  return list
-    .filter((name) => !primaryActions.value.includes(name))
+  const filtered = list.filter((name) => !primaryActions.value.includes(name))
+  const regular: DropdownMenuItem[] = filtered
+    .filter((name) => name !== 'delete')
     .map((name) => ({
-      key: name,
       label: actions[name],
-      destructive: name === 'delete',
-      separatorBefore: name === 'delete',
+      onSelect: () => start(name),
     }))
+  const destructive: DropdownMenuItem[] = filtered
+    .filter((name) => name === 'delete')
+    .map((name) => ({
+      label: actions[name],
+      color: 'error',
+      onSelect: () => start(name),
+    }))
+  return [regular, destructive].filter((group) => group.length > 0)
 })
 
 function closePreview() {
@@ -395,45 +398,77 @@ async function download(item: SupportTicket['attachments'][number]) {
   <AsyncState v-if="error" :state="error" @retry="load(false)" />
   <AsyncState v-else-if="!current" state="loading" />
   <div v-else class="grid min-w-0 max-w-4xl gap-4">
-    <Card accent="pink" class="grid min-w-0 gap-3 rounded-2xl p-4 sm:p-5 wrap-anywhere">
+    <UCard
+      :class="['wrap-anywhere', portalCardClass({ accent: 'pink' })]"
+      :ui="{ body: 'grid min-w-0 gap-3 p-4 sm:p-5' }"
+    >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap gap-2">
-          <Badge
-            :variant="
+          <UBadge
+            :color="
               current.status === 'resolved'
                 ? 'success'
                 : current.status === 'closed'
-                  ? 'secondary'
+                  ? 'neutral'
                   : current.status === 'waiting_for_user'
                     ? 'warning'
                     : current.status === 'in_progress'
                       ? 'info'
-                      : 'default'
+                      : 'primary'
             "
-            >{{ states[current.status] }}</Badge
-          ><Badge variant="secondary">{{ priorities[current.priority] }}</Badge><Badge variant="outline">{{
-            categories[current.category]
-          }}</Badge>
+            :variant="current.status === 'closed' ? 'soft' : 'subtle'"
+            >{{ states[current.status] }}</UBadge
+          ><UBadge color="neutral" variant="soft">{{ priorities[current.priority] }}</UBadge><UBadge
+            color="neutral"
+            variant="outline"
+            >{{ categories[current.category] }}</UBadge
+          >
         </div>
         <div class="flex flex-wrap items-center gap-1">
-          <Button variant="ghost" size="sm" shape="pill" @click="copyText('id')">
-            <Check v-if="copiedKey === 'id'" class="size-3.5" aria-hidden="true" />
-            <Copy v-else class="size-3.5" aria-hidden="true" />
+          <UButton
+            type="button"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :icon="copiedKey === 'id' ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="rounded-full"
+            @click="copyText('id')"
+          >
             {{ copiedKey === 'id' ? 'ID kopiert' : 'ID kopieren' }}
-          </Button>
-          <Button variant="ghost" size="sm" shape="pill" @click="copyText('link')">
-            <Check v-if="copiedKey === 'link'" class="size-3.5" aria-hidden="true" />
-            <Link2 v-else class="size-3.5" aria-hidden="true" />
+          </UButton>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :icon="copiedKey === 'link' ? 'i-lucide-check' : 'i-lucide-link-2'"
+            class="rounded-full"
+            @click="copyText('link')"
+          >
             {{ copiedKey === 'link' ? 'Link kopiert' : 'Link kopieren' }}
-          </Button>
-          <Button variant="outline" size="sm" shape="pill" @click="exportCsv">
-            <Download class="size-3.5" aria-hidden="true" />
+          </UButton>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportCsv"
+          >
             CSV
-          </Button>
-          <Button variant="outline" size="sm" shape="pill" @click="exportJson">
-            <Download class="size-3.5" aria-hidden="true" />
+          </UButton>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportJson"
+          >
             JSON
-          </Button>
+          </UButton>
         </div>
       </div>
       <h3 class="font-display text-lg font-semibold">{{ current.title }}</h3>
@@ -449,29 +484,41 @@ async function download(item: SupportTicket['attachments'][number]) {
         </p></template
       >
       <div v-if="!action" class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           v-for="name in primaryActions"
           :key="name"
-          shape="pill"
-          :variant="name === 'reply' ? 'default' : 'outline'"
+          type="button"
+          :color="name === 'reply' ? 'primary' : 'neutral'"
+          :variant="name === 'reply' ? 'solid' : 'outline'"
+          class="rounded-full"
           :disabled="busy || loading"
           @click="start(name)"
-          >{{ actions[name] }}</Button
+          >{{ actions[name] }}</UButton
         >
-        <DropdownMenu
+        <UDropdownMenu
           v-if="secondaryMenuItems.length"
-          label="Weitere Aktionen"
           :items="secondaryMenuItems"
-          @select="start($event as Action)"
+          :content="{ align: 'end', sideOffset: 6 }"
         >
-          <template #trigger>
-            <Button variant="outline" shape="pill" :disabled="busy || loading">
-              <MoreHorizontal class="size-4" aria-hidden="true" />Weitere Aktionen
-            </Button>
-          </template>
-        </DropdownMenu>
-        <Button variant="ghost" shape="pill" :disabled="busy || loading" @click="load(false)"
-          >Aktualisieren</Button
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-ellipsis"
+            class="rounded-full"
+            :disabled="busy || loading"
+          >
+            Weitere Aktionen
+          </UButton>
+        </UDropdownMenu>
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          class="rounded-full"
+          :disabled="busy || loading"
+          @click="load(false)"
+          >Aktualisieren</UButton
         >
       </div>
       <SupportTicketActionForm
@@ -490,12 +537,14 @@ async function download(item: SupportTicket['attachments'][number]) {
         @submit="send"
         @cancel="close"
       />
-      <Alert
+      <UAlert
         v-if="message"
-        :tone="changed ? 'warning' : message === 'Ticket aktualisiert.' ? 'success' : 'destructive'"
-        >{{ message }}</Alert
-      >
-    </Card>
+        :color="changed ? 'warning' : message === 'Ticket aktualisiert.' ? 'success' : 'error'"
+        variant="subtle"
+        :role="changed || message === 'Ticket aktualisiert.' ? 'status' : 'alert'"
+        :title="message"
+      />
+    </UCard>
     <SupportTicketHistory
       :messages="current.messages"
       :attachments="current.attachments"

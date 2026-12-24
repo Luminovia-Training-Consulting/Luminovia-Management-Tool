@@ -1,11 +1,8 @@
 <script setup lang="ts">
-import { FileText, RefreshCw } from 'lucide-vue-next'
 import ProfileFileList from '~/components/molecules/ProfileFileList.vue'
 import ProfileUpload from '~/components/molecules/ProfileUpload.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import type { ProfileFile } from '~/lib/profile'
-import type { Tone } from '~/lib/tones'
+import { portalCardClass, type Tone } from '~/lib/tones'
 
 withDefaults(
   defineProps<{
@@ -36,24 +33,25 @@ defineEmits<{
 </script>
 
 <template>
-  <Card :accent="accent" class="min-w-0 space-y-3 rounded-2xl">
+  <UCard :class="portalCardClass({ accent })" :ui="{ body: 'min-w-0 space-y-3 p-5' }">
     <header class="flex items-center justify-between gap-3">
       <div class="flex min-w-0 items-center gap-3">
         <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
-          <FileText class="size-5" aria-hidden="true" />
+          <UIcon name="i-lucide-file-text" class="size-5" aria-hidden="true" />
         </span>
         <h2 class="font-display text-lg font-semibold tracking-tight">{{ label }}</h2>
       </div>
-      <Button
-        size="icon"
-        shape="pill"
+      <UButton
+        size="md"
+        square
+        color="neutral"
         variant="ghost"
+        class="size-11 rounded-full"
+        icon="i-lucide-refresh-cw"
         :aria-label="label + ' aktualisieren'"
         :disabled="refreshDisabled"
         @click="$emit('refresh')"
-      >
-        <RefreshCw aria-hidden="true" />
-      </Button>
+      />
     </header>
     <ProfileUpload
       :label="label"
@@ -75,5 +73,5 @@ defineEmits<{
       @remove="$emit('remove', $event)"
       @retry="$emit('refresh')"
     />
-  </Card>
+  </UCard>
 </template>

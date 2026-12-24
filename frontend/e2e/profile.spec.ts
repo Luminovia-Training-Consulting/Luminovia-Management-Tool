@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { actor as id, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 test('own CV and explicit qualification consent', async ({ page }) => {
   const topic = '72965a78-2499-4edd-bddc-4c885caaa430'
@@ -110,7 +111,7 @@ test('own CV and explicit qualification consent', async ({ page }) => {
   await page.getByRole('button', { name: 'Hochladen', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Vita.pdf herunterladen' })).toBeVisible()
   await page.getByRole('button', { name: 'Nachweis', exact: true }).click()
-  await page.getByLabel('Zertifikatsversion').selectOption(version)
+  await selectUiOption(page, page.getByLabel('Zertifikatsversion'), 'Fachnachweis.pdf · Version 1')
   const save = page.getByRole('button', { name: 'Version freigeben' })
   await expect(save).toBeDisabled()
   await page.getByRole('checkbox', { name: /diese Version/ }).click()

@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { Search } from 'lucide-vue-next'
 import SearchField from '~/components/atoms/SearchField.vue'
 import JobFilters from '~/components/organisms/JobFilters.vue'
-import Button from '~/components/ui/Button.vue'
 import type { JobFilters as JobFilterState } from '~/lib/jobs'
 
 defineProps<{
@@ -37,12 +35,20 @@ const emit = defineEmits<{
         placeholder="Aufträge durchsuchen"
         label="Aufträge durchsuchen"
       />
-      <Button type="submit" class="rounded-full px-5" :disabled="invalid"
-        ><Search aria-hidden="true" />Suchen</Button
+      <UButton
+        type="submit"
+        color="primary"
+        variant="solid"
+        icon="i-lucide-search"
+        class="rounded-full px-5"
+        :disabled="invalid"
       >
+        Suchen
+      </UButton>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <Button
+      <UButton
+        color="neutral"
         variant="outline"
         type="button"
         :aria-pressed="history"
@@ -51,7 +57,7 @@ const emit = defineEmits<{
         @click="emit('toggleHistory')"
       >
         Verlauf einbeziehen
-      </Button>
+      </UButton>
       <JobFilters v-model="filters" :invalid="invalid" @reset="emit('reset')" />
     </div>
   </form>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import type { TabsItem } from '@nuxt/ui'
 import { useRoute } from '#app'
-import { Download, Plus, RefreshCw } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -8,19 +8,11 @@ import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AdminAccess from '~/components/templates/AdminAccess.vue'
 import FollowupTasks from '~/components/templates/FollowupTasks.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Tabs from '~/components/ui/Tabs.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { selectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import { taskScope } from '~/lib/closeout'
 import { downloadCsv } from '~/lib/csv-export'
@@ -47,13 +39,13 @@ const scope = computed(() =>
 )
 const allowedBase = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
 
-const tabItems = computed(() =>
+const tabItems = computed<TabsItem[]>(() =>
   capabilities.value?.lms
-    ? ([
-        { value: 'closeout', label: 'Kursabschluss' },
-        { value: 'tasks', label: 'Aufgaben & Eskalationen' },
-      ] as const)
-    : ([{ value: 'tasks', label: 'Aufgaben & Eskalationen' }] as const),
+    ? [
+        { value: 'closeout', slot: 'closeout', label: 'Kursabschluss' },
+        { value: 'tasks', slot: 'tasks', label: 'Aufgaben & Eskalationen' },
+      ]
+    : [{ value: 'tasks', slot: 'tasks', label: 'Aufgaben & Eskalationen' }],
 )
 const activeTab = ref<string>('tasks')
 watch(
@@ -70,12 +62,19 @@ const stateLabels: Record<WorkTaskState, string> = {
   done: 'Erledigt',
   cancelled: 'Abgebrochen',
 }
-const stateVariants: Record<WorkTaskState, 'warning' | 'info' | 'success' | 'destructive'> = {
+const stateColors: Record<WorkTaskState, 'warning' | 'info' | 'success' | 'error'> = {
   open: 'warning',
   doing: 'info',
   done: 'success',
-  cancelled: 'destructive',
+  cancelled: 'error',
 }
+const draftStateItems = [
+  selectItem('Offen', 'open'),
+  selectItem('In Bearbeitung', 'doing'),
+  selectItem('Erledigt', 'done'),
+  selectItem('Abgebrochen', 'cancelled'),
+]
+const draftScopeItems = [selectItem('Betrieb', 'operations'), selectItem('Privat', 'private')]
 
 const tasks = shallowRef<WorkTaskItem[]>([])
 const nextCursor = shallowRef<{ before_at: string; before_id: string } | null>(null)
@@ -395,19 +394,28 @@ function exportTasksJson() {
         description="Zentrale Aufgaben, Eskalationen und Kursabschluss-Nachbereitung verwalten."
       >
         <template #actions>
-          <Button
+          <UButton
             v-if="activeTab === 'tasks'"
-            variant="brand"
-            shape="pill"
+            type="button"
+            color="primary"
+            variant="solid"
+            icon="i-lucide-plus"
+            class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
             :disabled="busy"
             @click="openCreateDialog"
           >
-            <Plus class="size-4" aria-hidden="true" />
             Neue Aufgabe
-          </Button>
+          </UButton>
         </template>
       </PageHeader>
-      <Tabs v-model="activeTab" :items="tabItems" label="Arbeitsbereich-Ansichten">
+      <UTabs
+        :model-value="activeTab"
+        :items="tabItems"
+        aria-label="Arbeitsbereich-Ansichten"
+        class="w-full min-w-0"
+        :ui="{ content: 'min-w-0 pt-2' }"
+        @update:model-value="activeTab = String($event)"
+      >
         <template #tasks>
           <div class="grid min-w-0 gap-3 pt-2">
             <div class="flex flex-wrap items-center gap-2">
@@ -417,39 +425,50 @@ function exportTasksJson() {
                 label="Aufgaben durchsuchen"
                 placeholder="Titel, Beschreibung oder Typ suchen …"
               />
-              <Button
+              <UButton
+                type="button"
+                color="neutral"
                 variant="outline"
                 size="sm"
-                shape="pill"
+                class="rounded-full"
                 :disabled="loadingTasks"
                 @click="loadTasks(false, ctx)"
               >
-                <RefreshCw class="size-3.5" :class="{ 'animate-spin': loadingTasks }" aria-hidden="true" />
+                <UIcon
+                  name="i-lucide-refresh-cw"
+                  class="size-3.5"
+                  :class="{ 'animate-spin': loadingTasks }"
+                  aria-hidden="true"
+                />
                 Aktualisieren
-              </Button>
-              <Button
+              </UButton>
+              <UButton
                 v-if="visibleTasks.length"
+                type="button"
+                color="neutral"
                 variant="outline"
                 size="sm"
-                shape="pill"
+                icon="i-lucide-download"
+                class="rounded-full"
                 @click="exportTasksCsv"
               >
-                <Download class="size-3.5" aria-hidden="true" />
                 CSV
-              </Button>
-              <Button
+              </UButton>
+              <UButton
                 v-if="visibleTasks.length"
+                type="button"
+                color="neutral"
                 variant="outline"
                 size="sm"
-                shape="pill"
+                icon="i-lucide-download"
+                class="rounded-full"
                 @click="exportTasksJson"
               >
-                <Download class="size-3.5" aria-hidden="true" />
                 JSON
-              </Button>
+              </UButton>
             </div>
             <div role="group" aria-label="Aufgabenstatus filtern" class="flex flex-wrap items-center gap-1.5">
-              <Button
+              <UButton
                 v-for="pill in [
                   { value: 'all', label: 'Alle', count: stateCounts.all },
                   { value: 'open', label: 'Offen', count: stateCounts.open },
@@ -458,9 +477,11 @@ function exportTasksJson() {
                   { value: 'cancelled', label: 'Abgebrochen', count: stateCounts.cancelled },
                 ] as const"
                 :key="pill.value"
+                type="button"
                 size="sm"
-                shape="pill"
-                :variant="stateFilter === pill.value ? 'tinted' : 'outline'"
+                :color="stateFilter === pill.value ? 'primary' : 'neutral'"
+                :variant="stateFilter === pill.value ? 'soft' : 'outline'"
+                class="rounded-full"
                 :aria-pressed="stateFilter === pill.value"
                 @click="stateFilter = pill.value"
               >
@@ -470,69 +491,96 @@ function exportTasksJson() {
                   class="text-xs opacity-75 tabular-nums"
                   >{{ pill.count }}</span
                 >
-              </Button>
-              <Button
+              </UButton>
+              <UButton
+                type="button"
                 size="sm"
-                shape="pill"
-                :variant="onlyOverdue ? 'destructive' : 'outline'"
+                :color="onlyOverdue ? 'error' : 'neutral'"
+                :variant="onlyOverdue ? 'solid' : 'outline'"
+                class="rounded-full"
                 :aria-pressed="onlyOverdue"
                 @click="onlyOverdue = !onlyOverdue"
               >
                 Überfällig
                 <span class="text-xs opacity-75 tabular-nums">{{ overdueCount }}</span>
-              </Button>
+              </UButton>
             </div>
             <div
               v-if="visibleTasks.length"
               class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/30 px-3 py-2 text-xs"
             >
               <span class="font-medium tabular-nums">{{ selectedRows.length }} ausgewählt</span>
-              <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="selectAllVisible">
+              <UButton
+                type="button"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                class="rounded-full"
+                :disabled="busy"
+                @click="selectAllVisible"
+              >
                 Alle auswählen
-              </Button>
+              </UButton>
               <template v-if="selectedRows.length">
-                <Button
+                <UButton
+                  type="button"
                   size="sm"
+                  color="neutral"
                   variant="outline"
-                  shape="pill"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="requestTransition(selectedRows, 'doing')"
                 >
                   In Bearbeitung
-                </Button>
-                <Button
+                </UButton>
+                <UButton
+                  type="button"
                   size="sm"
-                  shape="pill"
+                  color="primary"
+                  variant="solid"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="requestTransition(selectedRows, 'done')"
                 >
                   Erledigt
-                </Button>
-                <Button
+                </UButton>
+                <UButton
+                  type="button"
                   size="sm"
+                  color="neutral"
                   variant="outline"
-                  shape="pill"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="requestTransition(selectedRows, 'open')"
                 >
                   Wieder öffnen
-                </Button>
-                <Button
+                </UButton>
+                <UButton
+                  type="button"
                   size="sm"
-                  variant="destructive"
-                  shape="pill"
+                  color="error"
+                  variant="solid"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="requestTransition(selectedRows, 'cancelled')"
                 >
                   Abbrechen
-                </Button>
-                <Button size="sm" variant="ghost" shape="pill" :disabled="busy" @click="clearSelection">
+                </UButton>
+                <UButton
+                  type="button"
+                  size="sm"
+                  color="neutral"
+                  variant="ghost"
+                  class="rounded-full"
+                  :disabled="busy"
+                  @click="clearSelection"
+                >
                   Auswahl leeren
-                </Button>
+                </UButton>
               </template>
             </div>
-            <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-            <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
+            <UAlert v-if="notice" color="success" variant="subtle" role="status" :title="notice" />
+            <UAlert v-if="actionError" color="error" variant="subtle" role="alert" :title="actionError" />
             <AsyncState v-if="taskError" :state="taskError" @retry="loadTasks(false, ctx)" />
             <AsyncState v-else-if="loadingTasks && !tasks.length" state="loading" />
             <AsyncState
@@ -540,13 +588,17 @@ function exportTasksJson() {
               state="empty"
               message="Keine passenden Aufgaben gefunden."
             />
-            <Card v-else accent="mint" class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0">
+            <UCard
+              v-else
+              :class="['overflow-hidden', portalCardClass({ accent: 'mint' })]"
+              :ui="{ body: 'divide-y divide-hairline/80 p-0' }"
+            >
               <article
                 v-for="row in visibleTasks"
                 :key="row.id"
                 class="list-row-virtual flex flex-wrap items-start gap-3 px-4 py-3.5 text-sm transition-colors hover:bg-surface-muted/40"
               >
-                <Checkbox
+                <UCheckbox
                   class="mt-0.5 shrink-0"
                   :model-value="selectedIds.has(row.id)"
                   :disabled="busy"
@@ -556,9 +608,13 @@ function exportTasksJson() {
                 <div class="grid min-w-0 flex-1 gap-1">
                   <div class="flex flex-wrap items-center gap-2">
                     <h3 class="font-medium wrap-anywhere">{{ row.title }}</h3>
-                    <Badge :variant="stateVariants[row.state]">{{ stateLabels[row.state] }}</Badge>
-                    <Badge v-if="isOverdue(row)" variant="destructive">Überfällig</Badge>
-                    <Badge variant="outline">{{ row.scope === 'private' ? 'Privat' : 'Betrieb' }}</Badge>
+                    <UBadge :color="stateColors[row.state]" variant="subtle">{{
+                      stateLabels[row.state]
+                    }}</UBadge>
+                    <UBadge v-if="isOverdue(row)" color="error" variant="subtle">Überfällig</UBadge>
+                    <UBadge color="neutral" variant="outline">{{
+                      row.scope === 'private' ? 'Privat' : 'Betrieb'
+                    }}</UBadge>
                   </div>
                   <p v-if="row.description" class="line-clamp-2 text-xs text-muted-foreground wrap-anywhere">
                     {{ row.description }}
@@ -568,39 +624,43 @@ function exportTasksJson() {
                   </p>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <Button
+                  <UButton
+                    type="button"
+                    color="neutral"
                     variant="outline"
                     size="sm"
-                    shape="pill"
+                    class="rounded-full"
                     :disabled="busy"
                     @click="openEditDialog(row)"
                   >
                     Bearbeiten
-                  </Button>
-                  <Button
+                  </UButton>
+                  <UButton
                     v-if="row.state !== 'cancelled'"
+                    type="button"
+                    color="error"
                     variant="ghost"
                     size="sm"
-                    shape="pill"
-                    class="text-danger hover:bg-danger/10"
+                    class="rounded-full text-danger hover:bg-danger/10"
                     :disabled="busy"
                     @click="requestTransition([row], 'cancelled')"
                   >
                     Abbrechen
-                  </Button>
+                  </UButton>
                 </div>
               </article>
-            </Card>
-            <Button
+            </UCard>
+            <UButton
               v-if="nextCursor"
+              type="button"
+              color="neutral"
               variant="outline"
-              shape="pill"
-              class="justify-self-center"
+              class="justify-self-center rounded-full"
               :disabled="loadingTasks"
               @click="loadTasks(true, ctx)"
             >
               Weitere Aufgaben laden
-            </Button>
+            </UButton>
           </div>
         </template>
         <template #closeout>
@@ -613,25 +673,38 @@ function exportTasksJson() {
             />
           </div>
         </template>
-      </Tabs>
+      </UTabs>
     </div>
-    <Dialog
+    <UModal
       :open="cancelConfirmTargets.length > 0"
+      :dismissible="!busy"
+      :close="!busy"
       title="Aufgaben abbrechen"
       :description="`${cancelConfirmTargets.length} Aufgabe(n) werden als abgebrochen markiert.`"
       @update:open="!$event && !busy && (cancelConfirmTargets = [])"
     >
-      <p class="text-sm text-muted-foreground">
-        Möchtest du {{ cancelConfirmTargets.length }} Aufgabe(n) wirklich abbrechen?
-      </p>
+      <template #body>
+        <p class="text-sm text-muted-foreground">
+          Möchtest du {{ cancelConfirmTargets.length }} Aufgabe(n) wirklich abbrechen?
+        </p>
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy" @click="cancelConfirmTargets = []">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="cancelConfirmTargets = []"
+          >
             Zurück
-          </Button>
-          <Button
-            variant="destructive"
-            shape="pill"
+          </UButton>
+          <UButton
+            type="button"
+            color="error"
+            variant="solid"
+            class="rounded-full"
             :disabled="busy"
             @click="
               () => {
@@ -642,56 +715,101 @@ function exportTasksJson() {
             "
           >
             Abbrechen bestätigen
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
-    <Dialog
+    </UModal>
+    <UModal
       :open="editorOpen"
+      :dismissible="!busy"
+      :close="!busy"
       :title="editingTask ? 'Aufgabe bearbeiten' : 'Neue Aufgabe'"
       @update:open="!$event && !busy && (editorOpen = false)"
     >
-      <form class="grid gap-3 text-sm" @submit.prevent="submitTask">
-        <label class="grid gap-1">
-          Titel
-          <Input v-model="draftTitle" required maxlength="200" :disabled="busy" />
-        </label>
-        <label class="grid gap-1">
-          Beschreibung
-          <Textarea v-model="draftDescription" rows="3" maxlength="2000" :disabled="busy" />
-        </label>
-        <div class="grid gap-3 sm:grid-cols-2">
+      <template #body>
+        <form class="grid gap-3 text-sm" @submit.prevent="submitTask">
           <label class="grid gap-1">
-            Status
-            <Select v-model="draftState" :disabled="busy">
-              <option value="open">Offen</option>
-              <option value="doing">In Bearbeitung</option>
-              <option value="done">Erledigt</option>
-              <option value="cancelled">Abgebrochen</option>
-            </Select>
+            Titel
+            <UInput
+              :model-value="draftTitle"
+              required
+              maxlength="200"
+              :disabled="busy"
+              class="w-full"
+              @update:model-value="draftTitle = String($event ?? '')"
+            />
           </label>
           <label class="grid gap-1">
-            Bereich
-            <Select v-model="draftScope" :disabled="busy">
-              <option value="operations">Betrieb</option>
-              <option value="private">Privat</option>
-            </Select>
+            Beschreibung
+            <UTextarea
+              :model-value="draftDescription"
+              :rows="3"
+              maxlength="2000"
+              :disabled="busy"
+              class="w-full"
+              @update:model-value="draftDescription = String($event ?? '')"
+            />
           </label>
-        </div>
-        <label class="grid gap-1">
-          Fälligkeitsdatum
-          <Input v-model="draftDueDate" type="date" :disabled="busy" />
-        </label>
-        <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
-        <div class="flex flex-wrap justify-end gap-2 pt-1">
-          <Button type="button" variant="outline" shape="pill" :disabled="busy" @click="editorOpen = false">
-            Schließen
-          </Button>
-          <Button type="submit" shape="pill" :disabled="busy || !draftTitle.trim()">
-            {{ editingTask ? 'Speichern' : 'Anlegen' }}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="grid gap-1">
+              Status
+              <USelect
+                :model-value="draftState"
+                :items="draftStateItems"
+                value-key="value"
+                label-key="label"
+                :disabled="busy"
+                class="w-full"
+                @update:model-value="draftState = String($event ?? 'open') as WorkTaskState"
+              />
+            </label>
+            <label class="grid gap-1">
+              Bereich
+              <USelect
+                :model-value="draftScope"
+                :items="draftScopeItems"
+                value-key="value"
+                label-key="label"
+                :disabled="busy"
+                class="w-full"
+                @update:model-value="draftScope = String($event ?? 'operations') as WorkTaskScope"
+              />
+            </label>
+          </div>
+          <label class="grid gap-1">
+            Fälligkeitsdatum
+            <UInput
+              :model-value="draftDueDate"
+              type="date"
+              :disabled="busy"
+              class="w-full"
+              @update:model-value="draftDueDate = String($event ?? '')"
+            />
+          </label>
+          <UAlert v-if="actionError" color="error" variant="subtle" role="alert" :title="actionError" />
+          <div class="flex flex-wrap justify-end gap-2 pt-1">
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="busy"
+              @click="editorOpen = false"
+            >
+              Schließen
+            </UButton>
+            <UButton
+              type="submit"
+              color="primary"
+              variant="solid"
+              class="rounded-full"
+              :disabled="busy || !draftTitle.trim()"
+            >
+              {{ editingTask ? 'Speichern' : 'Anlegen' }}
+            </UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
   </AdminAccess>
 </template>

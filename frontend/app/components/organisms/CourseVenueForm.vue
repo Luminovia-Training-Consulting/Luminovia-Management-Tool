@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import Input from '~/components/ui/Input.vue'
-import Button from '~/components/ui/Button.vue'
 import type { VenueDraft } from '~/lib/course-delivery'
 defineProps<{ busy: boolean; editing?: boolean }>()
 defineEmits<{ save: []; cancel: [] }>()
@@ -24,17 +22,18 @@ const fields = {
       Termine auswählen.
     </p>
     <fieldset class="grid gap-2" :disabled="busy">
-      <label v-for="(label, key) in fields" :key="key" class="grid gap-1"
-        >{{ label }}
-        <Input
+      <label v-for="(label, key) in fields" :key="key" class="grid gap-1">
+        {{ label }}
+        <UInput
           :model-value="draft[key]"
           :required="['name', 'city', 'country', 'time_zone'].includes(key)"
           :maxlength="key === 'country' ? 100 : key === 'city' || key === 'name' ? 160 : 1000"
-          @update:model-value="draft = { ...draft, [key]: $event ?? '' }"
+          class="w-full"
+          @update:model-value="draft = { ...draft, [key]: String($event ?? '') }"
         />
       </label>
     </fieldset>
-    <Button type="submit" :disabled="busy">Ort speichern</Button>
-    <Button variant="ghost" :disabled="busy" @click="$emit('cancel')">Abbrechen</Button>
+    <UButton type="submit" :disabled="busy">Ort speichern</UButton>
+    <UButton color="neutral" variant="ghost" :disabled="busy" @click="$emit('cancel')">Abbrechen</UButton>
   </form>
 </template>

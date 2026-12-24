@@ -11,15 +11,10 @@ import { csvText } from '~/lib/finance-csv'
 import { saveBlob } from '~/lib/document-download'
 import { courseTime } from '~/lib/course-library'
 import { invalidatePortalQueries } from '~/lib/query-client'
+import { portalCardClass } from '~/lib/tones'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Select from '~/components/ui/Select.vue'
 const props = defineProps<{ evidence: boolean; run?: string }>()
 const client = usePortal()
 const { capabilities } = useInstallation()
@@ -149,14 +144,27 @@ async function bulkConfirmEvidence() {
   }
 }
 
-function statusBadgeVariant(row: { status?: string; signed?: unknown }) {
+const statusFilterItems = computed(() =>
+  props.evidence
+    ? [
+        { label: 'Alle Status', value: 'all' },
+        ...Object.entries(states).map(([value, label]) => ({ label, value })),
+      ]
+    : [
+        { label: 'Alle Status', value: 'all' },
+        { label: 'Signiert', value: 'signed' },
+        { label: 'Offen', value: 'open' },
+      ],
+)
+
+function statusBadgeColor(row: { status?: string; signed?: unknown }) {
   if ('status' in row && row.status) {
-    if (row.status === 'confirmed') return 'success'
+    if (row.status === 'confirmed') return 'success' as const
     if (row.status === 'disputed' || row.status === 'missing' || row.status === 'correction_requested')
-      return 'destructive'
-    return 'warning'
+      return 'error' as const
+    return 'warning' as const
   }
-  return row.signed ? 'success' : 'warning'
+  return row.signed ? ('success' as const) : ('warning' as const)
 }
 function exportPage() {
   void transfer(async (ctx, current) => {
@@ -260,45 +268,49 @@ function page(next: boolean) {
         v-if="value.scopes.length > 1"
         class="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border border-hairline/80 bg-surface-muted/50 p-1.5"
       >
-        <Button
+        <UButton
           v-for="scope in value.scopes"
           :key="scope"
-          shape="pill"
           size="sm"
-          :variant="scope === value.scope ? 'default' : 'ghost'"
+          class="rounded-full"
+          :color="scope === value.scope ? 'primary' : 'neutral'"
+          :variant="scope === value.scope ? 'solid' : 'ghost'"
           :aria-pressed="scope === value.scope"
           @click="filter = { scope, cursors: [] }"
-          >{{ labels[scope] }}</Button
+          >{{ labels[scope] }}</UButton
         >
       </div>
-      <Button
+      <UButton
         v-if="confirmableItems.length"
         type="button"
-        :variant="bulkMode ? 'brand' : 'outline'"
         size="sm"
-        shape="pill"
+        :color="bulkMode ? 'primary' : 'neutral'"
+        :variant="bulkMode ? 'solid' : 'outline'"
+        :class="
+          bulkMode
+            ? 'rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
+            : 'rounded-full'
+        "
         :disabled="bulkBusy"
         :aria-pressed="bulkMode"
         @click="bulkMode = !bulkMode"
       >
         Mehrfachauswahl
-      </Button>
+      </UButton>
     </div>
     <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
       <SearchField v-model="search" label="Einträge durchsuchen" placeholder="Kurs oder Lehrkraft suchen" />
-      <Select v-model="statusFilter" aria-label="Status filtern">
-        <option value="all">Alle Status</option>
-        <template v-if="evidence">
-          <option v-for="(label, key) in states" :key="key" :value="key">{{ label }}</option>
-        </template>
-        <template v-else>
-          <option value="signed">Signiert</option>
-          <option value="open">Offen</option>
-        </template>
-      </Select>
+      <USelect
+        :model-value="statusFilter"
+        :items="statusFilterItems"
+        value-key="value"
+        label-key="label"
+        aria-label="Status filtern"
+        @update:model-value="statusFilter = String($event ?? 'all')"
+      />
     </div>
-    <Alert v-if="bulkNotice" tone="success">{{ bulkNotice }}</Alert>
-    <Alert v-if="bulkError" tone="warning">{{ bulkError }}</Alert>
+    <UAlert v-if="bulkNotice" color="success" variant="subtle" role="status" :description="bulkNotice" />
+    <UAlert v-if="bulkError" color="warning" variant="subtle" role="status" :description="bulkError" />
     <div
       v-if="bulkMode && confirmableItems.length"
       role="region"
@@ -307,45 +319,55 @@ function page(next: boolean) {
     >
       <span class="font-semibold tabular-nums">{{ selectedConfirmableItems.length }} ausgewählt</span>
       <div class="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="selectAllConfirmable">
-          Alle auswählen
-        </Button>
-        <Button
+        <UButton
+          color="neutral"
+          variant="outline"
           size="sm"
-          shape="pill"
+          class="rounded-full"
+          :disabled="bulkBusy"
+          @click="selectAllConfirmable"
+        >
+          Alle auswählen
+        </UButton>
+        <UButton
+          color="primary"
+          variant="solid"
+          size="sm"
+          class="rounded-full"
           :disabled="bulkBusy || !selectedConfirmableItems.length"
           @click="bulkConfirmEvidence"
         >
           {{ bulkBusy ? 'Wird bestätigt …' : `Bestätigen (${selectedConfirmableItems.length})` }}
-        </Button>
-        <Button
+        </UButton>
+        <UButton
+          color="neutral"
           variant="ghost"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="bulkBusy || !selectedIds.size"
           @click="selectedIds = new Set()"
         >
           Auswahl leeren
-        </Button>
+        </UButton>
       </div>
     </div>
     <AsyncState v-if="!filteredItems.length" state="empty" />
-    <Card
+    <UCard
       v-else
-      :accent="evidence ? 'mint' : 'peach'"
-      class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0"
+      :class="[portalCardClass({ accent: evidence ? 'mint' : 'peach' }), 'overflow-hidden rounded-2xl']"
+      :ui="{ body: 'divide-y divide-hairline/80 p-0 sm:p-0' }"
     >
       <div
         v-for="row in filteredItems"
         :key="row.session_id"
         class="list-row-virtual flex items-center gap-3 px-5 py-4 text-sm transition-colors hover:bg-surface-muted/60"
       >
-        <Checkbox
+        <UCheckbox
           v-if="bulkMode && isConfirmableEvidence(row)"
           :model-value="selectedIds.has(row.session_id)"
           :disabled="bulkBusy"
           :aria-label="`${row.title} auswählen`"
-          class="min-h-6 shrink-0 gap-0"
+          class="shrink-0"
           @update:model-value="toggleSelect(row.session_id)"
         />
         <NuxtLink
@@ -359,12 +381,12 @@ function page(next: boolean) {
               {{ row.time_zone }}
             </p>
           </div>
-          <Badge :variant="statusBadgeVariant(row)">{{
+          <UBadge :color="statusBadgeColor(row)" variant="subtle">{{
             'status' in row ? states[row.status] : row.signed ? 'Signiert' : 'Offen'
-          }}</Badge>
+          }}</UBadge>
         </NuxtLink>
       </div>
-    </Card>
+    </UCard>
     <ExportButton
       v-if="filteredItems.length"
       format="csv"
@@ -373,19 +395,31 @@ function page(next: boolean) {
       @click="exportPage"
       >Aktuelle Seite als CSV</ExportButton
     >
-    <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>
+    <UAlert v-if="transferError" color="error" variant="subtle" role="alert" :description="transferError" />
     <nav
       v-if="value.has_more || filter.cursors.length"
       class="flex items-center justify-between gap-2"
       aria-label="Terminseiten"
     >
-      <Button variant="outline" shape="pill" :disabled="!filter.cursors.length" @click="page(false)"
-        >Zurück</Button
+      <UButton
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+        :disabled="!filter.cursors.length"
+        @click="page(false)"
+        >Zurück</UButton
       >
       <span class="text-sm font-medium text-muted-foreground tabular-nums"
         >Seite {{ filter.cursors.length + 1 }}</span
       >
-      <Button variant="outline" shape="pill" :disabled="!value.has_more" @click="page(true)">Weiter</Button>
+      <UButton
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+        :disabled="!value.has_more"
+        @click="page(true)"
+        >Weiter</UButton
+      >
     </nav>
   </template>
 </template>

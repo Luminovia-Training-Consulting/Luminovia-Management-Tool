@@ -1,14 +1,10 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { BookOpen, FolderOpen, Paperclip, Upload, X } from 'lucide-vue-next'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import { useInstallation } from '~/composables/useInstallation'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 import { coursePage, courseRequest, courseTime, courseTitle, type CourseSummary } from '~/lib/course-library'
 import {
   audienceLabels,
@@ -311,6 +307,53 @@ async function submit() {
     busy.value = false
   }
 }
+const courseItems = computed<PortalSelectItem[]>(() => [
+  selectItem(courseLoading.value ? 'Kurse werden geladen …' : 'Kurs auswählen', ''),
+  ...filteredCourses.value.map((entry) =>
+    selectItem(
+      [
+        courseTitle(entry),
+        ...(entry.organisations?.name ? [entry.organisations.name] : []),
+        ...(entry.course_sessions[0]
+          ? [courseTime(entry.course_sessions[0].starts_at, entry.time_zone)]
+          : []),
+      ].join(' · '),
+      entry.id,
+    ),
+  ),
+])
+const audienceItems = computed<PortalSelectItem[]>(() =>
+  Object.entries(audienceLabels).map(([id, label]) => selectItem(label, id)),
+)
+const categoryItems: PortalSelectItem[] = [
+  selectItem('Material', 'material'),
+  selectItem('Bericht', 'report'),
+]
+const kindItems = computed<PortalSelectItem[]>(() => [
+  ...(['material', 'cv', 'certificate', 'contract'] as const).map((id) => selectItem(kinds[id], id)),
+  ...(props.teaching ? [selectItem('Rechnung', 'invoice')] : []),
+])
+const scopeItems: PortalSelectItem[] = (['job_before', 'job_after'] as const).map((id) =>
+  selectItem(scopes[id], id),
+)
+const jobItems = computed<PortalSelectItem[]>(() => [
+  selectItem(pending.value ? 'Wird geladen …' : 'Auftrag auswählen', ''),
+  ...jobs.value.map((entry) =>
+    selectItem(
+      `${entry.title} · ${entry.customer_name} · ${entry.starts_at ? formatDateTimeDe(entry.starts_at) : entry.id.slice(-8)}`,
+      entry.id,
+    ),
+  ),
+])
+function setAudience(value: unknown) {
+  if (typeof value === 'string' && value in audienceLabels) audience.value = value as Audience
+}
+function setCategory(value: unknown) {
+  if (value === 'material' || value === 'report') category.value = value
+}
+function setScope(value: unknown) {
+  if (value === 'job_before' || value === 'job_after') scope.value = value
+}
 </script>
 <template>
   <section class="grid min-w-0 gap-4 text-sm">
@@ -321,36 +364,39 @@ async function submit() {
         <div
           class="inline-flex max-w-full flex-wrap gap-1 rounded-lg border border-hairline bg-surface-muted p-1"
         >
-          <Button
+          <UButton
             type="button"
             size="sm"
-            :variant="uploadMode === 'personal' ? 'default' : 'ghost'"
+            :color="uploadMode === 'personal' ? 'primary' : 'neutral'"
+            :variant="uploadMode === 'personal' ? 'solid' : 'ghost'"
+            icon="i-lucide-folder-open"
             :disabled="busy"
             @click="uploadMode = 'personal'"
           >
-            <FolderOpen class="size-4" aria-hidden="true" />
             Persönlich
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             type="button"
             size="sm"
-            :variant="uploadMode === 'course' ? 'default' : 'ghost'"
+            :color="uploadMode === 'course' ? 'primary' : 'neutral'"
+            :variant="uploadMode === 'course' ? 'solid' : 'ghost'"
+            icon="i-lucide-book-open"
             :disabled="busy"
             @click="uploadMode = 'course'"
           >
-            <BookOpen class="size-4" aria-hidden="true" />
             Kursmaterial
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="canManageJobs"
             type="button"
             size="sm"
-            :variant="uploadMode === 'job' ? 'default' : 'ghost'"
+            :color="uploadMode === 'job' ? 'primary' : 'neutral'"
+            :variant="uploadMode === 'job' ? 'solid' : 'ghost'"
             :disabled="busy"
             @click="uploadMode = 'job'"
           >
             Auftragsdokument
-          </Button>
+          </UButton>
         </div>
       </div>
 
@@ -366,21 +412,27 @@ async function submit() {
           />
           <label class="grid min-w-0 gap-1">
             Kurs
-            <Select v-model="courseId" :disabled="courseLoading || busy">
-              <option value="">{{ courseLoading ? 'Kurse werden geladen …' : 'Kurs auswählen' }}</option>
-              <option v-for="entry in filteredCourses" :key="entry.id" :value="entry.id">
-                {{ courseTitle(entry) }}
-                <template v-if="entry.organisations?.name"> · {{ entry.organisations.name }}</template>
-                <template v-if="entry.course_sessions[0]">
-                  · {{ courseTime(entry.course_sessions[0].starts_at, entry.time_zone) }}
-                </template>
-              </option>
-            </Select>
+            <USelect
+              :model-value="toSelectValue(courseId)"
+              :items="courseItems"
+              value-key="value"
+              label-key="label"
+              :disabled="courseLoading || busy"
+              class="w-full"
+              @update:model-value="courseId = fromSelectValue($event)"
+            />
           </label>
-          <Alert v-if="courseError" tone="destructive">{{ courseError }}</Alert>
-          <Button v-if="courseError" type="button" variant="outline" size="sm" @click="retry++">
+          <UAlert v-if="courseError" color="error" variant="soft" role="alert" :description="courseError" />
+          <UButton
+            v-if="courseError"
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            @click="retry++"
+          >
             Erneut versuchen
-          </Button>
+          </UButton>
         </div>
 
         <div class="grid gap-3 rounded-lg border border-hairline bg-surface-muted/40 p-3">
@@ -388,16 +440,27 @@ async function submit() {
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="grid min-w-0 gap-1">
               Sichtbar für
-              <Select v-model="audience" :disabled="busy">
-                <option v-for="(label, id) in audienceLabels" :key="id" :value="id">{{ label }}</option>
-              </Select>
+              <USelect
+                :model-value="audience"
+                :items="audienceItems"
+                value-key="value"
+                label-key="label"
+                :disabled="busy"
+                class="w-full"
+                @update:model-value="setAudience"
+              />
             </label>
             <label v-if="capabilities?.lms" class="grid min-w-0 gap-1">
               Kategorie
-              <Select v-model="category" :disabled="busy">
-                <option value="material">Material</option>
-                <option value="report">Bericht</option>
-              </Select>
+              <USelect
+                :model-value="category"
+                :items="categoryItems"
+                value-key="value"
+                label-key="label"
+                :disabled="busy"
+                class="w-full"
+                @update:model-value="setCategory"
+              />
             </label>
           </div>
         </div>
@@ -406,17 +469,15 @@ async function submit() {
       <template v-else-if="uploadMode === 'personal'">
         <div class="grid gap-2 rounded-lg border border-hairline bg-surface-muted/40 p-3">
           <label class="grid min-w-0 gap-1"
-            >Kategorie<Select v-model="kind" :disabled="busy"
-              ><option
-                v-for="id in ['material', 'cv', 'certificate', 'contract'] as const"
-                :key="id"
-                :value="id"
-              >
-                {{ kinds[id] }}
-              </option>
-              <option v-if="teaching" value="invoice">Rechnung</option></Select
-            ></label
-          >
+            >Kategorie<USelect
+              :model-value="kind"
+              :items="kindItems"
+              value-key="value"
+              label-key="label"
+              :disabled="busy"
+              class="w-full"
+              @update:model-value="kind = String($event ?? 'material')"
+          /></label>
           <p class="text-xs text-muted-foreground">
             {{
               pdf
@@ -430,12 +491,15 @@ async function submit() {
       <template v-else>
         <div class="grid gap-3 rounded-lg border border-hairline bg-surface-muted/40 p-3">
           <label class="grid min-w-0 gap-1"
-            >Sichtbarkeit<Select v-model="scope" :disabled="busy"
-              ><option v-for="id in ['job_before', 'job_after'] as const" :key="id" :value="id">
-                {{ scopes[id] }}
-              </option></Select
-            ></label
-          >
+            >Sichtbarkeit<USelect
+              :model-value="scope"
+              :items="scopeItems"
+              value-key="value"
+              label-key="label"
+              :disabled="busy"
+              class="w-full"
+              @update:model-value="setScope"
+          /></label>
           <SearchField
             v-model="search"
             label="Auftrag suchen"
@@ -444,19 +508,21 @@ async function submit() {
             :disabled="busy"
           />
           <label class="grid min-w-0 gap-1"
-            >Auftrag<Select v-model="job" :disabled="pending || busy"
-              ><option value="">{{ pending ? 'Wird geladen …' : 'Auftrag auswählen' }}</option>
-              <option v-for="entry in jobs" :key="entry.id" :value="entry.id">
-                {{ entry.title }} · {{ entry.customer_name }} ·
-                {{ entry.starts_at ? formatDateTimeDe(entry.starts_at) : entry.id.slice(-8) }}
-              </option></Select
-            ></label
-          >
-          <Button v-if="error && !jobs.length" variant="outline" size="sm" @click="retry++">
+            >Auftrag<USelect
+              :model-value="toSelectValue(job)"
+              :items="jobItems"
+              value-key="value"
+              label-key="label"
+              :disabled="pending || busy"
+              class="w-full"
+              @update:model-value="job = fromSelectValue($event)"
+          /></label>
+          <UButton v-if="error && !jobs.length" color="neutral" variant="outline" size="sm" @click="retry++">
             Erneut versuchen
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-else-if="cursor"
+            color="neutral"
             variant="outline"
             size="sm"
             class="justify-self-start"
@@ -464,7 +530,7 @@ async function submit() {
             @click="loadJobs"
           >
             {{ pending ? 'Wird geladen …' : 'Weitere Aufträge laden' }}
-          </Button>
+          </UButton>
         </div>
       </template>
     </template>
@@ -485,9 +551,9 @@ async function submit() {
               : 'Dateien auswählen oder ablegen'
           }}
         </span>
-        <Upload class="size-4 text-muted-foreground" aria-hidden="true" />
+        <UIcon name="i-lucide-upload" class="size-4 text-muted-foreground" aria-hidden="true" />
       </div>
-      <FilePicker
+      <PortalFilePicker
         label="Datei auswählen"
         :accept="pdf ? '.pdf' : acceptedFiles"
         :multiple="!item"
@@ -505,15 +571,18 @@ async function submit() {
           class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-card px-3 py-2 text-xs"
         >
           <span class="flex min-w-0 flex-1 items-center gap-2 wrap-anywhere">
-            <Paperclip class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <UIcon
+              name="i-lucide-paperclip"
+              class="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
             <span class="font-medium">{{ entry.file.name }}</span>
             <span class="text-muted-foreground tabular-nums">{{ formatSize(entry.file.size) }}</span>
           </span>
           <div class="flex shrink-0 items-center gap-1.5">
-            <Badge
-              :variant="
-                entry.status === 'error' ? 'destructive' : entry.status === 'done' ? 'default' : 'secondary'
-              "
+            <UBadge
+              :color="entry.status === 'error' ? 'error' : entry.status === 'done' ? 'primary' : 'neutral'"
+              variant="subtle"
             >
               {{
                 entry.status === 'uploading'
@@ -524,26 +593,29 @@ async function submit() {
                       ? 'Fehler'
                       : 'Bereit'
               }}
-            </Badge>
-            <Button
+            </UBadge>
+            <UButton
               v-if="!busy && entry.status !== 'done'"
               type="button"
-              size="icon-sm"
+              size="sm"
+              square
+              color="neutral"
               variant="ghost"
-              shape="pill"
+              icon="i-lucide-x"
+              class="size-9 min-h-9 justify-center rounded-full"
               :aria-label="`${entry.file.name} entfernen`"
               @click="removeFromQueue(entry.id)"
-            >
-              <X class="size-3.5" aria-hidden="true" />
-            </Button>
+            />
           </div>
           <p v-if="entry.error" class="w-full text-danger">{{ entry.error }}</p>
         </li>
       </ul>
     </div>
 
-    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
-    <Button
+    <UAlert v-if="error" color="error" variant="soft" role="alert" :description="error" />
+    <UButton
+      color="primary"
+      variant="solid"
       :disabled="!readyItems.length || busy || (!target && !canSubmitCourse)"
       class="justify-self-start"
       @click="submit"
@@ -561,6 +633,6 @@ async function submit() {
                 ? `${readyItems.length} Dateien hochladen`
                 : 'Hochladen'
       }}
-    </Button>
+    </UButton>
   </section>
 </template>

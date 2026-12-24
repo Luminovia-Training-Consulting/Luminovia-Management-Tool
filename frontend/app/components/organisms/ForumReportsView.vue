@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { RouterLink, type LocationQueryRaw } from 'vue-router'
+import type { LocationQueryRaw } from 'vue-router'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import type { ForumAction, ForumContext } from '~/lib/forum'
+import { portalCardClass } from '~/lib/tones'
 
 type ReportFilter = 'all' | 'open' | 'resolved'
 
@@ -54,10 +51,10 @@ watch(visibleReports, (rows) => {
   if (next.size !== selectedIds.value.size) selectedIds.value = next
 })
 
-function toggleSelect(id: string) {
+function setSelected(id: string, checked: boolean) {
   const next = new Set(selectedIds.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
+  if (checked) next.add(id)
+  else next.delete(id)
   selectedIds.value = next
 }
 
@@ -80,38 +77,47 @@ function resolveSelected() {
 <template>
   <h3 class="font-display text-xl font-semibold">Meldungen</h3>
   <div v-if="reports.length" role="group" aria-label="Meldungen filtern" class="flex flex-wrap gap-2">
-    <Button
+    <UButton
       v-for="chip in filterChips"
       :key="chip.id"
       type="button"
       size="sm"
-      shape="pill"
-      :variant="statusFilter === chip.id ? 'tinted' : 'outline'"
+      :color="statusFilter === chip.id ? 'primary' : 'neutral'"
+      :variant="statusFilter === chip.id ? 'soft' : 'outline'"
+      :class="['rounded-full', statusFilter === chip.id && 'ring-1 ring-inset ring-primary/25']"
       :aria-pressed="statusFilter === chip.id"
       @click="statusFilter = chip.id"
     >
       {{ chip.label }}
       <span class="text-xs opacity-75 tabular-nums">{{ chip.count }}</span>
-    </Button>
+    </UButton>
   </div>
   <div v-if="openVisible.length" class="flex flex-wrap items-center gap-2">
-    <Button
+    <UButton
       v-if="!allOpenSelected"
       type="button"
+      color="neutral"
       variant="outline"
       size="sm"
-      shape="pill"
+      class="rounded-full"
       :disabled="busy"
       @click="selectAllOpen"
-      >Alle offenen auswählen</Button
+      >Alle offenen auswählen</UButton
     >
     <template v-if="selectedOpenIds.length">
       <span class="text-sm text-muted-foreground tabular-nums">{{ selectedOpenIds.length }} ausgewählt</span>
-      <Button type="button" size="sm" shape="pill" :disabled="busy" @click="resolveSelected"
-        >Auswahl als erledigt markieren ({{ selectedOpenIds.length }})</Button
+      <UButton type="button" size="sm" class="rounded-full" :disabled="busy" @click="resolveSelected"
+        >Auswahl als erledigt markieren ({{ selectedOpenIds.length }})</UButton
       >
-      <Button type="button" variant="ghost" size="sm" shape="pill" :disabled="busy" @click="clearSelection"
-        >Auswahl leeren</Button
+      <UButton
+        type="button"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        class="rounded-full"
+        :disabled="busy"
+        @click="clearSelection"
+        >Auswahl leeren</UButton
       >
     </template>
   </div>
@@ -120,37 +126,46 @@ function resolveSelected() {
     state="empty"
     :message="reports.length ? 'Keine Meldungen für diesen Filter.' : undefined"
   />
-  <Card v-for="r in visibleReports" :key="r.id" accent="peach" class="space-y-3 rounded-2xl">
+  <UCard
+    v-for="r in visibleReports"
+    :key="r.id"
+    :class="[portalCardClass({ accent: 'peach' }), 'rounded-2xl']"
+    :ui="{ body: 'space-y-3' }"
+  >
     <div class="flex flex-wrap items-center gap-2">
-      <Checkbox
+      <UCheckbox
         v-if="r.status !== 'resolved'"
         :model-value="selectedIds.has(r.id)"
         :disabled="busy"
         :aria-label="'Meldung auswählen: ' + r.reason"
         class="min-h-8 shrink-0"
-        @update:model-value="toggleSelect(r.id)"
+        @update:model-value="setSelected(r.id, $event === true)"
       />
-      <Badge :variant="r.status === 'resolved' ? 'success' : 'warning'">
+      <UBadge :color="r.status === 'resolved' ? 'success' : 'warning'" variant="soft">
         {{ r.status === 'resolved' ? 'Erledigt' : 'Offen' }}
-      </Badge>
+      </UBadge>
       <p class="text-sm text-muted-foreground tabular-nums">
         {{ r.reporter_name || 'Mitglied' }} · {{ formatDateTimeDe(r.created_at) }}
       </p>
     </div>
     <p class="text-sm wrap-anywhere">{{ r.reason }}</p>
     <div class="flex flex-wrap gap-2">
-      <Button as-child variant="outline" size="sm" shape="pill">
-        <RouterLink :to="{ query: { ...directory, thread: r.thread_id }, hash: '#post-' + r.post_id }"
-          >Zum Beitrag</RouterLink
-        >
-      </Button>
-      <Button
+      <UButton
+        :to="{ query: { ...directory, thread: r.thread_id }, hash: '#post-' + r.post_id }"
+        color="neutral"
+        variant="outline"
         size="sm"
-        shape="pill"
+        class="rounded-full"
+      >
+        Zum Beitrag
+      </UButton>
+      <UButton
+        size="sm"
+        class="rounded-full"
         :disabled="busy"
         @click="$emit('action', { action: 'resolve', id: r.id })"
-        >{{ r.status === 'resolved' ? 'Wieder öffnen' : 'Als erledigt markieren' }}</Button
+        >{{ r.status === 'resolved' ? 'Wieder öffnen' : 'Als erledigt markieren' }}</UButton
       >
     </div>
-  </Card>
+  </UCard>
 </template>

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { BriefcaseBusiness, CalendarDays, ClipboardCheck, GraduationCap } from 'lucide-vue-next'
 import MetricLink from '~/components/atoms/MetricLink.vue'
 import type { Dashboard } from '~/lib/dashboard'
 defineProps<{ summary: Dashboard; company: boolean }>()
@@ -8,7 +7,7 @@ defineProps<{ summary: Dashboard; company: boolean }>()
   <section class="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Kennzahlen">
     <MetricLink
       tone="mint"
-      :icon="BriefcaseBusiness"
+      icon="i-lucide-briefcase-business"
       short-label="Offene Stellen"
       :to="company ? '/courses' : '/jobs'"
       :label="company ? 'Offene Ausschreibungen und Anfragen' : 'Offene Stellen'"
@@ -16,7 +15,7 @@ defineProps<{ summary: Dashboard; company: boolean }>()
     />
     <MetricLink
       tone="peach"
-      :icon="company ? ClipboardCheck : GraduationCap"
+      :icon="company ? 'i-lucide-clipboard-check' : 'i-lucide-graduation-cap'"
       :short-label="company ? 'Besetzt' : 'Meine Aufträge'"
       :to="company ? '/courses' : '/orders'"
       :label="company ? 'Besetzte Aufträge' : 'Bestätigte Einsätze'"
@@ -25,7 +24,7 @@ defineProps<{ summary: Dashboard; company: boolean }>()
     <MetricLink
       tone="yellow"
       wide
-      :icon="CalendarDays"
+      icon="i-lucide-calendar-days"
       short-label="Deine nächsten Termine"
       class="col-span-2 sm:col-span-1"
       :to="company ? { path: '/calendar', query: { scope: 'courses' } } : '/calendar'"

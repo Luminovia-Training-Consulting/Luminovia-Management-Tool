@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { signIn, actor } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 const job = '7ae903a3-b653-436a-9b99-197510f09acf'
 const claim = 'a22850b5-48a5-43e9-8c37-94fd2d6c760a'
@@ -204,11 +205,11 @@ test('versioned board changes and isolated PDF submission, approval and payment'
   await signIn(page, ['jobs.manage', 'finance.manage'])
   await page.goto('/job-board')
   await expect(page.getByLabel('Status für Gebucht')).toHaveCount(0)
-  await page.getByLabel('Status für Methodik').selectOption('published')
+  await selectUiOption(page, page.getByLabel('Status für Methodik'), 'Veröffentlicht')
   await expect(page.getByRole('heading', { name: 'Statusänderung prüfen' })).toBeVisible()
   expect(moves).toEqual([])
   await page.getByRole('button', { name: 'Auftrag veröffentlichen' }).click()
-  await expect(page.getByLabel('Status für Methodik')).toHaveValue('published')
+  await expect(page.getByLabel('Status für Methodik')).toContainText('Veröffentlicht')
   expect(moves).toEqual([
     {
       p_job_id: job,
@@ -220,7 +221,11 @@ test('versioned board changes and isolated PDF submission, approval and payment'
   ])
   await page.getByRole('button', { name: 'Rückgaben prüfen' }).click()
   await page.getByRole('button', { name: 'Antrag prüfen' }).click()
-  await page.getByRole('combobox', { name: 'Entscheidung' }).selectOption('approve')
+  await selectUiOption(
+    page,
+    page.getByRole('combobox', { name: 'Entscheidung' }),
+    'Genehmigen und Termine freigeben',
+  )
   await page.getByLabel(/Begründung/).fill('Genehmigt')
   await page.getByRole('button', { name: 'Entscheidung bestätigen' }).click()
   await expect(page.getByText('Rückgabe genehmigt.')).toBeVisible()
@@ -256,7 +261,7 @@ test('versioned board changes and isolated PDF submission, approval and payment'
   ])
   await page.getByRole('main').getByRole('button', { name: 'Verwaltung', exact: true }).click()
   await page.getByRole('button', { name: 'Rechnung prüfen' }).click()
-  await page.getByRole('combobox', { name: 'Entscheidung' }).selectOption('approved')
+  await selectUiOption(page, page.getByRole('combobox', { name: 'Entscheidung' }), 'Freigeben')
   await page.getByLabel('Prüfnotiz').fill('Beleg geprüft')
   expect(reviews).toEqual([])
   await page.getByRole('button', { name: 'Rechnung freigeben' }).click()

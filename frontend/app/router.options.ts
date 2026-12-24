@@ -25,7 +25,7 @@ export default {
         path: '/jobs/:id',
         redirect: (to) => ({
           path: '/jobs',
-          query: { ...to.query, job: to.params.id },
+          query: { ...to.query, job: 'id' in to.params ? to.params.id : undefined },
           hash: to.hash,
         }),
       },
@@ -35,7 +35,7 @@ export default {
           path: '/courses',
           query: {
             ...to.query,
-            run: to.params.id,
+            run: 'id' in to.params ? to.params.id : undefined,
             view: 'course',
             ...(to.hash === '#course-lti'
               ? { section: 'lti' }

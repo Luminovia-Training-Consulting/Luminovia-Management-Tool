@@ -1,21 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  Archive,
-  Bookmark,
-  CheckSquare,
-  ChevronDown,
-  Copy,
-  Download,
-  Eye,
-  EyeOff,
-  FileJson,
-  RefreshCw,
-  SlidersHorizontal,
-  Trash2,
-  X,
-} from 'lucide-vue-next'
-import {
   classifyCourseLifecycleSection,
   courseOfferBadge,
   courseStatus,
@@ -30,6 +15,8 @@ import {
 } from '~/lib/course-library'
 import { downloadCsv } from '~/lib/csv-export'
 import type { FilterPreset } from '~/lib/saved-presets'
+import { fromSelectValue, selectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import ActiveFilterChips from '~/components/molecules/ActiveFilterChips.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
@@ -37,14 +24,14 @@ import CourseRow from '~/components/molecules/CourseRow.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import type { MenuActionItem } from '~/components/ui/DropdownMenu.vue'
-import Input from '~/components/ui/Input.vue'
-import Popover from '~/components/ui/Popover.vue'
-import Select from '~/components/ui/Select.vue'
+
+interface BulkMenuItem {
+  key: string
+  label: string
+  disabled?: boolean
+  destructive?: boolean
+  separatorBefore?: boolean
+}
 
 const props = defineProps<{
   total: number
@@ -100,6 +87,39 @@ const sortLabels: Record<Exclude<CourseSortKey, 'date'>, string> = {
   title: 'Titel (A–Z)',
   company: 'Unternehmen (A–Z)',
   status: 'Status',
+}
+
+const lecturerItems = computed(() => [
+  selectItem('Alle Dozenten', 'all'),
+  ...props.lecturers.map((name) => selectItem(name, name)),
+])
+const companyItems = computed(() => [
+  selectItem('Alle Unternehmen', 'all'),
+  ...props.companies.map((name) => selectItem(name, name)),
+])
+const phaseItems = [
+  selectItem('Alle Phasen', 'all'),
+  ...Object.entries(phaseFilters).map(([key, label]) => selectItem(label, key)),
+]
+const offerItems = [
+  selectItem('Alle Angebotsstatus', 'all'),
+  ...Object.entries(offerFilters).map(([key, label]) => selectItem(label, key)),
+]
+const statusItems = [
+  selectItem('Alle Status', 'all'),
+  selectItem('Veröffentlicht', 'published'),
+  selectItem('Entwurf', 'draft'),
+  selectItem('Archiviert', 'archived'),
+]
+const sortItems = [
+  selectItem('Startdatum (nächste zuerst)', 'date'),
+  selectItem('Titel (A–Z)', 'title'),
+  selectItem('Unternehmen (A–Z)', 'company'),
+  selectItem('Status', 'status'),
+]
+
+function bulkNoticeColor(tone: 'success' | 'warning' | 'destructive'): 'success' | 'warning' | 'error' {
+  return tone === 'destructive' ? 'error' : tone
 }
 
 const selectedCount = computed(() => props.selectedIds?.size ?? 0)
@@ -286,7 +306,7 @@ function exportCoursesCsv(selectedOnly = false) {
   )
 }
 
-function updateSort(value: string | undefined) {
+function updateSort(value: unknown) {
   if (value === 'date' || value === 'title' || value === 'company' || value === 'status') {
     sort.value = value
   }
@@ -300,21 +320,19 @@ function submitPreset() {
   presetName.value = ''
 }
 
-const bulkMenuItems = computed<MenuActionItem[]>(() => [
+const bulkMenuItems = computed<BulkMenuItem[]>(() => [
   ...(selectedCount.value > 0
     ? [
         {
           key: 'csv',
           label: `Auswahl CSV (${selectedCount.value})`,
-          icon: Download,
           disabled: Boolean(props.bulkBusy),
-        } satisfies MenuActionItem,
+        },
         {
           key: 'json',
           label: `Auswahl JSON (${selectedCount.value})`,
-          icon: FileJson,
           disabled: Boolean(props.bulkBusy),
-        } satisfies MenuActionItem,
+        },
       ]
     : []),
   ...((props.selectedPublishableCount ?? 0) > 0
@@ -322,10 +340,9 @@ const bulkMenuItems = computed<MenuActionItem[]>(() => [
         {
           key: 'publish',
           label: `Veröffentlichen (${props.selectedPublishableCount ?? 0})`,
-          icon: Eye,
           disabled: Boolean(props.bulkBusy),
           separatorBefore: true,
-        } satisfies MenuActionItem,
+        },
       ]
     : []),
   ...((props.selectedUnpublishableCount ?? 0) > 0
@@ -333,9 +350,8 @@ const bulkMenuItems = computed<MenuActionItem[]>(() => [
         {
           key: 'unpublish',
           label: `Auf Entwurf (${props.selectedUnpublishableCount ?? 0})`,
-          icon: EyeOff,
           disabled: Boolean(props.bulkBusy),
-        } satisfies MenuActionItem,
+        },
       ]
     : []),
   ...(selectedCount.value > 0
@@ -343,9 +359,8 @@ const bulkMenuItems = computed<MenuActionItem[]>(() => [
         {
           key: 'duplicate',
           label: `Duplizieren (${selectedCount.value})`,
-          icon: Copy,
           disabled: Boolean(props.bulkBusy),
-        } satisfies MenuActionItem,
+        },
       ]
     : []),
   ...((props.selectedActiveCount ?? 0) > 0
@@ -353,10 +368,9 @@ const bulkMenuItems = computed<MenuActionItem[]>(() => [
         {
           key: 'archive',
           label: `Archivieren (${props.selectedActiveCount ?? 0})`,
-          icon: Archive,
           disabled: Boolean(props.bulkBusy || !props.canBulkArchive),
           separatorBefore: true,
-        } satisfies MenuActionItem,
+        },
       ]
     : []),
   ...((props.selectedArchivedCount ?? 0) > 0
@@ -364,9 +378,8 @@ const bulkMenuItems = computed<MenuActionItem[]>(() => [
         {
           key: 'restore',
           label: `Wiederherstellen (${props.selectedArchivedCount ?? 0})`,
-          icon: Archive,
           disabled: Boolean(props.bulkBusy || !props.canBulkRestore),
-        } satisfies MenuActionItem,
+        },
       ]
     : []),
   ...(selectedCount.value > 0
@@ -374,11 +387,10 @@ const bulkMenuItems = computed<MenuActionItem[]>(() => [
         {
           key: 'delete',
           label: `Endgültig löschen (${selectedCount.value > 10 ? 'max. 10' : selectedCount.value})`,
-          icon: Trash2,
           destructive: true,
           disabled: Boolean(props.bulkBusy || selectedCount.value > 10),
           separatorBefore: true,
-        } satisfies MenuActionItem,
+        },
       ]
     : []),
 ])
@@ -435,46 +447,55 @@ const emit = defineEmits<{
         >
           {{ filtered.length }} von {{ total }} geladenen Kursen
         </span>
-        <Button
+        <UButton
           v-if="canPlan && !failure"
-          :variant="selectionMode ? 'brand' : 'outline'"
+          :color="selectionMode ? 'primary' : 'neutral'"
+          :variant="selectionMode ? 'solid' : 'outline'"
           size="sm"
-          shape="pill"
-          class="shrink-0"
+          icon="i-lucide-square-check"
+          class="shrink-0 rounded-full"
+          :class="
+            selectionMode &&
+            'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
+          "
           :disabled="bulkBusy"
           :aria-pressed="selectionMode"
           @click="emit('toggleSelectionMode')"
         >
-          <CheckSquare aria-hidden="true" />
           Mehrfachauswahl
-        </Button>
-        <Button
+        </UButton>
+        <UButton
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
-          class="shrink-0"
+          icon="i-lucide-download"
+          class="shrink-0 rounded-full"
           :disabled="!filtered.length"
           @click="exportCoursesCsv(false)"
         >
-          <Download aria-hidden="true" />
           CSV-Export
-        </Button>
-        <Button
-          size="icon"
-          variant="tinted"
-          shape="pill"
-          class="shrink-0"
+        </UButton>
+        <UButton
+          square
+          color="primary"
+          variant="soft"
+          icon="i-lucide-refresh-cw"
+          class="size-11 shrink-0 rounded-full"
           aria-label="Kurse aktualisieren"
           :disabled="loading"
           @click="emit('refresh')"
-        >
-          <RefreshCw aria-hidden="true" />
-        </Button>
+        />
       </template>
     </PageHeader>
     <slot name="removal" />
-    <Alert v-if="bulkNotice" :tone="bulkNotice.tone" role="status">{{ bulkNotice.message }}</Alert>
-    <Card accent="blue" class="grid gap-3 rounded-2xl p-4">
+    <UAlert
+      v-if="bulkNotice"
+      :color="bulkNoticeColor(bulkNotice.tone)"
+      variant="subtle"
+      role="status"
+      :description="bulkNotice.message"
+    />
+    <UCard :class="portalCardClass({ accent: 'blue' })" :ui="{ body: 'grid gap-3 p-4' }">
       <div v-if="canPlan || showActions" class="flex flex-wrap items-center gap-2">
         <slot name="actions" />
       </div>
@@ -485,147 +506,175 @@ const emit = defineEmits<{
           label="Geladene Kurse durchsuchen"
           placeholder="Kurs, Firma, Dozent, Ort oder Auftrag suchen"
         />
-        <Button
+        <UButton
           v-if="canFilterMine"
-          :variant="mine ? 'brand' : 'outline'"
+          :color="mine ? 'primary' : 'neutral'"
+          :variant="mine ? 'solid' : 'outline'"
           size="sm"
-          shape="pill"
-          class="shrink-0"
+          class="shrink-0 rounded-full"
+          :class="
+            mine &&
+            'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110'
+          "
           :aria-pressed="mine"
           @click="mine = !mine"
         >
           Meine Kurse
-        </Button>
-        <Popover v-model:open="filterOpen" align="end" class="w-80 sm:w-96">
-          <template #trigger>
-            <Button
-              type="button"
-              :variant="popoverFilterCount > 0 ? 'tinted' : 'outline'"
-              size="sm"
-              shape="pill"
-              class="shrink-0 gap-1.5"
-              :aria-expanded="filterOpen"
+        </UButton>
+        <UPopover v-model:open="filterOpen" :content="{ align: 'end' }" :ui="{ content: 'w-80 p-4 sm:w-96' }">
+          <UButton
+            type="button"
+            :color="popoverFilterCount > 0 ? 'primary' : 'neutral'"
+            :variant="popoverFilterCount > 0 ? 'soft' : 'outline'"
+            size="sm"
+            icon="i-lucide-sliders-horizontal"
+            class="shrink-0 gap-1.5 rounded-full"
+            :aria-expanded="filterOpen"
+          >
+            Filter &amp; Sortierung
+            <UBadge
+              v-if="popoverFilterCount > 0"
+              color="info"
+              variant="subtle"
+              class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
             >
-              <SlidersHorizontal class="size-4" aria-hidden="true" />
-              Filter &amp; Sortierung
-              <Badge
-                v-if="popoverFilterCount > 0"
-                variant="info"
-                class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
-              >
-                {{ popoverFilterCount }}
-              </Badge>
-            </Button>
-          </template>
-          <div class="grid gap-3">
-            <div class="flex items-center justify-between">
-              <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
-              <Button
-                v-if="popoverFilterCount > 0"
-                type="button"
-                variant="ghost"
-                size="sm"
-                class="h-auto px-2 py-1 text-xs"
-                @click="resetFilters"
-              >
-                Zurücksetzen
-              </Button>
-            </div>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-              Dozent
-              <Select v-model="lecturer" aria-label="Dozent">
-                <option value="all">Alle Dozenten</option>
-                <option v-for="name in lecturers" :key="name" :value="name">{{ name }}</option>
-              </Select>
-            </label>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-              Unternehmen
-              <Select v-model="company" aria-label="Unternehmen">
-                <option value="all">Alle Unternehmen</option>
-                <option v-for="name in companies" :key="name" :value="name">{{ name }}</option>
-              </Select>
-            </label>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-              Phase
-              <Select v-model="phase" aria-label="Phase">
-                <option value="all">Alle Phasen</option>
-                <option v-for="(label, key) in phaseFilters" :key="key" :value="key">{{ label }}</option>
-              </Select>
-            </label>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-              Angebotsstatus
-              <Select v-model="offer" aria-label="Angebotsstatus">
-                <option value="all">Alle Angebotsstatus</option>
-                <option v-for="(label, key) in offerFilters" :key="key" :value="key">{{ label }}</option>
-              </Select>
-            </label>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-              Kursstatus
-              <Select v-model="status" aria-label="Kursstatus">
-                <option value="all">Alle Status</option>
-                <option value="published">Veröffentlicht</option>
-                <option value="draft">Entwurf</option>
-                <option value="archived">Archiviert</option>
-              </Select>
-            </label>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-              Sortierung
-              <Select :model-value="sort" aria-label="Kurse sortieren" @update:model-value="updateSort">
-                <option value="date">Startdatum (nächste zuerst)</option>
-                <option value="title">Titel (A–Z)</option>
-                <option value="company">Unternehmen (A–Z)</option>
-                <option value="status">Status</option>
-              </Select>
-            </label>
-            <div class="grid gap-2 border-t border-hairline/70 pt-3">
-              <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                <Bookmark class="size-3.5" aria-hidden="true" />
-                Gespeicherte Ansichten
-              </p>
-              <form class="flex items-center gap-1.5" @submit.prevent="submitPreset">
-                <Input
-                  v-model="presetName"
-                  placeholder="Name der Ansicht"
-                  maxlength="80"
-                  aria-label="Filteransicht benennen"
-                  class="h-8 min-w-0 flex-1 text-xs"
-                />
-                <Button type="submit" size="sm" variant="outline" shape="pill" :disabled="!presetName.trim()">
-                  Speichern
-                </Button>
-              </form>
-              <div v-if="presets?.length" class="flex flex-wrap gap-1.5">
-                <div
-                  v-for="preset in presets"
-                  :key="preset.id"
-                  class="inline-flex items-center gap-0.5 rounded-full border border-hairline bg-surface-muted/40 pl-2 pr-1 py-0.5"
+              {{ popoverFilterCount }}
+            </UBadge>
+          </UButton>
+          <template #content>
+            <div class="grid gap-3">
+              <div class="flex items-center justify-between">
+                <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
+                <UButton
+                  v-if="popoverFilterCount > 0"
+                  type="button"
+                  color="neutral"
+                  variant="ghost"
+                  size="sm"
+                  class="h-auto min-h-0 px-2 py-1 text-xs"
+                  @click="resetFilters"
                 >
-                  <Button
-                    type="button"
+                  Zurücksetzen
+                </UButton>
+              </div>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Dozent
+                <USelect
+                  :model-value="lecturer"
+                  :items="lecturerItems"
+                  aria-label="Dozent"
+                  class="w-full"
+                  @update:model-value="lecturer = fromSelectValue($event)"
+                />
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Unternehmen
+                <USelect
+                  :model-value="company"
+                  :items="companyItems"
+                  aria-label="Unternehmen"
+                  class="w-full"
+                  @update:model-value="company = fromSelectValue($event)"
+                />
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Phase
+                <USelect
+                  :model-value="phase"
+                  :items="phaseItems"
+                  aria-label="Phase"
+                  class="w-full"
+                  @update:model-value="phase = fromSelectValue($event)"
+                />
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Angebotsstatus
+                <USelect
+                  :model-value="offer"
+                  :items="offerItems"
+                  aria-label="Angebotsstatus"
+                  class="w-full"
+                  @update:model-value="offer = fromSelectValue($event)"
+                />
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Kursstatus
+                <USelect
+                  :model-value="status"
+                  :items="statusItems"
+                  aria-label="Kursstatus"
+                  class="w-full"
+                  @update:model-value="status = fromSelectValue($event)"
+                />
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Sortierung
+                <USelect
+                  :model-value="sort"
+                  :items="sortItems"
+                  aria-label="Kurse sortieren"
+                  class="w-full"
+                  @update:model-value="updateSort"
+                />
+              </label>
+              <div class="grid gap-2 border-t border-hairline/70 pt-3">
+                <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <UIcon name="i-lucide-bookmark" class="size-3.5" aria-hidden="true" />
+                  Gespeicherte Ansichten
+                </p>
+                <form class="flex items-center gap-1.5" @submit.prevent="submitPreset">
+                  <UInput
+                    v-model="presetName"
+                    placeholder="Name der Ansicht"
+                    :maxlength="80"
+                    aria-label="Filteransicht benennen"
+                    class="min-w-0 flex-1"
+                    :ui="{ base: 'h-8 min-h-8 text-xs' }"
+                  />
+                  <UButton
+                    type="submit"
                     size="sm"
-                    variant="ghost"
-                    shape="pill"
-                    class="h-6 px-1.5 text-xs"
-                    @click="emit('applyPreset', preset.id)"
+                    color="neutral"
+                    variant="outline"
+                    class="rounded-full"
+                    :disabled="!presetName.trim()"
                   >
-                    {{ preset.name }}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    shape="pill"
-                    class="size-5"
-                    :aria-label="preset.name + ' löschen'"
-                    @click="emit('deletePreset', preset.id)"
+                    Speichern
+                  </UButton>
+                </form>
+                <div v-if="presets?.length" class="flex flex-wrap gap-1.5">
+                  <div
+                    v-for="preset in presets"
+                    :key="preset.id"
+                    class="inline-flex items-center gap-0.5 rounded-full border border-hairline bg-surface-muted/40 pl-2 pr-1 py-0.5"
                   >
-                    <X class="size-3" aria-hidden="true" />
-                  </Button>
+                    <UButton
+                      type="button"
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      class="h-6 min-h-6 rounded-full px-1.5 text-xs"
+                      @click="emit('applyPreset', preset.id)"
+                    >
+                      {{ preset.name }}
+                    </UButton>
+                    <UButton
+                      type="button"
+                      square
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-x"
+                      class="size-5 min-h-5 rounded-full"
+                      :aria-label="preset.name + ' löschen'"
+                      @click="emit('deletePreset', preset.id)"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        </Popover>
+          </template>
+        </UPopover>
       </div>
       <div v-if="$slots.export" class="min-w-0">
         <slot name="export" />
@@ -635,16 +684,18 @@ const emit = defineEmits<{
         class="flex flex-wrap items-center gap-2 border-t border-hairline/70 pt-3"
         aria-label="Kurs-Kennzahlen"
       >
-        <Badge variant="info" class="tabular-nums">Veröffentlicht: {{ kpis.published }}</Badge>
-        <Badge variant="success" class="tabular-nums">Besetzt: {{ kpis.filled }}</Badge>
-        <Badge variant="secondary" class="tabular-nums">Entwürfe: {{ kpis.drafts }}</Badge>
+        <UBadge color="info" variant="subtle" class="tabular-nums"
+          >Veröffentlicht: {{ kpis.published }}</UBadge
+        >
+        <UBadge color="success" variant="subtle" class="tabular-nums">Besetzt: {{ kpis.filled }}</UBadge>
+        <UBadge color="neutral" variant="subtle" class="tabular-nums">Entwürfe: {{ kpis.drafts }}</UBadge>
       </div>
       <ActiveFilterChips
         :chips="activeFilters"
         @remove="(key) => activeFilters.find((chip) => chip.key === key)?.clear()"
         @reset="resetFilters"
       />
-    </Card>
+    </UCard>
     <BulkSelectionBar
       :count="selectedCount"
       :total="filtered.length"
@@ -668,10 +719,11 @@ const emit = defineEmits<{
         class="grid min-w-0 gap-3"
         :aria-label="group.label"
       >
-        <Button
+        <UButton
           type="button"
+          color="neutral"
           variant="ghost"
-          class="flex h-auto items-center justify-between gap-2 rounded-xl border border-hairline/70 bg-card/60 px-4 py-2.5 text-left hover:bg-surface-muted/40"
+          class="flex h-auto w-full items-center justify-between gap-2 rounded-xl border border-hairline/70 bg-card/60 px-4 py-2.5 text-left hover:bg-surface-muted/40"
           :aria-expanded="!collapsed[group.key]"
           @click="toggleSection(group.key)"
         >
@@ -679,14 +731,15 @@ const emit = defineEmits<{
             <span class="font-display text-sm font-bold tracking-tight text-foreground">{{
               group.label
             }}</span>
-            <Badge variant="secondary" class="tabular-nums">{{ group.entries.length }}</Badge>
+            <UBadge color="neutral" variant="subtle" class="tabular-nums">{{ group.entries.length }}</UBadge>
           </span>
-          <ChevronDown
+          <UIcon
+            name="i-lucide-chevron-down"
             class="size-4 shrink-0 text-muted-foreground transition-transform duration-150"
             :class="collapsed[group.key] ? '-rotate-90' : ''"
             aria-hidden="true"
           />
-        </Button>
+        </UButton>
         <ul
           v-if="!collapsed[group.key] && group.entries.length"
           class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4"

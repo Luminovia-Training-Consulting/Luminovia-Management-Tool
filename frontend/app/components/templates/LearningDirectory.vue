@@ -1,14 +1,4 @@
 <script setup lang="ts">
-import {
-  BookOpen,
-  Building2,
-  CalendarDays,
-  ClipboardList,
-  Download,
-  FolderOpen,
-  UserRound,
-  X,
-} from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 const CourseCreator = defineAsyncComponent(() => import('./CourseCreator.vue'))
 const CourseArchive = defineAsyncComponent(() => import('./CourseArchive.vue'))
@@ -16,28 +6,65 @@ import { draftOptions } from '~/lib/academy-courses'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
 import { readLearning, type LearningCursor } from '~/lib/course-learning'
 import { courseTime } from '~/lib/course-library'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { featureAccent } from '~/lib/feature-accents'
 import type { Installation } from '~/lib/installation'
+import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{ installation: Installation }>()
 const { value: academyOptions } = useCourseQuery(
   () => (props.installation.academy && props.installation.writable ? 'create' : ''),
   (ctx) => draftOptions(ctx, props.installation, '', ''),
   { cacheKey: 'learning:draft-options' },
 )
+type StatusFilter = 'all' | 'lms' | 'basic' | 'upcoming' | 'running' | 'completed'
+type SortBy = 'default' | 'title-asc' | 'title-desc' | 'start-asc' | 'start-desc' | 'progress'
+const statusFilterItems: Array<{ label: string; value: StatusFilter }> = [
+  { label: 'Alle Status', value: 'all' },
+  { label: 'LMS aktiv', value: 'lms' },
+  { label: 'Basis', value: 'basic' },
+  { label: 'Anstehend', value: 'upcoming' },
+  { label: 'Laufend', value: 'running' },
+  { label: 'Abgeschlossen', value: 'completed' },
+]
+const sortSelectItems: Array<{ label: string; value: SortBy }> = [
+  { label: 'Standardreihenfolge', value: 'default' },
+  { label: 'Titel (A–Z)', value: 'title-asc' },
+  { label: 'Titel (Z–A)', value: 'title-desc' },
+  { label: 'Beginn (bald zuerst)', value: 'start-asc' },
+  { label: 'Beginn (später zuerst)', value: 'start-desc' },
+  { label: 'Fortschritt (%)', value: 'progress' },
+]
 const search = ref('')
 const orgFilter = ref('all')
-const statusFilter = ref<'all' | 'lms' | 'basic' | 'upcoming' | 'running' | 'completed'>('all')
-const sortBy = ref<'default' | 'title-asc' | 'title-desc' | 'start-asc' | 'start-desc' | 'progress'>(
-  'default',
-)
+const statusFilter = ref<StatusFilter>('all')
+const sortBy = ref<SortBy>('default')
+function onStatusFilterChange(next: unknown) {
+  if (
+    next === 'all' ||
+    next === 'lms' ||
+    next === 'basic' ||
+    next === 'upcoming' ||
+    next === 'running' ||
+    next === 'completed'
+  ) {
+    statusFilter.value = next
+  }
+}
+function onSortByChange(next: unknown) {
+  if (
+    next === 'default' ||
+    next === 'title-asc' ||
+    next === 'title-desc' ||
+    next === 'start-asc' ||
+    next === 'start-desc' ||
+    next === 'progress'
+  ) {
+    sortBy.value = next
+  }
+}
 const filter = shallowRef({ text: '', pages: [null] as LearningCursor[] })
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 onScopeDispose(() => {
@@ -66,6 +93,10 @@ const orgOptions = computed(() => {
   }
   return [...names].sort((a, b) => a.localeCompare(b, 'de'))
 })
+const orgSelectItems = computed(() => [
+  { label: 'Alle Organisationen', value: 'all' },
+  ...orgOptions.value.map((name) => ({ label: name, value: name })),
+])
 const filteredItems = computed(() => {
   const rows = (value.value?.items ?? []).filter((row) => {
     if (orgFilter.value !== 'all' && row.organisation_name !== orgFilter.value) return false
@@ -156,7 +187,10 @@ function exportJson() {
     <CourseCreator :flags="installation" :initial-options="academyOptions" @created="reload" />
     <CourseArchive @changed="reload" />
   </div>
-  <Card accent="blue" class="grid gap-3 rounded-2xl p-4">
+  <UCard
+    :class="[portalCardClass({ accent: 'blue' }), 'rounded-2xl']"
+    :ui="{ body: 'grid gap-3 p-4 sm:p-4' }"
+  >
     <form
       class="flex flex-wrap items-end gap-2"
       @submit.prevent="filter = { text: search.trim(), pages: [null] }"
@@ -168,60 +202,86 @@ function exportJson() {
         placeholder="Kurs suchen"
         maxlength="120"
       />
-      <Button v-if="search" type="button" variant="ghost" size="sm" shape="pill" @click="search = ''">
-        <X class="size-3.5" aria-hidden="true" />
-        Leeren
-      </Button>
-      <Button type="submit" shape="pill">Suchen</Button>
-    </form>
-    <div class="flex flex-wrap items-center gap-2">
-      <Select
-        v-if="orgOptions.length"
-        v-model="orgFilter"
-        aria-label="Organisation filtern"
-        class="w-auto min-w-40"
-      >
-        <option value="all">Alle Organisationen</option>
-        <option v-for="name in orgOptions" :key="name" :value="name">{{ name }}</option>
-      </Select>
-      <Select v-model="statusFilter" aria-label="Status filtern" class="w-auto min-w-40">
-        <option value="all">Alle Status</option>
-        <option value="lms">LMS aktiv</option>
-        <option value="basic">Basis</option>
-        <option value="upcoming">Anstehend</option>
-        <option value="running">Laufend</option>
-        <option value="completed">Abgeschlossen</option>
-      </Select>
-      <Select v-model="sortBy" aria-label="Kurse sortieren" class="w-auto min-w-40">
-        <option value="default">Standardreihenfolge</option>
-        <option value="title-asc">Titel (A–Z)</option>
-        <option value="title-desc">Titel (Z–A)</option>
-        <option value="start-asc">Beginn (bald zuerst)</option>
-        <option value="start-desc">Beginn (später zuerst)</option>
-        <option value="progress">Fortschritt (%)</option>
-      </Select>
-      <Button
-        v-if="search || orgFilter !== 'all' || statusFilter !== 'all' || sortBy !== 'default'"
+      <UButton
+        v-if="search"
         type="button"
+        color="neutral"
         variant="ghost"
         size="sm"
-        shape="pill"
+        icon="i-lucide-x"
+        class="rounded-full"
+        @click="search = ''"
+      >
+        Leeren
+      </UButton>
+      <UButton type="submit" color="primary" variant="solid" class="rounded-full">Suchen</UButton>
+    </form>
+    <div class="flex flex-wrap items-center gap-2">
+      <USelect
+        v-if="orgOptions.length"
+        :model-value="orgFilter"
+        :items="orgSelectItems"
+        value-key="value"
+        label-key="label"
+        aria-label="Organisation filtern"
+        class="w-auto min-w-40"
+        @update:model-value="orgFilter = String($event ?? 'all')"
+      />
+      <USelect
+        :model-value="statusFilter"
+        :items="statusFilterItems"
+        value-key="value"
+        label-key="label"
+        aria-label="Status filtern"
+        class="w-auto min-w-40"
+        @update:model-value="onStatusFilterChange"
+      />
+      <USelect
+        :model-value="sortBy"
+        :items="sortSelectItems"
+        value-key="value"
+        label-key="label"
+        aria-label="Kurse sortieren"
+        class="w-auto min-w-40"
+        @update:model-value="onSortByChange"
+      />
+      <UButton
+        v-if="search || orgFilter !== 'all' || statusFilter !== 'all' || sortBy !== 'default'"
+        type="button"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        class="rounded-full"
         @click="clearAllFilters"
       >
         Zurücksetzen
-      </Button>
+      </UButton>
       <div v-if="filteredItems.length" class="ml-auto flex flex-wrap gap-1.5">
-        <Button type="button" variant="outline" size="sm" shape="pill" @click="exportCsv">
-          <Download class="size-3.5" aria-hidden="true" />
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-download"
+          class="rounded-full"
+          @click="exportCsv"
+        >
           CSV
-        </Button>
-        <Button type="button" variant="outline" size="sm" shape="pill" @click="exportJson">
-          <Download class="size-3.5" aria-hidden="true" />
+        </UButton>
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-download"
+          class="rounded-full"
+          @click="exportJson"
+        >
           JSON
-        </Button>
+        </UButton>
       </div>
     </div>
-  </Card>
+  </UCard>
   <AsyncState v-if="value === undefined" :state="status" @retry="reload" />
   <AsyncState v-else-if="!value" state="empty" message="Das LMS ist für diese Installation deaktiviert." />
   <template v-else>
@@ -229,37 +289,44 @@ function exportJson() {
       <p class="text-muted-foreground tabular-nums" aria-live="polite">
         {{ filteredItems.length }} {{ filteredItems.length === 1 ? 'Kurs' : 'Kurse' }} auf dieser Seite
       </p>
-      <Badge :variant="installation.lms || installation.academy ? 'success' : 'secondary'">
+      <UBadge
+        :color="installation.lms || installation.academy ? 'success' : 'neutral'"
+        :variant="installation.lms || installation.academy ? 'subtle' : 'soft'"
+      >
         {{ installation.academy ? 'Akademie' : installation.lms ? 'LMS aktiv' : 'Basis' }}
-      </Badge>
+      </UBadge>
     </div>
     <AsyncState v-if="!filteredItems.length" state="empty" message="Keine passenden Kurse gefunden." />
     <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      <Card
+      <UCard
         v-for="row in filteredItems"
         :key="row.id"
-        :accent="featureAccent(row.id).tone"
-        interactive
-        class="list-row-virtual flex min-w-0 flex-col gap-3.5 rounded-2xl wrap-anywhere text-sm"
+        :class="[
+          portalCardClass({ accent: featureAccent(row.id).tone, interactive: true }),
+          'list-row-virtual flex min-w-0 flex-col rounded-2xl wrap-anywhere text-sm',
+        ]"
+        :ui="{ body: 'flex min-w-0 flex-1 flex-col gap-3.5' }"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <Badge v-if="row.organisation_name" variant="secondary">
-            <Building2 class="size-3.5" aria-hidden="true" />
+          <UBadge v-if="row.organisation_name" color="neutral" variant="soft" icon="i-lucide-building-2">
             {{ row.organisation_name }}
-          </Badge>
-          <Badge :variant="row.lms_enabled ? 'success' : 'outline'">
+          </UBadge>
+          <UBadge
+            :color="row.lms_enabled ? 'success' : 'neutral'"
+            :variant="row.lms_enabled ? 'subtle' : 'outline'"
+          >
             {{ row.lms_enabled ? 'LMS aktiv' : 'Basis' }}
-          </Badge>
+          </UBadge>
         </div>
         <div class="space-y-1">
           <h3 class="font-display text-lg leading-snug font-semibold tracking-tight">{{ row.title }}</h3>
           <p v-if="row.instructor_names.length" class="flex items-center gap-1.5 text-muted-foreground">
-            <UserRound class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
+            <UIcon name="i-lucide-user-round" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
             <span>{{ row.instructor_names.join(', ') }}</span>
           </p>
         </div>
         <p v-if="row.starts_at" class="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-          <CalendarDays class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
+          <UIcon name="i-lucide-calendar-days" class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
           <span>{{ courseTime(row.starts_at, row.time_zone) }} · {{ row.time_zone }}</span>
         </p>
         <div v-if="row.lms_enabled" class="grid gap-1.5">
@@ -277,37 +344,64 @@ function exportJson() {
           />
         </div>
         <div class="mt-auto flex flex-wrap gap-2 pt-1">
-          <Button v-if="row.lms_enabled || installation.academy" as-child size="sm" shape="pill"
-            ><NuxtLink :to="{ path: '/lms', query: { run: row.id } }"
-              ><BookOpen class="size-4" aria-hidden="true" />Unterricht</NuxtLink
-            ></Button
+          <UButton
+            v-if="row.lms_enabled || installation.academy"
+            :to="{ path: '/lms', query: { run: row.id } }"
+            color="primary"
+            variant="solid"
+            size="sm"
+            icon="i-lucide-book-open"
+            class="rounded-full"
           >
-          <Button v-if="row.lms_enabled" as-child size="sm" variant="tinted" shape="pill"
-            ><NuxtLink :to="{ path: '/lms', query: { run: row.id, section: 'assignments' } }"
-              ><ClipboardList class="size-4" aria-hidden="true" />Aufgaben</NuxtLink
-            ></Button
+            Unterricht
+          </UButton>
+          <UButton
+            v-if="row.lms_enabled"
+            :to="{ path: '/lms', query: { run: row.id, section: 'assignments' } }"
+            color="primary"
+            variant="soft"
+            size="sm"
+            icon="i-lucide-clipboard-list"
+            class="rounded-full"
           >
-          <Button as-child size="sm" variant="outline" shape="pill"
-            ><NuxtLink :to="{ path: '/lms', query: { run: row.id, section: 'materials' } }"
-              ><FolderOpen class="size-4" aria-hidden="true" />Materialien</NuxtLink
-            ></Button
+            Aufgaben
+          </UButton>
+          <UButton
+            :to="{ path: '/lms', query: { run: row.id, section: 'materials' } }"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-folder-open"
+            class="rounded-full"
           >
+            Materialien
+          </UButton>
         </div>
-      </Card>
+      </UCard>
     </div>
     <nav
       v-if="filter.pages.length > 1 || value.next_cursor"
       class="flex items-center justify-between gap-2"
       aria-label="Kursseiten"
     >
-      <Button variant="outline" shape="pill" :disabled="filter.pages.length === 1" @click="page()"
-        >Zurück</Button
+      <UButton
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+        :disabled="filter.pages.length === 1"
+        @click="page()"
+        >Zurück</UButton
       >
       <span class="text-sm font-medium text-muted-foreground tabular-nums"
         >Seite {{ filter.pages.length }}</span
       >
-      <Button variant="outline" shape="pill" :disabled="!value.next_cursor" @click="page(value.next_cursor)"
-        >Weiter</Button
+      <UButton
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+        :disabled="!value.next_cursor"
+        @click="page(value.next_cursor)"
+        >Weiter</UButton
       >
     </nav>
   </template>

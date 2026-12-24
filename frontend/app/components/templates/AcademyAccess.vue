@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Check, Copy } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onUnmounted, ref, shallowRef } from 'vue'
 import { type AdminContext, adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
+import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import {
   supportAccess,
   type GrantList,
@@ -11,14 +12,8 @@ import {
   type AccessRequest,
 } from '~/lib/academy-access'
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import PortalToggleGroup, { type ToggleGroupChoice } from '~/components/atoms/PortalToggleGroup.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Input from '~/components/ui/Input.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Select from '~/components/ui/Select.vue'
-import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const { ctx } = defineProps<{ ctx: AdminContext }>()
 const list = shallowRef<GrantList>(),
@@ -43,6 +38,14 @@ onBeforeUnmount(() => clearTimeout(copyTimer))
 
 const events = { read: 'Eingesehen', granted: 'Freigegeben', expired: 'Abgelaufen', revoked: 'Widerrufen' }
 const statuses = { active: 'Aktiv', expired: 'Abgelaufen', revoked: 'Widerrufen' }
+const scopeItems: PortalSelectItem[] = [
+  selectItem('Ein Kurs', 'course'),
+  selectItem('Gesamte Installation', 'installation'),
+]
+function onScopeChange(raw: unknown) {
+  const next = fromSelectValue(raw)
+  if (next === 'course' || next === 'installation') scope.value = next
+}
 const statusItems = computed<ToggleGroupChoice[]>(() => {
   const grants = list.value?.grants ?? []
   return [
@@ -242,11 +245,11 @@ function grant() {
 <template>
   <AsyncState v-if="!list" :state="error ?? 'loading'" @retry="load" />
   <template v-else>
-    <Alert v-if="message" tone="info">{{ message }}</Alert>
-    <Card
+    <UAlert v-if="message" color="info" variant="subtle" role="status" :description="message" />
+    <UCard
       v-if="list.can_manage && list.can_issue && ctx.academy?.writable"
-      accent="mint"
-      class="grid min-w-0 gap-3 rounded-2xl p-5"
+      :class="portalCardClass({ accent: 'mint' })"
+      :ui="{ body: 'grid min-w-0 gap-3 p-5' }"
     >
       <h2 class="font-display text-lg font-semibold tracking-tight">Diagnosezugriff freigeben</h2>
       <p>
@@ -255,41 +258,73 @@ function grant() {
       <form class="grid gap-3" @submit.prevent="grant">
         <fieldset :disabled="busy || review" class="grid min-w-0 gap-3 md:grid-cols-2">
           <label class="grid gap-1"
-            >E-Mail des Supportkontos<Input v-model="email" type="email" required maxlength="254"
+            >E-Mail des Supportkontos<UInput
+              :model-value="email"
+              type="email"
+              required
+              maxlength="254"
+              @update:model-value="email = String($event ?? '')"
           /></label>
           <label class="grid gap-1"
-            >Bereich<Select v-model="scope"
-              ><option value="course">Ein Kurs</option>
-              <option value="installation">Gesamte Installation</option></Select
-            ></label
-          >
+            >Bereich<USelect
+              :model-value="scope"
+              :items="scopeItems"
+              value-key="value"
+              label-key="label"
+              @update:model-value="onScopeChange"
+          /></label>
           <label v-if="scope === 'course'" class="grid gap-1"
-            >Kurs-ID<Input v-model="course" required maxlength="36" minlength="36"
+            >Kurs-ID<UInput
+              :model-value="course"
+              required
+              maxlength="36"
+              minlength="36"
+              @update:model-value="course = String($event ?? '')"
           /></label>
           <label class="grid gap-1"
-            >Dauer in Minuten<Input v-model="duration" type="number" min="15" max="1440" step="1" required
+            >Dauer in Minuten<UInput
+              :model-value="duration"
+              type="number"
+              min="15"
+              max="1440"
+              step="1"
+              required
+              @update:model-value="duration = String($event ?? '')"
           /></label>
           <label class="grid gap-1 md:col-span-2"
-            >Zweck der Freigabe<Input v-model="purpose" minlength="8" maxlength="240" required
+            >Zweck der Freigabe<UInput
+              :model-value="purpose"
+              minlength="8"
+              maxlength="240"
+              required
+              @update:model-value="purpose = String($event ?? '')"
           /></label>
         </fieldset>
         <div class="flex flex-wrap gap-2">
-          <Button type="submit" shape="pill" :disabled="busy">{{
+          <UButton type="submit" color="primary" class="rounded-full" :disabled="busy">{{
             review ? 'Diagnosezugriff bestätigen' : 'Freigabe prüfen'
-          }}</Button>
-          <Button v-if="review" variant="outline" shape="pill" :disabled="busy" @click="review = false"
-            >Bearbeiten</Button
+          }}</UButton>
+          <UButton
+            v-if="review"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="review = false"
+            >Bearbeiten</UButton
           >
         </div>
       </form>
-    </Card>
+    </UCard>
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="font-display text-lg font-semibold tracking-tight">Freigaben</h2>
       <div class="flex flex-wrap items-center gap-2">
         <ExportButton v-if="filteredGrants.length" format="csv" :disabled="busy" @click="exportGrantsCsv">
           CSV exportieren
         </ExportButton>
-        <Button variant="outline" shape="pill" :disabled="busy" @click="load">Aktualisieren</Button>
+        <UButton color="neutral" variant="outline" class="rounded-full" :disabled="busy" @click="load">
+          Aktualisieren
+        </UButton>
       </div>
     </div>
     <div v-if="list.grants.length" class="flex flex-wrap items-center gap-3">
@@ -299,7 +334,7 @@ function grant() {
         label="Freigaben durchsuchen"
         placeholder="E-Mail, Zweck oder Kurs-ID"
       />
-      <ToggleGroup
+      <PortalToggleGroup
         :model-value="statusFilter"
         :items="statusItems"
         label="Freigabestatus filtern"
@@ -312,122 +347,158 @@ function grant() {
       class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
     >
       <span class="font-medium tabular-nums">{{ selectedActiveGrants.length }} ausgewählt</span>
-      <Button
+      <UButton
         v-if="selectedActiveGrants.length < activeFilteredGrants.length"
         size="sm"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="selectAllActive"
       >
         Alle aktiven auswählen
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="selectedActiveGrants.length"
         size="sm"
+        color="neutral"
         variant="ghost"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="clearSelection"
       >
         Auswahl aufheben
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="selectedActiveGrants.length && !confirmingBulkRevoke"
         size="sm"
-        variant="destructive"
-        shape="pill"
+        color="error"
+        variant="solid"
+        class="rounded-full"
         :disabled="busy"
         @click="confirmingBulkRevoke = true"
       >
         Auswahl widerrufen ({{ selectedActiveGrants.length }})
-      </Button>
+      </UButton>
       <template v-if="confirmingBulkRevoke">
-        <Button size="sm" variant="destructive" shape="pill" :disabled="busy" @click="runBulkRevoke">
+        <UButton
+          size="sm"
+          color="error"
+          variant="solid"
+          class="rounded-full"
+          :disabled="busy"
+          @click="runBulkRevoke"
+        >
           Widerruf bestätigen ({{ selectedActiveGrants.length }})
-        </Button>
-        <Button size="sm" variant="ghost" shape="pill" :disabled="busy" @click="confirmingBulkRevoke = false">
+        </UButton>
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          class="rounded-full"
+          :disabled="busy"
+          @click="confirmingBulkRevoke = false"
+        >
           Abbrechen
-        </Button>
+        </UButton>
       </template>
     </div>
     <p v-if="!list.grants.length">Keine Freigaben vorhanden.</p>
     <p v-else-if="!filteredGrants.length" class="text-sm text-muted-foreground">
       Keine Freigaben für diesen Filter gefunden.
     </p>
-    <Card
+    <UCard
       v-for="item in filteredGrants"
       :key="item.id"
-      accent="blue"
-      class="grid min-w-0 gap-2 rounded-2xl p-4 wrap-anywhere"
+      :class="portalCardClass({ accent: 'blue' })"
+      :ui="{ body: 'grid min-w-0 gap-2 p-4 wrap-anywhere' }"
     >
       <div class="flex flex-wrap items-center gap-2">
-        <Checkbox
+        <UCheckbox
           v-if="list.can_manage && item.status === 'active'"
           :model-value="selectedIds.includes(item.id)"
           :disabled="busy"
           :aria-label="'Freigabe auswählen: ' + item.grantee_email"
           class="shrink-0"
-          @update:model-value="toggleSelect(item.id, Boolean($event))"
+          @update:model-value="toggleSelect(item.id, $event === true)"
         />
         <strong>{{ item.grantee_email }} · {{ statuses[item.status] }}</strong>
-        <Button
+        <UButton
           type="button"
-          size="icon-sm"
+          size="sm"
+          square
+          color="neutral"
           variant="ghost"
-          shape="pill"
+          class="size-9 min-h-9 rounded-full"
+          :icon="copiedKey === 'mail:' + item.id ? 'i-lucide-check' : 'i-lucide-copy'"
           aria-label="E-Mail kopieren"
           @click="copyField('mail:' + item.id, item.grantee_email)"
-        >
-          <Check v-if="copiedKey === 'mail:' + item.id" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
         <span>
           {{ item.scope === 'installation' ? 'Installation' : 'Kurs ' + item.course_id }} · bis
           {{ new Date(item.expires_at).toLocaleString('de-DE') }}
         </span>
-        <Button
+        <UButton
           v-if="item.course_id"
           type="button"
-          size="icon-sm"
+          size="sm"
+          square
+          color="neutral"
           variant="ghost"
-          shape="pill"
+          class="size-9 min-h-9 rounded-full"
+          :icon="copiedKey === 'course:' + item.id ? 'i-lucide-check' : 'i-lucide-copy'"
           aria-label="Kurs-ID kopieren"
           @click="copyField('course:' + item.id, item.course_id)"
-        >
-          <Check v-if="copiedKey === 'course:' + item.id" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </div>
       <p>{{ item.purpose }}</p>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" shape="pill" :disabled="busy" @click="select('audit', item)"
-          >Protokoll anzeigen</Button
+        <UButton
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="select('audit', item)"
+          >Protokoll anzeigen</UButton
         >
         <template v-if="item.status === 'active'">
-          <Button
+          <UButton
             v-if="list.can_read && item.grantee_id === ctx.session.user.id"
-            shape="pill"
+            color="primary"
+            class="rounded-full"
             :disabled="busy"
             @click="select('read', item)"
-            >Diagnose lesen</Button
+            >Diagnose lesen</UButton
           >
           <template v-if="list.can_manage">
-            <Button
+            <UButton
               v-if="revoke !== item.id"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy"
               @click="revoke = item.id"
-              >Widerrufen</Button
+              >Widerrufen</UButton
             >
             <template v-else>
-              <Button variant="destructive" shape="pill" :disabled="busy" @click="select('revoke', item)"
-                >Widerruf bestätigen</Button
+              <UButton
+                color="error"
+                variant="solid"
+                class="rounded-full"
+                :disabled="busy"
+                @click="select('revoke', item)"
+                >Widerruf bestätigen</UButton
               >
-              <Button variant="ghost" shape="pill" :disabled="busy" @click="revoke = ''">Abbrechen</Button>
+              <UButton
+                color="neutral"
+                variant="ghost"
+                class="rounded-full"
+                :disabled="busy"
+                @click="revoke = ''"
+                >Abbrechen</UButton
+              >
             </template>
           </template>
         </template>
@@ -443,10 +514,14 @@ function grant() {
           {{ detail.diagnostic.session_count }} Termine
         </p>
         <p v-else>{{ detail.diagnostic.edition }} · Lizenz aktiv · Version {{ detail.diagnostic.release }}</p>
-        <Button class="justify-self-start" variant="outline" shape="pill" @click="resetDetail"
-          >Schließen</Button
+        <UButton
+          class="justify-self-start rounded-full"
+          color="neutral"
+          variant="outline"
+          @click="resetDetail"
+          >Schließen</UButton
         >
       </template>
-    </Card>
+    </UCard>
   </template>
 </template>

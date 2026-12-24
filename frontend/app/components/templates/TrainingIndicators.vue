@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
+import { UCard } from '#components'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import type { AdminContext } from '~/lib/admin'
@@ -7,6 +8,8 @@ import { downloadCsv } from '~/lib/csv-export'
 import { money } from '~/lib/finance'
 import { getNumberFormatter } from '~/lib/format-cache'
 import { invalidateDomainQueries } from '~/lib/query-client'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import {
   trainingReport,
   assignees,
@@ -21,14 +24,6 @@ import ExportButton from '~/components/atoms/ExportButton.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Input from '~/components/ui/Input.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 const props = withDefaults(defineProps<{ ctx: AdminContext; period: Period; embedded?: boolean }>(), {
   embedded: false,
 })
@@ -61,6 +56,31 @@ const labels = {
   preparation: 'Vorbereitung',
 }
 const states = { open: 'Offen', doing: 'In Bearbeitung', done: 'Erledigt' }
+const wrapperAttrs = computed<Record<string, unknown>>(() =>
+  props.embedded
+    ? { class: 'grid gap-4 text-sm' }
+    : { class: portalCardClass({ accent: 'lilac' }), ui: { body: 'grid gap-4 p-5 text-sm' } },
+)
+const organisationItems = computed(() => [
+  selectItem('Alle Unternehmen', ''),
+  ...(report.value?.filters.organisations ?? []).map((row) => selectItem(row.name, row.id)),
+])
+const topicItems = computed(() => [
+  selectItem('Alle Themen', ''),
+  ...(report.value?.filters.topics ?? []).map((row) => selectItem(row.label_de || row.label_en, row.id)),
+])
+const issueStatusItems = [
+  selectItem('Alle Hinweise', 'all'),
+  selectItem('Nicht bestätigt', 'unacknowledged'),
+  selectItem('Bestätigt', 'acknowledged'),
+  selectItem('Eskalation: Offen', 'open'),
+  selectItem('Eskalation: In Bearbeitung', 'doing'),
+  selectItem('Eskalation: Erledigt', 'done'),
+]
+const assigneeItems = computed(() => [
+  selectItem('Bitte auswählen', ''),
+  ...staff.value.map((person) => selectItem(person.name, person.id)),
+])
 const issues = computed(() => {
   const term = issueSearch.value.trim().toLocaleLowerCase('de')
   const includeAcknowledged = show.value || issueStatus.value === 'acknowledged'
@@ -166,11 +186,7 @@ watch(
 )
 </script>
 <template>
-  <component
-    :is="embedded ? 'div' : Card"
-    v-bind="embedded ? {} : { accent: 'lilac' }"
-    :class="embedded ? 'grid gap-4 text-sm' : 'grid gap-4 rounded-2xl p-5 text-sm'"
-  >
+  <component :is="embedded ? 'div' : UCard" v-bind="wrapperAttrs">
     <div
       v-if="!embedded || report?.operations?.issues.length"
       class="flex flex-wrap items-center justify-between gap-2"
@@ -190,21 +206,31 @@ watch(
     <template v-else>
       <div class="grid gap-3 md:grid-cols-2">
         <label class="grid gap-1 font-medium"
-          >Unternehmen<Select v-model="filters.organisation" :disabled="busy" @change="load()"
-            ><option value="">Alle Unternehmen</option>
-            <option v-for="row in report.filters.organisations" :key="row.id" :value="row.id">
-              {{ row.name }}
-            </option></Select
-          ></label
-        >
+          >Unternehmen<USelect
+            :model-value="toSelectValue(filters.organisation)"
+            :items="organisationItems"
+            value-key="value"
+            label-key="label"
+            :disabled="busy"
+            class="w-full"
+            @update:model-value="
+              filters.organisation = fromSelectValue($event);
+              load()
+            "
+        /></label>
         <label class="grid gap-1 font-medium"
-          >Thema<Select v-model="filters.topic" :disabled="busy" @change="load()"
-            ><option value="">Alle Themen</option>
-            <option v-for="row in report.filters.topics" :key="row.id" :value="row.id">
-              {{ row.label_de || row.label_en }}
-            </option></Select
-          ></label
-        >
+          >Thema<USelect
+            :model-value="toSelectValue(filters.topic)"
+            :items="topicItems"
+            value-key="value"
+            label-key="label"
+            :disabled="busy"
+            class="w-full"
+            @update:model-value="
+              filters.topic = fromSelectValue($event);
+              load()
+            "
+        /></label>
       </div>
       <template v-if="report.operations">
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" aria-label="Trainingskennzahlen">
@@ -246,16 +272,28 @@ watch(
             label="Hinweise durchsuchen"
             placeholder="Kurs, Hinweisart oder zuständige Person"
           />
-          <Select v-model="issueStatus" aria-label="Hinweisstatus filtern">
-            <option value="all">Alle Hinweise</option>
-            <option value="unacknowledged">Nicht bestätigt</option>
-            <option value="acknowledged">Bestätigt</option>
-            <option value="open">Eskalation: Offen</option>
-            <option value="doing">Eskalation: In Bearbeitung</option>
-            <option value="done">Eskalation: Erledigt</option>
-          </Select>
+          <USelect
+            :model-value="issueStatus"
+            :items="issueStatusItems"
+            value-key="value"
+            label-key="label"
+            aria-label="Hinweisstatus filtern"
+            @update:model-value="
+              issueStatus = String($event ?? 'all') as
+                | 'all'
+                | 'acknowledged'
+                | 'unacknowledged'
+                | 'open'
+                | 'doing'
+                | 'done'
+            "
+          />
         </div>
-        <Checkbox v-model="show">Bestätigte Hinweise anzeigen</Checkbox>
+        <UCheckbox
+          :model-value="show"
+          label="Bestätigte Hinweise anzeigen"
+          @update:model-value="show = $event === true"
+        />
         <p v-if="!issues.length" class="text-xs text-muted-foreground">
           Keine Hinweise für die aktuelle Filterung.
         </p>
@@ -270,14 +308,15 @@ watch(
               :to="issue.code === 'staffing' ? '/courses?run=' + issue.run_id : '/readiness/' + issue.run_id"
               >{{ issue.title }}</NuxtLink
             >
-            <Badge variant="neutral">{{ labels[issue.code] }}</Badge>
-            <Badge v-if="issue.acknowledged" variant="success">Bestätigt</Badge>
-            <Badge
+            <UBadge color="neutral" variant="subtle">{{ labels[issue.code] }}</UBadge>
+            <UBadge v-if="issue.acknowledged" color="success" variant="subtle">Bestätigt</UBadge>
+            <UBadge
               v-if="issue.escalation"
-              :variant="issue.escalation.state === 'done' ? 'success' : 'warning'"
+              :color="issue.escalation.state === 'done' ? 'success' : 'warning'"
+              variant="subtle"
             >
               {{ states[issue.escalation.state] }}
-            </Badge>
+            </UBadge>
           </div>
           <p class="text-muted-foreground tabular-nums">
             {{ dateTime(issue.starts_at, 'de', report.time_zone) }}
@@ -292,52 +331,76 @@ watch(
             }}</NuxtLink
           >
           <div class="flex flex-wrap gap-2">
-            <Button
+            <UButton
+              type="button"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy"
               @click="load((ctx) => acknowledge(ctx, issue))"
-              >{{ issue.acknowledged ? 'Bestätigung zurücknehmen' : 'Hinweis bestätigen' }}</Button
+              >{{ issue.acknowledged ? 'Bestätigung zurücknehmen' : 'Hinweis bestätigen' }}</UButton
             >
-            <Button
+            <UButton
               v-if="!issue.escalation"
+              type="button"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy || Date.parse(issue.starts_at) <= Date.now()"
               @click="start(issue)"
-              >Eskalieren</Button
+              >Eskalieren</UButton
             >
           </div>
           <form v-if="selected === issue" class="grid gap-2" @submit.prevent="submit">
             <label class="grid gap-1 font-medium"
-              >Zuständig<Select v-model="draft.assignee" required
-                ><option value="">Bitte auswählen</option>
-                <option v-for="person in staff" :key="person.id" :value="person.id">
-                  {{ person.name }}
-                </option></Select
-              ></label
-            >
-            <label class="grid gap-1 font-medium"
-              >Frist ({{ report.time_zone }})<Input v-model="draft.deadline" required type="datetime-local"
+              >Zuständig<USelect
+                :model-value="toSelectValue(draft.assignee)"
+                :items="assigneeItems"
+                value-key="value"
+                label-key="label"
+                required
+                class="w-full"
+                @update:model-value="draft.assignee = fromSelectValue($event)"
             /></label>
             <label class="grid gap-1 font-medium"
-              >Begründung<Textarea v-model="draft.reason" required maxlength="1000"
+              >Frist ({{ report.time_zone }})<UInput
+                :model-value="draft.deadline"
+                required
+                type="datetime-local"
+                class="w-full"
+                @update:model-value="draft.deadline = String($event ?? '')"
             /></label>
-            <Alert v-if="warning" tone="destructive" role="alert">{{ warning }}</Alert>
+            <label class="grid gap-1 font-medium"
+              >Begründung<UTextarea
+                :model-value="draft.reason"
+                required
+                maxlength="1000"
+                class="w-full"
+                @update:model-value="draft.reason = String($event ?? '')"
+            /></label>
+            <UAlert v-if="warning" color="error" variant="subtle" role="alert" :title="warning" />
             <div class="flex flex-wrap gap-2">
-              <Button
+              <UButton
                 type="submit"
-                shape="pill"
+                color="primary"
+                variant="solid"
+                class="rounded-full"
                 :disabled="busy || !draft.assignee || draft.reason.trim().length < 3"
-                >Aufgabe erstellen</Button
-              ><Button :disabled="busy" variant="ghost" shape="pill" @click="selected = undefined"
-                >Abbrechen</Button
+                >Aufgabe erstellen</UButton
+              ><UButton
+                type="button"
+                :disabled="busy"
+                color="neutral"
+                variant="ghost"
+                class="rounded-full"
+                @click="selected = undefined"
+                >Abbrechen</UButton
               >
             </div>
           </form>
         </div>
       </template>
-      <Disclosure v-if="report.capacity" label="Freie Kapazität und Abwesenheiten">
+      <PortalDisclosure v-if="report.capacity" label="Freie Kapazität und Abwesenheiten">
         <div class="grid gap-3 pt-2">
           <div v-if="report.capacity.weeks.length" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <div
@@ -359,8 +422,8 @@ watch(
             {{ dateTime(row.ends_at, 'de', report.time_zone) }}
           </p>
         </div>
-      </Disclosure>
-      <Disclosure v-if="report.receivables" label="Forderungen">
+      </PortalDisclosure>
+      <PortalDisclosure v-if="report.receivables" label="Forderungen">
         <div class="grid gap-3 pt-2">
           <div v-if="report.receivables.currencies.length" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <div
@@ -385,7 +448,7 @@ watch(
             {{ money(row.outstanding_total, row.currency) }}
           </p>
         </div>
-      </Disclosure>
+      </PortalDisclosure>
     </template>
   </component>
 </template>

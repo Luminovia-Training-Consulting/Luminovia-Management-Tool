@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ArrowRight, ArrowUpRight, BriefcaseBusiness, CalendarCheck2 } from 'lucide-vue-next'
 import { computed } from 'vue'
 import {
   type Dashboard,
@@ -11,11 +10,8 @@ import { checkLabels } from '~/lib/course-readiness'
 import { dayKey } from '~/lib/agenda'
 import { shortInstant } from '~/lib/review-command'
 import { money } from '~/lib/finance'
-import { toneAt, toneClass } from '~/lib/tones'
+import { portalCardClass, toneAt, toneClass } from '~/lib/tones'
 import { cn } from '~/lib/utils'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Badge from '~/components/ui/Badge.vue'
 const props = defineProps<{
   summary: Dashboard
   dates: ReturnType<typeof assignmentPreview>
@@ -35,11 +31,11 @@ const offers = computed(() =>
 </script>
 <template>
   <div v-if="dates.length || offers.length" class="grid min-w-0 gap-4">
-    <Card v-if="dates.length" accent="peach" class="min-w-0 rounded-2xl">
+    <UCard v-if="dates.length" :class="cn('min-w-0', portalCardClass({ accent: 'peach' }))">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-3">
           <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
-            <CalendarCheck2 class="size-5" aria-hidden="true" />
+            <UIcon name="i-lucide-calendar-check-2" class="size-5" aria-hidden="true" />
           </span>
           <h2 class="font-display text-lg font-semibold tracking-tight">
             {{ scope.company ? 'Nächste Kurstermine' : 'Nächste Einsätze' }}
@@ -48,59 +44,54 @@ const offers = computed(() =>
       </div>
       <ul class="mt-4 divide-y divide-hairline">
         <li v-for="(row, index) in dates" :key="row.id" class="grid gap-1 py-2.5">
-          <Button
+          <UButton
+            color="neutral"
             variant="ghost"
+            :to="
+              scope.company
+                ? { path: '/calendar', query: { day: dayKey(new Date(row.starts_at)), scope: 'courses' } }
+                : { path: '/orders', query: { job: row.job.id } }
+            "
             class="h-auto w-full justify-start rounded-xl px-2 py-2 text-left whitespace-normal"
-            as-child
           >
-            <NuxtLink
-              :to="
-                scope.company
-                  ? { path: '/calendar', query: { day: dayKey(new Date(row.starts_at)), scope: 'courses' } }
-                  : { path: '/orders', query: { job: row.job.id } }
-              "
-            >
-              <span class="grid min-w-0 flex-1 gap-1">
-                <time
-                  :datetime="row.starts_at"
-                  class="text-xs font-normal text-muted-foreground tabular-nums"
-                  >{{ shortInstant(row.starts_at) }}</time
-                >
-                <span class="font-display font-semibold wrap-anywhere">{{ row.job.title }}</span>
-                <span v-if="scope.teaching && row.fee" class="text-xs text-muted-foreground"
-                  >{{ money(row.fee.total_amount, row.fee.currency) }} netto pro Auftrag</span
-                >
-              </span>
-              <span
-                aria-hidden="true"
-                class="grid size-8 shrink-0 place-items-center rounded-full bg-tone/15 text-tone"
+            <span class="grid min-w-0 flex-1 gap-1">
+              <time
+                :datetime="row.starts_at"
+                class="text-xs font-normal text-muted-foreground tabular-nums"
+                >{{ shortInstant(row.starts_at) }}</time
               >
-                <ArrowUpRight class="size-4" />
-              </span>
-            </NuxtLink>
-          </Button>
-          <Button
+              <span class="font-display font-semibold wrap-anywhere">{{ row.job.title }}</span>
+              <span v-if="scope.teaching && row.fee" class="text-xs text-muted-foreground"
+                >{{ money(row.fee.total_amount, row.fee.currency) }} netto pro Auftrag</span
+              >
+            </span>
+            <span
+              aria-hidden="true"
+              class="grid size-8 shrink-0 place-items-center rounded-full bg-tone/15 text-tone"
+            >
+              <UIcon name="i-lucide-arrow-up-right" class="size-4" />
+            </span>
+          </UButton>
+          <UButton
             v-if="!index && next"
-            variant="tinted"
-            shape="pill"
+            color="primary"
+            variant="soft"
             size="sm"
-            as-child
-            class="h-auto w-fit max-w-full justify-start text-left whitespace-normal"
+            trailing-icon="i-lucide-arrow-right"
+            :to="{ path: '/readiness', query: { run: next.id } }"
+            class="h-auto w-fit max-w-full justify-start rounded-full text-left whitespace-normal"
           >
-            <NuxtLink :to="{ path: '/readiness', query: { run: next.id } }"
-              >{{ next.step ? 'Nächster Schritt · ' + checkLabels[next.step.code] : 'Vorbereitung ansehen' }}
-              <ArrowRight aria-hidden="true"
-            /></NuxtLink>
-          </Button>
+            {{ next.step ? 'Nächster Schritt · ' + checkLabels[next.step.code] : 'Vorbereitung ansehen' }}
+          </UButton>
         </li>
       </ul>
       <slot name="warnings" />
-    </Card>
-    <Card v-if="offers.length" accent="mint" class="min-w-0 rounded-2xl">
+    </UCard>
+    <UCard v-if="offers.length" :class="cn('min-w-0', portalCardClass({ accent: 'mint' }))">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-3">
           <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
-            <BriefcaseBusiness class="size-5" aria-hidden="true" />
+            <UIcon name="i-lucide-briefcase-business" class="size-5" aria-hidden="true" />
           </span>
           <h2 class="font-display text-lg font-semibold tracking-tight">
             {{
@@ -112,11 +103,16 @@ const offers = computed(() =>
             }}
           </h2>
         </div>
-        <Button as-child variant="ghost" shape="pill" size="sm">
-          <NuxtLink :to="scope.company ? '/courses' : '/jobs'"
-            >{{ scope.company ? 'Kurse ansehen' : 'Aufträge ansehen' }} <ArrowRight aria-hidden="true"
-          /></NuxtLink>
-        </Button>
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          trailing-icon="i-lucide-arrow-right"
+          :to="scope.company ? '/courses' : '/jobs'"
+          class="rounded-full"
+        >
+          {{ scope.company ? 'Kurse ansehen' : 'Aufträge ansehen' }}
+        </UButton>
       </div>
       <ul class="mt-4 grid gap-2.5">
         <li v-for="(offer, index) in offers" :key="offer.id">
@@ -142,17 +138,17 @@ const offers = computed(() =>
               >
             </span>
             <span class="flex shrink-0 items-center gap-2">
-              <Badge variant="success">{{ offer.available }} frei</Badge>
+              <UBadge color="success" variant="subtle">{{ offer.available }} frei</UBadge>
               <span
                 aria-hidden="true"
                 class="grid size-8 place-items-center rounded-full bg-primary/15 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
               >
-                <ArrowUpRight class="size-4" />
+                <UIcon name="i-lucide-arrow-up-right" class="size-4" />
               </span>
             </span>
           </NuxtLink>
         </li>
       </ul>
-    </Card>
+    </UCard>
   </div>
 </template>

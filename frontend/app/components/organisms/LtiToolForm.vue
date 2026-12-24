@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import Alert from '~/components/ui/Alert.vue'
 import type { LtiTool, LtiToolDraft } from '~/lib/lti'
+import { portalCardClass } from '~/lib/tones'
 
 const props = defineProps<{
   tool?: LtiTool | null
@@ -53,36 +49,86 @@ function submit() {
 </script>
 
 <template>
-  <Card accent="lilac" class="space-y-4 rounded-2xl">
+  <UCard :class="[portalCardClass({ accent: 'lilac' }), 'rounded-2xl']" :ui="{ body: 'space-y-4' }">
     <form class="space-y-4" @submit.prevent="submit">
       <fieldset :disabled="busy" class="space-y-3">
         <legend class="font-display text-sm font-semibold">
           {{ tool ? 'Registrierung bearbeiten' : 'Lernwerkzeug registrieren' }}
         </legend>
         <FieldLabel label="Name des Lernwerkzeugs">
-          <Input v-model="title" name="title" type="text" required />
+          <UInput
+            :model-value="title"
+            name="title"
+            type="text"
+            required
+            class="w-full"
+            @update:model-value="title = String($event ?? '')"
+          />
         </FieldLabel>
         <FieldLabel label="LTI-Client-ID">
-          <Input v-model="clientId" name="client_id" type="text" required :readonly="Boolean(tool)" />
+          <UInput
+            :model-value="clientId"
+            name="client_id"
+            type="text"
+            required
+            :readonly="Boolean(tool)"
+            class="w-full"
+            @update:model-value="clientId = String($event ?? '')"
+          />
         </FieldLabel>
         <FieldLabel label="Anmelde-URL des Werkzeugs">
-          <Input v-model="loginUri" name="login_uri" type="url" required />
+          <UInput
+            :model-value="loginUri"
+            name="login_uri"
+            type="url"
+            required
+            class="w-full"
+            @update:model-value="loginUri = String($event ?? '')"
+          />
         </FieldLabel>
         <FieldLabel label="Registrierte Rückgabe-URL">
-          <Input v-model="redirectUri" name="redirect_uri" type="url" required />
+          <UInput
+            :model-value="redirectUri"
+            name="redirect_uri"
+            type="url"
+            required
+            class="w-full"
+            @update:model-value="redirectUri = String($event ?? '')"
+          />
         </FieldLabel>
         <FieldLabel label="Ziel-URL des Kurslinks">
-          <Input v-model="targetUri" name="target_uri" type="url" required />
+          <UInput
+            :model-value="targetUri"
+            name="target_uri"
+            type="url"
+            required
+            class="w-full"
+            @update:model-value="targetUri = String($event ?? '')"
+          />
         </FieldLabel>
-        <Checkbox v-model="active" :disabled="busy">Für diesen Kurs freigeben</Checkbox>
+        <UCheckbox
+          :model-value="active"
+          :disabled="busy"
+          label="Für diesen Kurs freigeben"
+          @update:model-value="active = $event === true"
+        />
         <div class="flex flex-wrap items-center gap-2 pt-1">
-          <Button type="submit" shape="pill" :disabled="busy">Registrierung speichern</Button>
-          <Button type="button" variant="secondary" shape="pill" :disabled="busy" @click="emit('cancel')">
+          <UButton type="submit" color="primary" variant="solid" class="rounded-full" :disabled="busy">
+            Registrierung speichern
+          </UButton>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="soft"
+            class="rounded-full"
+            :disabled="busy"
+            @click="emit('cancel')"
+          >
             Abbrechen
-          </Button>
+          </UButton>
         </div>
       </fieldset>
-      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+      <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     </form>
-  </Card>
+  </UCard>
 </template>

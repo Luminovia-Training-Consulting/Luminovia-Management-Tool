@@ -1,15 +1,31 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter'
+import { computed, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
 import { RouterLink } from 'vue-router'
-import { Copy, GripVertical, LockKeyhole, Pencil, Trash2 } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Select from '~/components/ui/Select.vue'
 import { featureAccent, type FeatureAccentTone } from '~/lib/feature-accents'
 import { jobStatus } from '~/lib/jobs'
+import { portalCardClass } from '~/lib/tones'
 import { cn } from '~/lib/utils'
 import type { Offer } from '~/lib/job-board'
+
+type JobOfferDragData = {
+  type: 'job-offer'
+  offerId: string
+  status: Offer['status']
+}
+
+function isJobOfferDragData(data: Record<string, unknown>): data is JobOfferDragData {
+  return (
+    data.type === 'job-offer' &&
+    typeof data.offerId === 'string' &&
+    (data.status === 'draft' ||
+      data.status === 'published' ||
+      data.status === 'filled' ||
+      data.status === 'archived')
+  )
+}
+
 const props = defineProps<{
   status: Offer['status']
   cards: Offer[]
@@ -31,6 +47,19 @@ const emit = defineEmits<{
   remove: [card: Offer]
 }>()
 const limit = ref(24)
+const sectionRef = ref<HTMLElement | null>(null)
+const isDraggedOver = ref(false)
+const cardElements = new Map<string, HTMLElement>()
+const dragHandles = new Map<string, HTMLElement>()
+const cardCleanups = new Map<string, () => void>()
+let dropCleanup: (() => void) | undefined
+
+const statusItems: Array<{ label: string; value: Offer['status'] }> = [
+  { label: 'Entwurf', value: 'draft' },
+  { label: 'Veröffentlicht', value: 'published' },
+  { label: 'Archiviert', value: 'archived' },
+]
+
 const tones: Record<Offer['status'], FeatureAccentTone> = {
   draft: 'lilac',
   published: 'mint',
@@ -41,11 +70,9 @@ const accent = computed(() => featureAccent(tones[props.status] ?? 'blue'))
 const target = computed(
   () => !!props.drag && props.drag.status !== props.status && props.status !== 'filled' && !props.busy,
 )
-function change(card: Offer, event: Event) {
-  const select = event.target as HTMLSelectElement
-  const status = select.value
-  select.value = card.status
-  emit('move', card, status)
+function onStatusSelect(card: Offer, next: unknown) {
+  if (typeof next !== 'string' || !next || next === card.status) return
+  emit('move', card, next)
 }
 function mutable(row: Offer) {
   return row.status !== 'filled' && row.can_transition && row.confirmed_count === 0
@@ -59,148 +86,265 @@ function assignedNames(card: Offer): string[] {
   if (mapped?.length) return mapped
   return card.assigned_lecturers.map((lecturer) => lecturer.name).filter(Boolean)
 }
+
+function registerCardDrag(id: string) {
+  cardCleanups.get(id)?.()
+  cardCleanups.delete(id)
+  const element = cardElements.get(id)
+  const dragHandle = dragHandles.get(id)
+  const card = props.cards.find((item) => item.id === id)
+  if (!element || !dragHandle || !card || props.bulkMode || !mutable(card)) return
+  const cleanup = draggable({
+    element,
+    dragHandle,
+    canDrag: () => !props.busy && !props.bulkMode && mutable(card),
+    getInitialData: (): JobOfferDragData => ({
+      type: 'job-offer',
+      offerId: card.id,
+      status: card.status,
+    }),
+    onDragStart: () => emit('drag', card),
+    onDrop: () => emit('drag'),
+  })
+  cardCleanups.set(id, cleanup)
+}
+
+function setCardEl(id: string, el: Element | ComponentPublicInstance | null) {
+  const htmlEl = el instanceof HTMLElement ? el : null
+  if (!htmlEl) {
+    cardCleanups.get(id)?.()
+    cardCleanups.delete(id)
+    cardElements.delete(id)
+    return
+  }
+  if (cardElements.get(id) === htmlEl) return
+  cardElements.set(id, htmlEl)
+  registerCardDrag(id)
+}
+
+function setHandleEl(id: string, el: Element | ComponentPublicInstance | null) {
+  const htmlEl = el instanceof HTMLElement ? el : null
+  if (!htmlEl) {
+    cardCleanups.get(id)?.()
+    cardCleanups.delete(id)
+    dragHandles.delete(id)
+    return
+  }
+  if (dragHandles.get(id) === htmlEl) return
+  dragHandles.set(id, htmlEl)
+  registerCardDrag(id)
+}
+
+function setupDropTarget(el: HTMLElement | null) {
+  dropCleanup?.()
+  dropCleanup = undefined
+  isDraggedOver.value = false
+  if (!el) return
+  dropCleanup = dropTargetForElements({
+    element: el,
+    canDrop: ({ source }) =>
+      isJobOfferDragData(source.data) &&
+      source.data.status !== props.status &&
+      props.status !== 'filled' &&
+      !props.busy &&
+      !props.bulkMode,
+    getData: () => ({ status: props.status }),
+    onDragEnter: () => {
+      isDraggedOver.value = true
+    },
+    onDragLeave: () => {
+      isDraggedOver.value = false
+    },
+    onDrop: ({ source }) => {
+      isDraggedOver.value = false
+      if (!isJobOfferDragData(source.data)) return
+      if (props.drag && props.drag.id === source.data.offerId) {
+        emit('move', props.drag, props.status)
+        return
+      }
+      emit('drop', props.status)
+    },
+  })
+}
+
+watch(sectionRef, (el) => setupDropTarget(el), { immediate: true })
+
+watch(
+  () => [props.cards, props.busy, props.bulkMode, limit.value] as const,
+  () => {
+    const activeIds = new Set(props.cards.slice(0, limit.value).map((card) => card.id))
+    for (const [id, cleanup] of cardCleanups) {
+      if (!activeIds.has(id)) {
+        cleanup()
+        cardCleanups.delete(id)
+      }
+    }
+    for (const id of cardElements.keys()) {
+      if (!activeIds.has(id)) cardElements.delete(id)
+    }
+    for (const id of dragHandles.keys()) {
+      if (!activeIds.has(id)) dragHandles.delete(id)
+    }
+    for (const id of activeIds) {
+      if (cardElements.has(id)) registerCardDrag(id)
+    }
+  },
+)
+
+onBeforeUnmount(() => {
+  dropCleanup?.()
+  dropCleanup = undefined
+  for (const cleanup of cardCleanups.values()) cleanup()
+  cardCleanups.clear()
+  cardElements.clear()
+  dragHandles.clear()
+})
 </script>
 <template>
   <section
+    ref="sectionRef"
     :aria-label="jobStatus[status]"
     :class="
       cn(
-        'flex min-w-0 flex-col rounded-2xl border border-t-4 border-hairline/80 bg-surface-muted/40 p-3 xl:max-h-[calc(100dvh-16rem)]',
+        'flex min-w-0 flex-col rounded-2xl border border-t-4 border-hairline/80 bg-surface-muted/40 p-3 transition-colors xl:max-h-[calc(100dvh-16rem)]',
         accent.top,
-        target && 'ring-2 ring-ring',
+        target && 'ring-2 ring-ring/50',
+        isDraggedOver && 'bg-accent/20 ring-2 ring-ring',
       )
     "
-    @dragover="target && $event.preventDefault()"
-    @drop.prevent="target && $emit('drop', status)"
   >
     <div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
       <h2 class="flex items-center gap-2 font-display font-bold tracking-tight">
         {{ jobStatus[status] }}
-        <span :class="cn('rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums', accent.chip)">{{
-          cards.length
-        }}</span>
+        <UBadge
+          color="neutral"
+          variant="soft"
+          :label="cards.length"
+          :class="cn('rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums', accent.chip)"
+        />
       </h2>
-      <Button
+      <UButton
         v-if="bulkMode && hasSelectableCards"
+        type="button"
+        color="neutral"
         variant="ghost"
-        size="sm"
-        shape="pill"
-        class="h-7 px-2.5 text-xs font-medium"
+        size="xs"
+        class="h-7 min-h-7 rounded-full px-2.5 text-xs font-medium"
+        label="Spalte wählen"
         :disabled="busy"
         @click="emit('selectColumn', status)"
-      >
-        Spalte wählen
-      </Button>
+      />
     </div>
     <div class="min-w-0 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-1">
       <ul class="space-y-3">
-        <li
-          v-for="card in cards.slice(0, limit)"
-          :key="card.id"
-          :class="
-            cn(
-              'space-y-3 rounded-xl border border-hairline/80 bg-card p-3 text-sm shadow-xs transition-shadow duration-150 hover:shadow-md',
-              bulkMode && selectedIds?.has(card.id) && 'border-primary/60 ring-2 ring-primary/30',
-            )
-          "
-        >
-          <div class="flex items-start gap-2">
-            <Checkbox
-              v-if="bulkMode"
-              :model-value="!!selectedIds?.has(card.id)"
-              :disabled="busy || !selectable(card)"
-              :aria-label="
-                selectable(card) ? `Auftrag auswählen: ${card.title}` : `Auswahl gesperrt: ${card.title}`
-              "
-              class="min-h-8 min-w-0 flex-1 items-start gap-2.5"
-              @update:model-value="emit('toggleSelect', card.id)"
-            >
-              <span class="font-medium wrap-anywhere">{{ card.title }}</span>
-            </Checkbox>
-            <template v-else>
-              <span
-                v-if="mutable(card)"
-                aria-hidden="true"
-                class="shrink-0 cursor-grab text-muted-foreground"
-                :draggable="!busy"
-                @dragstart="$emit('drag', card)"
-                @dragend="$emit('drag')"
-                ><GripVertical class="size-5"
-              /></span>
-              <LockKeyhole
-                v-else
-                class="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                aria-label="Status gesperrt"
+        <li v-for="card in cards.slice(0, limit)" :key="card.id" :ref="(el) => setCardEl(card.id, el)">
+          <UCard
+            :class="
+              cn(
+                portalCardClass(),
+                'rounded-xl border-hairline/80 shadow-xs ring-0 transition-shadow duration-150 hover:shadow-md',
+                bulkMode && selectedIds?.has(card.id) && 'border-primary/60 ring-2 ring-primary/30',
+                drag?.id === card.id && 'opacity-60',
+              )
+            "
+            :ui="{ body: 'space-y-3 p-3 sm:p-3 text-sm' }"
+          >
+            <div class="flex items-start gap-2">
+              <UCheckbox
+                v-if="bulkMode"
+                :model-value="!!selectedIds?.has(card.id)"
+                :disabled="busy || !selectable(card)"
+                :label="card.title"
+                :aria-label="
+                  selectable(card) ? `Auftrag auswählen: ${card.title}` : `Auswahl gesperrt: ${card.title}`
+                "
+                class="min-h-8 min-w-0 flex-1 items-start"
+                :ui="{ label: 'font-medium wrap-anywhere' }"
+                @update:model-value="emit('toggleSelect', card.id)"
               />
-              <RouterLink
-                class="min-w-0 font-medium wrap-anywhere hover:underline"
-                :to="{ path: '/job-board', query: { job: card.id } }"
-                >{{ card.title }}</RouterLink
-              >
-            </template>
-          </div>
-          <p class="text-xs text-muted-foreground tabular-nums">
-            {{ card.confirmed_count }} von {{ card.capacity }} Plätzen belegt
-          </p>
-          <p v-if="assignedNames(card).length" class="text-xs text-muted-foreground wrap-anywhere">
-            Lehrkräfte: {{ assignedNames(card).join(', ') }}
-          </p>
-          <div v-if="!bulkMode" class="grid gap-2">
-            <Select
-              v-if="mutable(card)"
-              :model-value="card.status"
-              :aria-label="'Status für ' + card.title"
-              :disabled="busy"
-              @change="change(card, $event)"
-            >
-              <option value="draft">Entwurf</option>
-              <option value="published">Veröffentlicht</option>
-              <option value="archived">Archiviert</option>
-            </Select>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <Button
-                v-if="card.status !== 'archived'"
-                type="button"
-                variant="ghost"
-                size="sm"
-                shape="pill"
-                class="h-7 gap-1 px-2 text-xs"
-                :disabled="busy"
-                :aria-label="`Auftrag bearbeiten: ${card.title}`"
-                @click="emit('edit', card)"
-              >
-                <Pencil class="size-3.5" aria-hidden="true" />
-                Bearbeiten
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                shape="pill"
-                class="h-7 gap-1 px-2 text-xs"
-                :disabled="busy"
-                :aria-label="`Auftrag duplizieren: ${card.title}`"
-                @click="emit('duplicate', card)"
-              >
-                <Copy class="size-3.5" aria-hidden="true" />
-                Duplizieren
-              </Button>
-              <Button
-                v-if="canBulkDelete"
-                type="button"
-                variant="ghost"
-                size="sm"
-                shape="pill"
-                class="h-7 gap-1 px-2 text-xs text-danger hover:bg-danger/10"
-                :disabled="busy"
-                :aria-label="`Auftrag endgültig löschen: ${card.title}`"
-                @click="emit('remove', card)"
-              >
-                <Trash2 class="size-3.5" aria-hidden="true" />
-                Löschen
-              </Button>
+              <template v-else>
+                <span
+                  v-if="mutable(card)"
+                  :ref="(el) => setHandleEl(card.id, el)"
+                  aria-hidden="true"
+                  class="shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing"
+                >
+                  <UIcon name="i-lucide-grip-vertical" class="size-5" aria-hidden="true" />
+                </span>
+                <UIcon
+                  v-else
+                  name="i-lucide-lock-keyhole"
+                  class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                  role="img"
+                  aria-label="Status gesperrt"
+                />
+                <RouterLink
+                  class="min-w-0 font-medium wrap-anywhere hover:underline"
+                  :to="{ path: '/job-board', query: { job: card.id } }"
+                  >{{ card.title }}</RouterLink
+                >
+              </template>
             </div>
-          </div>
+            <p class="text-xs text-muted-foreground tabular-nums">
+              {{ card.confirmed_count }} von {{ card.capacity }} Plätzen belegt
+            </p>
+            <p v-if="assignedNames(card).length" class="text-xs text-muted-foreground wrap-anywhere">
+              Lehrkräfte: {{ assignedNames(card).join(', ') }}
+            </p>
+            <div v-if="!bulkMode" class="grid gap-2">
+              <USelect
+                v-if="mutable(card)"
+                :model-value="card.status"
+                :items="statusItems"
+                value-key="value"
+                label-key="label"
+                :aria-label="'Status für ' + card.title"
+                :disabled="busy"
+                class="w-full"
+                @update:model-value="onStatusSelect(card, $event)"
+              />
+              <div class="flex flex-wrap items-center gap-1.5">
+                <UButton
+                  v-if="card.status !== 'archived'"
+                  type="button"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-pencil"
+                  class="h-7 min-h-7 rounded-full px-2 text-xs"
+                  label="Bearbeiten"
+                  :disabled="busy"
+                  :aria-label="`Auftrag bearbeiten: ${card.title}`"
+                  @click="emit('edit', card)"
+                />
+                <UButton
+                  type="button"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-copy"
+                  class="h-7 min-h-7 rounded-full px-2 text-xs"
+                  label="Duplizieren"
+                  :disabled="busy"
+                  :aria-label="`Auftrag duplizieren: ${card.title}`"
+                  @click="emit('duplicate', card)"
+                />
+                <UButton
+                  v-if="canBulkDelete"
+                  type="button"
+                  color="error"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-trash-2"
+                  class="h-7 min-h-7 rounded-full px-2 text-xs"
+                  label="Löschen"
+                  :disabled="busy"
+                  :aria-label="`Auftrag endgültig löschen: ${card.title}`"
+                  @click="emit('remove', card)"
+                />
+              </div>
+            </div>
+          </UCard>
         </li>
       </ul>
       <InfiniteSentinel v-if="cards.length > limit" @visible="limit += 24" />

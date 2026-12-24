@@ -1,13 +1,9 @@
 <script setup lang="ts">
-import { X } from 'lucide-vue-next'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { computed } from 'vue'
-import Badge from '~/components/ui/Badge.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Button from '~/components/ui/Button.vue'
 import { defaultJobFilters, jobStatus, type JobFilters } from '~/lib/jobs'
 import { financeCurrencies } from '~/lib/finance'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 defineProps<{ invalid: boolean }>()
 defineEmits<{ reset: [] }>()
 const filters = defineModel<JobFilters>({ required: true })
@@ -63,6 +59,23 @@ const sortLabels: Record<string, string> = {
   topic_en_asc: 'Thema (EN)',
   customer_asc: 'Auftraggeber',
 }
+const deliveryItems = [
+  selectItem('Alle Formate', ''),
+  ...Object.entries(deliveryLabels).map(([value, label]) => selectItem(label, value)),
+]
+const statusItems = [
+  selectItem('Alle Status', ''),
+  ...Object.entries(jobStatus).map(([value, label]) => selectItem(label, value)),
+]
+const currencyItems = [
+  selectItem('Alle Währungen', ''),
+  ...financeCurrencies.map((code) => selectItem(code, code)),
+]
+const unitItems = [
+  selectItem('Alle Einheiten', ''),
+  ...Object.entries(unitLabels).map(([value, label]) => selectItem(label, value)),
+]
+const sortItems = Object.entries(sortLabels).map(([value, label]) => ({ value, label }))
 const activeChips = computed(() => {
   const f = filters.value
   const chips: { key: keyof JobFilters; label: string }[] = []
@@ -96,73 +109,79 @@ function amount(key: keyof typeof bounds, raw: unknown) {
 <template>
   <div class="grid min-w-0 gap-2">
     <div v-if="activeChips.length" class="flex flex-wrap items-center gap-1.5" aria-label="Aktive Filter">
-      <Button
+      <UButton
         v-for="chip in activeChips"
         :key="chip.key"
         type="button"
-        variant="secondary"
+        color="neutral"
+        variant="soft"
         size="sm"
-        shape="pill"
-        class="h-7 max-w-full gap-1 px-2.5 text-xs"
+        class="h-7 max-w-full gap-1 rounded-full px-2.5 text-xs"
         :aria-label="`Filter entfernen: ${chip.label}`"
         @click="clearFilter(chip.key)"
       >
         <span class="min-w-0 truncate">{{ chip.label }}</span>
-        <X class="size-3 shrink-0" aria-hidden="true" />
-      </Button>
+        <UIcon name="i-lucide-x" class="size-3 shrink-0" aria-hidden="true" />
+      </UButton>
     </div>
-    <Disclosure class="w-full min-w-0 text-sm" trigger-class="font-medium" label="Filter und Sortierung">
+    <PortalDisclosure
+      class="w-full min-w-0 text-sm"
+      trigger-class="font-medium"
+      label="Filter und Sortierung"
+    >
       <template #summary>
         <span class="inline-flex flex-wrap items-center gap-2">
           <span>Filter und Sortierung</span>
-          <Badge v-if="activeChips.length" variant="info" class="tabular-nums">
+          <UBadge v-if="activeChips.length" color="info" variant="soft" class="tabular-nums">
             {{ activeChips.length }} aktiv
-          </Badge>
+          </UBadge>
         </span>
       </template>
       <div class="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label class="grid min-w-0 gap-1"
-          >Auftraggeber<Input v-model="customer" maxlength="120" type="search" placeholder="Name"
+          >Auftraggeber<UInput v-model="customer" maxlength="120" type="search" placeholder="Name"
         /></label>
         <label class="grid min-w-0 gap-1"
-          >Von<Input type="date" v-model="from" :aria-invalid="invalid"
+          >Von<UInput type="date" v-model="from" :aria-invalid="invalid"
         /></label>
         <label class="grid min-w-0 gap-1"
-          >Bis<Input type="date" v-model="to" :aria-invalid="invalid"
+          >Bis<UInput type="date" v-model="to" :aria-invalid="invalid"
         /></label>
         <label class="grid min-w-0 gap-1"
-          >Durchführung<Select v-model="delivery">
-            <option value="">Alle Formate</option>
-            <option value="online">Online</option>
-            <option value="onsite">Vor Ort</option>
-            <option value="hybrid">Hybrid</option>
-            <option value="mixed">Gemischt</option>
-          </Select></label
-        >
+          >Durchführung<USelect
+            :model-value="toSelectValue(delivery)"
+            :items="deliveryItems"
+            value-key="value"
+            label-key="label"
+            @update:model-value="delivery = fromSelectValue($event)"
+        /></label>
         <label class="grid min-w-0 gap-1"
-          >Status<Select v-model="status"
-            ><option value="">Alle Status</option>
-            <option v-for="(label, key) in jobStatus" :key="key" :value="key">{{ label }}</option></Select
-          ></label
-        >
+          >Status<USelect
+            :model-value="toSelectValue(status)"
+            :items="statusItems"
+            value-key="value"
+            label-key="label"
+            @update:model-value="status = fromSelectValue($event)"
+        /></label>
         <label class="grid min-w-0 gap-1"
-          >Währung<Select v-model="currency"
-            ><option value="">Alle Währungen</option>
-            <option v-for="code in financeCurrencies" :key="code" :value="code">{{ code }}</option></Select
-          ></label
-        >
+          >Währung<USelect
+            :model-value="toSelectValue(currency)"
+            :items="currencyItems"
+            value-key="value"
+            label-key="label"
+            @update:model-value="currency = fromSelectValue($event)"
+        /></label>
         <label class="grid min-w-0 gap-1"
-          >Abrechnungseinheit<Select v-model="unit"
-            ><option value="">Alle Einheiten</option>
-            <option value="per_day">Tag</option>
-            <option value="per_hour">Stunde</option>
-            <option value="per_teaching_unit">Unterrichtseinheit</option>
-            <option value="fixed_total">Pauschal</option></Select
-          ></label
-        >
+          >Abrechnungseinheit<USelect
+            :model-value="toSelectValue(unit)"
+            :items="unitItems"
+            value-key="value"
+            label-key="label"
+            @update:model-value="unit = fromSelectValue($event)"
+        /></label>
         <label v-for="(label, key) in bounds" :key="key" class="grid min-w-0 gap-1"
           >{{ label
-          }}<Input
+          }}<UInput
             type="number"
             step="any"
             min="0"
@@ -170,38 +189,26 @@ function amount(key: keyof typeof bounds, raw: unknown) {
             :model-value="filters[key] === null ? '' : String(filters[key])"
             @update:model-value="amount(key, $event)"
         /></label>
-        <label class="grid min-w-0 gap-1">Zeitzone<Input v-model="zone" required /></label>
+        <label class="grid min-w-0 gap-1">Zeitzone<UInput v-model="zone" required /></label>
         <label class="grid min-w-0 gap-1"
-          >Sortierung<Select v-model="sort">
-            <option value="soonest">Nächster Termin</option>
-            <option value="newest">Neueste zuerst</option>
-            <option value="oldest">Älteste zuerst</option>
-            <option value="duration_asc">Kürzeste zuerst</option>
-            <option value="title">Titel</option>
-            <option value="total_asc">Gesamtbetrag aufsteigend</option>
-            <option value="total_desc">Gesamtbetrag absteigend</option>
-            <option value="rate_asc">Satz aufsteigend</option>
-            <option value="rate_desc">Satz absteigend</option>
-            <option value="topic_de_asc">Thema (DE)</option>
-            <option value="topic_en_asc">Thema (EN)</option>
-            <option value="customer_asc">Auftraggeber</option>
-          </Select></label
-        >
+          >Sortierung<USelect v-model="sort" :items="sortItems" value-key="value" label-key="label"
+        /></label>
       </div>
       <p v-if="invalid" role="alert" class="mt-2 text-danger wrap-anywhere">
         Datumsbereich, Zeitzone und Grenzen prüfen. Beträge erfordern eine Währung, Sätze auch die
         Abrechnungseinheit.
       </p>
       <div class="mt-3 flex flex-wrap gap-2">
-        <Button
-          :variant="available ? 'secondary' : 'outline'"
+        <UButton
+          color="neutral"
+          :variant="available ? 'soft' : 'outline'"
           :aria-pressed="available"
           @click="available = !available"
-          >Nur verfügbare Aufträge</Button
+          >Nur verfügbare Aufträge</UButton
         >
-        <Button variant="ghost" @click="$emit('reset')">Zurücksetzen</Button>
-        <Button type="submit" :disabled="invalid">Filter anwenden</Button>
+        <UButton color="neutral" variant="ghost" @click="$emit('reset')">Zurücksetzen</UButton>
+        <UButton type="submit" :disabled="invalid">Filter anwenden</UButton>
       </div>
-    </Disclosure>
+    </PortalDisclosure>
   </div>
 </template>

@@ -16,7 +16,6 @@ import {
   type Draft,
 } from '~/lib/course-creator'
 import type { Options } from '~/lib/academy-courses'
-import Button from '~/components/ui/Button.vue'
 import CourseCreatorForm from '~/components/organisms/CourseCreatorForm.vue'
 
 const props = defineProps<{
@@ -183,8 +182,8 @@ async function search(org: string, title: string) {
 
 <template>
   <template v-if="stage === 'ready'">
-    <Button v-if="saved?.course_run_id" @click="$emit('openCourse', saved.course_run_id)"
-      >Angelegten Kurs öffnen</Button
+    <UButton v-if="saved?.course_run_id" @click="$emit('openCourse', saved.course_run_id)"
+      >Angelegten Kurs öffnen</UButton
     >
     <CourseCreatorForm
       v-else-if="editor && options"

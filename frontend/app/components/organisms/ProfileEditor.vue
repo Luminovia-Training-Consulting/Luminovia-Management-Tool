@@ -1,12 +1,7 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import { Check, Copy, Save } from 'lucide-vue-next'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Select from '~/components/ui/Select.vue'
 import { editableProfile, profilePatch, type Profile, type ProfileFields } from '~/lib/profile'
+import { selectItem } from '~/lib/select-items'
 
 const props = defineProps<{ profile: Profile; busy: boolean; notice: string; error: string }>()
 const emit = defineEmits<{ save: [fields: ProfileFields]; reload: []; edit: [] }>()
@@ -39,6 +34,7 @@ const zones = computed(() =>
     (value): value is string => !!value,
   ),
 )
+const zoneItems = computed(() => zones.value.map((zone) => selectItem(zone, zone)))
 </script>
 
 <template>
@@ -55,39 +51,43 @@ const zones = computed(() =>
         class="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground"
       >
         <span>Benutzer-ID <code>{{ profile.luminovia_user_id }}</code></span>
-        <Button
+        <UButton
           type="button"
+          color="neutral"
           variant="ghost"
-          size="icon"
-          class="size-7 rounded-full"
+          size="sm"
+          square
+          class="min-h-0 size-7 rounded-full"
+          :icon="copiedId ? 'i-lucide-check' : 'i-lucide-copy'"
           aria-label="Benutzer-ID kopieren"
           @click="copyUserId"
-        >
-          <Check v-if="copiedId" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </p>
     </header>
     <div class="space-y-2">
       <label class="text-sm font-medium" for="display-name">Anzeigename</label>
-      <Input
+      <UInput
         id="display-name"
-        v-model="fields.name"
+        :model-value="fields.name"
         autocomplete="name"
         required
-        maxlength="120"
+        :maxlength="120"
         :disabled="busy"
+        class="w-full"
+        @update:model-value="fields.name = String($event ?? '')"
       />
     </div>
     <div class="space-y-2">
       <label class="text-sm font-medium" for="biography">Über mich</label>
-      <Textarea
+      <UTextarea
         id="biography"
-        v-model="fields.biography"
-        maxlength="4000"
-        rows="6"
+        :model-value="fields.biography"
+        :maxlength="4000"
+        :rows="6"
         :disabled="busy"
         aria-describedby="bio-count"
+        class="w-full"
+        @update:model-value="fields.biography = String($event ?? '')"
       />
       <p id="bio-count" class="text-right text-xs text-muted-foreground">
         {{ fields.biography.length }} / 4000
@@ -96,30 +96,52 @@ const zones = computed(() =>
     <div class="grid gap-4 sm:grid-cols-2">
       <div class="space-y-2">
         <label class="text-sm font-medium" for="phone">Telefon</label>
-        <Input
+        <UInput
           id="phone"
-          v-model="fields.phone"
+          :model-value="fields.phone"
           type="tel"
           autocomplete="tel"
-          maxlength="50"
+          :maxlength="50"
           :disabled="busy"
+          class="w-full"
+          @update:model-value="fields.phone = String($event ?? '')"
         />
       </div>
       <div class="min-w-0 space-y-2">
         <label class="text-sm font-medium" for="zone">Zeitzone</label>
-        <Select id="zone" v-model="fields.zone" :disabled="busy" required>
-          <option v-for="zone in zones" :key="zone" :value="zone">{{ zone }}</option>
-        </Select>
+        <USelect
+          id="zone"
+          :model-value="fields.zone"
+          :items="zoneItems"
+          value-key="value"
+          label-key="label"
+          :disabled="busy"
+          required
+          class="w-full"
+          @update:model-value="fields.zone = String($event ?? '')"
+        />
       </div>
     </div>
-    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+    <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
+    <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     <div class="flex flex-wrap gap-3">
-      <Button type="submit" :disabled="busy || !dirty || !fields.name.trim()">
-        <Save aria-hidden="true" />{{ busy ? 'Wird gespeichert …' : 'Profil speichern' }}
-      </Button>
-      <Button v-if="dirty || error" type="button" variant="outline" :disabled="busy" @click="emit('reload')"
-        >Änderungen verwerfen und neu laden</Button
+      <UButton
+        type="submit"
+        color="primary"
+        variant="solid"
+        icon="i-lucide-save"
+        :disabled="busy || !dirty || !fields.name.trim()"
+      >
+        {{ busy ? 'Wird gespeichert …' : 'Profil speichern' }}
+      </UButton>
+      <UButton
+        v-if="dirty || error"
+        type="button"
+        color="neutral"
+        variant="outline"
+        :disabled="busy"
+        @click="emit('reload')"
+        >Änderungen verwerfen und neu laden</UButton
       >
     </div>
   </form>

@@ -8,7 +8,6 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { usePortalBrand } from '~/composables/usePortalBrand'
 import { sessionRequest } from '~/lib/order-request'
-import Button from '~/components/ui/Button.vue'
 import HelpBrowser from '~/components/organisms/HelpBrowser.vue'
 import AcademyPublicLinks from '~/components/templates/AcademyPublicLinks.vue'
 import { loadHelpCatalogue, loadLmsHelpGuides } from '../../../shared/help/guide'
@@ -191,11 +190,9 @@ if (!props.embedded) {
       <NuxtLink to="/support?new=1">{{ word('Support kontaktieren', 'Contact support') }}</NuxtLink>
     </template>
     <template #header-actions>
-      <Button as-child>
-        <NuxtLink :to="authenticated ? '/' : '/login'">{{
-          authenticated ? word('Zum Portal', 'Open portal') : word('Anmelden', 'Sign in')
-        }}</NuxtLink>
-      </Button>
+      <UButton :to="authenticated ? '/' : '/login'">{{
+        authenticated ? word('Zum Portal', 'Open portal') : word('Anmelden', 'Sign in')
+      }}</UButton>
     </template>
     <template #open-target="{ target }">
       <NuxtLink :to="target">{{ word('Bereich öffnen', 'Open section') }}</NuxtLink>

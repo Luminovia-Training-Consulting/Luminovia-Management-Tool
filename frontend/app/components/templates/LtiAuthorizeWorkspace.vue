@@ -2,7 +2,6 @@
 import { onMounted, ref, watch } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { completeLtiAuthorize } from '~/lib/lti'
@@ -46,10 +45,13 @@ watch(
 <template>
   <section class="mx-auto max-w-2xl space-y-4 p-4">
     <PageHeader title="Lernwerkzeug wird geöffnet" :level="2" />
-    <Alert v-if="failed || (ready && !session)" tone="destructive">
-      Die Anmeldung ist fehlgeschlagen. Prüfe Berechtigung und Konfiguration. Starte den Kurslink bei Bedarf
-      erneut.
-    </Alert>
+    <UAlert
+      v-if="failed || (ready && !session)"
+      color="error"
+      variant="subtle"
+      role="alert"
+      description="Die Anmeldung ist fehlgeschlagen. Prüfe Berechtigung und Konfiguration. Starte den Kurslink bei Bedarf erneut."
+    />
     <AsyncState v-else state="loading" message="Lernwerkzeug wird geöffnet …" />
   </section>
 </template>

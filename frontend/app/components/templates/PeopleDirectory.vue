@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Check, Copy } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
@@ -7,17 +6,14 @@ import ConfirmDialog from '~/components/molecules/ConfirmDialog.vue'
 import PeoplePagination from '~/components/molecules/PeoplePagination.vue'
 import PeopleDirectoryHeader from '~/components/organisms/PeopleDirectoryHeader.vue'
 import PeopleResultsList from '~/components/templates/PeopleResultsList.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Select from '~/components/ui/Select.vue'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { usePeopleDirectory } from '~/composables/people/usePeopleDirectory'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { accountLimit, peopleLimit, readAccounts, type Person } from '~/lib/people-directory'
 import { editProfileAllowed } from '~/lib/managed-account'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import {
   accountCompanies,
   accountRoles,
@@ -162,6 +158,24 @@ const bulkRoleMode = ref<'add' | 'replace' | 'remove'>('add')
 const bulkRoleCompanies = shallowRef<AccountCompany[]>([])
 const bulkRoleOrg = ref('')
 const bulkRoleError = ref('')
+
+const bulkRoleItems = computed(() => [
+  selectItem('Bitte auswählen', ''),
+  ...bulkRoleOptions.value.map((role) => selectItem(roleNames[role] ?? role, role)),
+])
+const bulkRoleModeItems = [
+  selectItem('Rolle hinzufügen', 'add'),
+  selectItem('Vorhandene Rollen ersetzen', 'replace'),
+  selectItem('Einzelne Rolle entfernen', 'remove'),
+]
+const bulkRoleOrgItems = computed(() => [
+  selectItem('Bitte auswählen', ''),
+  ...bulkRoleCompanies.value.map((company) => selectItem(company.name, company.id)),
+])
+function onBulkRoleModeChange(value: unknown) {
+  const next = fromSelectValue(value)
+  if (next === 'add' || next === 'replace' || next === 'remove') bulkRoleMode.value = next
+}
 
 const selectableCount = computed(
   () =>
@@ -484,7 +498,7 @@ async function confirmBulkRole() {
 
 <template>
   <div class="space-y-4">
-    <Card accent="mint" class="overflow-hidden rounded-2xl p-0">
+    <UCard :class="portalCardClass({ accent: 'mint' })" class="overflow-hidden" :ui="{ body: 'p-0' }">
       <PeopleDirectoryHeader
         v-model:search="search"
         v-model:status-filter="statusFilter"
@@ -529,13 +543,38 @@ async function confirmBulkRole() {
         @export-csv="exportDirectoryCsv"
         @export-json="exportDirectoryJson"
       />
-      <Alert v-if="notice" :tone="noticeTone" class="mx-5 mt-4">{{ notice }}</Alert>
-      <Alert v-if="bulkNotice" tone="success" class="mx-5 mt-4">{{ bulkNotice }}</Alert>
-      <Alert v-if="bulkError" tone="destructive" class="mx-5 mt-4">{{ bulkError }}</Alert>
-      <Alert v-if="scanCapped" tone="warning" class="mx-5 mt-4">
-        Es wurden die ersten 1.000 Konten durchsucht. Bitte grenze die Suche ein, um weitere Einträge zu
-        prüfen.
-      </Alert>
+      <UAlert
+        v-if="notice"
+        :color="noticeTone"
+        variant="subtle"
+        role="status"
+        :description="notice"
+        class="mx-5 mt-4"
+      />
+      <UAlert
+        v-if="bulkNotice"
+        color="success"
+        variant="subtle"
+        role="status"
+        :description="bulkNotice"
+        class="mx-5 mt-4"
+      />
+      <UAlert
+        v-if="bulkError"
+        color="error"
+        variant="subtle"
+        role="alert"
+        :description="bulkError"
+        class="mx-5 mt-4"
+      />
+      <UAlert
+        v-if="scanCapped"
+        color="warning"
+        variant="subtle"
+        role="status"
+        description="Es wurden die ersten 1.000 Konten durchsucht. Bitte grenze die Suche ein, um weitere Einträge zu prüfen."
+        class="mx-5 mt-4"
+      />
       <AsyncState v-if="loading" state="loading" variant="rows" class="p-5" />
       <AsyncState v-else-if="failure" :state="failure" @retry="load" />
       <PeopleFeedback v-else-if="ctx && access.feedback && !accounts" :ctx="ctx" :search="search" />
@@ -582,79 +621,109 @@ async function confirmBulkRole() {
         :disabled="blocked"
         @page="page"
       />
-      <Dialog
+      <UModal
         v-if="accounts && ctx && editing === 'invite'"
         :open="true"
         title="Konto einladen oder anlegen"
         description="Einladungslink per E-Mail senden oder Konto direkt erstellen und Zugangsmail verschicken."
-        class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+        :dismissible="!roleBusy"
+        :ui="{ content: 'max-h-[92dvh] w-[min(46rem,calc(100%-2rem))] sm:max-w-none' }"
         @update:open="!$event && !roleBusy && (editing = '')"
       >
-        <PeopleRoles
-          :ctx="ctx"
-          :company="companyId"
-          in-dialog
-          @busy="roleBusy = $event"
-          @saved="(msg, tone) => onSavedNotice(msg, tone)"
-          @close="editing = ''"
-        />
-      </Dialog>
-      <Dialog
+        <template #body>
+          <PeopleRoles
+            :ctx="ctx"
+            :company="companyId"
+            in-dialog
+            @busy="roleBusy = $event"
+            @saved="(msg, tone) => onSavedNotice(msg, tone)"
+            @close="editing = ''"
+          />
+        </template>
+      </UModal>
+      <UModal
         v-if="bulkRoleOpen"
         :open="bulkRoleOpen"
         title="Rollen für ausgewählte Konten anpassen"
         :description="`${selectedIds.length} ausgewählte Konten (eigenes Konto ausgenommen).`"
+        :dismissible="!bulkBusy"
         @update:open="!$event && !bulkBusy && (bulkRoleOpen = false)"
       >
-        <AsyncState v-if="bulkRoleLoading" state="loading" />
-        <form v-else id="bulk-role-form" class="grid gap-3 text-sm" @submit.prevent="confirmBulkRole">
-          <label class="grid gap-1 font-medium">
-            Rolle
-            <Select v-model="bulkRoleSelected" required :disabled="bulkBusy">
-              <option value="">Bitte auswählen</option>
-              <option v-for="role in bulkRoleOptions" :key="role" :value="role">
-                {{ roleNames[role] ?? role }}
-              </option>
-            </Select>
-          </label>
-          <label class="grid gap-1 font-medium">
-            Modus
-            <Select v-model="bulkRoleMode" :disabled="bulkBusy">
-              <option value="add">Rolle hinzufügen</option>
-              <option value="replace">Vorhandene Rollen ersetzen</option>
-              <option value="remove">Einzelne Rolle entfernen</option>
-            </Select>
-          </label>
-          <label
-            v-if="bulkRoleSelected === 'client' && bulkRoleMode !== 'remove'"
-            class="grid gap-1 font-medium"
-          >
-            Unternehmen (für neue Kundenkonten)
-            <Select v-model="bulkRoleOrg" required :disabled="bulkBusy">
-              <option value="">Bitte auswählen</option>
-              <option v-for="company in bulkRoleCompanies" :key="company.id" :value="company.id">
-                {{ company.name }}
-              </option>
-            </Select>
-          </label>
-          <Alert v-if="bulkRoleError" tone="destructive">{{ bulkRoleError }}</Alert>
-        </form>
+        <template #body>
+          <AsyncState v-if="bulkRoleLoading" state="loading" />
+          <form v-else id="bulk-role-form" class="grid gap-3 text-sm" @submit.prevent="confirmBulkRole">
+            <label class="grid gap-1 font-medium">
+              Rolle
+              <USelect
+                :model-value="toSelectValue(bulkRoleSelected)"
+                :items="bulkRoleItems"
+                value-key="value"
+                label-key="label"
+                :disabled="bulkBusy"
+                class="w-full"
+                @update:model-value="bulkRoleSelected = fromSelectValue($event)"
+              />
+            </label>
+            <label class="grid gap-1 font-medium">
+              Modus
+              <USelect
+                :model-value="toSelectValue(bulkRoleMode)"
+                :items="bulkRoleModeItems"
+                value-key="value"
+                label-key="label"
+                :disabled="bulkBusy"
+                class="w-full"
+                @update:model-value="onBulkRoleModeChange"
+              />
+            </label>
+            <label
+              v-if="bulkRoleSelected === 'client' && bulkRoleMode !== 'remove'"
+              class="grid gap-1 font-medium"
+            >
+              Unternehmen (für neue Kundenkonten)
+              <USelect
+                :model-value="toSelectValue(bulkRoleOrg)"
+                :items="bulkRoleOrgItems"
+                value-key="value"
+                label-key="label"
+                :disabled="bulkBusy"
+                class="w-full"
+                @update:model-value="bulkRoleOrg = fromSelectValue($event)"
+              />
+            </label>
+            <UAlert
+              v-if="bulkRoleError"
+              color="error"
+              variant="subtle"
+              role="alert"
+              :description="bulkRoleError"
+            />
+          </form>
+        </template>
         <template #footer>
-          <div class="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" shape="pill" :disabled="bulkBusy" @click="bulkRoleOpen = false">
+          <div class="flex w-full flex-wrap justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="bulkBusy"
+              @click="bulkRoleOpen = false"
+            >
               Abbrechen
-            </Button>
-            <Button
+            </UButton>
+            <UButton
               type="submit"
               form="bulk-role-form"
-              shape="pill"
+              color="primary"
+              variant="solid"
+              class="rounded-full"
               :disabled="bulkBusy || bulkRoleLoading || !bulkRoleSelected"
             >
               Rollen anwenden
-            </Button>
+            </UButton>
           </div>
         </template>
-      </Dialog>
+      </UModal>
       <ConfirmDialog
         :open="!!confirmBulkAction"
         :title="
@@ -696,24 +765,27 @@ async function confirmBulkRole() {
         @skip="skipDeleteQueue"
         @deleted="onDialogDeleted"
       />
-      <Dialog
+      <UModal
         v-if="ctx && quickEditPerson"
         :open="true"
         title="Kontoprofil bearbeiten"
         description="Profilangaben, Kontaktdaten, Kurzprofil, Sprachen und Zeitzone dieses Kontos anpassen."
-        class="max-h-[92dvh] w-[min(42rem,calc(100%-2rem))]"
+        :dismissible="!quickEditBusy"
+        :ui="{ content: 'max-h-[92dvh] w-[min(42rem,calc(100%-2rem))] sm:max-w-none' }"
         @update:open="!$event && !quickEditBusy && (quickEditPerson = undefined)"
       >
-        <PeopleManaged
-          :ctx="ctx"
-          :person="quickEditPerson"
-          in-dialog
-          @busy="quickEditBusy = $event"
-          @saved="onQuickEditSaved"
-          @cancel="quickEditPerson = undefined"
-        />
-      </Dialog>
-    </Card>
+        <template #body>
+          <PeopleManaged
+            :ctx="ctx"
+            :person="quickEditPerson"
+            in-dialog
+            @busy="quickEditBusy = $event"
+            @saved="onQuickEditSaved"
+            @cancel="quickEditPerson = undefined"
+          />
+        </template>
+      </UModal>
+    </UCard>
     <BulkSelectionBar
       v-if="(!access.feedback || (accounts && canManage)) && !loading && !failure && sortedRows.length"
       :count="selectedIds.length"
@@ -725,72 +797,83 @@ async function confirmBulkRole() {
     >
       <template #actions>
         <template v-if="selectedIds.length">
-          <Button
+          <UButton
             v-if="selectedEmails.length"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            :icon="copiedBulk === 'emails' ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="min-h-9 rounded-full"
             :disabled="blocked"
             @click="copyBulk('emails')"
           >
-            <Check v-if="copiedBulk === 'emails'" class="size-3.5" aria-hidden="true" />
-            <Copy v-else class="size-3.5" aria-hidden="true" />
             {{ copiedBulk === 'emails' ? 'Kopiert' : 'E-Mails kopieren' }}
-          </Button>
-          <Button variant="outline" size="sm" shape="pill" :disabled="blocked" @click="copyBulk('ids')">
-            <Check v-if="copiedBulk === 'ids'" class="size-3.5" aria-hidden="true" />
-            <Copy v-else class="size-3.5" aria-hidden="true" />
+          </UButton>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :icon="copiedBulk === 'ids' ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="min-h-9 rounded-full"
+            :disabled="blocked"
+            @click="copyBulk('ids')"
+          >
             {{ copiedBulk === 'ids' ? 'Kopiert' : 'IDs kopieren' }}
-          </Button>
+          </UButton>
           <template v-if="accounts && canManage">
-            <Button
+            <UButton
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
+              class="min-h-9 rounded-full"
               :disabled="blocked"
               @click="confirmBulkAction = 'activate'"
             >
               Ausgewählte aktivieren
-            </Button>
-            <Button
-              variant="destructive"
+            </UButton>
+            <UButton
+              color="error"
+              variant="solid"
               size="sm"
-              shape="pill"
+              class="min-h-9 rounded-full"
               :disabled="blocked"
               @click="confirmBulkAction = 'deactivate'"
             >
               Ausgewählte deaktivieren
-            </Button>
-            <Button
+            </UButton>
+            <UButton
               v-if="ctx && canEditRoles(ctx)"
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
+              class="min-h-9 rounded-full"
               :disabled="blocked"
               @click="openBulkRoleDialog"
             >
               Rolle zuweisen
-            </Button>
-            <Button
+            </UButton>
+            <UButton
               v-if="access.resend"
-              variant="tinted"
+              color="primary"
+              variant="soft"
               size="sm"
-              shape="pill"
+              class="min-h-9 rounded-full"
               :disabled="blocked"
               @click="bulkResendSetup"
             >
               Bestätigungsmail erneut senden
-            </Button>
-            <Button
+            </UButton>
+            <UButton
               v-if="canDeleteAccounts"
-              variant="destructive"
+              color="error"
+              variant="solid"
               size="sm"
-              shape="pill"
+              class="min-h-9 rounded-full"
               :disabled="blocked"
               @click="startBulkDelete"
             >
               Endgültig löschen ({{ selectedIds.length }})
-            </Button>
+            </UButton>
           </template>
         </template>
       </template>

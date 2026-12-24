@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 import type { GuideModule, HelpCatalogue } from '../../../shared/help/guide'
 
 type ErrorCodeGuide = {
@@ -35,7 +34,10 @@ defineExpose({
 </script>
 
 <template>
-  <Card accent="peach" class="grid min-w-0 gap-5 rounded-2xl p-5 sm:p-6 wrap-anywhere">
+  <UCard
+    :class="[portalCardClass({ accent: 'peach' }), 'min-w-0 rounded-2xl wrap-anywhere']"
+    :ui="{ body: 'grid min-w-0 gap-5 p-5 sm:p-6' }"
+  >
     <p
       v-if="unknownTopic"
       role="status"
@@ -74,17 +76,23 @@ defineExpose({
           <li v-for="step in selected.resolution[lang]" :key="step">{{ step }}</li>
         </ul>
       </section>
-      <Button
-        v-if="authenticated && target"
-        variant="accent"
-        shape="pill"
-        as-child
-        class="justify-self-start"
-      >
-        <slot name="open-target" :target="target">
-          <a :href="target">{{ word('Bereich öffnen', 'Open section') }}</a>
-        </slot>
-      </Button>
+      <template v-if="authenticated && target">
+        <div
+          v-if="$slots['open-target']"
+          class="justify-self-start [&>a]:inline-flex [&>a]:min-h-11 [&>a]:items-center [&>a]:justify-center [&>a]:gap-2 [&>a]:rounded-full [&>a]:border [&>a]:border-calendar-peach/55 [&>a]:bg-calendar-peach/10 [&>a]:px-4 [&>a]:py-2 [&>a]:text-sm [&>a]:font-semibold [&>a]:text-calendar-peach [&>a]:transition-all [&>a]:duration-150 hover:[&>a]:border-calendar-peach hover:[&>a]:bg-calendar-peach/20 focus-visible:[&>a]:outline-2 focus-visible:[&>a]:outline-offset-2 focus-visible:[&>a]:outline-ring"
+        >
+          <slot name="open-target" :target="target" />
+        </div>
+        <UButton
+          v-else
+          :to="target"
+          color="warning"
+          variant="soft"
+          class="justify-self-start rounded-full border border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
+        >
+          {{ word('Bereich öffnen', 'Open section') }}
+        </UButton>
+      </template>
     </template>
     <template v-else>
       <article
@@ -119,5 +127,5 @@ defineExpose({
         </article>
       </section>
     </template>
-  </Card>
+  </UCard>
 </template>

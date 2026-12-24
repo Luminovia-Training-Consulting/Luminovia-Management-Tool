@@ -10,12 +10,9 @@ import {
   toggleOption,
   type LecturerPreferences,
 } from '~/lib/job-matching'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Input from '~/components/ui/Input.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import { portalCardClass } from '~/lib/tones'
 const open = ref(false)
 const { run, state, retry, data, error, busy } = useScopedAction(
   () => (open.value ? 'preferences' : undefined),
@@ -54,65 +51,78 @@ function toggle(value: boolean) {
 }
 </script>
 <template>
-  <Card accent="peach" class="rounded-2xl p-4">
-    <Disclosure :open="open" label="Unterrichtspräferenzen" content-class="space-y-3" @toggle="toggle">
+  <UCard :class="portalCardClass({ accent: 'peach' })" :ui="{ body: 'p-4' }">
+    <PortalDisclosure :open="open" label="Unterrichtspräferenzen" content-class="space-y-3" @toggle="toggle">
       <AsyncState v-if="!draft" :state="state" @retry="retry++" />
       <form v-else @submit.prevent="submit">
         <fieldset :disabled="busy" class="grid min-w-0 gap-4">
           <p class="text-sm text-muted-foreground">Diese Angaben verbessern deine Auftragsvorschläge.</p>
           <div class="flex flex-wrap gap-2">
-            <Button
+            <UButton
               v-for="format in teachingFormats"
               :key="format"
-              shape="pill"
-              :variant="draft.delivery_formats.includes(format) ? 'default' : 'outline'"
+              class="rounded-full"
+              :color="draft.delivery_formats.includes(format) ? 'primary' : 'neutral'"
+              :variant="draft.delivery_formats.includes(format) ? 'solid' : 'outline'"
               :aria-pressed="draft.delivery_formats.includes(format)"
               @click="draft.delivery_formats = toggleOption(draft.delivery_formats, format)"
-              >{{ formatLabel[format] }}</Button
+              >{{ formatLabel[format] }}</UButton
             >
           </div>
           <label class="grid gap-1 text-sm"
-            >Sprachkürzel<Input v-model="languages" maxlength="60" placeholder="de, en"
+            >Sprachkürzel<UInput v-model="languages" class="w-full" :maxlength="60" placeholder="de, en"
           /></label>
           <div class="flex flex-wrap gap-2">
-            <Button
+            <UButton
               v-for="(label, i) in weekdays"
               :key="label"
               size="sm"
-              shape="pill"
-              :variant="draft.teaching_days.includes(i + 1) ? 'default' : 'outline'"
+              class="rounded-full"
+              :color="draft.teaching_days.includes(i + 1) ? 'primary' : 'neutral'"
+              :variant="draft.teaching_days.includes(i + 1) ? 'solid' : 'outline'"
               :aria-pressed="draft.teaching_days.includes(i + 1)"
               @click="draft.teaching_days = toggleOption(draft.teaching_days, i + 1)"
-              >{{ label }}</Button
+              >{{ label }}</UButton
             >
           </div>
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="grid gap-1 text-sm"
-              >Unterricht ab<Input v-model="start" type="time" :required="!!end"
+              >Unterricht ab<UInput v-model="start" type="time" class="w-full" :required="!!end"
             /></label>
             <label class="grid gap-1 text-sm"
-              >Unterricht bis<Input v-model="end" type="time" :required="!!start"
+              >Unterricht bis<UInput v-model="end" type="time" class="w-full" :required="!!start"
             /></label>
           </div>
-          <Alert v-if="start && end && start >= end" tone="warning" role="alert">
-            Das Ende muss nach dem Beginn liegen.
-          </Alert>
-          <Button
+          <UAlert
+            v-if="start && end && start >= end"
+            color="warning"
+            variant="subtle"
+            role="alert"
+            title="Das Ende muss nach dem Beginn liegen."
+          />
+          <UButton
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :aria-pressed="draft.urgent_cover"
             @click="draft.urgent_cover = !draft.urgent_cover"
             >{{
               draft.urgent_cover ? 'Kurzfristige Vertretung möglich' : 'Keine kurzfristige Vertretung'
-            }}</Button
+            }}</UButton
           >
-          <Button type="submit" shape="pill" :disabled="!!start && !!end && start >= end">
+          <UButton type="submit" class="rounded-full" :disabled="!!start && !!end && start >= end">
             Präferenzen speichern
-          </Button>
-          <Alert v-if="error" tone="destructive">{{ error }}</Alert>
-          <Alert v-if="saved" tone="success">Präferenzen gespeichert.</Alert>
+          </UButton>
+          <UAlert v-if="error" color="error" variant="subtle" role="alert" :title="error" />
+          <UAlert
+            v-if="saved"
+            color="success"
+            variant="subtle"
+            role="status"
+            title="Präferenzen gespeichert."
+          />
         </fieldset>
       </form>
-    </Disclosure>
-  </Card>
+    </PortalDisclosure>
+  </UCard>
 </template>

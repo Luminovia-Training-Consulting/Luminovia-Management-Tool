@@ -1,46 +1,54 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
-import { ref, watch } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
+import { computed, ref, watch } from 'vue'
 import { forumCategorySchema, type ForumAction, type ForumCategory } from '~/lib/forum'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 const props = defineProps<{ categories: ForumCategory[]; busy: boolean }>()
 defineEmits<{ action: [value: ForumAction] }>()
 const id = ref('')
 const blank = () => ({ slug: '', label_de: '', label_en: '', archived: false })
 const value = ref(blank())
+const categoryItems = computed(() => [
+  selectItem('Neue Kategorie', ''),
+  ...props.categories.map((row) =>
+    selectItem(`${row.label_de} ${row.archived ? '· Archiv' : ''}`.trim(), row.id),
+  ),
+])
 watch(id, (key) => {
   value.value = { ...(props.categories.find((item) => item.id === key) ?? blank()) }
 })
 </script>
 <template>
-  <Disclosure trigger-class="font-medium" label="Kategorien verwalten">
+  <PortalDisclosure trigger-class="font-medium" label="Kategorien verwalten">
     <form
       class="mt-4 grid gap-3"
       @submit.prevent="$emit('action', { action: 'category', value, id: id || null })"
     >
       <label
-        >Kategorie<Select v-model="id"
-          ><option value="">Neue Kategorie</option>
-          <option v-for="row in categories" :key="row.id" :value="row.id">
-            {{ row.label_de }} {{ row.archived ? '· Archiv' : '' }}
-          </option></Select
-        ></label
-      >
-      <label
-        >Kürzel<Input v-model="value.slug" required maxlength="80" placeholder="z. B. lehrmaterial"
+        >Kategorie<USelect
+          :model-value="toSelectValue(id)"
+          :items="categoryItems"
+          value-key="value"
+          label-key="label"
+          @update:model-value="id = fromSelectValue($event)"
       /></label>
-      <label>Bezeichnung auf Deutsch<Input v-model="value.label_de" required maxlength="120" /></label>
-      <label>Bezeichnung auf Englisch<Input v-model="value.label_en" required maxlength="120" /></label>
+      <label
+        >Kürzel<UInput v-model="value.slug" required maxlength="80" placeholder="z. B. lehrmaterial"
+      /></label>
+      <label>Bezeichnung auf Deutsch<UInput v-model="value.label_de" required maxlength="120" /></label>
+      <label>Bezeichnung auf Englisch<UInput v-model="value.label_en" required maxlength="120" /></label>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" :aria-pressed="value.archived" @click="value.archived = !value.archived">{{
-          value.archived ? 'Archiviert' : 'Aktiv'
-        }}</Button>
-        <Button type="submit" :disabled="busy || !forumCategorySchema.safeParse(value).success"
-          >Kategorie speichern</Button
+        <UButton
+          color="neutral"
+          variant="outline"
+          :aria-pressed="value.archived"
+          @click="value.archived = !value.archived"
+          >{{ value.archived ? 'Archiviert' : 'Aktiv' }}</UButton
+        >
+        <UButton type="submit" :disabled="busy || !forumCategorySchema.safeParse(value).success"
+          >Kategorie speichern</UButton
         >
       </div>
     </form>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

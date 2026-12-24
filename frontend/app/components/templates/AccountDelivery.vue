@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { Download, RotateCcw } from 'lucide-vue-next'
 import {
   readPreference,
   savePreference,
@@ -12,13 +11,8 @@ import {
   type SettingsContext,
 } from '~/lib/account-settings'
 import { saveBlob } from '~/lib/document-download'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const { ctx } = defineProps<{ ctx: SettingsContext }>()
 const labels = {
@@ -200,6 +194,35 @@ function resetDefaults() {
   messageTone.value = 'info'
   message.value = 'Standardwerte übernommen. Zum Speichern bestätigen.'
 }
+function zoneItems(current: string): PortalSelectItem[] {
+  return zoneOptions(current).map((zone) => selectItem(zone, zone))
+}
+function onDeliveryZoneChange(raw: unknown) {
+  const zone = fromSelectValue(raw)
+  if (delivery.value && zone) delivery.value.time_zone = zone
+}
+function onQuietZoneChange(raw: unknown) {
+  const zone = fromSelectValue(raw)
+  if (quiet.value && zone) quiet.value.time_zone = zone
+}
+function setDeliveryEmail(checked: boolean) {
+  if (delivery.value) delivery.value.email_enabled = checked
+}
+function setQuietEnabled(checked: boolean) {
+  if (quiet.value) quiet.value.enabled = checked
+}
+function setAlert(key: Exclude<keyof Alerts, 'version'>, checked: boolean) {
+  if (alerts.value) alerts.value[key] = checked
+}
+function setEmailChannel(key: (typeof deliveryCategories)[number], checked: boolean) {
+  if (channels.value) channels.value.channels.email[key] = checked
+}
+function setPushChannel(key: (typeof pushCategories)[number], checked: boolean) {
+  if (channels.value) channels.value.channels.push[key] = checked
+}
+function alertColor(tone: 'success' | 'info' | 'destructive'): 'success' | 'info' | 'error' {
+  return tone === 'destructive' ? 'error' : tone
+}
 function exportJson() {
   if (!selected.value) return
   const payload = delivery.value
@@ -252,21 +275,28 @@ async function save() {
 }
 </script>
 <template>
-  <Card accent="yellow" class="grid min-w-0 gap-4 rounded-2xl p-5">
+  <UCard :class="portalCardClass({ accent: 'yellow' })" :ui="{ body: 'grid min-w-0 gap-4 p-5' }">
     <h2 class="font-display text-lg font-semibold tracking-tight">Benachrichtigungen</h2>
     <div class="flex flex-wrap gap-2">
-      <Button
+      <UButton
         v-for="key in keys"
         :key="key"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
-        :variant="selected === key ? 'tinted' : 'outline'"
+        :color="selected === key ? 'primary' : 'neutral'"
+        :variant="selected === key ? 'soft' : 'outline'"
         :aria-pressed="selected === key"
         @click="requestTab(key)"
-        >{{ choices[key] }}</Button
+        >{{ choices[key] }}</UButton
       >
     </div>
-    <Alert v-if="dirty" tone="warning"> Du hast ungespeicherte Änderungen in diesem Bereich. </Alert>
+    <UAlert
+      v-if="dirty"
+      color="warning"
+      variant="subtle"
+      role="status"
+      description="Du hast ungespeicherte Änderungen in diesem Bereich."
+    />
     <template v-if="selected">
       <AsyncState
         v-if="failed || (!delivery && !alerts && !channels && !quiet)"
@@ -276,25 +306,46 @@ async function save() {
       <form v-else class="grid gap-3" @submit.prevent="save">
         <fieldset :disabled="busy || !ctx.writable" class="grid min-w-0 gap-3">
           <template v-if="delivery">
-            <Checkbox v-model="delivery.email_enabled">Per E-Mail benachrichtigen</Checkbox>
+            <UCheckbox
+              :model-value="delivery.email_enabled"
+              label="Per E-Mail benachrichtigen"
+              @update:model-value="setDeliveryEmail($event === true)"
+            />
             <div class="grid gap-1.5 sm:grid-cols-[1fr_auto] sm:items-end">
               <label class="grid gap-1 text-sm font-medium"
-                >Zeitzone<Select v-model="delivery.time_zone" required>
-                  <option v-for="zone in zoneOptions(delivery.time_zone)" :key="zone" :value="zone">
-                    {{ zone }}
-                  </option>
-                </Select></label
+                >Zeitzone<USelect
+                  :model-value="delivery.time_zone"
+                  :items="zoneItems(delivery.time_zone)"
+                  value-key="value"
+                  label-key="label"
+                  required
+                  @update:model-value="onDeliveryZoneChange"
+              /></label>
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                class="rounded-full"
+                @click="applyBrowserTimeZone"
               >
-              <Button type="button" variant="outline" size="sm" shape="pill" @click="applyBrowserTimeZone">
                 Browser-Zeitzone übernehmen
-              </Button>
+              </UButton>
             </div>
             <div class="grid gap-3 sm:grid-cols-2">
               <label class="grid gap-1 text-sm font-medium"
-                >Ruhezeit ab<Input v-model="start" type="time" :required="!!end"
+                >Ruhezeit ab<UInput
+                  :model-value="start"
+                  type="time"
+                  :required="!!end"
+                  @update:model-value="start = String($event ?? '')"
               /></label>
               <label class="grid gap-1 text-sm font-medium"
-                >Ruhezeit bis<Input v-model="end" type="time" :required="!!start"
+                >Ruhezeit bis<UInput
+                  :model-value="end"
+                  type="time"
+                  :required="!!start"
+                  @update:model-value="end = String($event ?? '')"
               /></label>
             </div>
             <p class="text-sm text-muted-foreground">
@@ -302,39 +353,66 @@ async function save() {
             </p>
           </template>
           <template v-else-if="quiet">
-            <Checkbox v-model="quiet.enabled">Tägliche Ruhezeit aktivieren</Checkbox>
+            <UCheckbox
+              :model-value="quiet.enabled"
+              label="Tägliche Ruhezeit aktivieren"
+              @update:model-value="setQuietEnabled($event === true)"
+            />
             <div class="grid gap-1.5 sm:grid-cols-[1fr_auto] sm:items-end">
               <label class="grid gap-1 text-sm font-medium"
-                >Zeitzone<Select v-model="quiet.time_zone" required>
-                  <option v-for="zone in zoneOptions(quiet.time_zone)" :key="zone" :value="zone">
-                    {{ zone }}
-                  </option>
-                </Select></label
+                >Zeitzone<USelect
+                  :model-value="quiet.time_zone"
+                  :items="zoneItems(quiet.time_zone)"
+                  value-key="value"
+                  label-key="label"
+                  required
+                  @update:model-value="onQuietZoneChange"
+              /></label>
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                class="rounded-full"
+                @click="applyBrowserTimeZone"
               >
-              <Button type="button" variant="outline" size="sm" shape="pill" @click="applyBrowserTimeZone">
                 Browser-Zeitzone übernehmen
-              </Button>
+              </UButton>
             </div>
             <div class="grid gap-3 sm:grid-cols-2">
               <label class="grid gap-1 text-sm font-medium"
-                >Beginn<Input v-model="quiet.start_time" type="time" required
+                >Beginn<UInput
+                  :model-value="quiet.start_time"
+                  type="time"
+                  required
+                  @update:model-value="quiet.start_time = String($event ?? '')"
               /></label>
               <label class="grid gap-1 text-sm font-medium"
-                >Ende<Input v-model="quiet.end_time" type="time" required
+                >Ende<UInput
+                  :model-value="quiet.end_time"
+                  type="time"
+                  required
+                  @update:model-value="quiet.end_time = String($event ?? '')"
               /></label>
             </div>
           </template>
           <div v-else-if="alerts" class="grid gap-3">
             <div class="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" size="sm" @click="setAllAlerts(true)"
-                >Alle aktivieren</Button
+              <UButton type="button" color="neutral" variant="outline" size="sm" @click="setAllAlerts(true)"
+                >Alle aktivieren</UButton
               >
-              <Button type="button" variant="outline" size="sm" @click="setAllAlerts(false)"
-                >Alle deaktivieren</Button
+              <UButton type="button" color="neutral" variant="outline" size="sm" @click="setAllAlerts(false)"
+                >Alle deaktivieren</UButton
               >
             </div>
             <div class="grid sm:grid-cols-2">
-              <Checkbox v-for="key in alertKeys" :key="key" v-model="alerts[key]">{{ labels[key] }}</Checkbox>
+              <UCheckbox
+                v-for="key in alertKeys"
+                :key="key"
+                :model-value="alerts[key]"
+                :label="labels[key]"
+                @update:model-value="setAlert(key, $event === true)"
+              />
             </div>
           </div>
           <div v-else-if="channels" class="grid gap-4 sm:grid-cols-2">
@@ -342,49 +420,99 @@ async function save() {
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h3 class="font-semibold">E-Mail</h3>
                 <div class="flex gap-1.5">
-                  <Button type="button" variant="outline" size="sm" @click="setAllChannel('email', true)"
-                    >Alle an</Button
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    size="sm"
+                    @click="setAllChannel('email', true)"
+                    >Alle an</UButton
                   >
-                  <Button type="button" variant="outline" size="sm" @click="setAllChannel('email', false)"
-                    >Alle aus</Button
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    size="sm"
+                    @click="setAllChannel('email', false)"
+                    >Alle aus</UButton
                   >
                 </div>
               </div>
-              <Checkbox v-for="key in deliveryCategories" :key="key" v-model="channels.channels.email[key]">{{
-                labels[key]
-              }}</Checkbox>
+              <UCheckbox
+                v-for="key in deliveryCategories"
+                :key="key"
+                :model-value="channels.channels.email[key]"
+                :label="labels[key]"
+                @update:model-value="setEmailChannel(key, $event === true)"
+              />
             </div>
             <div class="grid content-start gap-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h3 class="font-semibold">Push</h3>
                 <div class="flex gap-1.5">
-                  <Button type="button" variant="outline" size="sm" @click="setAllChannel('push', true)"
-                    >Alle an</Button
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    size="sm"
+                    @click="setAllChannel('push', true)"
+                    >Alle an</UButton
                   >
-                  <Button type="button" variant="outline" size="sm" @click="setAllChannel('push', false)"
-                    >Alle aus</Button
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    size="sm"
+                    @click="setAllChannel('push', false)"
+                    >Alle aus</UButton
                   >
                 </div>
               </div>
-              <Checkbox v-for="key in pushCategories" :key="key" v-model="channels.channels.push[key]">{{
-                labels[key]
-              }}</Checkbox>
+              <UCheckbox
+                v-for="key in pushCategories"
+                :key="key"
+                :model-value="channels.channels.push[key]"
+                :label="labels[key]"
+                @update:model-value="setPushChannel(key, $event === true)"
+              />
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
-            <Button type="submit" :disabled="busy || !ctx.writable">Benachrichtigungen speichern</Button>
-            <Button type="button" variant="outline" :disabled="busy || !ctx.writable" @click="resetDefaults">
-              <RotateCcw aria-hidden="true" />Standardwerte
-            </Button>
-            <Button type="button" variant="outline" :disabled="busy" @click="exportJson">
-              <Download aria-hidden="true" />Als JSON exportieren
-            </Button>
+            <UButton type="submit" color="primary" :disabled="busy || !ctx.writable"
+              >Benachrichtigungen speichern</UButton
+            >
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-rotate-ccw"
+              :disabled="busy || !ctx.writable"
+              @click="resetDefaults"
+            >
+              Standardwerte
+            </UButton>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-download"
+              :disabled="busy"
+              @click="exportJson"
+            >
+              Als JSON exportieren
+            </UButton>
           </div>
         </fieldset>
-        <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
+        <UAlert
+          v-if="message"
+          :color="alertColor(messageTone)"
+          variant="subtle"
+          :role="messageTone === 'destructive' ? 'alert' : 'status'"
+          :description="message"
+        />
       </form>
     </template>
-    <Dialog
+    <UModal
       :open="!!pendingTab"
       title="Ungespeicherte Änderungen verwerfen?"
       description="Wenn du den Bereich wechselst, gehen deine nicht gespeicherten Änderungen verloren."
@@ -392,12 +520,14 @@ async function save() {
     >
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" @click="pendingTab = undefined">Weiter bearbeiten</Button>
-          <Button variant="destructive" shape="pill" @click="confirmDiscardTab"
-            >Verwerfen &amp; wechseln</Button
+          <UButton color="neutral" variant="outline" class="rounded-full" @click="pendingTab = undefined"
+            >Weiter bearbeiten</UButton
+          >
+          <UButton color="error" variant="solid" class="rounded-full" @click="confirmDiscardTab"
+            >Verwerfen &amp; wechseln</UButton
           >
         </div>
       </template>
-    </Dialog>
-  </Card>
+    </UModal>
+  </UCard>
 </template>

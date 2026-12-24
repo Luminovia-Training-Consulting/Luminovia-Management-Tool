@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onScopeDispose, ref, watch } from 'vue'
-import { Check, Copy } from 'lucide-vue-next'
 import { useRuntimeConfig } from '#imports'
 import { savePortalEmail } from '~/lib/portal-setup'
+import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import { useLocale } from '~/composables/useLocale'
 import { hydrateTheme, useThemePreference } from '~/composables/useTheme'
 import {
@@ -12,11 +13,6 @@ import {
   type SettingsContext,
   type Appearance,
 } from '~/lib/account-settings'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ ctx: SettingsContext; factorCount?: number }>()
 const { ctx } = props
@@ -123,6 +119,27 @@ async function signOutOthers() {
     if (!ctx.signal.aborted) busy.value = false
   }
 }
+const themeItems: PortalSelectItem[] = [
+  selectItem('System', 'system'),
+  selectItem('Dunkel', 'dark'),
+  selectItem('Hell', 'light'),
+]
+const languageItems: PortalSelectItem[] = [selectItem('Deutsch', 'de'), selectItem('English', 'en')]
+function onThemeChange(raw: unknown) {
+  const value = fromSelectValue(raw)
+  if (value === 'system' || value === 'dark' || value === 'light') {
+    void chooseTheme(value)
+  }
+}
+function onLanguageChange(raw: unknown) {
+  const value = fromSelectValue(raw)
+  if (appearance.value && (value === 'de' || value === 'en')) {
+    appearance.value.language = value
+  }
+}
+function alertColor(tone: 'success' | 'info' | 'destructive'): 'success' | 'info' | 'error' {
+  return tone === 'destructive' ? 'error' : tone
+}
 async function save(key: 'name' | 'appearance' | 'email') {
   if (!ctx.writable || busy.value || ctx.signal.aborted) return
   active.value = key
@@ -175,22 +192,22 @@ async function save(key: 'name' | 'appearance' | 'email') {
 </script>
 <template>
   <div class="grid min-w-0 items-start gap-5 md:grid-cols-2">
-    <Card accent="blue" class="grid gap-4 rounded-2xl p-5">
+    <UCard :class="portalCardClass({ accent: 'blue' })" :ui="{ body: 'grid gap-4 p-5' }">
       <h2 class="font-display text-lg font-semibold tracking-tight">Mein Konto</h2>
       <div class="flex flex-wrap items-center gap-1.5 text-sm break-all">
         <span>{{ current }}</span>
-        <Button
+        <UButton
           v-if="current"
           type="button"
+          color="neutral"
           variant="ghost"
-          size="icon"
-          class="size-7 shrink-0 rounded-full"
+          size="xs"
+          square
+          :icon="copiedEmail ? 'i-lucide-check' : 'i-lucide-copy'"
+          class="size-7 min-h-7 shrink-0 rounded-full"
           aria-label="E-Mail-Adresse kopieren"
           @click="copyEmail"
-        >
-          <Check v-if="copiedEmail" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </div>
       <p
         v-if="props.factorCount !== undefined || ctx.session.user.factors"
@@ -210,71 +227,119 @@ async function save(key: 'name' | 'appearance' | 'email') {
       </p>
       <form v-if="ctx.writable" class="grid gap-2" @submit.prevent="save('email')">
         <label class="grid gap-1 text-sm font-medium"
-          >Neue E-Mail-Adresse<Input
-            v-model="email"
+          >Neue E-Mail-Adresse<UInput
+            :model-value="email"
             type="email"
             maxlength="254"
             autocomplete="email"
             :disabled="busy"
             required
+            @update:model-value="email = String($event ?? '')"
         /></label>
-        <Button
+        <UButton
           type="submit"
-          class="justify-self-start"
+          class="justify-self-start rounded-full"
+          color="neutral"
           variant="outline"
-          shape="pill"
           :disabled="busy || !email.trim() || email.trim().toLowerCase() === current?.toLowerCase()"
-          >E-Mail-Adresse ändern</Button
+          >E-Mail-Adresse ändern</UButton
         >
-        <Alert v-if="active === 'email' && message" :tone="messageTone">{{ message }}</Alert>
+        <UAlert
+          v-if="active === 'email' && message"
+          :color="alertColor(messageTone)"
+          variant="subtle"
+          :role="messageTone === 'destructive' ? 'alert' : 'status'"
+          :description="message"
+        />
       </form>
       <div class="flex flex-wrap gap-2">
-        <Button v-if="ctx.writable" shape="pill" as-child
-          ><NuxtLink to="/auth/password">Passwort ändern</NuxtLink></Button
+        <UButton v-if="ctx.writable" to="/auth/password" color="primary" class="rounded-full">
+          Passwort ändern
+        </UButton>
+        <UButton v-if="!ctx.academy" to="/profile" color="primary" variant="soft" class="rounded-full">
+          Profil bearbeiten
+        </UButton>
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="signOutOthers"
         >
-        <Button v-if="!ctx.academy" as-child variant="tinted" shape="pill"
-          ><NuxtLink to="/profile">Profil bearbeiten</NuxtLink></Button
-        >
-        <Button type="button" variant="outline" shape="pill" :disabled="busy" @click="signOutOthers">
           Auf allen anderen Geräten abmelden
-        </Button>
+        </UButton>
       </div>
-      <Alert v-if="signOutMessage" :tone="signOutTone">{{ signOutMessage }}</Alert>
-    </Card>
-    <Card accent="lilac" class="grid gap-4 rounded-2xl p-5">
+      <UAlert
+        v-if="signOutMessage"
+        :color="alertColor(signOutTone)"
+        variant="subtle"
+        :role="signOutTone === 'destructive' ? 'alert' : 'status'"
+        :description="signOutMessage"
+      />
+    </UCard>
+    <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'grid gap-4 p-5' }">
       <h2 class="font-display text-lg font-semibold tracking-tight">Darstellung und Sprache</h2>
       <AsyncState v-if="!appearance" :state="failed ? 'unavailable' : 'loading'" @retry="load" />
       <template v-else>
         <form v-if="ctx.academy" class="grid gap-2" @submit.prevent="save('name')">
           <label class="grid gap-1 text-sm font-medium"
-            >Anzeigename<Input v-model="name" maxlength="120" required :disabled="busy || !ctx.writable"
+            >Anzeigename<UInput
+              :model-value="name"
+              maxlength="120"
+              required
+              :disabled="busy || !ctx.writable"
+              @update:model-value="name = String($event ?? '')"
           /></label>
-          <Button type="submit" class="justify-self-start" variant="outline" :disabled="busy || !ctx.writable"
-            >Name speichern</Button
+          <UButton
+            type="submit"
+            class="justify-self-start"
+            color="neutral"
+            variant="outline"
+            :disabled="busy || !ctx.writable"
+            >Name speichern</UButton
           >
-          <Alert v-if="active === 'name' && message" :tone="messageTone">{{ message }}</Alert>
+          <UAlert
+            v-if="active === 'name' && message"
+            :color="alertColor(messageTone)"
+            variant="subtle"
+            :role="messageTone === 'destructive' ? 'alert' : 'status'"
+            :description="message"
+          />
         </form>
         <label class="grid gap-1 text-sm font-medium"
-          >Farbschema<Select
+          >Farbschema<USelect
             :model-value="appearance.theme"
+            :items="themeItems"
+            value-key="value"
+            label-key="label"
             :disabled="busy"
-            @update:model-value="chooseTheme($event as Appearance['theme'])"
-            ><option value="system">System</option>
-            <option value="dark">Dunkel</option>
-            <option value="light">Hell</option></Select
-          ></label
-        >
+            @update:model-value="onThemeChange"
+        /></label>
         <label class="grid gap-1 text-sm font-medium"
-          >Kontosprache<Select v-model="appearance.language" :disabled="busy || !ctx.writable"
-            ><option value="de">Deutsch</option>
-            <option value="en">English</option></Select
-          ></label
+          >Kontosprache<USelect
+            :model-value="appearance.language"
+            :items="languageItems"
+            value-key="value"
+            label-key="label"
+            :disabled="busy || !ctx.writable"
+            @update:model-value="onLanguageChange"
+        /></label>
+        <UButton
+          class="justify-self-start"
+          color="primary"
+          :disabled="busy || !ctx.writable"
+          @click="save('appearance')"
+          >Darstellung speichern</UButton
         >
-        <Button class="justify-self-start" :disabled="busy || !ctx.writable" @click="save('appearance')"
-          >Darstellung speichern</Button
-        >
-        <Alert v-if="active === 'appearance' && message" :tone="messageTone">{{ message }}</Alert>
+        <UAlert
+          v-if="active === 'appearance' && message"
+          :color="alertColor(messageTone)"
+          variant="subtle"
+          :role="messageTone === 'destructive' ? 'alert' : 'status'"
+          :description="message"
+        />
       </template>
-    </Card>
+    </UCard>
   </div>
 </template>

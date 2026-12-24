@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import { Star } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import type { OwnReview, ReviewChange } from '~/lib/course-learning'
 import { courseTime } from '~/lib/course-library'
 import { featureAccent } from '~/lib/feature-accents'
+import { portalCardClass } from '~/lib/tones'
 
 const props = defineProps<{ course: OwnReview; disabled: boolean }>()
 defineEmits<{ change: [action: ReviewChange] }>()
@@ -38,9 +34,9 @@ watch(
 )
 </script>
 <template>
-  <Card
-    :accent="featureAccent(course.course_run_id).tone"
-    class="grid min-w-0 content-start gap-4 rounded-2xl text-sm"
+  <UCard
+    :class="portalCardClass({ accent: featureAccent(course.course_run_id).tone })"
+    :ui="{ body: 'grid min-w-0 content-start gap-4 text-sm' }"
   >
     <header class="space-y-1">
       <h3 class="font-display text-lg font-semibold tracking-tight wrap-anywhere">{{ course.title }}</h3>
@@ -48,25 +44,49 @@ watch(
         {{ course.lecturer_name }} · {{ courseTime(course.ends_at, null) }}
       </p>
     </header>
-    <Alert v-if="previous?.hidden" tone="warning">
-      Bewertung ausgeblendet. {{ previous.moderation_reason }}
-    </Alert>
-    <Alert v-if="withdrawing" tone="destructive" class="grid gap-3">
-      <p>Diese Bewertung dauerhaft zurückziehen?</p>
-      <div class="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          shape="pill"
-          :disabled="disabled"
-          variant="destructive"
-          @click="$emit('change', { kind: 'withdraw' })"
-          >Bewertung zurückziehen</Button
-        >
-        <Button size="sm" shape="pill" variant="outline" :disabled="disabled" @click="withdrawing = false"
-          >Abbrechen</Button
-        >
-      </div>
-    </Alert>
+    <UAlert
+      v-if="previous?.hidden"
+      color="warning"
+      variant="soft"
+      role="status"
+      :description="
+        previous.moderation_reason
+          ? `Bewertung ausgeblendet. ${previous.moderation_reason}`
+          : 'Bewertung ausgeblendet.'
+      "
+    />
+    <UAlert
+      v-if="withdrawing"
+      color="error"
+      variant="soft"
+      role="alert"
+      description="Diese Bewertung dauerhaft zurückziehen?"
+    >
+      <template #actions>
+        <div class="flex flex-wrap gap-2">
+          <UButton
+            size="sm"
+            color="error"
+            variant="solid"
+            class="rounded-full"
+            :disabled="disabled"
+            @click="$emit('change', { kind: 'withdraw' })"
+          >
+            Bewertung zurückziehen
+          </UButton>
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="disabled"
+            @click="withdrawing = false"
+          >
+            Abbrechen
+          </UButton>
+        </div>
+      </template>
+    </UAlert>
     <form
       v-else
       class="grid min-w-0 gap-3.5"
@@ -84,29 +104,31 @@ watch(
             @keydown.arrow-left.prevent="stepRating(-1)"
             @keydown.arrow-down.prevent="stepRating(-1)"
           >
-            <Button
+            <UButton
               v-for="n in 5"
               :key="n"
               type="button"
+              color="neutral"
               variant="ghost"
-              size="icon-sm"
-              shape="pill"
+              size="sm"
+              square
               role="radio"
               :disabled="disabled"
               :aria-checked="Number(rating) === n"
               :aria-label="`${n} von 5 Sternen`"
-              class="transition-transform hover:scale-110"
+              class="rounded-full transition-transform hover:scale-110"
               @mouseenter="hovered = n"
               @focus="hovered = n"
               @blur="hovered = 0"
               @click="rating = String(n)"
             >
-              <Star
+              <UIcon
+                name="i-lucide-star"
                 class="size-5 transition-colors"
-                :class="n <= activeStars ? 'fill-warning text-warning' : 'text-muted-foreground/50'"
+                :class="n <= activeStars ? 'text-warning' : 'text-muted-foreground/50'"
                 aria-hidden="true"
               />
-            </Button>
+            </UButton>
           </div>
           <span class="text-xs font-medium text-muted-foreground tabular-nums">
             {{ rating ? `${rating} / 5 Sterne` : 'Bitte wählen' }}
@@ -115,21 +137,25 @@ watch(
       </FieldLabel>
       <FieldLabel label="Kommentar">
         <div class="grid gap-1">
-          <Textarea v-model="comment" :disabled="disabled" maxlength="2000" rows="3" />
+          <UTextarea v-model="comment" :disabled="disabled" maxlength="2000" :rows="3" class="w-full" />
           <p class="text-right text-xs text-muted-foreground tabular-nums">{{ comment.length }} / 2000</p>
         </div>
       </FieldLabel>
       <div class="flex flex-wrap gap-2 pt-1">
-        <Button type="submit" shape="pill" :disabled="disabled || !rating">Bewertung speichern</Button>
-        <Button
+        <UButton type="submit" class="rounded-full" :disabled="disabled || !rating">
+          Bewertung speichern
+        </UButton>
+        <UButton
           v-if="previous"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="disabled"
           @click="withdrawing = true"
-          >Zurückziehen</Button
         >
+          Zurückziehen
+        </UButton>
       </div>
     </form>
-  </Card>
+  </UCard>
 </template>

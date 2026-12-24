@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import Button from '~/components/ui/Button.vue'
 import { financeStatuses, money } from '~/lib/finance'
 import { companyResolved, reviewReasons, type Decision, type ReviewQueue } from '~/lib/finance-review'
 
@@ -26,7 +25,7 @@ function invoiceStatusLabel(status: string): string {
       <p v-if="row.review_status">
         {{ row.review_status === 'pending' ? 'Prüfung angefragt' : 'Prüfung abgeschlossen' }}
       </p>
-      <Button v-else @click="emit('start', 'request', row.claim_id, row.title)">Prüfung anfragen</Button>
+      <UButton v-else @click="emit('start', 'request', row.claim_id, row.title)">Prüfung anfragen</UButton>
       <p v-if="row.resolution_note" class="whitespace-pre-wrap break-words">{{ row.resolution_note }}</p>
     </article>
   </template>
@@ -39,12 +38,13 @@ function invoiceStatusLabel(status: string): string {
       </p>
       <p>Vereinbartes Honorar {{ money(row.accepted_total, row.currency) }}</p>
       <div class="flex flex-wrap gap-2">
-        <Button @click="emit('start', 'resolve', row.id, row.title)">Prüfung dokumentieren</Button>
-        <Button
+        <UButton @click="emit('start', 'resolve', row.id, row.title)">Prüfung dokumentieren</UButton>
+        <UButton
           v-if="row.reason !== 'schedule_mismatch'"
+          color="neutral"
           variant="outline"
           @click="emit('start', 'approve', row.id, row.title)"
-          >Ausnahme prüfen</Button
+          >Ausnahme prüfen</UButton
         >
       </div>
     </article>
@@ -56,16 +56,18 @@ function invoiceStatusLabel(status: string): string {
         {{ invoice.number }} · {{ invoiceStatusLabel(invoice.status) }}
       </p>
       <p v-if="!companyResolved(row)">Zuerst alle betroffenen Rechnungen stornieren oder ablehnen.</p>
-      <Button :disabled="!companyResolved(row)" @click="emit('start', 'company', row.claim_id, row.job_title)"
-        >Reklamation abschließen</Button
+      <UButton
+        :disabled="!companyResolved(row)"
+        @click="emit('start', 'company', row.claim_id, row.job_title)"
+        >Reklamation abschließen</UButton
       >
     </article>
   </template>
   <template v-else>
     <article v-for="row in queue.rows" :key="row.request_id" class="space-y-2 border-t pt-3">
       <h3 class="font-medium">{{ row.title }} · {{ row.lecturer_name }}</h3>
-      <Button variant="outline" @click="emit('start', 'revoke', row.request_id, row.title)"
-        >Freigabe prüfen</Button
+      <UButton color="neutral" variant="outline" @click="emit('start', 'revoke', row.request_id, row.title)"
+        >Freigabe prüfen</UButton
       >
     </article>
   </template>

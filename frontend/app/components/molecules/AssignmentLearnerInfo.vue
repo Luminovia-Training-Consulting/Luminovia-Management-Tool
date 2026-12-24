@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import type { Task } from '~/lib/course-assignments'
 
 defineProps<{
@@ -15,7 +15,7 @@ defineProps<{
     <span v-if="team.max_attempts != null"> Maximale Versuche für das Team: {{ team.max_attempts }} </span>
   </div>
 
-  <Disclosure v-if="rubric.length" trigger-class="font-semibold" label="Bewertungsraster">
+  <PortalDisclosure v-if="rubric.length" trigger-class="font-semibold" label="Bewertungsraster">
     <ul class="mt-2 grid gap-2">
       <li v-for="criterion in rubric" :key="criterion.label" class="grid gap-1">
         <strong>{{ criterion.label }}</strong>
@@ -26,5 +26,5 @@ defineProps<{
         </ul>
       </li>
     </ul>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

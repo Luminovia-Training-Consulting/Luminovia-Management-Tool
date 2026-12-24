@@ -1,13 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import JobStaffingCandidateForm from '~/components/organisms/JobStaffingCandidateForm.vue'
 import JobStaffingOverview from '~/components/organisms/JobStaffingOverview.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { meetingHref } from '~/lib/agenda-command'
@@ -233,7 +229,7 @@ const operations = {
 </script>
 
 <template>
-  <Disclosure
+  <PortalDisclosure
     :open="open"
     :label="job.dispatch_only ? 'Disposition' : 'Zuweisungen und Disposition'"
     class="rounded-lg text-sm [overflow-wrap:anywhere]"
@@ -242,8 +238,14 @@ const operations = {
   >
     <AsyncState v-if="!data || !result || !rights" :state="state" @retry="retry++" />
     <template v-else>
-      <Alert v-if="blockNotice" :tone="blockTone">{{ blockNotice }}</Alert>
-      <Alert v-if="refusal" tone="destructive">{{ refusal }}</Alert>
+      <UAlert
+        v-if="blockNotice"
+        :color="blockTone === 'destructive' ? 'error' : blockTone"
+        variant="subtle"
+        :role="blockTone === 'destructive' ? 'alert' : 'status'"
+        :description="blockNotice"
+      />
+      <UAlert v-if="refusal" color="error" variant="subtle" role="alert" :description="refusal" />
       <JobStaffingCandidateForm
         v-if="people"
         v-model:search="search"
@@ -269,8 +271,12 @@ const operations = {
           Die bestehende Zuweisung bleibt erhalten, sofern du sie nicht separat stornierst. Es wird kein
           separater Sperrgrund gespeichert.
         </p>
-        <Button type="submit" variant="destructive" :disabled="busy">Für Unternehmen sperren</Button>
-        <Button variant="outline" :disabled="busy" @click="pendingBlock = undefined">Abbrechen</Button>
+        <UButton type="submit" color="error" variant="solid" :disabled="busy"
+          >Für Unternehmen sperren</UButton
+        >
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="pendingBlock = undefined"
+          >Abbrechen</UButton
+        >
       </form>
       <form v-else-if="operation" class="grid gap-3" @submit.prevent="confirm">
         <p>{{ operations[operation.action] }} · {{ job.title }}</p>
@@ -282,25 +288,27 @@ const operations = {
           </p>
           <label class="grid gap-1 text-sm">
             Stornierung begründen
-            <Textarea v-model="reason" minlength="5" maxlength="1000" required />
+            <UTextarea v-model="reason" minlength="5" maxlength="1000" required class="w-full" />
           </label>
           <div v-if="canOfferBlock" class="grid gap-1">
-            <Checkbox v-model="blockCompany"
-              >Lehrkraft zusätzlich für weitere Kurse dieses Unternehmens sperren</Checkbox
-            >
+            <UCheckbox
+              v-model="blockCompany"
+              label="Lehrkraft zusätzlich für weitere Kurse dieses Unternehmens sperren"
+            />
             <p class="text-xs text-muted-foreground">Es wird kein separater Sperrgrund gespeichert.</p>
           </div>
         </template>
         <p v-if="operation.action === 'dispatch'">
           {{ data.options?.classes.find((item) => item.id === classId)?.name || 'Keine Klasse' }}
         </p>
-        <Button
+        <UButton
           type="submit"
           :disabled="busy || (operation.action === 'cancel' && reason.trim().length < 5)"
-          :variant="operation.action === 'cancel' ? 'destructive' : 'default'"
-          >{{ operations[operation.action] }}</Button
+          :color="operation.action === 'cancel' ? 'error' : 'primary'"
+          variant="solid"
+          >{{ operations[operation.action] }}</UButton
         >
-        <Button variant="outline" :disabled="busy" @click="reset">Abbrechen</Button>
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="reset">Abbrechen</UButton>
       </form>
       <JobStaffingOverview
         v-else
@@ -319,7 +327,7 @@ const operations = {
         @block="requestBlock"
         @retry="retry++"
       />
-      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+      <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     </template>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

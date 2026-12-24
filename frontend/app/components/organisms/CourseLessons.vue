@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref, watch } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { lessonText, type Curriculum } from '~/lib/course-studio'
 import type { CourseResource } from '~/lib/course-workspace'
 import { downloadable } from '~/lib/course-workspace'
+import { fromSelectValue, selectItem } from '~/lib/select-items'
 import { readStorageJson, writeStorageJson } from '~/lib/storage'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 defineEmits<{ download: [id: string] }>()
 const props = defineProps<{
   data: Curriculum
@@ -16,6 +14,7 @@ const props = defineProps<{
   storageKey?: string
 }>()
 const modules = computed(() => props.data.modules.filter((row) => !row.archived))
+const moduleItems = computed(() => modules.value.map((row) => selectItem(row.title, row.id)))
 const selected = ref('')
 const active = computed(() => modules.value.find((row) => row.id === selected.value) ?? modules.value[0])
 const lessons = computed(() => active.value?.lessons.filter((lesson) => !lesson.archived) ?? [])
@@ -52,13 +51,16 @@ watch(
   <template v-else>
     <label v-if="modules.length > 1" class="grid gap-1 text-sm">
       <span class="font-medium">Modul</span>
-      <Select :model-value="active.id" @update:model-value="selected = $event ?? ''">
-        <option v-for="row in modules" :key="row.id" :value="row.id">{{ row.title }}</option>
-      </Select>
+      <USelect
+        :model-value="active.id"
+        :items="moduleItems"
+        class="w-full"
+        @update:model-value="selected = fromSelectValue($event)"
+      />
     </label>
     <h4 v-else class="font-semibold">{{ active.title }}</h4>
     <p class="whitespace-pre-wrap">{{ active.description }}</p>
-    <Disclosure v-for="lesson in lessons" :key="lesson.id" class="min-w-0" trigger-class="font-medium">
+    <PortalDisclosure v-for="lesson in lessons" :key="lesson.id" class="min-w-0" trigger-class="font-medium">
       <template #summary>{{ lesson.title }} · {{ lesson.duration_minutes }} Min.</template>
       <div class="mt-3 grid gap-2">
         <p class="whitespace-pre-wrap text-muted-foreground">{{ lesson.objectives }}</p>
@@ -69,24 +71,28 @@ watch(
           class="rounded-md border bg-muted p-3 whitespace-pre-wrap"
         >
           <p class="font-medium">{{ block.title }}</p>
-          <Checkbox v-if="block.kind === 'checklist'" v-model="checked[lesson.id + block.id]">{{
-            block.text
-          }}</Checkbox>
+          <UCheckbox
+            v-if="block.kind === 'checklist'"
+            :model-value="Boolean(checked[lesson.id + block.id])"
+            :label="block.text"
+            @update:model-value="checked[lesson.id + block.id] = $event === true"
+          />
           <p v-else>{{ block.text }}</p>
-          <Disclosure v-if="block.kind === 'practice' && block.answer" label="Lösung anzeigen">
+          <PortalDisclosure v-if="block.kind === 'practice' && block.answer" label="Lösung anzeigen">
             {{ block.answer }}
-          </Disclosure>
+          </PortalDisclosure>
         </div>
-        <Button
+        <UButton
           v-for="file in files.filter((item) => lesson.material_ids?.includes(item.id) && downloadable(item))"
           :key="file.id"
+          color="neutral"
           variant="outline"
           class="justify-self-start"
           :disabled="busy"
           @click="$emit('download', file.id)"
-          >{{ file.name }}</Button
+          >{{ file.name }}</UButton
         >
       </div>
-    </Disclosure>
+    </PortalDisclosure>
   </template>
 </template>

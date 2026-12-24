@@ -3,16 +3,22 @@ import { ref, watch, computed } from 'vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { splitSnapshot, splitAdjustment, saveSplit, type SplitDraft } from '~/lib/job-split'
 import { money } from '~/lib/finance'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Select from '~/components/ui/Select.vue'
+import { selectItem, type PortalSelectItem } from '~/lib/select-items'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ jobId: string; claimId: string }>()
 const emit = defineEmits<{ saved: [] }>()
+const splitModeItems: PortalSelectItem[] = [
+  selectItem('Honorar direkt', 'net'),
+  selectItem('Plattformanteil in Prozent', 'percent'),
+  selectItem('Fester Plattformanteil', 'fixed'),
+]
 const open = ref(false),
   draft = ref<SplitDraft>(),
   checked = ref(false)
+function onModeChange(value: unknown) {
+  if (!draft.value || (value !== 'net' && value !== 'percent' && value !== 'fixed')) return
+  draft.value.mode = value
+}
 const { run, state, retry, data, error, busy } = useScopedAction(
   () => (open.value ? props.jobId + props.claimId : undefined),
   (rpc) => splitSnapshot(rpc, props.jobId, props.claimId),
@@ -56,7 +62,9 @@ function save() {
 }
 </script>
 <template>
-  <Button v-if="!open" variant="outline" @click="open = true">Honoraraufteilung korrigieren</Button>
+  <UButton v-if="!open" color="neutral" variant="outline" @click="open = true"
+    >Honoraraufteilung korrigieren</UButton
+  >
   <section v-else class="space-y-2 border-t pt-3">
     <h4 class="font-medium">Honoraraufteilung korrigieren</h4>
     <p>Der vereinbarte Kundenpreis bleibt unverändert. Die Korrektur wird dokumentiert.</p>
@@ -67,21 +75,26 @@ function save() {
         {{ money(data.netTotal, data.gross.currency) }}
       </p>
       <label class="block"
-        >Berechnung<Select v-model="draft.mode"
-          ><option value="net">Honorar direkt</option>
-          <option value="percent">Plattformanteil in Prozent</option>
-          <option value="fixed">Fester Plattformanteil</option></Select
-        ></label
-      >
+        >Berechnung<USelect
+          :model-value="draft.mode"
+          :items="splitModeItems"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+          @update:model-value="onModeChange"
+      /></label>
       <template v-if="draft.mode === 'net'">
         <label v-if="!data.fixed" class="block"
-          >Satz je Einheit<Input v-model="draft.rate" inputmode="decimal"
+          >Satz je Einheit<UInput v-model="draft.rate" class="w-full" inputmode="decimal"
         /></label>
-        <label class="block">Gesamthonorar<Input v-model="draft.total" inputmode="decimal" /></label>
+        <label class="block"
+          >Gesamthonorar<UInput v-model="draft.total" class="w-full" inputmode="decimal"
+        /></label>
       </template>
       <label v-else class="block"
-        >Plattformanteil ({{ draft.mode === 'percent' ? '%' : data.gross.currency }})<Input
+        >Plattformanteil ({{ draft.mode === 'percent' ? '%' : data.gross.currency }})<UInput
           v-model="draft.share"
+          class="w-full"
           inputmode="decimal"
       /></label>
       <p v-if="quote">
@@ -90,14 +103,14 @@ function save() {
       </p>
       <p v-else>Das Honorar muss positiv sein und darf den Kundenpreis nicht übersteigen.</p>
       <label class="block"
-        >Grund der Korrektur<Textarea v-model="draft.reason" minlength="5" maxlength="2000"
+        >Grund der Korrektur<UTextarea v-model="draft.reason" class="w-full" :minlength="5" :maxlength="2000"
       /></label>
       <p v-if="error" role="alert">{{ error }}</p>
-      <Button v-if="!checked" :disabled="!changed || draft.reason.trim().length < 5" @click="checked = true"
-        >Korrektur prüfen</Button
+      <UButton v-if="!checked" :disabled="!changed || draft.reason.trim().length < 5" @click="checked = true"
+        >Korrektur prüfen</UButton
       >
-      <Button v-else @click="save">Korrektur bestätigen</Button>
+      <UButton v-else @click="save">Korrektur bestätigen</UButton>
     </fieldset>
-    <Button variant="outline" :disabled="busy" @click="open = false">Abbrechen</Button>
+    <UButton color="neutral" variant="outline" :disabled="busy" @click="open = false">Abbrechen</UButton>
   </section>
 </template>

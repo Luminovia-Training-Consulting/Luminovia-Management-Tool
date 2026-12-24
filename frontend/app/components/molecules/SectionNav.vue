@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Component, HTMLAttributes } from 'vue'
+import type { HTMLAttributes } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { toneClass, type Tone } from '~/lib/tones'
 import { cn } from '~/lib/utils'
@@ -8,7 +8,7 @@ export type SectionNavItem = {
   key: string
   label: string
   to: RouteLocationRaw
-  icon?: Component
+  icon?: string
   /** Palette tone of the icon chip and the selected state. */
   tone?: Tone
   current?: boolean
@@ -55,7 +55,7 @@ const props = defineProps<{
             item.current ? 'bg-tone/25 text-tone' : 'bg-tone/10 text-tone/80 group-hover:text-tone',
           )
         "
-        ><component :is="item.icon" class="size-4" aria-hidden="true"
+        ><UIcon :name="item.icon" class="size-4" aria-hidden="true"
       /></span>
       <span class="truncate">{{ item.label }}</span>
       <span

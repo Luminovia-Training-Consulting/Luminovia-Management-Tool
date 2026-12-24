@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import { Download, FileText, Trash2 } from 'lucide-vue-next'
-import Button from '~/components/ui/Button.vue'
-import Badge from '~/components/ui/Badge.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import type { ProfileFile } from '~/lib/profile'
 
@@ -27,30 +24,33 @@ function statusLabel(status: string) {
   <ul v-else class="divide-y">
     <li v-for="file in files" :key="file.id" class="py-2">
       <div class="flex items-center gap-2">
-        <FileText class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span class="min-w-0 flex-1 wrap-anywhere text-sm">{{ file.original_name }}</span>
-        <Button
+        <UButton
           v-if="file.status === 'clean' && file.current_version_id"
+          color="neutral"
           variant="outline"
-          size="icon"
+          size="sm"
+          square
+          icon="i-lucide-download"
+          class="min-h-11 size-11"
           :aria-label="file.original_name + ' herunterladen'"
           :disabled="!!downloading"
           @click="$emit('download', file)"
-        >
-          <Download aria-hidden="true" />
-        </Button>
-        <Badge v-else variant="secondary">{{ statusLabel(file.status) }}</Badge>
-        <Button
+        />
+        <UBadge v-else color="neutral" variant="soft">{{ statusLabel(file.status) }}</UBadge>
+        <UButton
           v-if="deletable"
+          color="error"
           variant="ghost"
-          size="icon"
-          class="text-danger hover:bg-danger/10 hover:text-danger"
+          size="sm"
+          square
+          icon="i-lucide-trash-2"
+          class="min-h-11 size-11"
           :aria-label="file.original_name + ' löschen'"
           :disabled="!!deleting || !!downloading"
           @click="$emit('remove', file)"
-        >
-          <Trash2 aria-hidden="true" />
-        </Button>
+        />
       </div>
       <p v-if="downloadError === file.id" class="mt-2 text-sm text-danger" role="alert">
         Download fehlgeschlagen. Aktualisiere die Dateiliste und versuche es erneut.

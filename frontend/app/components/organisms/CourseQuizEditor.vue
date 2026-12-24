@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import { CheckCircle2, Circle, Plus, Trash2 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 
 export interface StaffQuizQuestion {
   prompt: string
@@ -150,10 +143,12 @@ function submit() {
   <form class="grid min-w-0 gap-4 text-sm" @submit.prevent="submit">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" class="tabular-nums"> Version {{ quiz?.version ?? 0 }} </Badge>
-        <Badge :variant="published ? 'success' : 'secondary'">
+        <UBadge color="neutral" variant="outline" class="tabular-nums">
+          Version {{ quiz?.version ?? 0 }}
+        </UBadge>
+        <UBadge :color="published ? 'success' : 'neutral'" variant="subtle">
           {{ published ? 'Veröffentlicht' : 'Entwurf' }}
-        </Badge>
+        </UBadge>
       </div>
       <span class="text-xs text-muted-foreground tabular-nums">{{ questions.length }} / 20 Fragen</span>
     </div>
@@ -162,15 +157,35 @@ function submit() {
       <div class="grid gap-3 sm:grid-cols-2">
         <label class="grid gap-1">
           <span class="font-medium">Bestehensgrenze (%)</span>
-          <Input v-model="passPercent" type="number" min="50" max="100" required />
+          <UInput
+            :model-value="passPercent"
+            type="number"
+            :min="50"
+            :max="100"
+            required
+            class="w-full"
+            @update:model-value="passPercent = String($event ?? '')"
+          />
         </label>
         <label class="grid gap-1">
           <span class="font-medium">Maximale Versuche</span>
-          <Input v-model="maxAttempts" type="number" min="1" max="10" required />
+          <UInput
+            :model-value="maxAttempts"
+            type="number"
+            :min="1"
+            :max="10"
+            required
+            class="w-full"
+            @update:model-value="maxAttempts = String($event ?? '')"
+          />
         </label>
       </div>
 
-      <Checkbox v-model="published"> Wissenscheck für Teilnehmende veröffentlichen </Checkbox>
+      <UCheckbox
+        :model-value="published"
+        label="Wissenscheck für Teilnehmende veröffentlichen"
+        @update:model-value="published = $event === true"
+      />
 
       <div
         v-for="(question, qi) in questions"
@@ -179,27 +194,28 @@ function submit() {
       >
         <div class="flex items-center justify-between gap-2">
           <strong class="font-medium">Frage {{ qi + 1 }}</strong>
-          <Button
+          <UButton
             v-if="questions.length > 1"
             type="button"
+            color="error"
             variant="ghost"
             size="sm"
-            shape="pill"
-            class="text-danger hover:bg-danger/10"
+            icon="i-lucide-trash-2"
+            class="rounded-full"
             @click="removeQuestion(qi)"
           >
-            <Trash2 class="size-3.5" aria-hidden="true" />
             Frage entfernen
-          </Button>
+          </UButton>
         </div>
 
         <label class="grid gap-1">
           <span class="text-xs font-medium text-muted-foreground">Fragetext</span>
-          <Textarea
+          <UTextarea
             v-model="question.prompt"
-            rows="2"
-            maxlength="500"
+            :rows="2"
+            :maxlength="500"
             required
+            class="w-full"
             placeholder="Frage eingeben …"
           />
         </label>
@@ -209,75 +225,94 @@ function submit() {
             >Antwortoptionen (richtige Antwort markieren)</span
           >
           <div v-for="(_, oi) in question.options" :key="oi" class="flex items-center gap-2">
-            <Button
+            <UButton
               type="button"
-              size="icon"
-              shape="pill"
-              :variant="question.correct === oi ? 'tinted' : 'outline'"
-              class="size-8 shrink-0"
+              square
+              size="sm"
+              :color="question.correct === oi ? 'primary' : 'neutral'"
+              :variant="question.correct === oi ? 'soft' : 'outline'"
+              class="size-8 min-h-8 shrink-0 rounded-full"
               :aria-label="`Option ${oi + 1} als richtig markieren`"
               :aria-pressed="question.correct === oi"
               @click="setCorrect(qi, oi)"
             >
-              <CheckCircle2 v-if="question.correct === oi" class="size-4 text-primary" aria-hidden="true" />
-              <Circle v-else class="size-4 text-muted-foreground" aria-hidden="true" />
-            </Button>
-            <Input
-              v-model="question.options[oi]"
+              <UIcon
+                v-if="question.correct === oi"
+                name="i-lucide-circle-check"
+                class="size-4 text-primary"
+                aria-hidden="true"
+              />
+              <UIcon v-else name="i-lucide-circle" class="size-4 text-muted-foreground" aria-hidden="true" />
+            </UButton>
+            <UInput
+              :model-value="question.options[oi] ?? ''"
               class="min-w-0 flex-1"
-              maxlength="300"
+              :maxlength="300"
               required
               :placeholder="`Option ${oi + 1}`"
+              @update:model-value="question.options[oi] = String($event ?? '')"
             />
-            <Button
+            <UButton
               v-if="question.options.length > 2"
               type="button"
+              color="neutral"
               variant="ghost"
-              size="icon"
-              shape="pill"
-              class="size-8 shrink-0 text-muted-foreground hover:text-danger"
+              square
+              size="sm"
+              icon="i-lucide-trash-2"
+              class="size-8 min-h-8 shrink-0 rounded-full text-muted-foreground hover:text-danger"
               :aria-label="`Option ${oi + 1} entfernen`"
               @click="removeOption(qi, oi)"
-            >
-              <Trash2 class="size-3.5" aria-hidden="true" />
-            </Button>
+            />
           </div>
-          <Button
+          <UButton
             v-if="question.options.length < 6"
             type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
-            class="justify-self-start"
+            icon="i-lucide-plus"
+            class="justify-self-start rounded-full"
             @click="addOption(qi)"
           >
-            <Plus class="size-3.5" aria-hidden="true" />
             Option hinzufügen
-          </Button>
+          </UButton>
         </div>
       </div>
 
-      <Button
+      <UButton
         v-if="questions.length < 20"
         type="button"
+        color="neutral"
         variant="outline"
-        shape="pill"
-        class="justify-self-start"
+        icon="i-lucide-plus"
+        class="justify-self-start rounded-full"
         @click="addQuestion"
       >
-        <Plus class="size-4" aria-hidden="true" />
         Frage hinzufügen
-      </Button>
+      </UButton>
     </fieldset>
 
-    <Alert v-if="validationError" tone="warning">{{ validationError }}</Alert>
+    <UAlert
+      v-if="validationError"
+      color="warning"
+      variant="subtle"
+      role="status"
+      :description="validationError"
+    />
 
     <div class="flex flex-wrap justify-end gap-2">
-      <Button type="submit" shape="pill" :disabled="busy || disabled || !!validationError">
+      <UButton
+        type="submit"
+        color="primary"
+        variant="solid"
+        class="rounded-full"
+        :disabled="busy || disabled || !!validationError"
+      >
         {{
           busy ? 'Wird gespeichert …' : published ? 'Quiz speichern & veröffentlichen' : 'Entwurf speichern'
         }}
-      </Button>
+      </UButton>
     </div>
   </form>
 </template>

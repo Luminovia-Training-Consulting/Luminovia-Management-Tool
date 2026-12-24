@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { FileSignature, KeyRound, MoreHorizontal, ShieldCheck, Trash2, UserPen } from 'lucide-vue-next'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed } from 'vue'
-import Button from '~/components/ui/Button.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 
 const props = defineProps<{
   personId: string
@@ -31,38 +29,6 @@ const isSecondaryEditing = computed(
     props.editing === 'takeover-' + props.personId,
 )
 
-const menuItems = computed<MenuActionItem[]>(() => {
-  const items: MenuActionItem[] = []
-  if (props.canEditProfile) {
-    items.push({ key: 'profile', label: 'Profil bearbeiten', icon: UserPen, disabled: props.blocked })
-  }
-  if (props.canManageTakeover) {
-    items.push({ key: 'takeover', label: 'Buchungsausnahme', icon: ShieldCheck, disabled: props.blocked })
-  }
-  if (props.canManageContracts) {
-    items.push({
-      key: 'contracts',
-      label: 'Verträge verwalten',
-      icon: FileSignature,
-      disabled: props.blocked,
-    })
-  }
-  if (props.canEditApi) {
-    items.push({ key: 'api', label: 'API-Zugriff', icon: KeyRound, disabled: props.blocked })
-  }
-  if (props.canDeleteAccount) {
-    items.push({
-      key: 'delete',
-      label: 'Account endgültig löschen',
-      icon: Trash2,
-      destructive: true,
-      separatorBefore: items.length > 0,
-      disabled: props.blocked,
-    })
-  }
-  return items
-})
-
 function onSelect(key: string) {
   switch (key) {
     case 'profile':
@@ -86,6 +52,56 @@ function onSelect(key: string) {
       return
   }
 }
+
+const menuItems = computed<DropdownMenuItem[][]>(() => {
+  const primary: DropdownMenuItem[] = []
+  if (props.canEditProfile) {
+    primary.push({
+      label: 'Profil bearbeiten',
+      icon: 'i-lucide-user-pen',
+      disabled: props.blocked,
+      onSelect: () => onSelect('profile'),
+    })
+  }
+  if (props.canManageTakeover) {
+    primary.push({
+      label: 'Buchungsausnahme',
+      icon: 'i-lucide-shield-check',
+      disabled: props.blocked,
+      onSelect: () => onSelect('takeover'),
+    })
+  }
+  if (props.canManageContracts) {
+    primary.push({
+      label: 'Verträge verwalten',
+      icon: 'i-lucide-file-signature',
+      disabled: props.blocked,
+      onSelect: () => onSelect('contracts'),
+    })
+  }
+  if (props.canEditApi) {
+    primary.push({
+      label: 'API-Zugriff',
+      icon: 'i-lucide-key-round',
+      disabled: props.blocked,
+      onSelect: () => onSelect('api'),
+    })
+  }
+  const groups: DropdownMenuItem[][] = []
+  if (primary.length) groups.push(primary)
+  if (props.canDeleteAccount) {
+    groups.push([
+      {
+        label: 'Account endgültig löschen',
+        icon: 'i-lucide-trash-2',
+        color: 'error',
+        disabled: props.blocked,
+        onSelect: () => onSelect('delete'),
+      },
+    ])
+  }
+  return groups
+})
 </script>
 
 <template>
@@ -93,31 +109,39 @@ function onSelect(key: string) {
     v-if="canEditRoles || isSecondaryEditing || menuItems.length"
     class="flex flex-wrap items-center gap-2 px-5 pb-4"
   >
-    <Button
+    <UButton
       v-if="canEditRoles"
+      color="neutral"
       variant="outline"
       size="sm"
-      shape="pill"
+      class="rounded-full"
       :disabled="blocked"
       @click="emit('toggle-edit', editing === personId ? '' : personId)"
-      >{{ editing === personId ? 'Rollen schließen' : 'Rollen bearbeiten' }}</Button
+      >{{ editing === personId ? 'Rollen schließen' : 'Rollen bearbeiten' }}</UButton
     >
-    <Button
+    <UButton
       v-if="isSecondaryEditing"
+      color="neutral"
       variant="ghost"
       size="sm"
-      shape="pill"
+      class="rounded-full"
       :disabled="blocked"
       @click="emit('toggle-edit', '')"
-      >Bearbeitung schließen</Button
+      >Bearbeitung schließen</UButton
     >
-    <DropdownMenu v-if="menuItems.length" :items="menuItems" @select="onSelect">
-      <template #trigger>
-        <Button variant="outline" size="sm" shape="pill" aria-label="Weitere Aktionen" :disabled="blocked">
-          <MoreHorizontal class="size-4" aria-hidden="true" />
-          Weitere Aktionen
-        </Button>
-      </template>
-    </DropdownMenu>
+    <UDropdownMenu v-if="menuItems.length" :items="menuItems" :content="{ align: 'end', sideOffset: 6 }">
+      <UButton
+        type="button"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="rounded-full"
+        icon="i-lucide-more-horizontal"
+        aria-label="Weitere Aktionen"
+        :disabled="blocked"
+      >
+        Weitere Aktionen
+      </UButton>
+    </UDropdownMenu>
   </div>
 </template>

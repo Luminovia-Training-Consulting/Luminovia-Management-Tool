@@ -1,17 +1,11 @@
 <script setup lang="ts">
-import { Download } from 'lucide-vue-next'
 import { addMonths, endOfMonth, format, startOfMonth } from 'date-fns'
 import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { parseCivilDate, validZone } from '../../../shared/courses/instants'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { exportCalendar, importCalendar, parseImport, type CalendarPreview } from '~/lib/agenda-tools'
@@ -233,32 +227,54 @@ async function run(action: 'export' | 'read' | 'import', file?: File) {
   <fieldset :disabled="busy" class="grid min-w-0 gap-3 text-sm">
     <p>Zeitzone · {{ zone }}</p>
     <div class="flex flex-wrap gap-2">
-      <Button type="button" size="sm" variant="outline" shape="pill" @click="setMonthPreset(0)">
+      <UButton
+        type="button"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+        @click="setMonthPreset(0)"
+      >
         Aktueller Monat
-      </Button>
-      <Button type="button" size="sm" variant="outline" shape="pill" @click="setMonthPreset(1)">
+      </UButton>
+      <UButton
+        type="button"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        class="rounded-full"
+        @click="setMonthPreset(1)"
+      >
         Nächster Monat
-      </Button>
+      </UButton>
     </div>
-    <label>Von<Input v-model="from" type="date" required /></label>
-    <label>Bis einschließlich<Input v-model="to" type="date" required /></label>
-    <Alert v-if="rangeInvalidMessage" tone="warning">{{ rangeInvalidMessage }}</Alert>
+    <label class="grid gap-1">Von<UInput v-model="from" type="date" required class="w-full" /></label>
+    <label class="grid gap-1"
+      >Bis einschließlich<UInput v-model="to" type="date" required class="w-full"
+    /></label>
+    <UAlert
+      v-if="rangeInvalidMessage"
+      color="warning"
+      variant="subtle"
+      role="status"
+      :description="rangeInvalidMessage"
+    />
     <h3 class="border-t pt-3 font-semibold">Kalender exportieren</h3>
     <p>Der Export umfasst bis zu 500 Termine innerhalb eines Monats.</p>
-    <Checkbox v-model="personal">Private Termine einschließen</Checkbox>
+    <UCheckbox v-model="personal" label="Private Termine einschließen" />
     <ExportButton format="ics" :disabled="!!rangeInvalidMessage" @click="run('export')">
       ICS herunterladen
     </ExportButton>
     <h3 class="border-t pt-3 font-semibold">Private Termine importieren</h3>
-    <FilePicker
+    <PortalFilePicker
       label="ICS oder JSON auswählen"
       accept=".ics,.json"
       :disabled="!!rangeInvalidMessage"
       @select="run('read', $event)"
     />
-    <Alert v-if="busy" tone="info">Verarbeitung läuft …</Alert>
-    <Alert v-if="message" tone="success">{{ message }}</Alert>
-    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+    <UAlert v-if="busy" color="info" variant="subtle" role="status" description="Verarbeitung läuft …" />
+    <UAlert v-if="message" color="success" variant="subtle" role="status" :description="message" />
+    <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     <template v-if="preview">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
@@ -266,18 +282,27 @@ async function run(action: 'export' | 'read' | 'import', file?: File) {
             Vorschau · {{ selectedEvents.length }} von {{ preview.p_events.length }}
             {{ preview.p_events.length === 1 ? 'Termin' : 'Termine' }} ausgewählt
           </p>
-          <Badge v-if="overlappingUids.size" variant="warning" class="tabular-nums">
+          <UBadge v-if="overlappingUids.size" color="warning" variant="subtle" class="tabular-nums">
             {{ overlappingUids.size }} Überschneidungen
-          </Badge>
+          </UBadge>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant="outline" shape="pill" @click="exportPreviewCsv">
-            <Download class="size-3.5" aria-hidden="true" />
+          <UButton
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportPreviewCsv"
+          >
             Vorschau CSV
-          </Button>
-          <Checkbox :model-value="allSelected" @update:model-value="toggleAllUids(Boolean($event))">
-            Alle auswählen
-          </Checkbox>
+          </UButton>
+          <UCheckbox
+            :model-value="allSelected"
+            label="Alle auswählen"
+            @update:model-value="toggleAllUids($event === true)"
+          />
         </div>
       </div>
       <SearchField
@@ -293,17 +318,19 @@ async function run(action: 'export' | 'read' | 'import', file?: File) {
           class="flex items-start gap-2.5 py-2 wrap-anywhere"
         >
           <span class="mt-0.5 shrink-0" @pointerdown="nextShiftKey = $event.shiftKey">
-            <Checkbox
+            <UCheckbox
               :model-value="selectedUids.has(row.uid)"
               :aria-label="row.title + ' importieren'"
               class="min-h-6 gap-0"
-              @update:model-value="toggleUid(row.uid, Boolean($event))"
+              @update:model-value="toggleUid(row.uid, $event === true)"
             />
           </span>
           <div class="grid min-w-0 flex-1 gap-0.5">
             <div class="flex flex-wrap items-center gap-2">
               <strong>{{ row.title }}</strong>
-              <Badge v-if="overlappingUids.has(row.uid)" variant="warning">Überschneidung</Badge>
+              <UBadge v-if="overlappingUids.has(row.uid)" color="warning" variant="subtle"
+                >Überschneidung</UBadge
+              >
             </div>
             <span class="tabular-nums">
               {{ courseTime(row.starts_at, row.time_zone) }} – {{ courseTime(row.ends_at, row.time_zone) }} ·
@@ -313,10 +340,10 @@ async function run(action: 'export' | 'read' | 'import', file?: File) {
           </div>
         </li>
       </ul>
-      <Button :disabled="!selectedEvents.length" @click="run('import')">
+      <UButton color="primary" variant="solid" :disabled="!selectedEvents.length" @click="run('import')">
         Ausgewählte Termine importieren ({{ selectedEvents.length }})
-      </Button>
-      <Button variant="outline" @click="reset">Abbrechen</Button>
+      </UButton>
+      <UButton color="neutral" variant="outline" @click="reset">Abbrechen</UButton>
     </template>
   </fieldset>
 </template>

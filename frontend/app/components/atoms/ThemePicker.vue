@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Monitor, Moon, Sun } from 'lucide-vue-next'
-import ToggleGroup from '~/components/ui/ToggleGroup.vue'
+import PortalToggleGroup from '~/components/atoms/PortalToggleGroup.vue'
 import { pickText, type AppLocale } from '~/lib/i18n'
 
 type Theme = 'light' | 'dark' | 'system'
@@ -13,9 +12,9 @@ const emit = defineEmits<{ 'update:modelValue': [value: Theme] }>()
 const choices = computed(
   () =>
     [
-      { value: 'light', label: pickText(props.locale, 'Hell', 'Light'), icon: Sun },
-      { value: 'dark', label: pickText(props.locale, 'Dunkel', 'Dark'), icon: Moon },
-      { value: 'system', label: pickText(props.locale, 'System', 'System'), icon: Monitor },
+      { value: 'light', label: pickText(props.locale, 'Hell', 'Light'), icon: 'i-lucide-sun' },
+      { value: 'dark', label: pickText(props.locale, 'Dunkel', 'Dark'), icon: 'i-lucide-moon' },
+      { value: 'system', label: pickText(props.locale, 'System', 'System'), icon: 'i-lucide-monitor' },
     ] as const,
 )
 
@@ -25,7 +24,7 @@ function select(value: unknown) {
 </script>
 
 <template>
-  <ToggleGroup
+  <PortalToggleGroup
     type="single"
     :model-value="modelValue"
     :items="choices"

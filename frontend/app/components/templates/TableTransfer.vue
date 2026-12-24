@@ -1,13 +1,9 @@
 <script setup lang="ts" generic="T extends TablePayload">
+import type { TableColumn } from '@nuxt/ui'
 import { computed, defineComponent, h, ref, shallowRef } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import DataTable from '~/components/ui/DataTable.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import {
   downloadTable,
@@ -35,7 +31,7 @@ const BodyHost = defineComponent({
       hostProps.inDialog
         ? h('div', { class: 'grid min-w-0 gap-3 text-sm' }, slots.default?.())
         : h(
-            Disclosure,
+            PortalDisclosure,
             { class: 'text-sm', triggerClass: 'font-medium' },
             {
               summary: () => hostProps.label,
@@ -215,22 +211,62 @@ function download(format: TableFormat, pending = false) {
     ),
   )
 }
+
+const previewColumns = computed<TableColumn<TableRow<T>>[]>(() => [
+  {
+    id: 'select',
+    header: 'Ausw.',
+    meta: { class: { th: 'w-10 px-3 py-2', td: 'px-3 py-2' } },
+  },
+  {
+    accessorKey: 'rowNumber',
+    header: 'Zeile',
+    meta: { class: { th: 'px-3 py-2', td: 'px-3 py-2 font-mono tabular-nums text-foreground' } },
+  },
+  {
+    id: 'status',
+    header: 'Status',
+    meta: { class: { th: 'px-3 py-2', td: 'px-3 py-2 whitespace-nowrap' } },
+  },
+  ...props.headers.map((header, i): TableColumn<TableRow<T>> => ({
+    id: `col-${i}`,
+    header,
+    cell: ({ row }) => row.original.columns[i] || '–',
+    meta: {
+      class: {
+        th: 'px-3 py-2 whitespace-nowrap',
+        td: 'max-w-52 px-3 py-2 whitespace-pre-wrap wrap-anywhere text-foreground',
+      },
+    },
+  })),
+])
+
+const tableUi = {
+  root: 'max-h-72 w-full min-w-0 overflow-auto rounded-2xl border border-hairline bg-card shadow-2xs',
+  base: 'w-full border-collapse text-left text-sm',
+  thead: 'bg-surface-muted/60',
+  tbody:
+    'divide-y divide-hairline/70 [&>tr]:align-top [&>tr]:text-xs [&>tr]:transition-colors [&>tr:hover]:bg-surface-muted/40',
+  th: 'px-3 py-2 font-display text-xs font-semibold tracking-wider text-muted-foreground uppercase',
+  td: 'px-3 py-2 text-xs text-foreground',
+}
 </script>
 <template>
   <BodyHost :in-dialog="Boolean(inDialog)" :label="label">
     <slot :busy="busy" :run="run" />
     <div class="flex flex-wrap gap-2">
-      <Button
+      <UButton
         v-for="format in ['csv', 'xlsx'] as const"
         :key="format"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="download(format)"
-        >{{ format.toUpperCase() }}-Vorlage</Button
+        >{{ format.toUpperCase() }}-Vorlage</UButton
       >
     </div>
-    <FilePicker
+    <PortalFilePicker
       label="JSON, CSV oder XLSX zur Prüfung auswählen"
       accept=".json,.csv,.xlsx"
       :disabled="busy"
@@ -251,94 +287,104 @@ function download(format: TableFormat, pending = false) {
           placeholder="Zeilennummer oder Zellwert suchen"
           :disabled="busy"
         />
-        <Button
+        <UButton
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy || !selectableFilteredRows.length"
           @click="selectAllFiltered"
         >
           Alle auswählen
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="selectedKeys.length"
           size="sm"
+          color="neutral"
           variant="ghost"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="clearSelection"
         >
           Auswahl aufheben
-        </Button>
+        </UButton>
       </div>
-      <Checkbox v-model="skipInvalidOnBatch" :disabled="busy"> Fehlerhafte Zeilen überspringen </Checkbox>
-      <DataTable v-if="filteredPreview.length" caption="Importvorschau" class="max-h-72 overflow-y-auto">
-        <thead>
-          <tr>
-            <th class="w-10 px-3 py-2">Ausw.</th>
-            <th class="px-3 py-2">Zeile</th>
-            <th class="px-3 py-2">Status</th>
-            <th v-for="header in headers" :key="header" class="px-3 py-2 whitespace-nowrap">
-              {{ header }}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="row in filteredPreview"
-            :key="row.key"
-            class="border-t border-hairline/70 align-top text-xs"
-          >
-            <td class="px-3 py-2">
-              <Checkbox
-                :model-value="selectedSet.has(row.key)"
-                :disabled="busy || confirmedKeys.has(row.key) || skippedKeys.has(row.key)"
-                :aria-label="'Zeile ' + row.rowNumber + ' auswählen'"
-                @update:model-value="toggleRowSelect(row.key, Boolean($event))"
-              />
-            </td>
-            <td class="px-3 py-2 font-mono tabular-nums">{{ row.rowNumber }}</td>
-            <td class="px-3 py-2 whitespace-nowrap">
-              <div class="flex flex-wrap items-center gap-1">
-                <Badge v-if="confirmedKeys.has(row.key)" variant="success">Bestätigt</Badge>
-                <Badge v-else-if="skippedKeys.has(row.key)" variant="secondary">Übersprungen</Badge>
-                <Badge v-else-if="errorKey === row.key" variant="destructive">Fehler</Badge>
-                <Badge v-else variant="outline">Offen</Badge>
-                <Badge v-if="duplicateKeys.has(row.key)" variant="warning">Duplikat</Badge>
-              </div>
-            </td>
-            <td
-              v-for="(header, i) in headers"
-              :key="header"
-              class="max-w-52 px-3 py-2 whitespace-pre-wrap wrap-anywhere"
-            >
-              {{ row.columns[i] || '–' }}
-            </td>
-          </tr>
-        </tbody>
-      </DataTable>
-      <p v-else class="text-muted-foreground">Keine Zeilen für diese Suche gefunden.</p>
+      <UCheckbox v-model="skipInvalidOnBatch" label="Fehlerhafte Zeilen überspringen" :disabled="busy" />
+      <UTable
+        :data="filteredPreview"
+        :columns="previewColumns"
+        caption="Importvorschau"
+        :get-row-id="(row) => row.key"
+        :ui="tableUi"
+      >
+        <template #select-cell="{ row }">
+          <UCheckbox
+            :model-value="selectedSet.has(row.original.key)"
+            :disabled="busy || confirmedKeys.has(row.original.key) || skippedKeys.has(row.original.key)"
+            :aria-label="'Zeile ' + row.original.rowNumber + ' auswählen'"
+            @update:model-value="toggleRowSelect(row.original.key, $event === true)"
+          />
+        </template>
+        <template #rowNumber-cell="{ row }">
+          {{ row.original.rowNumber }}
+        </template>
+        <template #status-cell="{ row }">
+          <div class="flex flex-wrap items-center gap-1">
+            <UBadge v-if="confirmedKeys.has(row.original.key)" color="success" variant="subtle">
+              Bestätigt
+            </UBadge>
+            <UBadge v-else-if="skippedKeys.has(row.original.key)" color="neutral" variant="soft">
+              Übersprungen
+            </UBadge>
+            <UBadge v-else-if="errorKey === row.original.key" color="error" variant="subtle">Fehler</UBadge>
+            <UBadge v-else color="neutral" variant="outline">Offen</UBadge>
+            <UBadge v-if="duplicateKeys.has(row.original.key)" color="warning" variant="subtle">
+              Duplikat
+            </UBadge>
+          </div>
+        </template>
+        <template #empty>Keine Zeilen für diese Suche gefunden.</template>
+      </UTable>
       <div class="flex flex-wrap gap-2">
-        <Button
+        <UButton
           v-for="format in ['json', 'xlsx', 'csv'] as const"
           :key="format"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy || !exportableOpenRows.length"
           @click="download(format, true)"
-          >Offene Zeilen als {{ format.toUpperCase() }}</Button
+          >Offene Zeilen als {{ format.toUpperCase() }}</UButton
         >
-        <Button v-if="errorKey" variant="outline" shape="pill" :disabled="busy" @click="skipErrorRow">
+        <UButton
+          v-if="errorKey"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="skipErrorRow"
+        >
           Zeile überspringen
-        </Button>
-        <Button shape="pill" :disabled="busy || !pendingRows.length" @click="apply">{{
+        </UButton>
+        <UButton class="rounded-full" :disabled="busy || !pendingRows.length" @click="apply">{{
           confirmedCount || skippedCount ? 'Fortsetzen' : 'Import bestätigen'
-        }}</Button>
-        <Button :disabled="busy" variant="outline" shape="pill" @click="resetPreviewState"
-          >Vorschau schließen</Button
+        }}</UButton>
+        <UButton
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="resetPreviewState"
+          >Vorschau schließen</UButton
         >
       </div>
     </template>
-    <Alert v-if="notice" :tone="noticeTone">{{ notice }}</Alert>
+    <UAlert
+      v-if="notice"
+      :color="noticeTone === 'destructive' ? 'error' : 'success'"
+      variant="subtle"
+      :role="noticeTone === 'destructive' ? 'alert' : 'status'"
+      :description="notice"
+    />
   </BodyHost>
 </template>

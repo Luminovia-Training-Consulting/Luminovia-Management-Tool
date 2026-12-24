@@ -1,13 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ReceiptText } from 'lucide-vue-next'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import EmptyState from '~/components/ui/EmptyState.vue'
-import Input from '~/components/ui/Input.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import { money } from '~/lib/finance'
 import { dueDate, invoiceQuote, type InvoiceDraft, type InvoicePDF } from '~/lib/finance-actions'
@@ -57,18 +51,25 @@ function setClaimChecked(id: string, checked: boolean) {
         class="max-h-60 divide-y divide-hairline/80 overflow-y-auto rounded-xl border border-hairline bg-surface-muted/40"
       >
         <li v-for="row in visible.slice(0, limit)" :key="row.claim_id">
-          <Checkbox
-            class="w-full px-3 py-2 transition-colors hover:bg-card/60 [&>span:last-child]:flex [&>span:last-child]:min-w-0 [&>span:last-child]:flex-1 [&>span:last-child]:items-center [&>span:last-child]:gap-2"
+          <UCheckbox
+            class="w-full px-3 py-2 transition-colors hover:bg-card/60"
+            :ui="{
+              root: 'items-center',
+              wrapper: 'min-w-0 flex-1',
+              label: 'flex min-w-0 flex-1 items-center gap-2',
+            }"
             :model-value="model.claims.includes(row.claim_id)"
             :disabled="
               !model.claims.includes(row.claim_id) &&
               ((!!quote && quote.currency !== row.currency) || model.claims.length >= 50)
             "
-            @update:model-value="setClaimChecked(row.claim_id, $event)"
+            @update:model-value="setClaimChecked(row.claim_id, $event === true)"
           >
-            <span class="min-w-0 flex-1 wrap-anywhere">{{ row.title }}</span>
-            <span class="shrink-0 tabular-nums">{{ money(row.total_amount, row.currency) }}</span>
-          </Checkbox>
+            <template #label>
+              <span class="min-w-0 flex-1 wrap-anywhere">{{ row.title }}</span>
+              <span class="shrink-0 tabular-nums">{{ money(row.total_amount, row.currency) }}</span>
+            </template>
+          </UCheckbox>
         </li>
         <li v-if="visible.length > limit" aria-hidden="true">
           <InfiniteSentinel margin="120px" @visible="limit += 25" />
@@ -78,45 +79,61 @@ function setClaimChecked(id: string, checked: boolean) {
         {{ model.claims.length }} ausgewählt · {{ money(quote.total, quote.currency) }}
       </p>
       <label class="grid gap-1 font-medium"
-        >Rechnungsnummer<Input v-model="model.number" maxlength="80" required
+        >Rechnungsnummer<UInput v-model="model.number" maxlength="80" required
       /></label>
       <label class="grid gap-1 font-medium"
-        >Rechnungsdatum<Input type="date" v-model="model.issued" required
+        >Rechnungsdatum<UInput type="date" v-model="model.issued" required
       /></label>
       <label class="grid gap-1 font-medium"
-        >Fällig am (optional)<Input type="date" v-model="model.due" :min="model.issued"
+        >Fällig am (optional)<UInput type="date" v-model="model.due" :min="model.issued"
       /></label>
       <p v-if="due" class="text-xs text-muted-foreground">
         Fälligkeit {{ due.split('-').reverse().join('.') }} · ohne Angabe 30 Kalendertage ab Rechnungsdatum
       </p>
-      <Alert v-else tone="destructive">Prüfe Rechnungsdatum und Fälligkeit.</Alert>
-      <FilePicker
+      <UAlert
+        v-else
+        color="error"
+        variant="subtle"
+        role="alert"
+        description="Prüfe Rechnungsdatum und Fälligkeit."
+      />
+      <PortalFilePicker
         label="Rechnungs-PDF auswählen"
         accept=".pdf"
         :disabled="busy"
         @select="emit('pick', $event)"
       />
-      <Alert v-if="pdf" tone="success">PDF geprüft · {{ pdf.name }}</Alert>
+      <UAlert v-if="pdf" color="success" variant="subtle" :description="'PDF geprüft · ' + pdf.name" />
       <template v-else-if="selected"
         ><p class="text-muted-foreground wrap-anywhere">{{ selected }}</p>
-        <Button variant="tinted" shape="pill" :disabled="busy" @click="emit('upload')">{{
-          uploading ? 'PDF wird geprüft …' : 'PDF hochladen'
-        }}</Button></template
+        <UButton
+          color="primary"
+          variant="soft"
+          class="rounded-full"
+          :disabled="busy"
+          @click="emit('upload')"
+          >{{ uploading ? 'PDF wird geprüft …' : 'PDF hochladen' }}</UButton
+        ></template
       >
     </fieldset>
-    <Alert v-if="!pdf" tone="info">1. PDF hochladen → 2. Rechnung verbindlich einreichen</Alert>
-    <Button
+    <UAlert
+      v-if="!pdf"
+      color="info"
+      variant="subtle"
+      description="1. PDF hochladen → 2. Rechnung verbindlich einreichen"
+    />
+    <UButton
       type="submit"
-      shape="pill"
-      class="w-full"
+      block
+      class="rounded-full"
       :disabled="busy || !pdf || !quote || !due || !model.number.trim()"
-      >Rechnung verbindlich einreichen</Button
+      >Rechnung verbindlich einreichen</UButton
     >
   </form>
-  <EmptyState
+  <UEmpty
     v-else
-    :icon="ReceiptText"
+    icon="i-lucide-receipt-text"
     title="Keine abrechenbaren Aufträge"
-    message="Aktuell gibt es keine abrechenbaren Aufträge für eine reguläre Rechnung."
+    description="Aktuell gibt es keine abrechenbaren Aufträge für eine reguläre Rechnung."
   />
 </template>

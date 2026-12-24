@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import { Download } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, defineComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import AdminAccess from '~/components/templates/AdminAccess.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import {
   activeCompanyPage,
   companyFailure,
@@ -48,6 +46,10 @@ const selectOptions = computed(() => {
   if (!current || filtered.value.some((row) => row.id === current.id)) return filtered.value
   return [current, ...filtered.value]
 })
+const companySelectItems = computed(() => [
+  selectItem('Bitte auswählen', ''),
+  ...selectOptions.value.map((company) => selectItem(company.name, company.id)),
+])
 
 function exportCompaniesCsv() {
   if (!filtered.value.length) return
@@ -144,19 +146,21 @@ const CtxBridge = defineComponent({
         description="Wähle ein aktives Unternehmen, um gesetzte Sperren (durch das Unternehmen oder die Verwaltung) einzusehen, aufzuheben oder neue Sperren zu setzen."
       >
         <template #actions>
-          <Button
+          <UButton
+            type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-download"
+            class="rounded-full"
             :disabled="loading || !filtered.length"
             @click="exportCompaniesCsv"
           >
-            <Download class="size-4" aria-hidden="true" />
             CSV exportieren
-          </Button>
+          </UButton>
         </template>
       </PageHeader>
-      <Card accent="pink" class="grid min-w-0 gap-4 rounded-2xl">
+      <UCard :class="portalCardClass({ accent: 'pink' })" :ui="{ body: 'grid min-w-0 gap-4' }">
         <SearchField
           v-model="search"
           label="Aktive Unternehmen durchsuchen"
@@ -174,12 +178,15 @@ const CtxBridge = defineComponent({
           <div class="flex flex-wrap items-end gap-3">
             <label class="grid w-full gap-1 text-sm font-medium sm:min-w-60 sm:flex-1">
               Unternehmen
-              <Select v-model="selectedId" :disabled="loading && !companies.length">
-                <option value="">Bitte auswählen</option>
-                <option v-for="company in selectOptions" :key="company.id" :value="company.id">
-                  {{ company.name }}
-                </option>
-              </Select>
+              <USelect
+                :model-value="toSelectValue(selectedId)"
+                :items="companySelectItems"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+                :disabled="loading && !companies.length"
+                @update:model-value="selectedId = fromSelectValue($event)"
+              />
             </label>
           </div>
           <p
@@ -205,7 +212,7 @@ const CtxBridge = defineComponent({
             :auto-load-blocks="true"
           />
         </template>
-      </Card>
+      </UCard>
     </div>
   </AdminAccess>
 </template>

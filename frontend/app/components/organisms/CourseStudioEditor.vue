@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import {
   actions,
   mayEdit,
@@ -15,11 +15,7 @@ import {
   type StudioChange,
 } from '~/lib/course-studio'
 import type { CourseWorkspace } from '~/lib/course-workspace'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 const props = defineProps<{ room: CourseWorkspace; data: Studio }>()
 const emit = defineEmits<{ change: [action: StudioChange] }>()
 const initial = shallowRef<Curriculum>(props.data.draft_content ?? props.data.published_content)
@@ -44,6 +40,22 @@ watch(
 )
 const active = computed(() => draft.value.modules[Number(moduleIndex.value)])
 const lesson = computed(() => active.value?.lessons[Number(lessonIndex.value)])
+const moduleItems = computed<PortalSelectItem[]>(() =>
+  draft.value.modules.map((row, i) =>
+    selectItem(`${row.title}${row.archived ? ' · Archiv' : ''}`, String(i)),
+  ),
+)
+const lessonItems = computed<PortalSelectItem[]>(() =>
+  (active.value?.lessons ?? []).map((row, i) =>
+    selectItem(`${row.title}${row.archived ? ' · Archiv' : ''}`, String(i)),
+  ),
+)
+const versionItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Bitte wählen', ''),
+  ...props.data.versions.map((version) =>
+    selectItem(`Version ${version.version} · ${version.module_count} Module`, String(version.version)),
+  ),
+])
 const duration = computed({
   get: () => String(lesson.value?.duration_minutes ?? 0),
   set: (value) => {
@@ -93,59 +105,94 @@ function addLesson() {
     <div v-if="pending" class="grid gap-2" role="group" aria-label="Änderung bestätigen">
       <p>
         {{ actions[pending.kind] }}?
-        <span v-if="pending.kind === 'restore'"
-          >Version {{ pending.source }} ersetzt den aktuellen Entwurf.</span
-        ><span v-if="pending.kind === 'schedule_publish'">{{ pending.date }} (Ortszeit)</span>
+        <span v-if="pending.kind === 'restore'">
+          Version {{ pending.source }} ersetzt den aktuellen Entwurf.
+        </span>
+        <span v-if="pending.kind === 'schedule_publish'">{{ pending.date }} (Ortszeit)</span>
       </p>
-      <Button @click="emit('change', pending)">Verbindlich bestätigen</Button
-      ><Button variant="outline" @click="pending = undefined">Abbrechen</Button>
+      <UButton @click="emit('change', pending)">Verbindlich bestätigen</UButton>
+      <UButton color="neutral" variant="outline" @click="pending = undefined">Abbrechen</UButton>
     </div>
     <template v-else>
       <fieldset class="grid min-w-0 gap-2" :disabled="!allowed('save_draft')">
-        <label v-if="draft.modules.length"
-          >Modul<Select :model-value="moduleIndex" @update:model-value="selectModule($event ?? '0')"
-            ><option v-for="(row, i) in draft.modules" :key="row.id" :value="String(i)">
-              {{ row.title }} {{ row.archived ? '· Archiv' : '' }}
-            </option></Select
-          ></label
-        >
-        <Button variant="outline" :disabled="draft.modules.length >= 40" @click="addModule"
-          >Modul ergänzen</Button
-        >
+        <label v-if="draft.modules.length">
+          Modul
+          <USelect
+            :model-value="moduleIndex"
+            :items="moduleItems"
+            value-key="value"
+            label-key="label"
+            class="w-full"
+            @update:model-value="selectModule(fromSelectValue($event) || '0')"
+          />
+        </label>
+        <UButton color="neutral" variant="outline" :disabled="draft.modules.length >= 40" @click="addModule">
+          Modul ergänzen
+        </UButton>
         <template v-if="active">
-          <label>Modultitel<Input v-model="active.title" maxlength="150" /></label>
-          <label>Beschreibung<Textarea v-model="active.description" maxlength="1000" /></label>
-          <Checkbox v-model="active.archived">Modul archivieren</Checkbox>
-          <label v-if="active.lessons.length"
-            >Lektion<Select v-model="lessonIndex"
-              ><option v-for="(row, i) in active.lessons" :key="row.id" :value="String(i)">
-                {{ row.title }} {{ row.archived ? '· Archiv' : '' }}
-              </option></Select
-            ></label
+          <label>Modultitel<UInput v-model="active.title" maxlength="150" class="w-full" /></label>
+          <label
+            >Beschreibung<UTextarea v-model="active.description" maxlength="1000" class="w-full"
+          /></label>
+          <UCheckbox
+            :model-value="Boolean(active.archived)"
+            label="Modul archivieren"
+            @update:model-value="active.archived = $event === true"
+          />
+          <label v-if="active.lessons.length">
+            Lektion
+            <USelect
+              :model-value="lessonIndex"
+              :items="lessonItems"
+              value-key="value"
+              label-key="label"
+              class="w-full"
+              @update:model-value="lessonIndex = fromSelectValue($event) || '0'"
+            />
+          </label>
+          <UButton
+            color="neutral"
+            variant="outline"
+            :disabled="active.lessons.length >= 100"
+            @click="addLesson"
           >
-          <Button variant="outline" :disabled="active.lessons.length >= 100" @click="addLesson"
-            >Lektion ergänzen</Button
-          >
+            Lektion ergänzen
+          </UButton>
           <template v-if="lesson">
-            <label>Lektionstitel<Input v-model="lesson.title" maxlength="150" /></label>
-            <label>Minuten<Input v-model="duration" type="number" min="0" max="1440" /></label>
-            <label>Lernziele<Textarea v-model="lesson.objectives" maxlength="1000" /></label>
-            <label v-if="plainLesson(lesson.body)"
-              >Inhalt<Textarea v-model="text" rows="8" maxlength="20000"
-            /></label>
+            <label>Lektionstitel<UInput v-model="lesson.title" maxlength="150" class="w-full" /></label>
+            <label>
+              Minuten
+              <UInput
+                :model-value="duration"
+                type="number"
+                min="0"
+                max="1440"
+                class="w-full"
+                @update:model-value="duration = String($event ?? '')"
+              />
+            </label>
+            <label>Lernziele<UTextarea v-model="lesson.objectives" maxlength="1000" class="w-full" /></label>
+            <label v-if="plainLesson(lesson.body)">
+              Inhalt
+              <UTextarea v-model="text" :rows="8" maxlength="20000" class="w-full" />
+            </label>
             <div v-else>
               <p class="text-muted-foreground">Formatierter Inhalt bleibt unverändert.</p>
               <p class="whitespace-pre-wrap">{{ text }}</p>
             </div>
-            <Checkbox v-model="lesson.archived">Lektion archivieren</Checkbox>
+            <UCheckbox
+              :model-value="Boolean(lesson.archived)"
+              label="Lektion archivieren"
+              @update:model-value="lesson.archived = $event === true"
+            />
           </template>
         </template>
       </fieldset>
       <template v-if="dirty">
         <p v-if="!valid" class="text-danger" role="alert">Titel, Dauer und Größe des Entwurfs prüfen.</p>
-        <Button :disabled="!valid" @click="emit('change', { kind: 'save_draft', content: draft })"
-          >Entwurf speichern</Button
-        >
+        <UButton :disabled="!valid" @click="emit('change', { kind: 'save_draft', content: draft })">
+          Entwurf speichern
+        </UButton>
       </template>
       <template v-else>
         <div class="flex flex-wrap gap-2">
@@ -158,39 +205,48 @@ function addLesson() {
               'publish',
             ] as const"
             :key="kind"
-            ><Button v-if="allowed(kind)" variant="outline" @click="pending = { kind }">{{
-              actions[kind]
-            }}</Button></template
           >
+            <UButton v-if="allowed(kind)" color="neutral" variant="outline" @click="pending = { kind }">
+              {{ actions[kind] }}
+            </UButton>
+          </template>
         </div>
-        <template v-if="allowed('schedule_publish')"
-          ><label
-            >Veröffentlichen am (Ortszeit, innerhalb eines Jahres)<Input
-              v-model="date"
-              type="datetime-local" /></label
-          ><Button
+        <template v-if="allowed('schedule_publish')">
+          <label>
+            Veröffentlichen am (Ortszeit, innerhalb eines Jahres)
+            <UInput v-model="date" type="datetime-local" class="w-full" />
+          </label>
+          <UButton
+            color="neutral"
             variant="outline"
             :disabled="!scheduled"
             @click="pending = { kind: 'schedule_publish', date }"
-            >Veröffentlichung planen</Button
-          ></template
-        >
-        <Disclosure
+          >
+            Veröffentlichung planen
+          </UButton>
+        </template>
+        <PortalDisclosure
           v-if="allowed('restore') && data.versions.length"
           label="Frühere Veröffentlichung wiederherstellen"
         >
-          <Select v-model="selected" aria-label="Frühere Version"
-            ><option value="">Bitte wählen</option>
-            <option v-for="version in data.versions" :key="version.version" :value="String(version.version)">
-              Version {{ version.version }} · {{ version.module_count }} Module
-            </option></Select
-          ><Button
+          <USelect
+            :model-value="toSelectValue(selected)"
+            :items="versionItems"
+            value-key="value"
+            label-key="label"
+            aria-label="Frühere Version"
+            class="w-full"
+            @update:model-value="selected = fromSelectValue($event)"
+          />
+          <UButton
+            color="neutral"
             variant="outline"
             :disabled="!selected"
             @click="pending = { kind: 'restore', source: Number(selected) }"
-            >Als Entwurf wiederherstellen</Button
           >
-        </Disclosure>
+            Als Entwurf wiederherstellen
+          </UButton>
+        </PortalDisclosure>
       </template>
     </template>
   </div>

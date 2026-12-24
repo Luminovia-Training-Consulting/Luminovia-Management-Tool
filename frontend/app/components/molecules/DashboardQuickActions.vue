@@ -1,31 +1,6 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
 import { computed } from 'vue'
-import {
-  ArrowRight,
-  BookMarked,
-  BookOpen,
-  BriefcaseBusiness,
-  Building2,
-  CalendarDays,
-  ChartColumn,
-  Columns3,
-  FileJson,
-  FileSignature,
-  Inbox,
-  LifeBuoy,
-  ListChecks,
-  ReceiptText,
-  ServerCog,
-  SlidersHorizontal,
-  Star,
-  UserCog,
-  UserRound,
-  Users,
-  Wallet,
-} from 'lucide-vue-next'
-import Card from '~/components/ui/Card.vue'
-import { toneAt, toneClass } from '~/lib/tones'
+import { portalCardClass, toneAt, toneClass } from '~/lib/tones'
 import { cn } from '~/lib/utils'
 
 type QuickAction = {
@@ -33,7 +8,7 @@ type QuickAction = {
   label: string
   shortLabel?: string
   description: string
-  icon: Component
+  icon: string
 }
 
 const props = withDefaults(
@@ -52,45 +27,45 @@ const companyActions = computed<QuickAction[]>(() => {
       to: '/courses',
       label: 'Kurse & Planung',
       description: 'Durchführungen und Termine verwalten',
-      icon: BookOpen,
+      icon: 'i-lucide-book-open',
     },
     {
       to: '/courses/exchange',
       label: 'ZIP/JSON Import & Export',
       description: 'Kurspakete sicher übertragen',
-      icon: FileJson,
+      icon: 'i-lucide-file-json',
     },
     {
       to: '/companies',
       label: 'Unternehmensverwaltung',
       shortLabel: 'Unternehmen',
       description: 'Dozenten, Sperren, Klassen und Teilnehmende',
-      icon: Building2,
+      icon: 'i-lucide-building-2',
     },
     {
       to: '/delivery?view=evidence',
       label: 'Leistungsnachweise',
       shortLabel: 'Nachweise',
       description: 'Durchführungen und Nachweise einsehen',
-      icon: BookMarked,
+      icon: 'i-lucide-book-marked',
     },
     {
       to: '/profile/contracts',
       label: 'Verträge',
       description: 'Rahmenverträge einsehen und hochladen',
-      icon: FileSignature,
+      icon: 'i-lucide-file-signature',
     },
     {
       to: '/client/finance/accounting',
       label: 'Finanzen',
       description: 'Abrechnungen und Auswertungen prüfen',
-      icon: Wallet,
+      icon: 'i-lucide-wallet',
     },
     {
       to: '/people',
       label: 'Dozenten & Bewertungen',
       description: 'Qualifikationen und Rückmeldungen ansehen',
-      icon: Users,
+      icon: 'i-lucide-users',
     },
   ]
   if (props.lms) {
@@ -98,14 +73,14 @@ const companyActions = computed<QuickAction[]>(() => {
       to: '/my-reviews',
       label: 'Meine Bewertungen',
       description: 'Eigene Kursbewertungen verwalten',
-      icon: Star,
+      icon: 'i-lucide-star',
     })
   }
   list.push({
     to: '/settings',
     label: 'Einstellungen',
     description: 'Konto, Ansicht und Benachrichtigungen',
-    icon: SlidersHorizontal,
+    icon: 'i-lucide-sliders-horizontal',
   })
   return list
 })
@@ -115,44 +90,44 @@ const teachingActions = computed<QuickAction[]>(() => [
     to: '/jobs',
     label: 'Stellenbörse',
     description: 'Offene Lehraufträge entdecken',
-    icon: BriefcaseBusiness,
+    icon: 'i-lucide-briefcase-business',
   },
   {
     to: '/finance?invoice=new',
     label: 'Rechnung einreichen',
     description: 'Neue Honorarrechnung erstellen',
-    icon: ReceiptText,
+    icon: 'i-lucide-receipt-text',
   },
   {
     to: '/readiness',
     label: 'Kursvorbereitung',
     description: 'Materialien und Checklisten prüfen',
-    icon: ListChecks,
+    icon: 'i-lucide-list-checks',
   },
   {
     to: props.lms ? '/delivery' : '/delivery?view=evidence',
     label: props.lms ? 'Klassenbuch' : 'Leistungsnachweise',
     shortLabel: props.lms ? undefined : 'Nachweise',
     description: props.lms ? 'Unterrichtsprotokolle signieren' : 'Durchführungen und Nachweise einsehen',
-    icon: BookMarked,
+    icon: 'i-lucide-book-marked',
   },
   {
     to: '/calendar',
     label: 'Kalender',
     description: 'Einsätze und Termine planen',
-    icon: CalendarDays,
+    icon: 'i-lucide-calendar-days',
   },
   {
     to: '/profile',
     label: 'Profil & Lebenslauf',
     description: 'Expertisen und Nachweise pflegen',
-    icon: UserRound,
+    icon: 'i-lucide-user-round',
   },
   {
     to: '/settings',
     label: 'Einstellungen',
     description: 'Konto, Ansicht und Benachrichtigungen',
-    icon: SlidersHorizontal,
+    icon: 'i-lucide-sliders-horizontal',
   },
 ])
 
@@ -162,49 +137,49 @@ const staffActions = computed<QuickAction[]>(() => [
     label: 'Verwaltungsübersicht',
     shortLabel: 'Verwaltung',
     description: 'Zentrale Steuerung für Betrieb und Verzeichnis',
-    icon: SlidersHorizontal,
+    icon: 'i-lucide-sliders-horizontal',
   },
   {
     to: '/job-board',
     label: 'Auftragsverwaltung',
     shortLabel: 'Aufträge',
     description: 'Offene, geplante und überfällige Aufträge steuern',
-    icon: Columns3,
+    icon: 'i-lucide-columns-3',
   },
   {
     to: '/enquiries',
     label: 'Kundenanfragen',
     shortLabel: 'Anfragen',
     description: 'Neue Schulungsanfragen sichten und zuweisen',
-    icon: Inbox,
+    icon: 'i-lucide-inbox',
   },
   {
     to: '/admin/accounts',
     label: 'Benutzerkonten',
     shortLabel: 'Konten',
     description: 'Rollen, Einladungen und Zugriffe pflegen',
-    icon: UserCog,
+    icon: 'i-lucide-user-cog',
   },
   {
     to: '/admin/finance',
     label: 'Finanzverwaltung',
     shortLabel: 'Finanzen',
     description: 'Rechnungen, Auszahlungen und Berichte prüfen',
-    icon: ChartColumn,
+    icon: 'i-lucide-chart-column',
   },
   {
     to: '/admin/platform/support',
     label: 'Support-Posteingang',
     shortLabel: 'Support',
     description: 'Support-Tickets bearbeiten und zuweisen',
-    icon: LifeBuoy,
+    icon: 'i-lucide-life-buoy',
   },
   {
     to: '/admin/platform',
     label: 'Plattform & E-Mail',
     shortLabel: 'Plattform',
     description: 'Zustellung, Branding und Systemstatus',
-    icon: ServerCog,
+    icon: 'i-lucide-server-cog',
   },
 ])
 
@@ -227,7 +202,10 @@ const actions = computed<QuickAction[]>(() => {
 
 <template>
   <section v-if="actions.length" aria-label="Schnellzugriffe" class="min-w-0">
-    <Card accent="blue" class="grid min-w-0 gap-3.5 p-4 sm:gap-4 sm:p-5">
+    <UCard
+      :class="portalCardClass({ accent: 'blue' })"
+      :ui="{ body: 'grid min-w-0 gap-3.5 p-4 sm:gap-4 sm:p-5' }"
+    >
       <h3 class="font-display text-lg font-semibold tracking-tight">Direkt weiter</h3>
       <div class="grid min-w-0 grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
         <NuxtLink
@@ -244,7 +222,7 @@ const actions = computed<QuickAction[]>(() => {
           <span
             class="hidden size-9 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone transition-transform duration-150 group-hover:scale-105 sm:grid"
           >
-            <component :is="item.icon" class="size-4" aria-hidden="true" />
+            <UIcon :name="item.icon" class="size-4" aria-hidden="true" />
           </span>
           <span class="grid min-w-0 flex-1 gap-0.5">
             <span class="flex min-w-0 items-center justify-between gap-1.5 sm:gap-2">
@@ -252,7 +230,8 @@ const actions = computed<QuickAction[]>(() => {
                 <span v-if="item.shortLabel" aria-hidden="true" class="sm:hidden">{{ item.shortLabel }}</span>
                 <span :class="item.shortLabel && 'max-sm:sr-only'">{{ item.label }}</span>
               </span>
-              <ArrowRight
+              <UIcon
+                name="i-lucide-arrow-right"
                 class="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-tone sm:size-4"
                 aria-hidden="true"
               />
@@ -263,6 +242,6 @@ const actions = computed<QuickAction[]>(() => {
           </span>
         </NuxtLink>
       </div>
-    </Card>
+    </UCard>
   </section>
 </template>

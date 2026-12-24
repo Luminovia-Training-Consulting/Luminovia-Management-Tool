@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { member, memberId, signInAcademy } from './academy-login'
 import { actor } from '../e2e/isolated-login'
+import { selectUiOption } from '../e2e/helpers/select'
 
 const id = '02cf61e1-98ab-41e0-b2ab-4bd33c59bc55'
 const person = 'eafc64db-de0d-44cc-af22-1318245cf84d'
@@ -116,9 +117,13 @@ test('unprivileged teacher may correct an assigned register, never manage accoun
   await page.goto('/administration')
   await expect(page.getByText('Kein Zugriff')).toBeVisible()
   await page.goto('/courses?run=' + id + '&view=course')
-  await page.getByRole('combobox', { name: 'Termin', exact: true }).selectOption(actor)
+  await selectUiOption(
+    page,
+    page.getByRole('combobox', { name: 'Termin', exact: true }),
+    /07\.06\.2024.*10:00.*12:00/,
+  )
   await page.getByRole('button', { name: 'Korrigieren', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('excused')
+  await selectUiOption(page, page.getByRole('combobox', { name: 'Status', exact: true }), 'Entschuldigt')
   await page.getByLabel('Korrekturgrund').fill('Entschuldigung erhalten')
   await page.getByRole('button', { name: 'Anwesenheit speichern' }).click()
   await expect(page.getByRole('group').filter({ hasText: 'Kim Beispiel' })).toContainText('Entschuldigt')

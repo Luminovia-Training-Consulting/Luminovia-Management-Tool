@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Check, Copy } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import { useInstallation } from '~/composables/useInstallation'
 import type { CompanyContext, Company } from '~/lib/company-directory'
@@ -12,12 +11,8 @@ import {
   type DispatchAction,
   type ClassDraft,
 } from '~/lib/company-dispatch'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
-import Input from '~/components/ui/Input.vue'
 const props = withDefaults(
   defineProps<{ ctx: CompanyContext; company: Company; autoLoad?: boolean; embedded?: boolean }>(),
   { autoLoad: false, embedded: false },
@@ -78,6 +73,15 @@ const automatic = computed(() =>
     ? current.value.contacts.find((row) => row.id === current.value?.contact_id)
     : undefined,
 )
+const contactItems = computed(() => {
+  const value = current.value
+  if (!value) return []
+  return [
+    selectItem(automatic.value ? 'Automatisch · ' + automatic.value.name : 'Kein Standardkontakt', ''),
+    ...value.contacts.map((row) => selectItem(`${row.name}${row.email ? ' · ' + row.email : ''}`, row.id)),
+    ...(automatic.value ? [selectItem('Keinen Standardkontakt verwenden', 'none')] : []),
+  ]
+})
 async function load(action?: DispatchAction) {
   if (busy.value || ctx.signal.aborted) return
   busy.value = true
@@ -145,35 +149,62 @@ onMounted(() => {
 <template>
   <section class="grid min-w-0 gap-4 text-sm" :class="embedded ? '' : 'border-t border-hairline pt-3'">
     <div class="flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="load()">{{
-        current ? 'Einstellungen aktualisieren' : lms ? 'Standardkontakt und Klassen' : 'Standardkontakt'
-      }}</Button>
+      <UButton
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="rounded-full"
+        :disabled="busy"
+        @click="load()"
+        >{{
+          current ? 'Einstellungen aktualisieren' : lms ? 'Standardkontakt und Klassen' : 'Standardkontakt'
+        }}</UButton
+      >
     </div>
-    <Alert v-if="notice" :tone="noticeTone">{{ notice }}</Alert>
+    <UAlert
+      v-if="notice"
+      :color="noticeTone === 'destructive' ? 'error' : 'success'"
+      variant="subtle"
+      :role="noticeTone === 'destructive' ? 'alert' : 'status'"
+      :description="notice"
+    />
     <template v-if="current">
       <form class="grid gap-2" @submit.prevent="load({ kind: 'select', id: contact })">
         <label class="grid gap-1 text-sm">
           <span class="font-medium">Standardkontakt für Aufträge</span>
-          <Select v-model="contact" :disabled="busy">
-            <option value="">
-              {{ automatic ? 'Automatisch · ' + automatic.name : 'Kein Standardkontakt' }}
-            </option>
-            <option v-for="row in current.contacts" :key="row.id" :value="row.id">
-              {{ row.name }} {{ row.email ? ' · ' + row.email : '' }}
-            </option>
-            <option v-if="automatic" value="none">Keinen Standardkontakt verwenden</option>
-          </Select>
+          <USelect
+            :model-value="toSelectValue(contact)"
+            :items="contactItems"
+            value-key="value"
+            label-key="label"
+            :disabled="busy"
+            class="w-full"
+            @update:model-value="contact = fromSelectValue($event)"
+          />
         </label>
         <p v-if="automatic" class="text-xs text-muted-foreground">
           Wähle die Person ausdrücklich aus, damit sie auch bei weiteren Kontakten Standard bleibt.
         </p>
         <div class="flex flex-wrap gap-2">
-          <Button type="submit" shape="pill" :disabled="busy || contact === initialContact(current)">
+          <UButton
+            type="submit"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy || contact === initialContact(current)"
+          >
             Standardkontakt speichern
-          </Button>
-          <Button v-if="!adding" variant="outline" shape="pill" :disabled="busy" @click="adding = true">
+          </UButton>
+          <UButton
+            v-if="!adding"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="adding = true"
+          >
             Neuen Standardkontakt anlegen
-          </Button>
+          </UButton>
         </div>
       </form>
       <form
@@ -183,37 +214,50 @@ onMounted(() => {
       >
         <label class="grid gap-1 text-sm">
           <span class="font-medium">Name</span>
-          <Input v-model="newContact.name" required maxlength="120" />
+          <UInput v-model="newContact.name" required maxlength="120" class="w-full" />
         </label>
         <label class="grid gap-1 text-sm">
           <span class="font-medium">E-Mail</span>
-          <Input v-model="newContact.email" type="email" maxlength="254" />
+          <UInput v-model="newContact.email" type="email" maxlength="254" class="w-full" />
         </label>
         <label class="grid gap-1 text-sm">
           <span class="font-medium">Telefon</span>
-          <Input v-model="newContact.phone" maxlength="50" />
+          <UInput v-model="newContact.phone" maxlength="50" class="w-full" />
         </label>
         <div class="flex flex-wrap gap-2">
-          <Button type="submit" shape="pill" :disabled="busy || !newContact.name.trim()"
-            >Anlegen und auswählen</Button
+          <UButton
+            type="submit"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy || !newContact.name.trim()"
+            >Anlegen und auswählen</UButton
           >
-          <Button variant="ghost" shape="pill" :disabled="busy" @click="adding = false">Abbrechen</Button>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            class="rounded-full"
+            :disabled="busy"
+            @click="adding = false"
+            >Abbrechen</UButton
+          >
         </div>
       </form>
       <template v-if="lms">
         <div class="grid gap-3 border-t border-hairline pt-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-semibold">Klassen</h3>
-            <Button
+            <UButton
               v-if="!editing"
               size="sm"
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
               :disabled="busy"
               @click="editing = { id: null, name: '', meeting_url: '' }"
             >
               Klasse anlegen
-            </Button>
+            </UButton>
           </div>
           <SearchField
             v-if="current.classes.length"
@@ -230,32 +274,33 @@ onMounted(() => {
             >
               <div class="flex min-w-0 flex-wrap items-center gap-2">
                 <span class="font-medium">{{ row.name }}</span>
-                <Badge v-if="row.meeting_url" variant="info" class="max-w-full truncate">
+                <UBadge v-if="row.meeting_url" color="info" variant="subtle" class="max-w-full truncate">
                   {{ row.meeting_url }}
-                </Badge>
+                </UBadge>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <Button
+                <UButton
                   v-if="row.meeting_url"
                   type="button"
                   size="sm"
+                  color="neutral"
                   variant="ghost"
-                  shape="pill"
+                  :icon="copiedClassId === row.id ? 'i-lucide-check' : 'i-lucide-copy'"
+                  class="rounded-full"
                   @click="copyMeetingUrl(row.id, row.meeting_url)"
                 >
-                  <Check v-if="copiedClassId === row.id" class="size-3.5" aria-hidden="true" />
-                  <Copy v-else class="size-3.5" aria-hidden="true" />
                   {{ copiedClassId === row.id ? 'Kopiert' : 'Teilnahmelink kopieren' }}
-                </Button>
-                <Button
+                </UButton>
+                <UButton
                   size="sm"
+                  color="neutral"
                   variant="outline"
-                  shape="pill"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="editing = { id: row.id, name: row.name, meeting_url: row.meeting_url ?? '' }"
                 >
                   Klasse bearbeiten
-                </Button>
+                </UButton>
               </div>
             </li>
           </ul>
@@ -267,15 +312,24 @@ onMounted(() => {
           >
             <label class="grid gap-1 text-sm">
               <span class="font-medium">Klassenname</span>
-              <Input v-model="editing.name" maxlength="100" required />
+              <UInput v-model="editing.name" maxlength="100" required class="w-full" />
             </label>
             <label class="grid gap-1 text-sm">
               <span class="font-medium">Teilnahmelink (HTTPS)</span>
-              <Input v-model="editing.meeting_url" type="url" :maxlength="maxMeetingUrlLength" />
+              <UInput
+                v-model="editing.meeting_url"
+                type="url"
+                :maxlength="maxMeetingUrlLength"
+                class="w-full"
+              />
             </label>
             <div class="flex flex-wrap gap-2">
-              <Button type="submit" :disabled="busy || !editing.name.trim()">Klasse speichern</Button>
-              <Button variant="ghost" :disabled="busy" @click="editing = undefined">Abbrechen</Button>
+              <UButton type="submit" color="primary" variant="solid" :disabled="busy || !editing.name.trim()"
+                >Klasse speichern</UButton
+              >
+              <UButton color="neutral" variant="ghost" :disabled="busy" @click="editing = undefined"
+                >Abbrechen</UButton
+              >
             </div>
           </form>
         </div>

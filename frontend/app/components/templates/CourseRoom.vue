@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
+import { portalCardClass } from '~/lib/tones'
 import { useRoute, useRuntimeConfig } from '#app'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import type { Installation } from '~/lib/installation'
@@ -148,26 +146,27 @@ async function download(id: string) {
 </script>
 <template>
   <div class="grid min-w-0 gap-4 text-sm">
-    <Card
+    <UCard
       v-if="standalone && workspace?.title"
-      accent="blue"
-      surface="hero"
-      class="grid min-w-0 gap-3 rounded-3xl p-5 sm:p-6"
+      :class="[portalCardClass({ accent: 'blue', surface: 'hero' }), 'min-w-0 rounded-3xl']"
+      :ui="{ body: 'grid min-w-0 gap-3 p-5 sm:p-6' }"
     >
       <div class="flex flex-wrap items-start justify-between gap-2">
         <h2 class="font-display text-2xl leading-tight font-semibold tracking-tight wrap-anywhere">
           {{ workspace.title }}
         </h2>
         <div class="flex flex-wrap gap-2">
-          <Badge :variant="workspace.lms ? 'success' : 'secondary'">
+          <UBadge :color="workspace.lms ? 'success' : 'neutral'" :variant="workspace.lms ? 'subtle' : 'soft'">
             {{ workspace.lms ? 'LMS aktiv' : 'Basis' }}
-          </Badge>
-          <Badge v-if="!workspace.writable" variant="warning">Lesemodus</Badge>
-          <Badge v-if="workspace.completion" variant="success">Abgeschlossen</Badge>
-          <Badge v-if="zone ?? workspace.zone" variant="neutral">{{ zone ?? workspace.zone }}</Badge>
+          </UBadge>
+          <UBadge v-if="!workspace.writable" color="warning" variant="subtle">Lesemodus</UBadge>
+          <UBadge v-if="workspace.completion" color="success" variant="subtle">Abgeschlossen</UBadge>
+          <UBadge v-if="zone ?? workspace.zone" color="neutral" variant="outline">{{
+            zone ?? workspace.zone
+          }}</UBadge>
         </div>
       </div>
-      <Disclosure
+      <PortalDisclosure
         v-if="workspace.description || workspace.syllabus"
         class="wrap-anywhere"
         trigger-class="font-semibold"
@@ -175,26 +174,35 @@ async function download(id: string) {
       >
         <p v-if="workspace.description" class="whitespace-pre-wrap">{{ workspace.description }}</p>
         <p v-if="workspace.syllabus" class="whitespace-pre-wrap">{{ workspace.syllabus }}</p>
-      </Disclosure>
-    </Card>
-    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
+      </PortalDisclosure>
+    </UCard>
+    <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
     <AsyncState v-if="workspace === undefined" :state="state" @retry="retry++" />
-    <Alert v-else-if="workspace === null" tone="info">
-      Das LMS ist für diese Installation deaktiviert. Kursdaten, Termine und Aufträge bleiben verfügbar.
-    </Alert>
+    <UAlert
+      v-else-if="workspace === null"
+      color="info"
+      variant="subtle"
+      description="Das LMS ist für diese Installation deaktiviert. Kursdaten, Termine und Aufträge bleiben verfügbar."
+    />
     <template v-else-if="section === 'lti'">
-      <Alert v-if="!workspace.lms" tone="info">
-        Das LMS ist für diesen Kurs deaktiviert. Externe Lernwerkzeuge sind nicht verfügbar.
-      </Alert>
-      <Card v-else accent="lilac" class="min-w-0 rounded-2xl">
+      <UAlert
+        v-if="!workspace.lms"
+        color="info"
+        variant="subtle"
+        description="Das LMS ist für diesen Kurs deaktiviert. Externe Lernwerkzeuge sind nicht verfügbar."
+      />
+      <UCard v-else :class="[portalCardClass({ accent: 'lilac' }), 'min-w-0']">
         <CourseLtiTools :run="run" :read-only="!workspace.writable" />
-      </Card>
+      </UCard>
     </template>
     <template v-else-if="section === 'assignments'">
-      <Alert v-if="!workspace.lms" tone="info">
-        Das LMS ist für diesen Kurs deaktiviert. Aufgaben sind nicht verfügbar.
-      </Alert>
-      <Alert
+      <UAlert
+        v-if="!workspace.lms"
+        color="info"
+        variant="subtle"
+        description="Das LMS ist für diesen Kurs deaktiviert. Aufgaben sind nicht verfügbar."
+      />
+      <UAlert
         v-else-if="
           !(
             workspace.access.staff ||
@@ -202,10 +210,10 @@ async function download(id: string) {
             (!workspace.academy && workspace.access.client)
           )
         "
-        tone="warning"
-      >
-        Kein Zugriff auf die Kursaufgaben.
-      </Alert>
+        color="warning"
+        variant="subtle"
+        description="Kein Zugriff auf die Kursaufgaben."
+      />
       <template v-else-if="ctx">
         <CourseAssignments
           :ctx="ctx"
@@ -224,10 +232,13 @@ async function download(id: string) {
       </template>
     </template>
     <template v-else-if="section === 'submissions'">
-      <Alert v-if="!workspace.lms" tone="info">
-        Das LMS ist für diesen Kurs deaktiviert. Abgaben sind nicht verfügbar.
-      </Alert>
-      <Alert
+      <UAlert
+        v-if="!workspace.lms"
+        color="info"
+        variant="subtle"
+        description="Das LMS ist für diesen Kurs deaktiviert. Abgaben sind nicht verfügbar."
+      />
+      <UAlert
         v-else-if="
           !(
             workspace.access.staff ||
@@ -235,10 +246,10 @@ async function download(id: string) {
             (!workspace.academy && workspace.access.client)
           )
         "
-        tone="warning"
-      >
-        Kein Zugriff auf die Kursabgaben.
-      </Alert>
+        color="warning"
+        variant="subtle"
+        description="Kein Zugriff auf die Kursabgaben."
+      />
       <CourseSubmissions
         v-else-if="ctx"
         :ctx="ctx"

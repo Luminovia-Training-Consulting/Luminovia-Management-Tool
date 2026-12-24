@@ -1,5 +1,6 @@
 @import './fonts.css';
 @import 'tailwindcss' source('../');
+@import '@nuxt/ui';
 @custom-variant dark (&:where(.dark,.dark *));
 :root {
   color-scheme: light;
@@ -43,6 +44,25 @@
   --sidebar-blob-mint: #b8edd9;
   --sidebar-blob-yellow: #ffdb76;
   --sidebar-blob-coral: #ffae9a;
+  /* Nuxt UI v4 semantic token mapping (light mode). */
+  --ui-primary: var(--primary);
+  --ui-secondary: var(--secondary);
+  --ui-success: var(--success);
+  --ui-info: var(--info);
+  --ui-warning: var(--warning);
+  --ui-error: var(--danger);
+  --ui-bg: var(--surface);
+  --ui-bg-muted: var(--surface-muted);
+  --ui-bg-elevated: var(--elevated);
+  --ui-bg-accented: var(--accent);
+  --ui-text: var(--foreground);
+  --ui-text-toned: var(--foreground);
+  --ui-text-muted: var(--muted-foreground);
+  --ui-text-highlighted: var(--foreground);
+  --ui-border: var(--hairline);
+  --ui-border-muted: var(--hairline);
+  --ui-border-accented: var(--input);
+  --ui-radius: 0.75rem;
 }
 .dark {
   color-scheme: dark;
@@ -76,6 +96,24 @@
   --hero-wash: 24%;
   --tint-wash: 12%;
   --tint-wash-strong: 30%;
+  /* Nuxt UI v4 semantic token mapping (dark mode). */
+  --ui-primary: var(--primary);
+  --ui-secondary: var(--secondary);
+  --ui-success: var(--success);
+  --ui-info: var(--info);
+  --ui-warning: var(--warning);
+  --ui-error: var(--danger);
+  --ui-bg: var(--surface);
+  --ui-bg-muted: var(--surface-muted);
+  --ui-bg-elevated: var(--elevated);
+  --ui-bg-accented: var(--accent);
+  --ui-text: var(--foreground);
+  --ui-text-toned: var(--foreground);
+  --ui-text-muted: var(--muted-foreground);
+  --ui-text-highlighted: var(--foreground);
+  --ui-border: var(--hairline);
+  --ui-border-muted: var(--hairline);
+  --ui-border-accented: var(--input);
 }
 @theme inline {
   --color-canvas: var(--canvas);

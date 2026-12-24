@@ -1,25 +1,7 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
 import { computed, defineAsyncComponent, h, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRouter, useState } from '#app'
-import {
-  ArrowLeftRight,
-  ArrowRight,
-  Bell,
-  CalendarCheck2,
-  CalendarX2,
-  ChartColumn,
-  Columns3,
-  Gauge,
-  GraduationCap,
-  Inbox,
-  LifeBuoy,
-  ListTodo,
-  ServerCog,
-  SlidersHorizontal,
-  UserCog,
-  Wallet,
-} from 'lucide-vue-next'
+import { USkeleton } from '#components'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { useInstallation } from '~/composables/useInstallation'
@@ -40,7 +22,7 @@ import { hasAdminAccess } from '~/lib/navigation'
 import { readProfile } from '~/lib/profile'
 import { peekPortalQuery, portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 import { accessDenied } from '~/lib/scoped-rpc'
-import { toneAt, toneClass } from '~/lib/tones'
+import { portalCardClass, toneAt, toneClass } from '~/lib/tones'
 import { cn } from '~/lib/utils'
 import {
   DASHBOARD_LAYOUT_TTL_MS,
@@ -62,25 +44,20 @@ import DashboardQuickActions from '~/components/molecules/DashboardQuickActions.
 import OverviewSearch from '~/components/molecules/OverviewSearch.vue'
 import OverviewMetrics from '~/components/molecules/OverviewMetrics.vue'
 import DashboardFollowups from '~/components/molecules/DashboardFollowups.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Skeleton from '~/components/ui/Skeleton.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import Card from '~/components/ui/Card.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 
 type StaffAction = {
   to: string
   label: string
   shortLabel?: string
   description: string
-  icon: Component
+  icon: string
 }
 
 const Agenda = defineAsyncComponent({
   loader: () => import('~/components/templates/Agenda.vue'),
-  loadingComponent: { render: () => h(Skeleton, { class: 'h-48 w-full rounded-xl' }) },
+  loadingComponent: { render: () => h(USkeleton, { class: 'h-48 w-full rounded-xl' }) },
 })
 const ParticipantOverviewPanel = defineAsyncComponent(
   () => import('~/components/templates/ParticipantOverviewPanel.vue'),
@@ -329,7 +306,7 @@ const staffActions = computed<StaffAction[]>(() => {
       label: 'Verwaltungsübersicht',
       shortLabel: 'Verwaltung',
       description: 'Zentrale Steuerung für Betrieb und Verzeichnis',
-      icon: SlidersHorizontal,
+      icon: 'i-lucide-sliders-horizontal',
     })
   }
   if (has('jobs.manage')) {
@@ -338,14 +315,14 @@ const staffActions = computed<StaffAction[]>(() => {
         to: '/control-center',
         label: 'Leitstand',
         description: 'Tagesbetrieb, offene Anfragen und Kennzahlen',
-        icon: Gauge,
+        icon: 'i-lucide-gauge',
       },
       {
         to: '/job-board',
         label: 'Auftragsverwaltung',
         shortLabel: 'Aufträge',
         description: 'Offene, geplante und überfällige Aufträge steuern',
-        icon: Columns3,
+        icon: 'i-lucide-columns-3',
       },
     )
   }
@@ -354,7 +331,7 @@ const staffActions = computed<StaffAction[]>(() => {
     label: 'Änderungsanträge',
     shortLabel: 'Änderungen',
     description: 'Termin- und Honoraränderungen abstimmen',
-    icon: ArrowLeftRight,
+    icon: 'i-lucide-arrow-left-right',
   })
   if (has('courses.manage')) {
     list.push({
@@ -362,7 +339,7 @@ const staffActions = computed<StaffAction[]>(() => {
       label: 'Aufgaben & Nachbereitung',
       shortLabel: 'Aufgaben',
       description: 'Zentrale Aufgaben, Eskalationen und Kursabschlüsse',
-      icon: ListTodo,
+      icon: 'i-lucide-list-todo',
     })
   }
   if (has('organisations.manage')) {
@@ -371,7 +348,7 @@ const staffActions = computed<StaffAction[]>(() => {
       label: 'Kundenanfragen',
       shortLabel: 'Anfragen',
       description: 'Neue Schulungsanfragen sichten und zuweisen',
-      icon: Inbox,
+      icon: 'i-lucide-inbox',
     })
   }
   if (has('users.manage')) {
@@ -380,7 +357,7 @@ const staffActions = computed<StaffAction[]>(() => {
       label: 'Benutzerkonten',
       shortLabel: 'Konten',
       description: 'Rollen, Einladungen und Zugriffe pflegen',
-      icon: UserCog,
+      icon: 'i-lucide-user-cog',
     })
   }
   if (financeWorkspaceAccess(roles.value, perms).staff.overview) {
@@ -389,7 +366,7 @@ const staffActions = computed<StaffAction[]>(() => {
       label: 'Finanzverwaltung',
       shortLabel: 'Finanzen',
       description: 'Rechnungen, Auszahlungen und Berichte prüfen',
-      icon: ChartColumn,
+      icon: 'i-lucide-chart-column',
     })
   }
   if (has('support.manage')) {
@@ -398,7 +375,7 @@ const staffActions = computed<StaffAction[]>(() => {
       label: 'Support-Posteingang',
       shortLabel: 'Support',
       description: 'Support-Tickets bearbeiten und zuweisen',
-      icon: LifeBuoy,
+      icon: 'i-lucide-life-buoy',
     })
   }
   if (platformAccess.some((p) => has(p))) {
@@ -407,7 +384,7 @@ const staffActions = computed<StaffAction[]>(() => {
       label: 'Plattform & E-Mail',
       shortLabel: 'Plattform',
       description: 'Zustellung, Branding und Systemstatus',
-      icon: ServerCog,
+      icon: 'i-lucide-server-cog',
     })
   }
   return list
@@ -491,17 +468,27 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
       description="Kurse, Aufträge und Zusammenarbeit – dein Überblick für heute."
     >
       <template #actions>
-        <Button v-if="unreadCount > 0" variant="outline" shape="pill" size="sm" as-child>
-          <NuxtLink to="/notifications"
-            ><Bell aria-hidden="true" /><span class="tabular-nums">{{ unreadCount }}</span>
-            ungelesen</NuxtLink
-          >
-        </Button>
-        <Button variant="tinted" shape="pill" size="sm" as-child
-          ><NuxtLink to="/settings"
-            ><SlidersHorizontal aria-hidden="true" />Ansicht anpassen</NuxtLink
-          ></Button
+        <UButton
+          v-if="unreadCount > 0"
+          to="/notifications"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-bell"
+          class="rounded-full"
         >
+          <span class="tabular-nums">{{ unreadCount }}</span> ungelesen
+        </UButton>
+        <UButton
+          to="/settings"
+          color="primary"
+          variant="soft"
+          size="sm"
+          icon="i-lucide-sliders-horizontal"
+          class="rounded-full"
+        >
+          Ansicht anpassen
+        </UButton>
       </template>
     </PageHeader>
     <OverviewSearch v-if="portalSearch" @submit="search" />
@@ -517,7 +504,7 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
       class="grid grid-cols-2 gap-3 sm:grid-cols-3"
     >
       <span class="sr-only">Übersicht wird geladen</span>
-      <Skeleton
+      <USkeleton
         v-for="i in 3"
         :key="i"
         class="h-28 rounded-2xl"
@@ -528,48 +515,67 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
     <AsyncState v-else-if="!scope" :state="scopeState" @retry="refresh" />
     <OverviewMetrics v-else-if="summary" :company="scope.company" :summary="summary" />
     <AsyncState v-else-if="scope.summary" :state="summaryState" @retry="retrySummary" />
-    <Card
+    <UCard
       v-if="scope?.teaching"
-      accent="mint"
-      surface="tile"
-      class="flex min-w-0 flex-wrap items-center justify-between gap-3 p-4"
+      :class="portalCardClass({ accent: 'mint', surface: 'tile' })"
+      :ui="{ body: 'flex min-w-0 flex-wrap items-center justify-between gap-3 p-4' }"
     >
       <div class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
+          type="button"
           size="sm"
-          shape="pill"
-          :variant="todayAvailability?.kind === 'available' ? 'tinted' : 'outline'"
+          :color="todayAvailability?.kind === 'available' ? 'primary' : 'neutral'"
+          :variant="todayAvailability?.kind === 'available' ? 'soft' : 'outline'"
+          :icon="
+            todayAvailability?.kind === 'available' ? 'i-lucide-calendar-check-2' : 'i-lucide-calendar-x-2'
+          "
           :disabled="availabilityBusy || !online"
+          class="rounded-full"
           @click="toggleTodayAvailability"
         >
-          <CalendarCheck2 v-if="todayAvailability?.kind === 'available'" class="size-4" aria-hidden="true" />
-          <CalendarX2 v-else class="size-4" aria-hidden="true" />
           {{
             todayAvailability?.kind === 'available'
               ? 'Heute verfügbar (ändern)'
               : 'Heute als verfügbar markieren'
           }}
-        </Button>
-        <Button v-if="pendingSubstitutions > 0" as-child size="sm" variant="outline" shape="pill">
-          <NuxtLink to="/orders" class="flex items-center gap-1.5">
-            <span>Offene Vertretungen</span>
-            <Badge variant="warning" class="tabular-nums">{{ pendingSubstitutions }}</Badge>
-          </NuxtLink>
-        </Button>
+        </UButton>
+        <UButton
+          v-if="pendingSubstitutions > 0"
+          to="/orders"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+        >
+          <span>Offene Vertretungen</span>
+          <UBadge color="warning" variant="soft" class="tabular-nums">{{ pendingSubstitutions }}</UBadge>
+        </UButton>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <Button v-if="capabilities?.lms" as-child size="sm" shape="pill">
-          <NuxtLink to="/lms">
-            <GraduationCap class="size-4" aria-hidden="true" />
-            Lernplattform öffnen
-          </NuxtLink>
-        </Button>
-        <Button as-child size="sm" variant="ghost" shape="pill">
-          <NuxtLink to="/calendar">Verfügbarkeit planen</NuxtLink>
-        </Button>
+        <UButton
+          v-if="capabilities?.lms"
+          to="/lms"
+          size="sm"
+          color="primary"
+          variant="solid"
+          icon="i-lucide-graduation-cap"
+          class="rounded-full"
+        >
+          Lernplattform öffnen
+        </UButton>
+        <UButton to="/calendar" size="sm" color="neutral" variant="ghost" class="rounded-full">
+          Verfügbarkeit planen
+        </UButton>
       </div>
-      <Alert v-if="availabilityError" tone="destructive" class="w-full">{{ availabilityError }}</Alert>
-    </Card>
+      <UAlert
+        v-if="availabilityError"
+        color="error"
+        variant="soft"
+        role="alert"
+        :description="availabilityError"
+        class="w-full"
+      />
+    </UCard>
     <DashboardQuickActions
       v-if="scope && (scope.company || scope.teaching)"
       :company="scope.company"
@@ -578,7 +584,10 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
       :lms="Boolean(capabilities?.lms)"
     />
     <section v-if="staffActions.length" aria-label="Verwaltung und Steuerung" class="min-w-0">
-      <Card accent="lilac" class="grid min-w-0 gap-3.5 p-4 sm:gap-4 sm:p-5">
+      <UCard
+        :class="portalCardClass({ accent: 'lilac' })"
+        :ui="{ body: 'grid min-w-0 gap-3.5 p-4 sm:gap-4 sm:p-5' }"
+      >
         <h3 class="font-display text-lg font-semibold tracking-tight">Steuerung &amp; Verwaltung</h3>
         <div class="grid min-w-0 grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
           <NuxtLink
@@ -595,7 +604,7 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
             <span
               class="hidden size-9 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone transition-transform duration-150 group-hover:scale-105 sm:grid"
             >
-              <component :is="item.icon" class="size-4" aria-hidden="true" />
+              <UIcon :name="item.icon" class="size-4" aria-hidden="true" />
             </span>
             <span class="grid min-w-0 flex-1 gap-0.5">
               <span class="flex min-w-0 items-center justify-between gap-1.5 sm:gap-2">
@@ -605,7 +614,8 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
                   }}</span>
                   <span :class="item.shortLabel && 'max-sm:sr-only'">{{ item.label }}</span>
                 </span>
-                <ArrowRight
+                <UIcon
+                  name="i-lucide-arrow-right"
                   class="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-tone sm:size-4"
                   aria-hidden="true"
                 />
@@ -616,7 +626,7 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
             </span>
           </NuxtLink>
         </div>
-      </Card>
+      </UCard>
     </section>
     <ParticipantOverviewPanel v-if="showParticipantOverview" />
     <AsyncState
@@ -627,18 +637,30 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
       "
       @retry="retryLayout"
     />
-    <Card v-if="scope?.teaching && request" accent="lilac" surface="tile" class="p-4">
-      <Disclosure v-model:open="showMonth" label="Mein Monat · Stunden und Honorare">
-        <template #icon><Wallet aria-hidden="true" class="text-tone" /></template>
+    <UCard
+      v-if="scope?.teaching && request"
+      :class="portalCardClass({ accent: 'lilac', surface: 'tile' })"
+      :ui="{ body: 'p-4' }"
+    >
+      <PortalDisclosure v-model:open="showMonth" label="Mein Monat · Stunden und Honorare">
+        <template #icon
+          ><UIcon name="i-lucide-wallet" aria-hidden="true" class="size-4 shrink-0 text-tone"
+        /></template>
         <PersonalMonthPanel v-if="showMonth" :request="request" />
-      </Disclosure>
-    </Card>
-    <Card v-if="canReadFinancialSummary" accent="mint" surface="tile" class="p-4">
-      <Disclosure
+      </PortalDisclosure>
+    </UCard>
+    <UCard
+      v-if="canReadFinancialSummary"
+      :class="portalCardClass({ accent: 'mint', surface: 'tile' })"
+      :ui="{ body: 'p-4' }"
+    >
+      <PortalDisclosure
         v-model:open="showFinance"
         :label="scope?.company ? 'Finanzüberblick (Unternehmen)' : 'Finanzüberblick'"
       >
-        <template #icon><Wallet aria-hidden="true" class="text-tone" /></template>
+        <template #icon
+          ><UIcon name="i-lucide-wallet" aria-hidden="true" class="size-4 shrink-0 text-tone"
+        /></template>
         <AsyncState
           v-if="financeState === 'loading' || financeState === 'denied' || financeState === 'unavailable'"
           :state="financeState"
@@ -667,8 +689,8 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
             </dd>
           </div>
         </dl>
-      </Disclosure>
-    </Card>
+      </PortalDisclosure>
+    </UCard>
     <div
       class="grid min-w-0 gap-5"
       :class="hasSide ? 'items-start xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,1fr)]' : ''"
@@ -682,10 +704,13 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
             :company="scope.company"
           />
         </template>
-        <Card accent="blue" surface="tile" class="min-w-0 p-4">
+        <UCard
+          :class="cn(portalCardClass({ accent: 'blue', surface: 'tile' }), 'min-w-0')"
+          :ui="{ body: 'min-w-0 p-4' }"
+        >
           <Agenda v-if="scope" compact :default-scope="agendaDefaultScope" />
-          <Skeleton v-else class="h-48 w-full rounded-xl" />
-        </Card>
+          <USkeleton v-else class="h-48 w-full rounded-xl" />
+        </UCard>
       </div>
       <AssignmentPreview
         v-if="summary && scope && hasSide"
@@ -696,12 +721,24 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
         :next="next"
       >
         <template #warnings>
-          <Button v-if="feeState === 'unavailable'" variant="link" size="sm" @click="retryFees"
-            >Honorare neu laden</Button
+          <UButton
+            v-if="feeState === 'unavailable'"
+            color="primary"
+            variant="link"
+            size="sm"
+            @click="retryFees"
           >
-          <Button v-if="stepState === 'unavailable'" variant="link" size="sm" @click="retryStep"
-            >Vorbereitung neu laden</Button
+            Honorare neu laden
+          </UButton>
+          <UButton
+            v-if="stepState === 'unavailable'"
+            color="primary"
+            variant="link"
+            size="sm"
+            @click="retryStep"
           >
+            Vorbereitung neu laden
+          </UButton>
         </template>
       </AssignmentPreview>
     </div>

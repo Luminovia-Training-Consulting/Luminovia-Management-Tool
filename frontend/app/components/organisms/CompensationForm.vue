@@ -2,14 +2,23 @@
 import { computed, ref } from 'vue'
 import { payDraft, payTerms, type Compensation, type PayDraft } from '~/lib/compensation'
 import { financeCurrencies } from '~/lib/finance'
-import Button from '~/components/ui/Button.vue'
+import type { PortalSelectItem } from '~/lib/select-items'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Badge from '~/components/ui/Badge.vue'
 const props = defineProps<{ value: Compensation; busy: boolean; locked: boolean }>()
 const emit = defineEmits<{ save: [draft: PayDraft] }>()
 const draft = ref(payDraft(props.value))
+const modeItems: PortalSelectItem[] = [
+  { label: 'Prozentualer Anteil', value: 'percent' },
+  { label: 'Fester Tagessatz', value: 'daily' },
+]
+const currencyItems: PortalSelectItem[] = financeCurrencies.map((currency) => ({
+  label: currency,
+  value: currency,
+}))
+function setCurrency(value: unknown) {
+  const match = financeCurrencies.find((currency) => currency === value)
+  if (match) draft.value.currency = match
+}
 const terms = computed(() => payTerms(props.value, draft.value))
 const changed = computed(
   () =>
@@ -27,32 +36,37 @@ function submit() {
 <template>
   <form class="grid min-w-0 gap-3" @submit.prevent="submit">
     <div class="flex flex-wrap items-center gap-2">
-      <Badge variant="secondary">{{
+      <UBadge color="neutral" variant="soft">{{
         value.is_customized ? 'Individuelle Vereinbarung' : 'Rollenstandard'
-      }}</Badge>
+      }}</UBadge>
       <span class="text-sm text-muted-foreground">Bereits bestätigte Aufträge bleiben unverändert.</span>
     </div>
     <fieldset class="grid min-w-0 gap-3 sm:grid-cols-2" :disabled="busy || locked">
       <FieldLabel label="Vergütungsmodell"
-        ><Select v-model="draft.mode"
-          ><option value="percent">Prozentualer Anteil</option>
-          <option value="daily">Fester Tagessatz</option></Select
-        ></FieldLabel
-      >
+        ><USelect
+          :model-value="draft.mode"
+          :items="modeItems"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+          @update:model-value="draft.mode = $event === 'daily' ? 'daily' : 'percent'"
+      /></FieldLabel>
       <FieldLabel v-if="draft.mode === 'percent'" label="Anteil am Unternehmensbudget (%)"
-        ><Input v-model="draft.percent" inputmode="decimal" required :aria-invalid="!terms"
+        ><UInput v-model="draft.percent" class="w-full" inputmode="decimal" required :aria-invalid="!terms"
       /></FieldLabel>
       <template v-else>
         <FieldLabel label="Honorar je Unterrichtstag"
-          ><Input v-model="draft.daily" inputmode="decimal" required :aria-invalid="!terms"
+          ><UInput v-model="draft.daily" class="w-full" inputmode="decimal" required :aria-invalid="!terms"
         /></FieldLabel>
         <FieldLabel label="Währung"
-          ><Select v-model="draft.currency"
-            ><option v-for="currency in financeCurrencies" :key="currency" :value="currency">
-              {{ currency }}
-            </option></Select
-          ></FieldLabel
-        >
+          ><USelect
+            :model-value="draft.currency"
+            :items="currencyItems"
+            value-key="value"
+            label-key="label"
+            class="w-full"
+            @update:model-value="setCurrency"
+        /></FieldLabel>
       </template>
     </fieldset>
     <p v-if="!terms" role="alert" class="text-sm text-danger">
@@ -63,8 +77,8 @@ function submit() {
       }}
       Maximal zwei Nachkommastellen.
     </p>
-    <Button type="submit" class="justify-self-start" :disabled="busy || locked || !changed">{{
+    <UButton type="submit" class="justify-self-start" :disabled="busy || locked || !changed">{{
       busy ? 'Wird gespeichert …' : 'Dozentenhonorar speichern'
-    }}</Button>
+    }}</UButton>
   </form>
 </template>

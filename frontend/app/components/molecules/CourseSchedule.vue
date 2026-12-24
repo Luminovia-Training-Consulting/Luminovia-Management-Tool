@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { CalendarDays, CalendarArrowDown, Check, Copy } from 'lucide-vue-next'
 import { ref } from 'vue'
-import Button from '~/components/ui/Button.vue'
 import { dateTimeRange } from '../../../shared/courses/dates'
 import { courseTime, type CourseSession } from '~/lib/course-library'
 import { downloadCourseIcs } from '~/lib/ics-export'
@@ -51,15 +49,28 @@ async function copySessions() {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-semibold">Termine ({{ sessions.length }})</h3>
       <div v-if="sessions.length" class="flex flex-wrap gap-1.5">
-        <Button type="button" size="sm" variant="outline" shape="pill" @click="exportSessionsIcs">
-          <CalendarArrowDown class="size-3.5" aria-hidden="true" />
+        <UButton
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-calendar-arrow-down"
+          class="rounded-full"
+          @click="exportSessionsIcs"
+        >
           ICS
-        </Button>
-        <Button type="button" size="sm" variant="ghost" shape="pill" @click="copySessions">
-          <Check v-if="copied" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
+        </UButton>
+        <UButton
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
+          class="rounded-full"
+          @click="copySessions"
+        >
           {{ copied ? 'Kopiert' : 'Kopieren' }}
-        </Button>
+        </UButton>
       </div>
     </div>
     <p v-if="!sessions.length" class="text-muted-foreground">Noch keine Termine geplant.</p>
@@ -70,15 +81,18 @@ async function copySessions() {
           <time :datetime="slot.starts_at">{{
             dateTimeRange(slot.starts_at, slot.ends_at, 'de-DE', zone || 'UTC')
           }}</time>
-          <Button v-if="visible" as-child size="icon" variant="ghost">
-            <NuxtLink
-              :to="runCalendar(run, slot.starts_at)"
-              :aria-label="'Im Kalender anzeigen · ' + courseTime(slot.starts_at, zone)"
-              title="Im Kalender anzeigen"
-            >
-              <CalendarDays aria-hidden="true" />
-            </NuxtLink>
-          </Button>
+          <UButton
+            v-if="visible"
+            :to="runCalendar(run, slot.starts_at)"
+            size="sm"
+            square
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-calendar-days"
+            class="justify-center"
+            :aria-label="'Im Kalender anzeigen · ' + courseTime(slot.starts_at, zone)"
+            title="Im Kalender anzeigen"
+          />
         </li>
       </ol>
     </template>

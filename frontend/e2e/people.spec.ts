@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 const id = '72965a78-2499-4edd-bddc-4c885caaa430'
 const person = {
@@ -115,7 +116,7 @@ for (const role of ['management', 'client']) {
       await page.getByRole('button', { name: 'Dokumente prüfen' }).click()
       await expect(page.getByLabel('Lebenslauf auswählen')).toBeVisible()
       await expect(page.getByLabel('Zertifikate auswählen')).toBeVisible()
-      await page.getByLabel('Qualifikation prüfen').selectOption(actor)
+      await selectUiOption(page, page.getByLabel('Qualifikation prüfen'), 'Didaktik')
       await expect(page.getByText('Kein Beleg freigegeben.')).toBeVisible()
       expect(requests.filter((path) => path === 'document_index')).toHaveLength(2)
       await page.getByRole('button', { name: 'Konto deaktivieren' }).click()
@@ -130,7 +131,7 @@ for (const role of ['management', 'client']) {
       await page.getByRole('button', { name: 'Abbrechen' }).click()
       await page.getByRole('button', { name: 'Konto einladen' }).click()
       await page.getByLabel('E-Mail-Adresse').fill('test@example.invalid')
-      await page.getByRole('combobox', { name: /Rolle/ }).selectOption('lecturer')
+      await selectUiOption(page, page.getByRole('combobox', { name: /Rolle/ }), 'Dozent')
       await page.getByRole('button', { name: 'Einladung prüfen' }).click()
       await expect(page.getByRole('button', { name: 'Einladung senden' })).toBeVisible()
       await page.getByRole('button', { name: 'Abbrechen' }).click()

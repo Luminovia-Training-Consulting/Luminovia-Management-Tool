@@ -1,32 +1,3 @@
-import type { Component } from 'vue'
-import {
-  Inbox,
-  BookOpen,
-  CalendarDays,
-  LayoutDashboard,
-  MessagesSquare,
-  BriefcaseBusiness,
-  Wallet,
-  Files,
-  ClipboardCheck,
-  Building2,
-  UserCog,
-  Columns3,
-  SlidersHorizontal,
-  GraduationCap,
-  ListChecks,
-  BookMarked,
-  LifeBuoy,
-  ServerCog,
-  Settings2,
-  Star,
-  Library,
-  ScrollText,
-  ListTodo,
-  Gauge,
-  BookOpenCheck,
-  ChartColumn,
-} from 'lucide-vue-next'
 import type { Installation } from './installation'
 import { financeWorkspaceAccess } from './finance-routes'
 import type { Tone } from './tones'
@@ -34,7 +5,7 @@ import type { Tone } from './tones'
 type Page = {
   to: string
   label: string
-  icon: Component
+  icon: string
   any?: readonly string[]
   learning?: boolean
   academyAdmin?: boolean
@@ -72,15 +43,15 @@ const portal: Group[] = [
     label: 'Arbeitsbereich',
     tone: 'blue',
     items: [
-      { to: '/', label: 'Übersicht', icon: LayoutDashboard },
-      { to: '/calendar', label: 'Kalender', icon: CalendarDays },
-      { to: '/courses', label: 'Kurse', icon: BookOpen, also: ['/courses/exchange'] },
-      { to: '/templates', label: 'Vorlagen', icon: Files },
-      { to: '/jobs', label: 'Stellenbörse', icon: BriefcaseBusiness },
+      { to: '/', label: 'Übersicht', icon: 'i-lucide-layout-dashboard' },
+      { to: '/calendar', label: 'Kalender', icon: 'i-lucide-calendar-days' },
+      { to: '/courses', label: 'Kurse', icon: 'i-lucide-book-open', also: ['/courses/exchange'] },
+      { to: '/templates', label: 'Vorlagen', icon: 'i-lucide-files' },
+      { to: '/jobs', label: 'Stellenbörse', icon: 'i-lucide-briefcase-business' },
       {
         to: '/communication',
         label: 'Kommunikation',
-        icon: MessagesSquare,
+        icon: 'i-lucide-messages-square',
         also: ['/chat', '/chats', '/announcements'],
       },
     ],
@@ -90,10 +61,10 @@ const portal: Group[] = [
     label: 'Unterricht',
     tone: 'mint',
     items: [
-      { to: '/readiness', label: 'Kursvorbereitung', icon: ListChecks },
-      { to: '/lms', label: 'Lernplattform', icon: GraduationCap, learning: true },
-      { to: '/delivery', label: 'Klassenbuch', icon: BookMarked, learning: true },
-      { to: '/my-reviews', label: 'Meine Bewertungen', icon: Star, learning: true },
+      { to: '/readiness', label: 'Kursvorbereitung', icon: 'i-lucide-list-checks' },
+      { to: '/lms', label: 'Lernplattform', icon: 'i-lucide-graduation-cap', learning: true },
+      { to: '/delivery', label: 'Klassenbuch', icon: 'i-lucide-book-marked', learning: true },
+      { to: '/my-reviews', label: 'Meine Bewertungen', icon: 'i-lucide-star', learning: true },
     ],
   },
   {
@@ -101,9 +72,19 @@ const portal: Group[] = [
     label: 'Aufträge & Finanzen',
     tone: 'yellow',
     items: [
-      { to: '/orders', label: 'Bestätigte Aufträge', icon: ClipboardCheck, also: ['/changes'] },
-      { to: '/finance', label: 'Meine Finanzen', icon: Wallet, finance: 'personal' },
-      { to: '/client/finance', label: 'Unternehmensfinanzen', icon: Building2, finance: 'company' },
+      {
+        to: '/orders',
+        label: 'Bestätigte Aufträge',
+        icon: 'i-lucide-clipboard-check',
+        also: ['/changes'],
+      },
+      { to: '/finance', label: 'Meine Finanzen', icon: 'i-lucide-wallet', finance: 'personal' },
+      {
+        to: '/client/finance',
+        label: 'Unternehmensfinanzen',
+        icon: 'i-lucide-building-2',
+        finance: 'company',
+      },
     ],
   },
   {
@@ -114,7 +95,7 @@ const portal: Group[] = [
       {
         to: '/admin',
         label: 'Verwaltungsübersicht',
-        icon: SlidersHorizontal,
+        icon: 'i-lucide-sliders-horizontal',
         any: adminAccess,
         also: [
           '/topics',
@@ -130,22 +111,43 @@ const portal: Group[] = [
           '/admin/directory',
         ],
       },
-      { to: '/workbench', label: 'Aufgaben', icon: ListTodo, any: ['courses.manage'], learning: true },
-      { to: '/control-center', label: 'Leitstand', icon: Gauge, any: ['jobs.manage'] },
-      { to: '/admin/accounts', label: 'Benutzerkonten', icon: UserCog, any: ['users.manage'] },
-      { to: '/companies', label: 'Unternehmen', icon: Building2, any: ['organisations.manage'] },
-      { to: '/job-board', label: 'Auftragsverwaltung', icon: Columns3, any: ['jobs.manage'] },
-      { to: '/admin/finance', label: 'Finanzverwaltung', icon: ChartColumn, finance: 'staff' },
+      {
+        to: '/workbench',
+        label: 'Aufgaben',
+        icon: 'i-lucide-list-todo',
+        any: ['courses.manage'],
+        learning: true,
+      },
+      { to: '/control-center', label: 'Leitstand', icon: 'i-lucide-gauge', any: ['jobs.manage'] },
+      { to: '/admin/accounts', label: 'Benutzerkonten', icon: 'i-lucide-user-cog', any: ['users.manage'] },
+      {
+        to: '/companies',
+        label: 'Unternehmen',
+        icon: 'i-lucide-building-2',
+        any: ['organisations.manage'],
+      },
+      {
+        to: '/job-board',
+        label: 'Auftragsverwaltung',
+        icon: 'i-lucide-columns-3',
+        any: ['jobs.manage'],
+      },
+      {
+        to: '/admin/finance',
+        label: 'Finanzverwaltung',
+        icon: 'i-lucide-chart-column',
+        finance: 'staff',
+      },
       {
         to: '/admin/platform/support',
         label: 'Support-Posteingang',
-        icon: Inbox,
+        icon: 'i-lucide-inbox',
         any: ['support.manage'],
       },
       {
         to: '/admin/platform',
         label: 'Plattform & E-Mail',
-        icon: ServerCog,
+        icon: 'i-lucide-server-cog',
         any: platformAccess,
         also: [
           '/admin/mail',
@@ -169,17 +171,27 @@ const academy: Group[] = [
     label: 'Lernen',
     tone: 'sky',
     items: [
-      { to: '/learning', label: 'Meine Kurse', icon: Library },
-      { to: '/timetable', label: 'Stundenplan', icon: CalendarDays },
+      { to: '/learning', label: 'Meine Kurse', icon: 'i-lucide-library' },
+      { to: '/timetable', label: 'Stundenplan', icon: 'i-lucide-calendar-days' },
       {
         to: '/analytics/learning',
         label: 'Lernfortschritt',
-        icon: BookOpenCheck,
+        icon: 'i-lucide-book-open-check',
         also: ['/finance/analytics/learning'],
       },
-      { to: '/settings', label: 'Einstellungen', icon: Settings2 },
-      { to: '/support/access', label: 'Supportzugriff', icon: LifeBuoy, academyAdmin: true },
-      { to: '/administration', label: 'Verwaltung', icon: ScrollText, academyAdmin: true },
+      { to: '/settings', label: 'Einstellungen', icon: 'i-lucide-settings-2' },
+      {
+        to: '/support/access',
+        label: 'Supportzugriff',
+        icon: 'i-lucide-life-buoy',
+        academyAdmin: true,
+      },
+      {
+        to: '/administration',
+        label: 'Verwaltung',
+        icon: 'i-lucide-scroll-text',
+        academyAdmin: true,
+      },
     ],
   },
 ]
@@ -350,7 +362,7 @@ export function footerNavigation(flags: Installation, paths: ReadonlySet<string>
     {
       to: '/assistance',
       label: 'Hilfe & Support',
-      icon: LifeBuoy,
+      icon: 'i-lucide-life-buoy',
       active: isSupportRoute,
     },
   ]
@@ -420,6 +432,7 @@ export interface HubRouteEntry {
   to: string
   label: string
   group: string
+  icon?: string
 }
 
 /** Accessible non-sidebar hub destinations for the command palette, filtered by edition and access. */
@@ -451,40 +464,110 @@ export function hubRoutes(
   const items: HubRouteEntry[] = []
 
   if (!flags.academy) {
-    if (allow('/profile')) items.push({ to: '/profile', label: 'Mein Profil', group: 'Mein Konto' })
+    if (allow('/profile'))
+      items.push({ to: '/profile', label: 'Mein Profil', group: 'Mein Konto', icon: 'i-lucide-user-round' })
     if (allow('/profile/contracts') && canViewContracts)
-      items.push({ to: '/profile/contracts', label: 'Meine Verträge', group: 'Mein Konto' })
-    if (allow('/files')) items.push({ to: '/files', label: 'Meine Dateien', group: 'Mein Konto' })
-    if (allow('/settings')) items.push({ to: '/settings', label: 'Einstellungen', group: 'Mein Konto' })
-    if (allow('/chats/forum')) items.push({ to: '/chats/forum', label: 'Forum', group: 'Weitere Bereiche' })
+      items.push({
+        to: '/profile/contracts',
+        label: 'Meine Verträge',
+        group: 'Mein Konto',
+        icon: 'i-lucide-file-signature',
+      })
+    if (allow('/files'))
+      items.push({ to: '/files', label: 'Meine Dateien', group: 'Mein Konto', icon: 'i-lucide-folder-open' })
+    if (allow('/settings'))
+      items.push({
+        to: '/settings',
+        label: 'Einstellungen',
+        group: 'Mein Konto',
+        icon: 'i-lucide-settings-2',
+      })
+    if (allow('/chats/forum'))
+      items.push({
+        to: '/chats/forum',
+        label: 'Forum',
+        group: 'Weitere Bereiche',
+        icon: 'i-lucide-messages-square',
+      })
     if (allow('/announcements'))
-      items.push({ to: '/announcements', label: 'Ankündigungen', group: 'Weitere Bereiche' })
+      items.push({
+        to: '/announcements',
+        label: 'Ankündigungen',
+        group: 'Weitere Bereiche',
+        icon: 'i-lucide-megaphone',
+      })
   }
   if (allow('/assistance'))
-    items.push({ to: '/assistance', label: 'Hilfe & Support', group: 'Weitere Bereiche' })
-  if (allow('/support')) items.push({ to: '/support', label: 'Meine Tickets', group: 'Weitere Bereiche' })
+    items.push({
+      to: '/assistance',
+      label: 'Hilfe & Support',
+      group: 'Weitere Bereiche',
+      icon: 'i-lucide-life-buoy',
+    })
+  if (allow('/support'))
+    items.push({
+      to: '/support',
+      label: 'Meine Tickets',
+      group: 'Weitere Bereiche',
+      icon: 'i-lucide-inbox',
+    })
 
   if (!flags.academy && !isRestrictedRole) {
     if (allow('/admin/mail') && (isAdminOrOwner || has('mail.settings.manage')))
-      items.push({ to: '/admin/mail', label: 'E-Mail & Zustellung', group: 'Verwaltung & Hubs' })
+      items.push({
+        to: '/admin/mail',
+        label: 'E-Mail & Zustellung',
+        group: 'Verwaltung & Hubs',
+        icon: 'i-lucide-mail',
+      })
     if (allow('/admin/audit') && (isAdminOrOwner || has('audit.read') || has('audit.activity.read')))
-      items.push({ to: '/admin/audit', label: 'Aktivitätsprotokoll', group: 'Verwaltung & Hubs' })
+      items.push({
+        to: '/admin/audit',
+        label: 'Aktivitätsprotokoll',
+        group: 'Verwaltung & Hubs',
+        icon: 'i-lucide-scroll-text',
+      })
     if (allow('/enquiries') && (has('jobs.manage') || has('organisations.manage') || has('courses.manage')))
-      items.push({ to: '/enquiries', label: 'Kundenanfragen', group: 'Verwaltung & Hubs' })
+      items.push({
+        to: '/enquiries',
+        label: 'Kundenanfragen',
+        group: 'Verwaltung & Hubs',
+        icon: 'i-lucide-inbox',
+      })
     if (allow('/topics') && has('taxonomy.manage'))
-      items.push({ to: '/topics', label: 'Expertisen', group: 'Verwaltung & Hubs' })
+      items.push({
+        to: '/topics',
+        label: 'Expertisen',
+        group: 'Verwaltung & Hubs',
+        icon: 'i-lucide-tags',
+      })
     if (
       allow('/people') &&
       (has('users.manage') || has('courses.manage') || has('jobs.manage') || has('organisations.manage'))
     )
-      items.push({ to: '/people', label: 'Personen', group: 'Verwaltung & Hubs' })
+      items.push({
+        to: '/people',
+        label: 'Personen',
+        group: 'Verwaltung & Hubs',
+        icon: 'i-lucide-users-round',
+      })
     if (allow('/contracts') && has('contracts.manage'))
-      items.push({ to: '/contracts', label: 'Verträge verwalten', group: 'Verwaltung & Hubs' })
+      items.push({
+        to: '/contracts',
+        label: 'Verträge verwalten',
+        group: 'Verwaltung & Hubs',
+        icon: 'i-lucide-file-signature',
+      })
     if (allow('/courses/exchange') && has('courses.manage'))
-      items.push({ to: '/courses/exchange', label: 'Kursimport und Export', group: 'Verwaltung & Hubs' })
+      items.push({
+        to: '/courses/exchange',
+        label: 'Kursimport und Export',
+        group: 'Verwaltung & Hubs',
+        icon: 'i-lucide-file-json-2',
+      })
   }
   if (allow('/api') && (flags.academy ? academyAdmin : isAdminOrOwner || hasAdminAccess(permissions))) {
-    items.push({ to: '/api', label: 'API', group: 'Verwaltung & Hubs' })
+    items.push({ to: '/api', label: 'API', group: 'Verwaltung & Hubs', icon: 'i-lucide-code-2' })
   }
   return items
 }

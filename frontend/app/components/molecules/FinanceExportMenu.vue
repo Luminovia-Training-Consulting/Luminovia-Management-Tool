@@ -1,26 +1,17 @@
 <script setup lang="ts">
-import { computed, type Component, type HTMLAttributes } from 'vue'
-import {
-  ChevronDown,
-  Download,
-  FileJson,
-  FileSpreadsheet,
-  FileText,
-  LoaderCircle,
-  Printer,
-} from 'lucide-vue-next'
-import Button from '~/components/ui/Button.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
+import { computed, type HTMLAttributes } from 'vue'
+import type { DropdownMenuItem } from '@nuxt/ui'
+import { cn } from '~/lib/utils'
 
 export type FinanceExportOption = 'csv' | 'datev' | 'xlsx' | 'json' | 'summary-csv' | 'print'
 
-const optionMeta: Record<FinanceExportOption, { label: string; icon: Component }> = {
-  csv: { label: 'Als CSV exportieren', icon: FileSpreadsheet },
-  datev: { label: 'DATEV-Export (CSV)', icon: FileSpreadsheet },
-  xlsx: { label: 'Als Excel (XLSX) exportieren', icon: FileSpreadsheet },
-  json: { label: 'Als JSON exportieren', icon: FileJson },
-  'summary-csv': { label: 'Zusammenfassung (CSV)', icon: FileText },
-  print: { label: 'Drucken', icon: Printer },
+const optionMeta: Record<FinanceExportOption, { label: string; icon: string }> = {
+  csv: { label: 'Als CSV exportieren', icon: 'i-lucide-file-spreadsheet' },
+  datev: { label: 'DATEV-Export (CSV)', icon: 'i-lucide-file-spreadsheet' },
+  xlsx: { label: 'Als Excel (XLSX) exportieren', icon: 'i-lucide-file-spreadsheet' },
+  json: { label: 'Als JSON exportieren', icon: 'i-lucide-file-json' },
+  'summary-csv': { label: 'Zusammenfassung (CSV)', icon: 'i-lucide-file-text' },
+  print: { label: 'Drucken', icon: 'i-lucide-printer' },
 }
 
 const props = withDefaults(
@@ -49,15 +40,38 @@ const emit = defineEmits<{
   select: [format: FinanceExportOption]
 }>()
 
-const menuItems = computed<MenuActionItem[]>(() =>
-  props.options.map((option, index) => ({
-    key: option,
-    label: optionMeta[option].label,
-    icon: optionMeta[option].icon,
-    disabled: props.disabled || props.busy,
-    separatorBefore: option === 'print' && index > 0,
-  })),
-)
+const variantMap: Record<
+  NonNullable<typeof props.variant>,
+  { color: 'primary' | 'neutral'; variant: 'solid' | 'soft' | 'ghost' | 'outline' }
+> = {
+  default: { color: 'primary', variant: 'solid' },
+  secondary: { color: 'neutral', variant: 'soft' },
+  ghost: { color: 'neutral', variant: 'ghost' },
+  outline: { color: 'neutral', variant: 'outline' },
+  tinted: { color: 'primary', variant: 'soft' },
+}
+
+const buttonStyle = computed(() => variantMap[props.variant])
+const buttonSize = computed(() => (props.size === 'default' ? 'md' : props.size))
+
+const menuItems = computed<DropdownMenuItem[][]>(() => {
+  const groups: DropdownMenuItem[][] = []
+  let current: DropdownMenuItem[] = []
+  props.options.forEach((option, index) => {
+    if (option === 'print' && index > 0 && current.length) {
+      groups.push(current)
+      current = []
+    }
+    current.push({
+      label: optionMeta[option].label,
+      icon: optionMeta[option].icon,
+      disabled: props.disabled || props.busy,
+      onSelect: () => onSelect(option),
+    })
+  })
+  if (current.length) groups.push(current)
+  return groups
+})
 
 function onSelect(key: string) {
   if (props.disabled || props.busy) return
@@ -68,22 +82,20 @@ function onSelect(key: string) {
 </script>
 
 <template>
-  <DropdownMenu :items="menuItems" :align="props.align" @select="onSelect">
-    <template #trigger>
-      <Button
-        type="button"
-        :variant="props.variant"
-        :size="props.size"
-        shape="pill"
-        :disabled="props.disabled || props.busy || !props.options.length"
-        :aria-busy="props.busy || undefined"
-        :class="props.class"
-      >
-        <LoaderCircle v-if="props.busy" class="motion-safe:animate-spin" aria-hidden="true" />
-        <Download v-else aria-hidden="true" />
-        <span>{{ props.label }}</span>
-        <ChevronDown aria-hidden="true" />
-      </Button>
-    </template>
-  </DropdownMenu>
+  <UDropdownMenu :items="menuItems" :content="{ align: props.align, side: 'bottom', sideOffset: 6 }">
+    <UButton
+      type="button"
+      :color="buttonStyle.color"
+      :variant="buttonStyle.variant"
+      :size="buttonSize"
+      :loading="props.busy"
+      :icon="props.busy ? undefined : 'i-lucide-download'"
+      trailing-icon="i-lucide-chevron-down"
+      :disabled="props.disabled || props.busy || !props.options.length"
+      :aria-busy="props.busy || undefined"
+      :class="cn('rounded-full', props.class)"
+    >
+      {{ props.label }}
+    </UButton>
+  </UDropdownMenu>
 </template>

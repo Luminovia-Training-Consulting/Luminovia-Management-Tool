@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Check, Copy, ExternalLink } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { adminFailure, brandColorPresets, type AdminContext } from '~/lib/admin'
 import { type Brand, saveBrand } from '~/lib/admin-brand'
@@ -15,11 +14,8 @@ import {
   type Links,
   type Icon,
 } from '~/lib/academy-brand'
-import Alert from '~/components/ui/Alert.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
+import { portalCardClass } from '~/lib/tones'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ ctx: AdminContext; embedded?: boolean }>()
@@ -250,7 +246,10 @@ async function save() {
 <template>
   <section class="grid min-w-0 gap-4">
     <PageHeader v-if="!embedded" :level="2" accent="lilac" title="Öffentliches Erscheinungsbild" />
-    <Card accent="lilac" class="grid min-w-0 max-w-2xl gap-4 rounded-2xl p-5">
+    <UCard
+      :class="['max-w-2xl', portalCardClass({ accent: 'lilac' })]"
+      :ui="{ body: 'grid min-w-0 gap-4 p-5' }"
+    >
       <h3 v-if="embedded" class="font-display text-xl font-semibold tracking-tight">
         Öffentliches Erscheinungsbild
       </h3>
@@ -286,39 +285,41 @@ async function save() {
         <p class="text-sm text-muted-foreground tabular-nums">
           Diese Angaben gelten für die gesamte Installation. Version {{ current?.version ?? 0 }}
         </p>
-        <Button
+        <UButton
           v-if="links"
+          type="button"
+          color="neutral"
           variant="outline"
-          shape="pill"
-          class="justify-self-start"
+          class="justify-self-start rounded-full"
           :disabled="busy"
           @click="packageName = !packageName"
           >{{
             packageName ? 'Eigenen Namen verwenden' : 'Paketstandard für Name und Farbe verwenden'
-          }}</Button
+          }}</UButton
         >
         <template v-if="!packageName">
           <label class="grid gap-1 text-sm font-medium"
-            >Name<Input v-model="fields.name" maxlength="72" required :disabled="busy"
+            >Name<UInput v-model="fields.name" maxlength="72" required :disabled="busy"
           /></label>
           <label class="grid gap-1 text-sm font-medium"
-            >Kurzname<Input v-model="fields.short_name" maxlength="20" required :disabled="busy"
+            >Kurzname<UInput v-model="fields.short_name" maxlength="20" required :disabled="busy"
           /></label>
           <label class="grid gap-1 text-sm font-medium"
-            >Designfarbe (Raute und sechs Hexadezimalstellen)<Input
+            >Designfarbe (Raute und sechs Hexadezimalstellen)<UInput
               v-model="fields.theme_color"
               maxlength="7"
               required
               :disabled="busy"
           /></label>
           <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Farbvorlagen">
-            <Button
+            <UButton
               v-for="preset in brandColorPresets"
               :key="preset.value"
               type="button"
               size="sm"
-              :variant="fields.theme_color.toLowerCase() === preset.value ? 'secondary' : 'outline'"
-              shape="pill"
+              :color="fields.theme_color.toLowerCase() === preset.value ? 'primary' : 'neutral'"
+              :variant="fields.theme_color.toLowerCase() === preset.value ? 'soft' : 'outline'"
+              class="rounded-full"
               :disabled="busy"
               :aria-pressed="fields.theme_color.toLowerCase() === preset.value"
               @click="fields.theme_color = preset.value"
@@ -327,7 +328,7 @@ async function save() {
                 <rect width="16" height="16" rx="8" :fill="preset.value" />
               </svg>
               {{ preset.label }}
-            </Button>
+            </UButton>
           </div>
         </template>
         <template v-if="links">
@@ -337,26 +338,38 @@ async function save() {
           <div v-for="[key, label] in academyPublicLinkFields" :key="key" class="grid gap-1.5">
             <label class="grid gap-1 text-sm font-medium"
               >{{ label
-              }}<Input v-model="urls[key]" type="url" maxlength="500" placeholder="https://" :disabled="busy"
+              }}<UInput
+                v-model="urls[key]"
+                type="url"
+                maxlength="500"
+                placeholder="https://"
+                :disabled="busy"
             /></label>
             <div v-if="safePublicUrl(urls[key])" class="flex flex-wrap items-center gap-2">
-              <Button
+              <UButton
                 type="button"
                 size="sm"
+                color="neutral"
                 variant="outline"
-                shape="pill"
+                class="rounded-full"
+                :icon="copiedUrlKey === key ? 'i-lucide-check' : 'i-lucide-copy'"
                 @click="copyPublicUrl(key, urls[key])"
               >
-                <Check v-if="copiedUrlKey === key" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
                 {{ copiedUrlKey === key ? 'Kopiert' : 'Link kopieren' }}
-              </Button>
-              <Button size="sm" variant="ghost" shape="pill" as-child>
-                <a :href="safePublicUrl(urls[key])" target="_blank" rel="noopener noreferrer">
-                  <ExternalLink class="size-3.5" aria-hidden="true" />
-                  Öffnen
-                </a>
-              </Button>
+              </UButton>
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                class="rounded-full"
+                icon="i-lucide-external-link"
+                :href="safePublicUrl(urls[key])"
+                external
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Öffnen
+              </UButton>
             </div>
           </div>
         </template>
@@ -365,18 +378,34 @@ async function save() {
             packageName
               ? 'Paketstandard mit „Standard“ bestätigen'
               : 'Zur Bestätigung den neuen Namen wiederholen'
-          }}<Input v-model="confirmation" required autocomplete="off" :disabled="busy"
+          }}<UInput v-model="confirmation" required autocomplete="off" :disabled="busy"
         /></label>
-        <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
+        <UAlert
+          v-if="message"
+          :color="messageTone === 'destructive' ? 'error' : messageTone"
+          variant="subtle"
+          :role="messageTone === 'destructive' ? 'alert' : 'status'"
+          :description="message"
+        />
         <div class="flex flex-wrap gap-2">
-          <Button
+          <UButton
             type="submit"
-            shape="pill"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
             :disabled="
               busy || !confirmation || confirmation !== (packageName ? 'Standard' : fields.name.trim())
             "
-            >Änderung speichern</Button
-          ><Button variant="outline" shape="pill" :disabled="busy" @click="load">Neu laden</Button>
+            >Änderung speichern</UButton
+          ><UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="load"
+            >Neu laden</UButton
+          >
         </div>
       </form>
       <section
@@ -391,19 +420,32 @@ async function save() {
           class="max-h-20 max-w-full object-contain"
         />
         <p v-if="logoPreviewUrl" class="text-xs text-muted-foreground">Vorschau vor dem Speichern.</p>
-        <FilePicker label="Logo auswählen" accept="image/png" :disabled="busy" @select="selected = $event" />
+        <PortalFilePicker
+          label="Logo auswählen"
+          accept="image/png"
+          :disabled="busy"
+          @select="selected = $event"
+        />
         <p class="text-sm text-muted-foreground wrap-anywhere">{{ selected?.name }} PNG bis 256 KiB</p>
         <div class="flex flex-wrap gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy || !selected" @click="saveLogo"
-            >Logo für diese Installation speichern</Button
-          >
-          <Button
-            v-if="asset?.png_base64"
+          <UButton
+            type="button"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
+            :disabled="busy || !selected"
+            @click="saveLogo"
+            >Logo für diese Installation speichern</UButton
+          >
+          <UButton
+            v-if="asset?.png_base64"
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
             :disabled="busy"
             @click="remove = 'logo'"
-            >Paketlogo verwenden</Button
+            >Paketlogo verwenden</UButton
           >
         </div>
       </section>
@@ -419,7 +461,7 @@ async function save() {
         <p class="text-sm text-muted-foreground">
           {{ icon.custom ? 'Eigenes Symbol' : 'Paketsymbol' }} · PNG, 512 × 512 Pixel, bis 1 MB
         </p>
-        <FilePicker
+        <PortalFilePicker
           label="App-Symbol auswählen"
           accept="image/png"
           :disabled="busy"
@@ -427,28 +469,57 @@ async function save() {
         />
         <p v-if="image" class="text-sm wrap-anywhere">{{ image.name }}</p>
         <div class="flex flex-wrap gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy || !image" @click="updateImage('icon')"
-            >App-Symbol veröffentlichen</Button
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy || !image"
+            @click="updateImage('icon')"
+            >App-Symbol veröffentlichen</UButton
           >
-          <Button v-if="icon.custom" variant="outline" shape="pill" :disabled="busy" @click="remove = 'icon'"
-            >Paketsymbol verwenden</Button
+          <UButton
+            v-if="icon.custom"
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="remove = 'icon'"
+            >Paketsymbol verwenden</UButton
           >
         </div>
       </section>
-      <Card v-if="remove" accent="peach" surface="tinted" class="grid gap-3 rounded-2xl p-4 text-sm">
+      <UCard
+        v-if="remove"
+        :class="portalCardClass({ accent: 'peach', surface: 'tinted' })"
+        :ui="{ body: 'grid gap-3 p-4 text-sm' }"
+      >
         <p>
           {{ remove === 'logo' ? 'Eigenes Logo' : 'Eigenes App-Symbol' }} entfernen und den Paketstandard
           verwenden?
         </p>
         <div class="flex flex-wrap gap-2">
-          <Button variant="destructive" shape="pill" :disabled="busy" @click="updateImage(remove, true)"
-            >Entfernen bestätigen</Button
+          <UButton
+            type="button"
+            color="error"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy"
+            @click="updateImage(remove, true)"
+            >Entfernen bestätigen</UButton
           >
-          <Button variant="outline" shape="pill" :disabled="busy" @click="remove = undefined"
-            >Abbrechen</Button
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="remove = undefined"
+            >Abbrechen</UButton
           >
         </div>
-      </Card>
-    </Card>
+      </UCard>
+    </UCard>
   </section>
 </template>

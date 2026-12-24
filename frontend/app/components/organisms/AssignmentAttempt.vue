@@ -1,11 +1,8 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref, watch } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { reviewFields, type Attempt, type Change } from '~/lib/course-assignments'
 import { courseTime } from '~/lib/course-library'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Button from '~/components/ui/Button.vue'
 const props = withDefaults(
   defineProps<{
     row: Attempt
@@ -23,6 +20,10 @@ const states = {
   revision_requested: 'Überarbeitung erbeten',
   released: 'Freigegeben',
 }
+const stateItems = (Object.entries(states) as Array<[keyof typeof states, string]>).map(([value, label]) => ({
+  label,
+  value,
+}))
 
 watch(
   () => props.row,
@@ -39,13 +40,14 @@ watch(
     <p class="wrap-anywhere text-xs text-muted-foreground">
       {{ courseTime(row.submitted_at, zone) }} · {{ row.file_name }}
     </p>
-    <Button
+    <UButton
       v-if="row.file_version_id && canDownload"
+      color="neutral"
       variant="outline"
       class="justify-self-start"
       :disabled="disabled"
       @click="emit('download')"
-      >Abgabe herunterladen</Button
+      >Abgabe herunterladen</UButton
     >
     <template v-if="row.review">
       <p>
@@ -73,7 +75,7 @@ watch(
       </p>
     </template>
     <p v-else class="text-muted-foreground">Noch nicht bewertet</p>
-    <Disclosure v-if="review" trigger-class="font-medium" label="Abgabe bewerten">
+    <PortalDisclosure v-if="review" trigger-class="font-medium" label="Abgabe bewerten">
       <form
         class="mt-2 grid min-w-0 gap-2"
         @submit.prevent="emit('change', { action: 'review', attempt: row.id, fields: form })"
@@ -81,33 +83,40 @@ watch(
         <fieldset :disabled="disabled" class="grid min-w-0 gap-2">
           <label v-for="(criterion, index) in row.rubric" :key="criterion.label" class="grid gap-1">
             {{ criterion.label }}
-            <Select v-model="form.scores[index]">
-              <option v-for="level in criterion.levels" :key="level.points" :value="String(level.points)">
-                {{ level.label }} · {{ level.points }}
-              </option>
-            </Select>
+            <USelect
+              v-model="form.scores[index]"
+              :items="
+                criterion.levels.map((level) => ({
+                  label: `${level.label} · ${level.points}`,
+                  value: String(level.points),
+                }))
+              "
+              value-key="value"
+              label-key="label"
+            />
           </label>
           <label class="grid gap-1"
-            >Feedback<Textarea
+            >Feedback<UTextarea
               v-model="form.feedback"
               :required="form.state === 'revision_requested'"
               maxlength="4000"
           /></label>
           <label class="grid gap-1"
-            >Interne Notiz<Textarea v-model="form.private_note" maxlength="4000"
+            >Interne Notiz<UTextarea v-model="form.private_note" maxlength="4000"
           /></label>
           <label class="grid gap-1"
             >Status
-            <Select
+            <USelect
               :model-value="form.state"
+              :items="stateItems"
+              value-key="value"
+              label-key="label"
               @update:model-value="
                 form.state = $event === 'released' || $event === 'revision_requested' ? $event : 'draft'
               "
-            >
-              <option v-for="(label, key) in states" :key="key" :value="key">{{ label }}</option>
-            </Select>
+            />
           </label>
-          <Button type="submit" class="justify-self-start">
+          <UButton type="submit" color="primary" variant="solid" class="justify-self-start">
             {{
               form.state === 'released'
                 ? 'Bewertung freigeben'
@@ -115,9 +124,9 @@ watch(
                   ? 'Überarbeitung anfordern'
                   : 'Bewertungsentwurf speichern'
             }}
-          </Button>
+          </UButton>
         </fieldset>
       </form>
-    </Disclosure>
+    </PortalDisclosure>
   </article>
 </template>

@@ -5,7 +5,6 @@ import { parseCivilDate } from '../../../shared/courses/instants'
 import { dayKey, type Appointment } from '~/lib/agenda'
 import { tone, tones, type Palette } from '~/lib/agenda-display'
 import { getDateTimeFormatter } from '~/lib/format-cache'
-import Button from '~/components/ui/Button.vue'
 const props = defineProps<{
   days: string[]
   rows: Map<string, Appointment[]>
@@ -123,9 +122,11 @@ const columns = computed(() =>
             />
           </span>
         </NuxtLink>
-        <Button
+        <UButton
           v-for="entry in column.items"
           :key="(entry.item.job ? 'job-' : '') + entry.item.id"
+          type="button"
+          color="neutral"
           variant="ghost"
           class="hidden h-auto min-h-0 min-w-0 justify-start rounded-lg border-l-[3px] px-1.5 py-1 text-left text-[0.7rem] leading-tight whitespace-normal text-foreground md:grid"
           :class="entry.tone.chip"
@@ -136,7 +137,7 @@ const columns = computed(() =>
             time.format(new Date(entry.item.start))
           }}</time>
           <span class="line-clamp-3 font-medium wrap-anywhere">{{ entry.item.title }}</span>
-        </Button>
+        </UButton>
       </section>
     </div>
   </div>

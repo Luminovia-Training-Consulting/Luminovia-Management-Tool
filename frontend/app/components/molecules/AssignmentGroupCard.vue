@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { CourseAssignmentTeam } from '../../../shared/courses/course-assignment-schema'
 import { courseTime } from '~/lib/course-library'
-import Button from '~/components/ui/Button.vue'
 
 defineProps<{
   group: CourseAssignmentTeam
@@ -34,16 +33,24 @@ defineEmits<{
       anpassbar.
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" :disabled="disabled" @click="$emit('edit', group)"
-        >Bearbeiten</Button
-      >
-      <Button
-        v-if="!group.locked"
+      <UButton
+        type="button"
         size="sm"
+        color="neutral"
+        variant="outline"
+        :disabled="disabled"
+        @click="$emit('edit', group)"
+        >Bearbeiten</UButton
+      >
+      <UButton
+        v-if="!group.locked"
+        type="button"
+        size="sm"
+        color="neutral"
         variant="ghost"
         :disabled="disabled"
         @click="$emit('remove', group)"
-        >Gruppe entfernen</Button
+        >Gruppe entfernen</UButton
       >
     </div>
   </article>

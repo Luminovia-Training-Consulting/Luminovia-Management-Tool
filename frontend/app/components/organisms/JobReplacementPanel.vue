@@ -1,17 +1,11 @@
 <script setup lang="ts">
-import { Check, Plus, RefreshCw, Repeat2, Search, X } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { money } from '~/lib/finance'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import {
   isValidReplacementRequest,
   replacementModeLabels,
@@ -105,9 +99,24 @@ watch(
   },
 )
 
-function statusVariant(status: ReplacementOffer['status']) {
+const assignmentItems = computed(() =>
+  props.assignments.map((item) =>
+    selectItem(`${item.title}${item.lecturer ? ' · ' + item.lecturer : ''}`, item.claim_id),
+  ),
+)
+const modeItems: { label: string; value: ReplacementMode }[] = [
+  { value: 'open', label: replacementModeLabels.open },
+  { value: 'selected', label: replacementModeLabels.selected },
+]
+
+function onModeChange(value: unknown) {
+  const next = modeItems.find((item) => item.value === String(value ?? ''))
+  if (next) mode.value = next.value
+}
+
+function statusColor(status: ReplacementOffer['status']) {
   if (status === 'completed') return 'success'
-  if (status === 'cancelled') return 'secondary'
+  if (status === 'cancelled') return 'neutral'
   return 'warning'
 }
 
@@ -150,14 +159,21 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
 </script>
 
 <template>
-  <Disclosure :open="open" class="rounded-xl" content-class="space-y-4" @toggle="emit('toggle', $event)">
+  <PortalDisclosure
+    :open="open"
+    class="rounded-xl"
+    content-class="space-y-4"
+    @toggle="emit('toggle', $event)"
+  >
     <template #icon>
-      <Repeat2 aria-hidden="true" class="size-4 shrink-0 text-primary" />
+      <UIcon name="i-lucide-repeat-2" aria-hidden="true" class="size-4 shrink-0 text-primary" />
     </template>
     <template #summary>
       <span class="inline-flex flex-wrap items-center gap-2 font-medium">
         Vertretungsbörse
-        <Badge v-if="loaded && openOfferCount" variant="warning">{{ openOfferCount }} offen</Badge>
+        <UBadge v-if="loaded && openOfferCount" color="warning" variant="soft"
+          >{{ openOfferCount }} offen</UBadge
+        >
       </span>
     </template>
 
@@ -166,42 +182,63 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
         Offene Vertretungen übernehmen oder eigene bevorstehende Aufträge zur Vertretung ausschreiben.
       </p>
       <div class="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('refresh')">
-          <RefreshCw aria-hidden="true" />Aktualisieren
-        </Button>
-        <Button
-          v-if="loaded && assignments.length"
+        <UButton
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          icon="i-lucide-refresh-cw"
+          class="rounded-full"
+          :disabled="busy"
+          @click="emit('refresh')"
+        >
+          Aktualisieren
+        </UButton>
+        <UButton
+          v-if="loaded && assignments.length"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-plus"
+          class="rounded-full"
           :disabled="busy"
           @click="formOpen = !formOpen"
         >
-          <Plus aria-hidden="true" />{{ formOpen ? 'Formular schließen' : 'Vertretung anfragen' }}
-        </Button>
+          {{ formOpen ? 'Formular schließen' : 'Vertretung anfragen' }}
+        </UButton>
       </div>
     </div>
 
-    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+    <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
+    <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
 
-    <Card v-if="formOpen && assignments.length" accent="peach" class="space-y-3 rounded-2xl bg-muted/30 p-4">
+    <UCard
+      v-if="formOpen && assignments.length"
+      :class="[portalCardClass({ accent: 'peach' }), 'rounded-2xl bg-muted/30']"
+      :ui="{ body: 'space-y-3 p-4' }"
+    >
       <h3 class="font-display text-sm font-semibold">Neue Vertretung anfragen</h3>
       <form class="grid gap-3" @submit.prevent="submitRequest">
         <label class="grid gap-1 text-sm">
           Auftrag
-          <Select v-model="claimId" :disabled="busy">
-            <option v-for="item in assignments" :key="item.claim_id" :value="item.claim_id">
-              {{ item.title }}{{ item.lecturer ? ' · ' + item.lecturer : '' }}
-            </option>
-          </Select>
+          <USelect
+            :model-value="toSelectValue(claimId)"
+            :items="assignmentItems"
+            value-key="value"
+            label-key="label"
+            :disabled="busy"
+            @update:model-value="claimId = fromSelectValue($event)"
+          />
         </label>
         <label class="grid gap-1 text-sm">
           Sichtbarkeit
-          <Select v-model="mode" :disabled="busy">
-            <option value="open">{{ replacementModeLabels.open }}</option>
-            <option value="selected">{{ replacementModeLabels.selected }}</option>
-          </Select>
+          <USelect
+            :model-value="mode"
+            :items="modeItems"
+            value-key="value"
+            label-key="label"
+            :disabled="busy"
+            @update:model-value="onModeChange"
+          />
         </label>
         <div v-if="mode === 'selected'" class="grid gap-2">
           <div class="flex flex-wrap items-end gap-2">
@@ -213,74 +250,89 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
               class="min-w-44 flex-1"
               :disabled="busy || candidatesBusy"
             />
-            <Button
+            <UButton
               type="button"
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
+              icon="i-lucide-search"
+              class="rounded-full"
               :disabled="busy || candidatesBusy || !claimId"
               @click="emit('searchCandidates', claimId, candidateQuery)"
             >
-              <Search aria-hidden="true" />Suchen
-            </Button>
+              Suchen
+            </UButton>
           </div>
           <p v-if="candidatesBusy" class="text-xs text-muted-foreground">Kandidaten werden geladen …</p>
           <p v-else-if="candidatesSearched && !candidates.length" class="text-xs text-muted-foreground">
             Keine geeigneten Lehrkräfte gefunden.
           </p>
           <div v-else-if="candidates.length" class="flex flex-wrap gap-2">
-            <Button
+            <UButton
               v-for="person in candidates"
               :key="person.id"
               type="button"
               size="sm"
-              shape="pill"
-              :variant="invitedUserIds.includes(person.id) ? 'default' : 'outline'"
+              class="rounded-full"
+              :color="invitedUserIds.includes(person.id) ? 'primary' : 'neutral'"
+              :variant="invitedUserIds.includes(person.id) ? 'solid' : 'outline'"
+              :icon="invitedUserIds.includes(person.id) ? 'i-lucide-check' : undefined"
               :aria-pressed="invitedUserIds.includes(person.id)"
               :disabled="busy || (!invitedUserIds.includes(person.id) && invitedUserIds.length >= 50)"
               @click="toggleInvitee(person.id)"
             >
-              <Check v-if="invitedUserIds.includes(person.id)" aria-hidden="true" />
               {{ person.display_name }}
-            </Button>
+            </UButton>
           </div>
           <p class="text-xs text-muted-foreground">
             {{ invitedUserIds.length }} von maximal 50 Personen ausgewählt
           </p>
         </div>
-        <Checkbox v-model="emergency" :disabled="busy">Als dringende Vertretung kennzeichnen</Checkbox>
+        <UCheckbox v-model="emergency" :disabled="busy" label="Als dringende Vertretung kennzeichnen" />
         <label class="grid gap-1 text-sm">
           Begründung (mindestens 5 Zeichen)
-          <Textarea v-model="reason" minlength="5" maxlength="1000" required :disabled="busy" />
+          <UTextarea v-model="reason" minlength="5" maxlength="1000" required :disabled="busy" />
         </label>
         <div class="flex flex-wrap gap-2">
-          <Button type="submit" size="sm" shape="pill" :disabled="busy || !canSubmitRequest">
-            <Repeat2 aria-hidden="true" />Anfrage veröffentlichen
-          </Button>
-          <Button
+          <UButton
+            type="submit"
+            size="sm"
+            icon="i-lucide-repeat-2"
+            class="rounded-full"
+            :disabled="busy || !canSubmitRequest"
+          >
+            Anfrage veröffentlichen
+          </UButton>
+          <UButton
             type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="formOpen = false"
           >
             Abbrechen
-          </Button>
+          </UButton>
         </div>
       </form>
-    </Card>
+    </UCard>
 
     <AsyncState v-if="!loaded" :state="state" @retry="emit('retry')" />
     <AsyncState v-else-if="!offers.length" state="empty" message="Aktuell keine Vertretungsangebote." />
     <ul v-else class="grid gap-3">
       <li v-for="offer in offers" :key="offer.id">
-        <Card accent="blue" class="space-y-3 rounded-2xl p-4 text-sm wrap-anywhere">
+        <UCard
+          :class="[portalCardClass({ accent: 'blue' }), 'rounded-2xl text-sm wrap-anywhere']"
+          :ui="{ body: 'space-y-3 p-4' }"
+        >
           <div class="flex flex-wrap items-center gap-2">
             <h3 class="me-auto font-display font-semibold">{{ offer.title }}</h3>
-            <Badge :variant="statusVariant(offer.status)">{{ replacementStatusLabels[offer.status] }}</Badge>
-            <Badge v-if="offer.emergency" variant="destructive">Dringend</Badge>
-            <Badge variant="outline">{{ replacementModeLabels[offer.mode] }}</Badge>
+            <UBadge :color="statusColor(offer.status)" variant="soft">{{
+              replacementStatusLabels[offer.status]
+            }}</UBadge>
+            <UBadge v-if="offer.emergency" color="error" variant="soft">Dringend</UBadge>
+            <UBadge color="neutral" variant="outline">{{ replacementModeLabels[offer.mode] }}</UBadge>
           </div>
           <div v-if="offer.sessions.length" class="space-y-1 text-muted-foreground">
             <p v-for="(slot, idx) in offer.sessions" :key="idx">
@@ -293,68 +345,95 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
               Honorar {{ money(offer.quote.total_amount, offer.quote.currency) }} ·
               {{ replacementRateLabels[offer.quote.rate_unit] ?? offer.quote.rate_unit }}
             </p>
-            <Disclosure v-if="offer.quote.terms" trigger-class="text-xs font-medium py-2">
+            <PortalDisclosure v-if="offer.quote.terms" trigger-class="text-xs font-medium py-2">
               <template #summary>Bedingungen · Version {{ offer.quote.terms_version }}</template>
               <p class="mt-2 whitespace-pre-wrap text-xs">{{ offer.quote.terms }}</p>
-            </Disclosure>
+            </PortalDisclosure>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <template v-if="offer.can_claim && offer.quote">
               <template v-if="claimingId === offer.id">
                 <div class="grid w-full gap-2 rounded-lg border border-hairline p-3">
-                  <Checkbox v-model="agreed" :disabled="busy">
-                    Ich akzeptiere die Bedingungen (Version {{ offer.quote.terms_version }}) und übernehme
-                    alle Termine verbindlich.
-                  </Checkbox>
+                  <UCheckbox v-model="agreed" :disabled="busy">
+                    <template #label>
+                      Ich akzeptiere die Bedingungen (Version {{ offer.quote.terms_version }}) und übernehme
+                      alle Termine verbindlich.
+                    </template>
+                  </UCheckbox>
                   <div class="flex flex-wrap gap-2">
-                    <Button size="sm" shape="pill" :disabled="busy || !agreed" @click="emit('claim', offer)">
-                      <Check aria-hidden="true" />Vertretung verbindlich übernehmen
-                    </Button>
-                    <Button
+                    <UButton
+                      size="sm"
+                      icon="i-lucide-check"
+                      class="rounded-full"
+                      :disabled="busy || !agreed"
+                      @click="emit('claim', offer)"
+                    >
+                      Vertretung verbindlich übernehmen
+                    </UButton>
+                    <UButton
+                      color="neutral"
                       variant="outline"
                       size="sm"
-                      shape="pill"
+                      class="rounded-full"
                       :disabled="busy"
                       @click="claimingId = ''"
                     >
                       Abbrechen
-                    </Button>
+                    </UButton>
                   </div>
                 </div>
               </template>
-              <Button v-else size="sm" shape="pill" :disabled="busy" @click="startClaim(offer.id)">
-                <Repeat2 aria-hidden="true" />Vertretung übernehmen
-              </Button>
+              <UButton
+                v-else
+                size="sm"
+                icon="i-lucide-repeat-2"
+                class="rounded-full"
+                :disabled="busy"
+                @click="startClaim(offer.id)"
+              >
+                Vertretung übernehmen
+              </UButton>
             </template>
             <template v-if="offer.can_cancel">
               <template v-if="cancellingId === offer.id">
-                <Button
-                  variant="destructive"
+                <UButton
+                  color="error"
+                  variant="solid"
                   size="sm"
-                  shape="pill"
+                  icon="i-lucide-x"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="emit('cancel', offer)"
                 >
-                  <X aria-hidden="true" />Rückzug bestätigen
-                </Button>
-                <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="cancellingId = ''">
+                  Rückzug bestätigen
+                </UButton>
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  class="rounded-full"
+                  :disabled="busy"
+                  @click="cancellingId = ''"
+                >
                   Abbrechen
-                </Button>
+                </UButton>
               </template>
-              <Button
+              <UButton
                 v-else
+                color="neutral"
                 variant="outline"
                 size="sm"
-                shape="pill"
+                icon="i-lucide-x"
+                class="rounded-full"
                 :disabled="busy"
                 @click="startCancel(offer.id)"
               >
-                <X aria-hidden="true" />Angebot zurückziehen
-              </Button>
+                Angebot zurückziehen
+              </UButton>
             </template>
           </div>
-        </Card>
+        </UCard>
       </li>
     </ul>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

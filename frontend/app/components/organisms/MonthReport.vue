@@ -2,7 +2,6 @@
 import type { PersonalMonth } from '~/lib/dashboard-month'
 import { money } from '~/lib/finance'
 import { getNumberFormatter } from '~/lib/format-cache'
-import Button from '~/components/ui/Button.vue'
 defineProps<{ report: PersonalMonth }>()
 const hours = getNumberFormatter('de-DE', { maximumFractionDigits: 2 })
 const tones = ['tone-lilac', 'tone-blue', 'tone-mint'] as const
@@ -39,9 +38,9 @@ const tones = ['tone-lilac', 'tone-blue', 'tone-mint'] as const
       <span class="text-xs text-muted-foreground"
         >Honorare netto. Zahlungen nach Eingangsdatum, einschließlich Erstattungen.</span
       >
-      <Button as-child variant="outline" shape="pill" size="sm"
-        ><NuxtLink to="/finance/analytics">Zur Monatsauswertung</NuxtLink></Button
-      >
+      <UButton color="neutral" variant="outline" size="sm" class="rounded-full" to="/finance/analytics">
+        Zur Monatsauswertung
+      </UButton>
     </footer>
   </section>
 </template>

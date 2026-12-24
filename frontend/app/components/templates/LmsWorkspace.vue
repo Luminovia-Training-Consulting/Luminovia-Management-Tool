@@ -1,23 +1,11 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
 import { useRoute } from '#app'
-import {
-  ArrowLeft,
-  BookOpen,
-  CalendarDays,
-  ClipboardList,
-  FolderOpen,
-  Inbox,
-  Puzzle,
-  Star,
-} from 'lucide-vue-next'
 import { z } from 'zod'
 import LearningDirectory from '~/components/templates/LearningDirectory.vue'
 const CourseRoom = defineAsyncComponent(() => import('~/components/templates/CourseRoom.vue'))
 const CourseReviews = defineAsyncComponent(() => import('~/components/templates/CourseReviews.vue'))
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import SectionNav, { type SectionNavItem } from '~/components/molecules/SectionNav.vue'
 import { useInstallation } from '~/composables/useInstallation'
@@ -42,7 +30,7 @@ const navItems = computed<SectionNavItem[]>(() => {
       key: 'all',
       label: 'Alle Kurse',
       to: '/lms',
-      icon: ArrowLeft,
+      icon: 'i-lucide-arrow-left',
       tone: 'slate',
       current: false,
     },
@@ -50,7 +38,7 @@ const navItems = computed<SectionNavItem[]>(() => {
       key: 'teaching',
       label: 'Unterricht',
       to: { path: '/lms', query: { run: id } },
-      icon: BookOpen,
+      icon: 'i-lucide-book-open',
       tone: 'mint',
       current: section.value === 'teaching',
     },
@@ -58,7 +46,7 @@ const navItems = computed<SectionNavItem[]>(() => {
       key: 'assignments',
       label: 'Aufgaben',
       to: { path: '/lms', query: { run: id, section: 'assignments' } },
-      icon: ClipboardList,
+      icon: 'i-lucide-clipboard-list',
       tone: 'peach',
       current: section.value === 'assignments',
     },
@@ -66,7 +54,7 @@ const navItems = computed<SectionNavItem[]>(() => {
       key: 'submissions',
       label: 'Abgaben',
       to: { path: '/lms', query: { run: id, section: 'submissions' } },
-      icon: Inbox,
+      icon: 'i-lucide-inbox',
       tone: 'blue',
       current: section.value === 'submissions',
     },
@@ -74,7 +62,7 @@ const navItems = computed<SectionNavItem[]>(() => {
       key: 'materials',
       label: 'Materialien',
       to: { path: '/lms', query: { run: id, section: 'materials' } },
-      icon: FolderOpen,
+      icon: 'i-lucide-folder-open',
       tone: 'yellow',
       current: section.value === 'materials',
     },
@@ -84,7 +72,7 @@ const navItems = computed<SectionNavItem[]>(() => {
       key: 'lti',
       label: 'Externe Tools',
       to: { path: '/lms', query: { run: id, section: 'lti' } },
-      icon: Puzzle,
+      icon: 'i-lucide-puzzle',
       tone: 'lilac',
       current: section.value === 'lti',
     })
@@ -103,21 +91,35 @@ const navItems = computed<SectionNavItem[]>(() => {
       description="Kurse, Unterricht, Aufgaben, Abgaben und Materialien an einem Ort."
     >
       <template #actions>
-        <Button v-if="!capabilities.academy" as-child variant="accent" shape="pill">
-          <NuxtLink to="/my-reviews">
-            <Star class="size-4" aria-hidden="true" />
-            Meine Bewertungen
-          </NuxtLink>
-        </Button>
-        <Button v-else as-child variant="tinted" shape="pill">
-          <NuxtLink to="/timetable">
-            <CalendarDays class="size-4" aria-hidden="true" />
-            Stundenplan
-          </NuxtLink>
-        </Button>
+        <UButton
+          v-if="!capabilities.academy"
+          to="/my-reviews"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-star"
+          class="rounded-full border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
+        >
+          Meine Bewertungen
+        </UButton>
+        <UButton
+          v-else
+          to="/timetable"
+          color="primary"
+          variant="soft"
+          icon="i-lucide-calendar-days"
+          class="rounded-full"
+        >
+          Stundenplan
+        </UButton>
       </template>
     </PageHeader>
-    <Alert v-if="!capabilities.writable" tone="info">Die Akademie befindet sich im Lesemodus.</Alert>
+    <UAlert
+      v-if="!capabilities.writable"
+      color="info"
+      variant="soft"
+      role="status"
+      description="Die Akademie befindet sich im Lesemodus."
+    />
     <template v-if="run">
       <SectionNav label="Lernbereich" :items="navItems" />
       <CourseRoom

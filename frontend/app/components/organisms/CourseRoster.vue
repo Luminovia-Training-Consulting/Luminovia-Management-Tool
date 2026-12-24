@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref, watch } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import {
   type AttendanceRegister,
   type AttendanceRow,
@@ -9,13 +10,7 @@ import {
 } from '~/lib/course-attendance'
 import { localTime } from '~/lib/course-clock'
 import { courseTime } from '~/lib/course-library'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Input from '~/components/ui/Input.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import SearchField from '~/components/atoms/SearchField.vue'
+import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
 const props = defineProps<{ data: AttendanceRegister; disabled: boolean }>()
 const emit = defineEmits<{
   save: [row: AttendanceRow, edit: RegisterEdit]
@@ -23,11 +18,14 @@ const emit = defineEmits<{
 }>()
 type StatusFilter = 'all' | 'open' | 'present' | 'excused' | 'absent'
 const labels = { present: 'Anwesend', absent: 'Abwesend', excused: 'Entschuldigt' }
-function statusVariant(value: AttendanceRow['status']) {
+const statusItems: PortalSelectItem[] = Object.entries(labels).map(([value, label]) =>
+  selectItem(label, value),
+)
+function statusColor(value: AttendanceRow['status']): 'success' | 'error' | 'warning' | 'neutral' {
   if (value === 'present') return 'success'
-  if (value === 'absent') return 'destructive'
+  if (value === 'absent') return 'error'
   if (value === 'excused') return 'warning'
-  return 'secondary'
+  return 'neutral'
 }
 const current = ref('')
 const search = ref('')
@@ -124,33 +122,34 @@ function save(row: AttendanceRow) {
   <fieldset class="grid min-w-0 gap-3" :disabled="disabled">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <p>{{ data.rows.length }} Teilnehmende · {{ data.rows.filter((row) => row.status).length }} erfasst</p>
-      <Button
+      <UButton
         v-if="started && openRows.length"
         size="sm"
-        variant="tinted"
-        shape="pill"
+        color="primary"
+        variant="soft"
+        class="rounded-full"
         :disabled="disabled"
         @click="emit('bulkMarkPresent', openRows)"
       >
         Alle offenen als anwesend markieren ({{ openRows.length }})
-      </Button>
+      </UButton>
     </div>
     <p v-if="!started" class="text-xs text-muted-foreground">
       Ab Terminbeginn erfassbar. Dann bitte aktualisieren.
     </p>
     <div v-if="data.rows.length" class="flex flex-wrap gap-1.5" role="group" aria-label="Anwesenheitsstatus">
-      <Button
+      <UButton
         v-for="pill in filterPills"
         :key="pill.value"
         size="sm"
-        shape="pill"
-        class="tabular-nums"
-        :variant="statusFilter === pill.value ? 'default' : 'outline'"
+        class="rounded-full tabular-nums"
+        :color="statusFilter === pill.value ? 'primary' : 'neutral'"
+        :variant="statusFilter === pill.value ? 'solid' : 'outline'"
         :aria-pressed="statusFilter === pill.value"
         @click="statusFilter = pill.value"
       >
         {{ pill.label }} ({{ pill.count }})
-      </Button>
+      </UButton>
     </div>
     <SearchField v-if="data.rows.length > 5" label="Namenssuche" placeholder="Name suchen" v-model="search" />
     <p v-if="data.rows.length && !filteredRows.length" class="text-xs text-muted-foreground">
@@ -164,35 +163,59 @@ function save(row: AttendanceRow) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2 wrap-anywhere">
           <span class="font-medium">{{ row.name }}</span>
-          <Badge :variant="statusVariant(row.status)">
+          <UBadge :color="statusColor(row.status)" :variant="row.status ? 'subtle' : 'soft'">
             {{ row.status ? labels[row.status] : 'Offen' }}
-          </Badge>
+          </UBadge>
         </div>
         <div v-if="started && current !== row.user_id" class="flex flex-wrap items-center gap-1.5">
           <template v-if="!row.version">
-            <Button size="sm" variant="tinted" shape="pill" @click="quickMark(row, 'present')">
+            <UButton
+              size="sm"
+              color="primary"
+              variant="soft"
+              class="rounded-full"
+              @click="quickMark(row, 'present')"
+            >
               Anwesend
-            </Button>
-            <Button size="sm" variant="outline" shape="pill" @click="quickMark(row, 'excused')">
+            </UButton>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              @click="quickMark(row, 'excused')"
+            >
               Entschuldigt
-            </Button>
-            <Button size="sm" variant="outline" shape="pill" @click="quickMark(row, 'absent')">
+            </UButton>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              @click="quickMark(row, 'absent')"
+            >
               Abwesend
-            </Button>
+            </UButton>
           </template>
-          <Button size="sm" variant="ghost" shape="pill" @click="start(row)">{{
-            row.version ? 'Korrigieren' : 'Details'
-          }}</Button>
+          <UButton size="sm" color="neutral" variant="ghost" class="rounded-full" @click="start(row)">
+            {{ row.version ? 'Korrigieren' : 'Details' }}
+          </UButton>
         </div>
       </div>
       <p v-if="row.note" class="text-muted-foreground wrap-anywhere">{{ row.note }}</p>
       <form v-if="current === row.user_id && edit" class="grid min-w-0 gap-3" @submit.prevent="save(row)">
         <label class="grid gap-1 text-sm">
           <span class="font-medium">Status</span>
-          <Select v-model="edit.status" required>
-            <option value="">Bitte wählen</option>
-            <option v-for="(label, key) in labels" :key="key" :value="key">{{ label }}</option>
-          </Select>
+          <USelect
+            :model-value="edit.status || undefined"
+            :items="statusItems"
+            value-key="value"
+            label-key="label"
+            placeholder="Bitte wählen"
+            required
+            class="w-full"
+            @update:model-value="edit.status = fromSelectValue($event)"
+          />
         </label>
         <template v-if="edit.status === 'present'">
           <p class="text-xs text-muted-foreground">
@@ -200,36 +223,39 @@ function save(row: AttendanceRow) {
           </p>
           <label class="grid gap-1 text-sm">
             <span class="font-medium">Ankunft</span>
-            <Input type="datetime-local" v-model="edit.arrival" />
+            <UInput type="datetime-local" v-model="edit.arrival" class="w-full" />
           </label>
           <label class="grid gap-1 text-sm">
             <span class="font-medium">Abreise</span>
-            <Input type="datetime-local" v-model="edit.departure" />
+            <UInput type="datetime-local" v-model="edit.departure" class="w-full" />
           </label>
         </template>
         <label class="grid gap-1 text-sm">
           <span class="font-medium">Interne Notiz</span>
-          <Textarea v-model="edit.note" maxlength="1000" />
+          <UTextarea v-model="edit.note" maxlength="1000" class="w-full" />
         </label>
         <label v-if="row.version" class="grid gap-1 text-sm">
           <span class="font-medium">Korrekturgrund</span>
-          <Input v-model="edit.reason" required minlength="3" maxlength="500" />
+          <UInput v-model="edit.reason" required minlength="3" maxlength="500" class="w-full" />
         </label>
-        <Alert v-if="invalid" tone="destructive">
-          Bitte Zeitraum und Korrekturgrund prüfen. Ankunft und Abreise dürfen höchstens eine Stunde außerhalb
-          des Termins liegen.
-        </Alert>
+        <UAlert
+          v-if="invalid"
+          color="error"
+          variant="soft"
+          role="alert"
+          description="Bitte Zeitraum und Korrekturgrund prüfen. Ankunft und Abreise dürfen höchstens eine Stunde außerhalb des Termins liegen."
+        />
         <div class="flex flex-wrap gap-2">
-          <Button type="submit" size="sm">Anwesenheit speichern</Button>
-          <Button size="sm" variant="outline" @click="current = ''">Abbrechen</Button>
+          <UButton type="submit" size="sm">Anwesenheit speichern</UButton>
+          <UButton size="sm" color="neutral" variant="outline" @click="current = ''">Abbrechen</UButton>
         </div>
       </form>
     </div>
-    <Disclosure v-if="data.history.length" label="Korrekturen">
+    <PortalDisclosure v-if="data.history.length" label="Korrekturen">
       <p v-for="entry in data.history" :key="entry.id" class="wrap-anywhere">
         {{ courseTime(entry.created_at, data.time_zone) }} ·
         {{ data.rows.find((row) => row.user_id === entry.user_id)?.name }} · {{ entry.reason }}
       </p>
-    </Disclosure>
+    </PortalDisclosure>
   </fieldset>
 </template>

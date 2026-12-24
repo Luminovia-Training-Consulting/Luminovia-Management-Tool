@@ -1,23 +1,30 @@
 <script setup lang="ts">
-import { RouterLink } from 'vue-router'
-import Button from '~/components/ui/Button.vue'
-
 defineProps<{
   mode: 'hub' | 'docs' | 'swagger'
 }>()
 </script>
 
 <template>
-  <Button v-if="mode !== 'hub'" variant="outline" shape="pill" as-child>
-    <RouterLink to="/api">API &amp; Integrationen</RouterLink>
-  </Button>
-  <Button v-if="mode !== 'docs'" :variant="mode === 'hub' ? 'brand' : 'outline'" shape="pill" as-child>
-    <RouterLink to="/api/docs">API-Dokumentation</RouterLink>
-  </Button>
-  <Button v-if="mode !== 'swagger'" variant="outline" shape="pill" as-child>
-    <RouterLink to="/api/swagger">Swagger UI</RouterLink>
-  </Button>
-  <Button variant="outline" shape="pill" as-child>
-    <a href="/api/openapi.json" download>OpenAPI JSON</a>
-  </Button>
+  <UButton v-if="mode !== 'hub'" to="/api" color="neutral" variant="outline" class="rounded-full">
+    API &amp; Integrationen
+  </UButton>
+  <UButton
+    v-if="mode !== 'docs'"
+    to="/api/docs"
+    :color="mode === 'hub' ? 'primary' : 'neutral'"
+    :variant="mode === 'hub' ? 'solid' : 'outline'"
+    :class="[
+      'rounded-full',
+      mode === 'hub' &&
+        'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110',
+    ]"
+  >
+    API-Dokumentation
+  </UButton>
+  <UButton v-if="mode !== 'swagger'" to="/api/swagger" color="neutral" variant="outline" class="rounded-full">
+    Swagger UI
+  </UButton>
+  <UButton href="/api/openapi.json" external download color="neutral" variant="outline" class="rounded-full">
+    OpenAPI JSON
+  </UButton>
 </template>

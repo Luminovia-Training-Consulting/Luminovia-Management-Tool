@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { ArrowLeft } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useRouter } from '#app'
-import { RouterLink } from 'vue-router'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -22,8 +20,6 @@ import AssignmentDecision from '~/components/organisms/AssignmentDecision.vue'
 import AssignmentComparison from '~/components/organisms/AssignmentComparison.vue'
 const AssignmentEditor = defineAsyncComponent(() => import('~/components/organisms/AssignmentEditor.vue'))
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
 const props = defineProps<{ id: string }>()
 const { permissions } = usePortalAuth()
 const router = useRouter()
@@ -111,19 +107,22 @@ async function submit() {
       description="Vergleiche aktuellen Stand und Änderungsvorschlag vor deiner Entscheidung."
     >
       <template #actions>
-        <Button as-child variant="outline" shape="pill">
-          <RouterLink
-            :to="
-              item && ['withdrawn', 'applied', 'rejected'].includes(item.status)
-                ? '/changes?view=history'
-                : '/changes'
-            "
-            ><ArrowLeft aria-hidden="true" />Alle Änderungen</RouterLink
-          >
-        </Button>
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-arrow-left"
+          class="rounded-full"
+          :to="
+            item && ['withdrawn', 'applied', 'rejected'].includes(item.status)
+              ? '/changes?view=history'
+              : '/changes'
+          "
+        >
+          Alle Änderungen
+        </UButton>
       </template>
     </PageHeader>
-    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
+    <UAlert v-if="notice" color="success" variant="subtle" role="status" :description="notice" />
     <AsyncState v-if="!item" :state="online ? state : 'unavailable'" @retry="refresh" />
     <template v-else>
       <AssignmentComparison :item="item" :busy="busy" @edit="start(item)" @decide="start(item, $event)" />

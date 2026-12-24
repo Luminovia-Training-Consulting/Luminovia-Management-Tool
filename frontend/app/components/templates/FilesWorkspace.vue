@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from '#app'
-import { RefreshCw, Upload } from 'lucide-vue-next'
+import type { TabsItem } from '@nuxt/ui'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
 import FileLibraryPanel from '~/components/templates/FileLibraryPanel.vue'
-import Button from '~/components/ui/Button.vue'
-import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 const FileArchive = defineAsyncComponent(() => import('~/components/templates/FileArchive.vue'))
 const FileDetails = defineAsyncComponent(() => import('~/components/templates/FileDetails.vue'))
 const FileTransfer = defineAsyncComponent(() => import('~/components/templates/FileTransfer.vue'))
@@ -47,10 +45,10 @@ const issue = ref('')
 const teaching = ref(false)
 const revision = ref(0)
 const archiveRevision = ref(0)
-const activeTab = ref('files')
-const tabItems: readonly TabItem[] = [
-  { value: 'files', label: 'Dateien' },
-  { value: 'archive', label: 'Archiv' },
+const activeTab = ref<string | number>('files')
+const tabItems: TabsItem[] = [
+  { value: 'files', label: 'Dateien', slot: 'files' },
+  { value: 'archive', label: 'Archiv', slot: 'archive' },
 ]
 const anchor = computed(() =>
   /^#document=[a-f0-9-]{36}$/i.test(route.hash) ? route.hash.slice(1) : undefined,
@@ -183,19 +181,33 @@ function add() {
         description="Dateien, Kursmaterialien, Zertifikate und archivierte Dokumente verwalten."
       >
         <template #actions>
-          <Button
-            size="icon"
-            shape="pill"
+          <UButton
+            size="md"
+            square
+            color="primary"
+            variant="soft"
+            icon="i-lucide-refresh-cw"
+            class="size-11 justify-center rounded-full"
             aria-label="Dateien aktualisieren"
-            variant="tinted"
             :disabled="loading"
             @click="activeTab === 'archive' ? archiveRevision++ : revision++"
-            ><RefreshCw aria-hidden="true"
-          /></Button>
-          <Button shape="pill" @click="add"><Upload aria-hidden="true" />Hochladen</Button>
+          />
+          <UButton color="primary" variant="solid" icon="i-lucide-upload" class="rounded-full" @click="add"
+            >Hochladen</UButton
+          >
         </template>
       </PageHeader>
-      <Tabs v-model="activeTab" :items="tabItems" label="Dateibereiche" content-class="pt-1">
+      <UTabs
+        v-model="activeTab"
+        :items="tabItems"
+        aria-label="Dateibereiche"
+        class="grid min-w-0 gap-3"
+        :ui="{
+          list: 'inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-hairline bg-surface-muted/80 p-1.5',
+          trigger: 'min-h-10 rounded-xl px-4 py-1.5 text-sm font-semibold',
+          content: 'pt-1',
+        }"
+      >
         <template #files>
           <FileLibraryPanel
             v-model:issue="issue"
@@ -215,7 +227,7 @@ function add() {
         <template #archive>
           <FileArchive :key="archiveRevision" :ctx="ctx" @restored="revision++" />
         </template>
-      </Tabs>
+      </UTabs>
     </section>
     <DetailInspector v-model:open="open" wide :title="uploading ? 'Upload' : 'Dateidetails'">
       <AsyncState v-if="opening" state="loading" />

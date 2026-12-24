@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { markText, type GradeBook, type GradeChange } from '~/lib/course-gradebook'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Button from '~/components/ui/Button.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 const props = defineProps<{
   row: GradeBook['learners'][number]
   policy: GradeBook['policy']
@@ -13,6 +11,10 @@ defineEmits<{ change: [action: GradeChange] }>()
 const reason = ref('')
 const mark = ref('')
 const action = ref<'publish' | 'correct'>()
+const bandItems = computed(() => [
+  selectItem('Bitte wählen', ''),
+  ...(props.policy?.bands ?? []).map((band) => selectItem(band.label, band.label)),
+])
 watch(
   () => [props.row.user_id, props.row.grade?.revision ?? 0, props.row.best_attempt?.id ?? ''] as const,
   () => {
@@ -41,29 +43,44 @@ const valid = computed(
     </p>
     <template v-if="editable && policy">
       <div v-if="!action" class="flex flex-wrap gap-2">
-        <Button v-if="row.preview && row.best_attempt" variant="outline" @click="action = 'publish'"
-          >{{ markText(row.preview) }} veröffentlichen</Button
+        <UButton
+          v-if="row.preview && row.best_attempt"
+          color="neutral"
+          variant="outline"
+          @click="action = 'publish'"
+          >{{ markText(row.preview) }} veröffentlichen</UButton
         >
-        <Button v-if="row.grade" variant="outline" @click="action = 'correct'">Note korrigieren</Button>
+        <UButton v-if="row.grade" color="neutral" variant="outline" @click="action = 'correct'"
+          >Note korrigieren</UButton
+        >
       </div>
       <template v-else>
         <p v-if="action === 'publish'">
           Ergebnis {{ markText(row.preview) }} für {{ row.name }} veröffentlichen?
         </p>
-        <label v-else
+        <label v-else class="grid gap-1"
           >Neue Note
-          <Input v-if="policy.scheme === 'percentage'" v-model="mark" type="number" min="0" max="100" />
-          <Select v-else v-model="mark"
-            ><option value="">Bitte wählen</option>
-            <option v-for="band in policy.bands" :key="band.label" :value="band.label">
-              {{ band.label }}
-            </option></Select
-          ></label
-        >
-        <label v-if="row.grade"
-          >Begründung (mindestens drei Zeichen)<Input v-model="reason" maxlength="500"
+          <UInput
+            v-if="policy.scheme === 'percentage'"
+            :model-value="mark"
+            type="number"
+            :min="0"
+            :max="100"
+            class="w-full"
+            @update:model-value="mark = String($event ?? '')" />
+          <USelect
+            v-else
+            :model-value="toSelectValue(mark)"
+            :items="bandItems"
+            class="w-full"
+            @update:model-value="mark = fromSelectValue($event)"
         /></label>
-        <Button
+        <label v-if="row.grade" class="grid gap-1"
+          >Begründung (mindestens drei Zeichen)<UInput v-model="reason" :maxlength="500" class="w-full"
+        /></label>
+        <UButton
+          color="primary"
+          variant="solid"
           :disabled="!valid"
           @click="
             $emit(
@@ -73,9 +90,9 @@ const valid = computed(
                 : { kind: 'correct', user: row.user_id, reason, value: mark },
             )
           "
-          >Verbindlich veröffentlichen</Button
+          >Verbindlich veröffentlichen</UButton
         >
-        <Button variant="ghost" @click="action = undefined">Abbrechen</Button>
+        <UButton color="neutral" variant="ghost" @click="action = undefined">Abbrechen</UButton>
       </template></template
     >
     <slot />

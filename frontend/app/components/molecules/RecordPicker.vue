@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { Search } from 'lucide-vue-next'
+import { computed } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
-import Button from '~/components/ui/Button.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 const keyword = defineModel<string>('keyword', { required: true })
 const selected = defineModel<string>({ required: true })
-defineProps<{
+const props = defineProps<{
   label: string
   items: readonly { id: string; label: string }[]
   more?: boolean
@@ -15,6 +14,16 @@ defineProps<{
   busy?: boolean
 }>()
 defineEmits<{ search: []; next: [] }>()
+const selectItems = computed(() => [
+  selectItem('Bitte auswählen', ''),
+  ...props.items.map((item) => selectItem(`${item.label} · ${item.id.slice(0, 8)}`, item.id)),
+])
+const selectedValue = computed({
+  get: () => toSelectValue(selected.value),
+  set: (value: string) => {
+    selected.value = fromSelectValue(value)
+  },
+})
 </script>
 <template>
   <div class="grid min-w-0 gap-2">
@@ -27,14 +36,17 @@ defineEmits<{ search: []; next: [] }>()
         class="flex-1"
         maxlength="160"
       />
-      <Button
-        size="icon"
+      <UButton
+        size="sm"
+        square
         type="submit"
+        color="neutral"
         variant="outline"
+        icon="i-lucide-search"
+        class="min-h-11 size-11"
         aria-label="Suche starten"
         :disabled="disabled || busy"
-        ><Search aria-hidden="true"
-      /></Button>
+      />
     </form>
     <p v-if="busy" role="status" class="text-sm text-muted-foreground">Suche läuft …</p>
     <p v-else-if="searched && !items.length" role="status" class="text-sm text-muted-foreground">
@@ -42,12 +54,12 @@ defineEmits<{ search: []; next: [] }>()
     </p>
     <label v-if="items.length" class="grid min-w-0 gap-1 text-sm"
       >{{ label }}
-      <Select v-model="selected" class="min-w-0 truncate" :disabled="disabled"
-        ><option value="">Bitte auswählen</option>
-        <option v-for="item in items" :key="item.id" :value="item.id">
-          {{ item.label }} · {{ item.id.slice(0, 8) }}
-        </option></Select
-      >
+      <USelect
+        v-model="selectedValue"
+        :items="selectItems"
+        class="w-full min-w-0 truncate"
+        :disabled="disabled"
+      />
     </label>
     <InfiniteSentinel v-if="more" @visible="!disabled && !busy && $emit('next')" />
   </div>

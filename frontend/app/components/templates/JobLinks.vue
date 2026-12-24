@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { RouterLink } from 'vue-router'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { relatedLinks } from '~/lib/job-staffing'
-import Button from '~/components/ui/Button.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ job: string; lms: boolean }>()
 const open = ref(false)
@@ -17,7 +15,7 @@ function toggle(value: boolean) {
 }
 </script>
 <template>
-  <Disclosure
+  <PortalDisclosure
     :open="open"
     label="Kurs und Chats"
     class="rounded-lg text-sm"
@@ -26,20 +24,25 @@ function toggle(value: boolean) {
   >
     <AsyncState v-if="!data" :state="state" @retry="retry++" />
     <nav v-else class="grid gap-1" aria-label="Zum Auftrag">
-      <Button v-if="data.course" variant="outline" as-child
-        ><RouterLink :to="{ path: '/courses', query: { run: data.course, view: 'course' } }"
-          >Kurs öffnen</RouterLink
-        ></Button
+      <UButton
+        v-if="data.course"
+        :to="{ path: '/courses', query: { run: data.course, view: 'course' } }"
+        color="neutral"
+        variant="outline"
+        >Kurs öffnen</UButton
       >
-      <Button v-for="room in data.rooms" :key="room.id" variant="outline" as-child
-        ><RouterLink :to="{ path: '/chat', query: { room: room.id } }">{{
-          room.kind === 'lecturer_course' ? 'Lehrkräfte-Chat' : 'Teilnehmenden-Chat'
-        }}</RouterLink></Button
+      <UButton
+        v-for="room in data.rooms"
+        :key="room.id"
+        :to="{ path: '/chat', query: { room: room.id } }"
+        color="neutral"
+        variant="outline"
+        >{{ room.kind === 'lecturer_course' ? 'Lehrkräfte-Chat' : 'Teilnehmenden-Chat' }}</UButton
       >
-      <Button v-if="data.course" variant="outline" as-child
-        ><RouterLink :to="'/readiness/' + data.course">Bereitschaft prüfen</RouterLink></Button
+      <UButton v-if="data.course" :to="'/readiness/' + data.course" color="neutral" variant="outline"
+        >Bereitschaft prüfen</UButton
       >
       <p v-if="!data.course && !data.rooms.length">Keine Verknüpfungen verfügbar.</p>
     </nav>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

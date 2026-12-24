@@ -1,21 +1,13 @@
 <script setup lang="ts">
 import { addDays, addMonths, format, startOfMonth, subDays, subMonths } from 'date-fns'
 import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
-import { Clock, History, Plus } from 'lucide-vue-next'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { saveBlob } from '~/lib/document-download'
@@ -68,10 +60,21 @@ const loadedOnce = ref(false)
 
 const search = ref('')
 const sortBy = ref<'date_desc' | 'date_asc' | 'minutes_desc' | 'title_asc'>('date_desc')
+const sortItems: { label: string; value: 'date_desc' | 'date_asc' | 'minutes_desc' | 'title_asc' }[] = [
+  { label: 'Neueste zuerst', value: 'date_desc' },
+  { label: 'Älteste zuerst', value: 'date_asc' },
+  { label: 'Meiste Minuten', value: 'minutes_desc' },
+  { label: 'Titel A–Z', value: 'title_asc' },
+]
 const stateFilter = ref<'' | TimesheetState>('')
 const selectedIds = shallowRef<string[]>([])
 const selectedSet = computed(() => new Set(selectedIds.value))
 const editableSessions = computed(() => sessions.value.filter((slot) => slot.editable))
+const editableSessionItems = computed(() =>
+  editableSessions.value.map((slot) =>
+    selectItem(`${slot.title} · ${formatDateTimeDe(slot.starts_at, slot.time_zone)}`, slot.id),
+  ),
+)
 const periodValid = computed(() => isValidTimesheetPeriod(period.from, period.until))
 
 const sortedItems = computed(() =>
@@ -204,11 +207,11 @@ function buildContext(signal: AbortSignal): RequestContext {
   }
 }
 
-function stateVariant(state: TimesheetState) {
+function stateColor(state: TimesheetState) {
   if (state === 'approved') return 'success'
   if (state === 'submitted') return 'warning'
-  if (state === 'rejected') return 'destructive'
-  return 'secondary'
+  if (state === 'rejected') return 'error'
+  return 'neutral'
 }
 
 const historyActionLabels: Record<string, string> = {
@@ -315,7 +318,8 @@ function openEditEntry(item: Timesheet) {
   editorOpen.value = true
 }
 
-function onEditorSessionChange(sessionId: string | undefined) {
+function onEditorSessionChange(value: unknown) {
+  const sessionId = fromSelectValue(value)
   if (!sessionId || editorVersion.value > 0) return
   editorDraft.session_id = sessionId
   const slot = sessions.value.find((entry) => entry.id === sessionId)
@@ -532,22 +536,25 @@ onMounted(() => {
 
 <template>
   <section class="space-y-4" aria-label="Stundennachweise">
-    <Card accent="blue" class="space-y-3 rounded-2xl p-4">
+    <UCard :class="[portalCardClass({ accent: 'blue' }), 'rounded-2xl']" :ui="{ body: 'space-y-3 p-4' }">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <Clock class="size-5 text-tone" aria-hidden="true" />
+          <UIcon name="i-lucide-clock" class="size-5 text-tone" aria-hidden="true" />
           <h2 class="font-display text-lg font-semibold tracking-tight">Stundennachweise</h2>
         </div>
         <div class="flex flex-wrap gap-2 print:hidden">
-          <Button
+          <UButton
             v-if="editableSessions.length"
             size="sm"
-            shape="pill"
+            color="primary"
+            variant="solid"
+            icon="i-lucide-plus"
+            class="rounded-full"
             :disabled="busy || loading"
             @click="openNewEntry()"
           >
-            <Plus aria-hidden="true" />Stunden erfassen
-          </Button>
+            Stunden erfassen
+          </UButton>
           <FinanceExportMenu
             :options="filteredItems.length ? ['csv', 'json', 'print'] : ['print']"
             :label="selectedItems.length ? `Exportieren (${selectedItems.length})` : 'Exportieren'"
@@ -558,81 +565,98 @@ onMounted(() => {
       </div>
 
       <div class="flex flex-wrap gap-1.5" role="group" aria-label="Zeitraum-Schnellauswahl">
-        <Button
+        <UButton
           type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="loading || busy"
           @click="applyPeriodPreset('this_month')"
         >
           Diesen Monat
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="loading || busy"
           @click="applyPeriodPreset('last_month')"
         >
           Letzten Monat
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="loading || busy"
           @click="applyPeriodPreset('last_30')"
         >
           Letzte 30 Tage
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
           :disabled="loading || busy"
           @click="applyPeriodPreset('last_90')"
         >
           Letzte 90 Tage
-        </Button>
+        </UButton>
       </div>
 
       <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="load(undefined, true)">
         <label class="grid min-w-36 gap-1 font-medium">
           Von
-          <Input v-model="period.from" type="date" required :disabled="loading || busy" />
+          <UInput v-model="period.from" type="date" required :disabled="loading || busy" />
         </label>
         <label class="grid min-w-36 gap-1 font-medium">
           Bis (exklusiv)
-          <Input v-model="period.until" type="date" required :disabled="loading || busy" />
+          <UInput v-model="period.until" type="date" required :disabled="loading || busy" />
         </label>
-        <Button type="submit" variant="tinted" shape="pill" :disabled="!periodValid || loading || busy">
+        <UButton
+          type="submit"
+          color="primary"
+          variant="soft"
+          class="rounded-full ring-1 ring-inset ring-primary/25"
+          :disabled="!periodValid || loading || busy"
+        >
           Aktualisieren
-        </Button>
-        <Checkbox
+        </UButton>
+        <UCheckbox
           v-if="canReview"
           :model-value="showAll"
           :disabled="loading || busy"
-          @update:model-value="toggleAllLecturers"
-        >
-          Alle Dozenten
-        </Checkbox>
+          label="Alle Dozenten"
+          @update:model-value="toggleAllLecturers($event === true)"
+        />
       </form>
-      <Alert v-if="!periodValid" tone="warning" role="alert">
-        Bitte einen gültigen Zeitraum von 1 bis 93 Tagen wählen.
-      </Alert>
-    </Card>
+      <UAlert
+        v-if="!periodValid"
+        color="warning"
+        variant="soft"
+        role="alert"
+        title="Bitte einen gültigen Zeitraum von 1 bis 93 Tagen wählen."
+      />
+    </UCard>
 
-    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-    <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
+    <UAlert v-if="notice" color="success" variant="soft" role="status" :title="notice" />
+    <UAlert v-if="errorText" color="error" variant="soft" role="alert" :title="errorText" />
 
     <AsyncState v-if="failure" :state="failure" @retry="load(undefined, true)" />
     <AsyncState v-else-if="loading && !loadedOnce" state="loading" variant="rows" :count="4" />
     <template v-else>
-      <Card v-if="editableSessions.length" accent="mint" class="space-y-3 rounded-2xl p-4">
+      <UCard
+        v-if="editableSessions.length"
+        :class="[portalCardClass({ accent: 'mint' }), 'rounded-2xl']"
+        :ui="{ body: 'space-y-3 p-4' }"
+      >
         <h3 class="font-display text-base font-semibold tracking-tight">
           Erfasste Termine ({{ editableSessions.length }})
         </h3>
@@ -649,14 +673,25 @@ onMounted(() => {
                 {{ formatDateTimeDe(slot.ends_at, slot.time_zone) }} · {{ slot.time_zone }}
               </p>
             </div>
-            <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="openNewEntry(slot)">
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="busy"
+              @click="openNewEntry(slot)"
+            >
               Erfassen
-            </Button>
+            </UButton>
           </li>
         </ul>
-      </Card>
+      </UCard>
 
-      <Card v-if="sortedItems.length" accent="blue" class="space-y-3 rounded-2xl p-4">
+      <UCard
+        v-if="sortedItems.length"
+        :class="[portalCardClass({ accent: 'blue' }), 'rounded-2xl']"
+        :ui="{ body: 'space-y-3 p-4' }"
+      >
         <div class="flex flex-wrap items-center gap-2">
           <SearchField
             v-model="search"
@@ -665,51 +700,55 @@ onMounted(() => {
             maxlength="120"
             class="min-w-44 flex-1 basis-52"
           />
-          <Select v-model="sortBy" aria-label="Sortierung" class="max-w-44" :disabled="loading || busy">
-            <option value="date_desc">Neueste zuerst</option>
-            <option value="date_asc">Älteste zuerst</option>
-            <option value="minutes_desc">Meiste Minuten</option>
-            <option value="title_asc">Titel A–Z</option>
-          </Select>
+          <USelect
+            v-model="sortBy"
+            :items="sortItems"
+            value-key="value"
+            label-key="label"
+            aria-label="Sortierung"
+            class="max-w-44"
+            :disabled="loading || busy"
+          />
           <div class="flex flex-wrap gap-1.5" role="group" aria-label="Statusfilter">
-            <Button
+            <UButton
               type="button"
               size="sm"
-              shape="pill"
-              :variant="stateFilter === '' ? 'default' : 'outline'"
+              class="rounded-full"
+              :color="stateFilter === '' ? 'primary' : 'neutral'"
+              :variant="stateFilter === '' ? 'solid' : 'outline'"
               @click="stateFilter = ''"
             >
               Alle ({{ sortedItems.length }})
-            </Button>
-            <Button
+            </UButton>
+            <UButton
               v-for="s in timesheetStates"
               :key="s"
               type="button"
               size="sm"
-              shape="pill"
-              :variant="stateFilter === s ? 'default' : 'outline'"
+              class="rounded-full"
+              :color="stateFilter === s ? 'primary' : 'neutral'"
+              :variant="stateFilter === s ? 'solid' : 'outline'"
               @click="stateFilter = s"
             >
               {{ timesheetStateLabels[s] }} ({{ stateCounts[s] }})
-            </Button>
+            </UButton>
           </div>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <Checkbox
+          <UCheckbox
             v-if="filteredItems.length"
             :model-value="filteredItems.length > 0 && selectedItems.length === filteredItems.length"
             :disabled="busy"
-            @update:model-value="$event ? selectAllFiltered() : clearSelection()"
-          >
-            Alle auswählen ({{ filteredItems.length }})
-          </Checkbox>
-          <Badge variant="neutral" class="tabular-nums" aria-live="polite">
+            :label="`Alle auswählen (${filteredItems.length})`"
+            @update:model-value="$event === true ? selectAllFiltered() : clearSelection()"
+          />
+          <UBadge color="neutral" variant="outline" class="tabular-nums" aria-live="polite">
             {{ summaryMinutes.selected ? 'Auswahl' : 'Gefiltert' }}: Netto
             {{ formatTimesheetMinutes(summaryMinutes.net) }} · Pause
             {{ formatTimesheetMinutes(summaryMinutes.pause) }}
-          </Badge>
+          </UBadge>
         </div>
-      </Card>
+      </UCard>
 
       <BulkSelectionBar
         :count="selectedItems.length"
@@ -718,49 +757,55 @@ onMounted(() => {
         @select-all="selectAllFiltered"
         @clear="clearSelection"
       >
-        <Badge variant="neutral" class="tabular-nums">
+        <UBadge color="neutral" variant="outline" class="tabular-nums">
           Netto {{ formatTimesheetMinutes(summaryMinutes.net) }} · Pause
           {{ formatTimesheetMinutes(summaryMinutes.pause) }}
-        </Badge>
+        </UBadge>
         <template #actions>
-          <Button
+          <UButton
             v-if="selectedDraftItems.length"
             size="sm"
-            shape="pill"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
             :disabled="busy"
             @click="runManageBatch(selectedDraftItems, 'submit')"
           >
             Auswahl einreichen ({{ selectedDraftItems.length }})
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="canReview && selectedSubmittedItems.length"
             size="sm"
-            shape="pill"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
             :disabled="busy"
             @click="runManageBatch(selectedSubmittedItems, 'approve')"
           >
             Auswahl freigeben ({{ selectedSubmittedItems.length }})
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="canReview && selectedSubmittedItems.length"
             size="sm"
-            variant="destructive"
-            shape="pill"
+            color="error"
+            variant="solid"
+            class="rounded-full"
             :disabled="busy"
             @click="openDecisionDialog(selectedSubmittedItems, 'reject')"
           >
             Auswahl ablehnen ({{ selectedSubmittedItems.length }})
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="canReview && selectedApprovedItems.length"
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="openDecisionDialog(selectedApprovedItems, 'request_correction')"
           >
             Korrektur anfordern ({{ selectedApprovedItems.length }})
-          </Button>
+          </UButton>
         </template>
       </BulkSelectionBar>
 
@@ -774,23 +819,29 @@ onMounted(() => {
         state="empty"
         message="Keine Stundennachweise entsprechen den aktuellen Filtern."
       />
-      <Card v-else accent="yellow" class="overflow-hidden rounded-2xl p-0">
+      <UCard
+        v-else
+        :class="[portalCardClass({ accent: 'yellow' }), 'overflow-hidden rounded-2xl']"
+        :ui="{ body: 'p-0' }"
+      >
         <ul class="divide-y divide-hairline/80">
           <li
             v-for="item in filteredItems"
             :key="item.id"
             class="list-row-virtual flex flex-wrap items-start gap-3 p-4 text-sm wrap-anywhere"
           >
-            <Checkbox
+            <UCheckbox
               :model-value="selectedSet.has(item.id)"
               :disabled="busy"
               :aria-label="item.title + ' auswählen'"
-              @update:model-value="toggleSelection(item.id, $event)"
+              @update:model-value="toggleSelection(item.id, $event === true)"
             />
             <div class="min-w-0 flex-1 space-y-1">
               <div class="flex flex-wrap items-center gap-2">
                 <strong class="font-semibold">{{ item.title }}</strong>
-                <Badge :variant="stateVariant(item.state)">{{ timesheetStateLabels[item.state] }}</Badge>
+                <UBadge :color="stateColor(item.state)" variant="soft">{{
+                  timesheetStateLabels[item.state]
+                }}</UBadge>
               </div>
               <p class="text-xs text-muted-foreground tabular-nums">
                 {{ item.lecturer_name }} · {{ formatDateTimeDe(item.starts_at, item.time_zone) }} –
@@ -803,164 +854,219 @@ onMounted(() => {
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <Button
+              <UButton
                 v-if="item.lecturer_id === actorId && (item.state === 'draft' || item.state === 'rejected')"
                 size="sm"
+                color="neutral"
                 variant="outline"
-                shape="pill"
+                class="rounded-full"
                 :disabled="busy"
                 @click="openEditEntry(item)"
               >
                 Bearbeiten
-              </Button>
-              <Button
+              </UButton>
+              <UButton
                 v-if="item.lecturer_id === actorId && item.state === 'draft'"
                 size="sm"
-                shape="pill"
+                color="primary"
+                variant="solid"
+                class="rounded-full"
                 :disabled="busy"
                 @click="runManageBatch([item], 'submit')"
               >
                 Einreichen
-              </Button>
+              </UButton>
               <template v-if="canReview && item.state === 'submitted'">
-                <Button size="sm" shape="pill" :disabled="busy" @click="runManageBatch([item], 'approve')">
-                  Freigeben
-                </Button>
-                <Button
+                <UButton
                   size="sm"
-                  variant="destructive"
-                  shape="pill"
+                  color="primary"
+                  variant="solid"
+                  class="rounded-full"
+                  :disabled="busy"
+                  @click="runManageBatch([item], 'approve')"
+                >
+                  Freigeben
+                </UButton>
+                <UButton
+                  size="sm"
+                  color="error"
+                  variant="solid"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="openDecisionDialog([item], 'reject')"
                 >
                   Ablehnen
-                </Button>
+                </UButton>
               </template>
-              <Button
+              <UButton
                 v-if="canReview && item.state === 'approved'"
                 size="sm"
+                color="neutral"
                 variant="outline"
-                shape="pill"
+                class="rounded-full"
                 :disabled="busy"
                 @click="openDecisionDialog([item], 'request_correction')"
               >
                 Korrektur anfordern
-              </Button>
-              <Button size="sm" variant="ghost" shape="pill" @click="openHistory(item)">
-                <History aria-hidden="true" />Verlauf
-              </Button>
+              </UButton>
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-history"
+                class="rounded-full"
+                @click="openHistory(item)"
+              >
+                Verlauf
+              </UButton>
             </div>
           </li>
         </ul>
-      </Card>
+      </UCard>
     </template>
 
-    <Dialog
+    <UModal
       :open="editorOpen"
       :title="editorVersion > 0 ? 'Stundennachweis bearbeiten' : 'Stundennachweis erfassen'"
       :description="editorSession?.title"
-      class="max-h-[min(92dvh,56rem)] w-[min(48rem,calc(100%-2rem))]"
+      :dismissible="!busy"
+      :ui="{
+        content: 'max-h-[min(92dvh,56rem)] w-[min(48rem,calc(100%-2rem))] max-w-none',
+        body: 'min-h-0 flex-1 overflow-y-auto',
+      }"
       @update:open="!busy && (editorOpen = $event)"
     >
-      <form class="space-y-3 text-sm" @submit.prevent="submitEditor">
-        <label v-if="editorVersion === 0" class="grid gap-1 font-medium">
-          Termin
-          <Select
-            :model-value="editorDraft.session_id"
-            :disabled="busy"
-            @update:model-value="onEditorSessionChange"
-          >
-            <option v-for="slot in editableSessions" :key="slot.id" :value="slot.id">
-              {{ slot.title }} · {{ formatDateTimeDe(slot.starts_at, slot.time_zone) }}
-            </option>
-          </Select>
-        </label>
-        <label class="grid gap-1 font-medium">
-          Beginn ({{ editorZone }})
-          <Input v-model="editorDraft.starts_local" type="datetime-local" required :disabled="busy" />
-        </label>
-        <label class="grid gap-1 font-medium">
-          Ende ({{ editorZone }})
-          <Input v-model="editorDraft.ends_local" type="datetime-local" required :disabled="busy" />
-        </label>
-        <label class="grid gap-1 font-medium">
-          Pause (Minuten)
-          <Input v-model="editorDraft.break_minutes" type="number" min="0" required :disabled="busy" />
-        </label>
-        <label class="grid gap-1 font-medium">
-          Notiz
-          <Textarea v-model="editorDraft.note" maxlength="2000" :disabled="busy" />
-        </label>
-        <Alert v-if="editorError" tone="destructive" role="alert">{{ editorError }}</Alert>
-        <div class="flex flex-wrap gap-2 pt-2">
-          <Button type="submit" shape="pill" :disabled="busy">Speichern</Button>
-          <Button type="button" variant="outline" shape="pill" :disabled="busy" @click="editorOpen = false">
-            Abbrechen
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+      <template #body>
+        <form class="space-y-3 text-sm" @submit.prevent="submitEditor">
+          <label v-if="editorVersion === 0" class="grid gap-1 font-medium">
+            Termin
+            <USelect
+              :model-value="toSelectValue(editorDraft.session_id)"
+              :items="editableSessionItems"
+              value-key="value"
+              label-key="label"
+              :disabled="busy"
+              @update:model-value="onEditorSessionChange"
+            />
+          </label>
+          <label class="grid gap-1 font-medium">
+            Beginn ({{ editorZone }})
+            <UInput v-model="editorDraft.starts_local" type="datetime-local" required :disabled="busy" />
+          </label>
+          <label class="grid gap-1 font-medium">
+            Ende ({{ editorZone }})
+            <UInput v-model="editorDraft.ends_local" type="datetime-local" required :disabled="busy" />
+          </label>
+          <label class="grid gap-1 font-medium">
+            Pause (Minuten)
+            <UInput
+              :model-value="editorDraft.break_minutes"
+              type="number"
+              min="0"
+              required
+              :disabled="busy"
+              @update:model-value="editorDraft.break_minutes = String($event ?? '')"
+            />
+          </label>
+          <label class="grid gap-1 font-medium">
+            Notiz
+            <UTextarea v-model="editorDraft.note" maxlength="2000" :disabled="busy" />
+          </label>
+          <UAlert v-if="editorError" color="error" variant="soft" role="alert" :title="editorError" />
+          <div class="flex flex-wrap gap-2 pt-2">
+            <UButton type="submit" color="primary" variant="solid" class="rounded-full" :disabled="busy">
+              Speichern
+            </UButton>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="busy"
+              @click="editorOpen = false"
+            >
+              Abbrechen
+            </UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
 
-    <Dialog
+    <UModal
       :open="historyOpen"
       title="Verlauf Stundennachweis"
       :description="historyTarget?.title"
-      class="max-h-[min(92dvh,56rem)] w-[min(52rem,calc(100%-2rem))]"
+      :ui="{
+        content: 'max-h-[min(92dvh,56rem)] w-[min(52rem,calc(100%-2rem))] max-w-none',
+        body: 'min-h-0 flex-1 overflow-y-auto',
+      }"
       @update:open="historyOpen = $event"
     >
-      <AsyncState v-if="historyLoading" state="loading" />
-      <AsyncState
-        v-else-if="historyError"
-        :state="historyError"
-        @retry="historyTarget && openHistory(historyTarget)"
-      />
-      <AsyncState v-else-if="!historyItems.length" state="empty" message="Keine Verlaufseinträge." />
-      <ol v-else class="divide-y divide-hairline/80 text-sm">
-        <li
-          v-for="entry in historyItems"
-          :key="entry.id"
-          class="list-row-virtual space-y-2 py-3 wrap-anywhere"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <strong>{{ historyActionLabels[entry.action] ?? entry.action }}</strong>
-            <span class="text-xs text-muted-foreground tabular-nums">
-              {{ formatDateTimeDe(entry.created_at, historyTarget?.time_zone ?? timeZone) }}
-            </span>
-          </div>
-          <JsonPreview v-if="entry.before_state" label="Vorher" :value="entry.before_state" />
-          <JsonPreview label="Nachher" :value="entry.after_state" />
-        </li>
-      </ol>
-    </Dialog>
+      <template #body>
+        <AsyncState v-if="historyLoading" state="loading" />
+        <AsyncState
+          v-else-if="historyError"
+          :state="historyError"
+          @retry="historyTarget && openHistory(historyTarget)"
+        />
+        <AsyncState v-else-if="!historyItems.length" state="empty" message="Keine Verlaufseinträge." />
+        <ol v-else class="divide-y divide-hairline/80 text-sm">
+          <li
+            v-for="entry in historyItems"
+            :key="entry.id"
+            class="list-row-virtual space-y-2 py-3 wrap-anywhere"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <strong>{{ historyActionLabels[entry.action] ?? entry.action }}</strong>
+              <span class="text-xs text-muted-foreground tabular-nums">
+                {{ formatDateTimeDe(entry.created_at, historyTarget?.time_zone ?? timeZone) }}
+              </span>
+            </div>
+            <JsonPreview v-if="entry.before_state" label="Vorher" :value="entry.before_state" />
+            <JsonPreview label="Nachher" :value="entry.after_state" />
+          </li>
+        </ol>
+      </template>
+    </UModal>
 
-    <Dialog
+    <UModal
       :open="decisionOpen"
       :title="decisionAction === 'request_correction' ? 'Korrektur anfordern' : 'Stundennachweise ablehnen'"
       :description="`${decisionTargets.length} ausgewählte Einträge`"
+      :dismissible="!busy"
       @update:open="!busy && (decisionOpen = $event)"
     >
-      <div class="grid gap-3 text-sm">
-        <label class="grid gap-1 font-medium">
-          Begründung (mindestens 5 Zeichen)
-          <Textarea v-model="decisionReason" minlength="5" maxlength="1000" required :disabled="busy" />
-        </label>
-        <Alert v-if="decisionError" tone="destructive" role="alert">{{ decisionError }}</Alert>
-      </div>
+      <template #body>
+        <div class="grid gap-3 text-sm">
+          <label class="grid gap-1 font-medium">
+            Begründung (mindestens 5 Zeichen)
+            <UTextarea v-model="decisionReason" minlength="5" maxlength="1000" required :disabled="busy" />
+          </label>
+          <UAlert v-if="decisionError" color="error" variant="soft" role="alert" :title="decisionError" />
+        </div>
+      </template>
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy" @click="decisionOpen = false">
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="decisionOpen = false"
+          >
             Abbrechen
-          </Button>
-          <Button
-            variant="destructive"
-            shape="pill"
+          </UButton>
+          <UButton
+            color="error"
+            variant="solid"
+            class="rounded-full"
             :disabled="busy || !decisionReasonValid"
             @click="confirmDecision"
           >
             {{ decisionAction === 'request_correction' ? 'Korrektur anfordern' : 'Ablehnen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
+    </UModal>
   </section>
 </template>

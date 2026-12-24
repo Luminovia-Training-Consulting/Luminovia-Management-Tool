@@ -8,12 +8,8 @@ const pendingBulkQueue: { ids: string[]; lastId: string; expiresAt: number } = {
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import type { Draft } from '~/lib/course-creator'
+import { selectItem } from '~/lib/select-items'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Select from '~/components/ui/Select.vue'
 
 const props = defineProps<{
   entries: Draft[]
@@ -32,6 +28,14 @@ const emit = defineEmits<{
 
 const search = ref('')
 const statusFilter = ref<'all' | 'editing' | 'converted'>('all')
+const statusFilterItems = computed(() => [
+  selectItem(`Alle (${props.entries.length})`, 'all'),
+  selectItem('In Bearbeitung', 'editing'),
+  selectItem('Umgewandelt', 'converted'),
+])
+function updateStatusFilter(value: unknown) {
+  if (value === 'all' || value === 'editing' || value === 'converted') statusFilter.value = value
+}
 const selectedIds = shallowRef<string[]>([])
 const bulkConfirmOpen = ref(false)
 const bulkNotice = ref('')
@@ -126,25 +130,29 @@ onMounted(() => {
 <template>
   <div class="grid gap-4 text-sm">
     <div class="flex flex-wrap items-center gap-2">
-      <Button shape="pill" :disabled="busy" @click="$emit('start')">Neuen Kurs erstellen</Button>
-      <Button
+      <UButton color="primary" variant="solid" class="rounded-full" :disabled="busy" @click="$emit('start')"
+        >Neuen Kurs erstellen</UButton
+      >
+      <UButton
         v-if="selectableEditing.length"
         size="sm"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="selectAllEditing"
       >
         Alle Entwürfe wählen ({{ selectableEditing.length }})
-      </Button>
+      </UButton>
     </div>
     <div v-if="entries.length" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
       <SearchField v-model="search" label="Entwürfe durchsuchen" placeholder="Titel suchen" />
-      <Select v-model="statusFilter" aria-label="Entwurfsstatus filtern">
-        <option value="all">Alle ({{ entries.length }})</option>
-        <option value="editing">In Bearbeitung</option>
-        <option value="converted">Umgewandelt</option>
-      </Select>
+      <USelect
+        :model-value="statusFilter"
+        :items="statusFilterItems"
+        aria-label="Entwurfsstatus filtern"
+        @update:model-value="updateStatusFilter"
+      />
     </div>
     <div
       v-if="selectedEditingRows.length"
@@ -154,26 +162,61 @@ onMounted(() => {
     >
       <span class="font-medium tabular-nums">{{ selectedEditingRows.length }} ausgewählt</span>
       <div class="flex flex-wrap gap-2">
-        <Button size="sm" variant="destructive" shape="pill" :disabled="busy" @click="bulkConfirmOpen = true">
+        <UButton
+          size="sm"
+          color="error"
+          variant="solid"
+          class="rounded-full"
+          :disabled="busy"
+          @click="bulkConfirmOpen = true"
+        >
           Auswahl verwerfen ({{ selectedEditingRows.length }})
-        </Button>
-        <Button size="sm" variant="ghost" shape="pill" :disabled="busy" @click="clearSelection">
+        </UButton>
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          class="rounded-full"
+          :disabled="busy"
+          @click="clearSelection"
+        >
           Auswahl aufheben
-        </Button>
+        </UButton>
       </div>
     </div>
-    <Alert v-if="bulkConfirmOpen && selectedEditingRows.length" tone="destructive" class="grid gap-2">
-      <p>{{ selectedEditingRows.length }} ausgewählte Entwürfe dauerhaft verwerfen?</p>
-      <div class="flex flex-wrap gap-2">
-        <Button size="sm" variant="destructive" shape="pill" :disabled="busy" @click="startBulkDiscard">
-          Endgültig verwerfen ({{ selectedEditingRows.length }})
-        </Button>
-        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="bulkConfirmOpen = false">
-          Abbrechen
-        </Button>
-      </div>
-    </Alert>
-    <Alert v-if="bulkNotice" tone="warning">{{ bulkNotice }}</Alert>
+    <UAlert
+      v-if="bulkConfirmOpen && selectedEditingRows.length"
+      color="error"
+      variant="subtle"
+      role="alert"
+      :description="`${selectedEditingRows.length} ausgewählte Entwürfe dauerhaft verwerfen?`"
+    >
+      <template #actions>
+        <div class="flex flex-wrap gap-2">
+          <UButton
+            size="sm"
+            color="error"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy"
+            @click="startBulkDiscard"
+          >
+            Endgültig verwerfen ({{ selectedEditingRows.length }})
+          </UButton>
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="bulkConfirmOpen = false"
+          >
+            Abbrechen
+          </UButton>
+        </div>
+      </template>
+    </UAlert>
+    <UAlert v-if="bulkNotice" color="warning" variant="subtle" role="status" :description="bulkNotice" />
     <p v-if="!entries.length" class="text-muted-foreground">Keine gespeicherten Entwürfe.</p>
     <p v-else-if="!filteredEntries.length" class="text-muted-foreground">
       Keine Entwürfe entsprechen den Filtern.
@@ -181,13 +224,13 @@ onMounted(() => {
     <article v-for="row in filteredEntries" :key="row.id" class="grid gap-2 border-t border-hairline/80 pt-3">
       <div class="flex flex-wrap items-start justify-between gap-2">
         <div class="flex min-w-0 items-start gap-2">
-          <Checkbox
+          <UCheckbox
             v-if="!row.course_run_id && row.state === 'editing'"
             class="mt-0.5 shrink-0"
             :model-value="selectedIds.includes(row.id)"
             :disabled="busy"
             :aria-label="(row.title || 'Ohne Titel') + ' auswählen'"
-            @update:model-value="toggleSelect(row.id, Boolean($event))"
+            @update:model-value="toggleSelect(row.id, $event === true)"
           />
           <div class="min-w-0">
             <h3 class="wrap-anywhere font-semibold">{{ row.title || 'Ohne Titel' }}</h3>
@@ -196,53 +239,82 @@ onMounted(() => {
             </p>
           </div>
         </div>
-        <Badge :variant="row.course_run_id ? 'success' : 'secondary'">
+        <UBadge :color="row.course_run_id ? 'success' : 'neutral'" variant="subtle">
           {{ row.course_run_id ? 'Umgewandelt' : 'In Bearbeitung' }}
-        </Badge>
+        </UBadge>
       </div>
       <div class="flex flex-wrap gap-2">
-        <Button
+        <UButton
           v-if="row.course_run_id"
           size="sm"
-          shape="pill"
+          color="primary"
+          variant="solid"
+          class="rounded-full"
           :disabled="busy"
           @click="$emit('openCourse', row.course_run_id)"
-          >Kurs öffnen</Button
+          >Kurs öffnen</UButton
         >
         <template v-else-if="row.state === 'editing'">
-          <Button size="sm" shape="pill" :disabled="busy" @click="$emit('continue', row.id)"
-            >Fortsetzen</Button
+          <UButton
+            size="sm"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
+            :disabled="busy"
+            @click="$emit('continue', row.id)"
+            >Fortsetzen</UButton
           >
-          <Button
+          <UButton
             v-if="!row.from_enquiry"
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
+            class="rounded-full"
             :disabled="busy"
             @click="$emit('duplicate', row)"
-            >Duplizieren</Button
+            >Duplizieren</UButton
           >
-          <Button size="sm" variant="ghost" shape="pill" :disabled="busy" @click="discard = row.id"
-            >Verwerfen</Button
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            class="rounded-full"
+            :disabled="busy"
+            @click="discard = row.id"
+            >Verwerfen</UButton
           >
         </template>
       </div>
-      <Alert v-if="discard === row.id" tone="destructive" class="grid gap-2">
-        <p>Diesen Entwurf dauerhaft verwerfen?</p>
-        <div class="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="destructive"
-            shape="pill"
-            :disabled="busy"
-            @click="$emit('discardConfirm', row)"
-            >Endgültig verwerfen</Button
-          >
-          <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="discard = ''"
-            >Abbrechen</Button
-          >
-        </div>
-      </Alert>
+      <UAlert
+        v-if="discard === row.id"
+        color="error"
+        variant="subtle"
+        role="alert"
+        description="Diesen Entwurf dauerhaft verwerfen?"
+      >
+        <template #actions>
+          <div class="flex flex-wrap gap-2">
+            <UButton
+              size="sm"
+              color="error"
+              variant="solid"
+              class="rounded-full"
+              :disabled="busy"
+              @click="$emit('discardConfirm', row)"
+              >Endgültig verwerfen</UButton
+            >
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="busy"
+              @click="discard = ''"
+              >Abbrechen</UButton
+            >
+          </div>
+        </template>
+      </UAlert>
     </article>
   </div>
 </template>

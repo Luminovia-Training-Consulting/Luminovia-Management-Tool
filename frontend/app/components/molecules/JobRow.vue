@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpRight, CalendarDays, MapPin, Monitor } from 'lucide-vue-next'
 import { computed } from 'vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
 import { accentCardClass, featureAccent } from '~/lib/feature-accents'
 import { jobCustomer, jobMode, jobStatus, jobTime, jobTotal, type JobCard } from '~/lib/jobs'
 import { cn } from '~/lib/utils'
@@ -18,7 +15,9 @@ const place = computed(() =>
 
 <template>
   <li class="list-row-virtual min-w-0">
-    <Button
+    <UButton
+      type="button"
+      color="neutral"
       variant="ghost"
       :aria-expanded="selected"
       :class="
@@ -31,11 +30,14 @@ const place = computed(() =>
       @click="$emit('select', job.id)"
     >
       <span class="flex flex-wrap items-center justify-between gap-2">
-        <Badge variant="outline" class="rounded-full px-2.5 font-semibold">{{ jobMode(job) }}</Badge>
-        <Badge
-          :variant="job.status === 'published' ? 'success' : 'secondary'"
+        <UBadge color="neutral" variant="outline" class="rounded-full px-2.5 font-semibold">{{
+          jobMode(job)
+        }}</UBadge>
+        <UBadge
+          :color="job.status === 'published' ? 'success' : 'neutral'"
+          variant="soft"
           class="rounded-full px-2.5 font-semibold"
-          >{{ jobStatus[job.status] }}</Badge
+          >{{ jobStatus[job.status] }}</UBadge
         >
       </span>
       <span class="grid min-w-0 gap-1.5">
@@ -47,7 +49,8 @@ const place = computed(() =>
             class="min-w-0 flex-1 font-display text-lg leading-snug font-bold tracking-tight wrap-anywhere text-foreground"
             >{{ job.title }}</strong
           >
-          <ArrowUpRight
+          <UIcon
+            name="i-lucide-arrow-up-right"
             class="mt-1 size-5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
             aria-hidden="true"
           />
@@ -60,16 +63,19 @@ const place = computed(() =>
       </span>
       <span class="grid gap-1.5 text-sm text-muted-foreground">
         <span class="inline-flex items-center gap-2">
-          <CalendarDays :class="cn('size-4 shrink-0', accent.ink)" aria-hidden="true" />
-          {{ job.first_starts_at ? jobTime(job.time_zone, job.first_starts_at) : 'Termin offen' }}
-        </span>
-        <span v-if="place" class="inline-flex min-w-0 items-center gap-2">
-          <Monitor
-            v-if="job.delivery_type === 'online'"
+          <UIcon
+            name="i-lucide-calendar-days"
             :class="cn('size-4 shrink-0', accent.ink)"
             aria-hidden="true"
           />
-          <MapPin v-else :class="cn('size-4 shrink-0', accent.ink)" aria-hidden="true" />
+          {{ job.first_starts_at ? jobTime(job.time_zone, job.first_starts_at) : 'Termin offen' }}
+        </span>
+        <span v-if="place" class="inline-flex min-w-0 items-center gap-2">
+          <UIcon
+            :name="job.delivery_type === 'online' ? 'i-lucide-monitor' : 'i-lucide-map-pin'"
+            :class="cn('size-4 shrink-0', accent.ink)"
+            aria-hidden="true"
+          />
           <span class="wrap-anywhere">{{ place }}</span>
         </span>
       </span>
@@ -89,9 +95,9 @@ const place = computed(() =>
           aria-hidden="true"
           class="grid size-11 shrink-0 place-items-center rounded-full bg-primary/15 text-primary transition-colors duration-200 group-hover:bg-primary group-hover:text-primary-foreground"
         >
-          <ArrowUpRight class="size-5" />
+          <UIcon name="i-lucide-arrow-up-right" class="size-5" />
         </span>
       </span>
-    </Button>
+    </UButton>
   </li>
 </template>

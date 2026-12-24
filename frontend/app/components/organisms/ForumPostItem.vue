@@ -4,10 +4,7 @@ import { postPermissions, type ForumContext, type ForumPost, type ForumAction } 
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { forumMessage, forumToText } from '~/lib/forum-document'
 import ForumDocument from '~/components/molecules/ForumDocument.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{
   context: ForumContext
   post: ForumPost
@@ -61,10 +58,13 @@ function submit() {
 }
 </script>
 <template>
-  <Card
+  <UCard
     :id="'post-' + post.id"
-    :accent="accepted ? 'mint' : 'blue'"
-    class="list-row-virtual scroll-mt-24 space-y-4 rounded-2xl p-5"
+    :class="[
+      portalCardClass({ accent: accepted ? 'mint' : 'blue' }),
+      'list-row-virtual scroll-mt-24 rounded-2xl',
+    ]"
+    :ui="{ body: 'space-y-4 p-5' }"
   >
     <p v-if="post.deleted_at" class="text-sm text-muted-foreground">Beitrag gelöscht</p>
     <template v-else>
@@ -73,16 +73,16 @@ function submit() {
         <span class="text-muted-foreground tabular-nums"
           >{{ formatDateTimeDe(post.created_at) }} {{ post.edited_at ? '· bearbeitet' : '' }}</span
         >
-        <Badge v-if="accepted" variant="success">Lösung</Badge>
+        <UBadge v-if="accepted" color="success" variant="soft">Lösung</UBadge>
       </header>
       <ForumDocument :node="post.content" />
       <form v-if="mode" class="grid gap-3" @submit.prevent="submit">
         <template v-if="mode === 'edit'">
           <label class="grid gap-1 text-sm font-medium"
-            >Beitrag bearbeiten<Textarea
+            >Beitrag bearbeiten<UTextarea
               v-model="draftText"
               required
-              rows="5"
+              :rows="5"
               maxlength="40000"
               placeholder="## Überschrift oder > Zitat"
               :disabled="busy"
@@ -90,7 +90,7 @@ function submit() {
           <p v-if="editError" role="alert" class="text-xs text-destructive">{{ editError }}</p>
         </template>
         <label v-else-if="mode === 'report'" class="grid gap-1 text-sm font-medium"
-          >Grund der Meldung<Textarea
+          >Grund der Meldung<UTextarea
             v-model="reason"
             required
             minlength="5"
@@ -99,63 +99,82 @@ function submit() {
         /></label>
         <p v-else>Beitrag endgültig löschen?</p>
         <div class="flex flex-wrap gap-2">
-          <Button
+          <UButton
             :disabled="busy"
             type="submit"
-            shape="pill"
-            :variant="mode === 'remove' ? 'destructive' : 'default'"
+            class="rounded-full"
+            :color="mode === 'remove' ? 'error' : 'primary'"
+            variant="solid"
             >{{
               mode === 'remove'
                 ? 'Löschen bestätigen'
                 : mode === 'report'
                   ? 'Meldung senden'
                   : 'Änderungen speichern'
-            }}</Button
+            }}</UButton
           >
-          <Button variant="outline" shape="pill" :disabled="busy" @click="mode = null">Abbrechen</Button>
+          <UButton
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="busy"
+            @click="mode = null"
+            >Abbrechen</UButton
+          >
         </div>
       </form>
       <footer v-else class="flex flex-wrap gap-1.5">
-        <Button
+        <UButton
           v-if="rights.quote"
           size="sm"
-          shape="pill"
-          variant="secondary"
+          class="rounded-full"
+          color="neutral"
+          variant="soft"
           :disabled="busy"
           @click="emit('action', { action: 'quote', id: post.id })"
-          >Zitieren</Button
+          >Zitieren</UButton
         >
-        <Button
+        <UButton
           v-if="rights.accept"
           size="sm"
-          shape="pill"
+          class="rounded-full"
+          color="neutral"
           variant="ghost"
           :disabled="busy"
           @click="emit('action', { action: 'accept', id: post.id })"
-          >{{ accepted ? 'Lösung zurücknehmen' : 'Als Lösung markieren' }}</Button
+          >{{ accepted ? 'Lösung zurücknehmen' : 'Als Lösung markieren' }}</UButton
         >
-        <Button v-if="rights.edit" size="sm" shape="pill" variant="ghost" :disabled="busy" @click="edit"
-          >Bearbeiten</Button
+        <UButton
+          v-if="rights.edit"
+          size="sm"
+          class="rounded-full"
+          color="neutral"
+          variant="ghost"
+          :disabled="busy"
+          @click="edit"
+          >Bearbeiten</UButton
         >
-        <Button
+        <UButton
           v-if="rights.report"
           size="sm"
-          shape="pill"
+          class="rounded-full"
+          color="neutral"
           variant="ghost"
           :disabled="busy"
           @click="mode = 'report'"
-          >Melden</Button
+          >Melden</UButton
         >
-        <Button
+        <UButton
           v-if="rights.remove"
           size="sm"
-          shape="pill"
+          class="rounded-full"
+          color="neutral"
           variant="ghost"
           :disabled="busy"
           @click="mode = 'remove'"
-          >Löschen</Button
+          >Löschen</UButton
         >
       </footer></template
     >
-  </Card>
+  </UCard>
 </template>

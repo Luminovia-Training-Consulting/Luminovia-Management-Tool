@@ -1,12 +1,8 @@
 <script setup lang="ts">
-import { Check, Copy } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
 import KeyValue from '~/components/atoms/KeyValue.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import EmptyState from '~/components/ui/EmptyState.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import {
   buildApiCurlSnippet,
   buildApiFetchSnippet,
@@ -65,20 +61,20 @@ const hasResponses = computed(() =>
   Boolean(props.operation.responses && Object.keys(props.operation.responses).length > 0),
 )
 
-function methodVariant(method: ApiHttpMethod) {
-  if (method === 'get') return 'success' as const
-  if (method === 'post') return 'default' as const
-  if (method === 'delete') return 'destructive' as const
-  if (method === 'put' || method === 'patch') return 'secondary' as const
-  return 'outline' as const
+function methodBadge(method: ApiHttpMethod) {
+  if (method === 'get') return { color: 'success' as const, variant: 'soft' as const }
+  if (method === 'post') return { color: 'primary' as const, variant: 'soft' as const }
+  if (method === 'delete') return { color: 'error' as const, variant: 'soft' as const }
+  if (method === 'put' || method === 'patch') return { color: 'neutral' as const, variant: 'soft' as const }
+  return { color: 'neutral' as const, variant: 'outline' as const }
 }
 </script>
 <template>
-  <Disclosure v-model:open="open" :label="disclosureLabel" class="list-row-virtual">
+  <PortalDisclosure v-model:open="open" :label="disclosureLabel" class="list-row-virtual">
     <template #icon>
-      <Badge :variant="methodVariant(operation.method)" class="shrink-0 font-mono uppercase">
+      <UBadge v-bind="methodBadge(operation.method)" class="shrink-0 font-mono uppercase">
         {{ operation.method }}
-      </Badge>
+      </UBadge>
     </template>
 
     <div v-if="open" class="grid min-w-0 gap-4">
@@ -89,44 +85,50 @@ function methodVariant(method: ApiHttpMethod) {
       </dl>
 
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Kopieraktionen">
-        <Button
+        <UButton
           type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
+          :icon="copiedKey === 'path' ? 'i-lucide-check' : 'i-lucide-copy'"
           @click="copyText('path', operation.path)"
         >
-          <Check v-if="copiedKey === 'path'" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
           {{ copiedKey === 'path' ? 'Pfad kopiert' : 'Pfad kopieren' }}
-        </Button>
-        <Button type="button" size="sm" variant="outline" shape="pill" @click="copyText('url', resolvedUrl)">
-          <Check v-if="copiedKey === 'url'" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
-          {{ copiedKey === 'url' ? 'Endpunkt-URL kopiert' : 'Endpunkt-URL kopieren' }}
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
+          :icon="copiedKey === 'url' ? 'i-lucide-check' : 'i-lucide-copy'"
+          @click="copyText('url', resolvedUrl)"
+        >
+          {{ copiedKey === 'url' ? 'Endpunkt-URL kopiert' : 'Endpunkt-URL kopieren' }}
+        </UButton>
+        <UButton
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :icon="copiedKey === 'curl' ? 'i-lucide-check' : 'i-lucide-copy'"
           @click="copyText('curl', resolvedCurl)"
         >
-          <Check v-if="copiedKey === 'curl'" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
           {{ copiedKey === 'curl' ? 'cURL kopiert' : 'cURL kopieren' }}
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           type="button"
           size="sm"
+          color="neutral"
           variant="outline"
-          shape="pill"
+          class="rounded-full"
+          :icon="copiedKey === 'fetch' ? 'i-lucide-check' : 'i-lucide-copy'"
           @click="copyText('fetch', resolvedFetch)"
         >
-          <Check v-if="copiedKey === 'fetch'" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
           {{ copiedKey === 'fetch' ? 'fetch kopiert' : 'fetch kopieren' }}
-        </Button>
+        </UButton>
       </div>
 
       <p v-if="operation.description" class="text-sm text-muted-foreground wrap-anywhere">
@@ -143,18 +145,22 @@ function methodVariant(method: ApiHttpMethod) {
           >
             <KeyValue :label="param.in" :value="param.name" mono class="min-w-0 flex-1 wrap-anywhere" />
             <div class="flex flex-wrap items-center gap-1.5">
-              <Badge v-if="param.required" variant="destructive">Pflicht</Badge>
-              <Badge v-else variant="outline">Optional</Badge>
+              <UBadge v-if="param.required" color="error" variant="soft">Pflicht</UBadge>
+              <UBadge v-else color="neutral" variant="outline">Optional</UBadge>
             </div>
             <p v-if="param.description" class="w-full text-xs text-muted-foreground wrap-anywhere">
               {{ param.description }}
             </p>
           </div>
         </div>
-        <EmptyState
+        <UEmpty
           v-else
-          message="Keine Parameter dokumentiert."
-          class="items-start border-0 bg-transparent px-0 py-1 text-left"
+          role="status"
+          variant="naked"
+          size="sm"
+          description="Keine Parameter dokumentiert."
+          class="items-start p-0 py-1 text-left"
+          :ui="{ header: 'max-w-none items-start text-left', description: 'text-left' }"
         />
       </section>
 
@@ -166,10 +172,14 @@ function methodVariant(method: ApiHttpMethod) {
       <section class="grid min-w-0 gap-2">
         <h3 class="text-sm font-semibold">Antworten</h3>
         <JsonPreview v-if="hasResponses" label="Antwortformate" :value="operation.responses" />
-        <EmptyState
+        <UEmpty
           v-else
-          message="Keine Antwortformate dokumentiert."
-          class="items-start border-0 bg-transparent px-0 py-1 text-left"
+          role="status"
+          variant="naked"
+          size="sm"
+          description="Keine Antwortformate dokumentiert."
+          class="items-start p-0 py-1 text-left"
+          :ui="{ header: 'max-w-none items-start text-left', description: 'text-left' }"
         />
       </section>
 
@@ -177,5 +187,5 @@ function methodVariant(method: ApiHttpMethod) {
         <slot name="try" />
       </div>
     </div>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

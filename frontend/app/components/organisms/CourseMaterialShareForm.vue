@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { FileUp, Paperclip } from 'lucide-vue-next'
 import { acceptedFiles } from '~/lib/document-upload'
 import {
   audienceLabels,
@@ -8,11 +7,9 @@ import {
   type CourseWorkspace,
   type ReviewedVersion,
 } from '~/lib/course-workspace'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Select from '~/components/ui/Select.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 
 const props = defineProps<{
   workspace: CourseWorkspace
@@ -31,6 +28,25 @@ defineEmits<{
   submit: []
 }>()
 
+const reviewedItems = computed(() => [
+  selectItem('Datei auswählen', ''),
+  ...(props.reviewed ?? []).map((row) => selectItem(`${row.name} · Version ${row.version}`, row.id)),
+])
+
+const audienceItems = Object.entries(audienceLabels).map(([key, label]) => selectItem(label, key))
+const categoryItems = [selectItem('Material', 'material'), selectItem('Bericht', 'report')]
+
+function updateAudience(value: unknown) {
+  const next = fromSelectValue(value)
+  if (next === 'staff' || next === 'client' || next === 'participants' || next === 'all') {
+    audience.value = next
+  }
+}
+
+function updateCategory(value: unknown) {
+  if (value === 'material' || value === 'report') category.value = value
+}
+
 const formattedSize = computed(() => {
   const bytes = props.upload?.file.size
   if (bytes === undefined) return ''
@@ -44,7 +60,7 @@ const formattedSize = computed(() => {
   <form class="grid min-w-0 gap-4 text-sm" @submit.prevent="$emit('submit')">
     <div class="space-y-1">
       <h3 class="flex items-center gap-2 font-display text-base font-semibold tracking-tight">
-        <FileUp class="size-4 text-tone" aria-hidden="true" />
+        <UIcon name="i-lucide-file-up" class="size-4 text-tone" aria-hidden="true" />
         Material dem Kurs zuordnen
       </h3>
       <p class="text-xs text-muted-foreground">
@@ -55,30 +71,33 @@ const formattedSize = computed(() => {
     <div class="grid gap-3 rounded-xl border border-hairline/80 bg-surface-muted/40 p-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs font-medium text-muted-foreground">1. Datei oder geprüfte Version wählen</span>
-        <Button
+        <UButton
           v-if="!workspace.academy && workspace.access.manager && !upload?.version"
           type="button"
-          variant="tinted"
+          color="primary"
+          variant="soft"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="$emit('switchSource')"
-          >{{ reviewed ? 'Neue Datei hochladen' : 'Geprüfte Datei auswählen' }}</Button
+          >{{ reviewed ? 'Neue Datei hochladen' : 'Geprüfte Datei auswählen' }}</UButton
         >
       </div>
 
       <template v-if="reviewed">
         <FieldLabel v-if="reviewed.length" label="Geprüfte Version">
-          <Select v-model="chosen" :disabled="busy" required>
-            <option value="">Datei auswählen</option>
-            <option v-for="row in reviewed" :key="row.id" :value="row.id">
-              {{ row.name }} · Version {{ row.version }}
-            </option>
-          </Select>
+          <USelect
+            :model-value="toSelectValue(chosen)"
+            :items="reviewedItems"
+            :disabled="busy"
+            required
+            class="w-full"
+            @update:model-value="chosen = fromSelectValue($event)"
+          />
         </FieldLabel>
         <p v-else class="text-muted-foreground">Keine geprüften Dateien verfügbar.</p>
       </template>
-      <FilePicker
+      <PortalFilePicker
         v-else
         label="Kursdatei auswählen"
         :accept="acceptedFiles"
@@ -90,13 +109,17 @@ const formattedSize = computed(() => {
         class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-card px-3 py-2 text-xs"
       >
         <span class="flex min-w-0 items-center gap-2 wrap-anywhere">
-          <Paperclip class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <UIcon
+            name="i-lucide-paperclip"
+            class="size-3.5 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
           <span class="font-medium">{{ upload.file.name }}</span>
           <span v-if="formattedSize" class="text-muted-foreground tabular-nums">{{ formattedSize }}</span>
         </span>
-        <Badge :variant="upload.version ? 'success' : 'secondary'">
+        <UBadge :color="upload.version ? 'success' : 'neutral'" variant="subtle">
           {{ upload.version ? 'Hochgeladen' : 'Bereit' }}
-        </Badge>
+        </UBadge>
       </div>
     </div>
 
@@ -104,23 +127,31 @@ const formattedSize = computed(() => {
       <span class="text-xs font-medium text-muted-foreground">2. Freigabe &amp; Kategorie</span>
       <div class="grid gap-3 sm:grid-cols-2">
         <FieldLabel label="Sichtbar für">
-          <Select v-model="audience" :disabled="busy || !!upload?.version">
-            <option v-for="(label, key) in audienceLabels" :key="key" :value="key">{{ label }}</option>
-          </Select>
+          <USelect
+            :model-value="audience"
+            :items="audienceItems"
+            :disabled="busy || !!upload?.version"
+            class="w-full"
+            @update:model-value="updateAudience"
+          />
         </FieldLabel>
         <FieldLabel v-if="workspace.lms" label="Kategorie">
-          <Select v-model="category" :disabled="busy || !!upload?.version">
-            <option value="material">Material</option>
-            <option value="report">Bericht</option>
-          </Select>
+          <USelect
+            :model-value="category"
+            :items="categoryItems"
+            :disabled="busy || !!upload?.version"
+            class="w-full"
+            @update:model-value="updateCategory"
+          />
         </FieldLabel>
       </div>
     </div>
 
-    <Button
+    <UButton
       type="submit"
-      shape="pill"
-      class="justify-self-start"
+      color="primary"
+      variant="solid"
+      class="justify-self-start rounded-full"
       :disabled="busy || (reviewed ? !chosen : !upload)"
       >{{
         reviewed
@@ -128,7 +159,7 @@ const formattedSize = computed(() => {
           : upload?.version
             ? 'Freigabe erneut versuchen'
             : 'Hochladen und freigeben'
-      }}</Button
+      }}</UButton
     >
   </form>
 </template>

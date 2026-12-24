@@ -1,8 +1,5 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { UserPlus } from 'lucide-vue-next'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
 
 defineProps<{ busy: boolean }>()
 const emit = defineEmits<{ invite: [luminoviaUserId: string] }>()
@@ -20,20 +17,28 @@ function submit() {
   <form class="grid gap-2 rounded-lg border border-hairline bg-surface-muted/30 p-3" @submit.prevent="submit">
     <label class="grid gap-1 text-sm">
       <span class="font-medium">Person per Luminovia-ID einladen</span>
-      <Input
+      <UInput
         v-model="code"
         maxlength="32"
         placeholder="z. B. LUM-123456"
         autocomplete="off"
         :disabled="busy"
+        class="w-full"
       />
     </label>
     <p class="text-xs text-muted-foreground">
       Die Person erhält eine Einladung und muss die Verknüpfung im eigenen Konto bestätigen.
     </p>
-    <Button type="submit" size="sm" class="justify-self-start" :disabled="busy || !code.trim()">
-      <UserPlus class="size-4" aria-hidden="true" />
+    <UButton
+      type="submit"
+      color="primary"
+      variant="solid"
+      size="sm"
+      icon="i-lucide-user-plus"
+      class="justify-self-start"
+      :disabled="busy || !code.trim()"
+    >
       Einladung senden
-    </Button>
+    </UButton>
   </form>
 </template>

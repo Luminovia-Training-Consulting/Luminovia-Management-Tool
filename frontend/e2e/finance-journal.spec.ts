@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 import { access } from '../tests/fixtures/finance'
 test('Staff export scopes, exact expense journal and earnings downloads', async ({ page }) => {
   const errors: string[] = []
@@ -72,10 +73,7 @@ test('Staff export scopes, exact expense journal and earnings downloads', async 
   await btn('Abrechnungsjournal').click()
   await btn('Vorschau').click()
   await expect(page.getByText('FAHRT-ONE')).toBeVisible()
-  await page
-    .getByRole('dialog')
-    .getByRole('combobox', { name: /Buchung/ })
-    .selectOption('reversed')
+  await selectUiOption(page, page.getByRole('dialog').getByRole('combobox', { name: /Buchung/ }), 'Storniert')
   await expect(page.getByText('FAHRT-ONE')).toHaveCount(0)
   await btn('Exportieren').click()
   const [journal] = await Promise.all([

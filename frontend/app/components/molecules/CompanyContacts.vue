@@ -1,13 +1,9 @@
 <script setup lang="ts">
-import { Check, Copy } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import PortalToggleGroup, { type ToggleGroupChoice } from '~/components/atoms/PortalToggleGroup.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import type { CompanyContact } from '~/lib/company-directory'
 import { downloadCsv } from '~/lib/csv-export'
@@ -165,8 +161,14 @@ function exportContactsJson() {
         >
           JSON exportieren{{ selectedRows.length ? ` (${selectedRows.length})` : '' }}
         </ExportButton>
-        <Button size="sm" variant="outline" shape="pill" :disabled="loading" @click="$emit('edit', null)"
-          >Kontakt anlegen</Button
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="loading"
+          @click="$emit('edit', null)"
+          >Kontakt anlegen</UButton
         >
       </div>
     </div>
@@ -177,7 +179,7 @@ function exportContactsJson() {
         label="Ansprechpersonen durchsuchen"
         placeholder="Name, Position, E-Mail oder Telefon"
       />
-      <ToggleGroup
+      <PortalToggleGroup
         :model-value="statusFilter"
         :items="statusItems"
         label="Kontaktstatus filtern"
@@ -191,127 +193,134 @@ function exportContactsJson() {
       aria-label="Sammelaktionen für Ansprechpersonen"
     >
       <span class="font-medium tabular-nums">{{ selectedRows.length }} ausgewählt</span>
-      <Button
+      <UButton
         size="sm"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="loading || defaultBusy || selectedRows.length === filteredRows.length"
         @click="selectAllVisible"
       >
         Alle auswählen
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="selectedRows.length"
         size="sm"
+        color="neutral"
         variant="ghost"
-        shape="pill"
+        class="rounded-full"
         :disabled="loading || defaultBusy"
         @click="clearSelection"
       >
         Auswahl aufheben
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="canArchive && selectedActiveRows.length"
         size="sm"
+        color="neutral"
         variant="outline"
-        shape="pill"
+        class="rounded-full"
         :disabled="loading || defaultBusy"
         @click="$emit('bulk-archive', selectedActiveRows)"
       >
         Archivieren ({{ selectedActiveRows.length }})
-      </Button>
-      <Button
+      </UButton>
+      <UButton
         v-if="canDelete && selectedRows.length"
         size="sm"
-        variant="destructive"
-        shape="pill"
+        color="error"
+        variant="solid"
+        class="rounded-full"
         :disabled="loading || defaultBusy"
         @click="$emit('bulk-delete', selectedRows)"
       >
         Löschen ({{ selectedRows.length }})
-      </Button>
+      </UButton>
     </div>
     <ul v-if="filteredRows.length" class="divide-y divide-hairline text-sm">
       <li v-for="row in filteredRows" :key="row.id" class="space-y-1 py-3 wrap-anywhere">
         <div class="flex items-start gap-2">
-          <Checkbox
+          <UCheckbox
             class="mt-0.5 shrink-0"
             :model-value="selectedIds.includes(row.id)"
             :disabled="loading || defaultBusy"
             :aria-label="(row.name || 'Ohne Namen') + ' auswählen'"
-            @update:model-value="toggleSelect(row.id, Boolean($event))"
+            @update:model-value="toggleSelect(row.id, $event === true)"
           />
           <div class="min-w-0 flex-1 space-y-1">
             <p class="flex flex-wrap items-center gap-2 font-medium">
               <span>{{ row.name || 'Ohne Namen' }}</span>
-              <Badge
+              <UBadge
                 v-if="defaultContactId === row.id"
-                :variant="defaultContactSource === 'company_single' ? 'info' : 'default'"
+                :color="defaultContactSource === 'company_single' ? 'info' : 'primary'"
+                variant="subtle"
               >
                 Standardkontakt
-              </Badge>
-              <Badge v-if="row.archived_at" variant="secondary">Archiviert</Badge>
+              </UBadge>
+              <UBadge v-if="row.archived_at" color="neutral" variant="soft">Archiviert</UBadge>
             </p>
             <p v-if="row.position" class="text-muted-foreground">{{ row.position }}</p>
             <div v-if="row.email" class="flex flex-wrap items-center gap-1.5">
               <span>{{ row.email }}</span>
-              <Button
+              <UButton
                 type="button"
-                size="icon-sm"
+                size="sm"
+                square
+                color="neutral"
                 variant="ghost"
-                shape="pill"
+                class="rounded-full"
+                :icon="copiedKey === 'email:' + row.id ? 'i-lucide-check' : 'i-lucide-copy'"
                 aria-label="E-Mail kopieren"
                 @click="copyField('email:' + row.id, row.email)"
-              >
-                <Check v-if="copiedKey === 'email:' + row.id" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
-              </Button>
+              />
             </div>
             <div v-if="row.phone" class="flex flex-wrap items-center gap-1.5">
               <span>{{ row.phone }}</span>
-              <Button
+              <UButton
                 type="button"
-                size="icon-sm"
+                size="sm"
+                square
+                color="neutral"
                 variant="ghost"
-                shape="pill"
+                class="rounded-full"
+                :icon="copiedKey === 'phone:' + row.id ? 'i-lucide-check' : 'i-lucide-copy'"
                 aria-label="Telefonnummer kopieren"
                 @click="copyField('phone:' + row.id, row.phone)"
-              >
-                <Check v-if="copiedKey === 'phone:' + row.id" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
-              </Button>
+              />
             </div>
             <div class="flex flex-wrap items-center gap-1 pt-1">
-              <Button
+              <UButton
                 v-if="
                   canSetDefault &&
                   !row.archived_at &&
                   (defaultContactId !== row.id || defaultContactSource === 'company_single')
                 "
                 size="sm"
+                color="neutral"
                 variant="outline"
-                shape="pill"
+                class="rounded-full"
                 :disabled="loading || defaultBusy"
                 @click="$emit('set-default', row)"
-                >Als Standardkontakt</Button
+                >Als Standardkontakt</UButton
               >
-              <Button
+              <UButton
                 size="sm"
+                color="neutral"
                 variant="ghost"
-                shape="pill"
+                class="rounded-full"
                 :disabled="loading || defaultBusy"
                 @click="$emit('edit', row)"
-                >Kontakt bearbeiten</Button
+                >Kontakt bearbeiten</UButton
               >
-              <Button
+              <UButton
                 v-if="canDelete"
                 size="sm"
+                color="neutral"
                 variant="ghost"
-                shape="pill"
-                class="text-danger"
+                class="rounded-full text-danger"
                 :disabled="loading || defaultBusy"
                 @click="$emit('remove', row)"
-                >Kontakt löschen</Button
+                >Kontakt löschen</UButton
               >
             </div>
           </div>

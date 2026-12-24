@@ -18,9 +18,6 @@ import {
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceSeriesForm from '~/components/molecules/FinanceSeriesForm.vue'
 import FinanceSeriesEntries from '~/components/organisms/FinanceSeriesEntries.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
 
 const props = defineProps<{ mode: FinanceMode; claim?: string; canSubmit: boolean }>()
 const emit = defineEmits<{ close: []; saved: [message: string] }>()
@@ -178,45 +175,51 @@ function close() {
 onMounted(load)
 </script>
 <template>
-  <Dialog
-    open
+  <UModal
+    :open="true"
     title="Teil- und Schlussrechnungen"
-    class="max-h-[min(92dvh,56rem)] w-[min(58rem,calc(100%-2rem))]"
+    :dismissible="!busy"
+    :ui="{
+      content: 'max-h-[min(92dvh,56rem)] w-[min(58rem,calc(100%-2rem))] max-w-none',
+      body: 'min-h-0 flex-1 overflow-y-auto',
+    }"
     @update:open="!$event && close()"
   >
-    <div v-if="receipt" class="space-y-3">
-      <Alert tone="success">{{ receipt }}</Alert>
-      <Button shape="pill" @click="close">Fertig</Button>
-    </div>
-    <AsyncState v-else-if="failure || !state" :state="failure ?? 'loading'" @retry="load" />
-    <FinanceSeriesForm
-      v-else-if="form"
-      :form="form"
-      :target="target"
-      :earning-title="state.earning?.title"
-      :rules="rules"
-      :is-document="isDocument"
-      :busy="busy"
-      :file="file"
-      :error-text="errorText"
-      :confirmed="confirmed"
-      :can-submit-command="!!command"
-      :labels="labels"
-      @update-field="updateField"
-      @pick="pick"
-      @upload="upload"
-      @toggle-confirmed="confirmed = !confirmed"
-      @submit="submit"
-      @back="form = undefined"
-    />
-    <FinanceSeriesEntries
-      v-else
-      :state="state"
-      :can-submit="canSubmit"
-      :labels="labels"
-      :statuses="statuses"
-      @refresh="load"
-      @select="select"
-    />
-  </Dialog>
+    <template #body>
+      <div v-if="receipt" class="space-y-3">
+        <UAlert color="success" variant="soft" role="status" :title="receipt" />
+        <UButton color="primary" variant="solid" class="rounded-full" @click="close">Fertig</UButton>
+      </div>
+      <AsyncState v-else-if="failure || !state" :state="failure ?? 'loading'" @retry="load" />
+      <FinanceSeriesForm
+        v-else-if="form"
+        :form="form"
+        :target="target"
+        :earning-title="state.earning?.title"
+        :rules="rules"
+        :is-document="isDocument"
+        :busy="busy"
+        :file="file"
+        :error-text="errorText"
+        :confirmed="confirmed"
+        :can-submit-command="!!command"
+        :labels="labels"
+        @update-field="updateField"
+        @pick="pick"
+        @upload="upload"
+        @toggle-confirmed="confirmed = !confirmed"
+        @submit="submit"
+        @back="form = undefined"
+      />
+      <FinanceSeriesEntries
+        v-else
+        :state="state"
+        :can-submit="canSubmit"
+        :labels="labels"
+        :statuses="statuses"
+        @refresh="load"
+        @select="select"
+      />
+    </template>
+  </UModal>
 </template>

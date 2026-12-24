@@ -1,7 +1,6 @@
-import tailwindcss from '@tailwindcss/vite'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { applyInitialTheme } from './shared/theme'
+import { applyInitialTheme } from './shared/theme.ts'
 
 // Keep the pre-paint script same-origin under the production CSP.
 const assets = fileURLToPath(new URL('./.theme/', import.meta.url))
@@ -44,6 +43,8 @@ const academyTracePlugin = deliveryTrace
 
 export default defineNuxtConfig({
   ...(customBuildDir ? { buildDir: customBuildDir } : {}),
+  future: { compatibilityVersion: 5 },
+  nitroLegacy: false,
   nitro: {
     minify: true,
     publicAssets: [{ dir: assets, baseURL: '/' }],
@@ -52,8 +53,29 @@ export default defineNuxtConfig({
   ssr: false,
   devtools: { enabled: false },
   experimental: { entryImportMap: false, appManifest: false },
-  modules: [],
-  components: false,
+  modules: ['@nuxt/ui'],
+  ui: {
+    fonts: false,
+    colorMode: false,
+    experimental: {
+      componentDetection: true,
+    },
+  },
+  icon: {
+    provider: 'none',
+    fallbackToApi: false,
+    iconifyApiEndpoint: '',
+    collections: ['lucide'],
+    mode: 'css',
+    clientBundle: {
+      scan: {
+        globInclude: ['app/**/*.{vue,ts}'],
+        globExclude: ['node_modules', 'dist', 'build', 'coverage', 'tests', '.*'],
+      },
+      sizeLimitKb: 512,
+    },
+  },
+  components: { dirs: [] },
   css: ['~/assets/main.css'],
   vite: {
     define: { __VUE_OPTIONS_API__: false },
@@ -61,7 +83,7 @@ export default defineNuxtConfig({
     ...(customBuildDir
       ? { cacheDir: fileURLToPath(new URL(`./${customBuildDir}/vite-cache`, import.meta.url)) }
       : {}),
-    plugins: [tailwindcss(), ...(academyTracePlugin ? [academyTracePlugin] : [])],
+    plugins: [...(academyTracePlugin ? [academyTracePlugin] : [])],
     ...(devBackendTarget
       ? {
           server: {
@@ -87,10 +109,27 @@ export default defineNuxtConfig({
           codeSplitting: {
             minSize: 10000,
             groups: [
-              { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/ },
-              { name: 'tanstack-query', test: /node_modules[\\/]@tanstack[\\/]/ },
-              { name: 'zod', test: /node_modules[\\/]zod[\\/]/ },
-              { name: 'zip-js', test: /node_modules[\\/]@zip\.js[\\/]/ },
+              {
+                name: 'supabase',
+                test: /node_modules[\\/]@supabase[\\/]/,
+                includeDependenciesRecursively: false,
+              },
+              {
+                name: 'tanstack-query',
+                test: /node_modules[\\/]@tanstack[\\/](?:vue-query|query-core)[\\/]/,
+                includeDependenciesRecursively: false,
+              },
+              {
+                name: 'tanstack-table',
+                test: /node_modules[\\/]@tanstack[\\/](?:vue-table|table-core|vue-virtual|virtual-core)[\\/]/,
+                includeDependenciesRecursively: false,
+              },
+              { name: 'zod', test: /node_modules[\\/]zod[\\/]/, includeDependenciesRecursively: false },
+              {
+                name: 'zip-js',
+                test: /node_modules[\\/]@zip\.js[\\/]/,
+                includeDependenciesRecursively: false,
+              },
               {
                 name: 'finance-charts',
                 test: /frontend[\\/]app[\\/]components[\\/]atoms[\\/]Finance(?:BarChart|Donut|LineChart)\.vue(?:$|\?)/,

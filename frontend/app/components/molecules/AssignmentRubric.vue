@@ -1,45 +1,65 @@
 <script setup lang="ts">
 import { criterion, type Task } from '~/lib/course-assignments'
-import Input from '~/components/ui/Input.vue'
-import Button from '~/components/ui/Button.vue'
 const rows = defineModel<Task['rubric']>({ required: true })
 </script>
 <template>
   <div class="grid gap-3">
     <fieldset v-for="(row, i) in rows" :key="i" class="grid min-w-0 gap-2 rounded-lg border p-3">
       <legend>Kriterium {{ i + 1 }}</legend>
-      <label>Bezeichnung<Input v-model="row.label" required maxlength="160" /></label>
+      <label>Bezeichnung<UInput v-model="row.label" required maxlength="160" class="w-full" /></label>
       <div v-for="(level, n) in row.levels" :key="n" class="grid grid-cols-[minmax(0,1fr)_5rem] gap-1">
-        <label>Stufe {{ n + 1 }}<Input v-model="level.label" required maxlength="160" /></label>
         <label
-          >Punkte<Input
+          >Stufe {{ n + 1 }}<UInput v-model="level.label" required maxlength="160" class="w-full"
+        /></label>
+        <label
+          >Punkte<UInput
             type="number"
             :model-value="String(level.points)"
             :readonly="n === 0"
             min="0"
             max="1000"
             required
+            class="w-full"
             @update:model-value="level.points = Number($event)"
         /></label>
       </div>
       <div class="flex flex-wrap gap-2">
-        <Button
+        <UButton
           v-if="row.levels.length < 8"
+          type="button"
           size="sm"
+          color="neutral"
           variant="outline"
           @click="row.levels.push({ label: '', points: (row.levels.at(-1)?.points ?? 0) + 1 })"
-          >Stufe ergänzen</Button
+          >Stufe ergänzen</UButton
         >
-        <Button v-if="row.levels.length > 2" size="sm" variant="ghost" @click="row.levels.pop()"
-          >Letzte Stufe entfernen</Button
+        <UButton
+          v-if="row.levels.length > 2"
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          @click="row.levels.pop()"
+          >Letzte Stufe entfernen</UButton
         >
-        <Button v-if="rows.length > 1" size="sm" variant="ghost" @click="rows.splice(i, 1)"
-          >Kriterium entfernen</Button
+        <UButton
+          v-if="rows.length > 1"
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          @click="rows.splice(i, 1)"
+          >Kriterium entfernen</UButton
         >
       </div>
     </fieldset>
-    <Button v-if="rows.length < 20" variant="outline" @click="rows.push(criterion())"
-      >Kriterium ergänzen</Button
+    <UButton
+      v-if="rows.length < 20"
+      type="button"
+      color="neutral"
+      variant="outline"
+      @click="rows.push(criterion())"
+      >Kriterium ergänzen</UButton
     >
   </div>
 </template>

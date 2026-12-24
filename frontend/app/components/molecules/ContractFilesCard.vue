@@ -1,11 +1,8 @@
 <script setup lang="ts">
-import { Trash2 } from 'lucide-vue-next'
 import { ref, watch } from 'vue'
 import ContractUpload from '~/components/molecules/ContractUpload.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import type { ContractFile } from '~/lib/contracts'
+import { portalCardClass } from '~/lib/tones'
 
 const props = defineProps<{
   files: ContractFile[]
@@ -29,22 +26,25 @@ watch(
 
 function scanBadge(status: string): {
   label: string
-  variant: 'success' | 'warning' | 'destructive' | 'neutral'
+  color: 'success' | 'warning' | 'error' | 'neutral'
+  variant: 'subtle' | 'outline'
 } {
-  if (status === 'clean') return { label: 'Geprüft', variant: 'success' }
+  if (status === 'clean') return { label: 'Geprüft', color: 'success', variant: 'subtle' }
   if (status === 'pending' || status === 'scanning' || status === 'quarantined') {
     return {
       label: status === 'quarantined' ? 'Quarantäne' : 'In Prüfung',
-      variant: 'warning',
+      color: 'warning',
+      variant: 'subtle',
     }
   }
   if (status === 'infected' || status === 'rejected' || status === 'failed') {
     return {
       label: status === 'failed' ? 'Fehlgeschlagen' : 'Abgelehnt',
-      variant: 'destructive',
+      color: 'error',
+      variant: 'subtle',
     }
   }
-  return { label: status, variant: 'neutral' }
+  return { label: status, color: 'neutral', variant: 'outline' }
 }
 
 function confirmRemove(file: ContractFile) {
@@ -53,48 +53,67 @@ function confirmRemove(file: ContractFile) {
 }
 </script>
 <template>
-  <Card accent="yellow" class="grid min-w-0 gap-3 rounded-2xl text-sm">
-    <h3 class="font-display font-semibold">Meine Vertragsdateien</h3>
-    <ContractUpload
-      :busy="busy"
-      :reset-key="uploadResetKey"
-      @upload="(file, request) => emit('upload', file, request)"
-    />
-    <p v-if="!files.length" class="text-muted-foreground">Noch keine Vertragsdateien hochgeladen.</p>
-    <div v-for="file in files" :key="file.id" class="flex flex-wrap items-center gap-2">
-      <Button
-        class="min-w-0 flex-1 justify-start whitespace-normal wrap-anywhere"
-        variant="outline"
-        shape="pill"
-        :disabled="busy || file.status !== 'clean' || !file.current_version_id"
-        @click="emit('downloadFile', file)"
-        >{{ file.original_name }}</Button
-      >
-      <Badge :variant="scanBadge(file.status).variant" class="shrink-0">
-        {{ scanBadge(file.status).label }}
-      </Badge>
-      <template v-if="deletable">
-        <template v-if="confirmingId === file.id">
-          <Button size="sm" shape="pill" variant="destructive" :disabled="busy" @click="confirmRemove(file)">
-            Löschen bestätigen
-          </Button>
-          <Button size="sm" shape="pill" variant="ghost" :disabled="busy" @click="confirmingId = ''"
-            >Abbrechen</Button
-          >
-        </template>
-        <Button
-          v-else
-          size="icon"
-          shape="pill"
+  <UCard :class="portalCardClass({ accent: 'yellow' })">
+    <div class="grid min-w-0 gap-3 text-sm">
+      <h3 class="font-display font-semibold">Meine Vertragsdateien</h3>
+      <ContractUpload
+        :busy="busy"
+        :reset-key="uploadResetKey"
+        @upload="(file, request) => emit('upload', file, request)"
+      />
+      <p v-if="!files.length" class="text-muted-foreground">Noch keine Vertragsdateien hochgeladen.</p>
+      <div v-for="file in files" :key="file.id" class="flex flex-wrap items-center gap-2">
+        <UButton
+          class="min-w-0 flex-1 justify-start rounded-full whitespace-normal wrap-anywhere"
+          color="neutral"
           variant="outline"
-          class="shrink-0 border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
-          :aria-label="file.original_name + ' löschen'"
-          :disabled="busy"
-          @click="confirmingId = file.id"
+          :disabled="busy || file.status !== 'clean' || !file.current_version_id"
+          @click="emit('downloadFile', file)"
+          >{{ file.original_name }}</UButton
         >
-          <Trash2 aria-hidden="true" />
-        </Button>
-      </template>
+        <UBadge
+          :color="scanBadge(file.status).color"
+          :variant="scanBadge(file.status).variant"
+          class="shrink-0"
+        >
+          {{ scanBadge(file.status).label }}
+        </UBadge>
+        <template v-if="deletable">
+          <template v-if="confirmingId === file.id">
+            <UButton
+              size="sm"
+              color="error"
+              variant="solid"
+              class="rounded-full"
+              :disabled="busy"
+              @click="confirmRemove(file)"
+            >
+              Löschen bestätigen
+            </UButton>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              class="rounded-full"
+              :disabled="busy"
+              @click="confirmingId = ''"
+              >Abbrechen</UButton
+            >
+          </template>
+          <UButton
+            v-else
+            size="sm"
+            square
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-trash-2"
+            class="shrink-0 justify-center rounded-full border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
+            :aria-label="file.original_name + ' löschen'"
+            :disabled="busy"
+            @click="confirmingId = file.id"
+          />
+        </template>
+      </div>
     </div>
-  </Card>
+  </UCard>
 </template>

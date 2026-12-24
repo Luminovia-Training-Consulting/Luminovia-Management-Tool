@@ -1,13 +1,9 @@
 <script setup lang="ts">
-import { BrainCircuit, CheckCircle2, Circle } from 'lucide-vue-next'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { initialDraft, type Answers, type Quiz, type QuizAction } from '~/lib/course-quiz'
 import { getDateTimeFormatter } from '~/lib/format-cache'
-import Button from '~/components/ui/Button.vue'
+import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{ quiz: Quiz; disabled: boolean }>()
 const emit = defineEmits<{ action: [action: QuizAction] }>()
 const draft = shallowRef<Answers>(initialDraft(props.quiz))
@@ -53,36 +49,37 @@ function respond(kind: 'save' | 'submit') {
 }
 </script>
 <template>
-  <Card accent="lilac" class="min-w-0 rounded-2xl p-4">
+  <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'min-w-0 p-4' }">
     <fieldset class="grid min-w-0 gap-3 wrap-anywhere" :disabled="disabled">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-display flex items-center gap-2 font-semibold">
-          <BrainCircuit class="size-4 text-tone" aria-hidden="true" />
+          <UIcon name="i-lucide-brain-circuit" class="size-4 text-tone" aria-hidden="true" />
           Wissenscheck
         </h3>
         <div class="flex flex-wrap gap-2">
-          <Badge variant="outline" class="tabular-nums">
+          <UBadge color="neutral" variant="outline" class="tabular-nums">
             {{ quiz.attempts }} / {{ quiz.max_attempts }} Versuche
-          </Badge>
-          <Badge v-if="quiz.questions.length" variant="secondary" class="tabular-nums">
+          </UBadge>
+          <UBadge v-if="quiz.questions.length" color="neutral" variant="subtle" class="tabular-nums">
             {{ answeredCount }} / {{ quiz.questions.length }} beantwortet
-          </Badge>
+          </UBadge>
         </div>
       </div>
       <p class="text-xs text-muted-foreground">Bestehensgrenze {{ quiz.pass_percent }} %</p>
       <div v-if="quiz.last_score !== null" class="flex flex-wrap items-center gap-2">
         <span class="tabular-nums">Letztes Ergebnis {{ quiz.last_score }} %</span>
-        <Badge :variant="quiz.passed ? 'success' : 'destructive'">
+        <UBadge :color="quiz.passed ? 'success' : 'error'" variant="subtle">
           {{ quiz.passed ? 'Bestanden' : 'Nicht bestanden' }}
-        </Badge>
+        </UBadge>
       </div>
       <template v-if="!quiz.passed && quiz.attempts < quiz.max_attempts">
-        <Button
+        <UButton
           v-if="quiz.pool && !quiz.pool.request_id"
-          shape="pill"
-          class="justify-self-start"
+          color="primary"
+          variant="solid"
+          class="justify-self-start rounded-full"
           @click="emit('action', { kind: 'draw' })"
-          >{{ quiz.pool.draw_count }} Fragen laden</Button
+          >{{ quiz.pool.draw_count }} Fragen laden</UButton
         >
         <template v-else-if="quiz.questions.length">
           <div
@@ -96,28 +93,35 @@ function respond(kind: 'save' | 'submit') {
               :aria-label="`Antworten zu Frage ${i + 1}`"
               class="grid gap-2 sm:grid-cols-2"
             >
-              <Button
+              <UButton
                 v-for="(answer, index) in question.options"
                 :key="index"
                 type="button"
                 role="radio"
                 :aria-checked="answers[i] === String(index)"
                 :disabled="disabled || review"
-                :variant="answers[i] === String(index) ? 'tinted' : 'outline'"
+                :color="answers[i] === String(index) ? 'primary' : 'neutral'"
+                :variant="answers[i] === String(index) ? 'soft' : 'outline'"
                 class="h-auto min-w-0 justify-start gap-2.5 rounded-xl px-3.5 py-2.5 text-left whitespace-normal wrap-anywhere"
                 :class="answers[i] === String(index) && 'border-primary ring-1 ring-primary/40'"
                 @click="selectOption(i, index)"
               >
-                <CheckCircle2
+                <UIcon
                   v-if="answers[i] === String(index)"
+                  name="i-lucide-circle-check"
                   class="size-4 shrink-0 text-primary"
                   aria-hidden="true"
                 />
-                <Circle v-else class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <UIcon
+                  v-else
+                  name="i-lucide-circle"
+                  class="size-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
                 <span>{{ index + 1 }}. {{ answer }}</span>
-              </Button>
+              </UButton>
             </div>
-            <Disclosure v-if="question.h5p_attribution" label="Quellen und Lizenzen">
+            <PortalDisclosure v-if="question.h5p_attribution" label="Quellen und Lizenzen">
               <template
                 v-for="(source, index) in [question.h5p_attribution, question.h5p_attribution.subcontent]"
                 :key="index"
@@ -155,30 +159,43 @@ function respond(kind: 'save' | 'submit') {
                 </div>
               </template>
               <p class="mt-1 text-xs text-muted-foreground">Aus H5P ins Kursformat übertragen.</p>
-            </Disclosure>
+            </PortalDisclosure>
           </div>
           <template v-if="review">
-            <Alert tone="warning">
-              Diese Abgabe zählt als Versuch. Die Antworten lassen sich danach nicht mehr ändern.
-            </Alert>
+            <UAlert
+              color="warning"
+              variant="subtle"
+              role="status"
+              description="Diese Abgabe zählt als Versuch. Die Antworten lassen sich danach nicht mehr ändern."
+            />
             <div class="flex flex-wrap gap-2">
-              <Button shape="pill" @click="respond('submit')">Verbindlich abgeben</Button>
-              <Button variant="outline" shape="pill" @click="review = false">Zurück</Button>
+              <UButton color="primary" variant="solid" class="rounded-full" @click="respond('submit')"
+                >Verbindlich abgeben</UButton
+              >
+              <UButton color="neutral" variant="outline" class="rounded-full" @click="review = false"
+                >Zurück</UButton
+              >
             </div>
           </template>
-          <Button v-else-if="dirty" shape="pill" class="justify-self-start" @click="respond('save')"
-            >Antworten zwischenspeichern</Button
+          <UButton
+            v-else-if="dirty"
+            color="primary"
+            variant="solid"
+            class="justify-self-start rounded-full"
+            @click="respond('save')"
+            >Antworten zwischenspeichern</UButton
           >
-          <Button
+          <UButton
             v-else
-            shape="pill"
-            class="justify-self-start"
+            color="primary"
+            variant="solid"
+            class="justify-self-start rounded-full"
             :disabled="answers.includes('') || !quiz.draft"
             @click="review = true"
-            >Abgabe prüfen</Button
+            >Abgabe prüfen</UButton
           >
         </template>
       </template>
     </fieldset>
-  </Card>
+  </UCard>
 </template>

@@ -3,8 +3,6 @@ import { ref, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { accents, readColors, saveColors, type Palette } from '~/lib/agenda-display'
 import { calendarSwatches } from '../../../shared/calendar/schema'
-import Select from '~/components/ui/Select.vue'
-import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 const emit = defineEmits<{ saved: [palette: Palette] }>()
@@ -16,6 +14,13 @@ const labels = {
   assignment_event_color: 'Aufträge und Kurse',
   customer_event_color: 'Kundentermine',
 }
+type SwatchHex = keyof typeof calendarSwatches
+const swatchItems: Array<{ label: string; value: SwatchHex }> = (
+  Object.keys(calendarSwatches) as SwatchHex[]
+).map((hex) => ({
+  label: accents[calendarSwatches[hex]][0],
+  value: hex,
+}))
 const draft = ref<Palette>()
 watch(value, (item) => (draft.value = item && { ...item }))
 async function submit() {
@@ -38,13 +43,14 @@ async function submit() {
         class="grid gap-1 border-l-4 pl-3"
         :class="accents[calendarSwatches[draft[key]]][1]"
         >{{ name
-        }}<Select v-model="draft[key]"
-          ><option v-for="(token, hex) in calendarSwatches" :key="hex" :value="hex">
-            {{ accents[token][0] }}
-          </option></Select
-        ></label
-      >
-      <Button type="submit">Farben speichern</Button>
+        }}<USelect
+          v-model="draft[key]"
+          :items="swatchItems"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+      /></label>
+      <UButton type="submit" color="primary" variant="solid" class="rounded-full">Farben speichern</UButton>
     </fieldset>
   </form>
 </template>

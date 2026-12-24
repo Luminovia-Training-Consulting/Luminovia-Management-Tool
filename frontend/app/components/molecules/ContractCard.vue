@@ -1,13 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Eye, Trash2 } from 'lucide-vue-next'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { contractStatusLabel, type Contract } from '~/lib/contracts'
 import { getDateTimeFormatter } from '~/lib/format-cache'
+import { portalCardClass } from '~/lib/tones'
 
 const EXPIRING_SOON_MS = 30 * 86_400_000
 
@@ -68,38 +64,44 @@ const statusActionDisabled = computed(
   () => props.busy || (props.contract.status !== 'active' && isPastExpiry.value),
 )
 
-function statusVariant(status: string) {
-  if (status === 'active') return 'success'
+function statusBadgeProps(status: string): {
+  color: 'success' | 'neutral' | 'error' | 'warning'
+  variant: 'subtle' | 'outline'
+} {
+  if (status === 'active') return { color: 'success', variant: 'subtle' }
   if (status === 'expired' || status === 'archived' || status === 'inactive' || status === 'superseded')
-    return 'neutral'
-  if (status === 'cancelled' || status === 'terminated') return 'destructive'
-  if (status === 'pending') return 'warning'
-  return 'outline'
+    return { color: 'neutral', variant: 'outline' }
+  if (status === 'cancelled' || status === 'terminated') return { color: 'error', variant: 'subtle' }
+  if (status === 'pending') return { color: 'warning', variant: 'subtle' }
+  return { color: 'neutral', variant: 'outline' }
 }
 </script>
 <template>
-  <Card
-    :accent="contract.status === 'active' ? 'mint' : 'slate'"
-    class="list-row-virtual grid min-w-0 gap-2 rounded-2xl text-sm"
+  <UCard
+    :class="[
+      portalCardClass({ accent: contract.status === 'active' ? 'mint' : 'slate' }),
+      'list-row-virtual rounded-2xl text-sm',
+    ]"
+    :ui="{ body: 'grid min-w-0 gap-2 p-5' }"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2">
-        <Checkbox
+        <UCheckbox
           v-if="selectable"
           class="shrink-0"
           :model-value="Boolean(selected)"
           :disabled="busy"
           :aria-label="contract.title + ' auswählen'"
-          @update:model-value="emit('toggleSelect', contract.id, Boolean($event))"
+          @update:model-value="emit('toggleSelect', contract.id, $event === true)"
         />
         <h3 class="font-display font-semibold wrap-anywhere">{{ contract.title }}</h3>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
-        <Badge :variant="statusVariant(contract.status)">{{ contractStatusLabel(contract.status) }}</Badge>
-        <Badge v-if="isExpiringSoon" variant="warning">Bald ablaufend</Badge>
-        <Badge :variant="contract.acknowledged_at ? 'success' : 'warning'">
+        <UBadge v-bind="statusBadgeProps(contract.status)">{{ contractStatusLabel(contract.status) }}</UBadge>
+        <UBadge v-if="isExpiringSoon" color="warning" variant="subtle">Bald ablaufend</UBadge>
+        <UBadge :color="contract.acknowledged_at ? 'success' : 'warning'" variant="subtle">
           {{ contract.acknowledged_at ? 'Bestätigt' : 'Bestätigung offen' }}
-        </Badge>
+        </UBadge>
       </div>
     </div>
     <p v-if="manager" class="font-medium wrap-anywhere">{{ contract.user_name }}</p>
@@ -108,35 +110,39 @@ function statusVariant(status: string) {
       {{ display(contract.effective_from) }}
       {{ contract.expires_at ? 'bis ' + display(contract.expires_at) : '· unbefristet' }}
     </p>
-    <Disclosure v-if="contract.sha256" label="SHA-256">
+    <PortalDisclosure v-if="contract.sha256" label="SHA-256">
       <code class="wrap-anywhere">{{ contract.sha256 }}</code>
-    </Disclosure>
+    </PortalDisclosure>
     <p v-if="contract.acknowledged_at" class="text-muted-foreground tabular-nums">
       Empfang bestätigt am {{ display(contract.acknowledged_at) }}
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button
+      <UButton
         v-if="hasPdf"
         size="sm"
-        shape="pill"
-        variant="tinted"
+        class="rounded-full"
+        color="primary"
+        variant="soft"
+        icon="i-lucide-eye"
         :disabled="busy"
         @click="emit('preview', contract)"
-        ><Eye aria-hidden="true" />Vorschau</Button
+        >Vorschau</UButton
       >
-      <Button
+      <UButton
         v-if="hasPdf"
         size="sm"
-        shape="pill"
+        class="rounded-full"
+        color="neutral"
         variant="outline"
         :disabled="busy"
         @click="emit('download', contract)"
-        >PDF herunterladen</Button
+        >PDF herunterladen</UButton
       >
-      <Button
+      <UButton
         v-if="manager && !mine"
         size="sm"
-        shape="pill"
+        class="rounded-full"
+        color="neutral"
         variant="outline"
         :disabled="statusActionDisabled"
         :title="
@@ -151,39 +157,43 @@ function statusVariant(status: string) {
             : contract.status === 'active'
               ? 'Vertrag beenden'
               : 'Vertrag aktivieren'
-        }}</Button
+        }}</UButton
       >
-      <Button
+      <UButton
         v-if="isOwn && !contract.acknowledged_at && contract.sha256 && contract.document_version_id"
         size="sm"
-        shape="pill"
+        class="rounded-full"
+        color="primary"
+        variant="solid"
         :disabled="busy"
         @click="emit('update', contract, 'receipt')"
         >{{
           confirmKey === 'receipt' + contract.id
             ? 'Ich bestätige den Empfang dieser Version'
             : 'Empfang bestätigen'
-        }}</Button
+        }}</UButton
       >
-      <Button
+      <UButton
         v-if="deletable"
         size="sm"
-        shape="pill"
+        color="error"
         variant="outline"
-        class="border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
+        icon="i-lucide-trash-2"
+        class="rounded-full border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
         :disabled="busy"
         @click="emit('remove', contract)"
-        ><Trash2 aria-hidden="true" />Vertrag löschen</Button
+        >Vertrag löschen</UButton
       >
-      <Button
+      <UButton
         v-if="confirmKey.endsWith(contract.id)"
+        color="neutral"
         variant="ghost"
         size="sm"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy"
         @click="emit('cancelConfirm')"
-        >Abbrechen</Button
+        >Abbrechen</UButton
       >
     </div>
-  </Card>
+  </UCard>
 </template>

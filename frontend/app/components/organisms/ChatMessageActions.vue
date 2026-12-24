@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { formatChatBodyPreview } from '~/components/molecules/ChatMessageRow.vue'
-import Button from '~/components/ui/Button.vue'
 import type { ChatMessage } from '~/lib/chat-history'
 import { canEdit, quickReactions, type MessageChange } from '~/lib/chat-management'
 
@@ -29,39 +28,56 @@ const emit = defineEmits<{
       <p>
         {{ mode === 'hide' ? 'Diese Nachricht für dich ausblenden?' : 'Diese Nachricht für alle löschen?' }}
       </p>
-      <Button :disabled="busy" variant="destructive" @click="emit('update', { action: mode })"
-        >Bestätigen</Button
+      <UButton :disabled="busy" color="error" variant="solid" @click="emit('update', { action: mode })"
+        >Bestätigen</UButton
       >
-      <Button :disabled="busy" variant="outline" @click="emit('setMode', undefined)">Abbrechen</Button>
+      <UButton :disabled="busy" color="neutral" variant="outline" @click="emit('setMode', undefined)"
+        >Abbrechen</UButton
+      >
     </template>
     <template v-else>
       <div class="flex flex-wrap gap-1">
-        <Button
+        <UButton
           v-for="emoji in quickReactions"
           :key="emoji"
           :aria-label="'Reaktion ' + emoji"
-          size="icon"
+          size="md"
+          square
+          color="neutral"
           variant="outline"
           class="aria-pressed:border-primary"
           :aria-pressed="message.reactions.some((r) => r.emoji === emoji && r.mine)"
           :disabled="busy"
           @click="emit('update', { action: 'react', emoji })"
-          >{{ emoji }}</Button
+          >{{ emoji }}</UButton
         >
       </div>
-      <Button v-if="canEdit(message, actor)" variant="outline" :disabled="busy" @click="emit('startEdit')"
-        >Bearbeiten</Button
+      <UButton
+        v-if="canEdit(message, actor)"
+        color="neutral"
+        variant="outline"
+        :disabled="busy"
+        @click="emit('startEdit')"
+        >Bearbeiten</UButton
       >
-      <Button v-if="canPin" variant="outline" :disabled="busy" @click="emit('update', { action: 'pin' })">{{
-        pinned ? 'Anheftung lösen' : 'Für alle anheften'
-      }}</Button>
-      <Button variant="outline" :disabled="busy" @click="emit('setMode', 'hide')">Für mich ausblenden</Button>
-      <Button
+      <UButton
+        v-if="canPin"
+        color="neutral"
+        variant="outline"
+        :disabled="busy"
+        @click="emit('update', { action: 'pin' })"
+        >{{ pinned ? 'Anheftung lösen' : 'Für alle anheften' }}</UButton
+      >
+      <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('setMode', 'hide')"
+        >Für mich ausblenden</UButton
+      >
+      <UButton
         v-if="message.can_moderate || message.sender_id === actor"
-        variant="destructive"
+        color="error"
+        variant="solid"
         :disabled="busy"
         @click="emit('setMode', 'remove')"
-        >Für alle löschen</Button
+        >Für alle löschen</UButton
       >
     </template>
   </div>

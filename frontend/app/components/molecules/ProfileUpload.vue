@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { shallowRef } from 'vue'
-import { Upload } from 'lucide-vue-next'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Button from '~/components/ui/Button.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import { acceptedFiles } from '~/lib/profile-upload'
 defineProps<{ label: string; busy: boolean; disabled: boolean; error: string; notice: string }>()
 const emit = defineEmits<{ submit: [file: File, request: string]; edit: [] }>()
@@ -14,12 +12,22 @@ function pick(file: File) {
 </script>
 <template>
   <div class="grid min-w-0 gap-2 text-sm" :aria-busy="busy">
-    <FilePicker :label="label + ' auswählen'" :accept="acceptedFiles" :disabled="disabled" @select="pick" />
+    <PortalFilePicker
+      :label="label + ' auswählen'"
+      :accept="acceptedFiles"
+      :disabled="disabled"
+      @select="pick"
+    />
     <p class="text-xs text-muted-foreground">PDF, Bild, Text oder Office-Datei bis 100 MiB</p>
     <div v-if="selection && !notice" class="flex flex-wrap items-center gap-2">
       <span class="min-w-0 flex-1 wrap-anywhere">{{ selection.file.name }}</span>
-      <Button size="sm" :disabled="disabled" @click="emit('submit', selection.file, selection.request)"
-        ><Upload aria-hidden="true" />{{ busy ? 'Wird geprüft …' : 'Hochladen' }}</Button
+      <UButton
+        size="sm"
+        :loading="busy"
+        :icon="busy ? undefined : 'i-lucide-upload'"
+        :disabled="disabled"
+        @click="emit('submit', selection.file, selection.request)"
+        >{{ busy ? 'Wird geprüft …' : 'Hochladen' }}</UButton
       >
     </div>
     <p v-if="error" role="alert" class="text-danger">{{ error }}</p>

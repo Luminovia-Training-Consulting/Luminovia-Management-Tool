@@ -1,28 +1,13 @@
 <script setup lang="ts">
-import {
-  Building2,
-  CalendarDays,
-  Check,
-  Clock,
-  Copy,
-  Download,
-  FileText,
-  MapPin,
-  Monitor,
-  Receipt,
-  Users,
-} from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { calendarFile } from '../../../shared/calendar/ical'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { saveBlob } from '~/lib/document-download'
 import { money } from '~/lib/finance'
 import { featureAccent } from '~/lib/feature-accents'
 import { jobCustomer, jobMode, jobTime, jobTotal, type JobDetail } from '~/lib/jobs'
 import type { Allocation } from '~/lib/orders'
+import { portalCardClass } from '~/lib/tones'
 import { cn } from '~/lib/utils'
 
 export interface OfferDeliverySummary {
@@ -150,28 +135,36 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
 
 <template>
   <div class="grid min-w-0 gap-5 text-sm wrap-anywhere">
-    <Card accent="mint" class="grid gap-4 rounded-2xl">
+    <UCard :class="[portalCardClass({ accent: 'mint' }), 'rounded-2xl']" :ui="{ body: 'grid gap-4' }">
       <header class="flex flex-wrap items-center justify-between gap-2">
         <h3 :class="sectionTitle">
-          <span :class="cn(iconChip, facts.chip)"><Building2 class="size-4" aria-hidden="true" /></span>
+          <span :class="cn(iconChip, facts.chip)">
+            <UIcon name="i-lucide-building-2" class="size-4" aria-hidden="true" />
+          </span>
           Eckdaten
         </h3>
         <div class="flex flex-wrap items-center gap-1.5">
-          <Button variant="outline" size="sm" shape="pill" @click="copySummary">
-            <Check v-if="copied" class="size-3.5" aria-hidden="true" />
-            <Copy v-else class="size-3.5" aria-hidden="true" />
-            {{ copied ? 'Kopiert' : 'Zusammenfassung kopieren' }}
-          </Button>
-          <Button
-            v-if="verified && slots.length"
+          <UButton
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="rounded-full"
+            @click="copySummary"
+          >
+            {{ copied ? 'Kopiert' : 'Zusammenfassung kopieren' }}
+          </UButton>
+          <UButton
+            v-if="verified && slots.length"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-download"
+            class="rounded-full"
             @click="exportJobIcs"
           >
-            <Download class="size-3.5" aria-hidden="true" />
             .ics exportieren
-          </Button>
+          </UButton>
         </div>
       </header>
       <dl class="grid min-w-0 gap-4 sm:grid-cols-2">
@@ -182,12 +175,18 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
         <div class="grid min-w-0 gap-1">
           <dt :class="label">Durchführung</dt>
           <dd class="flex min-w-0 flex-wrap items-center gap-2 font-medium wrap-anywhere">
-            <Monitor
+            <UIcon
               v-if="job.delivery_type === 'online'"
+              name="i-lucide-monitor"
               :class="cn('size-4 shrink-0', facts.ink)"
               aria-hidden="true"
             />
-            <MapPin v-else :class="cn('size-4 shrink-0', facts.ink)" aria-hidden="true" />
+            <UIcon
+              v-else
+              name="i-lucide-map-pin"
+              :class="cn('size-4 shrink-0', facts.ink)"
+              aria-hidden="true"
+            />
             <span>{{ [jobMode(job), !job.dispatch_only && job.location].filter(Boolean).join(' · ') }}</span>
           </dd>
         </div>
@@ -197,19 +196,19 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
         >
           <dt :class="label">Freie Plätze</dt>
           <dd class="flex min-w-0 flex-wrap items-center gap-2 font-medium tabular-nums">
-            <Users :class="cn('size-4 shrink-0', facts.ink)" aria-hidden="true" />
+            <UIcon name="i-lucide-users" :class="cn('size-4 shrink-0', facts.ink)" aria-hidden="true" />
             <span>{{ job.open_positions }} von {{ job.capacity }}</span>
           </dd>
         </div>
         <div v-if="!allocation && !job.dispatch_only && job.claim_deadline" class="grid min-w-0 gap-1">
           <dt :class="label">Annahmefrist</dt>
           <dd class="flex min-w-0 flex-wrap items-center gap-2 font-medium tabular-nums">
-            <Clock :class="cn('size-4 shrink-0', facts.ink)" aria-hidden="true" />
+            <UIcon name="i-lucide-clock" :class="cn('size-4 shrink-0', facts.ink)" aria-hidden="true" />
             <span>{{ jobTime(job.time_zone, job.claim_deadline) }}</span>
           </dd>
         </div>
       </dl>
-      <Disclosure
+      <PortalDisclosure
         :open="deliveryOpen"
         label="Durchführung & Orte"
         class="rounded-xl text-sm"
@@ -232,19 +231,25 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
               :key="idx"
               class="flex min-w-0 items-start gap-2 wrap-anywhere"
             >
-              <MapPin class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <UIcon name="i-lucide-map-pin" class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
               <span>{{ [loc.city, loc.country].filter(Boolean).join(', ') || 'Ort offen' }}</span>
             </li>
           </ul>
           <p v-else class="text-muted-foreground">Keine zusätzlichen Durchführungsorte hinterlegt.</p>
         </template>
         <p v-else class="text-muted-foreground">Keine Durchführungsdetails verfügbar.</p>
-      </Disclosure>
-    </Card>
+      </PortalDisclosure>
+    </UCard>
 
-    <Card v-if="(verified && fee) || showTerms" accent="peach" class="grid gap-4 rounded-2xl">
+    <UCard
+      v-if="(verified && fee) || showTerms"
+      :class="[portalCardClass({ accent: 'peach' }), 'rounded-2xl']"
+      :ui="{ body: 'grid gap-4' }"
+    >
       <h3 :class="sectionTitle">
-        <span :class="cn(iconChip, conditions.chip)"><Receipt class="size-4" aria-hidden="true" /></span>
+        <span :class="cn(iconChip, conditions.chip)">
+          <UIcon name="i-lucide-receipt" class="size-4" aria-hidden="true" />
+        </span>
         Konditionen
       </h3>
       <dl v-if="verified && fee" class="grid gap-1">
@@ -254,33 +259,50 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
       </dl>
       <section v-if="showTerms" class="grid gap-2 border-t border-hairline/80 pt-4">
         <h4 class="font-semibold">Bedingungen</h4>
-        <Badge v-if="!allocation && job.requires_contract" variant="warning" class="justify-self-start">
+        <UBadge
+          v-if="!allocation && job.requires_contract"
+          color="warning"
+          variant="soft"
+          class="justify-self-start"
+        >
           Vertrag erforderlich
-        </Badge>
+        </UBadge>
         <p class="leading-relaxed whitespace-pre-line">{{ terms }}</p>
       </section>
-    </Card>
+    </UCard>
 
-    <Card v-if="job.dispatch_only || job.description" accent="lilac" class="grid gap-3 rounded-2xl">
+    <UCard
+      v-if="job.dispatch_only || job.description"
+      :class="[portalCardClass({ accent: 'lilac' }), 'rounded-2xl']"
+      :ui="{ body: 'grid gap-3' }"
+    >
       <h3 :class="sectionTitle">
-        <span :class="cn(iconChip, about.chip)"><FileText class="size-4" aria-hidden="true" /></span>
+        <span :class="cn(iconChip, about.chip)">
+          <UIcon name="i-lucide-file-text" class="size-4" aria-hidden="true" />
+        </span>
         Beschreibung
       </h3>
       <p v-if="job.dispatch_only" class="text-muted-foreground">
         Für diesen Auftrag sind nur Dispositionsdaten freigegeben.
       </p>
       <p v-else class="leading-relaxed whitespace-pre-line">{{ job.description }}</p>
-    </Card>
+    </UCard>
 
-    <Card v-if="verified" accent="yellow" class="grid gap-3 rounded-2xl">
+    <UCard
+      v-if="verified"
+      :class="[portalCardClass({ accent: 'yellow' }), 'rounded-2xl']"
+      :ui="{ body: 'grid gap-3' }"
+    >
       <header class="flex flex-wrap items-center justify-between gap-2">
         <h3 :class="sectionTitle">
-          <span :class="cn(iconChip, dates.chip)"><CalendarDays class="size-4" aria-hidden="true" /></span>
+          <span :class="cn(iconChip, dates.chip)">
+            <UIcon name="i-lucide-calendar-days" class="size-4" aria-hidden="true" />
+          </span>
           Termine
         </h3>
-        <Badge v-if="slots.length" variant="neutral" class="tabular-nums">
+        <UBadge v-if="slots.length" color="neutral" variant="outline" class="tabular-nums">
           {{ slots.length }} {{ slots.length === 1 ? 'Termin' : 'Termine' }}
-        </Badge>
+        </UBadge>
       </header>
       <div
         v-if="span"
@@ -299,13 +321,17 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
           :key="slot.id"
           class="flex min-w-0 items-start gap-3 px-4 py-2.5 font-medium"
         >
-          <CalendarDays :class="cn('mt-0.5 size-4 shrink-0', dates.ink)" aria-hidden="true" />
+          <UIcon
+            name="i-lucide-calendar-days"
+            :class="cn('mt-0.5 size-4 shrink-0', dates.ink)"
+            aria-hidden="true"
+          />
           <span class="min-w-0 wrap-anywhere">{{
             jobTime(job.time_zone, slot.starts_at, slot.ends_at)
           }}</span>
         </li>
       </ul>
       <p v-else class="text-muted-foreground">Noch keine Termine geplant.</p>
-    </Card>
+    </UCard>
   </div>
 </template>

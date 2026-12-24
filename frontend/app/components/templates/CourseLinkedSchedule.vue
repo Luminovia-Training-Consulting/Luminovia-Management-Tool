@@ -2,10 +2,6 @@
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import CourseSessionFields from '~/components/molecules/CourseSessionFields.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { courseTime, courseTitle, type CourseDetail } from '~/lib/course-library'
@@ -125,75 +121,105 @@ async function submit() {
 }
 </script>
 <template>
-  <Dialog
+  <UModal
     open
-    class="max-h-[92dvh] w-[min(56rem,calc(100%-2rem))]"
     title="Kurstermine ändern"
     :description="courseTitle(run)"
+    :dismissible="!busy"
+    :ui="{
+      content: 'max-h-[92dvh] w-[min(56rem,calc(100%-2rem))] max-w-none',
+      body: 'min-h-0 flex-1 overflow-y-auto p-5',
+    }"
     @update:open="!$event && !busy && emit('close')"
   >
-    <div class="grid gap-4 text-sm">
-      <p v-if="loading && !state" role="status">Auftrag und Termine werden geprüft …</p>
-      <Alert v-if="notice" tone="warning" role="status">{{ notice }}</Alert>
-      <Alert v-if="failure" tone="destructive" role="alert">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span>{{ failure }}</span>
-          <Button v-if="!state" variant="outline" size="sm" :disabled="loading" @click="loadState(false)">
-            Neu laden
-          </Button>
-        </div>
-      </Alert>
-      <form v-if="state" class="grid gap-4" @submit.prevent="submit">
-        <p class="wrap-anywhere">Änderungen gelten auch für den Auftrag „{{ state.run.jobs[0]?.title }}“.</p>
-        <Alert v-if="state.mode === 'direct_edit'" tone="info">
-          Dieser Auftrag nutzt die Direktbearbeitung (z. B. besetzter Auftrag oder vorherige Historie). Bitte
-          eine Begründung für die Terminänderung angeben.
-        </Alert>
-        <div v-if="review" class="space-y-3">
-          <h3 class="font-semibold">Neue Termine · {{ state.run.time_zone || 'UTC' }}</h3>
-          <ol class="divide-y">
-            <li v-for="row in review.p_payload.sessions" :key="row.starts_at" class="py-2 tabular-nums">
-              {{ courseTime(row.starts_at, state.run.time_zone) }} –
-              {{ courseTime(row.ends_at, state.run.time_zone) }}
-            </li>
-          </ol>
-          <p
-            v-if="state.reasonRequired && review.p_reason"
-            class="text-xs text-muted-foreground wrap-anywhere"
-          >
-            Begründung: {{ review.p_reason }}
+    <template #body>
+      <div class="grid gap-4 text-sm">
+        <p v-if="loading && !state" role="status">Auftrag und Termine werden geprüft …</p>
+        <UAlert v-if="notice" color="warning" variant="subtle" role="status" :description="notice" />
+        <UAlert
+          v-if="failure"
+          color="error"
+          variant="subtle"
+          role="alert"
+          orientation="horizontal"
+          :description="failure"
+        >
+          <template v-if="!state" #actions>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :disabled="loading"
+              @click="loadState(false)"
+            >
+              Neu laden
+            </UButton>
+          </template>
+        </UAlert>
+        <form v-if="state" class="grid gap-4" @submit.prevent="submit">
+          <p class="wrap-anywhere">
+            Änderungen gelten auch für den Auftrag „{{ state.run.jobs[0]?.title }}“.
           </p>
-          <Button type="button" variant="outline" :disabled="busy || uncertain" @click="adjust">
-            Anpassen
-          </Button>
-        </div>
-        <template v-else>
-          <CourseSessionFields v-model="slots" />
-          <FieldLabel v-if="state.reasonRequired" label="Begründung (mind. 5 Zeichen)">
-            <Textarea
-              v-model="reason"
-              rows="3"
-              minlength="5"
-              maxlength="2000"
-              required
-              placeholder="Grund für die Terminänderung angeben …"
-              :disabled="busy || loading"
-            />
-          </FieldLabel>
-        </template>
-        <Button type="submit" :disabled="busy || loading">
-          {{
-            busy
-              ? 'Wird gespeichert …'
-              : uncertain
-                ? 'Gleichen Vorgang erneut prüfen'
-                : review
-                  ? 'Termine verbindlich übernehmen'
-                  : 'Termine prüfen'
-          }}
-        </Button>
-      </form>
-      <Button variant="ghost" :disabled="busy" @click="emit('close')">Abbrechen</Button>
-    </div>
-  </Dialog>
+          <UAlert
+            v-if="state.mode === 'direct_edit'"
+            color="info"
+            variant="subtle"
+            description="Dieser Auftrag nutzt die Direktbearbeitung (z. B. besetzter Auftrag oder vorherige Historie). Bitte eine Begründung für die Terminänderung angeben."
+          />
+          <div v-if="review" class="space-y-3">
+            <h3 class="font-semibold">Neue Termine · {{ state.run.time_zone || 'UTC' }}</h3>
+            <ol class="divide-y">
+              <li v-for="row in review.p_payload.sessions" :key="row.starts_at" class="py-2 tabular-nums">
+                {{ courseTime(row.starts_at, state.run.time_zone) }} –
+                {{ courseTime(row.ends_at, state.run.time_zone) }}
+              </li>
+            </ol>
+            <p
+              v-if="state.reasonRequired && review.p_reason"
+              class="text-xs text-muted-foreground wrap-anywhere"
+            >
+              Begründung: {{ review.p_reason }}
+            </p>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              :disabled="busy || uncertain"
+              @click="adjust"
+            >
+              Anpassen
+            </UButton>
+          </div>
+          <template v-else>
+            <CourseSessionFields v-model="slots" />
+            <FieldLabel v-if="state.reasonRequired" label="Begründung (mind. 5 Zeichen)">
+              <UTextarea
+                :model-value="reason"
+                :rows="3"
+                minlength="5"
+                maxlength="2000"
+                required
+                placeholder="Grund für die Terminänderung angeben …"
+                :disabled="busy || loading"
+                class="w-full"
+                @update:model-value="reason = String($event ?? '')"
+              />
+            </FieldLabel>
+          </template>
+          <UButton type="submit" color="primary" variant="solid" :disabled="busy || loading">
+            {{
+              busy
+                ? 'Wird gespeichert …'
+                : uncertain
+                  ? 'Gleichen Vorgang erneut prüfen'
+                  : review
+                    ? 'Termine verbindlich übernehmen'
+                    : 'Termine prüfen'
+            }}
+          </UButton>
+        </form>
+        <UButton color="neutral" variant="ghost" :disabled="busy" @click="emit('close')">Abbrechen</UButton>
+      </div>
+    </template>
+  </UModal>
 </template>

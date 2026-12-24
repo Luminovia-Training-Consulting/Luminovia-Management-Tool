@@ -1,14 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { ArrowUp, ArrowDown } from 'lucide-vue-next'
 import type { DashboardPreferences, WidgetId } from '../../../shared/settings/personal-schema'
 import { readPreference, savePreference, reorderLayout, type SettingsContext } from '~/lib/account-settings'
 import { invalidatePortalQueries } from '~/lib/query-client'
+import { portalCardClass } from '~/lib/tones'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 const { ctx } = defineProps<{ ctx: SettingsContext }>()
 const draft = ref<DashboardPreferences>(),
   message = ref(''),
@@ -54,35 +50,44 @@ async function request(save = false) {
 onMounted(() => void request())
 </script>
 <template>
-  <Card accent="peach" class="grid gap-3 rounded-2xl p-5">
+  <UCard :class="portalCardClass({ accent: 'peach' })" :ui="{ body: 'grid gap-3 p-5' }">
     <h2 class="font-display text-lg font-semibold tracking-tight">Übersicht</h2>
     <AsyncState v-if="busy && !draft" state="loading" />
     <ol v-else-if="draft" class="divide-y">
       <li v-for="(key, index) in widgets" :key="key" class="flex items-center justify-between gap-2 py-1">
-        <Checkbox
+        <UCheckbox
           :model-value="!draft.hidden_widgets.includes(key)"
           :disabled="busy || !ctx.writable"
-          @update:model-value="toggle(key, $event)"
-          >{{ key === 'teaching_day' ? 'Unterrichtstag' : 'Nachverfolgung' }}</Checkbox
-        >
-        <Button
+          :label="key === 'teaching_day' ? 'Unterrichtstag' : 'Nachverfolgung'"
+          @update:model-value="toggle(key, $event === true)"
+        />
+        <UButton
+          color="neutral"
           variant="outline"
-          size="icon"
+          size="md"
+          square
+          class="size-11 justify-center"
+          :icon="index ? 'i-lucide-arrow-up' : 'i-lucide-arrow-down'"
           :aria-label="index ? 'Nach oben' : 'Nach unten'"
           :disabled="busy || !ctx.writable"
           @click="draft = reorderLayout(draft)"
-          ><ArrowUp v-if="index" /><ArrowDown v-else
-        /></Button>
+        />
       </li>
     </ol>
-    <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
+    <UAlert
+      v-if="message"
+      :color="messageTone === 'destructive' ? 'error' : 'success'"
+      variant="subtle"
+      :role="messageTone === 'destructive' ? 'alert' : 'status'"
+      :description="message"
+    />
     <div class="flex flex-wrap gap-2">
-      <Button v-if="draft" :disabled="busy || !ctx.writable" @click="request(true)"
-        >Übersicht speichern</Button
+      <UButton v-if="draft" color="primary" :disabled="busy || !ctx.writable" @click="request(true)"
+        >Übersicht speichern</UButton
       >
-      <Button variant="outline" :disabled="busy" @click="request()">{{
+      <UButton color="neutral" variant="outline" :disabled="busy" @click="request()">{{
         draft ? 'Neu laden' : 'Übersicht anpassen'
-      }}</Button>
+      }}</UButton>
     </div>
-  </Card>
+  </UCard>
 </template>

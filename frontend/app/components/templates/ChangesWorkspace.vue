@@ -8,7 +8,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import { changeScope } from '~/lib/assignment-changes'
 
 const route = useRoute()
-const id = computed(() => String(route.params.id || ''))
+const id = computed(() => String(('id' in route.params ? route.params.id : '') || ''))
 const scope = computed(() => changeScope(route.query.job, route.query.claim))
 const invalidId = computed(() => Boolean(id.value && !z.uuid().safeParse(id.value).success))
 </script>

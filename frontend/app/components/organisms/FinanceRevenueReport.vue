@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { z } from 'zod'
-import { readCommission, type CommissionRow } from '~/lib/commission-report'
+import { readCommissionSnapshot, type CommissionRow } from '~/lib/commission-report'
 import { saveBlob } from '~/lib/document-download'
 import { financeError, money, type FinanceError } from '~/lib/finance'
 import { computeTopBreakdowns } from '~/lib/finance-analytics-metrics'
@@ -15,17 +15,15 @@ import {
 import { csvText } from '~/lib/finance-csv'
 import type { FinanceRequest } from '~/lib/finance-routes'
 import { portalDomainKey, swrPortalQuery } from '~/lib/query-client'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import FinanceBarChart from '~/components/atoms/FinanceBarChart.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import PortalToggleGroup from '~/components/atoms/PortalToggleGroup.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
-import ToggleGroup from '~/components/ui/ToggleGroup.vue'
 
 type ScopeFilter = 'all' | 'confirmed' | 'open'
 
@@ -51,7 +49,7 @@ let requestToken = 0
 async function fetchCommissionData(): Promise<{ denied: boolean; rows: CommissionRow[] }> {
   const access = z.object({ can_manage_gross: z.boolean() }).parse(await props.request('commission_access'))
   if (!access.can_manage_gross) return { denied: true, rows: [] }
-  const data = await readCommission(props.request, { organisation: props.organisationId || null })
+  const data = await readCommissionSnapshot(props.request, props.organisationId || null)
   return { denied: false, rows: data }
 }
 
@@ -118,6 +116,10 @@ function onScopeChange(value: unknown) {
 }
 
 const availableCurrencies = computed(() => [...new Set(rows.value.map((row) => row.currency))])
+const currencyFilterItems = computed(() => [
+  selectItem('Alle', ''),
+  ...availableCurrencies.value.map((code) => selectItem(code, code)),
+])
 
 const filteredRows = computed(() =>
   filterCommissionRows(rows.value, {
@@ -128,6 +130,9 @@ const filteredRows = computed(() =>
 )
 
 const currencyTotals = computed(() => commissionTotalsByCurrency(filteredRows.value))
+const chartCurrencyItems = computed(() =>
+  currencyTotals.value.map((entry) => ({ label: entry.currency, value: entry.currency })),
+)
 
 const activeChartCurrency = computed<CommissionRow['currency'] | undefined>(() => {
   const codes = currencyTotals.value.map((entry) => entry.currency)
@@ -185,14 +190,14 @@ function statusLabel(status: string): string {
   return statusLabels[status] ?? status
 }
 
-function statusVariant(status: string) {
+function statusColor(status: string): 'success' | 'info' | 'warning' | 'error' | 'neutral' {
   if (status === 'accepted' || status === 'confirmed' || status === 'completed' || status === 'finished') {
     return 'success'
   }
   if (status === 'in_progress' || status === 'running') return 'info'
   if (status === 'open' || status === 'published' || status === 'pending') return 'warning'
-  if (status === 'cancelled' || status === 'canceled' || status === 'rejected') return 'destructive'
-  return 'secondary'
+  if (status === 'cancelled' || status === 'canceled' || status === 'rejected') return 'error'
+  return 'neutral'
 }
 
 function formatTotal(value: number | null, code: string): string {
@@ -265,7 +270,7 @@ function onExportSelect(format: FinanceExportOption) {
           placeholder="Auftrag, Organisation oder Lehrkraft"
           class="min-w-0 flex-1 basis-52"
         />
-        <ToggleGroup
+        <PortalToggleGroup
           :model-value="statusFilter"
           :items="scopeChoices"
           label="Zuordnung filtern"
@@ -273,10 +278,13 @@ function onExportSelect(format: FinanceExportOption) {
         />
         <label v-if="availableCurrencies.length > 1" class="grid gap-1 font-medium">
           Währung
-          <Select v-model="currencyFilter">
-            <option value="">Alle</option>
-            <option v-for="code in availableCurrencies" :key="code" :value="code">{{ code }}</option>
-          </Select>
+          <USelect
+            :model-value="toSelectValue(currencyFilter)"
+            :items="currencyFilterItems"
+            value-key="value"
+            label-key="label"
+            @update:model-value="currencyFilter = fromSelectValue($event)"
+          />
         </label>
         <FinanceExportMenu :options="['csv']" :disabled="!filteredRows.length" @select="onExportSelect" />
       </div>
@@ -331,10 +339,10 @@ function onExportSelect(format: FinanceExportOption) {
           </div>
         </section>
 
-        <Card
+        <UCard
           v-if="breakdown.labels.length && activeChartCurrency"
-          accent="blue"
-          class="space-y-3 rounded-2xl"
+          :class="portalCardClass({ accent: 'blue' })"
+          :ui="{ body: 'space-y-3' }"
         >
           <div class="flex flex-wrap items-end justify-between gap-2">
             <h3 class="font-display text-base font-semibold tracking-tight">
@@ -342,11 +350,13 @@ function onExportSelect(format: FinanceExportOption) {
             </h3>
             <label v-if="currencyTotals.length > 1 && !currencyFilter" class="grid gap-1 text-sm font-medium">
               Diagrammwährung
-              <Select :model-value="activeChartCurrency" @update:model-value="chartCurrency = $event ?? ''">
-                <option v-for="entry in currencyTotals" :key="entry.currency" :value="entry.currency">
-                  {{ entry.currency }}
-                </option>
-              </Select>
+              <USelect
+                :model-value="activeChartCurrency"
+                :items="chartCurrencyItems"
+                value-key="value"
+                label-key="label"
+                @update:model-value="chartCurrency = $event ?? ''"
+              />
             </label>
           </div>
           <FinanceBarChart
@@ -359,13 +369,17 @@ function onExportSelect(format: FinanceExportOption) {
           <p class="text-xs text-muted-foreground">
             Klick auf einen Balken filtert die Liste nach Firma oder Zuordnung.
           </p>
-        </Card>
+        </UCard>
 
         <div
           v-if="activeChartCurrency && (topBreakdowns.companies.length || topBreakdowns.lecturers.length)"
           class="grid gap-4 lg:grid-cols-2"
         >
-          <Card v-if="topBreakdowns.companies.length" accent="yellow" class="space-y-3 rounded-2xl p-4">
+          <UCard
+            v-if="topBreakdowns.companies.length"
+            :class="portalCardClass({ accent: 'yellow' })"
+            :ui="{ body: 'space-y-3 p-4' }"
+          >
             <h3 class="font-display text-sm font-semibold tracking-tight">
               Top-Unternehmen · {{ activeChartCurrency }}
             </h3>
@@ -376,15 +390,16 @@ function onExportSelect(format: FinanceExportOption) {
                 class="flex flex-wrap items-center justify-between gap-2 py-2"
               >
                 <div class="min-w-0">
-                  <Button
+                  <UButton
                     type="button"
+                    color="primary"
                     variant="link"
                     size="sm"
-                    class="h-auto p-0 text-left font-medium"
+                    class="h-auto min-h-0 p-0 text-left font-medium"
                     @click="search = search === company.name ? '' : company.name"
                   >
                     {{ company.name }}
-                  </Button>
+                  </UButton>
                   <p class="text-xs text-muted-foreground tabular-nums">
                     {{ company.count }} Auftrag/Aufträge
                     <template v-if="company.sharePercent !== null"> · {{ company.sharePercent }} %</template>
@@ -395,9 +410,13 @@ function onExportSelect(format: FinanceExportOption) {
                 </strong>
               </li>
             </ul>
-          </Card>
+          </UCard>
 
-          <Card v-if="topBreakdowns.lecturers.length" accent="mint" class="space-y-3 rounded-2xl p-4">
+          <UCard
+            v-if="topBreakdowns.lecturers.length"
+            :class="portalCardClass({ accent: 'mint' })"
+            :ui="{ body: 'space-y-3 p-4' }"
+          >
             <h3 class="font-display text-sm font-semibold tracking-tight">
               Top-Lehrkräfte · {{ activeChartCurrency }}
             </h3>
@@ -428,15 +447,15 @@ function onExportSelect(format: FinanceExportOption) {
                 </strong>
               </li>
             </ul>
-          </Card>
+          </UCard>
         </div>
 
         <div class="grid gap-3">
-          <Card
+          <UCard
             v-for="item in filteredRows.slice(0, limit)"
             :key="item.job_id + '/' + (item.claim_id ?? 'open')"
-            accent="mint"
-            class="list-row-virtual grid gap-2 rounded-xl p-4 text-sm"
+            :class="[portalCardClass({ accent: 'mint' }), 'list-row-virtual rounded-xl']"
+            :ui="{ body: 'grid gap-2 p-4 text-sm' }"
           >
             <div class="flex flex-wrap items-center justify-between gap-2">
               <RouterLink
@@ -446,11 +465,15 @@ function onExportSelect(format: FinanceExportOption) {
                 {{ item.title }}
               </RouterLink>
               <div class="flex flex-wrap items-center gap-1.5">
-                <Badge :variant="item.claim_id ? 'success' : 'warning'">
+                <UBadge :color="item.claim_id ? 'success' : 'warning'" variant="subtle">
                   {{ item.claim_id ? 'Bestätigt' : 'Unbesetzt' }}
-                </Badge>
-                <Badge :variant="statusVariant(item.status)">{{ statusLabel(item.status) }}</Badge>
-                <Badge v-if="item.pricing_model === 'legacy_net'" variant="outline">Legacy netto</Badge>
+                </UBadge>
+                <UBadge :color="statusColor(item.status)" variant="subtle">{{
+                  statusLabel(item.status)
+                }}</UBadge>
+                <UBadge v-if="item.pricing_model === 'legacy_net'" color="neutral" variant="outline">
+                  Legacy netto
+                </UBadge>
               </div>
             </div>
             <p
@@ -494,13 +517,17 @@ function onExportSelect(format: FinanceExportOption) {
               </div>
             </dl>
             <div class="flex flex-wrap gap-2 pt-1">
-              <Button as-child variant="outline" size="sm" shape="pill">
-                <RouterLink :to="{ path: '/job-board', query: { job: item.job_id } }">
-                  {{ item.claim_id ? 'Provision & Split bearbeiten' : 'Auftrag bearbeiten' }}
-                </RouterLink>
-              </Button>
+              <UButton
+                :to="{ path: '/job-board', query: { job: item.job_id } }"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                class="rounded-full"
+              >
+                {{ item.claim_id ? 'Provision & Split bearbeiten' : 'Auftrag bearbeiten' }}
+              </UButton>
             </div>
-          </Card>
+          </UCard>
         </div>
         <InfiniteSentinel v-if="limit < filteredRows.length" @visible="limit += 25" />
       </template>

@@ -1,12 +1,8 @@
 <script setup lang="ts">
-import { Mail, MailOpen } from 'lucide-vue-next'
-import { RouterLink } from 'vue-router'
 import { ref } from 'vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import type { NotificationItem } from '~/lib/notifications'
 import type { NotificationAction } from '~/lib/notification-actions'
+
 defineProps<{ item: NotificationItem; time: string; internal: boolean; busy: boolean }>()
 defineEmits<{ action: [value: NotificationAction]; open: [id: string] }>()
 const appeal = ref(false),
@@ -20,8 +16,8 @@ const labels = {
 </script>
 <template>
   <div class="flex items-start gap-3 py-4">
-    <component
-      :is="item.read_at ? MailOpen : Mail"
+    <UIcon
+      :name="item.read_at ? 'i-lucide-mail-open' : 'i-lucide-mail'"
       aria-hidden="true"
       class="mt-1 size-4 shrink-0"
       :class="item.read_at ? 'text-muted-foreground' : 'text-primary'"
@@ -33,13 +29,21 @@ const labels = {
       <p v-if="item.removal_reason" class="text-sm">{{ item.removal_reason }}</p>
       <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <time :datetime="item.created_at" class="tabular-nums">{{ time }}</time>
-        <span v-if="item.read_at">Gelesen</span><Badge v-else>Ungelesen</Badge>
+        <span v-if="item.read_at">Gelesen</span>
+        <UBadge v-else color="primary" variant="soft">Ungelesen</UBadge>
       </div>
       <template v-if="internal && item.appeal_status">
         <p class="text-sm">{{ labels[item.appeal_status] }} {{ item.appeal_decision_reason }}</p>
         <template v-if="item.appeal_status === 'available' && item.appeal_claim_id">
-          <Button v-if="!appeal" size="sm" shape="pill" :disabled="busy" @click="appeal = true"
-            >Einspruch einlegen</Button
+          <UButton
+            v-if="!appeal"
+            color="primary"
+            variant="solid"
+            size="sm"
+            class="rounded-full"
+            :disabled="busy"
+            @click="appeal = true"
+            >Einspruch einlegen</UButton
           >
           <form
             v-else
@@ -47,7 +51,7 @@ const labels = {
             @submit.prevent="$emit('action', { action: 'appeal', id: item.id, reason })"
           >
             <label class="grid gap-1 text-sm font-medium"
-              >Einspruch begründen<Textarea
+              >Einspruch begründen<UTextarea
                 v-model="reason"
                 minlength="5"
                 maxlength="1000"
@@ -55,27 +59,48 @@ const labels = {
                 :disabled="busy"
             /></label>
             <div class="flex flex-wrap gap-2">
-              <Button type="submit" size="sm" shape="pill" :disabled="busy || reason.trim().length < 5"
-                >Einspruch senden</Button
+              <UButton
+                type="submit"
+                color="primary"
+                variant="solid"
+                size="sm"
+                class="rounded-full"
+                :disabled="busy || reason.trim().length < 5"
+                >Einspruch senden</UButton
               >
-              <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="appeal = false"
-                >Abbrechen</Button
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                class="rounded-full"
+                :disabled="busy"
+                @click="appeal = false"
+                >Abbrechen</UButton
               >
             </div>
           </form>
         </template></template
       >
       <div class="flex flex-wrap gap-2">
-        <Button v-if="'href' in item && item.href" variant="outline" size="sm" shape="pill" as-child
-          ><RouterLink :to="item.href" @click="$emit('open', item.id)">Öffnen</RouterLink></Button
+        <UButton
+          v-if="'href' in item && item.href"
+          :to="item.href"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
+          @click="$emit('open', item.id)"
+          >Öffnen</UButton
         >
-        <Button
+        <UButton
+          color="neutral"
           variant="ghost"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="busy"
           @click="$emit('action', { action: 'mark', id: item.id })"
-          >{{ item.read_at ? 'Als ungelesen markieren' : 'Als gelesen markieren' }}</Button
+          >{{ item.read_at ? 'Als ungelesen markieren' : 'Als gelesen markieren' }}</UButton
         >
       </div>
     </div>

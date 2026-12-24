@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   readPresets,
   presetVenues,
@@ -10,14 +10,10 @@ import {
 } from '~/lib/course-presets'
 import type { CompanyContact } from '~/lib/company-directory'
 import { modes, platforms, locationLabel } from '~/lib/course-delivery'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 import { useCourseQuery } from '~/composables/useCourseQuery'
-import Dialog from '~/components/ui/Dialog.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Select from '~/components/ui/Select.vue'
-import Button from '~/components/ui/Button.vue'
 const props = defineProps<{ company: string; contacts: readonly CompanyContact[] }>()
 const open = ref(false)
 const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
@@ -35,6 +31,29 @@ const edit = ref<Preset | null>()
 const form = ref(presetForm())
 const invalid = ref(false)
 const archive = ref(false)
+const contactItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Kein Kontakt', ''),
+  ...(form.value.contact && !props.contacts.some((c) => c.id === form.value.contact)
+    ? [selectItem('Kontakt nicht geladen', form.value.contact, true)]
+    : []),
+  ...props.contacts.map((row) =>
+    selectItem(row.name || row.email || 'Kontakt', row.id, Boolean(row.archived_at)),
+  ),
+])
+const modeItems: PortalSelectItem[] = [
+  selectItem('Keine Vorgabe', ''),
+  ...Object.entries(modes).map(([id, label]) => selectItem(label, id)),
+]
+const venueItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Kein Standort', ''),
+  ...(value.value?.venues ?? []).map((row) =>
+    selectItem(locationLabel(row.details), row.id, Boolean(row.archived_at)),
+  ),
+])
+const platformItems: PortalSelectItem[] = [
+  selectItem('Keine Plattform', ''),
+  ...Object.entries({ ...platforms, company: 'Firmenplattform' }).map(([id, label]) => selectItem(label, id)),
+]
 watch(value, () => {
   edit.value = undefined
   invalid.value = archive.value = false
@@ -73,109 +92,134 @@ async function submit() {
 }
 </script>
 <template>
-  <Button variant="outline" @click="open = true">Firmenvorgaben für Kurse</Button>
-  <Dialog
+  <UButton color="neutral" variant="outline" @click="open = true">Firmenvorgaben für Kurse</UButton>
+  <UModal
     v-if="open"
     :open="open"
     title="Firmenvorgaben"
     description="Vorgaben lassen sich bei der Kursplanung übernehmen. Bereits geplante Kurse behalten ihre Einstellungen."
-    class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+    :ui="{
+      content: 'max-h-[92dvh] w-[min(46rem,calc(100%-2rem))] max-w-none',
+      body: 'min-h-0 flex-1 overflow-y-auto p-5',
+    }"
     @update:open="open = $event"
   >
-    <div class="grid gap-3 text-sm">
-      <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
-      <AsyncState v-if="!value" :state="status" @retry="reload" />
-      <template v-else-if="edit === undefined">
-        <Button @click="start()">Vorgabe anlegen</Button>
-        <p v-if="!value.presets.length">Keine aktiven Vorgaben.</p>
-        <article v-for="row in value.presets" :key="row.id" class="grid gap-2 rounded-lg border p-3">
-          <h3 class="font-semibold wrap-anywhere">{{ row.name }}</h3>
-          <p>
-            {{
-              [
-                row.config.time_zone,
-                row.config.delivery && modes[row.config.delivery.mode],
-                row.config.starts_at && row.config.starts_at + ' – ' + row.config.ends_at,
-              ]
-                .filter(Boolean)
-                .join(' · ')
-            }}
-          </p>
-          <Button variant="outline" @click="start(row)">Bearbeiten</Button>
-        </article></template
-      >
-      <form v-else @submit.prevent="submit">
-        <fieldset :disabled="busy || !!warning" class="grid min-w-0 gap-3">
-          <p v-if="archive">„{{ edit?.name }}“ für neue Durchführungen archivieren?</p>
-          <template v-else>
-            <label>Name<Input v-model="form.name" required maxlength="120" /></label>
-            <label>Zeitzone<Input v-model="form.zone" placeholder="Europe/Berlin" /></label>
-            <div class="grid grid-cols-2 gap-2">
-              <label>Beginn<Input type="time" v-model="form.start" /></label
-              ><label>Ende<Input type="time" v-model="form.end" /></label>
-            </div>
-            <label
-              >Kontakt<Select v-model="form.contact"
-                ><option value="">Kein Kontakt</option>
-                <option
-                  v-if="form.contact && !contacts.some((c) => c.id === form.contact)"
-                  :value="form.contact"
-                  disabled
-                >
-                  Kontakt nicht geladen
-                </option>
-                <option v-for="row in contacts" :key="row.id" :disabled="!!row.archived_at" :value="row.id">
-                  {{ row.name || row.email || 'Kontakt' }}
-                </option></Select
-              ></label
-            >
-            <label
-              >Format<Select v-model="form.mode"
-                ><option value="">Keine Vorgabe</option>
-                <option v-for="(label, id) in modes" :key="id" :value="id">{{ label }}</option></Select
-              ></label
-            >
-            <template v-if="form.mode">
-              <label
-                >Standort<Select v-model="form.venue"
-                  ><option value="">Kein Standort</option>
-                  <option
-                    v-for="row in value.venues"
-                    :key="row.id"
-                    :value="row.id"
-                    :disabled="!!row.archived_at"
-                  >
-                    {{ locationLabel(row.details) }}
-                  </option></Select
-                ></label
-              >
-              <label
-                >Plattform<Select v-model="form.platform"
-                  ><option value="">Keine Plattform</option>
-                  <option
-                    v-for="(label, id) in { ...platforms, company: 'Firmenplattform' }"
-                    :key="id"
-                    :value="id"
-                  >
-                    {{ label }}
-                  </option></Select
-                ></label
-              >
-              <label>Hinweise für Lehrkräfte<Textarea v-model="form.instructions" maxlength="2000" /></label>
-            </template>
-            <p v-if="invalid" class="text-danger" role="alert">
-              Bitte Zeitzone, beide Uhrzeiten und verfügbare Kontakte und Standorte prüfen.
+    <template #body>
+      <div class="grid gap-3 text-sm">
+        <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
+        <AsyncState v-if="!value" :state="status" @retry="reload" />
+        <template v-else-if="edit === undefined">
+          <UButton color="primary" variant="solid" @click="start()">Vorgabe anlegen</UButton>
+          <p v-if="!value.presets.length">Keine aktiven Vorgaben.</p>
+          <article v-for="row in value.presets" :key="row.id" class="grid gap-2 rounded-lg border p-3">
+            <h3 class="font-semibold wrap-anywhere">{{ row.name }}</h3>
+            <p>
+              {{
+                [
+                  row.config.time_zone,
+                  row.config.delivery && modes[row.config.delivery.mode],
+                  row.config.starts_at && row.config.starts_at + ' – ' + row.config.ends_at,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              }}
             </p>
-          </template>
-          <Button type="submit" :variant="archive ? 'destructive' : 'default'">{{
-            archive ? 'Archivierung bestätigen' : 'Vorgabe speichern'
-          }}</Button>
-          <Button v-if="edit && !archive" variant="outline" @click="archive = true"
-            >Vorgabe archivieren</Button
-          >
-          <Button variant="ghost" @click="edit = undefined">Abbrechen</Button>
-        </fieldset>
-      </form>
-    </div>
-  </Dialog>
+            <UButton color="neutral" variant="outline" @click="start(row)">Bearbeiten</UButton>
+          </article></template
+        >
+        <form v-else @submit.prevent="submit">
+          <fieldset :disabled="busy || !!warning" class="grid min-w-0 gap-3">
+            <p v-if="archive">„{{ edit?.name }}“ für neue Durchführungen archivieren?</p>
+            <template v-else>
+              <label class="grid gap-1"
+                >Name<UInput
+                  :model-value="form.name"
+                  required
+                  maxlength="120"
+                  class="w-full"
+                  @update:model-value="form.name = String($event ?? '')"
+              /></label>
+              <label class="grid gap-1"
+                >Zeitzone<UInput
+                  :model-value="form.zone"
+                  placeholder="Europe/Berlin"
+                  class="w-full"
+                  @update:model-value="form.zone = String($event ?? '')"
+              /></label>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="grid gap-1"
+                  >Beginn<UInput
+                    type="time"
+                    :model-value="form.start"
+                    class="w-full"
+                    @update:model-value="form.start = String($event ?? '')" /></label
+                ><label class="grid gap-1"
+                  >Ende<UInput
+                    type="time"
+                    :model-value="form.end"
+                    class="w-full"
+                    @update:model-value="form.end = String($event ?? '')"
+                /></label>
+              </div>
+              <label class="grid gap-1"
+                >Kontakt<USelect
+                  :model-value="toSelectValue(form.contact)"
+                  :items="contactItems"
+                  value-key="value"
+                  label-key="label"
+                  class="w-full"
+                  @update:model-value="form.contact = fromSelectValue($event)"
+              /></label>
+              <label class="grid gap-1"
+                >Format<USelect
+                  :model-value="toSelectValue(form.mode)"
+                  :items="modeItems"
+                  value-key="value"
+                  label-key="label"
+                  class="w-full"
+                  @update:model-value="form.mode = fromSelectValue($event)"
+              /></label>
+              <template v-if="form.mode">
+                <label class="grid gap-1"
+                  >Standort<USelect
+                    :model-value="toSelectValue(form.venue)"
+                    :items="venueItems"
+                    value-key="value"
+                    label-key="label"
+                    class="w-full"
+                    @update:model-value="form.venue = fromSelectValue($event)"
+                /></label>
+                <label class="grid gap-1"
+                  >Plattform<USelect
+                    :model-value="toSelectValue(form.platform)"
+                    :items="platformItems"
+                    value-key="value"
+                    label-key="label"
+                    class="w-full"
+                    @update:model-value="form.platform = fromSelectValue($event)"
+                /></label>
+                <label class="grid gap-1"
+                  >Hinweise für Lehrkräfte<UTextarea
+                    :model-value="form.instructions"
+                    maxlength="2000"
+                    class="w-full"
+                    @update:model-value="form.instructions = String($event ?? '')"
+                /></label>
+              </template>
+              <p v-if="invalid" class="text-danger" role="alert">
+                Bitte Zeitzone, beide Uhrzeiten und verfügbare Kontakte und Standorte prüfen.
+              </p>
+            </template>
+            <UButton type="submit" :color="archive ? 'error' : 'primary'" variant="solid">{{
+              archive ? 'Archivierung bestätigen' : 'Vorgabe speichern'
+            }}</UButton>
+            <UButton v-if="edit && !archive" color="neutral" variant="outline" @click="archive = true"
+              >Vorgabe archivieren</UButton
+            >
+            <UButton color="neutral" variant="ghost" @click="edit = undefined">Abbrechen</UButton>
+          </fieldset>
+        </form>
+      </div>
+    </template>
+  </UModal>
 </template>

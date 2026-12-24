@@ -4,9 +4,8 @@ import { useRuntimeConfig } from '#imports'
 import { useProfileAvatar } from '~/composables/useProfileAvatar'
 import { avatarVersion, readAvatar, selectAvatar } from '~/lib/profile-avatar'
 import type { RequestContext } from '~/lib/scoped-rpc'
-import Card from '~/components/ui/Card.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Button from '~/components/ui/Button.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
+import { portalCardClass } from '~/lib/tones'
 const { ctx } = defineProps<{ ctx: RequestContext }>()
 const config = useRuntimeConfig().public
 const profileAvatar = useProfileAvatar()
@@ -83,7 +82,7 @@ async function save() {
 }
 </script>
 <template>
-  <Card accent="lilac" class="grid min-w-0 gap-3 rounded-2xl p-5">
+  <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'grid min-w-0 gap-3' }">
     <h2 class="font-display text-lg font-semibold tracking-tight">Profilbild</h2>
     <img
       v-if="shownSrc"
@@ -96,7 +95,7 @@ async function save() {
     </p>
     <template v-if="saved !== undefined">
       <template v-if="!clearing">
-        <FilePicker
+        <PortalFilePicker
           label="Bild auswählen"
           accept="image/png,image/jpeg,image/webp"
           :disabled="busy"
@@ -106,17 +105,28 @@ async function save() {
       </template>
       <p v-else>Das Profilbild wird ausgeblendet. Die Datei bleibt erhalten.</p>
       <div class="flex flex-wrap gap-2">
-        <Button :disabled="busy || (!asset && !clearing)" @click="save">{{
+        <UButton color="primary" variant="solid" :disabled="busy || (!asset && !clearing)" @click="save">{{
           clearing ? 'Ausblenden bestätigen' : 'Bild speichern'
-        }}</Button>
-        <Button v-if="saved" variant="outline" :disabled="busy" @click="clearing = !clearing">{{
-          clearing ? 'Abbrechen' : 'Bild ausblenden'
-        }}</Button>
+        }}</UButton>
+        <UButton
+          v-if="saved"
+          color="neutral"
+          variant="outline"
+          :disabled="busy"
+          @click="clearing = !clearing"
+          >{{ clearing ? 'Abbrechen' : 'Bild ausblenden' }}</UButton
+        >
       </div>
     </template>
     <p v-if="message" role="status">{{ message }}</p>
-    <Button v-if="failed" class="justify-self-start" variant="outline" :disabled="busy" @click="load"
-      >Neu laden</Button
+    <UButton
+      v-if="failed"
+      class="justify-self-start"
+      color="neutral"
+      variant="outline"
+      :disabled="busy"
+      @click="load"
+      >Neu laden</UButton
     >
-  </Card>
+  </UCard>
 </template>

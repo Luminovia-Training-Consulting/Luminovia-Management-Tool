@@ -1,18 +1,5 @@
 <script setup lang="ts">
-import { computed, type Component } from 'vue'
-import {
-  BookOpenCheck,
-  Building2,
-  ChartColumn,
-  FileDown,
-  Inbox,
-  NotebookTabs,
-  ReceiptText,
-  ShieldCheck,
-  UserCheck,
-  UserRound,
-} from 'lucide-vue-next'
-import Button from '~/components/ui/Button.vue'
+import { computed } from 'vue'
 import SectionNav, { type SectionNavItem } from '~/components/molecules/SectionNav.vue'
 import type { Tone } from '~/lib/tones'
 import {
@@ -38,13 +25,13 @@ const labels = {
   analytics: 'Auswertung',
   learning: 'Lernbericht',
 }
-const look: Record<FinanceSection, { icon: Component; tone: Tone }> = {
-  overview: { icon: ReceiptText, tone: 'blue' },
-  accounting: { icon: NotebookTabs, tone: 'mint' },
-  exports: { icon: FileDown, tone: 'yellow' },
-  incoming: { icon: Inbox, tone: 'peach' },
-  analytics: { icon: ChartColumn, tone: 'lilac' },
-  learning: { icon: BookOpenCheck, tone: 'pink' },
+const look: Record<FinanceSection, { icon: string; tone: Tone }> = {
+  overview: { icon: 'i-lucide-receipt-text', tone: 'blue' },
+  accounting: { icon: 'i-lucide-notebook-tabs', tone: 'mint' },
+  exports: { icon: 'i-lucide-file-down', tone: 'yellow' },
+  incoming: { icon: 'i-lucide-inbox', tone: 'peach' },
+  analytics: { icon: 'i-lucide-chart-column', tone: 'lilac' },
+  learning: { icon: 'i-lucide-book-open-check', tone: 'pink' },
 }
 const sectionOrder: FinanceSection[] = [
   'analytics',
@@ -80,7 +67,7 @@ const items = computed<SectionNavItem[]>(() => {
         label: 'Abrechnung je Lehrkraft',
         to: '/admin/finance/analytics?view=lecturer',
         current: Boolean(props.lecturerView),
-        icon: UserCheck,
+        icon: 'i-lucide-user-check',
         tone: 'mint',
       })
     }
@@ -95,16 +82,16 @@ const items = computed<SectionNavItem[]>(() => {
       label: 'Abrechnung je Lehrkraft',
       to: '/admin/finance/analytics?view=lecturer',
       current: Boolean(props.lecturerView),
-      icon: UserCheck,
+      icon: 'i-lucide-user-check',
       tone: 'mint',
     })
   }
   return navItems
 })
 const scopeLook = {
-  personal: { label: 'Mein Konto', icon: UserRound },
-  company: { label: 'Firmenkonto', icon: Building2 },
-  staff: { label: 'Verwaltung', icon: ShieldCheck },
+  personal: { label: 'Mein Konto', icon: 'i-lucide-user-round' },
+  company: { label: 'Firmenkonto', icon: 'i-lucide-building-2' },
+  staff: { label: 'Verwaltung', icon: 'i-lucide-shield-check' },
 } as const
 const order: FinanceScope[] = ['personal', 'company', 'staff']
 function reachable(scope: FinanceScope, section: FinanceSection) {
@@ -130,10 +117,17 @@ const switches = computed(() =>
 </script>
 <template>
   <SectionNav label="Finanzbereich" :items="items">
-    <Button v-for="entry in switches" :key="entry.scope" as-child variant="tinted" shape="pill" size="sm"
-      ><NuxtLink :to="entry.to"
-        ><component :is="entry.icon" aria-hidden="true" />{{ entry.label }}</NuxtLink
-      ></Button
+    <UButton
+      v-for="entry in switches"
+      :key="entry.scope"
+      :to="entry.to"
+      :icon="entry.icon"
+      color="primary"
+      variant="soft"
+      size="sm"
+      class="rounded-full"
     >
+      {{ entry.label }}
+    </UButton>
   </SectionNav>
 </template>

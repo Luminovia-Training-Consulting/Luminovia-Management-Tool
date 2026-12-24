@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
 import KeyValue from '~/components/atoms/KeyValue.vue'
-import Alert from '~/components/ui/Alert.vue'
 import type { LtiSelection } from '~/lib/lti'
+import { portalCardClass } from '~/lib/tones'
 
 const props = defineProps<{
   selection: LtiSelection
@@ -21,7 +19,7 @@ const isPublished = computed(() => Boolean(props.published || props.selection.pu
 </script>
 
 <template>
-  <Card accent="lilac" class="space-y-4 rounded-2xl">
+  <UCard :class="[portalCardClass({ accent: 'lilac' }), 'rounded-2xl']" :ui="{ body: 'space-y-4' }">
     <template v-if="selection.title">
       <div class="space-y-3">
         <h2 class="font-display text-lg font-semibold tracking-tight wrap-anywhere">{{ selection.title }}</h2>
@@ -35,18 +33,35 @@ const isPublished = computed(() => Boolean(props.published || props.selection.pu
             :value="`${selection.line_item.label} · maximal ${selection.line_item.maximum} Punkte`"
           />
         </dl>
-        <Alert v-if="isPublished" tone="success">
-          Auswahl veröffentlicht. Das Lernmaterial ist im Kurs verfügbar.
-        </Alert>
-        <Button type="button" shape="pill" :disabled="Boolean(busy || isPublished)" @click="emit('publish')">
+        <UAlert
+          v-if="isPublished"
+          color="success"
+          variant="subtle"
+          role="status"
+          description="Auswahl veröffentlicht. Das Lernmaterial ist im Kurs verfügbar."
+        />
+        <UButton
+          type="button"
+          color="primary"
+          variant="solid"
+          class="rounded-full"
+          :disabled="Boolean(busy || isPublished)"
+          @click="emit('publish')"
+        >
           Auswahl veröffentlichen
-        </Button>
+        </UButton>
       </div>
     </template>
-    <Alert v-else tone="info"> Das Werkzeug hat kein Lernmaterial zurückgegeben. </Alert>
-    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+    <UAlert
+      v-else
+      color="info"
+      variant="subtle"
+      role="status"
+      description="Das Werkzeug hat kein Lernmaterial zurückgegeben."
+    />
+    <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     <div v-if="$slots.footer" class="pt-1">
       <slot name="footer" />
     </div>
-  </Card>
+  </UCard>
 </template>

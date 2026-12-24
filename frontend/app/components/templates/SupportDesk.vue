@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ArrowLeft, Plus, Inbox, LifeBuoy } from 'lucide-vue-next'
 import { useRoute, useRouter } from '#app'
 import { ref, computed, defineAsyncComponent, shallowRef, watch } from 'vue'
 import { usePortal } from '~/composables/usePortal'
@@ -17,7 +16,6 @@ import {
 import { adminFailure } from '~/lib/admin'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
 import SupportInbox from '~/components/templates/SupportInbox.vue'
 const SupportTicket = defineAsyncComponent(() => import('~/components/templates/SupportTicket.vue'))
 const SupportCreate = defineAsyncComponent(() => import('~/components/templates/SupportCreate.vue'))
@@ -31,7 +29,10 @@ const isAdmin = computed(() => roles.value.includes('admin') || roles.value.incl
 const canManage = computed(() => permissions.value.includes('support.manage'))
 const base = computed(() => (props.staff ? '/admin/platform/support' : '/support'))
 const title = computed(() => (props.staff ? 'Support-Posteingang' : 'Meine Supporttickets'))
-const id = computed(() => (typeof route.params.id === 'string' ? route.params.id.toLowerCase() : ''))
+const id = computed(() => {
+  const raw = 'id' in route.params ? route.params.id : undefined
+  return typeof raw === 'string' ? raw.toLowerCase() : ''
+})
 const creating = computed(() => !id.value && !props.staff && route.query.new === '1')
 const isInboxView = computed(() => !id.value && !creating.value)
 const rawDesk = shallowRef<Desk>()
@@ -163,27 +164,50 @@ watch(
   <section class="grid min-w-0 gap-4">
     <PageHeader :level="2" accent="pink" compact :title="title">
       <template #actions>
-        <Button
+        <UButton
           v-if="!id && !creating && canManage && !staff"
+          to="/admin/platform/support"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
-          as-child
-          ><NuxtLink to="/admin/platform/support"
-            ><Inbox aria-hidden="true" />Support-Posteingang</NuxtLink
-          ></Button
+          icon="i-lucide-inbox"
+          class="rounded-full"
         >
-        <Button v-else-if="!id && !creating && staff" variant="outline" size="sm" shape="pill" as-child
-          ><NuxtLink to="/support"><LifeBuoy aria-hidden="true" />Meine Tickets</NuxtLink></Button
+          Support-Posteingang
+        </UButton>
+        <UButton
+          v-else-if="!id && !creating && staff"
+          to="/support"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-life-buoy"
+          class="rounded-full"
         >
-        <Button v-if="id || creating" variant="outline" size="sm" shape="pill" as-child
-          ><NuxtLink :to="back"><ArrowLeft aria-hidden="true" />Zur Übersicht</NuxtLink></Button
+          Meine Tickets
+        </UButton>
+        <UButton
+          v-if="id || creating"
+          :to="back"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-arrow-left"
+          class="rounded-full"
         >
-        <Button v-else-if="ctx && !staff" variant="brand" size="sm" shape="pill" as-child
-          ><NuxtLink :to="{ path: base, query: { ...back.query, new: '1' } }"
-            ><Plus aria-hidden="true" />Neues Ticket</NuxtLink
-          ></Button
+          Zur Übersicht
+        </UButton>
+        <UButton
+          v-else-if="ctx && !staff"
+          :to="{ path: base, query: { ...back.query, new: '1' } }"
+          color="primary"
+          variant="solid"
+          size="sm"
+          icon="i-lucide-plus"
+          class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
         >
+          Neues Ticket
+        </UButton>
       </template>
     </PageHeader>
     <AsyncState v-if="failed" :state="failed" @retry="retry++" />

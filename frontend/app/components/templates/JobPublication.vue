@@ -13,11 +13,12 @@ import {
 } from '~/lib/job-management'
 import { dateTime } from '../../../shared/courses/dates'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
+import { selectItem, type PortalSelectItem } from '~/lib/select-items'
 const props = defineProps<{ job: string }>()
+const audienceItems: PortalSelectItem[] = Object.entries(audiences).map(([key, label]) =>
+  selectItem(label, key),
+)
 const emit = defineEmits<{ changed: [] }>()
 const open = ref(false)
 const { busy, state, data, retry, error, run } = useScopedAction(
@@ -93,7 +94,7 @@ function submit() {
 }
 </script>
 <template>
-  <Disclosure
+  <PortalDisclosure
     :open="open"
     label="Veröffentlichung und Einladungen"
     class="rounded-lg text-sm [overflow-wrap:anywhere]"
@@ -130,66 +131,79 @@ function submit() {
           }}?
         </p>
         <div class="flex flex-wrap gap-2">
-          <Button :disabled="busy" @click="submit">Bestätigen</Button
-          ><Button :disabled="busy" variant="outline" @click="review = undefined">Abbrechen</Button>
+          <UButton :disabled="busy" @click="submit">Bestätigen</UButton
+          ><UButton :disabled="busy" color="neutral" variant="outline" @click="review = undefined"
+            >Abbrechen</UButton
+          >
         </div>
       </template>
       <template v-else>
         <div v-for="person in data.invitees" :key="person.id" class="space-y-1">
           <p>{{ person.name }} · {{ publicationLabels[person.status] }}</p>
-          <Button
+          <UButton
             v-if="person.status === 'available' || person.status === 'scheduled'"
+            color="neutral"
             variant="outline"
             size="sm"
             @click="review = { kind: 'cancel_invitation', payload: { lecturer_id: person.id } }"
-            >Einladung zurückziehen</Button
+            >Einladung zurückziehen</UButton
           >
         </div>
-        <Button
+        <UButton
           v-if="data.state === 'scheduled' || (data.state === 'active' && data.can_schedule)"
+          color="neutral"
           variant="outline"
           @click="review = { kind: 'cancel', payload: {} }"
-          >Zeitplan zurückziehen</Button
+          >Zeitplan zurückziehen</UButton
         >
         <form v-if="canSchedule" @submit.prevent="prepare">
           <fieldset class="grid min-w-0 gap-3" :disabled="busy">
             <label
-              >Zielgruppe<Select v-model="audience"
-                ><option v-for="(label, key) in audiences" :key="key" :value="key">
-                  {{ label }}
-                </option></Select
-              ></label
-            >
-            <label>Beginn (leer für sofort)<Input v-model="opens" type="datetime-local" /></label>
+              >Zielgruppe<USelect
+                v-model="audience"
+                :items="audienceItems"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+            /></label>
+            <label
+              >Beginn (leer für sofort)<UInput v-model="opens" type="datetime-local" class="w-full"
+            /></label>
             <template v-if="restricted">
               <label
                 >{{ audience === 'priority' ? 'Vorrang bis' : 'Angebot gültig bis'
-                }}<Input v-model="until" type="datetime-local" required
+                }}<UInput v-model="until" type="datetime-local" class="w-full" required
               /></label>
               <label
-                >Lehrkraft suchen<Input
+                >Lehrkraft suchen<UInput
                   v-model="search"
                   type="search"
-                  maxlength="120"
+                  class="w-full"
+                  :maxlength="120"
                   @keydown.enter.prevent="lookup"
               /></label>
-              <Button variant="outline" :disabled="busy || candidatesLoading" @click="lookup">{{
-                candidatesLoading ? 'Suche läuft …' : 'Personen suchen'
-              }}</Button>
+              <UButton
+                color="neutral"
+                variant="outline"
+                :disabled="busy || candidatesLoading"
+                @click="lookup"
+                >{{ candidatesLoading ? 'Suche läuft …' : 'Personen suchen' }}</UButton
+              >
               <p v-if="candidatesLoading" role="status" class="text-xs text-muted-foreground">
                 Kandidaten werden geladen …
               </p>
               <div v-else-if="availableChoices.length" class="max-h-40 space-y-1 overflow-auto">
-                <Button
+                <UButton
                   v-for="person in availableChoices"
                   :key="person.id"
                   type="button"
                   class="w-full justify-start"
                   size="sm"
+                  color="neutral"
                   variant="outline"
                   :disabled="people.length >= 40"
                   @click="people = [...people, person]"
-                  ><span class="truncate">+ {{ person.name }}</span></Button
+                  ><span class="truncate">+ {{ person.name }}</span></UButton
                 >
               </div>
               <p v-else-if="candidatesLoaded" class="text-xs text-muted-foreground">
@@ -200,22 +214,23 @@ function submit() {
                 }}
               </p>
               <strong>Auswahl · {{ people.length }}/40</strong>
-              <Button
+              <UButton
                 v-for="person in people"
                 :key="person.id"
                 size="sm"
-                variant="secondary"
+                color="neutral"
+                variant="soft"
                 class="min-w-0"
                 @click="people = people.filter((p) => p.id !== person.id)"
-                ><span class="truncate">{{ person.name }} entfernen</span></Button
+                ><span class="truncate">{{ person.name }} entfernen</span></UButton
               >
             </template>
-            <Button type="submit">Veröffentlichung prüfen</Button>
+            <UButton type="submit">Veröffentlichung prüfen</UButton>
             <p v-if="invalid" role="alert">Zeitraum und ausgewählte Personen prüfen.</p>
           </fieldset>
         </form>
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
     </template>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

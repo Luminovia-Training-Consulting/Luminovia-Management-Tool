@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Button from '~/components/ui/Button.vue'
 const props = defineProps<{
   topics: readonly { id: string; title: string }[]
   busy: boolean
@@ -37,8 +36,13 @@ const matches = computed(() => {
           class="flex items-center justify-between gap-2 py-2"
         >
           <span class="wrap-anywhere">{{ row.title }}</span>
-          <Button size="sm" variant="outline" :disabled="busy" @click="$emit('select', row.id)"
-            >Hinzufügen</Button
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            :disabled="busy"
+            @click="$emit('select', row.id)"
+            >Hinzufügen</UButton
           >
         </li>
       </ul>

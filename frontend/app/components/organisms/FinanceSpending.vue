@@ -8,18 +8,23 @@ import type { FinanceRequest } from '~/lib/finance-routes'
 import FinanceBarChart from '~/components/atoms/FinanceBarChart.vue'
 import { monthLabel } from '~/lib/finance-charts'
 import ExportButton from '~/components/atoms/ExportButton.vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{ request: FinanceRequest; exportsOnly: boolean }>()
 const busy = ref(false),
   failure = ref<FinanceError>()
 const result = shallowRef<Awaited<ReturnType<typeof companySpending>>>()
 const chartCurrency = ref('')
 const currencies = computed(() => [...new Set(result.value?.rows.map((row) => row.currency) ?? [])])
+const companyItems = computed(() =>
+  (result.value?.companies ?? []).map((company) => selectItem(company.name, company.id)),
+)
+const currencyItems = computed(() => currencies.value.map((code) => ({ label: code, value: code })))
 const activeCurrency = computed(() =>
-  currencies.value.includes(chartCurrency.value as never) ? chartCurrency.value : (currencies.value[0] ?? ''),
+  currencies.value.includes(chartCurrency.value as never)
+    ? (chartCurrency.value as (typeof currencies.value)[number])
+    : currencies.value[0],
 )
 const chartRows = computed(() =>
   (result.value?.rows ?? [])
@@ -64,24 +69,30 @@ onMounted(() => void load())
 </script>
 <template>
   <AsyncState v-if="failure || busy || !result" :state="failure ?? 'loading'" @retry="load()" />
-  <Card v-else accent="peach" class="space-y-3 rounded-2xl">
+  <UCard v-else :class="[portalCardClass({ accent: 'peach' }), 'rounded-2xl']" :ui="{ body: 'space-y-3' }">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-medium">Bestätigte Ausgaben · 12 Monate</h3>
-      <Button variant="ghost" size="sm" @click="load(result.id)">Aktualisieren</Button>
+      <UButton color="neutral" variant="ghost" size="sm" @click="load(result.id)">Aktualisieren</UButton>
     </div>
-    <Select aria-label="Firma für Ausgaben" :model-value="result.id" @update:model-value="load($event)"
-      ><option v-for="company in result.companies" :key="company.id" :value="company.id">
-        {{ company.name }}
-      </option></Select
-    >
+    <USelect
+      aria-label="Firma für Ausgaben"
+      :model-value="toSelectValue(result.id)"
+      :items="companyItems"
+      value-key="value"
+      label-key="label"
+      @update:model-value="load(fromSelectValue($event))"
+    />
     <AsyncState v-if="!result.rows.length" state="empty" />
     <template v-else>
       <p class="text-sm text-muted-foreground">{{ result.rows[0]?.time_zone }} · Nach Monat und Währung</p>
       <label v-if="currencies.length > 1" class="grid max-w-40 gap-1 text-sm font-medium"
-        >Währung<Select :model-value="activeCurrency" @update:model-value="chartCurrency = $event ?? ''"
-          ><option v-for="code in currencies" :key="code" :value="code">{{ code }}</option></Select
-        ></label
-      >
+        >Währung<USelect
+          :model-value="activeCurrency"
+          :items="currencyItems"
+          value-key="value"
+          label-key="label"
+          @update:model-value="chartCurrency = String($event ?? '')"
+      /></label>
       <FinanceBarChart
         label="Bestätigte Ausgaben je Monat"
         :labels="chartRows.map((row) => monthLabel(row.month_start))"
@@ -98,5 +109,5 @@ onMounted(() => void load())
         >Ausgaben als CSV</ExportButton
       >
     </template>
-  </Card>
+  </UCard>
 </template>

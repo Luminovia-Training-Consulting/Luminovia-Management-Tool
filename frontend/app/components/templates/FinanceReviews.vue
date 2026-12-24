@@ -5,11 +5,8 @@ const FinanceReviewDecisionForm = defineAsyncComponent(
   () => import('~/components/organisms/FinanceReviewDecisionForm.vue'),
 )
 const FinanceReviewQueue = defineAsyncComponent(() => import('~/components/organisms/FinanceReviewQueue.vue'))
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
+import type { TabsItem } from '@nuxt/ui'
+import { portalCardClass } from '~/lib/tones'
 import { useScopedAction } from '~/composables/useScopedAction'
 import type { FinanceMode } from '~/lib/finance'
 import { financeGuard } from '~/lib/finance-actions'
@@ -56,7 +53,7 @@ const title = ref('')
 const saved = ref('')
 const attachment = shallowRef<WorksheetSummary>()
 
-const staffSubTabs = computed<TabItem[]>(() => [
+const staffSubTabs = computed<TabsItem[]>(() => [
   { value: 'staff', label: tabs.staff },
   { value: 'approved', label: tabs.approved },
   { value: 'company', label: tabs.company },
@@ -138,7 +135,7 @@ function toggle(next: ReviewTab) {
   saved.value = ''
   tab.value = props.embedded ? next : next === tab.value ? undefined : next
 }
-function onSubTabChange(value: string | undefined) {
+function onSubTabChange(value: string | number) {
   if (value === 'staff' || value === 'approved' || value === 'company') {
     saved.value = ''
     tab.value = value
@@ -201,60 +198,87 @@ function close() {
 <template>
   <section class="space-y-3" aria-label="Abrechnungsprüfung">
     <div v-if="linked !== undefined" class="flex flex-wrap gap-2">
-      <Button variant="tinted" shape="pill" @click="emit('clear')">Einzelprüfung schließen</Button>
+      <UButton
+        color="primary"
+        variant="soft"
+        class="rounded-full ring-1 ring-inset ring-primary/25"
+        @click="emit('clear')"
+      >
+        Einzelprüfung schließen
+      </UButton>
     </div>
-    <Tabs
+    <UTabs
       v-else-if="embedded && mode === 'staff'"
       :model-value="tab"
       :items="staffSubTabs"
-      label="Prüfbereiche"
+      :content="false"
+      aria-label="Prüfbereiche"
       @update:model-value="onSubTabChange"
     />
     <div v-else-if="!embedded" class="flex flex-wrap gap-2">
-      <Button
+      <UButton
         v-for="key in (mode === 'staff' ? ['staff', 'approved', 'company'] : ['personal']) as ReviewTab[]"
         :key="key"
-        :variant="tab === key ? 'default' : 'tinted'"
-        shape="pill"
+        color="primary"
+        :variant="tab === key ? 'solid' : 'soft'"
+        :class="['rounded-full', tab !== key && 'ring-1 ring-inset ring-primary/25']"
         :aria-pressed="tab === key"
         :disabled="busy"
         @click="toggle(key)"
-        >{{ tabs[key] }}</Button
       >
+        {{ tabs[key] }}
+      </UButton>
     </div>
-    <Alert v-if="saved" tone="success">{{ saved }}</Alert>
-    <Card v-if="tab" accent="lilac" class="space-y-3 rounded-2xl p-4">
+    <UAlert v-if="saved" color="success" variant="soft" role="status" :title="saved" />
+    <UCard
+      v-if="tab"
+      :class="[portalCardClass({ accent: 'lilac' }), 'rounded-2xl']"
+      :ui="{ body: 'space-y-3 p-4' }"
+    >
       <header class="flex items-center justify-between gap-2">
         <h2 class="font-display text-lg font-semibold tracking-tight">{{ tabs[tab] }}</h2>
-        <Button size="sm" shape="pill" variant="ghost" :disabled="busy" @click="refreshQueue">
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          class="rounded-full"
+          :disabled="busy"
+          @click="refreshQueue"
+        >
           Aktualisieren
-        </Button>
+        </UButton>
       </header>
       <AsyncState v-if="!queue" :state="state" variant="rows" :count="3" @retry="refreshQueue" />
       <FinanceReviewQueue v-else :queue="queue" @start="start" />
-    </Card>
-    <Dialog
+    </UCard>
+    <UModal
       v-if="decision"
-      open
+      :open="true"
       :title="actions[decision.action]"
       :description="title"
-      class="max-h-[min(92dvh,56rem)] w-[min(52rem,calc(100%-2rem))]"
+      :dismissible="!busy"
+      :ui="{
+        content: 'max-h-[min(92dvh,56rem)] w-[min(52rem,calc(100%-2rem))] max-w-none',
+        body: 'min-h-0 flex-1 overflow-y-auto',
+      }"
       @update:open="!$event && close()"
     >
-      <FinanceReviewDecisionForm
-        v-model:decision="decision"
-        v-model:attachment="attachment"
-        :action-label="actions[decision.action]"
-        :terms="terms"
-        :terms-state="termsState"
-        :worksheet-currency="worksheetCurrency"
-        :note-length="note.length"
-        :busy="busy"
-        :allowed="allowed"
-        :error="error"
-        @retry-terms="retryTerms++"
-        @submit="submit"
-      />
-    </Dialog>
+      <template #body>
+        <FinanceReviewDecisionForm
+          v-model:decision="decision"
+          v-model:attachment="attachment"
+          :action-label="actions[decision.action]"
+          :terms="terms"
+          :terms-state="termsState"
+          :worksheet-currency="worksheetCurrency"
+          :note-length="note.length"
+          :busy="busy"
+          :allowed="allowed"
+          :error="error"
+          @retry-terms="retryTerms++"
+          @submit="submit"
+        />
+      </template>
+    </UModal>
   </section>
 </template>

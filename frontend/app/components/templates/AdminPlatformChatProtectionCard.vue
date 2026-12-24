@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { RefreshCw, ShieldCheck, ShieldOff } from 'lucide-vue-next'
 import type { AdminContext } from '~/lib/admin'
 import {
   governanceErrorMessage,
@@ -9,11 +8,7 @@ import {
   saveGlobalChatProtection,
   type ChatProtectionState,
 } from '~/lib/platform-governance'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Dialog from '~/components/ui/Dialog.vue'
+import { portalCardClass } from '~/lib/tones'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 
 const props = withDefaults(defineProps<{ ctx: AdminContext; writable?: boolean }>(), {
@@ -108,12 +103,15 @@ onMounted(() => {
 </script>
 
 <template>
-  <Card accent="mint" class="grid min-w-0 gap-4 rounded-2xl p-5">
+  <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid min-w-0 gap-4 p-5' }">
     <header class="flex min-w-0 flex-wrap items-start justify-between gap-3">
       <div class="flex min-w-0 items-start gap-3">
         <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
-          <ShieldCheck v-if="globalEnabled" class="size-5" aria-hidden="true" />
-          <ShieldOff v-else class="size-5" aria-hidden="true" />
+          <UIcon
+            :name="globalEnabled ? 'i-lucide-shield-check' : 'i-lucide-shield-off'"
+            class="size-5"
+            aria-hidden="true"
+          />
         </span>
         <div class="grid min-w-0 gap-0.5">
           <h3 class="font-display text-lg leading-tight font-semibold tracking-tight wrap-anywhere">
@@ -126,18 +124,22 @@ onMounted(() => {
         </div>
       </div>
       <div v-if="state?.global" class="flex flex-wrap items-center gap-2">
-        <Badge :variant="globalEnabled ? 'success' : 'neutral'">
+        <UBadge :color="globalEnabled ? 'success' : 'neutral'" variant="subtle">
           {{ globalEnabled ? 'Aktiv (global erzwungen)' : 'Inaktiv' }}
-        </Badge>
-        <Badge variant="neutral" class="tabular-nums">Version {{ globalVersion }}</Badge>
+        </UBadge>
+        <UBadge color="neutral" variant="subtle" class="tabular-nums">Version {{ globalVersion }}</UBadge>
       </div>
     </header>
 
     <AsyncState v-if="loadError" :state="loadError" @retry="load" />
     <AsyncState v-else-if="!state" state="loading" />
-    <Alert v-else-if="!state.global" tone="info">
-      Der globale Kurschat-Schutz kann nur von Plattform-Administrator:innen verwaltet werden.
-    </Alert>
+    <UAlert
+      v-else-if="!state.global"
+      color="info"
+      variant="subtle"
+      role="status"
+      description="Der globale Kurschat-Schutz kann nur von Plattform-Administrator:innen verwaltet werden."
+    />
     <template v-else>
       <p class="text-sm text-muted-foreground">
         {{
@@ -147,37 +149,61 @@ onMounted(() => {
         }}
       </p>
 
-      <Alert v-if="feedback" :tone="feedback.tone">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span>{{ feedback.text }}</span>
-          <Button v-if="feedback.stale" size="sm" variant="outline" shape="pill" @click="load">
-            <RefreshCw class="size-3.5" aria-hidden="true" />
-            Neu laden
-          </Button>
-        </div>
-      </Alert>
+      <UAlert
+        v-if="feedback"
+        :color="feedback.tone === 'destructive' ? 'error' : feedback.tone"
+        variant="subtle"
+        :role="feedback.tone === 'destructive' ? 'alert' : 'status'"
+      >
+        <template #description>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span>{{ feedback.text }}</span>
+            <UButton
+              v-if="feedback.stale"
+              type="button"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-refresh-cw"
+              class="rounded-full"
+              @click="load"
+            >
+              Neu laden
+            </UButton>
+          </div>
+        </template>
+      </UAlert>
 
       <div class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           type="button"
-          shape="pill"
-          :variant="globalEnabled ? 'outline' : 'default'"
+          class="rounded-full"
+          :color="globalEnabled ? 'neutral' : 'primary'"
+          :variant="globalEnabled ? 'outline' : 'solid'"
+          :icon="globalEnabled ? 'i-lucide-shield-off' : 'i-lucide-shield-check'"
           :disabled="!canToggle"
           @click="confirmOpen = true"
         >
-          <ShieldOff v-if="globalEnabled" class="size-4" aria-hidden="true" />
-          <ShieldCheck v-else class="size-4" aria-hidden="true" />
           {{ globalEnabled ? 'Globalen Schutz deaktivieren' : 'Globalen Schutz aktivieren' }}
-        </Button>
-        <Button type="button" variant="ghost" shape="pill" :disabled="loading || saving" @click="load">
-          <RefreshCw class="size-4" aria-hidden="true" />
+        </UButton>
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-refresh-cw"
+          class="rounded-full"
+          :disabled="loading || saving"
+          @click="load"
+        >
           Neu laden
-        </Button>
+        </UButton>
       </div>
     </template>
 
-    <Dialog
+    <UModal
       :open="confirmOpen"
+      :dismissible="!saving"
+      :close="!saving"
       :title="nextEnabled ? 'Globalen Kurschat-Schutz aktivieren?' : 'Globalen Kurschat-Schutz deaktivieren?'"
       :description="
         nextEnabled
@@ -186,23 +212,42 @@ onMounted(() => {
       "
       @update:open="!saving && (confirmOpen = $event)"
     >
-      <Alert :tone="nextEnabled ? 'info' : 'warning'">
-        {{
-          nextEnabled
-            ? 'Diese Einstellung gilt global und überschreibt bestehende Unternehmensvorgaben.'
-            : 'Ohne globalen Schutz gelten wieder die jeweiligen Einstellungen der einzelnen Unternehmen.'
-        }}
-      </Alert>
+      <template #body>
+        <UAlert
+          :color="nextEnabled ? 'info' : 'warning'"
+          variant="subtle"
+          role="status"
+          :description="
+            nextEnabled
+              ? 'Diese Einstellung gilt global und überschreibt bestehende Unternehmensvorgaben.'
+              : 'Ohne globalen Schutz gelten wieder die jeweiligen Einstellungen der einzelnen Unternehmen.'
+          "
+        />
+      </template>
       <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="saving" @click="confirmOpen = false">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="saving"
+            @click="confirmOpen = false"
+          >
             Abbrechen
-          </Button>
-          <Button shape="pill" :disabled="saving || !canToggle" @click="applyToggle">
+          </UButton>
+          <UButton
+            type="button"
+            color="primary"
+            variant="solid"
+            class="rounded-full"
+            :disabled="saving || !canToggle"
+            @click="applyToggle"
+          >
             {{ saving ? 'Wird gespeichert…' : 'Änderung bestätigen' }}
-          </Button>
+          </UButton>
         </div>
       </template>
-    </Dialog>
-  </Card>
+    </UModal>
+  </UCard>
 </template>

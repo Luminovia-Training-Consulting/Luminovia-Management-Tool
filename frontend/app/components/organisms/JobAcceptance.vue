@@ -1,15 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RouterLink } from 'vue-router'
-import { BookOpen, CheckCircle2, CircleAlert, Handshake, Info } from 'lucide-vue-next'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 import { featureAccent } from '~/lib/feature-accents'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import type { ClaimCheck } from '~/lib/job-claim'
+import { portalCardClass } from '~/lib/tones'
 import { cn } from '~/lib/utils'
 
 const props = defineProps<{
@@ -42,7 +36,7 @@ const confirmedSessionCount = computed(() =>
 )
 </script>
 <template>
-  <Card accent="blue" class="grid gap-4 rounded-2xl text-sm">
+  <UCard :class="[portalCardClass({ accent: 'blue' }), 'rounded-2xl text-sm']" :ui="{ body: 'grid gap-4' }">
     <div class="grid gap-2">
       <h3 class="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight">
         <span
@@ -53,16 +47,21 @@ const confirmedSessionCount = computed(() =>
             )
           "
         >
-          <CheckCircle2 v-if="review.state === 'accepted'" class="size-4" aria-hidden="true" />
-          <Handshake v-else class="size-4" aria-hidden="true" />
+          <UIcon
+            v-if="review.state === 'accepted'"
+            name="i-lucide-circle-check"
+            class="size-4"
+            aria-hidden="true"
+          />
+          <UIcon v-else name="i-lucide-handshake" class="size-4" aria-hidden="true" />
         </span>
         {{ review.state === 'accepted' ? 'Von mir übernommen' : 'Auftrag übernehmen' }}
       </h3>
-      <Badge v-if="review.state === 'accepted'" variant="success" class="justify-self-start">
+      <UBadge v-if="review.state === 'accepted'" color="success" variant="soft" class="justify-self-start">
         Bestätigt · Von Ihnen übernommen
-      </Badge>
+      </UBadge>
     </div>
-    <Alert v-if="notice" tone="info">{{ notice }}</Alert>
+    <UAlert v-if="notice" color="info" variant="subtle" role="status" :description="notice" />
     <template v-if="review.state === 'accepted'">
       <p class="text-sm text-muted-foreground">
         Dieser Auftrag ist verbindlich für Sie bestätigt.
@@ -76,60 +75,66 @@ const confirmedSessionCount = computed(() =>
         </template>
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button v-if="acceptedJobId" as-child variant="tinted" shape="pill">
-          <RouterLink :to="{ path: '/orders', query: { job: acceptedJobId } }">
-            Bestätigten Auftrag öffnen
-          </RouterLink>
-        </Button>
-        <Button v-if="acceptedCourseRunId" as-child variant="outline" shape="pill">
-          <RouterLink :to="{ path: '/courses', query: { run: acceptedCourseRunId, view: 'course' } }">
-            <BookOpen class="size-4" aria-hidden="true" />
-            Zum Kurs
-          </RouterLink>
-        </Button>
+        <UButton
+          v-if="acceptedJobId"
+          :to="{ path: '/orders', query: { job: acceptedJobId } }"
+          color="primary"
+          variant="soft"
+          class="rounded-full ring-1 ring-inset ring-primary/25"
+        >
+          Bestätigten Auftrag öffnen
+        </UButton>
+        <UButton
+          v-if="acceptedCourseRunId"
+          :to="{ path: '/courses', query: { run: acceptedCourseRunId, view: 'course' } }"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-book-open"
+          class="rounded-full"
+        >
+          Zum Kurs
+        </UButton>
       </div>
     </template>
-    <Alert
+    <UAlert
       v-else-if="review.state === 'conflict' || review.state === 'restricted' || review.state === 'closed'"
-      :tone="review.state === 'conflict' ? 'destructive' : review.state === 'restricted' ? 'info' : 'default'"
-      class="flex items-start gap-2"
-    >
-      <CircleAlert v-if="review.state === 'conflict'" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <Info
-        v-else
-        :class="cn('mt-0.5 size-4 shrink-0', review.state === 'closed' && 'text-muted-foreground')"
-        aria-hidden="true"
-      />
-      <span v-if="review.state === 'conflict'">Es gibt eine Überschneidung mit einem anderen Auftrag.</span>
-      <span v-else-if="review.state === 'restricted'"
-        >Dieser Auftrag kann nicht selbst angenommen werden.</span
-      >
-      <span v-else>Aktuell ist keine Annahme möglich.</span>
-    </Alert>
+      :color="review.state === 'conflict' ? 'error' : review.state === 'restricted' ? 'info' : 'neutral'"
+      variant="subtle"
+      :role="review.state === 'conflict' ? 'alert' : 'status'"
+      :icon="review.state === 'conflict' ? 'i-lucide-circle-alert' : 'i-lucide-info'"
+      :description="
+        review.state === 'conflict'
+          ? 'Es gibt eine Überschneidung mit einem anderen Auftrag.'
+          : review.state === 'restricted'
+            ? 'Dieser Auftrag kann nicht selbst angenommen werden.'
+            : 'Aktuell ist keine Annahme möglich.'
+      "
+    />
     <template v-else>
-      <Checkbox
+      <UCheckbox
         v-model="agreed"
         :disabled="busy"
         class="min-h-11 w-full rounded-xl border border-input bg-card px-3 py-2.5 text-left transition-colors hover:border-foreground/30"
       >
-        Ich akzeptiere die Termine und Konditionen (Version {{ version }}).
-      </Checkbox>
-      <Button
-        variant="brand"
-        shape="pill"
-        class="h-11 w-full"
+        <template #label> Ich akzeptiere die Termine und Konditionen (Version {{ version }}). </template>
+      </UCheckbox>
+      <UButton
+        color="primary"
+        variant="solid"
+        class="h-11 w-full justify-center rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
         :disabled="busy || !agreed"
         @click="$emit('accept')"
-        >{{ busy ? 'Wird geprüft …' : 'Auftrag verbindlich annehmen' }}</Button
+        >{{ busy ? 'Wird geprüft …' : 'Auftrag verbindlich annehmen' }}</UButton
       >
     </template>
-    <Button
+    <UButton
       v-if="notice && review.state !== 'accepted'"
+      color="primary"
       variant="link"
-      shape="pill"
+      class="rounded-full"
       :disabled="busy"
       @click="$emit('retry')"
-      >Angebot neu prüfen</Button
+      >Angebot neu prüfen</UButton
     >
-  </Card>
+  </UCard>
 </template>

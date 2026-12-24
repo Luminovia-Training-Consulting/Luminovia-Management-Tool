@@ -4,7 +4,6 @@ import { money, type FinanceError } from '~/lib/finance'
 import { reconciliationAmounts } from '~/lib/finance-assignment'
 import type { assignmentFinanceSchema } from '../../../shared/finance/assignment-finance-schema'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Badge from '~/components/ui/Badge.vue'
 
 type AssignmentFinance = z.infer<typeof assignmentFinanceSchema>
 
@@ -39,7 +38,7 @@ function stateLabel(state: string) {
   <AsyncState v-else-if="failure" :state="failure" @retry="$emit('retry')" />
   <div v-else-if="report" class="space-y-5 text-sm">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <Badge variant="secondary">{{ report.claim_status }}</Badge>
+      <UBadge color="neutral" variant="subtle">{{ report.claim_status }}</UBadge>
       <span class="text-xs text-muted-foreground">{{ report.currency }}</span>
     </div>
     <dl class="space-y-2 border-b pb-4">

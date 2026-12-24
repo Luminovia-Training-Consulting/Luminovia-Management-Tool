@@ -1,11 +1,9 @@
 <script setup lang="ts">
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed } from 'vue'
-import { CalendarDays, Copy, Layers, MoreHorizontal, Pencil, Trash2 } from 'lucide-vue-next'
 import type { CourseDetail } from '~/lib/course-library'
 import type { RunPlan } from '~/lib/template-removal'
 import TemplateReview from '~/components/organisms/TemplateReview.vue'
-import Button from '~/components/ui/Button.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 
 const props = defineProps<{
   course?: CourseDetail
@@ -66,61 +64,56 @@ const canEditLinkedDates = computed(() =>
   ),
 )
 
-const secondaryMenuItems = computed<MenuActionItem[]>(() => {
+const secondaryMenuItems = computed<DropdownMenuItem[][]>(() => {
   const course = props.course
   if (!course || props.reviewing) return []
-  const items: MenuActionItem[] = []
+  const mainItems: DropdownMenuItem[] = []
+  const dangerItems: DropdownMenuItem[] = []
   if (canEditRun.value) {
-    items.push({
-      key: 'edit',
+    mainItems.push({
       label: 'Durchführung bearbeiten',
-      icon: CalendarDays,
+      icon: 'i-lucide-calendar-days',
       disabled: busyOrPending.value,
+      onSelect: () => emit('edit', course),
     })
   } else if (canEditLinkedDates.value) {
-    items.push({
-      key: 'edit',
+    mainItems.push({
       label: 'Kurstermine ändern',
-      icon: CalendarDays,
+      icon: 'i-lucide-calendar-days',
       disabled: busyOrPending.value,
+      onSelect: () => emit('edit', course),
     })
   }
   if (props.canPlan) {
-    items.push({
-      key: 'duplicate',
+    mainItems.push({
       label: props.duplicating ? 'Wird dupliziert …' : 'Duplizieren',
-      icon: Copy,
+      icon: 'i-lucide-copy',
       disabled: busyOrPending.value || Boolean(props.duplicating),
+      onSelect: () => emit('duplicate', course),
     })
     if (course.template_id) {
-      items.push({
-        key: 'templates',
+      mainItems.push({
         label: 'Kursvorlagen verwalten',
-        icon: Layers,
+        icon: 'i-lucide-layers',
+        onSelect: () => emit('openTemplates', course),
       })
     }
   }
   if (showDeleteButton.value) {
-    items.push({
-      key: 'delete',
+    dangerItems.push({
       label: props.deleteLoading && !props.allowed ? 'Löschen wird geprüft …' : 'Durchführung löschen',
-      icon: Trash2,
-      destructive: true,
+      icon: 'i-lucide-trash-2',
+      color: 'error',
       disabled: !props.allowed,
-      separatorBefore: items.length > 0,
+      onSelect: () => emit('review'),
     })
   }
-  return items
+  if (!mainItems.length && !dangerItems.length) return []
+  const groups: DropdownMenuItem[][] = [[{ type: 'label', label: 'Weitere Aktionen' }]]
+  if (mainItems.length) groups.push(mainItems)
+  if (dangerItems.length) groups.push(dangerItems)
+  return groups
 })
-
-function onMenuAction(key: string) {
-  const course = props.course
-  if (!course) return
-  if (key === 'edit') emit('edit', course)
-  else if (key === 'duplicate') emit('duplicate', course)
-  else if (key === 'templates') emit('openTemplates', course)
-  else if (key === 'delete') emit('review')
-}
 </script>
 
 <template>
@@ -141,31 +134,35 @@ function onMenuAction(key: string) {
       @retry="emit('review')"
     />
     <template v-else>
-      <Button
+      <UButton
         v-if="canPlan && course"
-        variant="brand"
+        color="primary"
+        variant="solid"
         size="sm"
-        shape="pill"
+        icon="i-lucide-pencil"
+        class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
         :disabled="busyOrPending"
         @click="emit('adminEdit', course)"
       >
-        <Pencil class="size-4" aria-hidden="true" />
         Kurs &amp; Auftrag bearbeiten
-      </Button>
-      <DropdownMenu
+      </UButton>
+      <UDropdownMenu
         v-if="secondaryMenuItems.length"
         :items="secondaryMenuItems"
-        align="start"
-        label="Weitere Aktionen"
-        @select="onMenuAction"
+        :content="{ align: 'start' }"
       >
-        <template #trigger>
-          <Button type="button" variant="outline" size="sm" shape="pill" :disabled="saving">
-            <MoreHorizontal class="size-4" aria-hidden="true" />
-            Aktionen
-          </Button>
-        </template>
-      </DropdownMenu>
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-ellipsis"
+          class="rounded-full"
+          :disabled="saving"
+        >
+          Aktionen
+        </UButton>
+      </UDropdownMenu>
       <p
         v-if="!canEditRun && !canEditLinkedDates && canPlan && course?.jobs.length"
         class="text-xs text-muted-foreground"

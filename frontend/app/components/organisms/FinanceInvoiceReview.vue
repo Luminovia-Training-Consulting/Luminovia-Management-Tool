@@ -1,15 +1,10 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
-import { localMinute } from '~/lib/agenda-command'
 import { computed, onScopeDispose, ref } from 'vue'
-import { Check, Copy } from 'lucide-vue-next'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Select from '~/components/ui/Select.vue'
-import Input from '~/components/ui/Input.vue'
-import Badge from '~/components/ui/Badge.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
+import { localMinute } from '~/lib/agenda-command'
 import { invoiceDate, financeStatuses, money, type FinanceInvoice } from '~/lib/finance'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{ record: FinanceInvoice; busy: boolean; staff: boolean }>()
 const emit = defineEmits<{
   labels: [value: string]
@@ -30,6 +25,12 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const copied = ref(false)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 onScopeDispose(() => clearTimeout(copiedTimer))
+const decisionItems = [
+  selectItem('Bitte auswählen', ''),
+  selectItem('Freigeben', 'approved'),
+  selectItem('Ablehnen', 'rejected'),
+  selectItem('Stornieren', 'cancelled'),
+]
 async function copyNumber() {
   if (!props.record.number) return
   try {
@@ -43,32 +44,34 @@ async function copyNumber() {
     copied.value = false
   }
 }
-function statusVariant(status: FinanceInvoice['status']) {
+function statusColor(status: FinanceInvoice['status']): 'success' | 'error' | 'info' | 'warning' {
   if (status === 'paid') return 'success'
-  if (status === 'rejected' || status === 'cancelled') return 'destructive'
+  if (status === 'rejected' || status === 'cancelled') return 'error'
   if (status === 'approved') return 'info'
   return 'warning'
 }
 </script>
 <template>
   <div class="space-y-5 text-sm wrap-anywhere">
-    <Card accent="yellow" class="space-y-2 rounded-xl p-4">
+    <UCard :class="[portalCardClass({ accent: 'yellow' }), 'rounded-xl']" :ui="{ body: 'space-y-2 p-4' }">
       <div class="flex flex-wrap items-center gap-2">
         <h3 class="font-display font-semibold tracking-tight">
           {{ record.number }} · {{ record.user_name }}
         </h3>
-        <Button
+        <UButton
           type="button"
+          color="neutral"
           variant="ghost"
-          size="icon"
-          class="size-7 rounded-full"
+          size="xs"
+          square
+          :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
+          class="size-7 min-h-0 rounded-full p-0"
           :aria-label="'Rechnungsnummer ' + record.number + ' kopieren'"
           @click="copyNumber"
-        >
-          <Check v-if="copied" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
-        </Button>
-        <Badge :variant="statusVariant(record.status)">{{ financeStatuses[record.status] }}</Badge>
+        />
+        <UBadge :color="statusColor(record.status)" variant="subtle">{{
+          financeStatuses[record.status]
+        }}</UBadge>
       </div>
       <p class="text-muted-foreground">
         Rechnungsdatum {{ invoiceDate(record.issued_on) }} · Fällig {{ invoiceDate(record.due_on) }}
@@ -78,41 +81,45 @@ function statusVariant(status: FinanceInvoice['status']) {
       </p>
       <p class="tabular-nums">Offen {{ money(open, record.currency) }}</p>
       <p v-if="record.note" class="whitespace-pre-line">{{ record.note }}</p>
-      <Button variant="tinted" shape="pill" :disabled="busy" @click="emit('download')"
-        >Rechnungs-PDF herunterladen</Button
+      <UButton color="primary" variant="soft" class="rounded-full" :disabled="busy" @click="emit('download')"
+        >Rechnungs-PDF herunterladen</UButton
       >
-    </Card>
-    <Disclosure trigger-class="font-medium" content-class="space-y-2" label="Schlagwörter bearbeiten">
+    </UCard>
+    <PortalDisclosure trigger-class="font-medium" content-class="space-y-2" label="Schlagwörter bearbeiten">
       <form class="grid gap-2" @submit.prevent="emit('labels', labels)">
         <label class="grid gap-1 font-medium"
-          >Bis zu 10 Schlagwörter mit Kommas trennen<Input
+          >Bis zu 10 Schlagwörter mit Kommas trennen<UInput
             v-model="labels"
             :disabled="busy"
             maxlength="520" /></label
-        ><Button :disabled="busy" variant="tinted" shape="pill" type="submit">Schlagwörter speichern</Button>
+        ><UButton :disabled="busy" color="primary" variant="soft" class="rounded-full" type="submit"
+          >Schlagwörter speichern</UButton
+        >
       </form>
-    </Disclosure>
+    </PortalDisclosure>
     <form
       v-if="staff && record.status !== 'paid' && !record.paid_amount"
       class="space-y-3 border-t border-hairline/80 pt-4"
       @submit.prevent="emit('review', choice, note)"
     >
       <label class="grid gap-1 font-medium"
-        >Entscheidung<Select required v-model="choice" :disabled="busy">
-          <option value="">Bitte auswählen</option>
-          <option value="approved">Freigeben</option>
-          <option value="rejected">Ablehnen</option>
-          <option value="cancelled">Stornieren</option>
-        </Select></label
-      >
-      <label class="grid gap-1 font-medium"
-        >Prüfnotiz<Textarea v-model="note" :disabled="busy" maxlength="2000" rows="3"
+        >Entscheidung<USelect
+          :model-value="toSelectValue(choice)"
+          :items="decisionItems"
+          value-key="value"
+          label-key="label"
+          required
+          :disabled="busy"
+          @update:model-value="choice = fromSelectValue($event)"
       /></label>
-      <Button
+      <label class="grid gap-1 font-medium"
+        >Prüfnotiz<UTextarea v-model="note" :disabled="busy" maxlength="2000" :rows="3"
+      /></label>
+      <UButton
         type="submit"
-        shape="pill"
+        class="rounded-full"
         :disabled="busy || !choice"
-        :variant="choice === 'approved' ? 'default' : 'destructive'"
+        :color="choice === 'approved' ? 'primary' : 'error'"
         >{{
           choice === 'approved'
             ? 'Rechnung freigeben'
@@ -121,7 +128,7 @@ function statusVariant(status: FinanceInvoice['status']) {
               : choice === 'cancelled'
                 ? 'Rechnung stornieren'
                 : 'Entscheidung bestätigen'
-        }}</Button
+        }}</UButton
       >
     </form>
     <form
@@ -131,16 +138,17 @@ function statusVariant(status: FinanceInvoice['status']) {
     >
       <h3 class="font-display font-semibold tracking-tight">Zahlung erfassen</h3>
       <label class="grid gap-1 font-medium"
-        >Betrag in {{ record.currency }}<Input v-model="amount" inputmode="decimal" :disabled="busy" required
+        >Betrag in {{ record.currency
+        }}<UInput v-model="amount" inputmode="decimal" :disabled="busy" required
       /></label>
       <label class="grid gap-1 font-medium"
         >Zahlungszeitpunkt · {{ zone
-        }}<Input type="datetime-local" v-model="paidAt" :disabled="busy" required
+        }}<UInput type="datetime-local" v-model="paidAt" :disabled="busy" required
       /></label>
       <label class="grid gap-1 font-medium"
-        >Referenz<Input v-model="reference" maxlength="200" :disabled="busy"
+        >Referenz<UInput v-model="reference" maxlength="200" :disabled="busy"
       /></label>
-      <Button type="submit" shape="pill" :disabled="busy">Zahlung buchen</Button>
+      <UButton type="submit" class="rounded-full" :disabled="busy">Zahlung buchen</UButton>
     </form>
   </div>
 </template>

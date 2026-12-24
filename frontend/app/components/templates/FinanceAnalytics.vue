@@ -37,8 +37,7 @@ import type { FinanceRequest, FinanceScope } from '~/lib/finance-routes'
 import type { AnalyticsCurrency } from '~/lib/finance-report-schema'
 import { portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 
 const props = defineProps<{
   request: FinanceRequest
@@ -277,15 +276,29 @@ onMounted(() => load())
       @submit="load()"
       @export="load(page, $event)"
     />
-    <Alert v-if="downloadFailed" tone="destructive">
-      Download fehlgeschlagen. Bitte die Verbindung prüfen.
-    </Alert>
-    <Alert v-if="!valid" tone="warning" role="alert">
-      Bitte einen gültigen Zeitraum mit höchstens 731 Tagen auswählen.
-    </Alert>
+    <UAlert
+      v-if="downloadFailed"
+      color="error"
+      variant="soft"
+      role="alert"
+      title="Download fehlgeschlagen. Bitte die Verbindung prüfen."
+    />
+    <UAlert
+      v-if="!valid"
+      color="warning"
+      variant="soft"
+      role="alert"
+      title="Bitte einen gültigen Zeitraum mit höchstens 731 Tagen auswählen."
+    />
     <AsyncState v-else-if="busy || failure" :state="failure ?? 'loading'" @retry="load()" />
     <template v-else>
-      <Alert v-if="modified" tone="info">Bitte den Bericht für die neuen Filter laden.</Alert>
+      <UAlert
+        v-if="modified"
+        color="info"
+        variant="soft"
+        role="status"
+        title="Bitte den Bericht für die neuen Filter laden."
+      />
       <FinanceAnalyticsLearningResults
         v-if="report?.learning"
         :report="report.learning"
@@ -321,13 +334,17 @@ onMounted(() => load())
         />
       </template>
     </template>
-    <Card v-if="canViewCommission" accent="mint" class="space-y-4 rounded-2xl">
+    <UCard
+      v-if="canViewCommission"
+      :class="[portalCardClass({ accent: 'mint' }), 'rounded-2xl']"
+      :ui="{ body: 'space-y-4 p-5' }"
+    >
       <h3 class="font-display text-base font-semibold tracking-tight">Provisionen &amp; Umsatzübersicht</h3>
       <FinanceRevenueReport
         :request="request"
         :organisation-id="filter.organisation"
         :user-id="session?.user.id"
       />
-    </Card>
+    </UCard>
   </section>
 </template>

@@ -1,7 +1,15 @@
 // @vitest-environment happy-dom
+import UApp from '@nuxt/ui/components/App.vue'
+import UBadge from '@nuxt/ui/components/Badge.vue'
+import UCard from '@nuxt/ui/components/Card.vue'
+import UIcon from '@nuxt/ui/components/Icon.vue'
+import UModal from '@nuxt/ui/components/Modal.vue'
+import USlideover from '@nuxt/ui/components/Slideover.vue'
+import UToast from '@nuxt/ui/components/Toast.vue'
+import { de } from '@nuxt/ui/locale'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { h, nextTick } from 'vue'
 import CopyButton from '../app/components/atoms/CopyButton.vue'
 import FinanceBarChart from '../app/components/atoms/FinanceBarChart.vue'
 import FinanceDonut from '../app/components/atoms/FinanceDonut.vue'
@@ -13,11 +21,7 @@ import AsyncState from '../app/components/molecules/AsyncState.vue'
 import BulkSelectionBar from '../app/components/molecules/BulkSelectionBar.vue'
 import ConfirmDialog from '../app/components/molecules/ConfirmDialog.vue'
 import FinanceExportMenu from '../app/components/molecules/FinanceExportMenu.vue'
-import Badge from '../app/components/ui/Badge.vue'
-import Card from '../app/components/ui/Card.vue'
-import Dialog from '../app/components/ui/Dialog.vue'
-import Sheet from '../app/components/ui/Sheet.vue'
-import Toast from '../app/components/ui/Toast.vue'
+import { portalCardClass } from '../app/lib/tones'
 
 describe('Wave O1-C shared primitives', () => {
   afterEach(() => {
@@ -38,24 +42,49 @@ describe('Wave O1-C shared primitives', () => {
     expect(spinner.attributes('role')).toBe('status')
     expect(spinner.attributes('aria-busy')).toBe('true')
     expect(spinner.text()).toContain('Wird geladen')
+    expect(spinner.getComponent(UIcon).props('name')).toBe('i-lucide-loader-circle')
     spinner.unmount()
   })
 
-  it('supports Card min-w-0 + semantic as, Badge wrapping, Toast closeLabel, and PageHeader compact', () => {
-    const card = mount(Card, { props: { as: 'section' }, slots: { default: 'Inhalt' } })
+  it('supports UCard portalCardClass, UBadge wrapping, UToast close, and PageHeader compact', async () => {
+    const card = mount(UCard, {
+      props: {
+        as: 'section',
+        class: portalCardClass({ accent: 'mint', surface: 'tile', interactive: true }),
+      },
+      slots: { default: 'Inhalt' },
+    })
     expect(card.element.tagName).toBe('SECTION')
-    expect(card.classes()).toContain('min-w-0')
+    expect(card.classes()).toContain('tone-mint')
+    expect(card.classes()).toContain('surface-tile')
+    expect(card.classes()).toContain('border-t-[3px]')
     card.unmount()
 
-    const badge = mount(Badge, { slots: { default: 'Sehr langer Statushinweis' } })
+    const badge = mount(UBadge, {
+      props: { color: 'warning', variant: 'subtle', class: 'max-w-full whitespace-normal text-left' },
+      slots: { default: 'Sehr langer Statushinweis' },
+    })
+    expect(badge.classes()).toContain('text-warning')
     expect(badge.classes()).toContain('max-w-full')
     expect(badge.classes()).toContain('whitespace-normal')
     expect(badge.classes()).toContain('text-left')
     badge.unmount()
 
-    const toast = mount(Toast, {
-      props: { dismissible: true, closeLabel: 'Schließen', message: 'Gespeichert' },
+    const toast = mount(UApp, {
+      attachTo: document.body,
+      props: { locale: de, toaster: { portal: false }, portal: false },
+      slots: {
+        default: () =>
+          h(UToast, {
+            open: true,
+            title: 'Gespeichert',
+            progress: false,
+            duration: Number.POSITIVE_INFINITY,
+          }),
+      },
     })
+    await nextTick()
+    expect(toast.text()).toContain('Gespeichert')
     expect(toast.get('button').attributes('aria-label')).toBe('Schließen')
     toast.unmount()
 
@@ -66,32 +95,55 @@ describe('Wave O1-C shared primitives', () => {
     header.unmount()
   })
 
-  it('forwards Dialog bodyClass/closeLabel and avoids landmark header/footer inside Sheet', async () => {
-    const dialog = mount(Dialog, {
+  it('forwards UModal body ui/close label and avoids landmark header/footer inside USlideover', async () => {
+    const dialog = mount(UApp, {
       attachTo: document.body,
-      props: { open: true, title: 'Titel', bodyClass: 'p-0', closeLabel: 'Fenster schließen' },
-      slots: { default: 'Inhalt' },
+      props: { locale: de, toaster: null },
+      slots: {
+        default: () =>
+          h(
+            UModal,
+            {
+              open: true,
+              title: 'Titel',
+              ui: { body: 'p-0' },
+              close: true,
+            },
+            { body: () => 'Inhalt' },
+          ),
+      },
     })
     await nextTick()
     const content = document.body.querySelector('[role="dialog"]')
-    expect(content?.querySelector('.p-0')?.textContent).toContain('Inhalt')
-    expect(content?.querySelector('button[aria-label="Fenster schließen"]')).not.toBeNull()
+    expect(content?.querySelector('[data-slot="body"].p-0')?.textContent).toContain('Inhalt')
+    expect(content?.querySelector('button[aria-label="Schließen"]')).not.toBeNull()
     dialog.unmount()
 
-    const sheet = mount(Sheet, {
+    const slideover = mount(UApp, {
       attachTo: document.body,
-      props: { open: true, title: 'Seitenleiste', closeLabel: 'Panel schließen' },
-      slots: { default: 'Body', footer: 'Footer' },
+      props: { locale: de, toaster: null },
+      slots: {
+        default: () =>
+          h(
+            USlideover,
+            {
+              open: true,
+              title: 'Seitenleiste',
+              close: true,
+            },
+            { body: () => 'Body', footer: () => 'Footer' },
+          ),
+      },
     })
     await nextTick()
     const sheetContent = document.body.querySelector('[role="dialog"]')
     expect(sheetContent?.querySelector('header')).toBeNull()
     expect(sheetContent?.querySelector('footer')).toBeNull()
-    expect(sheetContent?.querySelector('button[aria-label="Panel schließen"]')).not.toBeNull()
-    sheet.unmount()
+    expect(sheetContent?.querySelector('button[aria-label="Schließen"]')).not.toBeNull()
+    slideover.unmount()
   })
 
-  it('copies text via CopyButton and clears timer cleanly on unmount', async () => {
+  it('copies text via CopyButton, swaps Iconify icons, and clears timer cleanly on unmount', async () => {
     vi.useFakeTimers()
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {
@@ -99,14 +151,17 @@ describe('Wave O1-C shared primitives', () => {
       configurable: true,
     })
     const wrapper = mount(CopyButton, { props: { value: 'INV-42' } })
+    expect(wrapper.getComponent(UIcon).props('name')).toBe('i-lucide-copy')
     await wrapper.get('button').trigger('click')
     await nextTick()
     expect(writeText).toHaveBeenCalledWith('INV-42')
     expect(wrapper.emitted('copied')).toEqual([['INV-42']])
     expect(wrapper.text()).toContain('Kopiert')
+    expect(wrapper.getComponent(UIcon).props('name')).toBe('i-lucide-check')
     vi.advanceTimersByTime(2000)
     await nextTick()
     expect(wrapper.text()).toContain('Kopieren')
+    expect(wrapper.getComponent(UIcon).props('name')).toBe('i-lucide-copy')
     wrapper.unmount()
   })
 
@@ -160,6 +215,7 @@ describe('Wave O1-C shared primitives', () => {
     const chips = mount(ActiveFilterChips, {
       props: { chips: [{ key: 'status', label: 'Status: Offen' }] },
     })
+    expect(chips.getComponent(UIcon).props('name')).toBe('i-lucide-x')
     await chips.get('button[aria-label="Filter entfernen: Status: Offen"]').trigger('click')
     await chips
       .findAll('button')
@@ -171,6 +227,10 @@ describe('Wave O1-C shared primitives', () => {
 
     const menu = mount(FinanceExportMenu, { props: { options: ['csv', 'datev', 'print'] } })
     expect(menu.get('button').text()).toContain('Exportieren')
+    expect(menu.findAllComponents(UIcon).map((icon) => icon.props('name'))).toEqual([
+      'i-lucide-download',
+      'i-lucide-chevron-down',
+    ])
     menu.unmount()
   })
 
@@ -213,6 +273,8 @@ describe('Wave O1-C shared primitives', () => {
     const kpi = mount(FinanceKpi, {
       props: { label: 'Netto', value: '1.200 €', delta: '+12 %', deltaTone: 'mint' },
     })
+    expect(kpi.classes()).toContain('tone-blue')
+    expect(kpi.classes()).toContain('surface-tile')
     expect(kpi.text()).toContain('+12 %')
     expect(kpi.get('span').classes()).toContain('tone-mint')
     kpi.unmount()

@@ -6,11 +6,7 @@ import { validForecast, financeForecast, exportForecast } from '~/lib/finance-fo
 import type { FinanceRequest } from '~/lib/finance-routes'
 import { financeError, money, type FinanceError } from '~/lib/finance'
 import { getDateTimeFormatter } from '~/lib/format-cache'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
+import { portalCardClass } from '~/lib/tones'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceBarChart from '~/components/atoms/FinanceBarChart.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
@@ -22,17 +18,17 @@ const props = defineProps<{
   until: string
   zone: string
 }>()
-const windows = {
-  report: 'Berichtszeitraum',
-  '30': '30 Tage',
-  '60': '60 Tage',
-  '90': '90 Tage',
-  currentQuarter: 'Aktuelles Quartal',
-  quarter: 'Nächstes Quartal',
-  currentYear: 'Aktuelles Jahr',
-  nextYear: 'Nächstes Jahr',
-  year: 'Jahr wählen',
-}
+const windowItems: { label: string; value: ForecastWindow | 'report' }[] = [
+  { value: 'report', label: 'Berichtszeitraum' },
+  { value: '30', label: '30 Tage' },
+  { value: '60', label: '60 Tage' },
+  { value: '90', label: '90 Tage' },
+  { value: 'currentQuarter', label: 'Aktuelles Quartal' },
+  { value: 'quarter', label: 'Nächstes Quartal' },
+  { value: 'currentYear', label: 'Aktuelles Jahr' },
+  { value: 'nextYear', label: 'Nächstes Jahr' },
+  { value: 'year', label: 'Jahr wählen' },
+]
 const now = new Date()
 const year = ref(
   getDateTimeFormatter('en-US', {
@@ -87,8 +83,11 @@ async function load(exporting = false) {
 onMounted(() => void load())
 const chartCurrency = ref('')
 const currencies = computed(() => [...new Set(result.value?.months.map((row) => row.currency) ?? [])])
+const currencyItems = computed(() => currencies.value.map((code) => ({ label: code, value: code })))
 const activeCurrency = computed(() =>
-  currencies.value.includes(chartCurrency.value as never) ? chartCurrency.value : (currencies.value[0] ?? ''),
+  currencies.value.includes(chartCurrency.value as never)
+    ? (chartCurrency.value as (typeof currencies.value)[number])
+    : currencies.value[0],
 )
 const rows = computed(() => result.value?.months.filter((row) => row.currency === activeCurrency.value) ?? [])
 const hasUnpricedInternal = computed(
@@ -164,7 +163,7 @@ const totals = computed(() => ({
 const fmt = (value: number) => money(value, activeCurrency.value as 'EUR')
 </script>
 <template>
-  <Card accent="mint" class="space-y-3 rounded-2xl">
+  <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'space-y-3' }">
     <h3 class="font-display text-base font-semibold tracking-tight">Umsatzprognose</h3>
     <p class="text-sm text-muted-foreground">
       0 % berücksichtigt nur bestätigte Aufträge. Ein höherer Wert gewichtet die noch offenen Stellen.
@@ -172,44 +171,57 @@ const fmt = (value: number) => money(value, activeCurrency.value as 'EUR')
     </p>
     <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="load()">
       <label class="grid min-w-0 flex-1 basis-52 gap-1 font-medium"
-        >Zeitraum<Select v-model="selected" :disabled="busy"
-          ><option v-for="(label, key) in windows" :value="key" :key="key">{{ label }}</option></Select
-        ></label
-      >
+        >Zeitraum<USelect
+          v-model="selected"
+          :items="windowItems"
+          value-key="value"
+          label-key="label"
+          :disabled="busy"
+      /></label>
       <label class="grid gap-1 font-medium" v-if="selected === 'year'"
-        >Jahr<Input v-model="year" inputmode="numeric" maxlength="4" :disabled="busy"
+        >Jahr<UInput v-model="year" inputmode="numeric" maxlength="4" :disabled="busy"
       /></label>
       <label class="grid gap-1 font-medium"
-        >Wahrscheinlichkeit (%)<Input v-model="percentage" inputmode="numeric" maxlength="3" :disabled="busy"
+        >Wahrscheinlichkeit (%)<UInput
+          v-model="percentage"
+          inputmode="numeric"
+          maxlength="3"
+          :disabled="busy"
       /></label>
       <div class="flex flex-wrap gap-1" role="group" aria-label="Wahrscheinlichkeit schnell wählen">
-        <Button
+        <UButton
           v-for="preset in ['0', '25', '50', '75', '100']"
           :key="preset"
           type="button"
           size="sm"
-          shape="pill"
-          :variant="percentage === preset ? 'secondary' : 'outline'"
+          class="rounded-full"
+          :color="percentage === preset ? 'primary' : 'neutral'"
+          :variant="percentage === preset ? 'soft' : 'outline'"
           :aria-pressed="percentage === preset"
           :disabled="busy"
           @click="percentage = preset"
         >
           {{ preset }}%
-        </Button>
+        </UButton>
       </div>
-      <Button type="submit" shape="pill" :disabled="busy || !valid">Prognose laden</Button>
-      <Button
+      <UButton type="submit" class="rounded-full" :disabled="busy || !valid">Prognose laden</UButton>
+      <UButton
         v-if="permissions.includes('jobs.manage') && result?.months.length"
         :disabled="busy"
-        variant="tinted"
-        shape="pill"
+        color="primary"
+        variant="soft"
+        class="rounded-full"
         @click="load(true)"
-        >Prognose als CSV</Button
+        >Prognose als CSV</UButton
       >
     </form>
-    <Alert v-if="!valid" tone="warning" role="alert">
-      Bitte höchstens 367 Tage und einen Prozentwert zwischen 0 und 100 wählen.
-    </Alert>
+    <UAlert
+      v-if="!valid"
+      color="warning"
+      variant="subtle"
+      role="alert"
+      description="Bitte höchstens 367 Tage und einen Prozentwert zwischen 0 und 100 wählen."
+    />
     <AsyncState v-if="busy || failure" :state="failure ?? 'loading'" @retry="load()" />
     <template v-else-if="result">
       <p class="text-sm text-muted-foreground tabular-nums">
@@ -238,10 +250,13 @@ const fmt = (value: number) => money(value, activeCurrency.value as 'EUR')
       <AsyncState v-if="!result.months.length" state="empty" />
       <template v-if="result.months.length">
         <label v-if="currencies.length > 1" class="grid max-w-40 gap-1 text-sm font-medium"
-          >Währung<Select :model-value="activeCurrency" @update:model-value="chartCurrency = $event ?? ''"
-            ><option v-for="code in currencies" :key="code" :value="code">{{ code }}</option></Select
-          ></label
-        >
+          >Währung<USelect
+            :model-value="activeCurrency"
+            :items="currencyItems"
+            value-key="value"
+            label-key="label"
+            @update:model-value="chartCurrency = $event ?? ''"
+        /></label>
         <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <FinanceKpi label="Bestätigte Honorare gesamt" :value="fmt(totals.fees)" tone="mint" />
           <FinanceKpi
@@ -314,5 +329,5 @@ const fmt = (value: number) => money(value, activeCurrency.value as 'EUR')
         </li>
       </ul></template
     >
-  </Card>
+  </UCard>
 </template>

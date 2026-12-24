@@ -1,9 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { taskFields, taskPayload, type Task, type Change } from '~/lib/course-assignments'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Button from '~/components/ui/Button.vue'
 import AssignmentRubric from '~/components/molecules/AssignmentRubric.vue'
 
 const props = defineProps<{
@@ -72,16 +69,25 @@ function recover() {
       <p v-if="task?.published_version" class="text-xs text-muted-foreground">
         Version {{ task.published_version }} veröffentlicht
       </p>
-      <label class="grid min-w-0 gap-1">Titel<Input v-model="form.title" required maxlength="160" /></label>
       <label class="grid min-w-0 gap-1"
-        >Aufgabenstellung<Textarea v-model="form.instructions" required maxlength="8000"
+        >Titel<UInput v-model="form.title" class="w-full" required maxlength="160"
+      /></label>
+      <label class="grid min-w-0 gap-1"
+        >Aufgabenstellung<UTextarea v-model="form.instructions" class="w-full" required maxlength="8000"
       /></label>
       <div class="grid gap-3 sm:grid-cols-2">
         <label class="grid min-w-0 gap-1"
-          >Abgabe bis · {{ zone }}<Input v-model="form.due_at" type="datetime-local" required
+          >Abgabe bis · {{ zone }}<UInput v-model="form.due_at" class="w-full" type="datetime-local" required
         /></label>
         <label class="grid min-w-0 gap-1"
-          >Maximale Versuche<Input v-model="form.max_attempts" type="number" min="1" max="10" required
+          >Maximale Versuche<UInput
+            :model-value="form.max_attempts"
+            class="w-full"
+            type="number"
+            min="1"
+            max="10"
+            required
+            @update:model-value="form.max_attempts = String($event ?? '')"
         /></label>
       </div>
       <AssignmentRubric v-model="form.rubric" />
@@ -90,15 +96,19 @@ function recover() {
         null.
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" :disabled="disabled || stale">Aufgabe als Entwurf speichern</Button>
-        <Button
+        <UButton type="submit" :disabled="disabled || stale">Aufgabe als Entwurf speichern</UButton>
+        <UButton
           v-if="task && task.published_version !== task.version"
-          variant="secondary"
+          type="button"
+          color="neutral"
+          variant="soft"
           :disabled="disabled || stale || dirty"
           @click="emit('change', { action: 'publish' })"
-          >Veröffentlichen</Button
+          >Veröffentlichen</UButton
         >
-        <Button variant="ghost" :disabled="disabled" @click="emit('cancel')">Abbrechen</Button>
+        <UButton type="button" color="neutral" variant="ghost" :disabled="disabled" @click="emit('cancel')"
+          >Abbrechen</UButton
+        >
       </div>
       <p
         v-if="task && task.published_version !== task.version && dirty"
@@ -112,8 +122,15 @@ function recover() {
         Die Aufgabe wurde zwischenzeitlich geändert (Versionskonflikt). Bitte lade den aktuellen Stand und
         prüfe deine Eingaben.
       </p>
-      <Button variant="outline" size="sm" class="justify-self-start" :disabled="disabled" @click="recover"
-        >Aktuellen Stand übernehmen</Button
+      <UButton
+        type="button"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="justify-self-start"
+        :disabled="disabled"
+        @click="recover"
+        >Aktuellen Stand übernehmen</UButton
       >
     </div>
   </form>

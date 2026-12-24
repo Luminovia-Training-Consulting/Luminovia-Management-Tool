@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { signIn, actor } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 test('Own expense with verified receipt and partial approval of a different lecturer’s claim', async ({
   page,
@@ -117,7 +118,7 @@ test('Own expense with verified receipt and partial approval of a different lect
   await page.getByRole('tab', { name: 'Auslagen', exact: true }).click()
   await btn('Auslage einreichen').click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('combobox', { name: /Auftrag/ }).selectOption(claim)
+  await selectUiOption(page, dialog.getByRole('combobox', { name: /Auftrag/ }), 'Anreise')
   await dialog.getByLabel('Belegdatum').fill(spent)
   await dialog.getByLabel('Betrag').fill('88,45')
   await dialog.getByLabel('Beschreibung').fill('Reise')

@@ -1,14 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { authenticatorAvailable, type SettingsContext } from '~/lib/account-settings'
 import { assertCurrent, enrollAuthenticator } from '~/lib/portal-setup'
+import { fromSelectValue, selectItem, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import AuthenticatorSetup from '~/components/molecules/AuthenticatorSetup.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
-import Input from '~/components/ui/Input.vue'
 const { ctx } = defineProps<{ ctx: SettingsContext }>()
 const emit = defineEmits<{ 'factors-changed': [count: number] }>()
 const { verifyOptional } = usePortalAuth()
@@ -20,6 +17,13 @@ const allowed = ref(false),
   factor = ref(''),
   confirmRemove = ref('')
 const devices = shallowRef<{ id: string; label: string }[]>([])
+const deviceItems = computed<PortalSelectItem[]>(() =>
+  devices.value.map((device) => selectItem(device.label, device.id)),
+)
+function onFactorChange(raw: unknown) {
+  factor.value = fromSelectValue(raw)
+  code.value = ''
+}
 const enrollment = shallowRef<Awaited<ReturnType<typeof enrollAuthenticator>>>()
 async function loadFactors() {
   const result = await ctx.client.auth.mfa.listFactors()
@@ -125,7 +129,7 @@ async function run() {
 }
 </script>
 <template>
-  <Card v-if="allowed" accent="mint" class="grid gap-3 rounded-2xl p-5">
+  <UCard v-if="allowed" :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'grid gap-3 p-5' }">
     <h2 class="font-display text-lg font-semibold tracking-tight">Zwei-Faktor-Anmeldung</h2>
     <ul v-if="devices.length" class="divide-y rounded-xl border border-hairline px-3">
       <li
@@ -135,23 +139,27 @@ async function run() {
       >
         <span class="min-w-0 text-sm font-medium wrap-anywhere">{{ device.label }}</span>
         <div class="flex flex-wrap gap-2">
-          <Button
+          <UButton
             v-if="confirmRemove !== device.id"
+            color="neutral"
             variant="outline"
             size="sm"
             :disabled="busy || !ctx.writable"
             @click="confirmRemove = device.id"
-            >Entfernen</Button
+            >Entfernen</UButton
           >
           <template v-else>
-            <Button
-              variant="destructive"
+            <UButton
+              color="error"
+              variant="solid"
               size="sm"
               :disabled="busy || !ctx.writable"
               @click="removeFactor(device.id)"
-              >Entfernen bestätigen</Button
+              >Entfernen bestätigen</UButton
             >
-            <Button variant="ghost" size="sm" :disabled="busy" @click="confirmRemove = ''">Abbrechen</Button>
+            <UButton color="neutral" variant="ghost" size="sm" :disabled="busy" @click="confirmRemove = ''"
+              >Abbrechen</UButton
+            >
           </template>
         </div>
       </li>
@@ -159,40 +167,57 @@ async function run() {
     <AuthenticatorSetup v-if="enrollment" :enrollment="enrollment" />
     <form class="grid gap-3" @submit.prevent="run">
       <label v-if="!enrollment && devices.length > 1" class="grid gap-1 text-sm font-medium"
-        >Gerät<Select v-model="factor" :disabled="busy" @update:model-value="code = ''"
-          ><option v-for="device in devices" :key="device.id" :value="device.id">
-            {{ device.label }}
-          </option></Select
-        ></label
-      >
+        >Gerät<USelect
+          :model-value="factor"
+          :items="deviceItems"
+          value-key="value"
+          label-key="label"
+          :disabled="busy"
+          @update:model-value="onFactorChange"
+      /></label>
       <label v-if="factor" class="grid gap-1 text-sm font-medium"
-        >Sicherheitscode<Input
-          v-model="code"
+        >Sicherheitscode<UInput
+          :model-value="code"
           autocomplete="one-time-code"
           inputmode="numeric"
           pattern="[0-9]{6}"
           maxlength="6"
           required
           :disabled="busy"
+          @update:model-value="code = String($event ?? '')"
       /></label>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" type="submit" :disabled="busy || !ctx.writable">{{
+        <UButton color="neutral" variant="outline" type="submit" :disabled="busy || !ctx.writable">{{
           factor ? 'Code prüfen' : 'Authenticator verbinden'
-        }}</Button>
-        <Button
+        }}</UButton>
+        <UButton
           v-if="!enrollment && devices.length > 0"
           type="button"
+          color="neutral"
           variant="ghost"
           :disabled="busy || !ctx.writable"
           @click="startEnroll"
         >
           Weiteres Gerät verbinden
-        </Button>
-        <Button v-if="enrollment" type="button" variant="ghost" :disabled="busy" @click="cancelEnroll">
+        </UButton>
+        <UButton
+          v-if="enrollment"
+          type="button"
+          color="neutral"
+          variant="ghost"
+          :disabled="busy"
+          @click="cancelEnroll"
+        >
           Abbrechen
-        </Button>
+        </UButton>
       </div>
     </form>
-    <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
-  </Card>
+    <UAlert
+      v-if="message"
+      :color="messageTone === 'destructive' ? 'error' : 'success'"
+      variant="subtle"
+      :role="messageTone === 'destructive' ? 'alert' : 'status'"
+      :description="message"
+    />
+  </UCard>
 </template>

@@ -1,16 +1,14 @@
 <script setup lang="ts">
-import { FileUp, LoaderCircle, RefreshCw } from 'lucide-vue-next'
+import { computed } from 'vue'
+import FieldLabel from '~/components/atoms/FieldLabel.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
+import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
 import type { ExchangeDiagnostic } from '~/lib/exchange-errors'
 import type { Access } from '~/lib/exchange-review'
-import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Select from '~/components/ui/Select.vue'
-import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 
-defineProps<{
+const props = defineProps<{
   access: Access
   locked: boolean
   busy: 'read' | 'check' | 'import' | ''
@@ -28,31 +26,46 @@ defineEmits<{
   reset: []
   applyCompanyAll: []
 }>()
+
+const companyItems = computed<PortalSelectItem[]>(() => [
+  selectItem(
+    props.access.scope === 'staff' ? 'Ohne Unternehmen (nur freie Kurse)' : 'Unternehmen wählen',
+    '',
+  ),
+  ...props.access.companies.map((c) => selectItem(c.name, c.id)),
+])
 </script>
 
 <template>
-  <Card accent="peach" class="grid min-w-0 gap-4 rounded-2xl">
+  <UCard :class="portalCardClass({ accent: 'peach' })" :ui="{ body: 'grid min-w-0 gap-4' }">
     <h3 class="flex items-center gap-2 font-display text-lg font-semibold tracking-tight">
-      <FileUp class="size-5 text-tone" aria-hidden="true" />JSON importieren
+      <UIcon name="i-lucide-file-up" class="size-5 text-tone" aria-hidden="true" />JSON importieren
     </h3>
     <div class="grid min-w-0 gap-2">
       <FieldLabel label="Zielunternehmen">
-        <Select v-model="company" :disabled="locked">
-          <option value="">
-            {{ access.scope === 'staff' ? 'Ohne Unternehmen (nur freie Kurse)' : 'Unternehmen wählen' }}
-          </option>
-          <option v-for="c in access.companies" :key="c.id" :value="c.id">
-            {{ c.name }}
-          </option>
-        </Select>
+        <USelect
+          :model-value="toSelectValue(company)"
+          :items="companyItems"
+          value-key="value"
+          label-key="label"
+          :disabled="locked"
+          class="w-full"
+          @update:model-value="company = fromSelectValue($event)"
+        />
       </FieldLabel>
       <div v-if="entryCount && !locked && (access.scope === 'staff' || company)" class="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" shape="pill" @click="$emit('applyCompanyAll')">
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
+          @click="$emit('applyCompanyAll')"
+        >
           Unternehmen für alle übernehmen
-        </Button>
+        </UButton>
       </div>
     </div>
-    <FilePicker
+    <PortalFilePicker
       label="Kursdateien auswählen"
       accept=".json,.zip"
       multiple
@@ -63,35 +76,50 @@ defineEmits<{
       Bis zu 120 JSON-Dateien oder ZIP-Archive mit insgesamt 128 MiB. Eingebettete PDF-Anhänge werden beim
       JSON-Import übersprungen.
     </p>
-    <Alert v-if="busy" tone="info" role="status" class="flex items-center gap-2">
-      <LoaderCircle aria-hidden="true" class="size-4 shrink-0 motion-safe:animate-spin" />
-      <span>{{
+    <UAlert
+      v-if="busy"
+      color="info"
+      variant="soft"
+      role="status"
+      icon="i-lucide-loader-circle"
+      :ui="{ icon: 'motion-safe:animate-spin' }"
+      :description="
         busy === 'read'
           ? 'Dateien werden geprüft …'
           : busy === 'check'
             ? 'Vorhandene Kurse werden abgeglichen …'
             : 'Import läuft …'
-      }}</span>
-    </Alert>
+      "
+    />
     <TransferDiagnostic v-if="issue" :issue="issue" />
     <div v-if="entryCount" class="grid gap-3 border-t border-hairline/80 pt-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-sm font-medium tabular-nums" role="status"
-          >{{ entryCount }} {{ entryCount === 1 ? 'Eintrag' : 'Einträge' }} · {{ complete }} importiert ·
-          {{ commitCount }} ausgewählt</span
-        >
+        <span class="text-sm font-medium tabular-nums" role="status">
+          {{ entryCount }} {{ entryCount === 1 ? 'Eintrag' : 'Einträge' }} · {{ complete }} importiert ·
+          {{ commitCount }} ausgewählt
+        </span>
         <div class="flex flex-wrap items-center gap-2">
-          <Button v-if="!locked" variant="tinted" size="sm" shape="pill" @click="$emit('check')"
-            ><RefreshCw aria-hidden="true" />Erneut abgleichen</Button
+          <UButton
+            v-if="!locked"
+            color="primary"
+            variant="soft"
+            size="sm"
+            icon="i-lucide-refresh-cw"
+            class="rounded-full"
+            @click="$emit('check')"
           >
-          <Button
+            Erneut abgleichen
+          </UButton>
+          <UButton
             v-if="busy === 'read' || busy === 'check'"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            class="rounded-full"
             @click="$emit('reset')"
-            >Abbrechen</Button
           >
+            Abbrechen
+          </UButton>
         </div>
       </div>
       <progress
@@ -102,5 +130,5 @@ defineEmits<{
         class="h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-secondary [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
       />
     </div>
-  </Card>
+  </UCard>
 </template>

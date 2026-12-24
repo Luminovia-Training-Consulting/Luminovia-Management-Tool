@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-
 defineProps<{
   mode: 'hub' | 'docs' | 'swagger'
   signedIn: boolean
@@ -16,28 +13,36 @@ defineEmits<{
 
 <template>
   <div v-if="mode === 'docs'" class="flex flex-wrap items-center justify-between gap-3">
-    <Alert :tone="interactive ? 'warning' : 'info'" class="min-w-0 flex-1">
-      <template v-if="!signedIn">
-        Bitte melde dich an, um API-Anfragen auszuführen. Der Katalog bleibt schreibgeschützt lesbar.
-      </template>
-      <template v-else-if="interactive">
-        Anfragen verwenden deine aktuellen Rechte und können echte Daten ändern.
-      </template>
-      <template v-else>
-        Anfragen sind deaktiviert. Du kannst den Katalog durchsuchen und Anfragen bei Bedarf aktivieren.
-      </template>
-    </Alert>
-    <Button
-      :variant="authorized ? 'tinted' : 'default'"
-      shape="pill"
+    <UAlert
+      role="status"
+      :color="interactive ? 'warning' : 'info'"
+      variant="soft"
+      class="min-w-0 flex-1"
+      :description="
+        !signedIn
+          ? 'Bitte melde dich an, um API-Anfragen auszuführen. Der Katalog bleibt schreibgeschützt lesbar.'
+          : interactive
+            ? 'Anfragen verwenden deine aktuellen Rechte und können echte Daten ändern.'
+            : 'Anfragen sind deaktiviert. Du kannst den Katalog durchsuchen und Anfragen bei Bedarf aktivieren.'
+      "
+    />
+    <UButton
+      type="button"
+      color="primary"
+      :variant="authorized ? 'soft' : 'solid'"
+      class="rounded-full"
       :aria-pressed="authorized"
       :disabled="!signedIn"
       @click="$emit('toggle-auth')"
     >
       {{ authorized ? 'Anfragen deaktivieren' : 'Mit meinem Konto autorisieren' }}
-    </Button>
+    </UButton>
   </div>
-  <Alert v-else tone="info">
-    Nur Leseansicht: In dieser Ansicht werden keine API-Anfragen an das Backend ausgeführt.
-  </Alert>
+  <UAlert
+    v-else
+    role="status"
+    color="info"
+    variant="soft"
+    description="Nur Leseansicht: In dieser Ansicht werden keine API-Anfragen an das Backend ausgeführt."
+  />
 </template>

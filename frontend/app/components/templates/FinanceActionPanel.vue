@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
-import Dialog from '~/components/ui/Dialog.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const FinanceInvoiceEditor = defineAsyncComponent(
   () => import('~/components/organisms/FinanceInvoiceEditor.vue'),
@@ -10,8 +9,6 @@ const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
 import FinanceInvoiceReview from '~/components/organisms/FinanceInvoiceReview.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
@@ -215,57 +212,70 @@ onMounted(load)
 onScopeDispose(() => controller.abort())
 </script>
 <template>
-  <Dialog
-    open
+  <UModal
+    :open="true"
     :title="!invoiceId ? 'Rechnung einreichen' : mode === 'staff' ? 'Rechnung prüfen' : 'Rechnungsdetails'"
-    class="max-h-[min(92dvh,56rem)] w-[min(56rem,calc(100%-2rem))]"
+    :dismissible="!busy"
+    :ui="{
+      content: 'max-h-[min(92dvh,56rem)] w-[calc(100%-2rem)] sm:max-w-[56rem]',
+      body: 'overflow-y-auto overscroll-contain',
+    }"
     @update:open="!$event && !busy && emit('close')"
   >
-    <AsyncState v-if="failure" :state="failure" @retry="load" />
-    <FinanceInvoiceReview
-      v-else-if="record"
-      :record="record"
-      :staff="mode === 'staff'"
-      :busy="busy"
-      @labels="labels"
-      @review="review"
-      @pay="pay"
-      @download="download"
-    />
-    <FinanceInvoiceEditor
-      v-else
-      v-model="draft"
-      :choices="choices"
-      :selected="file?.name"
-      :pdf="pdf"
-      :busy="busy"
-      :uploading="uploading"
-      @pick="pick"
-      @upload="upload"
-      @submit="submit"
-    />
-    <div v-if="record && canDeleteInvoice" class="mt-4 border-t border-hairline/80 pt-4">
-      <Button
-        variant="outline"
-        shape="pill"
-        class="text-danger"
-        :disabled="busy"
-        @click="deletingOpen = true"
-      >
-        Rechnung endgültig löschen
-      </Button>
-    </div>
-    <Alert v-if="busy" tone="info" class="mt-4">Vorgang läuft …</Alert>
-    <Alert v-if="error" tone="destructive" class="mt-4">{{ error }}</Alert>
-    <PermanentDeletionDialog
-      v-if="record && deletionCtx && deletingOpen"
-      :open="deletingOpen"
-      :ctx="deletionCtx"
-      kind="invoice"
-      :target-id="record.id"
-      :target-label="record.number"
-      @update:open="deletingOpen = $event"
-      @deleted="emit('saved', 'Rechnung ' + record.number + ' endgültig gelöscht.')"
-    />
-  </Dialog>
+    <template #body>
+      <AsyncState v-if="failure" :state="failure" @retry="load" />
+      <FinanceInvoiceReview
+        v-else-if="record"
+        :record="record"
+        :staff="mode === 'staff'"
+        :busy="busy"
+        @labels="labels"
+        @review="review"
+        @pay="pay"
+        @download="download"
+      />
+      <FinanceInvoiceEditor
+        v-else
+        v-model="draft"
+        :choices="choices"
+        :selected="file?.name"
+        :pdf="pdf"
+        :busy="busy"
+        :uploading="uploading"
+        @pick="pick"
+        @upload="upload"
+        @submit="submit"
+      />
+      <div v-if="record && canDeleteInvoice" class="mt-4 border-t border-hairline/80 pt-4">
+        <UButton
+          color="neutral"
+          variant="outline"
+          class="rounded-full text-danger"
+          :disabled="busy"
+          @click="deletingOpen = true"
+        >
+          Rechnung endgültig löschen
+        </UButton>
+      </div>
+      <UAlert
+        v-if="busy"
+        color="info"
+        variant="soft"
+        role="status"
+        class="mt-4"
+        description="Vorgang läuft …"
+      />
+      <UAlert v-if="error" color="error" variant="soft" role="alert" class="mt-4" :description="error" />
+      <PermanentDeletionDialog
+        v-if="record && deletionCtx && deletingOpen"
+        :open="deletingOpen"
+        :ctx="deletionCtx"
+        kind="invoice"
+        :target-id="record.id"
+        :target-label="record.number"
+        @update:open="deletingOpen = $event"
+        @deleted="emit('saved', 'Rechnung ' + record.number + ' endgültig gelöscht.')"
+      />
+    </template>
+  </UModal>
 </template>

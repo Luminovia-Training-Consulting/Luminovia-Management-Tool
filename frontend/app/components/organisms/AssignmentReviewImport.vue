@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import {
   eligibleImportAttempts,
@@ -9,8 +9,7 @@ import {
   type Task,
 } from '~/lib/course-assignments'
 import { saveBlob } from '~/lib/document-download'
-import Button from '~/components/ui/Button.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 
 const props = defineProps<{
   roomId: string
@@ -82,17 +81,22 @@ defineExpose({
 </script>
 
 <template>
-  <Disclosure trigger-class="font-semibold" label="Bewertungen importieren (CSV/JSON)">
+  <PortalDisclosure trigger-class="font-semibold" label="Bewertungen importieren (CSV/JSON)">
     <div class="mt-3 grid min-w-0 gap-3">
       <p class="text-xs text-muted-foreground">
         Importiert maximal 25 Bewertungsentwürfe für diese Seite ({{ eligibleCount }} geeignet).
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" :disabled="disabled || !eligibleCount" @click="downloadTemplate"
-          >CSV-Vorlage laden</Button
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          :disabled="disabled || !eligibleCount"
+          @click="downloadTemplate"
+          >CSV-Vorlage laden</UButton
         >
       </div>
-      <FilePicker
+      <PortalFilePicker
         label="CSV- oder JSON-Datei für Bewertungsimport auswählen"
         accept=".csv,.json,text/csv,application/json"
         :disabled="disabled || !eligibleCount"
@@ -103,10 +107,10 @@ defineExpose({
       <p v-if="notice" role="status" class="text-success">{{ notice }}</p>
       <template v-if="importRows?.length">
         <p class="text-xs">{{ importRows.length }} Bewertung(en) geprüft und bereit zum Import.</p>
-        <Button size="sm" class="justify-self-start" :disabled="disabled" @click="submitImport"
-          >Bewertungen importieren</Button
+        <UButton size="sm" class="justify-self-start" :disabled="disabled" @click="submitImport"
+          >Bewertungen importieren</UButton
         >
       </template>
     </div>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

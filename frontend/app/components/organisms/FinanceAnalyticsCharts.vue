@@ -1,23 +1,19 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
 import { computed, ref, watch } from 'vue'
-import { Table2 } from 'lucide-vue-next'
 import { money } from '~/lib/finance'
 import { deltaTone, formatDeltaPercent, summarizeAnalyticsSeries } from '~/lib/finance-analytics-metrics'
 import { cumulative, monthLabel, sumKnown, type ChartSeries, type DonutSlice } from '~/lib/finance-charts'
 import type { AnalyticsCurrency, AnalyticsReport } from '~/lib/finance-report-schema'
 import type { FinanceScope } from '~/lib/finance-routes'
-import type { Tone } from '~/lib/tones'
+import { fromSelectValue, selectItem } from '~/lib/select-items'
+import { portalCardClass, type Tone } from '~/lib/tones'
 import FinanceBarChart from '~/components/atoms/FinanceBarChart.vue'
 import FinanceDonut from '~/components/atoms/FinanceDonut.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import FinanceLineChart from '~/components/atoms/FinanceLineChart.vue'
+import PortalToggleGroup from '~/components/atoms/PortalToggleGroup.vue'
 import ActiveFilterChips, { type ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import DataTable from '~/components/ui/DataTable.vue'
-import Select from '~/components/ui/Select.vue'
-import ToggleGroup from '~/components/ui/ToggleGroup.vue'
 
 type Month = AnalyticsReport['months'][number]
 type ActivityMode = 'assignments' | 'hours'
@@ -541,6 +537,65 @@ const kpiCards = computed(() => {
 function cellValue(value: number | null | undefined, formatter: (v: number) => string): string {
   return typeof value === 'number' && Number.isFinite(value) ? formatter(value) : '–'
 }
+
+interface AnalyticsTableRow {
+  id: string
+  month: string
+  values: Record<string, string>
+}
+
+const metricItems = computed(() => metricKeys.value.map((key) => selectItem(allMetrics[key], key)))
+
+function onMetricChange(value: unknown) {
+  const next = fromSelectValue(value)
+  if (next in allMetrics) metric.value = next as Metric
+}
+
+const tableUi = {
+  root: 'w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-card shadow-2xs',
+  base: 'w-full border-collapse text-left text-sm tabular-nums',
+  thead: 'bg-surface-muted/60',
+  tbody: 'divide-y divide-hairline [&>tr]:transition-colors [&>tr:hover]:bg-surface-muted/40',
+  th: 'px-3 py-2 font-display text-xs font-semibold tracking-wider text-muted-foreground uppercase',
+  td: 'px-3 py-2 text-sm text-foreground',
+}
+
+function seriesColumns(entries: ChartSeries[]): TableColumn<AnalyticsTableRow>[] {
+  return [
+    {
+      accessorKey: 'month',
+      header: 'Monat',
+      meta: { class: { th: 'px-3 py-2 text-left', td: 'px-3 py-2 font-medium text-foreground' } },
+    },
+    ...entries.map((entry): TableColumn<AnalyticsTableRow> => ({
+      id: entry.key,
+      header: entry.label,
+      cell: ({ row }) => row.original.values[entry.key] ?? '–',
+      meta: { class: { th: 'px-3 py-2 text-right', td: 'px-3 py-2 text-right text-foreground' } },
+    })),
+  ]
+}
+
+function seriesRows(entries: ChartSeries[], formatter: (v: number) => string): AnalyticsTableRow[] {
+  return labels.value.map((label, rowIndex) => {
+    const values: Record<string, string> = {}
+    for (const entry of entries) {
+      values[entry.key] = cellValue(entry.values[rowIndex], formatter)
+    }
+    return {
+      id: props.months[rowIndex]?.month ?? String(rowIndex),
+      month: label,
+      values,
+    }
+  })
+}
+
+const activityColumns = computed(() => seriesColumns(activity.value))
+const activityRows = computed(() => seriesRows(activity.value, activityFormat.value))
+const moneyColumns = computed(() => seriesColumns(moneySeries.value))
+const moneyRows = computed(() => seriesRows(moneySeries.value, fmt))
+const paymentsColumns = computed(() => seriesColumns(payments.value))
+const paymentsRows = computed(() => seriesRows(payments.value, fmt))
 </script>
 
 <template>
@@ -563,12 +618,24 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
       @remove="onRemoveChip"
       @reset="onResetDrilldown"
     />
-    <Card v-if="selectedMonth" accent="sky" class="space-y-2 rounded-2xl p-4 text-sm">
+    <UCard
+      v-if="selectedMonth"
+      :class="portalCardClass({ accent: 'sky' })"
+      :ui="{ body: 'space-y-2 p-4 text-sm' }"
+    >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <strong class="font-display font-semibold">
           Monatsdetails · {{ monthLabel(selectedMonth.month) }}
         </strong>
-        <Button size="sm" variant="ghost" shape="pill" @click="selectedMonthIndex = null"> Schließen </Button>
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          class="rounded-full"
+          @click="selectedMonthIndex = null"
+        >
+          Schließen
+        </UButton>
       </div>
       <div class="flex flex-wrap gap-x-5 gap-y-1 tabular-nums text-muted-foreground">
         <span>Aufträge: {{ selectedMonth.past_assignments + selectedMonth.future_assignments }}</span>
@@ -585,31 +652,31 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
           Marge: {{ fmt(amount(selectedMonth, 'known_platform_margin')!) }}
         </span>
       </div>
-    </Card>
+    </UCard>
     <div class="grid gap-4 lg:grid-cols-3">
-      <Card accent="blue" class="space-y-3 rounded-2xl lg:col-span-2">
+      <UCard :class="['lg:col-span-2', portalCardClass({ accent: 'blue' })]" :ui="{ body: 'space-y-3' }">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-display text-base font-semibold tracking-tight">Aktivität je Monat</h3>
-          <Button
+          <UButton
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-table-2"
+            class="rounded-full"
             :aria-pressed="showActivityTable"
             @click="showActivityTable = !showActivityTable"
           >
-            <Table2 aria-hidden="true" />{{
-              showActivityTable ? 'Als Diagramm anzeigen' : 'Als Tabelle anzeigen'
-            }}
-          </Button>
+            {{ showActivityTable ? 'Als Diagramm anzeigen' : 'Als Tabelle anzeigen' }}
+          </UButton>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <ToggleGroup
+          <PortalToggleGroup
             :model-value="activityMode"
             :items="activityModeChoices"
             label="Aktivitätseinheit"
             @update:model-value="onActivityModeChange"
           />
-          <ToggleGroup
+          <PortalToggleGroup
             :model-value="phase"
             :items="phaseChoices"
             label="Phase filtern"
@@ -619,28 +686,16 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
         <p v-if="activityMode === 'hours' && phase === 'open'" class="text-sm text-muted-foreground">
           Für offene Stellen sind keine Unterrichtsstunden hinterlegt.
         </p>
-        <DataTable v-else-if="showActivityTable" caption="Aktivität je Monat" table-class="tabular-nums">
-          <thead>
-            <tr>
-              <th scope="col" class="px-3 py-2">Monat</th>
-              <th v-for="entry in activity" :key="entry.key" scope="col" class="px-3 py-2 text-right">
-                {{ entry.label }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="(label, rowIndex) in labels"
-              :key="months[rowIndex]!.month"
-              class="border-t border-hairline"
-            >
-              <td class="px-3 py-2 font-medium">{{ label }}</td>
-              <td v-for="entry in activity" :key="entry.key" class="px-3 py-2 text-right">
-                {{ cellValue(entry.values[rowIndex], activityFormat) }}
-              </td>
-            </tr>
-          </tbody>
-        </DataTable>
+        <UTable
+          v-else-if="showActivityTable"
+          :data="activityRows"
+          :columns="activityColumns"
+          caption="Aktivität je Monat"
+          :get-row-id="(row) => row.id"
+          :ui="tableUi"
+        >
+          <template #empty>Keine Einträge</template>
+        </UTable>
         <FinanceBarChart
           v-else
           :label="activityMode === 'hours' ? 'Unterrichtsstunden je Monat' : 'Aufträge je Monat'"
@@ -649,8 +704,8 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
           :format="activityFormat"
           @select-index="onSelectMonthIndex"
         />
-      </Card>
-      <Card accent="mint" class="space-y-3 rounded-2xl">
+      </UCard>
+      <UCard :class="portalCardClass({ accent: 'mint' })" :ui="{ body: 'space-y-3' }">
         <h3 class="font-display text-base font-semibold tracking-tight">Unterrichtszeit</h3>
         <FinanceDonut
           v-if="donutEntries.length"
@@ -663,10 +718,14 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
         <p class="text-xs text-muted-foreground">
           {{ activityMode === 'hours' ? 'Stunden im Berichtszeitraum' : 'Minuten im Berichtszeitraum' }}
         </p>
-      </Card>
+      </UCard>
     </div>
     <div class="grid gap-4 lg:grid-cols-3">
-      <Card v-if="hasComparison" accent="yellow" class="space-y-3 rounded-2xl lg:col-span-2">
+      <UCard
+        v-if="hasComparison"
+        :class="['lg:col-span-2', portalCardClass({ accent: 'yellow' })]"
+        :ui="{ body: 'space-y-3' }"
+      >
         <h3 class="font-display text-base font-semibold tracking-tight">
           {{
             canSeeGrossAndMargin
@@ -687,8 +746,11 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
           :format="fmt"
           @select-index="onSelectMonthIndex"
         />
-      </Card>
-      <Card accent="peach" class="space-y-3 rounded-2xl" :class="!hasComparison ? 'lg:col-span-3' : ''">
+      </UCard>
+      <UCard
+        :class="[!hasComparison ? 'lg:col-span-3' : '', portalCardClass({ accent: 'peach' })]"
+        :ui="{ body: 'space-y-3' }"
+      >
         <h3 class="font-display text-base font-semibold tracking-tight">
           Zahlungsstatus &amp; Pipeline-Verteilung
         </h3>
@@ -719,52 +781,48 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
             </li>
           </ul>
         </div>
-      </Card>
+      </UCard>
     </div>
-    <Card accent="lilac" class="space-y-3 rounded-2xl">
+    <UCard :class="portalCardClass({ accent: 'lilac' })" :ui="{ body: 'space-y-3' }">
       <div class="flex flex-wrap items-end justify-between gap-3">
         <h3 class="font-display text-base font-semibold tracking-tight">Geldverlauf · {{ currency }}</h3>
         <div class="flex flex-wrap items-end gap-3 text-sm">
-          <label class="grid gap-1 font-medium"
-            >Kennzahl<Select v-model="metric"
-              ><option v-for="key in metricKeys" :key="key" :value="key">
-                {{ allMetrics[key] }}
-              </option></Select
-            ></label
-          >
-          <Checkbox v-model="running">Kumuliert</Checkbox>
-          <Button
+          <label class="grid gap-1 font-medium">
+            Kennzahl
+            <USelect
+              aria-label="Kennzahl"
+              :items="metricItems"
+              value-key="value"
+              label-key="label"
+              :model-value="metric"
+              @update:model-value="onMetricChange"
+            />
+          </label>
+          <UCheckbox v-model="running" label="Kumuliert" />
+          <UButton
             v-if="hasMoney"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-table-2"
+            class="rounded-full"
             :aria-pressed="showMoneyTable"
             @click="showMoneyTable = !showMoneyTable"
           >
-            <Table2 aria-hidden="true" />{{
-              showMoneyTable ? 'Als Diagramm anzeigen' : 'Als Tabelle anzeigen'
-            }}
-          </Button>
+            {{ showMoneyTable ? 'Als Diagramm anzeigen' : 'Als Tabelle anzeigen' }}
+          </UButton>
         </div>
       </div>
-      <DataTable v-if="hasMoney && showMoneyTable" :caption="allMetrics[metric]" table-class="tabular-nums">
-        <thead>
-          <tr>
-            <th scope="col" class="px-3 py-2">Monat</th>
-            <th scope="col" class="px-3 py-2 text-right">{{ allMetrics[metric] }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="(label, rowIndex) in labels"
-            :key="months[rowIndex]!.month"
-            class="border-t border-hairline"
-          >
-            <td class="px-3 py-2 font-medium">{{ label }}</td>
-            <td class="px-3 py-2 text-right">{{ cellValue(moneySeries[0]!.values[rowIndex], fmt) }}</td>
-          </tr>
-        </tbody>
-      </DataTable>
+      <UTable
+        v-if="hasMoney && showMoneyTable"
+        :data="moneyRows"
+        :columns="moneyColumns"
+        :caption="allMetrics[metric]"
+        :get-row-id="(row) => row.id"
+        :ui="tableUi"
+      >
+        <template #empty>Keine Einträge</template>
+      </UTable>
       <FinanceLineChart
         v-else-if="hasMoney"
         :label="allMetrics[metric]"
@@ -774,44 +832,32 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
         @select-index="onSelectMonthIndex"
       />
       <p v-else class="text-sm text-muted-foreground">Keine Beträge in {{ currency }} für diese Kennzahl.</p>
-    </Card>
-    <Card v-if="hasPayments" accent="peach" class="space-y-3 rounded-2xl">
+    </UCard>
+    <UCard v-if="hasPayments" :class="portalCardClass({ accent: 'peach' })" :ui="{ body: 'space-y-3' }">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-display text-base font-semibold tracking-tight">Zahlungen · {{ currency }}</h3>
-        <Button
+        <UButton
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          icon="i-lucide-table-2"
+          class="rounded-full"
           :aria-pressed="showPaymentsTable"
           @click="showPaymentsTable = !showPaymentsTable"
         >
-          <Table2 aria-hidden="true" />{{
-            showPaymentsTable ? 'Als Diagramm anzeigen' : 'Als Tabelle anzeigen'
-          }}
-        </Button>
+          {{ showPaymentsTable ? 'Als Diagramm anzeigen' : 'Als Tabelle anzeigen' }}
+        </UButton>
       </div>
-      <DataTable v-if="showPaymentsTable" caption="Zahlungen je Monat" table-class="tabular-nums">
-        <thead>
-          <tr>
-            <th scope="col" class="px-3 py-2">Monat</th>
-            <th v-for="entry in payments" :key="entry.key" scope="col" class="px-3 py-2 text-right">
-              {{ entry.label }}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="(label, rowIndex) in labels"
-            :key="months[rowIndex]!.month"
-            class="border-t border-hairline"
-          >
-            <td class="px-3 py-2 font-medium">{{ label }}</td>
-            <td v-for="entry in payments" :key="entry.key" class="px-3 py-2 text-right">
-              {{ cellValue(entry.values[rowIndex], fmt) }}
-            </td>
-          </tr>
-        </tbody>
-      </DataTable>
+      <UTable
+        v-if="showPaymentsTable"
+        :data="paymentsRows"
+        :columns="paymentsColumns"
+        caption="Zahlungen je Monat"
+        :get-row-id="(row) => row.id"
+        :ui="tableUi"
+      >
+        <template #empty>Keine Einträge</template>
+      </UTable>
       <FinanceBarChart
         v-else
         label="Zahlungen je Monat"
@@ -820,6 +866,6 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
         :format="fmt"
         @select-index="onSelectMonthIndex"
       />
-    </Card>
+    </UCard>
   </div>
 </template>

@@ -1,17 +1,9 @@
 <script setup lang="ts">
-import { MessageSquare, ShieldCheck, Star, Trash2 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import CourseRating from '~/components/organisms/CourseRating.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Label from '~/components/ui/Label.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { changeReview, readReviews, type OwnReview, type ReviewChange } from '~/lib/course-learning'
@@ -20,6 +12,7 @@ import { courseRpc } from '~/lib/course-request'
 import { getNumberFormatter } from '~/lib/format-cache'
 import { companyFeedback } from '~/lib/people-details'
 import type { TemplateContext } from '~/lib/template-library'
+import { portalCardClass } from '~/lib/tones'
 import { hasJobStaffRole } from '../../../shared/auth/internal-capabilities'
 
 const PermanentDeletionDialog = defineAsyncComponent(
@@ -222,18 +215,26 @@ function onReviewDeleted() {
 </script>
 
 <template>
-  <Card v-if="lecturers.length" accent="pink" class="grid min-w-0 gap-4 rounded-2xl p-4 text-sm">
+  <UCard
+    v-if="lecturers.length"
+    :class="portalCardClass({ accent: 'pink' })"
+    :ui="{ body: 'grid min-w-0 gap-4 p-4 text-sm' }"
+  >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="flex items-center gap-2 font-display font-bold tracking-tight">
-        <Star class="size-4 text-tone" aria-hidden="true" />
+        <UIcon name="i-lucide-star" class="size-4 text-tone" aria-hidden="true" />
         Dozentenbewertungen
       </h3>
-      <Button size="sm" variant="outline" shape="pill" as-child>
-        <NuxtLink to="/my-reviews">
-          <MessageSquare class="size-4" aria-hidden="true" />
-          Alle Bewertungen
-        </NuxtLink>
-      </Button>
+      <UButton
+        to="/my-reviews"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-message-square"
+        class="rounded-full"
+      >
+        Alle Bewertungen
+      </UButton>
     </div>
     <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
     <AsyncState
@@ -257,41 +258,43 @@ function onReviewDeleted() {
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="font-medium wrap-anywhere">{{ summary.displayName }}</p>
-            <Badge v-if="summary.average" variant="secondary" class="tabular-nums">
-              <Star class="size-3.5" aria-hidden="true" />
+            <UBadge v-if="summary.average" color="neutral" variant="subtle" class="tabular-nums">
+              <UIcon name="i-lucide-star" class="size-3.5" aria-hidden="true" />
               {{ summary.average }} / 5 ({{ summary.count }})
-            </Badge>
+            </UBadge>
           </div>
           <ul class="divide-y divide-hairline/70">
             <li v-for="item in summary.reviews" :key="item.id" class="grid gap-1.5 py-2 first:pt-0 last:pb-0">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-xs text-muted-foreground">{{ item.source }}</span>
-                  <Badge v-if="item.hidden" variant="warning">Ausgeblendet</Badge>
+                  <UBadge v-if="item.hidden" color="warning" variant="subtle">Ausgeblendet</UBadge>
                 </div>
-                <Badge variant="outline" class="tabular-nums">{{ item.score }} / 5</Badge>
+                <UBadge color="neutral" variant="outline" class="tabular-nums">{{ item.score }} / 5</UBadge>
               </div>
               <p v-if="item.comment" class="text-xs leading-relaxed whitespace-pre-line wrap-anywhere">
                 {{ item.comment }}
               </p>
               <div v-if="(isModerator && item.hidden) || isAdmin" class="flex flex-wrap gap-2 pt-1">
-                <Button
+                <UButton
                   v-if="isModerator && item.hidden"
                   size="sm"
+                  color="neutral"
                   variant="outline"
-                  shape="pill"
+                  icon="i-lucide-shield-check"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="openModeration(item)"
                 >
-                  <ShieldCheck class="size-4" aria-hidden="true" />
                   Wiederherstellen / Freigeben
-                </Button>
-                <Button
+                </UButton>
+                <UButton
                   v-if="isAdmin && activeCtx"
                   size="sm"
+                  color="error"
                   variant="ghost"
-                  shape="pill"
-                  class="text-danger hover:bg-danger/10 hover:text-danger"
+                  icon="i-lucide-trash-2"
+                  class="rounded-full"
                   :disabled="busy"
                   @click="
                     deletingReview = {
@@ -300,9 +303,8 @@ function onReviewDeleted() {
                     }
                   "
                 >
-                  <Trash2 class="size-4" aria-hidden="true" />
                   Endgültig löschen
-                </Button>
+                </UButton>
               </div>
             </li>
           </ul>
@@ -321,37 +323,61 @@ function onReviewDeleted() {
         Noch keine Bewertungen für diesen Kurs vorhanden.
       </p>
     </template>
-    <Dialog
+    <UModal
       v-if="moderatingReview"
       :open="!!moderatingReview"
       title="Bewertung wiederherstellen / freigeben"
       :description="`Bewertung (${moderatingReview.score} / 5) wird mit Begründung freigegeben.`"
       @update:open="!$event && closeModeration()"
     >
-      <form class="grid gap-3 text-sm" @submit.prevent="submitModeration">
-        <div class="grid gap-1.5">
-          <Label for="course-review-moderation-reason">Begründung</Label>
-          <Textarea
-            id="course-review-moderation-reason"
-            v-model="moderationReason"
-            rows="3"
-            maxlength="1000"
-            required
-            placeholder="z. B. Prüfung abgeschlossen, Bewertung ist zulässig."
-            :disabled="busy"
+      <template #body>
+        <form class="grid gap-3 text-sm" @submit.prevent="submitModeration">
+          <div class="grid gap-1.5">
+            <label for="course-review-moderation-reason" class="text-sm font-medium leading-none">
+              Begründung
+            </label>
+            <UTextarea
+              id="course-review-moderation-reason"
+              v-model="moderationReason"
+              :rows="3"
+              :maxlength="1000"
+              required
+              class="w-full"
+              placeholder="z. B. Prüfung abgeschlossen, Bewertung ist zulässig."
+              :disabled="busy"
+            />
+          </div>
+          <UAlert
+            v-if="moderationError"
+            color="error"
+            variant="subtle"
+            role="alert"
+            :description="moderationError"
           />
-        </div>
-        <Alert v-if="moderationError" tone="destructive">{{ moderationError }}</Alert>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" shape="pill" :disabled="busy" @click="closeModeration">
-            Abbrechen
-          </Button>
-          <Button type="submit" shape="pill" :disabled="busy || !moderationReason.trim()">
-            {{ busy ? 'Wird gespeichert …' : 'Freigeben' }}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+          <div class="flex flex-wrap justify-end gap-2">
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              :disabled="busy"
+              @click="closeModeration"
+            >
+              Abbrechen
+            </UButton>
+            <UButton
+              type="submit"
+              color="primary"
+              variant="solid"
+              class="rounded-full"
+              :disabled="busy || !moderationReason.trim()"
+            >
+              {{ busy ? 'Wird gespeichert …' : 'Freigeben' }}
+            </UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
     <PermanentDeletionDialog
       v-if="deletingReview && activeCtx"
       :open="!!deletingReview"
@@ -362,5 +388,5 @@ function onReviewDeleted() {
       @update:open="!$event && (deletingReview = undefined)"
       @deleted="onReviewDeleted"
     />
-  </Card>
+  </UCard>
 </template>

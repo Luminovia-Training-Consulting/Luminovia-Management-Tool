@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import { Plus, Trash2 } from 'lucide-vue-next'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
 import { localDay } from '~/lib/agenda'
 import { localSlot, type SlotDraft } from '~/lib/course-planning'
 const slots = defineModel<SlotDraft[]>({ required: true })
@@ -30,34 +27,44 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
       <legend class="px-1 font-medium">Termin {{ index + 1 }}</legend>
       <label class="grid min-w-0 gap-1"
         >Beginn
-        <Input
+        <UInput
           type="datetime-local"
           required
           :model-value="slot.start"
-          @update:model-value="edit(index, 'start', $event)"
+          class="w-full"
+          @update:model-value="edit(index, 'start', String($event ?? ''))"
         />
       </label>
       <label class="grid min-w-0 gap-1"
         >Ende
-        <Input
+        <UInput
           type="datetime-local"
           required
           :model-value="slot.end"
-          @update:model-value="edit(index, 'end', $event)"
+          class="w-full"
+          @update:model-value="edit(index, 'end', String($event ?? ''))"
         />
       </label>
-      <Button
+      <UButton
         v-if="slots.length > 1"
+        color="neutral"
         variant="ghost"
         size="sm"
+        icon="i-lucide-trash-2"
         class="justify-self-start text-danger"
         :aria-label="'Termin ' + (index + 1) + ' entfernen'"
         @click="slots = slots.filter((_, i) => i !== index)"
-        ><Trash2 aria-hidden="true" />Termin entfernen</Button
+        >Termin entfernen</UButton
       >
     </fieldset>
-    <Button v-if="slots.length < 60" variant="outline" :disabled="disabled" @click="add"
-      ><Plus aria-hidden="true" />Termin hinzufügen</Button
+    <UButton
+      v-if="slots.length < 60"
+      color="neutral"
+      variant="outline"
+      icon="i-lucide-plus"
+      :disabled="disabled"
+      @click="add"
+      >Termin hinzufügen</UButton
     >
   </div>
 </template>

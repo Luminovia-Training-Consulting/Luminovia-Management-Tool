@@ -19,18 +19,13 @@ import FinanceLecturerReport from '~/components/organisms/FinanceLecturerReport.
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
-import Input from '~/components/ui/Input.vue'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 const props = defineProps<{ request: FinanceRequest; gross: boolean }>()
-function stateBadgeVariant(state: 'upcoming' | 'in_progress' | 'completed') {
+function stateBadgeColor(state: 'upcoming' | 'in_progress' | 'completed') {
   if (state === 'completed') return 'success'
   if (state === 'in_progress') return 'info'
-  return 'secondary'
+  return 'neutral'
 }
 function decimalToCents(value: string): bigint {
   const negative = value.startsWith('-')
@@ -44,6 +39,10 @@ function formatSignedCents(cents: bigint): string {
   return cents < 0n ? `-${accountingAmount(-cents)}` : accountingAmount(cents)
 }
 const accounts = shallowRef<Awaited<ReturnType<typeof financeAccounts>>>([])
+const accountItems = computed(() => [
+  selectItem('Bitte auswählen', ''),
+  ...accounts.value.map((account) => selectItem(account.display_name, account.id)),
+])
 const selected = ref(''),
   search = ref(''),
   busy = ref(false),
@@ -222,52 +221,75 @@ onMounted(() => {
 </script>
 <template>
   <section class="space-y-4" aria-label="Abrechnung je Lehrkraft">
-    <Card accent="lilac" class="space-y-3 rounded-2xl p-4">
-      <form @submit.prevent="find" class="flex flex-wrap gap-2">
+    <UCard :class="[portalCardClass({ accent: 'lilac' }), 'rounded-2xl']" :ui="{ body: 'space-y-3 p-4' }">
+      <form class="flex flex-wrap gap-2" @submit.prevent="find">
         <SearchField
-          label="Lehrkraft suchen"
           v-model="search"
+          label="Lehrkraft suchen"
           placeholder="Lehrkraft suchen"
           maxlength="100"
           :disabled="busy"
           class="min-w-0 flex-1 basis-52"
         />
-        <Button type="submit" variant="tinted" shape="pill" :disabled="busy">Suchen</Button>
-      </form>
-      <form v-if="accounts.length" @submit.prevent="load()" class="flex flex-wrap items-end gap-3 text-sm">
-        <label class="grid min-w-0 flex-1 basis-52 gap-1 font-medium"
-          >Lehrkraft<Select v-model="selected" :disabled="busy"
-            ><option value="">Bitte auswählen</option>
-            <option v-for="account in accounts" :key="account.id" :value="account.id">
-              {{ account.display_name }}
-            </option></Select
-          ></label
+        <UButton
+          type="submit"
+          color="primary"
+          variant="soft"
+          class="rounded-full ring-1 ring-inset ring-primary/25"
+          :disabled="busy"
         >
-        <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium"
-          >Von<Input type="date" v-model="period.from" :disabled="busy"
+          Suchen
+        </UButton>
+      </form>
+      <form v-if="accounts.length" class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="load()">
+        <label class="grid min-w-0 flex-1 basis-52 gap-1 font-medium"
+          >Lehrkraft<USelect
+            :model-value="toSelectValue(selected)"
+            :items="accountItems"
+            value-key="value"
+            label-key="label"
+            :disabled="busy"
+            @update:model-value="selected = fromSelectValue($event)"
         /></label>
         <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium"
-          >Bis einschließlich<Input type="date" v-model="period.through" :disabled="busy"
+          >Von<UInput v-model="period.from" type="date" :disabled="busy"
         /></label>
-        <Button type="submit" shape="pill" :disabled="busy || !valid">Abrechnung laden</Button>
+        <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium"
+          >Bis einschließlich<UInput v-model="period.through" type="date" :disabled="busy"
+        /></label>
+        <UButton
+          type="submit"
+          color="primary"
+          variant="solid"
+          class="rounded-full"
+          :disabled="busy || !valid"
+        >
+          Abrechnung laden
+        </UButton>
         <div class="flex w-full flex-wrap gap-2" role="group" aria-label="Zeitraum wählen">
-          <Button
+          <UButton
             v-for="(label, preset) in lecturerPresetLabels"
             :key="preset"
             type="button"
-            variant="tinted"
-            shape="pill"
+            color="primary"
+            variant="soft"
             size="sm"
+            class="rounded-full ring-1 ring-inset ring-primary/25"
             :disabled="busy"
             @click="applyPreset(preset)"
-            >{{ label }}</Button
           >
+            {{ label }}
+          </UButton>
         </div>
       </form>
-    </Card>
-    <Alert v-if="!reportUntil(period.from, period.through)" tone="warning" role="alert">
-      Bitte höchstens 731 Kalendertage auswählen.
-    </Alert>
+    </UCard>
+    <UAlert
+      v-if="!reportUntil(period.from, period.through)"
+      color="warning"
+      variant="soft"
+      role="alert"
+      title="Bitte höchstens 731 Kalendertage auswählen."
+    />
     <AsyncState
       v-if="busy || failure"
       :state="failure ?? 'loading'"
@@ -301,7 +323,11 @@ onMounted(() => {
         {{ visible.assignments.summary.in_progress }} laufend ·
         {{ visible.assignments.summary.completed }} abgeschlossen
       </p>
-      <Card v-if="visible.assignments.items.length" accent="lilac" class="space-y-3 rounded-2xl p-4">
+      <UCard
+        v-if="visible.assignments.items.length"
+        :class="[portalCardClass({ accent: 'lilac' }), 'rounded-2xl']"
+        :ui="{ body: 'space-y-3 p-4' }"
+      >
         <div class="flex flex-wrap items-center gap-2">
           <SearchField
             v-model="assignmentSearch"
@@ -311,62 +337,63 @@ onMounted(() => {
             class="min-w-44 flex-1 basis-52"
           />
           <div class="flex flex-wrap gap-1.5" role="group" aria-label="Auftragsstatus">
-            <Button
+            <UButton
               v-for="item in assignmentStates"
               :key="item"
               type="button"
               size="sm"
-              shape="pill"
-              :variant="assignmentFilter === item ? 'default' : 'outline'"
+              class="rounded-full"
+              :color="assignmentFilter === item ? 'primary' : 'neutral'"
+              :variant="assignmentFilter === item ? 'solid' : 'outline'"
               @click="assignmentFilter = item"
             >
               {{ assignmentStateLabels[item] }}
-            </Button>
+            </UButton>
           </div>
-          <Checkbox
+          <UCheckbox
             v-if="filteredAssignments.length"
             :model-value="
               filteredAssignments.length > 0 && selectedAssignments.length === filteredAssignments.length
             "
-            @update:model-value="$event ? selectAllAssignments() : clearAssignments()"
-          >
-            Alle auswählen ({{ filteredAssignments.length }})
-          </Checkbox>
+            :label="`Alle auswählen (${filteredAssignments.length})`"
+            @update:model-value="$event === true ? selectAllAssignments() : clearAssignments()"
+          />
         </div>
-      </Card>
+      </UCard>
       <BulkSelectionBar
         :count="selectedAssignments.length"
         :total="filteredAssignments.length"
         @select-all="selectAllAssignments"
         @clear="clearAssignments"
       >
-        <Badge variant="info" class="tabular-nums">{{ selectedTotals.minutes }} Min.</Badge>
-        <Badge
+        <UBadge color="info" variant="soft" class="tabular-nums">{{ selectedTotals.minutes }} Min.</UBadge>
+        <UBadge
           v-for="sum in selectedTotals.currencies"
           :key="sum.currency"
-          variant="neutral"
+          color="neutral"
+          variant="outline"
           class="tabular-nums"
         >
           {{ sum.currency }} · Honorar {{ money(sum.fee, sum.currency)
           }}<template v-if="sum.gross !== null">
             · Auftragswert {{ money(sum.gross, sum.currency) }}</template
           >
-        </Badge>
+        </UBadge>
       </BulkSelectionBar>
-      <Card
+      <UCard
         v-for="item in filteredAssignments"
         :key="item.claim_id"
-        accent="yellow"
-        class="list-row-virtual space-y-1.5 rounded-2xl wrap-anywhere"
+        :class="[portalCardClass({ accent: 'yellow' }), 'list-row-virtual rounded-2xl wrap-anywhere']"
+        :ui="{ body: 'space-y-1.5 p-5' }"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <Checkbox
+          <UCheckbox
             :model-value="selectedClaimSet.has(item.claim_id)"
             :aria-label="'Auftrag ' + item.title + ' auswählen'"
-            @update:model-value="toggleClaim(item.claim_id, $event)"
+            @update:model-value="toggleClaim(item.claim_id, $event === true)"
           />
           <h3 class="font-display font-semibold tracking-tight">{{ item.title }}</h3>
-          <Badge :variant="stateBadgeVariant(item.state)">{{ labels[item.state] }}</Badge>
+          <UBadge :color="stateBadgeColor(item.state)" variant="soft">{{ labels[item.state] }}</UBadge>
         </div>
         <p>
           {{ formatDateDe(item.starts_at, visible.report.time_zone) }} –
@@ -381,7 +408,7 @@ onMounted(() => {
           Auftragswert {{ money(item.gross, item.currency) }} · Plattformanteil
           {{ item.platform !== null ? money(item.platform, item.currency) : '–' }}
         </p>
-      </Card>
+      </UCard>
       <AsyncState
         v-if="visible.assignments.items.length && !filteredAssignments.length"
         state="empty"

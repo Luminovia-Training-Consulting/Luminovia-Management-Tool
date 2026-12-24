@@ -8,7 +8,7 @@ import ApiSpecHeader from '~/components/molecules/ApiSpecHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ApiCatalogueBrowser from '~/components/organisms/ApiCatalogueBrowser.vue'
 import ApiHubCards from '~/components/organisms/ApiHubCards.vue'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
   OpenApiLoadError,
@@ -205,7 +205,10 @@ onBeforeUnmount(() => {
       :interactive="interactive"
       @toggle-auth="toggleAuthorization"
     />
-    <Card accent="lilac" class="grid min-w-0 gap-4 rounded-2xl">
+    <UCard
+      :class="[portalCardClass({ accent: 'lilac' }), 'min-w-0 rounded-2xl']"
+      :ui="{ body: 'grid min-w-0 gap-4' }"
+    >
       <ApiSpecHeader v-if="doc" :doc="doc" :loaded-source="loadedSource" />
       <AsyncState v-if="loading" state="loading" />
       <AsyncState
@@ -228,6 +231,6 @@ onBeforeUnmount(() => {
         :result="result"
         @execute="onExecute"
       />
-    </Card>
+    </UCard>
   </section>
 </template>

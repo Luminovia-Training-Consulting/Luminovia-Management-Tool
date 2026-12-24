@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import Card from '~/components/ui/Card.vue'
-import Badge from '~/components/ui/Badge.vue'
 import { rateLabels, type AssignmentSnapshot, type AssignmentChange } from '~/lib/assignment-changes'
 import { shortInstant } from '~/lib/review-command'
+import { portalCardClass } from '~/lib/tones'
 import { money } from '../../../shared/courses/dates'
 defineProps<{
   label: string
@@ -12,10 +11,13 @@ defineProps<{
 }>()
 </script>
 <template>
-  <Card accent="yellow" class="grid content-start gap-3 rounded-2xl wrap-anywhere">
+  <UCard
+    :class="[portalCardClass({ accent: 'yellow' }), 'rounded-2xl wrap-anywhere']"
+    :ui="{ body: 'grid content-start gap-3 p-5' }"
+  >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-display font-semibold">{{ label }}</h3>
-      <Badge v-if="value.cancel" variant="destructive">Stornierung</Badge>
+      <UBadge v-if="value.cancel" color="error" variant="subtle">Stornierung</UBadge>
     </div>
     <div v-if="value.scope">
       <h4 class="text-sm text-muted-foreground">Leistungsumfang</h4>
@@ -54,5 +56,5 @@ defineProps<{
         {{ rateLabels[price.rate_unit] }} · {{ money(price.amount, price.currency, 'de') }}
       </p>
     </div>
-  </Card>
+  </UCard>
 </template>

@@ -1,17 +1,5 @@
 <script setup lang="ts">
 import {
-  ChevronLeft,
-  Circle,
-  House,
-  Keyboard,
-  Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Search,
-  Wifi,
-  WifiOff,
-} from 'lucide-vue-next'
-import {
   computed,
   defineAsyncComponent,
   nextTick,
@@ -25,12 +13,6 @@ import { RouterLink } from 'vue-router'
 import ShellNavigation from '~/components/organisms/ShellNavigation.vue'
 import type { NavigationGroupData, NavigationItem } from '~/components/molecules/NavigationGroup.vue'
 import HeaderSearch from '~/components/molecules/HeaderSearch.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Sheet from '~/components/ui/Sheet.vue'
-import Skeleton from '~/components/ui/Skeleton.vue'
-import Toast from '~/components/ui/Toast.vue'
-import { useToast } from '~/composables/useToast'
 import { pickText, type AppLocale } from '~/lib/i18n'
 import type { HubRouteEntry } from '~/lib/navigation'
 import type { SearchItem } from '~/lib/portal-search'
@@ -100,8 +82,6 @@ const emit = defineEmits<{
   search: [term: string]
   signOut: []
 }>()
-
-const { toasts, dismiss: dismissToast } = useToast()
 
 const main = ref<HTMLElement>()
 const paletteOpen = ref(false)
@@ -443,15 +423,16 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
 
 <template>
   <div class="flex min-h-dvh overflow-x-clip bg-canvas text-foreground">
-    <Button
+    <UButton
       v-if="!booting"
-      as-child
+      href="#main-content"
+      color="primary"
+      variant="solid"
       class="portal-shell-chrome fixed start-3 top-3 z-50 -translate-y-24 focus-visible:translate-y-0"
+      @click.prevent="main?.focus({ preventScroll: true })"
     >
-      <a href="#main-content" @click.prevent="main?.focus({ preventScroll: true })">{{
-        pickText(locale, 'Zum Inhalt springen', 'Skip to content')
-      }}</a>
-    </Button>
+      {{ pickText(locale, 'Zum Inhalt springen', 'Skip to content') }}
+    </UButton>
     <aside
       id="desktop-navigation"
       :aria-label="pickText(locale, 'Seitenleiste', 'Sidebar')"
@@ -485,12 +466,16 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           "
           >{{ brand }}</span
         >
-        <Button
+        <UButton
           v-if="!booting"
           type="button"
+          color="neutral"
           variant="ghost"
-          size="icon"
-          class="shrink-0 rounded-xl text-muted-foreground"
+          size="sm"
+          square
+          :icon="collapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'"
+          :ui="{ leadingIcon: 'size-5' }"
+          class="size-11 shrink-0 rounded-xl text-muted-foreground"
           :title="
             collapsed
               ? pickText(locale, 'Navigation ausklappen ([ / Strg+B)', 'Expand navigation ([ / Ctrl+B)')
@@ -505,9 +490,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
               : pickText(locale, 'Navigation einklappen', 'Collapse navigation')
           "
           @click="toggleSidebar"
-        >
-          <component :is="collapsed ? PanelLeftOpen : PanelLeftClose" class="size-5" aria-hidden="true" />
-        </Button>
+        />
       </div>
       <div v-if="booting" class="flex-1 space-y-3 px-3 py-4" aria-hidden="true">
         <div
@@ -515,41 +498,52 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           :key="group"
           class="space-y-2 rounded-2xl border border-hairline/40 bg-surface/25 p-2.5"
         >
-          <Skeleton v-if="!collapsed" class="h-3 w-24 bg-white/10" />
-          <Skeleton v-for="row in 3" :key="row" :class="cn('h-8 bg-white/10', collapsed && 'w-full')" />
+          <USkeleton v-if="!collapsed" class="h-3 w-24 bg-white/10" />
+          <USkeleton v-for="row in 3" :key="row" :class="cn('h-8 bg-white/10', collapsed && 'w-full')" />
         </div>
       </div>
       <ShellNavigation v-else v-bind="navigation" :collapsed="collapsed" rail @follow="onFollow($event)" />
     </aside>
 
-    <Sheet
+    <USlideover
       v-if="!booting"
       :open="mobileOpen"
       :title="brand"
       :description="pickText(locale, 'Hauptnavigation', 'Main navigation')"
       side="left"
+      :ui="{
+        content:
+          'w-[min(21rem,93%)] max-w-[21rem] rounded-r-3xl border-r pt-[max(1.25rem,env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)]',
+        header: 'surface-hero tone-blue border-b border-hairline px-5 pb-4',
+        body: 'p-5',
+      }"
       @update:open="emit('update:mobileOpen', $event)"
     >
-      <template #icon>
-        <slot name="logo">
-          <img :src="brandLogo" class="size-7 shrink-0 object-contain" alt="" />
-        </slot>
+      <template #title>
+        <span class="flex items-center gap-2 font-display text-lg font-semibold tracking-tight wrap-anywhere">
+          <slot name="logo">
+            <img :src="brandLogo" class="size-7 shrink-0 object-contain" alt="" />
+          </slot>
+          <span>{{ brand }}</span>
+        </span>
       </template>
-      <div class="mb-4">
-        <Button
-          type="button"
-          variant="outline"
-          shape="pill"
-          class="w-full justify-start gap-2.5 text-muted-foreground hover:text-foreground"
-          :aria-label="pickText(locale, 'Schnellsuche öffnen', 'Open quick search')"
-          @click="openPaletteFromDrawer"
-        >
-          <Search class="size-4 shrink-0" aria-hidden="true" />
-          <span class="truncate">{{ pickText(locale, 'Schnellsuche', 'Quick search') }}</span>
-        </Button>
-      </div>
-      <ShellNavigation v-bind="navigation" @follow="onFollow($event)" @sign-out="emit('signOut')" />
-    </Sheet>
+      <template #body>
+        <div class="mb-4">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-search"
+            class="w-full justify-start gap-2.5 rounded-full text-muted-foreground hover:text-foreground"
+            :aria-label="pickText(locale, 'Schnellsuche öffnen', 'Open quick search')"
+            @click="openPaletteFromDrawer"
+          >
+            <span class="truncate">{{ pickText(locale, 'Schnellsuche', 'Quick search') }}</span>
+          </UButton>
+        </div>
+        <ShellNavigation v-bind="navigation" @follow="onFollow($event)" @sign-out="emit('signOut')" />
+      </template>
+    </USlideover>
 
     <div class="min-w-0 flex-1">
       <header
@@ -557,37 +551,35 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       >
         <div v-if="booting" class="flex min-h-16 items-center justify-between gap-3 py-2" aria-hidden="true">
           <div class="flex min-w-0 items-center gap-3">
-            <Skeleton class="size-10 shrink-0 rounded-xl" />
-            <Skeleton class="h-5 w-36 rounded-lg" />
+            <USkeleton class="size-10 shrink-0 rounded-xl" />
+            <USkeleton class="h-5 w-36 rounded-lg" />
           </div>
           <div class="flex shrink-0 items-center gap-2">
-            <Skeleton class="hidden h-10 w-56 rounded-full sm:block lg:w-72" />
-            <Skeleton class="size-10 rounded-xl" />
-            <Skeleton class="size-10 rounded-full" />
+            <USkeleton class="hidden h-10 w-56 rounded-full sm:block lg:w-72" />
+            <USkeleton class="size-10 rounded-xl" />
+            <USkeleton class="size-10 rounded-full" />
           </div>
         </div>
         <div v-else class="flex min-h-16 flex-wrap items-center gap-1.5 py-2 sm:flex-nowrap sm:gap-3">
-          <Button
-            as-child
+          <UButton
+            :to="homeTo"
+            color="neutral"
             variant="outline"
-            size="icon"
-            class="shrink-0 rounded-xl bg-transparent text-foreground [&_svg]:size-5"
-          >
-            <RouterLink
-              :to="homeTo"
-              :aria-label="pickText(locale, 'Startseite', 'Home')"
-              :title="pickText(locale, 'Startseite', 'Home')"
-            >
-              <House aria-hidden="true" />
-            </RouterLink>
-          </Button>
+            size="sm"
+            square
+            icon="i-lucide-house"
+            :ui="{ leadingIcon: 'size-5' }"
+            class="size-11 shrink-0 rounded-xl bg-transparent text-foreground"
+            :aria-label="pickText(locale, 'Startseite', 'Home')"
+            :title="pickText(locale, 'Startseite', 'Home')"
+          />
           <div class="min-w-0 flex-1">
             <RouterLink
               v-if="parentLink"
               :to="parentLink.to"
               class="inline-flex max-w-full items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:underline"
             >
-              <ChevronLeft class="size-3.5 shrink-0" aria-hidden="true" />
+              <UIcon name="i-lucide-chevron-left" class="size-3.5 shrink-0" aria-hidden="true" />
               <span class="truncate">{{ parentLink.label }}</span>
             </RouterLink>
             <h1
@@ -614,39 +606,39 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             @submit="emit('search', $event)"
             @open-palette="paletteOpen = true"
           />
-          <Button
+          <UButton
             v-else
             type="button"
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
-            class="hidden h-10 shrink-0 gap-2 text-muted-foreground hover:text-foreground sm:inline-flex"
+            icon="i-lucide-search"
+            class="hidden h-10 min-h-10 shrink-0 gap-2 rounded-full text-muted-foreground hover:text-foreground sm:inline-flex"
             :aria-label="pickText(locale, 'Schnellsuche öffnen', 'Open quick search')"
             aria-keyshortcuts="Control+K Meta+K"
             :title="pickText(locale, 'Schnellsuche (Strg+K / ⌘K)', 'Quick search (Ctrl+K / ⌘K)')"
             @click="paletteOpen = true"
           >
-            <Search class="size-4" aria-hidden="true" />
             <span>{{ pickText(locale, 'Schnellsuche', 'Quick search') }}</span>
             <kbd
               class="hidden rounded border border-hairline bg-surface-muted px-1.5 py-0.5 font-sans text-[0.65rem] font-medium text-muted-foreground md:inline"
             >
               ⌘K
             </kbd>
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             type="button"
+            color="neutral"
             variant="ghost"
-            size="icon-sm"
-            shape="pill"
-            class="hidden shrink-0 text-muted-foreground hover:text-foreground lg:inline-flex"
+            size="sm"
+            square
+            icon="i-lucide-keyboard"
+            class="hidden size-9 min-h-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground lg:inline-flex"
             :aria-label="pickText(locale, 'Tastaturkürzel anzeigen', 'Show keyboard shortcuts')"
             aria-keyshortcuts="?"
             :title="pickText(locale, 'Tastaturkürzel (?)', 'Keyboard shortcuts (?)')"
             @click="toggleShortcuts"
-          >
-            <Keyboard class="size-4" aria-hidden="true" />
-          </Button>
+          />
           <div
             v-if="$slots.actions"
             class="order-last flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto sm:flex-nowrap"
@@ -656,19 +648,21 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           <div v-if="$slots.user" class="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <slot name="user" />
           </div>
-          <Button
+          <UButton
             id="mobile-navigation-trigger"
             type="button"
+            color="neutral"
             variant="ghost"
-            size="icon"
-            class="shrink-0 rounded-xl text-foreground lg:hidden"
+            size="sm"
+            square
+            icon="i-lucide-menu"
+            :ui="{ leadingIcon: 'size-6' }"
+            class="size-11 shrink-0 rounded-xl text-foreground lg:hidden"
             :aria-label="pickText(locale, 'Navigation öffnen', 'Open navigation')"
             aria-haspopup="dialog"
             :aria-expanded="mobileOpen"
             @click="emit('update:mobileOpen', true)"
-          >
-            <Menu class="size-6" aria-hidden="true" />
-          </Button>
+          />
         </div>
       </header>
 
@@ -681,7 +675,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           role="status"
           class="flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs font-medium text-foreground"
         >
-          <WifiOff class="size-4 shrink-0 text-warning" aria-hidden="true" />
+          <UIcon name="i-lucide-wifi-off" class="size-4 shrink-0 text-warning" aria-hidden="true" />
           <span>{{
             pickText(
               locale,
@@ -695,12 +689,17 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           role="status"
           class="flex items-center gap-2 rounded-xl border border-success/40 bg-success/10 px-3 py-2 text-xs font-medium text-foreground"
         >
-          <Wifi class="size-4 shrink-0 text-success" aria-hidden="true" />
+          <UIcon name="i-lucide-wifi" class="size-4 shrink-0 text-success" aria-hidden="true" />
           <span>{{ pickText(locale, 'Verbindung wiederhergestellt.', 'Connection restored.') }}</span>
         </div>
-        <Alert v-if="authNotice" tone="warning" class="py-2 text-xs">
-          {{ authNotice }}
-        </Alert>
+        <UAlert
+          v-if="authNotice"
+          color="warning"
+          variant="soft"
+          role="status"
+          :description="authNotice"
+          class="py-2 text-xs"
+        />
       </div>
 
       <div
@@ -736,29 +735,12 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             "
             @click="onFollow(item.to)"
           >
-            <component :is="item.icon ?? Circle" class="size-5 shrink-0" aria-hidden="true" />
+            <UIcon :name="item.icon ?? 'i-lucide-circle'" class="size-5 shrink-0" aria-hidden="true" />
             <span class="max-w-full truncate">{{ item.shortLabel }}</span>
           </RouterLink>
         </li>
       </ul>
     </nav>
-
-    <div
-      v-if="toasts.length"
-      aria-live="polite"
-      class="portal-shell-chrome pointer-events-none fixed end-4 bottom-20 z-[70] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2 lg:bottom-4"
-    >
-      <Toast
-        v-for="toast in toasts"
-        :key="toast.id"
-        :variant="toast.variant"
-        :title="toast.title"
-        :message="toast.message"
-        dismissible
-        class="pointer-events-auto"
-        @dismiss="dismissToast(toast.id)"
-      />
-    </div>
 
     <CommandPalette
       v-if="!booting && (paletteLoaded || paletteOpen)"

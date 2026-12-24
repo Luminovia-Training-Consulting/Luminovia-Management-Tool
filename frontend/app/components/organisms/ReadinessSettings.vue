@@ -1,12 +1,8 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref, watch } from 'vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import { changedTime, localTime } from '~/lib/course-clock'
 import type { CourseReadiness, ReadinessChange } from '~/lib/course-readiness'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Button from '~/components/ui/Button.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Input from '~/components/ui/Input.vue'
 const props = defineProps<{ course: CourseReadiness; disabled?: boolean }>()
 const emit = defineEmits<{ change: [action: ReadinessChange] }>()
 let source = props.course.settings
@@ -62,26 +58,44 @@ function settings() {
 }
 </script>
 <template>
-  <Disclosure trigger-class="font-semibold" label="Voraussetzungen bearbeiten">
+  <PortalDisclosure trigger-class="font-semibold" label="Voraussetzungen bearbeiten">
     <form class="mt-3 grid min-w-0 gap-3" @submit.prevent="settings">
       <div class="grid gap-2 sm:grid-cols-2">
-        <Checkbox v-for="(label, key) in labels" :key="key" v-model="flags[key]" :disabled="disabled"
-          >{{ label }} erforderlich</Checkbox
-        >
+        <UCheckbox
+          v-for="(label, key) in labels"
+          :key="key"
+          :model-value="flags[key]"
+          :label="`${label} erforderlich`"
+          :disabled="disabled"
+          @update:model-value="flags[key] = $event === true"
+        />
       </div>
       <label class="grid gap-1 text-sm font-medium"
-        >Hinweise<Textarea v-model="instructions" rows="4" maxlength="20000" :disabled="disabled"
+        >Hinweise<UTextarea
+          :model-value="instructions"
+          :rows="4"
+          :maxlength="20000"
+          :disabled="disabled"
+          class="w-full"
+          @update:model-value="instructions = String($event ?? '')"
       /></label>
       <label class="grid gap-1 text-sm font-medium"
-        >Vorbereitungsfrist (Ortszeit dieses Geräts)<Input
-          v-model="deadline"
+        >Vorbereitungsfrist (Ortszeit dieses Geräts)<UInput
+          :model-value="deadline"
           type="datetime-local"
           :disabled="disabled"
+          class="w-full"
+          @update:model-value="deadline = String($event ?? '')"
       /></label>
-      <Button type="submit" shape="pill" class="justify-self-start" :disabled="disabled"
-        >Voraussetzungen speichern</Button
+      <UButton
+        type="submit"
+        color="primary"
+        variant="solid"
+        class="justify-self-start rounded-full"
+        :disabled="disabled"
+        >Voraussetzungen speichern</UButton
       >
       <p v-if="invalid" role="alert" class="text-sm text-danger">{{ invalid }}</p>
     </form>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

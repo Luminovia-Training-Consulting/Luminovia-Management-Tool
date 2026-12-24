@@ -1,33 +1,12 @@
 <script setup lang="ts">
 import { useRoute, useRuntimeConfig, navigateTo } from '#app'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
-import {
-  ArrowLeft,
-  Check,
-  Copy,
-  Download,
-  FileSignature,
-  FileText,
-  MessageSquare,
-  MoreHorizontal,
-  Pencil,
-  Star,
-  Trash2,
-  UserCog,
-} from 'lucide-vue-next'
 import { z } from 'zod'
 import PageHeader from '~/components/atoms/PageHeader.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PeopleEvidence from '~/components/templates/PeopleEvidence.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
-import Label from '~/components/ui/Label.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -39,6 +18,7 @@ import { readAccounts, type Person } from '~/lib/people-directory'
 import { evidenceAllowed, type PeopleContext, type PersonDetails } from '~/lib/people-details'
 import { readProfileRoles } from '~/lib/profile'
 import { canManageTakeover } from '~/lib/takeover'
+import { portalCardClass } from '~/lib/tones'
 
 const TakeoverExemption = defineAsyncComponent(() => import('~/components/templates/TakeoverExemption.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
@@ -145,26 +125,40 @@ const canDeleteThisAccount = computed(() => {
   return !targetRoles.some((role) => role === 'admin' || role === 'owner' || role === 'management')
 })
 
-const manageItems = computed<MenuActionItem[]>(() => {
+const manageItems = computed<DropdownMenuItem[][]>(() => {
   if (!permissions.value.includes('users.manage') || !user.value) return []
-  const items: MenuActionItem[] = []
+  const primary: DropdownMenuItem[] = []
   if (canEditProfile.value) {
-    items.push({ key: 'profile', label: 'Kontoprofil bearbeiten', icon: Pencil })
-  }
-  if (permissions.value.includes('contracts.manage')) {
-    items.push({ key: 'contracts', label: 'Verträge verwalten', icon: FileSignature })
-  }
-  items.push({ key: 'account', label: 'Konto & Rollen verwalten', icon: UserCog })
-  if (canDeleteThisAccount.value) {
-    items.push({
-      key: 'delete',
-      label: 'Account endgültig löschen',
-      icon: Trash2,
-      destructive: true,
-      separatorBefore: true,
+    primary.push({
+      label: 'Kontoprofil bearbeiten',
+      icon: 'i-lucide-pencil',
+      onSelect: () => onManageSelect('profile'),
     })
   }
-  return items
+  if (permissions.value.includes('contracts.manage')) {
+    primary.push({
+      label: 'Verträge verwalten',
+      icon: 'i-lucide-file-signature',
+      onSelect: () => onManageSelect('contracts'),
+    })
+  }
+  primary.push({
+    label: 'Konto & Rollen verwalten',
+    icon: 'i-lucide-user-cog',
+    onSelect: () => onManageSelect('account'),
+  })
+  const groups: DropdownMenuItem[][] = [primary]
+  if (canDeleteThisAccount.value) {
+    groups.push([
+      {
+        label: 'Account endgültig löschen',
+        icon: 'i-lucide-trash-2',
+        color: 'error',
+        onSelect: () => onManageSelect('delete'),
+      },
+    ])
+  }
+  return groups
 })
 
 watch(
@@ -192,7 +186,7 @@ watch(
     ratingData.value = undefined
     ratingDraftStars.value = 0
     ratingDraftComment.value = ''
-    user.value = z.uuid().safeParse(route.params.id).data
+    user.value = z.uuid().safeParse('id' in route.params ? route.params.id : undefined).data
     if (!session.value || !client || !user.value) return
     if (
       route.query.expertise === '1' &&
@@ -433,53 +427,79 @@ function onAccountDeleted() {
       :level="2"
     >
       <template #actions>
-        <Button type="button" variant="outline" size="sm" shape="pill" @click="copyId">
-          <Check v-if="copiedId" class="size-4" aria-hidden="true" />
-          <Copy v-else class="size-4" aria-hidden="true" />
-          {{ copiedId ? 'ID kopiert' : 'ID kopieren' }}
-        </Button>
-        <Button as-child variant="outline" size="sm" shape="pill">
-          <NuxtLink to="/people">
-            <ArrowLeft class="size-4" aria-hidden="true" />
-            Zurück zu Personen
-          </NuxtLink>
-        </Button>
-        <Button v-if="!isSelf" as-child variant="brand" size="sm" shape="pill">
-          <NuxtLink :to="{ path: '/chat', query: { contact: user } }">
-            <MessageSquare class="size-4" aria-hidden="true" />
-            Nachricht senden
-          </NuxtLink>
-        </Button>
-        <Button
-          v-if="!manageItems.length && canEditProfile"
+        <UButton
           type="button"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          :icon="copiedId ? 'i-lucide-check' : 'i-lucide-copy'"
+          class="min-h-9 rounded-full"
+          @click="copyId"
+        >
+          {{ copiedId ? 'ID kopiert' : 'ID kopieren' }}
+        </UButton>
+        <UButton
+          to="/people"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-arrow-left"
+          class="min-h-9 rounded-full"
+        >
+          Zurück zu Personen
+        </UButton>
+        <UButton
+          v-if="!isSelf"
+          :to="{ path: '/chat', query: { contact: user } }"
+          color="primary"
+          variant="solid"
+          size="sm"
+          icon="i-lucide-message-square"
+          class="min-h-9 rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+        >
+          Nachricht senden
+        </UButton>
+        <UButton
+          v-if="!manageItems.length && canEditProfile"
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-pencil"
+          class="min-h-9 rounded-full"
           @click="profileDialogOpen = true"
         >
-          <Pencil class="size-4" aria-hidden="true" />
           Profil bearbeiten
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="!manageItems.length && canDeleteThisAccount"
           type="button"
-          variant="destructive"
+          color="error"
+          variant="solid"
           size="sm"
-          shape="pill"
+          icon="i-lucide-trash-2"
+          class="min-h-9 rounded-full"
           @click="deleteDialogOpen = true"
         >
-          <Trash2 class="size-4" aria-hidden="true" />
           Account löschen
-        </Button>
-        <DropdownMenu v-if="manageItems.length" :items="manageItems" @select="onManageSelect">
-          <template #trigger>
-            <Button variant="outline" size="sm" shape="pill" aria-label="Verwalten">
-              <MoreHorizontal class="size-4" aria-hidden="true" />
-              Verwalten
-            </Button>
-          </template>
-        </DropdownMenu>
+        </UButton>
+        <UDropdownMenu
+          v-if="manageItems.length"
+          :items="manageItems"
+          :content="{ align: 'end', sideOffset: 6 }"
+        >
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-more-horizontal"
+            class="min-h-9 rounded-full"
+            aria-label="Verwalten"
+          >
+            Verwalten
+          </UButton>
+        </UDropdownMenu>
       </template>
     </PageHeader>
     <TakeoverExemption
@@ -489,7 +509,7 @@ function onAccountDeleted() {
       :id="user"
       silent-denied
     />
-    <Card accent="mint" class="overflow-hidden rounded-2xl p-0">
+    <UCard :class="portalCardClass({ accent: 'mint' })" class="overflow-hidden" :ui="{ body: 'p-0' }">
       <PeopleEvidence
         :ctx="ctx"
         :person="person"
@@ -498,29 +518,40 @@ function onAccountDeleted() {
         hide-documents
         @loaded="onLoaded"
       />
-    </Card>
+    </UCard>
     <div v-if="loadedDetails && !canShowAccountEvidence" class="grid min-w-0 gap-4 md:grid-cols-2">
-      <Card accent="mint" class="grid min-w-0 content-start gap-3 rounded-2xl p-5">
+      <UCard
+        :class="portalCardClass({ accent: 'mint' })"
+        :ui="{ body: 'grid min-w-0 content-start gap-3 p-5' }"
+      >
         <h3 class="font-display font-semibold">Lebenslauf</h3>
         <div v-if="loadedDetails.cv" class="flex min-w-0 flex-wrap items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-2">
-            <FileText class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <UIcon
+              name="i-lucide-file-text"
+              class="size-4 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
             <span class="min-w-0 wrap-anywhere text-sm">{{ loadedDetails.cv.name }}</span>
           </div>
-          <Button
+          <UButton
+            color="neutral"
             variant="outline"
             size="sm"
-            shape="pill"
+            icon="i-lucide-download"
+            class="min-h-9 rounded-full"
             :disabled="!!downloading"
             @click="downloadProfileFile(loadedDetails.cv)"
           >
-            <Download class="size-4" aria-hidden="true" />
             Lebenslauf herunterladen
-          </Button>
+          </UButton>
         </div>
         <p v-else class="text-sm text-muted-foreground">Kein Lebenslauf hinterlegt.</p>
-      </Card>
-      <Card accent="mint" class="grid min-w-0 content-start gap-3 rounded-2xl p-5">
+      </UCard>
+      <UCard
+        :class="portalCardClass({ accent: 'mint' })"
+        :ui="{ body: 'grid min-w-0 content-start gap-3 p-5' }"
+      >
         <h3 class="font-display font-semibold">Qualifikationsnachweise / Zertifikate</h3>
         <ul v-if="profileCertificates.length" class="divide-y divide-hairline">
           <li
@@ -529,46 +560,57 @@ function onAccountDeleted() {
             class="flex min-w-0 flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
           >
             <div class="flex min-w-0 items-center gap-2">
-              <FileText class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <UIcon
+                name="i-lucide-file-text"
+                class="size-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
               <span class="min-w-0 wrap-anywhere text-sm">{{ cert.name }}</span>
             </div>
-            <Button
+            <UButton
+              color="neutral"
               variant="outline"
               size="sm"
-              shape="pill"
+              icon="i-lucide-download"
+              class="min-h-9 rounded-full"
               :aria-label="cert.name + ' herunterladen'"
               :disabled="!!downloading"
               @click="downloadProfileFile(cert)"
             >
-              <Download class="size-4" aria-hidden="true" />
               Herunterladen
-            </Button>
+            </UButton>
           </li>
         </ul>
         <p v-else class="text-sm text-muted-foreground">Keine Zertifikate hinterlegt.</p>
-      </Card>
-      <Alert v-if="downloadError" tone="destructive" class="md:col-span-2">
-        Download fehlgeschlagen. Öffne das Profil erneut.
-      </Alert>
+      </UCard>
+      <UAlert
+        v-if="downloadError"
+        color="error"
+        variant="subtle"
+        role="alert"
+        description="Download fehlgeschlagen. Öffne das Profil erneut."
+        class="md:col-span-2"
+      />
     </div>
-    <Card
+    <UCard
       v-if="canShowAccountEvidence && accountPerson"
-      accent="mint"
-      class="overflow-hidden rounded-2xl p-0"
+      :class="portalCardClass({ accent: 'mint' })"
+      class="overflow-hidden"
+      :ui="{ body: 'p-0' }"
     >
       <div class="border-b border-hairline px-5 py-4">
         <h3 class="font-display font-semibold">Dokumente &amp; Qualifikationsnachweise</h3>
       </div>
       <PeopleEvidence :ctx="ctx" :person="accountPerson" :reload-key="evidenceReloadKey" hide-heading />
-    </Card>
-    <Disclosure
+    </UCard>
+    <PortalDisclosure
       v-if="canShowRating"
       label="Interne Bewertung & Notiz"
       :open="ratingOpen"
       @update:open="onRatingToggle"
     >
       <template #icon>
-        <Star class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <UIcon name="i-lucide-star" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </template>
       <div class="grid min-w-0 gap-4">
         <AsyncState v-if="ratingLoading" state="loading" />
@@ -584,11 +626,12 @@ function onAccountDeleted() {
               class="grid gap-1.5 py-3 first:pt-0 last:pb-0"
             >
               <div class="flex flex-wrap items-center gap-2">
-                <Badge variant="warning" class="tabular-nums">{{ item.stars }} / 5</Badge>
+                <UBadge color="warning" variant="subtle" class="tabular-nums">{{ item.stars }} / 5</UBadge>
                 <div class="flex items-center gap-0.5" :aria-label="`${item.stars} von 5 Sternen`">
-                  <Star
+                  <UIcon
                     v-for="n in 5"
                     :key="n"
+                    name="i-lucide-star"
                     class="size-3.5"
                     :class="n <= item.stars ? 'fill-current text-warning' : 'text-muted-foreground/40'"
                     aria-hidden="true"
@@ -605,26 +648,29 @@ function onAccountDeleted() {
         </p>
         <form v-else-if="ratingData" class="grid min-w-0 gap-4" @submit.prevent="savePersonRating">
           <div class="grid gap-2">
-            <Label>Bewertung (1–5 Sterne)</Label>
+            <span class="block text-sm font-medium leading-none">Bewertung (1–5 Sterne)</span>
             <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sternebewertung">
-              <Button
+              <UButton
                 v-for="n in 5"
                 :key="n"
                 type="button"
-                size="icon-sm"
-                shape="pill"
-                :variant="ratingDraftStars === n ? 'default' : 'outline'"
+                size="sm"
+                square
+                :color="ratingDraftStars === n ? 'primary' : 'neutral'"
+                :variant="ratingDraftStars === n ? 'solid' : 'outline'"
+                class="min-h-9 size-9 rounded-full"
                 :aria-label="`${n} von 5 Sternen`"
                 :aria-pressed="ratingDraftStars === n"
                 :disabled="ratingSaving"
                 @click="ratingDraftStars = n"
               >
-                <Star
+                <UIcon
+                  name="i-lucide-star"
                   class="size-4"
                   :class="n <= ratingDraftStars ? 'fill-current' : ''"
                   aria-hidden="true"
                 />
-              </Button>
+              </UButton>
               <span v-if="ratingDraftStars" class="ms-2 text-sm text-muted-foreground tabular-nums">
                 {{ ratingDraftStars }} / 5
               </span>
@@ -632,24 +678,35 @@ function onAccountDeleted() {
           </div>
           <div class="grid gap-2">
             <div class="flex items-center justify-between gap-2">
-              <Label for="person-internal-rating-note">Interne Notiz</Label>
+              <label for="person-internal-rating-note" class="block text-sm font-medium leading-none">
+                Interne Notiz
+              </label>
               <span class="text-xs text-muted-foreground tabular-nums">
                 {{ ratingDraftComment.length }} / 2000
               </span>
             </div>
-            <Textarea
+            <UTextarea
               id="person-internal-rating-note"
               v-model="ratingDraftComment"
-              maxlength="2000"
+              :maxlength="2000"
               placeholder="Interne Beobachtungen oder Hinweise erfassen …"
               :disabled="ratingSaving"
+              class="w-full"
             />
           </div>
-          <Alert v-if="ratingFeedback" :tone="ratingFeedback.tone">{{ ratingFeedback.text }}</Alert>
+          <UAlert
+            v-if="ratingFeedback"
+            :color="ratingFeedback.tone === 'destructive' ? 'error' : 'success'"
+            variant="subtle"
+            :role="ratingFeedback.tone === 'destructive' ? 'alert' : 'status'"
+            :description="ratingFeedback.text"
+          />
           <div class="flex flex-wrap gap-2">
-            <Button
+            <UButton
               type="submit"
-              shape="pill"
+              color="primary"
+              variant="solid"
+              class="rounded-full"
               :disabled="
                 ratingSaving ||
                 ratingDraftStars < 1 ||
@@ -659,28 +716,31 @@ function onAccountDeleted() {
               "
             >
               {{ ratingSaving ? 'Wird gespeichert …' : 'Bewertung speichern' }}
-            </Button>
+            </UButton>
           </div>
         </form>
       </div>
-    </Disclosure>
-    <Dialog
+    </PortalDisclosure>
+    <UModal
       v-if="accountPerson && profileDialogOpen"
       :open="profileDialogOpen"
       title="Kontoprofil bearbeiten"
       description="Profilangaben, Kontaktdaten, Kurzprofil, Sprachen und Zeitzone dieses Kontos anpassen."
-      class="w-[min(42rem,calc(100%-2rem))]"
+      :dismissible="!profileBusy"
+      :ui="{ content: 'w-[min(42rem,calc(100%-2rem))] sm:max-w-none' }"
       @update:open="onProfileDialogToggle"
     >
-      <PeopleManaged
-        :ctx="ctx"
-        :person="accountPerson"
-        in-dialog
-        @busy="profileBusy = $event"
-        @saved="onProfileSaved"
-        @cancel="profileDialogOpen = false"
-      />
-    </Dialog>
+      <template #body>
+        <PeopleManaged
+          :ctx="ctx"
+          :person="accountPerson"
+          in-dialog
+          @busy="profileBusy = $event"
+          @saved="onProfileSaved"
+          @cancel="profileDialogOpen = false"
+        />
+      </template>
+    </UModal>
     <PermanentDeletionDialog
       v-if="deleteDialogOpen"
       :open="deleteDialogOpen"

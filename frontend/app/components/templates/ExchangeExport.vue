@@ -1,11 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { useRoute } from '#app'
-import { Download, FileJson } from 'lucide-vue-next'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
 import { downloadCsv } from '~/lib/csv-export'
@@ -19,6 +14,8 @@ import {
 import { exchangeError, type ExchangeDiagnostic } from '~/lib/exchange-errors'
 import type { ExchangeContext } from '~/lib/course-exchange'
 import { fetchPortalQuery } from '~/lib/query-client'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import { courseJsonExample } from '../../../shared/courses/course-json-package'
 import { assertCurrent } from '~/lib/portal-setup'
 
@@ -211,19 +208,42 @@ async function downloadBatch() {
     if (!current.signal.aborted) saving.value = false
   }
 }
+const kindItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Durchführung', 'run'),
+  selectItem('Vorlage', 'template'),
+  ...(props.offers ? [selectItem('Auftrag', 'job')] : []),
+])
+const targetItems = computed<PortalSelectItem[]>(() => [
+  selectItem(loading.value ? 'Lädt …' : !filtered.value.length ? 'Keine Einträge' : 'Eintrag wählen', ''),
+  ...filtered.value.map((row) => selectItem(row.label, row.id)),
+])
+function setKind(value: unknown) {
+  if (value === 'run' || value === 'template' || (value === 'job' && props.offers)) kind.value = value
+}
+function onSelectTarget(value: unknown) {
+  target.value = fromSelectValue(value)
+  done.value = ''
+}
 </script>
 <template>
-  <Card accent="lilac" class="grid min-w-0 content-start gap-4 rounded-2xl">
+  <UCard
+    :class="[portalCardClass({ accent: 'lilac' }), 'min-w-0 rounded-2xl']"
+    :ui="{ body: 'grid min-w-0 content-start gap-4' }"
+  >
     <h2 class="font-display flex items-center gap-2 text-lg font-semibold">
-      <FileJson class="size-5 text-tone" aria-hidden="true" />JSON exportieren
+      <UIcon name="i-lucide-file-json" class="size-5 text-tone" aria-hidden="true" />JSON exportieren
     </h2>
     <label class="grid gap-1 text-sm"
       >Quelle
-      <Select v-model="kind" :disabled="saving"
-        ><option value="run">Durchführung</option>
-        <option value="template">Vorlage</option>
-        <option v-if="offers" value="job">Auftrag</option></Select
-      >
+      <USelect
+        :model-value="kind"
+        :items="kindItems"
+        value-key="value"
+        label-key="label"
+        :disabled="saving"
+        class="w-full"
+        @update:model-value="setKind"
+      />
     </label>
     <SearchField
       v-if="selections.length > 0"
@@ -233,14 +253,15 @@ async function downloadBatch() {
     />
     <label class="grid min-w-0 gap-1 text-sm"
       >Eintrag
-      <Select v-model="target" :disabled="saving || loading" @change="done = ''">
-        <option value="">
-          {{ loading ? 'Lädt …' : !filtered.length ? 'Keine Einträge' : 'Eintrag wählen' }}
-        </option>
-        <option v-for="row in filtered" :key="row.id" :value="row.id">
-          {{ row.label }}
-        </option>
-      </Select>
+      <USelect
+        :model-value="toSelectValue(target)"
+        :items="targetItems"
+        value-key="value"
+        label-key="label"
+        :disabled="saving || loading"
+        class="w-full"
+        @update:model-value="onSelectTarget"
+      />
     </label>
     <div
       v-if="filtered.length"
@@ -251,87 +272,117 @@ async function downloadBatch() {
           {{ checkedRows.length }} / {{ filtered.length }} markiert
         </span>
         <div class="flex flex-wrap gap-1.5">
-          <Button size="sm" variant="outline" shape="pill" :disabled="saving" @click="selectAllFiltered">
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            class="rounded-full"
+            :disabled="saving"
+            @click="selectAllFiltered"
+          >
             Alle
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-if="checkedRows.length"
             size="sm"
+            color="neutral"
             variant="ghost"
-            shape="pill"
+            class="rounded-full"
             :disabled="saving"
             @click="clearChecked"
           >
             Leeren
-          </Button>
-          <Button size="sm" variant="outline" shape="pill" :disabled="saving" @click="exportSourceCsv">
-            <Download class="size-3" aria-hidden="true" />
+          </UButton>
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            class="rounded-full"
+            :disabled="saving"
+            @click="exportSourceCsv"
+          >
             CSV
-          </Button>
+          </UButton>
         </div>
       </div>
       <ul class="max-h-40 divide-y divide-hairline/60 overflow-y-auto">
         <li v-for="row in filtered" :key="row.id" class="py-0.5">
-          <Checkbox
+          <UCheckbox
             class="min-h-8 text-xs"
             :model-value="checkedIds.includes(row.id)"
             :disabled="saving"
-            @update:model-value="toggleChecked(row.id, Boolean($event))"
+            @update:model-value="toggleChecked(row.id, $event === true)"
           >
-            <span class="wrap-anywhere">{{ row.label }}</span>
-          </Checkbox>
+            <template #label>
+              <span class="wrap-anywhere">{{ row.label }}</span>
+            </template>
+          </UCheckbox>
         </li>
       </ul>
-      <Button
+      <UButton
         v-if="checkedRows.length"
         size="sm"
-        variant="tinted"
-        shape="pill"
+        color="primary"
+        variant="soft"
+        icon="i-lucide-download"
+        class="rounded-full"
         :disabled="loading || saving"
         @click="downloadBatch"
       >
-        <Download class="size-3.5" aria-hidden="true" />
         {{ saving ? 'Export wird geprüft …' : `Auswahl JSON (${checkedRows.length})` }}
-      </Button>
+      </UButton>
     </div>
-    <Button
+    <UButton
       v-if="more && !issue"
+      color="neutral"
       variant="outline"
       size="sm"
-      shape="pill"
+      class="rounded-full"
       :disabled="loading || saving"
       @click="refresh(true)"
     >
       {{ loading ? 'Lädt …' : 'Weitere Einträge laden' }}
-    </Button>
+    </UButton>
     <div class="grid gap-1 border-y border-hairline/80 py-2">
-      <Checkbox v-if="kind !== 'template'" v-model="materials" :disabled="saving"
-        >Freigegebene Anhänge</Checkbox
-      >
-      <Checkbox v-model="budget" :disabled="saving">Planungsbudget</Checkbox>
-      <Checkbox v-if="kind === 'job'" v-model="assignee" :disabled="saving">Name der Lehrkraft</Checkbox>
+      <UCheckbox
+        v-if="kind !== 'template'"
+        v-model="materials"
+        label="Freigegebene Anhänge"
+        :disabled="saving"
+      />
+      <UCheckbox v-model="budget" label="Planungsbudget" :disabled="saving" />
+      <UCheckbox v-if="kind === 'job'" v-model="assignee" label="Name der Lehrkraft" :disabled="saving" />
     </div>
     <TransferDiagnostic v-if="issue" :issue="issue" />
-    <Button
+    <UButton
       v-if="issue && !selections.length"
+      color="neutral"
       variant="outline"
-      shape="pill"
+      class="rounded-full"
       :disabled="loading"
       @click="refresh(false, true)"
-      >Neu laden</Button
+      >Neu laden</UButton
     >
-    <Button shape="pill" :disabled="!target || loading || saving" @click="download"
-      ><Download aria-hidden="true" />{{ saving ? 'Export wird geprüft …' : 'JSON herunterladen' }}</Button
+    <UButton
+      color="primary"
+      variant="solid"
+      icon="i-lucide-download"
+      class="rounded-full"
+      :disabled="!target || loading || saving"
+      @click="download"
+      >{{ saving ? 'Export wird geprüft …' : 'JSON herunterladen' }}</UButton
     >
     <p v-if="done" role="status" class="break-all text-sm text-success">Exportiert · {{ done }}</p>
     <div class="grid gap-1 border-t border-hairline/80 pt-2">
-      <Button variant="link" shape="pill" @click="saveSchema()">JSON-Schema</Button>
-      <Button
+      <UButton color="primary" variant="link" class="rounded-full" @click="saveSchema()">JSON-Schema</UButton>
+      <UButton
+        color="primary"
         variant="link"
-        shape="pill"
+        class="rounded-full"
         @click="saveJson(courseJsonExample('course'), 'luminovia-kurs-beispiel.json')"
-        >Beispieldatei</Button
+        >Beispieldatei</UButton
       >
     </div>
-  </Card>
+  </UCard>
 </template>

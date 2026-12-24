@@ -1,12 +1,8 @@
 import { z } from 'zod'
 import { currencyCodes } from '../../shared/courses/currencies'
 import { exactCents } from '../../shared/finance/exact-money'
+import type { FinanceRequest } from './finance-routes'
 import type { ScopedRpc } from './scoped-rpc'
-
-type CommissionRpc = {
-  (name: 'job_commission_report', args: { p_job_id: string }): Promise<unknown>
-  (name: 'commission_report_snapshot', args: { p_organisation_id: string | null }): Promise<unknown>
-}
 
 const amount = z
   .number()
@@ -33,16 +29,11 @@ const row = z.object({
   capacity: z.number().int().positive().optional(),
 })
 export type CommissionRow = z.infer<typeof row>
-export async function readCommission(
-  rpc: ScopedRpc | CommissionRpc,
+
+function parseCommission(
+  data: unknown,
   filter: { job: string } | { organisation: string | null },
-): Promise<CommissionRow[]> {
-  const data =
-    'job' in filter
-      ? await rpc('job_commission_report', { p_job_id: z.uuid().parse(filter.job) })
-      : await rpc('commission_report_snapshot', {
-          p_organisation_id: z.uuid().nullable().parse(filter.organisation),
-        })
+): CommissionRow[] {
   const rows = z.array(row).parse(data)
   const seen = new Set<string>()
   for (const item of rows) {
@@ -57,4 +48,27 @@ export async function readCommission(
     seen.add(key)
   }
   return rows
+}
+
+export async function readCommission(
+  rpc: ScopedRpc,
+  filter: { job: string } | { organisation: string | null },
+): Promise<CommissionRow[]> {
+  const data =
+    'job' in filter
+      ? await rpc('job_commission_report', { p_job_id: z.uuid().parse(filter.job) })
+      : await rpc('commission_report_snapshot', {
+          p_organisation_id: z.uuid().nullable().parse(filter.organisation),
+        })
+  return parseCommission(data, filter)
+}
+
+export async function readCommissionSnapshot(
+  rpc: FinanceRequest,
+  organisation: string | null,
+): Promise<CommissionRow[]> {
+  const data = await rpc('commission_report_snapshot', {
+    p_organisation_id: z.uuid().nullable().parse(organisation),
+  })
+  return parseCommission(data, { organisation })
 }

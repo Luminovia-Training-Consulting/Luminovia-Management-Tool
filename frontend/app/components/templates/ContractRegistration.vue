@@ -4,10 +4,6 @@ import { ref, shallowRef, watch, computed, onScopeDispose } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ContractUpload from '~/components/molecules/ContractUpload.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
 import {
   assertManager,
   eligibleLecturers,
@@ -59,6 +55,22 @@ const hasInvalidEndDate = computed(() => {
 const parents = computed(() =>
   props.records.filter((row) => row.user_id === selected.value && row.document_version_id),
 )
+const peopleItems = computed(() =>
+  filteredPeople.value.map((person) => ({ label: person.display_name, value: person.id })),
+)
+const fileItems = computed(() =>
+  (files.value ?? []).map((file) => ({ label: file.file_name, value: file.version_id })),
+)
+const kindItems = [
+  { label: 'Hauptvertrag', value: 'master' },
+  { label: 'Nachtrag', value: 'addendum' },
+]
+const parentItems = computed(() =>
+  parents.value.map((row) => ({ label: `${row.title} · Version ${row.version}`, value: row.id })),
+)
+function onSelectKind(value: unknown) {
+  if (value === 'master' || value === 'addendum') draft.value.kind = value
+}
 watch(
   retry,
   async () => {
@@ -189,64 +201,85 @@ async function save() {
           label="Lehrkraft suchen"
           placeholder="Name filtern …"
         />
-        <label
-          >Lehrkraft<Select v-model="selected" class="min-w-0" required
-            ><option value="">Bitte auswählen</option>
-            <option v-for="person in filteredPeople" :key="person.id" :value="person.id">
-              {{ person.display_name }}
-            </option></Select
-          ></label
-        >
+        <label class="grid gap-1"
+          >Lehrkraft<USelect
+            :model-value="selected || undefined"
+            :items="peopleItems"
+            placeholder="Bitte auswählen"
+            class="min-w-0 w-full"
+            required
+            @update:model-value="selected = typeof $event === 'string' ? $event : ''"
+        /></label>
       </div>
       <template v-if="files">
         <ContractUpload :key="selected" :reset-key="revision" :busy="busy || review" @upload="upload" />
-        <label
-          >Geprüftes PDF<Select
-            :model-value="draft.version"
-            class="min-w-0"
+        <label class="grid gap-1"
+          >Geprüftes PDF<USelect
+            :model-value="draft.version || undefined"
+            :items="fileItems"
+            placeholder="Bitte auswählen"
+            class="min-w-0 w-full"
             required
-            @update:model-value="selectFile"
-            ><option value="">Bitte auswählen</option>
-            <option v-for="file in files" :key="file.version_id" :value="file.version_id">
-              {{ file.file_name }}
-            </option></Select
-          ></label
+            @update:model-value="selectFile(typeof $event === 'string' ? $event : undefined)"
+        /></label>
+        <UButton
+          v-if="draft.version"
+          color="neutral"
+          variant="outline"
+          class="justify-self-start"
+          @click="download"
+          >PDF zur Prüfung laden</UButton
         >
-        <Button v-if="draft.version" variant="outline" class="justify-self-start" @click="download"
-          >PDF zur Prüfung laden</Button
-        >
-        <label>Titel<Input v-model="draft.title" maxlength="200" required /></label>
-        <label
-          >Art<Select v-model="draft.kind"
-            ><option value="master">Hauptvertrag</option>
-            <option value="addendum">Nachtrag</option></Select
-          ></label
-        >
-        <label v-if="draft.kind === 'addendum'"
-          >Bezugsvertrag<Select v-model="draft.parent" required
-            ><option value="">Bitte auswählen</option>
-            <option v-for="row in parents" :key="row.id" :value="row.id">
-              {{ row.title }} · Version {{ row.version }}
-            </option></Select
-          ></label
-        >
+        <label class="grid gap-1"
+          >Titel<UInput v-model="draft.title" :maxlength="200" required class="w-full"
+        /></label>
+        <label class="grid gap-1"
+          >Art<USelect
+            :model-value="draft.kind"
+            :items="kindItems"
+            class="w-full"
+            @update:model-value="onSelectKind"
+        /></label>
+        <label v-if="draft.kind === 'addendum'" class="grid gap-1"
+          >Bezugsvertrag<USelect
+            :model-value="draft.parent || undefined"
+            :items="parentItems"
+            placeholder="Bitte auswählen"
+            class="w-full"
+            required
+            @update:model-value="draft.parent = typeof $event === 'string' ? $event : ''"
+        /></label>
         <div class="grid gap-3 md:grid-cols-2">
-          <label>Beginn (lokale Zeit)<Input v-model="draft.start" type="datetime-local" required /></label
-          ><label>Ende (lokale Zeit, optional)<Input v-model="draft.end" type="datetime-local" /></label>
+          <label class="grid gap-1"
+            >Beginn (lokale Zeit)<UInput v-model="draft.start" type="datetime-local" required class="w-full"
+          /></label>
+          <label class="grid gap-1"
+            >Ende (lokale Zeit, optional)<UInput v-model="draft.end" type="datetime-local" class="w-full"
+          /></label>
         </div>
-        <Alert v-if="hasInvalidEndDate" tone="destructive"> Das Enddatum muss nach dem Beginn liegen. </Alert>
+        <UAlert
+          v-if="hasInvalidEndDate"
+          color="error"
+          variant="subtle"
+          role="alert"
+          description="Das Enddatum muss nach dem Beginn liegen."
+        />
       </template>
     </fieldset>
     <p v-if="review">
       Bestätige, dass der Vertrag bereits unterzeichnet wurde und das ausgewählte PDF zur Lehrkraft gehört.
     </p>
-    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+    <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
     <div class="flex flex-wrap gap-2">
-      <Button type="submit" :disabled="busy || !draft.version || hasInvalidEndDate">{{
+      <UButton type="submit" :disabled="busy || !draft.version || hasInvalidEndDate">{{
         review ? 'Vertrag registrieren' : 'Daten prüfen'
-      }}</Button>
-      <Button v-if="review" variant="outline" :disabled="busy" @click="review = false">Zurück</Button>
-      <Button v-else variant="outline" :disabled="busy" @click="emit('close')">Schließen</Button>
+      }}</UButton>
+      <UButton v-if="review" color="neutral" variant="outline" :disabled="busy" @click="review = false"
+        >Zurück</UButton
+      >
+      <UButton v-else color="neutral" variant="outline" :disabled="busy" @click="emit('close')"
+        >Schließen</UButton
+      >
     </div>
   </form>
 </template>

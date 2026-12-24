@@ -2,15 +2,13 @@
 import { computed, defineAsyncComponent } from 'vue'
 import { useRoute } from '#app'
 import { z } from 'zod'
-import { ArrowLeft } from 'lucide-vue-next'
 import ReadinessList from '~/components/templates/ReadinessList.vue'
 const ReadinessCourse = defineAsyncComponent(() => import('~/components/templates/ReadinessCourse.vue'))
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 
 const route = useRoute()
-const target = computed(() => route.params.id || route.query.run)
+const target = computed(() => ('id' in route.params ? route.params.id : undefined) || route.query.run)
 const id = computed(() => z.uuid().safeParse(target.value).data?.toLowerCase())
 </script>
 <template>
@@ -23,9 +21,16 @@ const id = computed(() => z.uuid().safeParse(target.value).data?.toLowerCase())
       description="Verbindliche Vorbereitung aus den aktuellen Kursdaten. Nur bestätigte Serverdaten zählen."
     >
       <template v-if="target" #actions>
-        <Button variant="outline" size="sm" shape="pill" as-child
-          ><NuxtLink to="/readiness"><ArrowLeft aria-hidden="true" />Alle Kurse</NuxtLink></Button
+        <UButton
+          to="/readiness"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-arrow-left"
+          class="min-h-9 rounded-full"
         >
+          Alle Kurse
+        </UButton>
       </template>
     </PageHeader>
     <ReadinessCourse v-if="id" :id="id" :key="id" />

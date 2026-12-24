@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
+import PortalFilePicker from '~/components/atoms/PortalFilePicker.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Button from '~/components/ui/Button.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
 import { money } from '~/lib/finance'
 import type { AccountingClaim } from '~/lib/finance-ledger-schema'
 
@@ -43,9 +42,9 @@ function selectable(item: AccountingClaim) {
 </script>
 
 <template>
-  <Disclosure content-class="space-y-2" label="Rechnungsdaten aus JSON übernehmen">
+  <PortalDisclosure content-class="space-y-2" label="Rechnungsdaten aus JSON übernehmen">
     <p>Die Auswahl ersetzt die Eingabefelder. Aufträge und PDF bitte separat prüfen.</p>
-    <FilePicker
+    <PortalFilePicker
       label="Rechnungsdaten aus JSON"
       accept=".json,application/json"
       :disabled="busy"
@@ -54,7 +53,7 @@ function selectable(item: AccountingClaim) {
     <ExportButton format="json" variant="link" @click="emit('metadataTemplate')"
       >JSON-Vorlage herunterladen</ExportButton
     >
-  </Disclosure>
+  </PortalDisclosure>
   <form class="flex flex-wrap gap-2" @submit.prevent="emit('search')">
     <SearchField
       v-model="search"
@@ -64,35 +63,39 @@ function selectable(item: AccountingClaim) {
       label="Aufträge suchen"
       :disabled="busy"
     />
-    <Button type="submit" variant="outline" :disabled="busy">Suchen</Button>
+    <UButton type="submit" color="neutral" variant="outline" :disabled="busy">Suchen</UButton>
   </form>
   <p v-if="!busy && !claims.length">Keine offenen Aufträge gefunden.</p>
   <div class="grid max-h-60 gap-2 overflow-auto">
-    <Button
+    <UButton
       v-for="item in claims"
       :key="item.claim_id"
       class="h-auto whitespace-normal break-words py-2"
       :disabled="busy || (!includes(item) && !selectable(item))"
-      :variant="includes(item) ? 'secondary' : 'outline'"
+      :color="includes(item) ? 'primary' : 'neutral'"
+      :variant="includes(item) ? 'soft' : 'outline'"
       :aria-pressed="includes(item)"
       @click="emit('toggle', item)"
       >{{ includes(item) ? '✓ ' : '' }}{{ item.organisation_name }} · {{ item.title }} ·
-      {{ money(item.accepted_charge, item.currency) }}</Button
+      {{ money(item.accepted_charge, item.currency) }}</UButton
     >
     <InfiniteSentinel v-if="more && !busy" margin="120px" @visible="emit('loadMore')" />
   </div>
   <p>{{ chosen.length }} von maximal 50 Aufträgen · Eine Firma und Währung</p>
   <div v-if="chosen[0]" class="space-y-1">
     <p>{{ chosen[0].organisation_name }} · Vereinbart {{ money(sum, chosen[0].currency) }}</p>
-    <Button
+    <UButton
       v-for="item in chosen"
       :key="item.claim_id"
+      color="neutral"
       variant="ghost"
       class="whitespace-normal"
       :disabled="busy"
       @click="emit('toggle', item)"
-      >{{ item.title }} entfernen</Button
+      >{{ item.title }} entfernen</UButton
     >
-    <Button variant="outline" :disabled="busy" @click="emit('adoptSum')">Summe übernehmen</Button>
+    <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('adoptSum')"
+      >Summe übernehmen</UButton
+    >
   </div>
 </template>

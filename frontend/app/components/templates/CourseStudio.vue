@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { BookOpen, BrainCircuit } from 'lucide-vue-next'
 import { defineAsyncComponent, ref } from 'vue'
 import { useRoute } from '#app'
 import { z } from 'zod'
@@ -13,9 +12,8 @@ const CourseStudioEditor = defineAsyncComponent(() => import('~/components/organ
 const CourseQuizEditor = defineAsyncComponent(() => import('~/components/organisms/CourseQuizEditor.vue'))
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
+import { portalCardClass } from '~/lib/tones'
 
 const staffQuizSchema = z.object({
   version: z.int().nonnegative(),
@@ -93,17 +91,20 @@ function submitQuiz(payload: QuizConfigPayload) {
 }
 </script>
 <template>
-  <Card id="course-curriculum" accent="blue" class="grid min-w-0 gap-3 rounded-2xl p-4 wrap-anywhere">
-    <Button
+  <UCard
+    id="course-curriculum"
+    :class="[portalCardClass({ accent: 'blue' }), 'min-w-0 rounded-2xl wrap-anywhere']"
+    :ui="{ body: 'grid min-w-0 gap-3 p-4' }"
+  >
+    <UButton
+      color="neutral"
       variant="outline"
-      shape="pill"
-      class="justify-self-start"
+      icon="i-lucide-book-open"
+      class="justify-self-start rounded-full"
       :aria-expanded="open"
       :disabled="busy || disabled"
       @click="open = !open"
-      ><BookOpen class="size-4" aria-hidden="true" />{{
-        open ? 'Lehrplan schließen' : 'Lehrplan öffnen'
-      }}</Button
+      >{{ open ? 'Lehrplan schließen' : 'Lehrplan öffnen' }}</UButton
     >
     <template v-if="open">
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
@@ -117,7 +118,7 @@ function submitQuiz(payload: QuizConfigPayload) {
           :storage-key="room.id"
           @download="$emit('download', $event)"
         />
-        <Disclosure
+        <PortalDisclosure
           v-if="value.can_edit && room.writable && room.access.staff"
           trigger-class="font-semibold"
           label="Lehrplan bearbeiten"
@@ -128,14 +129,16 @@ function submitQuiz(payload: QuizConfigPayload) {
             :data="value"
             @change="change"
           />
-        </Disclosure>
-        <Disclosure
+        </PortalDisclosure>
+        <PortalDisclosure
           v-if="room.lms && room.writable && room.access.staff"
           v-model:open="quizEditorOpen"
           trigger-class="font-semibold"
           label="Wissenscheck (Quiz) bearbeiten"
         >
-          <template #icon><BrainCircuit class="size-4 text-primary" aria-hidden="true" /></template>
+          <template #icon>
+            <UIcon name="i-lucide-brain-circuit" class="size-4 text-primary" aria-hidden="true" />
+          </template>
           <div class="mt-3 grid gap-3">
             <CourseFeedback :notice="quizNotice" :warning="quizWarning" @reload="reloadQuiz" />
             <AsyncState
@@ -154,8 +157,8 @@ function submitQuiz(payload: QuizConfigPayload) {
               @save="submitQuiz"
             />
           </div>
-        </Disclosure>
+        </PortalDisclosure>
       </fieldset>
     </template>
-  </Card>
+  </UCard>
 </template>

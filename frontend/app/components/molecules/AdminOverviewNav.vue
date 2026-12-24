@@ -1,24 +1,29 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { History, LifeBuoy, Mail } from 'lucide-vue-next'
 import SectionNav, { type SectionNavItem } from '~/components/molecules/SectionNav.vue'
 const props = defineProps<{ canCreateManagement: boolean }>()
 const items = computed<SectionNavItem[]>(() => [
-  { key: 'audit', label: 'Verwaltungslog', to: '/administration/audit', icon: History, tone: 'lilac' },
+  {
+    key: 'audit',
+    label: 'Verwaltungslog',
+    to: '/administration/audit',
+    icon: 'i-lucide-history',
+    tone: 'lilac',
+  },
   ...(props.canCreateManagement
     ? [
         {
           key: 'mail',
           label: 'E-Mail und Zustellung',
           to: '/administration/mail',
-          icon: Mail,
+          icon: 'i-lucide-mail',
           tone: 'peach' as const,
         },
         {
           key: 'access',
           label: 'Supportzugriff',
           to: '/support/access',
-          icon: LifeBuoy,
+          icon: 'i-lucide-life-buoy',
           tone: 'mint' as const,
         },
       ]

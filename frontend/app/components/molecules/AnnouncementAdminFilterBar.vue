@@ -1,13 +1,23 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { states } from '~/lib/announcements'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 import SearchField from '~/components/atoms/SearchField.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
 
 defineProps<{ busy: boolean }>()
 const search = defineModel<string>('search', { required: true })
 const selected = defineModel<string>('selected', { required: true })
 const emit = defineEmits<{ filter: [] }>()
+
+const stateItems = computed(() => [
+  selectItem('Alle', ''),
+  ...Object.entries(states).map(([value, label]) => selectItem(label, value)),
+])
+
+function onStatusChange(value: unknown) {
+  selected.value = fromSelectValue(value)
+  emit('filter')
+}
 </script>
 <template>
   <form class="flex flex-wrap gap-2" @submit.prevent="emit('filter')">
@@ -18,10 +28,17 @@ const emit = defineEmits<{ filter: [] }>()
       placeholder="Ankündigungen suchen"
       maxlength="160"
     />
-    <Select v-model="selected" class="w-full md:w-48" aria-label="Status" @update:model-value="emit('filter')"
-      ><option value="">Alle</option>
-      <option v-for="(label, value) in states" :key="value" :value="value">{{ label }}</option></Select
+    <USelect
+      :model-value="toSelectValue(selected)"
+      :items="stateItems"
+      value-key="value"
+      label-key="label"
+      class="w-full md:w-48"
+      aria-label="Status"
+      @update:model-value="onStatusChange"
+    />
+    <UButton type="submit" color="neutral" variant="outline" class="rounded-full" :disabled="busy"
+      >Filtern</UButton
     >
-    <Button type="submit" variant="outline" shape="pill" :disabled="busy">Filtern</Button>
   </form>
 </template>

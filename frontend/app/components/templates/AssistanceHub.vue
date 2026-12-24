@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { BookOpen, Code2, Inbox, LifeBuoy, ShieldCheck } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, watch } from 'vue'
 import { useRoute, useRuntimeConfig } from '#imports'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SectionNav, { type SectionNavItem } from '~/components/molecules/SectionNav.vue'
-import Button from '~/components/ui/Button.vue'
 import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
 import { useLocale } from '~/composables/useLocale'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -53,7 +51,7 @@ const navItems = computed<SectionNavItem[]>(() => {
       key: 'faq',
       label: word('Hilfe & FAQ', 'Help & FAQ'),
       to: '#help-catalog',
-      icon: BookOpen,
+      icon: 'i-lucide-book-open',
       tone: 'mint',
       current: true,
     },
@@ -63,7 +61,7 @@ const navItems = computed<SectionNavItem[]>(() => {
       key: 'tickets',
       label: word('Meine Tickets', 'My tickets'),
       to: '/support',
-      icon: LifeBuoy,
+      icon: 'i-lucide-life-buoy',
       tone: 'pink',
     })
   } else if (canViewSupportAccess.value) {
@@ -71,7 +69,7 @@ const navItems = computed<SectionNavItem[]>(() => {
       key: 'support-access',
       label: word('Supportzugriff', 'Support access'),
       to: '/support/access',
-      icon: ShieldCheck,
+      icon: 'i-lucide-shield-check',
       tone: 'pink',
     })
   }
@@ -80,7 +78,7 @@ const navItems = computed<SectionNavItem[]>(() => {
       key: 'inbox',
       label: word('Support-Posteingang', 'Support inbox'),
       to: '/admin/platform/support',
-      icon: Inbox,
+      icon: 'i-lucide-inbox',
       tone: 'yellow',
     })
   }
@@ -89,7 +87,7 @@ const navItems = computed<SectionNavItem[]>(() => {
       key: 'api',
       label: word('API & Integrationen', 'API & integrations'),
       to: '/api',
-      icon: Code2,
+      icon: 'i-lucide-code-2',
       tone: 'lilac',
     })
   }
@@ -116,15 +114,29 @@ const navItems = computed<SectionNavItem[]>(() => {
       "
     >
       <template #actions>
-        <Button variant="outline" size="sm" shape="pill" as-child>
-          <NuxtLink :to="troubleshootingLink">{{ word('Probleme lösen', 'Troubleshooting') }}</NuxtLink>
-        </Button>
-        <Button v-if="isInternal" size="sm" shape="pill" as-child>
-          <NuxtLink to="/support?new=1">{{ word('Problem melden', 'Report a problem') }}</NuxtLink>
-        </Button>
-        <Button v-else-if="canViewSupportAccess" variant="outline" size="sm" shape="pill" as-child>
-          <NuxtLink to="/support/access">{{ word('Supportzugriff', 'Support access') }}</NuxtLink>
-        </Button>
+        <UButton :to="troubleshootingLink" color="neutral" variant="outline" size="sm" class="rounded-full">
+          {{ word('Probleme lösen', 'Troubleshooting') }}
+        </UButton>
+        <UButton
+          v-if="isInternal"
+          to="/support?new=1"
+          color="primary"
+          variant="solid"
+          size="sm"
+          class="rounded-full"
+        >
+          {{ word('Problem melden', 'Report a problem') }}
+        </UButton>
+        <UButton
+          v-else-if="canViewSupportAccess"
+          to="/support/access"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          class="rounded-full"
+        >
+          {{ word('Supportzugriff', 'Support access') }}
+        </UButton>
       </template>
     </PageHeader>
     <SectionNav

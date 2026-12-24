@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import Button from '~/components/ui/Button.vue'
-
 defineProps<{
   offset: number
   rowCount: number
@@ -19,22 +17,24 @@ defineEmits<{
     aria-label="Seitennavigation"
     class="flex flex-wrap items-center justify-between gap-3 border-t border-hairline/80 p-4"
   >
-    <Button
+    <UButton
+      color="neutral"
       variant="outline"
-      shape="pill"
+      class="rounded-full"
       :disabled="disabled || offset <= 0"
       @click="$emit('page', Math.max(0, offset - accountLimit))"
-      >Zurück</Button
+      >Zurück</UButton
     >
     <span class="text-xs text-muted-foreground tabular-nums">
       {{ total ? `${offset + 1}–${offset + rowCount} von ${total}` : '0 Einträge' }}
     </span>
-    <Button
+    <UButton
+      color="neutral"
       variant="outline"
-      shape="pill"
+      class="rounded-full"
       :disabled="disabled || offset + rowCount >= total || offset + accountLimit > 100000"
       @click="$emit('page', offset + accountLimit)"
-      >Weiter</Button
+      >Weiter</UButton
     >
   </nav>
 </template>

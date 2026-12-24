@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import type { AppointmentDraft } from '~/lib/agenda-command'
 
 defineProps<{
@@ -14,8 +11,8 @@ defineProps<{
 }>()
 const draft = defineModel<AppointmentDraft>({ required: true })
 defineEmits<{ save: []; remove: []; confirm: [value: boolean]; cancel: [] }>()
-function change(field: keyof AppointmentDraft, value: string | undefined) {
-  draft.value = { ...draft.value, [field]: value ?? '' }
+function change(field: keyof AppointmentDraft, value: string | number | null | undefined) {
+  draft.value = { ...draft.value, [field]: value == null ? '' : String(value) }
 }
 </script>
 <template>
@@ -23,7 +20,7 @@ function change(field: keyof AppointmentDraft, value: string | undefined) {
     <fieldset class="grid min-w-0 gap-3" :disabled="busy || confirming">
       <label class="grid gap-1.5"
         >Titel
-        <Input
+        <UInput
           :model-value="draft.title"
           required
           maxlength="200"
@@ -33,7 +30,7 @@ function change(field: keyof AppointmentDraft, value: string | undefined) {
       </label>
       <label class="grid min-w-0 gap-1.5"
         >Beginn
-        <Input
+        <UInput
           type="datetime-local"
           :model-value="draft.start"
           required
@@ -42,7 +39,7 @@ function change(field: keyof AppointmentDraft, value: string | undefined) {
       </label>
       <label class="grid min-w-0 gap-1.5"
         >Ende
-        <Input
+        <UInput
           type="datetime-local"
           :model-value="draft.end"
           required
@@ -53,7 +50,7 @@ function change(field: keyof AppointmentDraft, value: string | undefined) {
       <slot name="repeat" />
       <label class="grid gap-1.5"
         >Besprechungslink
-        <Input
+        <UInput
           type="url"
           :model-value="draft.meeting"
           placeholder="https://"
@@ -63,7 +60,7 @@ function change(field: keyof AppointmentDraft, value: string | undefined) {
       </label>
       <label class="grid gap-1.5"
         >Beschreibung
-        <Textarea
+        <UTextarea
           :model-value="draft.description"
           maxlength="10000"
           @update:model-value="change('description', $event)"
@@ -74,22 +71,23 @@ function change(field: keyof AppointmentDraft, value: string | undefined) {
     <p v-if="confirming" role="alert" class="font-medium">Diesen privaten Termin endgültig löschen?</p>
     <div class="flex flex-wrap gap-2">
       <template v-if="confirming">
-        <Button variant="destructive" :disabled="busy" @click="$emit('remove')">Löschen bestätigen</Button>
-        <Button variant="outline" :disabled="busy" @click="$emit('confirm', false)">Zurück</Button>
+        <UButton color="error" variant="solid" :disabled="busy" @click="$emit('remove')"
+          >Löschen bestätigen</UButton
+        >
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="$emit('confirm', false)"
+          >Zurück</UButton
+        >
       </template>
       <template v-else>
-        <Button type="submit" :disabled="busy">{{
+        <UButton type="submit" color="primary" variant="solid" :disabled="busy">{{
           busy ? 'Speichert …' : series ? 'Serie prüfen' : 'Speichern'
-        }}</Button>
+        }}</UButton>
         <slot name="actions" />
-        <Button variant="outline" :disabled="busy" @click="$emit('cancel')">Abbrechen</Button>
-        <Button
-          v-if="editing"
-          variant="ghost"
-          class="text-danger"
-          :disabled="busy"
-          @click="$emit('confirm', true)"
-          >Löschen</Button
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="$emit('cancel')"
+          >Abbrechen</UButton
+        >
+        <UButton v-if="editing" color="error" variant="ghost" :disabled="busy" @click="$emit('confirm', true)"
+          >Löschen</UButton
         >
       </template>
     </div>

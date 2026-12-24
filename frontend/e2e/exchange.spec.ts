@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 const org = '4feb9bf8-a954-4a56-886a-2862c55de1b9'
 const run = '422ea726-c6b6-49e9-988d-423a49b54961'
@@ -133,7 +134,12 @@ test('reviews a portable course before any upload, imports draft and exports it'
   expect(new Set(calls.map((c) => c.p_request_id)).size).toBe(expected)
   expect(uploads).toBe(0)
   await page.getByRole('button', { name: 'Export öffnen' }).click()
-  await page.getByRole('combobox', { name: 'Eintrag', exact: true }).selectOption(run, { timeout: 6500 })
+  await selectUiOption(
+    page,
+    page.getByRole('combobox', { name: 'Eintrag', exact: true }),
+    sample.course.title,
+    { timeout: 6500 },
+  )
   const pending = page.waitForEvent('download')
   await page.getByRole('button', { name: 'JSON herunterladen' }).click()
   const download = await pending

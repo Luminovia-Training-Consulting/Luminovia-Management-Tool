@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 test('role-limited administration hub, audit filters, mail diagnostics and LMS review', async ({ page }) => {
   const unexpected: string[] = []
@@ -101,7 +102,7 @@ test('role-limited administration hub, audit filters, mail diagnostics and LMS r
   await page.goto('/admin/platform/branding')
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Beispiel')
   await page.goto('/admin/white-label')
-  await page.getByRole('combobox').selectOption(actor)
+  await selectUiOption(page, page.getByRole('combobox'), 'Beispiel')
   await expect(page.getByText(/Revision 0/)).toBeVisible()
   await page.goto('/reset')
   await expect(page).toHaveURL(/\/admin$/)

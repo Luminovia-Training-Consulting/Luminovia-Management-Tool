@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
 
-defineProps<{
+const props = defineProps<{
   pickClasses: boolean
   count: number
   classes: string[]
@@ -16,22 +16,30 @@ const emit = defineEmits<{
   reload: []
   updateClass: [index: number, value: string]
 }>()
+
+const classItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Ohne Klasse', ''),
+  ...(props.options ?? []).map((row) => selectItem(row.name, row.id)),
+])
 </script>
 
 <template>
-  <Button v-if="!pickClasses" variant="outline" @click="emit('open')">Klassen zuordnen</Button>
+  <UButton v-if="!pickClasses" color="neutral" variant="outline" @click="emit('open')"
+    >Klassen zuordnen</UButton
+  >
   <AsyncState v-else-if="!options" :state="status" @retry="emit('reload')" />
   <p v-else-if="!options.length">Keine Klassen für diese Firma verfügbar.</p>
   <template v-else>
     <label v-for="i in count" :key="i">
       Klasse für Durchführung {{ i }}
-      <Select
-        :model-value="classes[i - 1] ?? ''"
-        @update:model-value="emit('updateClass', i - 1, $event ?? '')"
-      >
-        <option value="">Ohne Klasse</option>
-        <option v-for="row in options" :key="row.id" :value="row.id">{{ row.name }}</option>
-      </Select>
+      <USelect
+        :model-value="toSelectValue(classes[i - 1])"
+        :items="classItems"
+        value-key="value"
+        label-key="label"
+        class="w-full"
+        @update:model-value="emit('updateClass', i - 1, fromSelectValue($event))"
+      />
     </label>
   </template>
 </template>

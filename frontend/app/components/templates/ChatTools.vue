@@ -4,8 +4,6 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import ChatGroupDirectory from '~/components/organisms/ChatGroupDirectory.vue'
 import ChatMentionsEditor from '~/components/organisms/ChatMentionsEditor.vue'
 import ChatMessageActions from '~/components/organisms/ChatMessageActions.vue'
-import Dialog from '~/components/ui/Dialog.vue'
-import Sheet from '~/components/ui/Sheet.vue'
 import { useChatTools } from '~/composables/chat/useChatTools'
 import type { ChatMention, ChatMessage, ChatRoom } from '~/lib/chat-history'
 import { checkedMentions, type ChatTool } from '~/lib/chat-management'
@@ -67,68 +65,89 @@ const {
 </script>
 
 <template>
-  <Dialog
+  <UModal
     v-if="props.mode === 'directory'"
-    open
+    :open="true"
     :title="title[props.mode]"
-    class="w-[min(42rem,calc(100%-2rem))]"
-    @update:open="!busy && emit('close')"
+    :dismissible="!busy"
+    :ui="{
+      content: 'max-h-[92dvh] w-[min(42rem,calc(100%-2rem))] max-w-none border-t-[3px] border-t-primary/70',
+      header: 'surface-hero tone-blue',
+      body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+    }"
+    @update:open="!$event && !busy && emit('close')"
   >
-    <AsyncState v-if="state" :state="state" @retry="retry++" />
-    <template v-else>
-      <ChatGroupDirectory
-        v-if="groups"
-        :data="groups"
-        :busy="busy"
-        :courses="courses"
-        :failed="Boolean(error)"
-        @search="searchCourses"
-        @apply="group"
-      />
-      <p v-if="error" role="alert" class="mt-4 text-destructive">{{ error }}</p>
+    <template #body>
+      <AsyncState v-if="state" :state="state" @retry="retry++" />
+      <template v-else>
+        <ChatGroupDirectory
+          v-if="groups"
+          :data="groups"
+          :busy="busy"
+          :courses="courses"
+          :failed="Boolean(error)"
+          @search="searchCourses"
+          @apply="group"
+        />
+        <p v-if="error" role="alert" class="mt-4 text-destructive">{{ error }}</p>
+      </template>
     </template>
-  </Dialog>
-  <Sheet v-else open :title="title[props.mode]" @update:open="!busy && emit('close')">
-    <AsyncState v-if="state" :state="state" @retry="retry++" />
-    <template v-else>
-      <ChatRoomSettings
-        v-if="room && details"
-        :room="room"
-        :actor="actor"
-        :details="details"
-        :order="order"
-        :busy="busy"
-        @apply="manage"
-        @jump="emit('jump', $event)"
-      />
-      <ChatMentionsEditor
-        v-else-if="props.mode === 'mentions' || mode === 'edit'"
-        v-model:body="body"
-        :editing="mode === 'edit'"
-        :people="people"
-        :chosen="chosen"
-        :message="message"
-        :busy="busy"
-        @toggle="toggle"
-        @save-edit="
-          message?.content_version &&
-          update({ action: 'edit', body, people: chosen, version: message.content_version })
-        "
-        @apply-mentions="emit('mention', checkedMentions(chosen, people))"
-      />
-      <ChatMessageActions
-        v-else-if="message"
-        :message="message"
-        :actor="actor"
-        :mode="mode"
-        :pinned="pinned"
-        :can-pin="Boolean(pins && message.can_moderate)"
-        :busy="busy"
-        @start-edit="startEdit"
-        @set-mode="mode = $event"
-        @update="update"
-      />
-      <p v-if="error" role="alert" class="mt-4 text-destructive">{{ error }}</p>
+  </UModal>
+  <USlideover
+    v-else
+    :open="true"
+    :title="title[props.mode]"
+    :dismissible="!busy"
+    :ui="{
+      content:
+        'w-[min(26rem,100%)] max-w-[26rem] border-l pt-[max(1.25rem,env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)]',
+      header: 'surface-hero tone-blue border-b border-hairline px-5 pb-4',
+      body: 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-5',
+    }"
+    @update:open="!$event && !busy && emit('close')"
+  >
+    <template #body>
+      <AsyncState v-if="state" :state="state" @retry="retry++" />
+      <template v-else>
+        <ChatRoomSettings
+          v-if="room && details"
+          :room="room"
+          :actor="actor"
+          :details="details"
+          :order="order"
+          :busy="busy"
+          @apply="manage"
+          @jump="emit('jump', $event)"
+        />
+        <ChatMentionsEditor
+          v-else-if="props.mode === 'mentions' || mode === 'edit'"
+          v-model:body="body"
+          :editing="mode === 'edit'"
+          :people="people"
+          :chosen="chosen"
+          :message="message"
+          :busy="busy"
+          @toggle="toggle"
+          @save-edit="
+            message?.content_version &&
+            update({ action: 'edit', body, people: chosen, version: message.content_version })
+          "
+          @apply-mentions="emit('mention', checkedMentions(chosen, people))"
+        />
+        <ChatMessageActions
+          v-else-if="message"
+          :message="message"
+          :actor="actor"
+          :mode="mode"
+          :pinned="pinned"
+          :can-pin="Boolean(pins && message.can_moderate)"
+          :busy="busy"
+          @start-edit="startEdit"
+          @set-mode="mode = $event"
+          @update="update"
+        />
+        <p v-if="error" role="alert" class="mt-4 text-destructive">{{ error }}</p>
+      </template>
     </template>
-  </Sheet>
+  </USlideover>
 </template>

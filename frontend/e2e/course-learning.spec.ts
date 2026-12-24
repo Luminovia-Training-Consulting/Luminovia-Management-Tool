@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
+import { selectUiOption } from './helpers/select'
 
 test('course directory, scoped roster correction, log signature and readiness links', async ({ page }) => {
   page.setDefaultTimeout(10000)
@@ -307,9 +308,13 @@ test('course directory, scoped roster correction, log signature and readiness li
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
   await page.goto('/lms')
   await page.getByRole('link', { name: 'Unterricht', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Termin', exact: true }).selectOption(actor)
+  await selectUiOption(
+    page,
+    page.getByRole('combobox', { name: 'Termin', exact: true }),
+    /07\.06\.2024.*10:00.*12:00/,
+  )
   await click('Korrigieren')
-  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('excused')
+  await selectUiOption(page, page.getByRole('combobox', { name: 'Status', exact: true }), 'Entschuldigt')
   await page.getByLabel('Korrekturgrund').fill('Entschuldigung erhalten')
   await click('Anwesenheit speichern')
   await expect(page.getByRole('group').filter({ hasText: 'Kim Beispiel' })).toContainText('Entschuldigt')

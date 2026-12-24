@@ -1,16 +1,9 @@
 <script setup lang="ts">
-import { Check, Copy } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import ApiOperationRow from '~/components/molecules/ApiOperationRow.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import EmptyState from '~/components/ui/EmptyState.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import {
   buildApiCurlSnippet,
   buildApiFetchSnippet,
@@ -21,6 +14,7 @@ import {
   type ExplorerExecutionResult,
 } from '~/lib/developer-api'
 import { deCollator } from '~/lib/format-cache'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 
 const props = withDefaults(
   defineProps<{
@@ -86,10 +80,20 @@ const tags = computed(() =>
   [...new Set(props.operations.map((op) => op.tag))].sort((a, b) => deCollator.compare(a, b)),
 )
 
+const tagItems = computed(() => [
+  selectItem('Alle Gruppen', ''),
+  ...tags.value.map((tag) => selectItem(tag, tag)),
+])
+
 const availableMethods = computed(() => {
   const present = new Set(props.operations.map((op) => op.method))
   return HTTP_METHODS.filter((method) => present.has(method))
 })
+
+const methodItems = computed(() => [
+  selectItem('Alle Methoden', ''),
+  ...availableMethods.value.map((method) => selectItem(method.toUpperCase(), method)),
+])
 
 const filtered = computed(() => {
   const term = search.value.trim().toLocaleLowerCase('de')
@@ -306,29 +310,38 @@ function resultSummary(entry: ExplorerExecutionResult) {
         class="w-full sm:min-w-60 sm:flex-1"
       />
       <FieldLabel label="Gruppe" class="w-full sm:w-auto sm:min-w-48">
-        <Select v-model="selectedTag" aria-label="API-Gruppe filtern">
-          <option value="">Alle Gruppen</option>
-          <option v-for="tag in tags" :key="tag" :value="tag">{{ tag }}</option>
-        </Select>
+        <USelect
+          :model-value="toSelectValue(selectedTag)"
+          :items="tagItems"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+          aria-label="API-Gruppe filtern"
+          @update:model-value="selectedTag = fromSelectValue($event)"
+        />
       </FieldLabel>
       <FieldLabel label="Methode" class="w-full sm:w-auto sm:min-w-36">
-        <Select v-model="selectedMethod" aria-label="HTTP-Methode filtern">
-          <option value="">Alle Methoden</option>
-          <option v-for="method in availableMethods" :key="method" :value="method">
-            {{ method.toUpperCase() }}
-          </option>
-        </Select>
+        <USelect
+          :model-value="toSelectValue(selectedMethod)"
+          :items="methodItems"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+          aria-label="HTTP-Methode filtern"
+          @update:model-value="selectedMethod = fromSelectValue($event)"
+        />
       </FieldLabel>
-      <Button
+      <UButton
         v-if="hasActiveFilters"
         type="button"
         size="sm"
+        color="neutral"
         variant="ghost"
-        shape="pill"
+        class="rounded-full"
         @click="resetFilters"
       >
         Filter zurücksetzen
-      </Button>
+      </UButton>
     </div>
 
     <p class="text-xs text-muted-foreground tabular-nums" aria-live="polite">
@@ -343,7 +356,7 @@ function resultSummary(entry: ExplorerExecutionResult) {
       </template>
     </p>
 
-    <EmptyState v-if="!filtered.length" message="Keine passenden API-Operationen gefunden." />
+    <UEmpty v-if="!filtered.length" description="Keine passenden API-Operationen gefunden." role="status" />
 
     <div v-else class="grid min-w-0 gap-3">
       <ApiOperationRow
@@ -364,11 +377,11 @@ function resultSummary(entry: ExplorerExecutionResult) {
                 :label="`${param.name} * (Pfad)`"
                 :hint="param.description"
               >
-                <Input
+                <UInput
                   :model-value="getPathValue(operation.id, param.name)"
                   :placeholder="param.name"
                   required
-                  @update:model-value="setPathValue(operation.id, param.name, $event)"
+                  @update:model-value="setPathValue(operation.id, param.name, String($event ?? ''))"
                 />
               </FieldLabel>
             </div>
@@ -379,68 +392,81 @@ function resultSummary(entry: ExplorerExecutionResult) {
                 :label="param.required ? `${param.name} *` : param.name"
                 :hint="param.description"
               >
-                <Input
+                <UInput
                   :model-value="getQueryValue(operation.id, param.name)"
                   :placeholder="param.name"
-                  @update:model-value="setQueryValue(operation.id, param.name, $event)"
+                  @update:model-value="setQueryValue(operation.id, param.name, String($event ?? ''))"
                 />
               </FieldLabel>
             </div>
             <FieldLabel v-else label="Query-Parameter" hint="Optional im Format key=value&weitere=wert">
-              <Input
+              <UInput
                 :model-value="getExtraQuery(operation.id)"
                 placeholder="limit=10"
-                @update:model-value="setExtraQuery(operation.id, $event)"
+                @update:model-value="setExtraQuery(operation.id, String($event ?? ''))"
               />
             </FieldLabel>
 
             <div v-if="supportsBody(operation)" class="grid gap-1.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-sm font-medium">JSON-Body</span>
-                <Button
+                <UButton
                   type="button"
                   size="sm"
+                  color="neutral"
                   variant="ghost"
-                  shape="pill"
+                  class="rounded-full"
                   @click="generateBodySample(operation)"
                 >
                   Beispiel generieren
-                </Button>
+                </UButton>
               </div>
-              <Textarea
+              <UTextarea
                 :model-value="getBodyDraft(operation.id)"
                 placeholder="{}"
                 aria-label="JSON-Body"
                 class="font-mono text-xs"
-                @update:model-value="setBodyDraft(operation.id, $event)"
+                @update:model-value="setBodyDraft(operation.id, String($event ?? ''))"
               />
             </div>
 
-            <Alert v-if="localErrors[operation.id]" tone="destructive" role="alert">
-              {{ localErrors[operation.id] }}
-            </Alert>
+            <UAlert
+              v-if="localErrors[operation.id]"
+              color="error"
+              variant="subtle"
+              role="alert"
+              :description="localErrors[operation.id]"
+            />
 
             <div class="flex flex-wrap items-center gap-2">
-              <Button type="submit" shape="pill" :disabled="Boolean(busy[operation.id])">
+              <UButton
+                type="submit"
+                color="primary"
+                variant="solid"
+                class="rounded-full"
+                :disabled="Boolean(busy[operation.id])"
+              >
                 {{ busy[operation.id] ? 'Wird ausgeführt…' : 'Anfrage senden' }}
-              </Button>
+              </UButton>
             </div>
 
             <div v-if="result[operation.id]" class="grid min-w-0 gap-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <Alert
+                <UAlert
                   class="flex-1"
-                  :tone="result[operation.id]!.ok ? 'success' : 'destructive'"
+                  :color="result[operation.id]!.ok ? 'success' : 'error'"
+                  variant="subtle"
                   :role="result[operation.id]!.ok ? 'status' : 'alert'"
-                >
-                  {{ resultSummary(result[operation.id]!) }}
-                </Alert>
-                <Button
+                  :description="resultSummary(result[operation.id]!)"
+                />
+                <UButton
                   v-if="result[operation.id]!.json !== undefined || result[operation.id]!.text"
                   type="button"
                   size="sm"
+                  color="neutral"
                   variant="ghost"
-                  shape="pill"
+                  class="rounded-full"
+                  :icon="copiedState === `resp:${operation.id}` ? 'i-lucide-check' : 'i-lucide-copy'"
                   @click="
                     copyText(
                       `resp:${operation.id}`,
@@ -450,10 +476,8 @@ function resultSummary(entry: ExplorerExecutionResult) {
                     )
                   "
                 >
-                  <Check v-if="copiedState === `resp:${operation.id}`" class="size-3.5" aria-hidden="true" />
-                  <Copy v-else class="size-3.5" aria-hidden="true" />
                   {{ copiedState === `resp:${operation.id}` ? 'Antwort kopiert' : 'Antwort kopieren' }}
-                </Button>
+                </UButton>
               </div>
               <div
                 v-if="responseHeaderEntries(result[operation.id]!).length"
@@ -487,9 +511,15 @@ function resultSummary(entry: ExplorerExecutionResult) {
         </template>
       </ApiOperationRow>
       <div v-if="filtered.length > visibleLimit" class="flex justify-center pt-2">
-        <Button type="button" variant="outline" shape="pill" @click="visibleLimit += PAGE_SIZE">
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          @click="visibleLimit += PAGE_SIZE"
+        >
           Weitere anzeigen ({{ filtered.length - visibleLimit }} verbleibend)
-        </Button>
+        </UButton>
       </div>
     </div>
   </section>

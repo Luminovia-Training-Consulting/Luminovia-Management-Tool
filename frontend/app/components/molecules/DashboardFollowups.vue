@@ -1,28 +1,31 @@
 <script setup lang="ts">
-import { ArrowRight, ListChecks } from 'lucide-vue-next'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
 import type { Dashboard } from '~/lib/dashboard'
+import { portalCardClass } from '~/lib/tones'
 defineProps<{ counts: NonNullable<Dashboard['management']>; company: boolean }>()
 const statTones = ['tone-peach', 'tone-yellow', 'tone-pink'] as const
 </script>
 <template>
-  <Card accent="pink" class="rounded-2xl">
+  <UCard :class="portalCardClass({ accent: 'pink' })">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
         <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
-          <ListChecks class="size-5" aria-hidden="true" />
+          <UIcon name="i-lucide-list-checks" class="size-5" aria-hidden="true" />
         </span>
         <h2 class="font-display text-lg font-semibold tracking-tight">Im Blick behalten</h2>
       </div>
-      <Button as-child variant="tinted" shape="pill" size="sm"
-        ><NuxtLink :to="company ? '/courses' : '/job-board'"
-          >{{ company ? 'Kurse verwalten' : 'Aufträge verwalten' }}
-          <ArrowRight aria-hidden="true" /></NuxtLink
-      ></Button>
+      <UButton
+        :to="company ? '/courses' : '/job-board'"
+        color="primary"
+        variant="soft"
+        size="sm"
+        trailing-icon="i-lucide-arrow-right"
+        class="rounded-full"
+      >
+        {{ company ? 'Kurse verwalten' : 'Aufträge verwalten' }}
+      </UButton>
     </div>
-    <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-      <div
+    <ul class="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+      <li
         v-for="(row, index) in [
           { label: 'Entwürfe', count: counts.drafts, to: company ? '/courses' : '/job-board' },
           { label: 'Nächste 14 Tage', count: counts.upcoming, to: '/calendar' },
@@ -40,10 +43,10 @@ const statTones = ['tone-peach', 'tone-yellow', 'tone-pink'] as const
           :to="row.to"
           class="flex items-center justify-between gap-2 rounded-xl px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <dt class="font-medium text-muted-foreground">{{ row.label }}</dt>
-          <dd class="font-display text-xl font-bold text-tone tabular-nums">{{ row.count }}</dd>
+          <span class="font-medium text-muted-foreground">{{ row.label }}</span>
+          <span class="font-display text-xl font-bold text-tone tabular-nums">{{ row.count }}</span>
         </NuxtLink>
-      </div>
-    </dl>
-  </Card>
+      </li>
+    </ul>
+  </UCard>
 </template>

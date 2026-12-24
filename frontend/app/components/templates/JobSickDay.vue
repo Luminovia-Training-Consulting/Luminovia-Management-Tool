@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { readAllocation, type Allocation } from '~/lib/orders'
 import { reportIllness, teachingDays } from '~/lib/job-sick-day'
-import Button from '~/components/ui/Button.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Select from '~/components/ui/Select.vue'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
+import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ assignment: Allocation; zone: string }>()
 const emit = defineEmits<{ released: [] }>()
@@ -19,6 +18,10 @@ const { data, error, run, state, retry, busy } = useScopedAction(
     return { assignment: current, days: teachingDays(current, props.zone) }
   },
 )
+const dayItems = computed<PortalSelectItem[]>(() => [
+  selectItem('Bitte auswählen', ''),
+  ...(data.value?.days.map((item) => selectItem(item.label, item.date)) ?? []),
+])
 watch(data, () => {
   day.value = ''
 })
@@ -33,7 +36,7 @@ function confirm() {
 }
 </script>
 <template>
-  <Disclosure
+  <PortalDisclosure
     :open="open"
     label="Für einen Unterrichtstag krankmelden"
     class="rounded-lg text-sm"
@@ -48,17 +51,21 @@ function confirm() {
         übrigen Tage bleiben dir zugeordnet.
       </p>
       <label
-        >Unterrichtstag<Select v-model="day" :disabled="busy"
-          ><option value="">Bitte auswählen</option>
-          <option v-for="item in data.days" :key="item.date" :value="item.date">
-            {{ item.label }}
-          </option></Select
-        ></label
+        >Unterrichtstag<USelect
+          :model-value="toSelectValue(day)"
+          :items="dayItems"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+          :disabled="busy"
+          @update:model-value="day = fromSelectValue($event)"
+      /></label>
+      <UButton color="error" variant="solid" :disabled="busy || !day" @click="confirm"
+        >Krankmeldung bestätigen</UButton
       >
-      <Button variant="destructive" :disabled="busy || !day" @click="confirm">Krankmeldung bestätigen</Button>
       <p v-if="error" role="alert">
         {{ error }} Bei einer laufenden Abrechnung bitte die Kursverwaltung kontaktieren.
       </p>
     </template>
-  </Disclosure>
+  </PortalDisclosure>
 </template>

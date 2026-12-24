@@ -1,9 +1,23 @@
+<script lang="ts">
+import type { Component } from 'vue'
+
+export interface MenuActionItem {
+  key: string
+  label: string
+  icon?: string | Component
+  disabled?: boolean
+  destructive?: boolean
+  separatorBefore?: boolean
+}
+</script>
+
 <script setup lang="ts">
+import type { DropdownMenuItem } from '#ui/types'
 import { computed } from 'vue'
-import { ChevronDown } from 'lucide-vue-next'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
+
+interface MappedDropdownItem extends DropdownMenuItem {
+  legacyIcon?: Component
+}
 
 const props = withDefaults(
   defineProps<{
@@ -36,6 +50,27 @@ const summaryLabel = computed(() => {
   return `${props.count} ausgewählt`
 })
 const showSelectAll = computed(() => props.total === undefined || props.count < props.total)
+
+const dropdownItems = computed<MappedDropdownItem[][]>(() => {
+  const groups: MappedDropdownItem[][] = []
+  let current: MappedDropdownItem[] = []
+  for (const item of props.items) {
+    if (item.separatorBefore && current.length) {
+      groups.push(current)
+      current = []
+    }
+    const entry: MappedDropdownItem = {
+      label: item.label,
+      disabled: item.disabled,
+      ...(item.destructive ? { color: 'error' as const } : {}),
+      ...(typeof item.icon === 'string' ? { icon: item.icon } : item.icon ? { legacyIcon: item.icon } : {}),
+      onSelect: () => emit('action', item.key),
+    }
+    current.push(entry)
+  }
+  if (current.length) groups.push(current)
+  return groups
+})
 </script>
 
 <template>
@@ -47,55 +82,70 @@ const showSelectAll = computed(() => props.total === undefined || props.count < 
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <Badge variant="default" class="tabular-nums">{{ props.count }}</Badge>
+        <UBadge color="primary" variant="subtle" class="tabular-nums">{{ props.count }}</UBadge>
         <span class="text-sm font-medium text-foreground tabular-nums">{{ summaryLabel }}</span>
         <slot />
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <Button
+        <UButton
           v-if="showSelectAll"
           type="button"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="props.busy || props.total === 0"
           @click="emit('selectAll')"
         >
           Alle auswählen
-        </Button>
-        <Button
+        </UButton>
+        <UButton
           v-if="props.count > 0"
           type="button"
+          color="neutral"
           variant="ghost"
           size="sm"
-          shape="pill"
+          class="rounded-full"
           :disabled="props.busy"
           @click="emit('clear')"
         >
           Auswahl aufheben
-        </Button>
+        </UButton>
         <slot name="actions" />
-        <DropdownMenu
+        <UDropdownMenu
           v-if="props.items.length"
-          :items="props.items"
-          align="end"
-          side="top"
-          @select="emit('action', $event)"
+          :items="dropdownItems"
+          :content="{ align: 'end', side: 'top', sideOffset: 6 }"
         >
-          <template #trigger>
-            <Button
-              type="button"
-              variant="default"
-              size="sm"
-              shape="pill"
-              :disabled="props.busy || props.count === 0"
-              :aria-busy="props.busy || undefined"
-            >
-              <span>{{ props.actionsLabel }}</span>
-              <ChevronDown aria-hidden="true" />
-            </Button>
+          <UButton
+            type="button"
+            color="primary"
+            variant="solid"
+            size="sm"
+            class="rounded-full"
+            trailing-icon="i-lucide-chevron-down"
+            :disabled="props.busy || props.count === 0"
+            :aria-busy="props.busy || undefined"
+          >
+            {{ props.actionsLabel }}
+          </UButton>
+          <template #item-leading="{ item }">
+            <UIcon
+              v-if="item.icon"
+              :name="item.icon"
+              class="size-4 shrink-0"
+              :class="item.color === 'error' ? 'text-danger' : 'text-muted-foreground'"
+              aria-hidden="true"
+            />
+            <component
+              :is="item.legacyIcon"
+              v-else-if="item.legacyIcon"
+              class="size-4 shrink-0"
+              :class="item.color === 'error' ? 'text-danger' : 'text-muted-foreground'"
+              aria-hidden="true"
+            />
           </template>
-        </DropdownMenu>
+        </UDropdownMenu>
       </div>
     </div>
   </div>

@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
-import Select from '~/components/ui/Select.vue'
 import type { Review, Certificate } from '~/lib/profile-evidence'
+import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
 const props = defineProps<{
   review?: Review
   options: Certificate[]
@@ -19,6 +16,16 @@ defineEmits<{ save: [version: string | null]; load: []; retry: []; remove: [] }>
 const removing = ref(false)
 const version = ref('')
 const selected = computed(() => props.options.find((file) => file.version_id === version.value))
+const optionItems = computed(() => [
+  selectItem('Bitte auswählen', ''),
+  ...props.options.map((file) =>
+    selectItem(
+      `${file.name} · Version ${file.version}`,
+      file.version_id,
+      file.version_id === props.review?.evidence?.version_id,
+    ),
+  ),
+])
 const consent = ref(false)
 watch(version, () => {
   consent.value = false
@@ -38,12 +45,18 @@ watch(
   >
     <p v-if="busy" role="status" class="text-muted-foreground">Bitte warten …</p>
     <div v-if="error" class="grid justify-items-start gap-2">
-      <Alert tone="destructive" class="w-full">{{ error }}</Alert>
-      <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="$emit('retry')"
-        >Neu laden</Button
+      <UAlert color="error" variant="subtle" role="alert" class="w-full" :description="error" />
+      <UButton
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="rounded-full"
+        :disabled="busy"
+        @click="$emit('retry')"
+        >Neu laden</UButton
       >
     </div>
-    <Alert v-if="notice" tone="info">{{ notice }}</Alert>
+    <UAlert v-if="notice" color="info" variant="subtle" role="status" :description="notice" />
     <template v-if="review">
       <template v-if="review.evidence">
         <p class="wrap-anywhere">Freigegeben <strong>{{ review.evidence.name }}</strong></p>
@@ -51,31 +64,29 @@ watch(
           Das Zurückziehen beendet den Zugriff auf den Beleg. Bestätigungen und angenommene Aufträge bleiben
           bestehen.
         </p>
-        <Button
-          class="justify-self-start"
+        <UButton
+          class="justify-self-start rounded-full"
+          color="neutral"
           variant="outline"
           size="sm"
-          shape="pill"
           :disabled="busy"
           @click="$emit('save', null)"
-          >Freigabe zurückziehen</Button
+          >Freigabe zurückziehen</UButton
         >
       </template>
       <p v-else class="text-muted-foreground">Kein Nachweis freigegeben.</p>
       <template v-if="!archived">
         <label v-if="options.length" class="grid min-w-0 gap-1 text-sm font-medium">
           Zertifikatsversion
-          <Select v-model="version" class="min-w-0" :disabled="busy">
-            <option value="">Bitte auswählen</option>
-            <option
-              v-for="file in options"
-              :key="file.version_id"
-              :value="file.version_id"
-              :disabled="file.version_id === review.evidence?.version_id"
-            >
-              {{ file.name }} · Version {{ file.version }}
-            </option>
-          </Select>
+          <USelect
+            :model-value="toSelectValue(version)"
+            :items="optionItems"
+            value-key="value"
+            label-key="label"
+            class="w-full min-w-0"
+            :disabled="busy"
+            @update:model-value="version = fromSelectValue($event)"
+          />
         </label>
         <p v-else-if="!busy && !error" class="text-muted-foreground">
           Lade zuerst einen Qualifikationsnachweis hoch.
@@ -84,35 +95,52 @@ watch(
         <template v-if="selected">
           <p class="wrap-anywhere tabular-nums">{{ selected.name }} · Version {{ selected.version }}</p>
           <code class="wrap-anywhere text-xs">SHA-256 {{ selected.sha256 }}</code>
-          <Checkbox v-model="consent" :disabled="busy" class="whitespace-normal text-left">
-            Ich gebe diese Version für die Prüfung durch das berechtigte Management frei.
-          </Checkbox>
-          <Button
-            class="justify-self-start"
-            shape="pill"
+          <UCheckbox
+            :model-value="consent"
+            :disabled="busy"
+            label="Ich gebe diese Version für die Prüfung durch das berechtigte Management frei."
+            class="whitespace-normal text-left"
+            @update:model-value="consent = $event === true"
+          />
+          <UButton
+            class="justify-self-start rounded-full"
+            color="primary"
+            variant="solid"
             :disabled="busy || !consent"
             @click="$emit('save', selected.version_id)"
-            >Version freigeben</Button
+            >Version freigeben</UButton
           >
         </template>
       </template>
-      <Button
+      <UButton
         v-if="!review.verified && !removing"
-        class="justify-self-start"
+        class="justify-self-start rounded-full"
+        color="neutral"
         variant="ghost"
         size="sm"
-        shape="pill"
         :disabled="busy"
         @click="removing = true"
-        >Thema entfernen</Button
+        >Thema entfernen</UButton
       >
       <div v-else-if="!review.verified" class="flex flex-wrap gap-2">
         <p class="w-full">Dieses Thema einschließlich seiner Belegfreigabe aus deinem Profil entfernen?</p>
-        <Button size="sm" shape="pill" variant="destructive" :disabled="busy" @click="$emit('remove')"
-          >Entfernen</Button
+        <UButton
+          size="sm"
+          color="error"
+          variant="solid"
+          class="rounded-full"
+          :disabled="busy"
+          @click="$emit('remove')"
+          >Entfernen</UButton
         >
-        <Button size="sm" shape="pill" variant="outline" :disabled="busy" @click="removing = false"
-          >Abbrechen</Button
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy"
+          @click="removing = false"
+          >Abbrechen</UButton
         >
       </div>
     </template>

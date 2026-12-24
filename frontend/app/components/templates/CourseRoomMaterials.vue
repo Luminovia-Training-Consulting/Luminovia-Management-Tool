@@ -1,13 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { RefreshCw } from 'lucide-vue-next'
 import CourseResourceList from '~/components/organisms/CourseResourceList.vue'
 import CourseMaterialShareForm from '~/components/organisms/CourseMaterialShareForm.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import { toneAt } from '~/lib/tones'
+import { portalCardClass, toneAt } from '~/lib/tones'
 import { courseFailure } from '~/lib/course-library'
 import { uploadFailure } from '~/lib/document-upload'
 import {
@@ -145,17 +141,19 @@ async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'sha
 </script>
 
 <template>
-  <Alert v-if="!workspace.lms && !workspace.academy" tone="info">
-    Das LMS ist für diesen Kurs deaktiviert. Hier siehst du die für dich freigegebenen Kursmaterialien.
-  </Alert>
-  <Alert v-if="busy" tone="info">Anfrage wird verarbeitet …</Alert>
-  <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+  <UAlert
+    v-if="!workspace.lms && !workspace.academy"
+    color="info"
+    variant="subtle"
+    description="Das LMS ist für diesen Kurs deaktiviert. Hier siehst du die für dich freigegebenen Kursmaterialien."
+  />
+  <UAlert v-if="busy" color="info" variant="subtle" role="status" description="Anfrage wird verarbeitet …" />
+  <UAlert v-if="error" color="error" variant="subtle" role="alert" :description="error" />
   <AsyncState v-if="!groups.length" state="empty" message="Keine Kursmaterialien freigegeben." />
-  <Card
+  <UCard
     v-for="(group, index) in groups"
     :key="group.title"
-    :accent="toneAt(index)"
-    class="min-w-0 rounded-2xl"
+    :class="[portalCardClass({ accent: toneAt(index) }), 'min-w-0']"
   >
     <CourseResourceList
       v-bind="group"
@@ -171,11 +169,14 @@ async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'sha
       @ack="execute('resource_acknowledge', $event)"
       @remove="execute('resource_remove', $event)"
     />
-  </Card>
-  <Alert v-if="mayShare(workspace) && !company" tone="info">
-    Für Materialfreigaben muss der Durchführung eine Firma zugeordnet sein.
-  </Alert>
-  <Card v-if="mayShare(workspace) && company" accent="mint" class="min-w-0 rounded-2xl">
+  </UCard>
+  <UAlert
+    v-if="mayShare(workspace) && !company"
+    color="info"
+    variant="subtle"
+    description="Für Materialfreigaben muss der Durchführung eine Firma zugeordnet sein."
+  />
+  <UCard v-if="mayShare(workspace) && company" :class="[portalCardClass({ accent: 'mint' }), 'min-w-0']">
     <CourseMaterialShareForm
       v-model:chosen="chosen"
       v-model:audience="audience"
@@ -188,9 +189,15 @@ async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'sha
       @select="select"
       @submit="execute('share')"
     />
-  </Card>
-  <Button variant="tinted" shape="pill" class="justify-self-start" :disabled="busy" @click="$emit('refresh')">
-    <RefreshCw aria-hidden="true" />
+  </UCard>
+  <UButton
+    color="primary"
+    variant="soft"
+    icon="i-lucide-refresh-cw"
+    class="justify-self-start rounded-full"
+    :disabled="busy"
+    @click="$emit('refresh')"
+  >
     Materialien aktualisieren
-  </Button>
+  </UButton>
 </template>

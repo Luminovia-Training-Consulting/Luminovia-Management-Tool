@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { GraduationCap } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -7,20 +6,30 @@ import { useCourseQuery } from '~/composables/useCourseQuery'
 import { readGrades, markText, changeGrade, exportGrades, type GradeChange } from '~/lib/course-gradebook'
 import type { CourseWorkspace } from '~/lib/course-workspace'
 import { downloadCsv } from '~/lib/csv-export'
+import { fromSelectValue, selectItem, toSelectValue, type PortalSelectItem } from '~/lib/select-items'
+import { portalCardClass } from '~/lib/tones'
 import CourseGradeRow from '~/components/organisms/CourseGradeRow.vue'
 import CourseGradePolicy from '~/components/organisms/CourseGradePolicy.vue'
 const CourseGradeHistory = defineAsyncComponent(() => import('./CourseGradeHistory.vue'))
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import Select from '~/components/ui/Select.vue'
 const props = defineProps<{ room: CourseWorkspace }>()
 const offset = ref(0)
 const open = ref(false)
 const search = ref('')
 const gradeFilter = ref<'all' | 'published' | 'open' | 'passed' | 'failed'>('all')
+function onGradeFilterChange(next: unknown) {
+  const normalized = fromSelectValue(next)
+  if (
+    normalized === 'all' ||
+    normalized === 'published' ||
+    normalized === 'open' ||
+    normalized === 'passed' ||
+    normalized === 'failed'
+  ) {
+    gradeFilter.value = normalized
+  }
+}
 const { value, status, reload, busy, notice, warning, save, transfer, transferError } = useCourseQuery(
   () => (open.value ? `${props.room.id}:${String(offset.value)}` : ''),
   (ctx) => readGrades(ctx, props.room, offset.value),
@@ -82,21 +91,31 @@ function bulkPublish() {
     if (failed > 0) throw new Error('bulk_publish_partial')
   }, `${targets.length} Noten veröffentlicht.`)
 }
+const gradeFilterItems = computed<PortalSelectItem[]>(() => [
+  selectItem(`Alle (${value.value?.learners.length ?? 0})`, 'all'),
+  selectItem('Veröffentlicht', 'published'),
+  selectItem('Offen', 'open'),
+  selectItem('Bestanden', 'passed'),
+  selectItem('Nicht bestanden', 'failed'),
+])
 </script>
 <template>
-  <Card accent="yellow" class="grid min-w-0 gap-3 rounded-2xl p-4 wrap-anywhere">
+  <UCard
+    :class="[portalCardClass({ accent: 'yellow' }), 'min-w-0 wrap-anywhere']"
+    :ui="{ body: 'grid min-w-0 gap-3 p-4' }"
+  >
     <h3 class="font-display flex items-center gap-2 font-semibold">
-      <GraduationCap class="size-4 text-tone" aria-hidden="true" />
+      <UIcon name="i-lucide-graduation-cap" class="size-4 text-tone" aria-hidden="true" />
       Bewertungen zum Wissenscheck
     </h3>
-    <Button
+    <UButton
+      color="neutral"
       variant="outline"
-      shape="pill"
-      class="justify-self-start"
+      class="justify-self-start rounded-full"
       :aria-expanded="open"
       :disabled="busy"
       @click="open = !open"
-      >{{ open ? 'Bewertungen schließen' : 'Bewertungen öffnen' }}</Button
+      >{{ open ? 'Bewertungen schließen' : 'Bewertungen öffnen' }}</UButton
     >
     <template v-if="open">
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
@@ -111,16 +130,17 @@ function bulkPublish() {
             @change="change"
           />
           <div class="flex flex-wrap items-center gap-2">
-            <Button
+            <UButton
               v-if="value.can_manage && room.writable && value.policy && publishableLearners.length"
-              variant="tinted"
-              shape="pill"
+              color="primary"
+              variant="soft"
               size="sm"
+              class="rounded-full"
               :disabled="busy"
               @click="bulkPublish"
             >
               Alle offenen Ergebnisse veröffentlichen ({{ publishableLearners.length }})
-            </Button>
+            </UButton>
             <ExportButton
               format="csv"
               class="justify-self-start"
@@ -141,15 +161,22 @@ function bulkPublish() {
               label="Teilnehmende durchsuchen"
               placeholder="Name oder Bewertung suchen"
             />
-            <Select v-model="gradeFilter" aria-label="Bewertungsstatus filtern">
-              <option value="all">Alle ({{ value.learners.length }})</option>
-              <option value="published">Veröffentlicht</option>
-              <option value="open">Offen</option>
-              <option value="passed">Bestanden</option>
-              <option value="failed">Nicht bestanden</option>
-            </Select>
+            <USelect
+              :model-value="toSelectValue(gradeFilter)"
+              :items="gradeFilterItems"
+              value-key="value"
+              label-key="label"
+              aria-label="Bewertungsstatus filtern"
+              @update:model-value="onGradeFilterChange"
+            />
           </div>
-          <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>
+          <UAlert
+            v-if="transferError"
+            color="error"
+            variant="subtle"
+            role="alert"
+            :description="transferError"
+          />
           <AsyncState
             v-if="!value.learners.length"
             state="empty"
@@ -175,14 +202,22 @@ function bulkPublish() {
             aria-label="Notenseiten"
             class="flex flex-wrap items-center justify-between gap-2"
           >
-            <Button variant="outline" shape="pill" :disabled="!offset" @click="offset -= 20">Zurück</Button>
-            Seite {{ offset / 20 + 1 }}
-            <Button
+            <UButton
+              color="neutral"
               variant="outline"
-              shape="pill"
+              class="rounded-full"
+              :disabled="!offset"
+              @click="offset -= 20"
+              >Zurück</UButton
+            >
+            Seite {{ offset / 20 + 1 }}
+            <UButton
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
               :disabled="offset + 20 >= value.total"
               @click="offset += 20"
-              >Weiter</Button
+              >Weiter</UButton
             >
           </nav>
         </template>
@@ -193,5 +228,5 @@ function bulkPublish() {
         <AsyncState v-else state="empty" message="Noch keine Bewertung veröffentlicht." />
       </fieldset>
     </template>
-  </Card>
+  </UCard>
 </template>

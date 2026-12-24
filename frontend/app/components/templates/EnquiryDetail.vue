@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import { ArrowLeft, Check, Copy, UserCheck } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRouter } from '#app'
-import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import EnquiryInfo from '~/components/organisms/EnquiryInfo.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
+import { portalCardClass } from '~/lib/tones'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -198,18 +194,35 @@ async function submit() {
       :description="item?.payload.company_name"
     >
       <template #actions>
-        <Button v-if="item" variant="outline" shape="pill" @click="copySummary">
-          <Check v-if="copiedSummary" aria-hidden="true" />
-          <Copy v-else aria-hidden="true" />
+        <UButton
+          v-if="item"
+          color="neutral"
+          variant="outline"
+          :icon="copiedSummary ? 'i-lucide-check' : 'i-lucide-copy'"
+          class="rounded-full"
+          @click="copySummary"
+        >
           {{ copiedSummary ? 'Zusammenfassung kopiert' : 'Zusammenfassung kopieren' }}
-        </Button>
-        <Button as-child variant="outline" shape="pill">
-          <RouterLink to="/enquiries"><ArrowLeft aria-hidden="true" />Alle Anfragen</RouterLink>
-        </Button>
+        </UButton>
+        <UButton
+          to="/enquiries"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-arrow-left"
+          class="rounded-full"
+        >
+          Alle Anfragen
+        </UButton>
       </template>
     </PageHeader>
-    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-    <Alert v-if="failure && !editing" tone="destructive">{{ failure.text }}</Alert>
+    <UAlert v-if="notice" color="success" variant="soft" role="status" :description="notice" />
+    <UAlert
+      v-if="failure && !editing"
+      color="error"
+      variant="soft"
+      role="alert"
+      :description="failure.text"
+    />
     <AsyncState
       v-if="!online"
       state="unavailable"
@@ -220,40 +233,55 @@ async function submit() {
     <template v-else>
       <div class="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
         <EnquiryInfo :item="item" :directory="directory" />
-        <Card accent="peach" class="grid gap-2 rounded-2xl xl:sticky xl:top-20">
+        <UCard
+          :class="[portalCardClass({ accent: 'peach' }), 'rounded-2xl xl:sticky xl:top-20']"
+          :ui="{ body: 'grid gap-2' }"
+        >
           <h3 class="mb-1 font-display text-lg font-bold tracking-tight">Anfrage bearbeiten</h3>
-          <Button v-if="canAssignSelf" shape="pill" variant="tinted" :disabled="busy" @click="assignSelf">
-            <UserCheck class="size-4" aria-hidden="true" />
+          <UButton
+            v-if="canAssignSelf"
+            color="primary"
+            variant="soft"
+            icon="i-lucide-user-check"
+            class="rounded-full"
+            :disabled="busy"
+            @click="assignSelf"
+          >
             Mir zuweisen
-          </Button>
-          <Button
+          </UButton>
+          <UButton
             v-for="action in permittedActions(item, directory, canPlan)"
             :key="action"
-            shape="pill"
-            :variant="action === 'convert' ? 'brand' : 'outline'"
+            :color="action === 'convert' ? 'primary' : 'neutral'"
+            :variant="action === 'convert' ? 'solid' : 'outline'"
+            :class="[
+              'rounded-full',
+              action === 'convert' &&
+                'bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110',
+            ]"
             :disabled="busy"
             @click="open(item, action)"
-            >{{ choices[action] }}</Button
+            >{{ choices[action] }}</UButton
           >
           <div class="mt-2 grid gap-1.5 border-t border-hairline/70 pt-3">
             <span class="text-xs font-medium text-muted-foreground">Notiz-Vorlagen</span>
             <div class="flex flex-wrap gap-1.5">
-              <Button
+              <UButton
                 v-for="preset in cannedNotes"
                 :key="preset"
                 type="button"
                 size="sm"
-                shape="pill"
+                color="neutral"
                 variant="ghost"
-                class="h-auto justify-start px-2.5 py-1 text-left text-xs whitespace-normal"
+                class="h-auto justify-start rounded-full px-2.5 py-1 text-left text-xs whitespace-normal"
                 :disabled="busy"
                 @click="open(item, 'note', preset)"
               >
                 {{ preset }}
-              </Button>
+              </UButton>
             </div>
           </div>
-        </Card>
+        </UCard>
       </div>
       <EnquiryDecision
         v-if="editing && form"

@@ -1,10 +1,7 @@
 <script setup lang="ts">
-import { Bookmark, BookmarkCheck, BriefcaseBusiness } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import JobRow from '~/components/molecules/JobRow.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
 import type { JobCard, JobCursor, JobError } from '~/lib/jobs'
 
 defineProps<{
@@ -30,15 +27,15 @@ const emit = defineEmits<{
     <header class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="inline-flex items-center gap-2 font-display text-lg font-bold tracking-tight">
         <span class="grid size-8 place-items-center rounded-xl bg-calendar-mint/15 text-calendar-mint">
-          <BriefcaseBusiness class="size-4" aria-hidden="true" />
+          <UIcon name="i-lucide-briefcase-business" class="size-4" aria-hidden="true" />
         </span>
         {{ history ? 'Aufträge mit Verlauf' : 'Offene Aufträge' }}
       </h2>
       <div class="flex flex-wrap items-center gap-2">
-        <Badge v-if="refreshing" variant="secondary" role="status">Wird aktualisiert …</Badge>
-        <Badge v-if="items.length" variant="neutral" class="tabular-nums" aria-live="polite">
+        <UBadge v-if="refreshing" color="neutral" variant="soft" role="status">Wird aktualisiert …</UBadge>
+        <UBadge v-if="items.length" color="neutral" variant="outline" class="tabular-nums" aria-live="polite">
           {{ items.length }} geladen
-        </Badge>
+        </UBadge>
       </div>
     </header>
     <div v-if="items.length" role="list" class="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
@@ -51,13 +48,14 @@ const emit = defineEmits<{
             @select="emit('select', $event)"
           />
         </ul>
-        <Button
+        <UButton
           v-if="showBookmarks"
           type="button"
+          color="neutral"
           variant="ghost"
           size="sm"
-          shape="pill"
-          class="h-7 gap-1 self-end px-2.5 text-xs"
+          :icon="bookmarkedIds?.has(item.id) ? 'i-lucide-bookmark-check' : 'i-lucide-bookmark'"
+          class="h-7 gap-1 self-end rounded-full px-2.5 text-xs"
           :class="bookmarkedIds?.has(item.id) ? 'text-primary' : 'text-muted-foreground'"
           :aria-pressed="Boolean(bookmarkedIds?.has(item.id))"
           :aria-label="
@@ -65,10 +63,8 @@ const emit = defineEmits<{
           "
           @click="emit('toggleBookmark', item)"
         >
-          <BookmarkCheck v-if="bookmarkedIds?.has(item.id)" class="size-3.5" aria-hidden="true" />
-          <Bookmark v-else class="size-3.5" aria-hidden="true" />
           {{ bookmarkedIds?.has(item.id) ? 'Gemerkt' : 'Merken' }}
-        </Button>
+        </UButton>
       </div>
     </div>
     <AsyncState v-if="loading" state="loading" />

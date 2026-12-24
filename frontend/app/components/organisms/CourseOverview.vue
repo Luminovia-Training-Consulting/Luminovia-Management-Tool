@@ -1,25 +1,6 @@
 <script setup lang="ts">
-import {
-  Banknote,
-  Building2,
-  CalendarArrowDown,
-  CalendarRange,
-  Check,
-  ClipboardCheck,
-  Copy,
-  ExternalLink,
-  Globe,
-  ListChecks,
-  MapPin,
-  MessageSquare,
-  Monitor,
-  MoreHorizontal,
-  UserRound,
-} from 'lucide-vue-next'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, defineAsyncComponent, ref } from 'vue'
-import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import { compareScheduleInstants, dateTimeRange } from '../../../shared/courses/dates'
 import {
   courseLecturers,
@@ -28,6 +9,7 @@ import {
   courseTitle,
   showCourseStatusBadge,
   type CourseDetail,
+  type CourseOfferBadge,
 } from '~/lib/course-library'
 import { downloadCourseIcs } from '~/lib/ics-export'
 import { featureAccent } from '~/lib/feature-accents'
@@ -57,6 +39,14 @@ const orderStatuses: Record<string, string> = {
   published: 'Veröffentlicht',
   filled: 'Besetzt',
   archived: 'Archiviert',
+}
+function offerBadgeColor(variant: CourseOfferBadge['variant']): 'success' | 'warning' | 'neutral' {
+  if (variant === 'success') return 'success'
+  if (variant === 'warning') return 'warning'
+  return 'neutral'
+}
+function offerBadgeVariant(variant: CourseOfferBadge['variant']): 'outline' | 'subtle' {
+  return variant === 'outline' ? 'outline' : 'subtle'
 }
 const sessionSpan = computed(() => {
   const [head, ...tail] = props.course.course_sessions
@@ -124,77 +114,112 @@ async function copyCourseSummary() {
   }
 }
 
-const secondaryActions = computed<MenuActionItem[]>(() => [
-  ...(lmsAvailable.value
-    ? [{ key: 'reviews', label: 'Bewertungen & Rückmeldungen', icon: MessageSquare } satisfies MenuActionItem]
-    : []),
-  ...(props.course.course_sessions.length
-    ? [{ key: 'ics', label: 'Termine als ICS', icon: CalendarArrowDown } satisfies MenuActionItem]
-    : []),
-  {
-    key: 'copy',
-    label: copiedSummary.value ? 'Zusammenfassung kopiert' : 'Zusammenfassung kopieren',
-    icon: copiedSummary.value ? Check : Copy,
-  },
-])
-
-function onSecondaryAction(key: string) {
-  if (key === 'reviews') emit('openReviews')
-  else if (key === 'ics') exportCourseIcs()
-  else if (key === 'copy') void copyCourseSummary()
-}
+const secondaryActions = computed<DropdownMenuItem[][]>(() => {
+  const items: DropdownMenuItem[] = [
+    ...(lmsAvailable.value
+      ? [
+          {
+            label: 'Bewertungen & Rückmeldungen',
+            icon: 'i-lucide-message-square',
+            onSelect: () => emit('openReviews'),
+          },
+        ]
+      : []),
+    ...(props.course.course_sessions.length
+      ? [
+          {
+            label: 'Termine als ICS',
+            icon: 'i-lucide-calendar-arrow-down',
+            onSelect: exportCourseIcs,
+          },
+        ]
+      : []),
+    {
+      label: copiedSummary.value ? 'Zusammenfassung kopiert' : 'Zusammenfassung kopieren',
+      icon: copiedSummary.value ? 'i-lucide-check' : 'i-lucide-copy',
+      onSelect: () => {
+        void copyCourseSummary()
+      },
+    },
+  ]
+  return [[{ type: 'label', label: 'Weitere Aktionen' }], items]
+})
 </script>
 
 <template>
   <div class="space-y-5 text-sm wrap-anywhere">
     <div class="flex flex-wrap gap-2 [&>*]:rounded-full [&>*]:px-2.5">
-      <Badge
+      <UBadge
         v-if="showStatus"
-        :variant="course.archived_at ? 'outline' : course.published ? 'success' : 'secondary'"
+        :color="course.archived_at ? 'neutral' : course.published ? 'success' : 'neutral'"
+        :variant="course.archived_at ? 'outline' : 'subtle'"
       >
         {{ statusLabel }}
-      </Badge>
-      <Badge :variant="offer.variant">{{ offer.label }}</Badge>
-      <Badge v-if="course.delivery_type" variant="outline">{{ deliveryLabel }}</Badge>
-      <Badge v-if="course.teaching_language" variant="outline">{{
+      </UBadge>
+      <UBadge :color="offerBadgeColor(offer.variant)" :variant="offerBadgeVariant(offer.variant)">
+        {{ offer.label }}
+      </UBadge>
+      <UBadge v-if="course.delivery_type" color="neutral" variant="outline">{{ deliveryLabel }}</UBadge>
+      <UBadge v-if="course.teaching_language" color="neutral" variant="outline">{{
         course.teaching_language.toUpperCase()
-      }}</Badge>
-      <Badge v-if="course.course_templates?.exam_required" variant="secondary">Mit Prüfung</Badge>
-      <Badge v-if="course.own_lecturers_only" variant="secondary">Nur eigene Lehrkräfte</Badge>
-      <Badge v-if="course.creation_origin === 'company'" variant="outline">Von der Firma angelegt</Badge>
-      <Badge
+      }}</UBadge>
+      <UBadge v-if="course.course_templates?.exam_required" color="neutral" variant="subtle"
+        >Mit Prüfung</UBadge
+      >
+      <UBadge v-if="course.own_lecturers_only" color="neutral" variant="subtle">Nur eigene Lehrkräfte</UBadge>
+      <UBadge v-if="course.creation_origin === 'company'" color="neutral" variant="outline"
+        >Von der Firma angelegt</UBadge
+      >
+      <UBadge
         v-for="topic in course.topics ?? []"
         :key="topic.id"
+        color="neutral"
         variant="outline"
         :class="cn(featureAccent(topic.id).chip, 'border-transparent')"
       >
         {{ topic.name }}
-      </Badge>
+      </UBadge>
     </div>
     <dl class="grid gap-3 sm:grid-cols-2">
       <div v-if="course.organisations" class="flex items-start gap-2">
-        <Building2 class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <UIcon
+          name="i-lucide-building-2"
+          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
         <div>
           <dt class="text-xs text-muted-foreground">Unternehmen</dt>
           <dd class="font-medium">{{ course.organisations.name }}</dd>
         </div>
       </div>
       <div class="flex items-start gap-2">
-        <UserRound class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <UIcon
+          name="i-lucide-user-round"
+          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
         <div>
           <dt class="text-xs text-muted-foreground">Dozent(en)</dt>
           <dd class="font-medium">{{ lecturers.length ? lecturers.join(', ') : 'Noch nicht besetzt' }}</dd>
         </div>
       </div>
       <div class="flex items-start gap-2">
-        <Monitor class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <UIcon
+          name="i-lucide-monitor"
+          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
         <div>
           <dt class="text-xs text-muted-foreground">Durchführung</dt>
           <dd class="font-medium">{{ deliveryLabel }}</dd>
         </div>
       </div>
       <div class="flex items-start gap-2">
-        <Globe class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <UIcon
+          name="i-lucide-globe"
+          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
         <div>
           <dt class="text-xs text-muted-foreground">Sprache</dt>
           <dd class="font-medium">
@@ -203,14 +228,22 @@ function onSecondaryAction(key: string) {
         </div>
       </div>
       <div v-if="course.venue" class="flex items-start gap-2">
-        <MapPin class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <UIcon
+          name="i-lucide-map-pin"
+          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
         <div>
           <dt class="text-xs text-muted-foreground">Ort</dt>
           <dd class="font-medium">{{ course.venue }}</dd>
         </div>
       </div>
       <div class="flex items-start gap-2">
-        <CalendarRange class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <UIcon
+          name="i-lucide-calendar-range"
+          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
         <div>
           <dt class="text-xs text-muted-foreground">Zeitraum</dt>
           <dd class="font-medium tabular-nums">
@@ -225,7 +258,11 @@ function onSecondaryAction(key: string) {
         </div>
       </div>
       <div v-if="feeSummary" class="flex items-start gap-2">
-        <Banknote class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <UIcon
+          name="i-lucide-banknote"
+          class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
         <div>
           <dt class="text-xs text-muted-foreground">Honorar / Vergütung</dt>
           <dd class="font-semibold tabular-nums">{{ feeSummary }}</dd>
@@ -233,41 +270,47 @@ function onSecondaryAction(key: string) {
       </div>
     </dl>
     <div class="flex flex-wrap gap-3">
-      <Button v-if="!course.archived_at" variant="accent" shape="pill" as-child>
-        <NuxtLink :to="'/readiness/' + course.id">
-          <ClipboardCheck class="size-4" aria-hidden="true" />
-          Kursvorbereitung öffnen
-        </NuxtLink>
-      </Button>
-      <Button
+      <UButton
+        v-if="!course.archived_at"
+        :to="'/readiness/' + course.id"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-clipboard-check"
+        class="rounded-full border-calendar-peach/55 bg-calendar-peach/10 text-calendar-peach hover:border-calendar-peach hover:bg-calendar-peach/20"
+      >
+        Kursvorbereitung öffnen
+      </UButton>
+      <UButton
         v-if="course.jobs.length && canOpenJob && course.jobs.length === 1 && course.jobs[0]"
-        variant="brand"
-        shape="pill"
-        as-child
+        :to="{ path: '/jobs', query: { job: course.jobs[0].id } }"
+        color="primary"
+        variant="solid"
+        icon="i-lucide-external-link"
+        class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
       >
-        <NuxtLink :to="{ path: '/jobs', query: { job: course.jobs[0].id } }">
-          <ExternalLink class="size-4" aria-hidden="true" />
-          Auftrag öffnen
-        </NuxtLink>
-      </Button>
-      <Button v-else-if="course.jobs.length > 1" variant="brand" shape="pill" @click="$emit('openJobs')">
-        <ListChecks class="size-4" aria-hidden="true" />
+        Auftrag öffnen
+      </UButton>
+      <UButton
+        v-else-if="course.jobs.length > 1"
+        color="primary"
+        variant="solid"
+        icon="i-lucide-list-checks"
+        class="rounded-full bg-linear-110 from-brand to-brand-deep text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
+        @click="$emit('openJobs')"
+      >
         Aufträge ansehen ({{ course.jobs.length }})
-      </Button>
-      <DropdownMenu
-        v-if="secondaryActions.length"
-        :items="secondaryActions"
-        align="start"
-        label="Weitere Aktionen"
-        @select="onSecondaryAction"
-      >
-        <template #trigger>
-          <Button type="button" variant="outline" shape="pill">
-            <MoreHorizontal class="size-4" aria-hidden="true" />
-            Weitere Aktionen
-          </Button>
-        </template>
-      </DropdownMenu>
+      </UButton>
+      <UDropdownMenu v-if="secondaryActions.length" :items="secondaryActions" :content="{ align: 'start' }">
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-ellipsis"
+          class="rounded-full"
+        >
+          Weitere Aktionen
+        </UButton>
+      </UDropdownMenu>
     </div>
     <section v-if="course.jobs.length" class="space-y-2 rounded-xl border border-hairline/80 p-4">
       <h3 class="font-display font-bold tracking-tight">Verknüpfte Aufträge</h3>
@@ -280,22 +323,21 @@ function onSecondaryAction(key: string) {
           <div class="min-w-0 space-y-1">
             <p class="font-medium wrap-anywhere">{{ job.title }}</p>
             <div class="flex flex-wrap gap-1.5">
-              <Badge variant="secondary">{{ orderStatuses[job.status] ?? job.status }}</Badge>
-              <Badge v-if="job.company_internal" variant="outline">Firmenintern</Badge>
+              <UBadge color="neutral" variant="subtle">{{ orderStatuses[job.status] ?? job.status }}</UBadge>
+              <UBadge v-if="job.company_internal" color="neutral" variant="outline">Firmenintern</UBadge>
             </div>
           </div>
-          <Button
+          <UButton
             v-if="canOpenJob && course.jobs.length > 1"
+            :to="{ path: '/jobs', query: { job: job.id } }"
             size="sm"
+            color="neutral"
             variant="outline"
-            shape="pill"
-            as-child
+            icon="i-lucide-external-link"
+            class="rounded-full"
           >
-            <NuxtLink :to="{ path: '/jobs', query: { job: job.id } }">
-              <ExternalLink class="size-4" aria-hidden="true" />
-              Öffnen
-            </NuxtLink>
-          </Button>
+            Öffnen
+          </UButton>
         </li>
       </ul>
     </section>
