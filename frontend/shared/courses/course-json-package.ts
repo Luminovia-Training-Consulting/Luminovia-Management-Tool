@@ -902,16 +902,6 @@ export const courseJsonExampleKinds = [
 ] as const
 export type CourseJsonExampleKind = (typeof courseJsonExampleKinds)[number]
 
-/** Stable filenames are shared by Portal downloads and checked-in examples. */
-export const courseJsonExampleFilenames: Record<CourseJsonExampleKind, string> = {
-  course: 'luminovia-kurs-beispiel.json',
-  template: 'luminovia-kursvorlage-beispiel.json',
-  marketplace: 'luminovia-stellenanzeige-beispiel.json',
-  offer: 'luminovia-auftrag-beispiel.json',
-  priced: 'luminovia-auftrag-verguetung-beispiel.json',
-  company: 'luminovia-unternehmensauftrag-beispiel.json',
-}
-
 const exampleOffer: NonNullable<CourseJsonPackage['offer']> = {
   linked_course: true,
   title: exampleCourse.course.title,

@@ -1,4 +1,3 @@
-import { formatUtcDate } from '../courses/dates'
 import { parseIsoOffsetEpochMs, validZone } from '../courses/instants'
 
 export type AnalyticsPeriod = { from: string; through: string }
@@ -107,11 +106,6 @@ function resolveCalendarDate(now: string | Date, zone: string): Date | null {
   const epochMs = now.getTime()
   if (!Number.isFinite(epochMs) || !validZone(zone)) return null
   return calendarDateInZone(epochMs, zone)
-}
-
-/** Present inclusive report dates without shifting them into the browser's time zone. */
-export function reportDateLabel(period: AnalyticsPeriod, locale: string) {
-  return `${formatUtcDate(period.from, locale)} – ${formatUtcDate(period.through, locale)}`
 }
 
 /** Forecast dates use exclusive bounds and calendar-aware quarter/year windows. */

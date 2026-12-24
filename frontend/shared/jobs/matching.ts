@@ -23,13 +23,6 @@ export const requirements = z.object({
 export type LecturerPreferences = z.infer<typeof preferences>
 export type JobMatchingRequirements = z.infer<typeof requirements>
 
-export const matchingPreferencesKey = (actor: string) => ['matching-preferences', actor]
-export const matchingRequirementsKey = (actor: string, job: string) => [
-  'job-matching-requirements',
-  actor,
-  job,
-]
-
 export function teachingLanguageCodes(input: string) {
   const values = [
     ...new Set(
@@ -41,6 +34,3 @@ export function teachingLanguageCodes(input: string) {
   ]
   return z.array(languageCode).max(12).parse(values)
 }
-
-export const matchingConflict = (error: unknown) =>
-  z.object({ code: z.literal('40001') }).safeParse(error).success

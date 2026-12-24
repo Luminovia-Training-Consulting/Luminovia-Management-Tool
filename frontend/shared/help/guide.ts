@@ -20,11 +20,6 @@ export type GuideModule = {
   keywords: string[]
 }
 
-/** Select German language variants; all other language tags use the authored English fallback. */
-export function guideText<T>(value: { de: T; en: T }, language: string): T {
-  return language.toLowerCase().startsWith('de') ? value.de : value.en
-}
-
 export type HelpCatalogue = {
   modules: GuideModule[]
   recovery: {

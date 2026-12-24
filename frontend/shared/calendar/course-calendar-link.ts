@@ -7,11 +7,6 @@ type CalendarCourseSchedule = {
   time_zone: string
 }
 
-/** Request the course itself even if a single offer could redirect to the job page. */
-export function calendarCourseDetailHref(id: string) {
-  return `/courses?run=${encodeURIComponent(id)}&view=course`
-}
-
 export function calendarCourseHref(schedule: CalendarCourseSchedule) {
   return `/courses?${new URLSearchParams({
     creator: 'new',

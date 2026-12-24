@@ -184,11 +184,6 @@ export function donutSlices(entries: readonly { label: string; value: number }[]
   })
 }
 
-/** Evenly spaced y-axis tick values from 0 to max. */
-export function axisTicks(max: number, count = 4): number[] {
-  return Array.from({ length: count + 1 }, (_, index) => (max / count) * index)
-}
-
 function round(value: number): number {
   return Math.round(value * 100) / 100
 }

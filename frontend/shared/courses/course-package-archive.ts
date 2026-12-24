@@ -20,9 +20,3 @@ export async function consumePackageEntry(entry: FileEntry, buffer: Uint8Array |
   )
   if (received !== entry.uncompressedSize) throw new Error('package_entry_truncated')
 }
-
-/** Hash the complete original archive, including entries the importer ignores. */
-export async function coursePackageDigest(bytes: ArrayBuffer) {
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-}

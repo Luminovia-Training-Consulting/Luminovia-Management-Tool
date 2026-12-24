@@ -1,7 +1,4 @@
 import { z } from 'zod'
-/** Reserved roster filter value, never a class identifier sent to the server. */
-export const unassignedClassFilter = 'unassigned'
-
 export const companyClassDirectorySchema = z.object({
   classes: z.array(
     z.object({

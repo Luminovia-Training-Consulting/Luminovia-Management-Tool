@@ -226,10 +226,6 @@ export function writeAgendaSource(params: AgendaSourceKeyParams, rows: readonly 
   setAgendaBucket(keyForParams(params), rows)
 }
 
-export function evictAgendaSource(params: AgendaSourceKeyParams): void {
-  removeAgendaBucket(keyForParams(params))
-}
-
 /**
  * Deduplicate and cache a single month/source read strictly in memory via `portalQueryClient`.
  * Preserves existing cached rows on transient failures and evicts them on `accessDenied`.

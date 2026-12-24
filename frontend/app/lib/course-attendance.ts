@@ -8,7 +8,6 @@ const minutes = z.number().int().nonnegative()
 const note = z.string().max(1000)
 const status = z.enum(['present', 'absent', 'excused'])
 
-export const attendanceStatuses = status.options
 export const maxAttendanceImportRows = 200
 export const attendanceImportRowSchema = z.strictObject({
   user_id: uuid,
@@ -18,9 +17,6 @@ export const attendanceImportRowSchema = z.strictObject({
   note,
   reason: z.string().max(500),
   expected_version: version,
-})
-export const attendanceImportReceiptSchema = z.strictObject({
-  saved: z.number().int().min(1).max(maxAttendanceImportRows),
 })
 export type AttendanceImportRow = z.infer<typeof attendanceImportRowSchema>
 
@@ -87,11 +83,6 @@ const attendanceAudit = {
   reason: z.string().min(3).max(500),
   created_at: instant,
 }
-
-/** The course-wide staff projection identifies the session but omits the actor. */
-export const workspaceAttendanceHistorySchema = z.array(
-  z.strictObject({ ...attendanceAudit, session_id: uuid }),
-)
 
 const attendanceRowSchema = z.strictObject({
   user_id: uuid,

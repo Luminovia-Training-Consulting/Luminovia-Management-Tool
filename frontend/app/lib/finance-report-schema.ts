@@ -3,7 +3,6 @@ import { nonNegativeInt as count, uuid } from '../../shared/wire/zod-primitives'
 import type { AnalyticsScope } from '../../shared/generated/rust'
 
 export type { AnalyticsScope }
-export const analyticsScopes = ['personal', 'company', 'staff'] as const satisfies readonly AnalyticsScope[]
 
 export const analyticsAccessSchema = z.object({
   personal: z.boolean(),

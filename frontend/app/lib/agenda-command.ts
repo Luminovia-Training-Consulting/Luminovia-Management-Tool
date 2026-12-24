@@ -101,12 +101,6 @@ const receipt = z.object({
     z.object({ action: z.string(), id: z.uuid(), version: z.number().int().positive().nullish() }),
   ]),
 })
-const batchReceipt = z.object({
-  scope: z.literal('personal'),
-  results: z.array(
-    z.object({ action: z.string(), id: z.uuid(), version: z.number().int().positive().nullish() }),
-  ),
-})
 export type AppointmentOperation = ReturnType<typeof appointmentOperation>
 export async function saveAppointment(
   client: SupabaseClient,
@@ -140,46 +134,6 @@ export async function saveAppointment(
     (operation.action !== 'delete' && !result.version)
   )
     throw new Error('unconfirmed')
-}
-export async function saveAppointments(
-  client: SupabaseClient,
-  session: Session,
-  operations: readonly AppointmentOperation[],
-  requestId: string,
-  signal: AbortSignal,
-) {
-  if (!operations.length) throw new Error('unchanged')
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc('apply_json_calendar_commands', {
-      p_request_id: z.uuid().parse(requestId),
-      p_payload: {
-        format: 'luminovia.calendar.commands',
-        scope: 'personal',
-        version: 1,
-        operations: [...operations],
-      },
-    })
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  const parsed = batchReceipt.parse(data).results
-  if (parsed.length !== operations.length) throw new Error('unconfirmed')
-  for (let i = 0; i < operations.length; i++) {
-    const operation = operations[i]!
-    const result = parsed[i]!
-    if (
-      result.action !== operation.action ||
-      ('id' in operation && result.id !== operation.id) ||
-      (operation.action !== 'delete' && !result.version)
-    )
-      throw new Error('unconfirmed')
-  }
-  return parsed
 }
 
 export function appointmentFailure(error: unknown) {

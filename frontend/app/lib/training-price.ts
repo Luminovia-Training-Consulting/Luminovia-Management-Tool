@@ -43,12 +43,6 @@ export const treatmentNames: Record<TrainingComponent['treatment'], string> = {
   custom: 'Festes Honorar',
   fixed_platform: 'Fester Plattformanteil',
 }
-export const rateNames: Record<Offer['rate_unit'], string> = {
-  per_day: 'je Tag',
-  per_hour: 'je Stunde',
-  per_teaching_unit: 'je Unterrichtseinheit',
-  fixed_total: 'pauschal',
-}
 export function blankLine(): TrainingComponent {
   return {
     kind: 'on_site',
@@ -145,15 +139,11 @@ function verified(value: unknown, job: string) {
 }
 function argumentsFor(
   job: string,
-  action: 'read' | 'preview' | 'save',
+  action: 'preview' | 'save',
   version: number | null,
   plan: TrainingPlan | null,
 ) {
   return { p_job_id: z.uuid().parse(job), p_action: action, p_expected_version: version, p_payload: plan }
-}
-export async function readOffer(rpc: ScopedRpc, job: string) {
-  const data = await rpc('training_offer_compensation', argumentsFor(job, 'read', null, null))
-  return data === null ? null : verified(data, job)
 }
 function checkResult(offer: Offer, result: Offer, plan: TrainingPlan, save: boolean) {
   const version = result.terms_version - offer.terms_version
@@ -203,18 +193,6 @@ export async function confirmOffer(rpc: ScopedRpc, offer: Offer, draft: Training
   )
   return checkResult(offer, verified(data, offer.job_id), payload, true)
 }
-export async function presetsFor(rpc: ScopedRpc, company: string) {
-  const data = await rpc('training_commercial_presets', {
-    p_organisation_id: z.uuid().parse(company),
-    p_action: 'list',
-    p_preset_id: null,
-    p_expected_revision: null,
-    p_payload: null,
-  })
-  const rows = z.array(trainingCommercialPresetSchema).parse(data)
-  if (new Set(rows.map((s) => s.id)).size !== rows.length) throw new Error('preset_duplicate')
-  return rows
-}
 export function applyPreset(offer: Offer, current: TrainingPlan, preset: CommercialPreset): TrainingPlan {
   if (!offer.editable || preset.currency !== offer.currency) throw new Error('preset_currency')
   return trainingPlanSchema.parse({
@@ -256,18 +234,5 @@ export async function savePreset(
     result.revision <= (existing?.revision ?? 0)
   )
     throw new Error('preset_receipt')
-  return result
-}
-export async function archivePreset(rpc: ScopedRpc, company: string, preset: CommercialPreset) {
-  const result = trainingCommercialPresetSchema.parse(
-    await rpc('training_commercial_presets', {
-      p_action: 'archive',
-      p_organisation_id: z.uuid().parse(company),
-      p_preset_id: preset.id,
-      p_expected_revision: preset.revision,
-      p_payload: null,
-    }),
-  )
-  if (result.id !== preset.id) throw new Error('preset_receipt')
   return result
 }

@@ -234,19 +234,6 @@ export const courseCardReadinessListSchema = z.array(courseCardReadinessSchema).
 export type SettingsInput = z.infer<typeof readinessSettingsInputSchema>
 export type TaskInput = z.infer<typeof readinessTaskInputSchema>
 
-/** Keep older server responses readable during rollout while displaying only current course-start requirements. */
-export function isCourseStartCheck(code: string) {
-  return (
-    code === 'delivery' ||
-    code === 'instructions' ||
-    code === 'sessions' ||
-    code === 'contact' ||
-    code === 'access' ||
-    code === 'teaching_outline' ||
-    code === 'exam'
-  )
-}
-
 import type { TemplateContext } from './template-library'
 import { courseRpc } from './course-request'
 import { meetingHref } from './agenda-command'
