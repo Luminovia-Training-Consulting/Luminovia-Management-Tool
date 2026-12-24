@@ -350,14 +350,14 @@ async fn search(
             let eligible = eligibility == "eligible";
             if reopen {
                 if eligible && field(&job, "created_by")? != Some(id.as_str()) {
-                    results.push(((false, false, Reverse(0)), Value::String(id)));
+                    results.push(((0u8, false, Reverse(0)), Value::String(id)));
                 }
                 continue;
             }
             let name: &str = person.try_get("display_name")?;
             if invitation {
                 if eligible {
-                    results.push(((false, false, Reverse(0)), json!({"id":id,"name":name})))
+                    results.push(((0u8, false, Reverse(0)), json!({"id":id,"name":name})))
                 }
                 if results.len() == 40 {
                     break;
@@ -375,11 +375,19 @@ async fn search(
                 Value::Null
             };
             if replacement {
-                results.push(((false,false,Reverse(0)),json!({"id":id,"name":name,"eligibility":eligibility,"terms_version":terms(&job,person)?,"quote":fee})));
+                results.push(((0u8,false,Reverse(0)),json!({"id":id,"name":name,"eligibility":eligibility,"terms_version":terms(&job,person)?,"quote":fee})));
                 continue;
             }
+            let rank = match eligibility {
+                "eligible" => 0u8,
+                "exception_available" => 1,
+                "conflict" => 2,
+                "quote_unavailable" => 3,
+                "not_eligible" => 4,
+                _ => 5,
+            };
             results.push((
-                (!eligible, !tags.contains(&"subject"), Reverse(tags.len())),
+                (rank, !tags.contains(&"subject"), Reverse(tags.len())),
                 json!({"id":id,"name":name,"eligibility":eligibility,
  "terms_version":terms(&job,person)?,"quote":fee,"match_reasons":tags}),
             ));

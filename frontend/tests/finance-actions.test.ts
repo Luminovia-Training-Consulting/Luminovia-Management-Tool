@@ -124,13 +124,14 @@ describe('Auftragsboard', () => {
     })
   })
   it.each([
-    { session_directory: ['lecturer'] },
+    { permissions: [] as string[] },
     { job_board: [{ ...card, version: 5 }] },
     { job_board: [{ ...card, can_transition: false }] },
     { job_board: [card, card] },
   ])('never submits unavailable transitions %o', async (patch) => {
     const { ctx, rpc } = fixture(patch)
-    await expect(transition(ctx, moveRequest(card, 'published'))).rejects.toThrow()
+    const caller = 'permissions' in patch ? { ...ctx, permissions: patch.permissions } : ctx
+    await expect(transition(caller, moveRequest(card, 'published'))).rejects.toThrow()
     expect(rpc.mock.calls.map(([name]) => name)).not.toContain('manage_job_offer')
   })
 })

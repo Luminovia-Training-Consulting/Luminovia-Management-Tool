@@ -22,6 +22,7 @@ import Card from '~/components/ui/Card.vue'
 import DataTable from '~/components/ui/DataTable.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { activeAdmin, adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
@@ -39,6 +40,7 @@ const FinanceDonut = defineAsyncComponent(() => import('~/components/atoms/Finan
 
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
+const { roles, loaded: rolesLoaded, error: rolesError, retry: retryRoles } = useSessionRoles()
 
 const overview = shallowRef<PlatformSystemOverview>()
 const loading = ref(false)
@@ -123,7 +125,7 @@ async function runHealthProbe(target: 'live' | 'ready') {
       }
     }
   } finally {
-    if (!current.signal.aborted) probingTarget.value = undefined
+    if (probeController === current) probingTarget.value = undefined
   }
 }
 
@@ -160,6 +162,11 @@ function exportDiagnosticsJson() {
   )
 }
 
+function onRetry() {
+  if (rolesError.value) retryRoles()
+  retryTick.value++
+}
+
 async function load() {
   controller?.abort()
   const current = new AbortController()
@@ -168,12 +175,21 @@ async function load() {
   failure.value = undefined
   try {
     if (!client || !session.value) throw new Error('denied')
-    const active = await activeAdmin({
-      client,
-      session: session.value,
-      permissions: permissions.value,
-      signal: current.signal,
-    })
+    if (rolesError.value) {
+      overview.value = undefined
+      failure.value = rolesError.value
+      return
+    }
+    if (!rolesLoaded.value) return
+    const active = await activeAdmin(
+      {
+        client,
+        session: session.value,
+        permissions: permissions.value,
+        signal: current.signal,
+      },
+      roles.value,
+    )
     if (current.signal.aborted) return
     const result = await readPlatformSystemOverview(active, current.signal)
     if (current.signal.aborted) return
@@ -184,12 +200,12 @@ async function load() {
       failure.value = adminFailure(cause)
     }
   } finally {
-    if (!current.signal.aborted) loading.value = false
+    if (controller === current) loading.value = false
   }
 }
 
 watch(
-  [session, permissions, retryTick],
+  [() => session.value?.user.id, () => permissions.value.join(','), rolesLoaded, rolesError, retryTick],
   () => {
     void load()
   },
@@ -263,14 +279,14 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
           <Download class="size-4" aria-hidden="true" />
           Diagnose-JSON
         </Button>
-        <Button type="button" variant="outline" shape="pill" :disabled="loading" @click="retryTick++">
+        <Button type="button" variant="outline" shape="pill" :disabled="loading" @click="onRetry">
           <RefreshCw class="size-4" aria-hidden="true" />
           Aktualisieren
         </Button>
       </template>
     </PageHeader>
 
-    <AsyncState v-if="failure" :state="failure" @retry="retryTick++" />
+    <AsyncState v-if="failure" :state="failure" @retry="onRetry" />
     <AsyncState v-else-if="!overview" state="loading" />
 
     <template v-else>

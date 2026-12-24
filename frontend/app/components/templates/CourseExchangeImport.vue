@@ -28,10 +28,14 @@ const {
   copies,
   bulkAction,
   bulkAssignee,
+  bulkAudience,
+  bulkRequiresContract,
+  bulkCompany,
   bulkFeedback,
   lecturerSearch,
   lecturerRosterOnly,
   lecturers,
+  lecturersByCompany,
   lecturersBusy,
   lecturersLoaded,
   lecturersIssue,
@@ -49,7 +53,13 @@ const {
   setCopy,
   setRowCompany,
   setRowAssignee,
+  setRowAudience,
+  setRowRequiresContract,
+  setRowMeetingLink,
   applyCompanyToAll,
+  applyCompanyToTargets,
+  applyCopyToDuplicates,
+  applyBulkAudience,
   applyBulkAssignee,
   applyBulkAction,
   searchLecturers,
@@ -89,6 +99,9 @@ const globalCompanyName = computed(
     <ExchangeReviewSection
       v-model:approved="approved"
       v-model:bulk-action="bulkAction"
+      v-model:bulk-audience="bulkAudience"
+      v-model:bulk-requires-contract="bulkRequiresContract"
+      v-model:bulk-company="bulkCompany"
       v-model:lecturer-search="lecturerSearch"
       v-model:lecturer-roster-only="lecturerRosterOnly"
       :rows="rows"
@@ -104,6 +117,7 @@ const globalCompanyName = computed(
       :actions="actions"
       :copies="copies"
       :lecturers="lecturers"
+      :lecturers-by-company="lecturersByCompany"
       :lecturers-busy="lecturersBusy"
       :lecturers-loaded="lecturersLoaded"
       :lecturers-issue="lecturersIssue"
@@ -112,15 +126,24 @@ const globalCompanyName = computed(
       :show-commit="Boolean(entries.length && matches)"
       :committing="committing"
       :commit-count="commitCount"
+      :complete="complete"
       :busy="!!busy"
       :has-plan="plan.length > 0"
       @update-action="setAction"
       @update-copy="setCopy"
       @update-company="setRowCompany"
       @update-assignee="setRowAssignee"
+      @update-audience="setRowAudience"
+      @update-requires-contract="setRowRequiresContract"
+      @update-meeting-link="setRowMeetingLink"
       @update-bulk-assignee="(value) => (bulkAssignee = value)"
       @apply-bulk-assignee="applyBulkAssignee"
-      @apply-bulk-action="applyBulkAction(bulkAction)"
+      @apply-bulk-action="(targetKeys) => applyBulkAction(bulkAction, targetKeys)"
+      @apply-bulk-company="(companyId, targetKeys) => applyCompanyToTargets(companyId, targetKeys)"
+      @apply-copy-duplicates="(flag, targetKeys) => applyCopyToDuplicates(flag, targetKeys)"
+      @apply-bulk-audience="
+        (audience, requiresContract, targetKeys) => applyBulkAudience(audience, requiresContract, targetKeys)
+      "
       @search-lecturers="searchLecturers()"
       @preview="openPreview"
       @apply="apply"

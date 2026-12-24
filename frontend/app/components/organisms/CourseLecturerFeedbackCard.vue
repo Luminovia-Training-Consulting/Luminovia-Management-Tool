@@ -61,7 +61,7 @@ const lecturerReviewSchema = z.array(
 )
 
 const props = defineProps<{ course: CourseDetail }>()
-const { roles, loaded: rolesLoaded } = useSessionRoles()
+const { roles, loaded: rolesLoaded, error: rolesError, retry: retryRoles } = useSessionRoles()
 const activeCtx = shallowRef<TemplateContext>()
 const isModerator = computed(() =>
   roles.value.some((role) => role === 'admin' || role === 'owner' || role === 'management'),
@@ -95,7 +95,7 @@ function formatAverage(scores: number[]) {
 }
 
 const queryKey = computed(() => {
-  if (!rolesLoaded.value || !lecturers.value.length) return ''
+  if (!rolesLoaded.value || rolesError.value || !lecturers.value.length) return ''
   return JSON.stringify([props.course.id, lecturers.value.map((item) => item.id), roles.value])
 })
 
@@ -113,71 +113,59 @@ const { value, status, reload, save, busy, notice, warning } = useCourseQuery<Co
     activeCtx.value = ctx
     const isStaff = hasJobStaffRole(roles.value)
     const isClient = roles.value.includes('client')
-    let ownReviews: OwnReview[] = []
-    try {
-      const all = await readReviews(ctx)
-      ownReviews = all.filter((item) => item.course_run_id === props.course.id)
-    } catch {
-      ownReviews = []
-    }
-    if (ctx.signal.aborted) return { ownReviews: [], summaries: [] }
-
-    const summaries: LecturerFeedbackSummary[] = []
-    for (const lecturer of lecturers.value) {
-      if (ctx.signal.aborted) break
+    const ownTask = readReviews(ctx).then((all) =>
+      all.filter((item) => item.course_run_id === props.course.id),
+    )
+    const summaryTasks = lecturers.value.map(async (lecturer): Promise<LecturerFeedbackSummary | null> => {
       if (isClient && !isStaff) {
-        try {
-          const result = await companyFeedback(
-            { ...ctx, roles: roles.value, permissions: [] },
-            lecturer.id,
-            null,
-          )
-          if (result.reviews.length) {
-            summaries.push({
-              lecturerId: lecturer.id,
-              displayName: result.lecturer.display_name || lecturer.displayName,
-              average: formatAverage(result.reviews.map((item) => item.score)),
-              count: result.reviews.length,
-              reviews: result.reviews.map((item) => ({
-                id: item.id,
-                source: item.rater_role === 'company' ? 'Unternehmen' : 'Teilnehmende',
-                score: item.score,
-                comment: '',
-              })),
-            })
-          }
-        } catch {
-          // Best-effort inline feedback; keep course overview usable if denied or unmocked.
+        const result = await companyFeedback(
+          { ...ctx, roles: roles.value, permissions: [] },
+          lecturer.id,
+          null,
+        )
+        if (!result.reviews.length) return null
+        return {
+          lecturerId: lecturer.id,
+          displayName: result.lecturer.display_name || lecturer.displayName,
+          average: formatAverage(result.reviews.map((item) => item.score)),
+          count: result.reviews.length,
+          reviews: result.reviews.map((item) => ({
+            id: item.id,
+            source: item.rater_role === 'company' ? 'Unternehmen' : 'Teilnehmende',
+            score: item.score,
+            comment: '',
+          })),
         }
-        continue
       }
       if (isStaff || isClient) {
-        try {
-          const raw = await courseRpc(ctx, 'lecturer_reviews', { p_user_id: lecturer.id })
-          const parsed = lecturerReviewSchema.safeParse(raw)
-          if (parsed.success) {
-            const matching = parsed.data.filter((item) => item.course_run_id === props.course.id)
-            if (matching.length) {
-              summaries.push({
-                lecturerId: lecturer.id,
-                displayName: lecturer.displayName,
-                average: formatAverage(matching.map((item) => item.rating)),
-                count: matching.length,
-                reviews: matching.map((item) => ({
-                  id: item.id,
-                  source: item.reviewer_label === 'self' ? 'Eigene Bewertung' : 'Teilnehmende',
-                  score: item.rating,
-                  comment: item.comment?.trim() ?? '',
-                  hidden: item.hidden,
-                  moderationReason: item.moderation_reason?.trim() || '',
-                })),
-              })
-            }
-          }
-        } catch {
-          // Best-effort inline feedback; keep course overview usable if denied or unmocked.
+        const raw = await courseRpc(ctx, 'lecturer_reviews', { p_user_id: lecturer.id })
+        const parsed = lecturerReviewSchema.safeParse(raw)
+        if (!parsed.success) return null
+        const matching = parsed.data.filter((item) => item.course_run_id === props.course.id)
+        if (!matching.length) return null
+        return {
+          lecturerId: lecturer.id,
+          displayName: lecturer.displayName,
+          average: formatAverage(matching.map((item) => item.rating)),
+          count: matching.length,
+          reviews: matching.map((item) => ({
+            id: item.id,
+            source: item.reviewer_label === 'self' ? 'Eigene Bewertung' : 'Teilnehmende',
+            score: item.rating,
+            comment: item.comment?.trim() ?? '',
+            hidden: item.hidden,
+            moderationReason: item.moderation_reason?.trim() || '',
+          })),
         }
       }
+      return null
+    })
+    const [ownResult, ...summaryResults] = await Promise.allSettled([ownTask, ...summaryTasks])
+    if (ctx.signal.aborted) return { ownReviews: [], summaries: [] }
+    const ownReviews = ownResult.status === 'fulfilled' ? ownResult.value : []
+    const summaries: LecturerFeedbackSummary[] = []
+    for (const res of summaryResults) {
+      if (res.status === 'fulfilled' && res.value) summaries.push(res.value)
     }
     return { ownReviews, summaries }
   },
@@ -247,7 +235,13 @@ function onReviewDeleted() {
       </Button>
     </div>
     <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
-    <AsyncState v-if="!value && status === 'loading'" state="loading" />
+    <AsyncState
+      v-if="rolesError"
+      :state="rolesError"
+      message="Rolleninformationen konnten nicht geladen werden."
+      @retry="retryRoles"
+    />
+    <AsyncState v-else-if="!rolesLoaded || (!value && status === 'loading')" state="loading" />
     <template v-else-if="value">
       <div v-if="value.summaries.length" class="grid gap-3">
         <section

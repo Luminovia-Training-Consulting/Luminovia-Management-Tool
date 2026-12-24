@@ -3,16 +3,19 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import type { AdminContext } from '~/lib/admin'
 import { courseStarts, setStart, type StartPlan } from '~/lib/control'
+import { checkLabels } from '~/lib/course-readiness'
 import { downloadCsv } from '~/lib/csv-export'
 import { invalidateDomainCache } from '~/lib/query-cache'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Select from '~/components/ui/Select.vue'
-const props = defineProps<{ ctx: AdminContext }>()
+const props = withDefaults(defineProps<{ ctx: AdminContext; embedded?: boolean }>(), { embedded: false })
+const emit = defineEmits<{ loaded: [count: number] }>()
 let activeController: AbortController | undefined
 onScopeDispose(() => activeController?.abort())
 const plan = shallowRef<StartPlan>()
@@ -29,20 +32,11 @@ const statuses = {
   overdue: 'Überfällig',
   unscheduled: 'Ohne Termin',
 }
-const checks = {
-  lecturer: 'Lehrkraft',
-  agreement: 'Vertrag',
-  qualification: 'Qualifikation',
-  materials: 'Material',
-  delivery: 'Durchführung',
-  customer: 'Kunde',
-  contact: 'Kontakt',
-  sessions: 'Termine',
-  instructions: 'Hinweise',
-  access: 'Zugang',
-  teaching_outline: 'Ablaufplan',
-  exam: 'Prüfung',
-  tasks: 'Aufgaben',
+function statusVariant(status: keyof typeof statuses) {
+  if (status === 'ready') return 'success'
+  if (status === 'overdue') return 'destructive'
+  if (status === 'pending') return 'warning'
+  return 'neutral'
 }
 const filteredItems = computed(() => {
   const list = plan.value?.items ?? []
@@ -67,7 +61,7 @@ function exportStartsCsv() {
       course.deadline ? dateTime(course.deadline, 'de', course.time_zone) : '',
       course.responsible ?? 'Management (Team)',
       course.backup ?? '',
-      course.missing.map((item) => checks[item]).join(', '),
+      course.missing.map((item) => checkLabels[item]).join(', '),
     ]),
   )
 }
@@ -91,7 +85,10 @@ async function load(save = false) {
     }
     if (ctx.signal.aborted) return
     run.value = ''
-    plan.value = await courseStarts(ctx)
+    const nextPlan = await courseStarts(ctx)
+    if (ctx.signal.aborted) return
+    plan.value = nextPlan
+    emit('loaded', nextPlan.items.length)
   } catch {
     if (!ctx.signal.aborted) error.value = true
   } finally {
@@ -107,9 +104,18 @@ watch(
 )
 </script>
 <template>
-  <Card id="course-starts" accent="peach" class="grid gap-3 rounded-2xl p-4 text-sm">
+  <component
+    :is="embedded ? 'div' : Card"
+    id="course-starts"
+    v-bind="embedded ? {} : { accent: 'peach' }"
+    :class="embedded ? 'grid gap-3 text-sm' : 'grid gap-3 rounded-2xl p-4 text-sm'"
+  >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="font-display font-semibold">Kursstart und Zuständigkeiten</h2>
+      <h2 v-if="!embedded" class="font-display font-semibold">Kursstart und Zuständigkeiten</h2>
+      <p v-else class="text-xs text-muted-foreground">
+        Standardmäßig übernimmt das Management-Team die Kursbereitschaft gemeinsam. Eine einzelne Zuordnung
+        ist optional.
+      </p>
       <ExportButton
         v-if="plan?.items.length"
         format="csv"
@@ -119,13 +125,13 @@ watch(
         CSV
       </ExportButton>
     </div>
-    <p class="text-xs text-muted-foreground">
+    <p v-if="!embedded" class="text-xs text-muted-foreground">
       Standardmäßig übernimmt das Management-Team die Kursbereitschaft gemeinsam. Eine einzelne Zuordnung ist
       optional.
     </p>
     <AsyncState v-if="error" state="unavailable" @retry="load()" />
     <AsyncState v-else-if="!plan" state="loading" />
-    <p v-else-if="!plan.items.length">Keine anstehenden Kursstarts.</p>
+    <p v-else-if="!plan.items.length" class="text-muted-foreground">Keine anstehenden Kursstarts.</p>
     <template v-else>
       <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
         <SearchField
@@ -146,21 +152,24 @@ watch(
         :key="course.id"
         class="grid gap-2 border-t border-hairline/80 pt-3"
       >
-        <div class="flex flex-wrap justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <NuxtLink class="font-medium underline" :to="{ path: '/courses', query: { run: course.id } }">{{
             course.title
-          }}</NuxtLink><span
-            >{{ statuses[course.status] }}
-            {{ course.starts_at ? ' · ' + dateTime(course.starts_at, 'de', course.time_zone) : '' }}</span
-          >
+          }}</NuxtLink>
+          <div class="flex flex-wrap items-center gap-2">
+            <Badge :variant="statusVariant(course.status)">{{ statuses[course.status] }}</Badge>
+            <span v-if="course.starts_at" class="text-xs text-muted-foreground tabular-nums">
+              {{ dateTime(course.starts_at, 'de', course.time_zone) }}
+            </span>
+          </div>
         </div>
-        <p>
+        <p class="text-muted-foreground tabular-nums">
           {{ course.responsible ?? 'Management (Team)' }}
           {{ course.backup ? ' · Vertretung ' + course.backup : '' }}
           {{ course.deadline ? ' · Frist ' + dateTime(course.deadline, 'de', course.time_zone) : '' }}
         </p>
         <p v-if="course.missing.length">
-          Offen · {{ course.missing.map((item) => checks[item]).join(', ') }}
+          Offen · {{ course.missing.map((item) => checkLabels[item]).join(', ') }}
         </p>
         <Disclosure
           v-if="plan.can_manage"
@@ -179,7 +188,7 @@ watch(
             >Zuständigkeit ändern</Button
           >
           <form v-else class="flex flex-wrap items-end gap-2" @submit.prevent="load(true)">
-            <label
+            <label class="grid gap-1 text-xs font-medium"
               >Verantwortlich<Select v-model="owner" required
                 ><option value="">Bitte auswählen</option>
                 <option v-for="person in plan.staff" :key="person.id" :value="person.id">
@@ -187,7 +196,7 @@ watch(
                 </option></Select
               ></label
             >
-            <label
+            <label class="grid gap-1 text-xs font-medium"
               >Vertretung<Select v-model="backup"
                 ><option value="">Keine</option>
                 <option
@@ -208,5 +217,5 @@ watch(
         </Disclosure>
       </div>
     </template>
-  </Card>
+  </component>
 </template>

@@ -1,12 +1,77 @@
 import type { ContractRecordsInput, RegisterExecutedContractInput } from '../../shared/generated/rust'
 import { z } from 'zod'
 import type { CompanyContext } from './company-directory'
-import { scopedRpc } from './scoped-rpc'
-import { assertCurrent } from './portal-setup'
+import {
+  BUSY_RETRY_DELAYS_MS,
+  RPC_TIMEOUT_MS,
+  isAuthTokenError,
+  resolveCurrentSession,
+  scopedRpc,
+  shouldRetryBusyRpc,
+  sleepAbortable,
+} from './scoped-rpc'
 import { ensureProgress } from './profile'
 import { cachedRead, invalidateQueryCache } from './query-cache'
 
 export type { ContractRecordsInput, RegisterExecutedContractInput }
+
+export const contractStatusLabels: Record<string, string> = {
+  active: 'Aktiv',
+  inactive: 'Inaktiv',
+  expired: 'Abgelaufen',
+  terminated: 'Beendet',
+  superseded: 'Ersetzt',
+  draft: 'Entwurf',
+  pending: 'Ausstehend',
+  archived: 'Archiviert',
+  cancelled: 'Storniert',
+}
+
+export function contractStatusLabel(status: string): string {
+  return contractStatusLabels[status] ?? status
+}
+
+type PagedRpcBuilder = {
+  setHeader(name: string, value: string): PagedRpcBuilder
+  abortSignal(signal: AbortSignal): PromiseLike<{ data: unknown; error: unknown; status?: number }>
+}
+
+async function pagedRpc(
+  ctx: CompanyContext,
+  build: () => PagedRpcBuilder,
+  args: Record<string, unknown> = {},
+): Promise<unknown> {
+  const { client, session, signal } = ctx
+  let activeSession = (await resolveCurrentSession(client, session)).session
+  signal.throwIfAborted()
+  let tokenRetried = false
+  let busyAttempt = 0
+  for (;;) {
+    const { data, error, status } = await build()
+      .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
+      .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
+    signal.throwIfAborted()
+    if (!error) {
+      await resolveCurrentSession(client, activeSession)
+      signal.throwIfAborted()
+      return data
+    }
+    if (!tokenRetried && isAuthTokenError(error, status)) {
+      const resolved = await resolveCurrentSession(client, activeSession)
+      signal.throwIfAborted()
+      if (resolved.rotated) {
+        activeSession = resolved.session
+        tokenRetried = true
+        continue
+      }
+    }
+    const delay = BUSY_RETRY_DELAYS_MS[busyAttempt++]
+    if (delay === undefined || !shouldRetryBusyRpc(error, status, args)) throw error
+    await sleepAbortable(delay, signal)
+    activeSession = (await resolveCurrentSession(client, activeSession)).session
+    signal.throwIfAborted()
+  }
+}
 
 const uuid = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -83,19 +148,20 @@ export async function contractRecords(
       const rows: Contract[] = []
       const seen = new Set<string>()
       for (;;) {
-        await assertCurrent(client, session)
-        signal.throwIfAborted()
-        const request = client.rpc('contract_records', { p_all: all })
-        if (user) request.eq('user_id', user)
-        const { data, error } = await request
-          .order('created_at', { ascending: false })
-          .order('version', { ascending: false })
-          .order('id')
-          .range(rows.length, rows.length + 249)
-          .setHeader('Authorization', 'Bearer ' + session.access_token)
-          .abortSignal(signal)
-        signal.throwIfAborted()
-        if (error) throw error
+        const offset = rows.length
+        const data = await pagedRpc(
+          scopedCtx,
+          () => {
+            const request = client.rpc('contract_records', { p_all: all })
+            if (user) request.eq('user_id', user)
+            return request
+              .order('created_at', { ascending: false })
+              .order('version', { ascending: false })
+              .order('id')
+              .range(offset, offset + 249) as unknown as PagedRpcBuilder
+          },
+          { p_all: all },
+        )
         const page = z.array(contract).max(250).parse(data)
         for (const row of page) {
           if ((!all && row.user_id !== session.user.id) || (user && row.user_id !== user) || seen.has(row.id))
@@ -136,17 +202,15 @@ export async function ownContractFiles(ctx: CompanyContext) {
 }
 export async function eligibleLecturers(ctx: CompanyContext) {
   await assertManager(ctx)
-  const { client, session, signal } = ctx
+  const { client } = ctx
   const rows: Lecturer[] = []
   const seen = new Set<string>()
   for (;;) {
-    const { data, error } = await client
-      .rpc('commercial_people')
-      .range(rows.length, rows.length + 249)
-      .setHeader('Authorization', 'Bearer ' + session.access_token)
-      .abortSignal(signal)
-    signal.throwIfAborted()
-    if (error) throw error
+    const offset = rows.length
+    const data = await pagedRpc(
+      ctx,
+      () => client.rpc('commercial_people').range(offset, offset + 249) as unknown as PagedRpcBuilder,
+    )
     const page = z.array(person).max(250).parse(data)
     for (const row of page) {
       if (seen.has(row.id)) throw new Error('invalid_cursor')

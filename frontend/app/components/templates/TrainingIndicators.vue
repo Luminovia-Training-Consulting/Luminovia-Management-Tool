@@ -4,6 +4,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import type { AdminContext } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
+import { money } from '~/lib/finance'
 import { getNumberFormatter } from '~/lib/format-cache'
 import { invalidateDomainCache } from '~/lib/query-cache'
 import {
@@ -28,7 +29,9 @@ import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import Input from '~/components/ui/Input.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
-const props = defineProps<{ ctx: AdminContext; period: Period }>()
+const props = withDefaults(defineProps<{ ctx: AdminContext; period: Period; embedded?: boolean }>(), {
+  embedded: false,
+})
 let activeController: AbortController | undefined
 onScopeDispose(() => activeController?.abort())
 const report = shallowRef<Training>(),
@@ -60,9 +63,12 @@ const labels = {
 const states = { open: 'Offen', doing: 'In Bearbeitung', done: 'Erledigt' }
 const issues = computed(() => {
   const term = issueSearch.value.trim().toLocaleLowerCase('de')
+  const includeAcknowledged = show.value || issueStatus.value === 'acknowledged'
   return (
     report.value?.operations?.issues.filter((i) => {
-      if (!(show.value || !i.acknowledged || (i.escalation && i.escalation.state !== 'done'))) return false
+      if (!(includeAcknowledged || !i.acknowledged || (i.escalation && i.escalation.state !== 'done'))) {
+        return false
+      }
       if (issueStatus.value === 'acknowledged' && !i.acknowledged) return false
       if (issueStatus.value === 'unacknowledged' && i.acknowledged) return false
       if (
@@ -95,7 +101,7 @@ function exportIssuesCsv() {
     ]),
   )
 }
-async function load(change?: () => Promise<unknown>) {
+async function load(change?: (ctx: AdminContext) => Promise<unknown>) {
   activeController?.abort()
   const controller = new AbortController()
   activeController = controller
@@ -105,7 +111,7 @@ async function load(change?: () => Promise<unknown>) {
   warning.value = ''
   try {
     if (change) {
-      await change()
+      await change(ctx)
       invalidateDomainCache('course-', 'dashboard')
     }
     if (ctx.signal.aborted) return
@@ -122,15 +128,14 @@ async function load(change?: () => Promise<unknown>) {
   }
 }
 async function start(issue: TrainingIssue) {
-  const ctx = {
-    ...props.ctx,
-    signal: activeController
-      ? AbortSignal.any([activeController.signal, props.ctx.signal])
-      : props.ctx.signal,
-  }
+  activeController?.abort()
+  const controller = new AbortController()
+  activeController = controller
+  const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
   busy.value = true
   try {
     staff.value = await assignees(ctx)
+    if (ctx.signal.aborted) return
     selected.value = issue
     draft.value = {
       assignee: staff.value.some((row) => row.id === ctx.session.user.id) ? ctx.session.user.id : '',
@@ -139,17 +144,17 @@ async function start(issue: TrainingIssue) {
     }
     warning.value = ''
   } catch {
-    error.value = true
+    if (!ctx.signal.aborted) error.value = true
   } finally {
-    busy.value = false
+    if (activeController === controller) busy.value = false
   }
 }
 function submit() {
   const row = selected.value,
     data = report.value
   if (!row || !data) return
-  void load(() =>
-    escalate(props.ctx, row, props.period, filters.value, data.time_zone, staff.value, draft.value),
+  void load((ctx) =>
+    escalate(ctx, row, props.period, filters.value, data.time_zone, staff.value, draft.value),
   )
 }
 watch(
@@ -161,9 +166,16 @@ watch(
 )
 </script>
 <template>
-  <Card accent="lilac" class="grid gap-4 rounded-2xl p-5 text-sm">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="font-display text-lg font-semibold tracking-tight">Trainingssteuerung</h2>
+  <component
+    :is="embedded ? 'div' : Card"
+    v-bind="embedded ? {} : { accent: 'lilac' }"
+    :class="embedded ? 'grid gap-4 text-sm' : 'grid gap-4 rounded-2xl p-5 text-sm'"
+  >
+    <div
+      v-if="!embedded || report?.operations?.issues.length"
+      class="flex flex-wrap items-center justify-between gap-2"
+    >
+      <h2 v-if="!embedded" class="font-display text-lg font-semibold tracking-tight">Trainingssteuerung</h2>
       <ExportButton
         v-if="report?.operations?.issues.length"
         format="csv"
@@ -284,7 +296,7 @@ watch(
               variant="outline"
               shape="pill"
               :disabled="busy"
-              @click="load(() => acknowledge(props.ctx, issue))"
+              @click="load((ctx) => acknowledge(ctx, issue))"
               >{{ issue.acknowledged ? 'Bestätigung zurücknehmen' : 'Hinweis bestätigen' }}</Button
             >
             <Button
@@ -358,12 +370,10 @@ watch(
             >
               <strong class="font-display text-base font-semibold">{{ row.currency }}</strong>
               <span class="text-xs text-muted-foreground">
-                Berechnet: {{ numberFormat.format(row.invoiced) }} · Bezahlt:
-                {{ numberFormat.format(row.received) }}
+                Berechnet: {{ money(row.invoiced, row.currency) }} · Bezahlt:
+                {{ money(row.received, row.currency) }}
               </span>
-              <span class="text-sm font-medium">
-                Offen: {{ numberFormat.format(row.outstanding) }} {{ row.currency }}
-              </span>
+              <span class="text-sm font-medium"> Offen: {{ money(row.outstanding, row.currency) }} </span>
             </div>
           </div>
           <p
@@ -372,10 +382,10 @@ watch(
             class="text-muted-foreground tabular-nums"
           >
             {{ row.number }} · {{ row.organisation }} · fällig {{ row.due_on }} ·
-            {{ numberFormat.format(row.outstanding_total) }} {{ row.currency }}
+            {{ money(row.outstanding_total, row.currency) }}
           </p>
         </div>
-      </Disclosure></template
-    ></Card
-  >
+      </Disclosure>
+    </template>
+  </component>
 </template>

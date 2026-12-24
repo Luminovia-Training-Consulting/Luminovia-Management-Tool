@@ -10,7 +10,7 @@ export type ThemeChoice = 'light' | 'dark' | 'system'
 const THEME_STORAGE_KEY = 'luminovia.theme'
 
 export function useThemePreference() {
-  return useState<ThemeChoice>('theme', () => 'system')
+  return useState<ThemeChoice>('theme', () => storedThemeChoice() ?? 'system')
 }
 
 function useThemeSyncState() {
@@ -63,6 +63,7 @@ export function hydrateTheme(value: ThemeChoice, options?: { force?: boolean }) 
   if (!options?.force && (userChanged.value || storedThemeChoice() !== null)) return
   suppressDepth.value++
   try {
+    if (options?.force) userChanged.value = true
     preference.value = value
     storeTheme(value)
     applyThemeToDom(value)
@@ -84,14 +85,31 @@ export function useTheme() {
   const { capabilities } = useInstallation()
   const runtimeEdition = useRuntimeConfig().public.installationEdition
   let media: MediaQueryList | undefined
+  let persistController: AbortController | undefined
 
   function apply() {
     applyThemeToDom(preference.value, media)
   }
 
+  function onStorage(event: StorageEvent) {
+    if (event.key !== THEME_STORAGE_KEY) return
+    const next = event.newValue
+    if (next !== 'light' && next !== 'dark' && next !== 'system') return
+    if (preference.value === next) return
+    suppressDepth.value++
+    try {
+      preference.value = next
+      apply()
+    } finally {
+      suppressDepth.value = Math.max(0, suppressDepth.value - 1)
+    }
+  }
+
   async function persist(value: ThemeChoice): Promise<boolean> {
+    persistController?.abort()
     if (!client || !authenticated.value || !session.value) return true
     const controller = new AbortController()
+    persistController = controller
     const academy = capabilities.value?.academy ?? runtimeEdition === 'academy'
     try {
       await persistUiPreferencePatch(
@@ -101,7 +119,7 @@ export function useTheme() {
           permissions: permissions.value,
           signal: controller.signal,
           academy,
-          writable: true,
+          writable: capabilities.value?.writable ?? true,
         },
         { theme: value },
       )
@@ -109,6 +127,8 @@ export function useTheme() {
     } catch {
       /* Best effort: the choice already applies locally and persists in this browser. */
       return false
+    } finally {
+      if (persistController === controller) persistController = undefined
     }
   }
 
@@ -116,24 +136,22 @@ export function useTheme() {
     media = matchMedia('(prefers-color-scheme: dark)')
     suppressDepth.value++
     try {
-      const saved = localStorage.getItem(THEME_STORAGE_KEY)
-      if ((saved === 'light' || saved === 'dark' || saved === 'system') && !userChanged.value)
-        preference.value = saved
-    } catch {
-      /* Storage can be disabled. Keep in-memory preference. */
+      const saved = storedThemeChoice()
+      if (saved && !userChanged.value) preference.value = saved
     } finally {
       suppressDepth.value = Math.max(0, suppressDepth.value - 1)
     }
     apply()
     media.addEventListener('change', apply)
+    window.addEventListener('storage', onStorage)
   })
 
   watch(
     preference,
     (value) => {
       apply()
-      storeTheme(value)
       if (suppressDepth.value === 0) {
+        storeTheme(value)
         userChanged.value = true
         void persist(value)
       }
@@ -141,6 +159,14 @@ export function useTheme() {
     { flush: 'sync' },
   )
 
-  onUnmounted(() => media?.removeEventListener('change', apply))
+  watch(authenticated, (isAuth) => {
+    if (!isAuth) persistController?.abort()
+  })
+
+  onUnmounted(() => {
+    persistController?.abort()
+    media?.removeEventListener('change', apply)
+    if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage)
+  })
   return preference
 }

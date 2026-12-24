@@ -488,7 +488,10 @@ function location(all: boolean) {
           >Änderung vorbereiten</Button
         >
         <Button v-if="scoped" as-child variant="outline" shape="pill">
-          <RouterLink to="/changes">Alle Aufträge</RouterLink>
+          <RouterLink to="/changes">Alle Änderungsanträge</RouterLink>
+        </Button>
+        <Button as-child variant="outline" shape="pill">
+          <RouterLink to="/orders">Bestätigte Aufträge</RouterLink>
         </Button>
         <Button v-if="capabilities?.lms" as-child variant="tinted" shape="pill">
           <RouterLink to="/delivery">Klassenbuch</RouterLink>

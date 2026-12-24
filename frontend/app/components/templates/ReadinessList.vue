@@ -25,6 +25,7 @@ import {
 import { coursePage, courseRequest, courseTime, courseTitle, type CourseSummary } from '~/lib/course-library'
 import { downloadCsv } from '~/lib/csv-export'
 import { accentCardClass, featureAccent } from '~/lib/feature-accents'
+import { sessionRequest } from '~/lib/order-request'
 import { cachedRead } from '~/lib/query-cache'
 import {
   deleteFilterPreset,
@@ -128,6 +129,7 @@ const popoverFilterCount = computed(() => {
 const { value, status, reload } = useCourseQuery(
   () => String(past.value),
   (ctx) => readinessOverview(ctx, past.value),
+  { cacheKey: 'readiness-overview' },
 )
 const needsFallback = computed(() => Array.isArray(value.value) && value.value.length === 0)
 const { roles } = useSessionRoles(() => needsFallback.value)
@@ -143,7 +145,10 @@ watch(
     fallbackController = undefined
     fallbackRuns.value = []
     fallbackLoading.value = false
-    if (!empty || !client || !userId || !portal) return
+    const activeSession = session.value
+    if (!empty || !client || !userId || !portal || !activeSession || activeSession.user.id !== userId) {
+      return
+    }
     const controller = new AbortController()
     fallbackController = controller
     fallbackLoading.value = true
@@ -155,12 +160,18 @@ watch(
           ttlMs: 30_000,
           signal: controller.signal,
         },
-        async (sharedSignal) => {
-          const { data, error } = await portal
-            .rpc('course_library', courseRequest(userId, undefined, false))
-            .abortSignal(sharedSignal)
-          if (error) throw error
-          return data
+        (sharedSignal) => {
+          const latest = session.value
+          if (!latest || latest.user.id !== userId) {
+            return Promise.reject(new Error('denied'))
+          }
+          return sessionRequest(
+            portal,
+            latest,
+            'course_library',
+            courseRequest(userId, undefined, false),
+            sharedSignal,
+          )
         },
       )
       if (controller.signal.aborted) return
@@ -310,6 +321,7 @@ const activeFilters = computed(() => {
     })
   }
   if (own.value) pills.push({ key: 'own', label: 'Meine Kurse', clear: () => (own.value = false) })
+  if (past.value) pills.push({ key: 'past', label: 'Inkl. vergangene', clear: () => (past.value = false) })
   return pills
 })
 
@@ -320,6 +332,7 @@ function resetFilters() {
   responsibleFilter.value = 'all'
   checkFilter.value = 'all'
   own.value = false
+  past.value = false
   sortBy.value = 'deadline'
 }
 
@@ -401,9 +414,17 @@ function exportReadinessCsv(onlySelected = false) {
   }
 }
 function statusVariant(state: string) {
-  if (state === 'ready') return 'success'
+  if (state === 'ready' || state === 'completed') return 'success'
   if (state === 'blocked') return 'destructive'
   return 'warning'
+}
+function isOverdue(row: ReadinessOverviewItem) {
+  return Boolean(
+    row.preparation_deadline &&
+    row.status !== 'ready' &&
+    row.status !== 'completed' &&
+    Date.parse(row.preparation_deadline) < Date.parse(row.as_of),
+  )
 }
 function ringStroke(state: string) {
   if (state === 'ready' || state === 'completed') return 'stroke-success'
@@ -476,13 +497,6 @@ function openChecks(row: ReadinessOverviewItem) {
         label="Kurs oder Firma"
         placeholder="Kurs oder Firma suchen"
       />
-      <Select v-model="statusFilter" aria-label="Status filtern">
-        <option value="all">Alle Status</option>
-        <option value="ready">Bereit</option>
-        <option value="attention_required">{{ progressLabels.attention_required }}</option>
-        <option value="blocked">Blockiert</option>
-        <option value="completed">Abgeschlossen</option>
-      </Select>
       <Popover v-model:open="filterOpen" align="end" class="w-80 sm:w-96">
         <template #trigger>
           <Button
@@ -738,7 +752,19 @@ function openChecks(row: ReadinessOverviewItem) {
       </li>
     </ul>
   </template>
-  <AsyncState v-else-if="!rows.length" state="empty" />
+  <div v-else-if="!rows.length" class="grid justify-items-center gap-3 py-4">
+    <AsyncState
+      state="empty"
+      :message="
+        value?.length
+          ? 'Keine Kurse entsprechen den aktuellen Filtern.'
+          : 'Keine Kurse in der Vorbereitung gefunden.'
+      "
+    />
+    <Button v-if="activeFilters.length" variant="outline" size="sm" shape="pill" @click="resetFilters">
+      Filter zurücksetzen
+    </Button>
+  </div>
   <template v-else>
     <p class="text-sm text-muted-foreground tabular-nums" aria-live="polite">
       {{ rows.length }} {{ rows.length === 1 ? 'Kurs' : 'Kurse' }}
@@ -785,17 +811,18 @@ function openChecks(row: ReadinessOverviewItem) {
               <h3 class="font-display text-lg leading-snug font-bold tracking-tight group-hover:text-primary">
                 {{ row.title }}
               </h3>
-              <p class="text-muted-foreground">{{ row.organisation_name }}</p>
+              <p class="text-muted-foreground">{{ row.organisation_name ?? 'Freier Kurs' }}</p>
               <p v-if="row.starts_at" class="inline-flex items-center gap-2 tabular-nums">
                 <CalendarDays :class="cn('size-4 shrink-0', featureAccent(row.id).ink)" aria-hidden="true" />
                 {{ courseTime(row.starts_at, row.time_zone) }}
               </p>
               <p
                 v-if="row.preparation_deadline"
-                class="inline-flex items-center gap-2 text-muted-foreground tabular-nums"
+                class="inline-flex flex-wrap items-center gap-2 text-muted-foreground tabular-nums"
               >
                 <Hourglass :class="cn('size-4 shrink-0', featureAccent(row.id).ink)" aria-hidden="true" />
-                Vorbereiten bis {{ courseTime(row.preparation_deadline, row.time_zone) }}
+                <span>Vorbereiten bis {{ courseTime(row.preparation_deadline, row.time_zone) }}</span>
+                <Badge v-if="isOverdue(row)" variant="destructive" class="text-xs">Überfällig</Badge>
               </p>
             </div>
             <div class="flex items-center gap-4">
@@ -817,8 +844,24 @@ function openChecks(row: ReadinessOverviewItem) {
                 <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-warning" />
                 {{ checkLabels[check.code] }} · {{ responsibilities[check.responsible] }}
               </li>
+              <li v-if="openChecks(row).length > 3" class="pt-0.5">
+                <Badge variant="neutral" class="text-xs tabular-nums">
+                  +{{ openChecks(row).length - 3 }} weitere
+                </Badge>
+              </li>
             </ul>
           </NuxtLink>
+          <div class="mt-auto flex flex-wrap gap-2 pt-1">
+            <Button size="sm" variant="accent" shape="pill" as-child>
+              <NuxtLink :to="'/readiness/' + row.id">Vorbereitung öffnen</NuxtLink>
+            </Button>
+            <Button size="sm" variant="outline" shape="pill" as-child>
+              <NuxtLink :to="{ path: '/courses', query: { run: row.id } }">
+                <ExternalLink class="size-4" aria-hidden="true" />
+                Kurs öffnen
+              </NuxtLink>
+            </Button>
+          </div>
         </div>
       </li>
     </ul>

@@ -21,6 +21,7 @@ interface InflightEntry {
   key: string
   epoch: number
   invalidated: boolean
+  background: boolean
   controller: AbortController
   waiters: number
   settled: boolean
@@ -96,7 +97,7 @@ function attachWaiter<T>(cacheKey: string, record: InflightEntry, callerSignal?:
       done = true
       detach()
       record.waiters--
-      if (record.waiters === 0 && !record.settled) {
+      if (record.waiters === 0 && !record.settled && !record.background) {
         if (inflight.get(cacheKey) === record) {
           inflight.delete(cacheKey)
         }
@@ -132,6 +133,7 @@ function getOrStartInflight<T>(
   ttlMs: number,
   staleWindowMs: number,
   loader: (signal: AbortSignal) => Promise<T>,
+  background = false,
 ): InflightEntry {
   const existing = inflight.get(cacheKey)
   if (existing) return existing
@@ -142,6 +144,7 @@ function getOrStartInflight<T>(
     key: logicalKey,
     epoch: globalEpoch,
     invalidated: false,
+    background,
     controller,
     waiters: 0,
     settled: false,
@@ -261,7 +264,7 @@ export function swrRead<T>(
     if (cached.staleUntil > now) {
       entries.delete(key)
       entries.set(key, cached)
-      const record = getOrStartInflight(key, userId, logicalKey, ttlMs, SWR_STALE_WINDOW_MS, loader)
+      const record = getOrStartInflight(key, userId, logicalKey, ttlMs, SWR_STALE_WINDOW_MS, loader, true)
       void (record.promise as Promise<T>).then(
         (fresh) => {
           if (record.invalidated || record.epoch !== globalEpoch) return

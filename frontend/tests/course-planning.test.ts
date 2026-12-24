@@ -145,9 +145,10 @@ describe('course planning', () => {
   it('pins credentials, blocks unauthorised or stale saves and rejects invalid responses', async () => {
     const { ctx, getSession, rpc, abortSignal, setHeader } = fixture()
     await expect(saveRun({ ...ctx, permissions: [] }, draft)).rejects.toThrow('denied')
-    getSession.mockResolvedValueOnce({ data: { session: null } })
+    getSession.mockResolvedValue({ data: { session: null } })
     await expect(saveRun(ctx, draft)).rejects.toThrow()
     expect(rpc).not.toHaveBeenCalled()
+    getSession.mockResolvedValue({ data: { session: ctx.session } })
     abortSignal.mockResolvedValueOnce({ data: null })
     await expect(saveRun(ctx, draft)).rejects.toThrow('unconfirmed')
     expect(setHeader).toHaveBeenCalledWith('Authorization', 'Bearer local-test')
@@ -256,11 +257,36 @@ describe('linked course appointments', () => {
     expect(rpc).not.toHaveBeenCalled()
     abortSignal
       .mockResolvedValueOnce({ data: { ...rights, can_edit_schedule: false } })
+      .mockResolvedValueOnce({
+        data: {
+          job_id: job.id,
+          version: 9,
+          assignment_id: null,
+          can_edit_schedule: false,
+          can_edit_compensation: false,
+          can_edit_gross: false,
+          fields: {
+            title: 'Schulung',
+            description: null,
+            location: null,
+            delivery_type: 'online',
+            time_zone: 'UTC',
+            status: 'archived',
+            terms: '',
+            rate_unit: 'per_day',
+            currency: 'EUR',
+            requires_contract: false,
+            claim_deadline: null,
+            topic_ids: [],
+            sessions: original.course_sessions.map((s) => ({ starts_at: s.starts_at, ends_at: s.ends_at })),
+          },
+        },
+      })
       .mockResolvedValueOnce({ data: rights })
       .mockResolvedValueOnce({ data: [{ ...original, jobs: [{ ...job, id: other }] }] })
     await expect(inspectLinkedSchedule(actor, original)).rejects.toThrow('locked')
     await expect(inspectLinkedSchedule(actor, original)).rejects.toThrow('locked')
-    expect(rpc).toHaveBeenCalledTimes(3)
+    expect(rpc).toHaveBeenCalledTimes(4)
   })
 })
 describe('course run deletion', () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ExternalLink, ReceiptText } from 'lucide-vue-next'
+import { Archive, ExternalLink, Pencil, ReceiptText, Trash2 } from 'lucide-vue-next'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -14,12 +14,19 @@ const props = withDefaults(
     price?: PriceView
     actor?: string
     canOpenJob?: boolean | null
+    canEdit?: boolean
+    canArchive?: boolean
+    canDelete?: boolean
+    actionBusy?: boolean
   }>(),
-  { canOpenJob: null },
+  { canOpenJob: null, canEdit: false, canArchive: false, canDelete: false, actionBusy: false },
 )
 
 defineEmits<{
   priceRequest: [id: string]
+  edit: [id: string]
+  archive: [id: string]
+  delete: [id: string]
 }>()
 
 // Reuse already-fetched session roles without triggering extra RPCs for admin/staff flows.
@@ -77,6 +84,37 @@ const statuses: Record<string, string> = {
                 ? 'Preis ausblenden'
                 : 'Preis anzeigen'
         }}
+      </Button>
+      <Button
+        v-if="canEdit"
+        size="sm"
+        variant="outline"
+        :disabled="actionBusy"
+        @click="$emit('edit', order.id)"
+      >
+        <Pencil class="size-4" aria-hidden="true" />
+        Auftrag bearbeiten
+      </Button>
+      <Button
+        v-if="canArchive"
+        size="sm"
+        variant="outline"
+        :disabled="actionBusy"
+        @click="$emit('archive', order.id)"
+      >
+        <Archive class="size-4" aria-hidden="true" />
+        Archivieren
+      </Button>
+      <Button
+        v-if="canDelete"
+        size="sm"
+        variant="outline"
+        class="border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
+        :disabled="actionBusy"
+        @click="$emit('delete', order.id)"
+      >
+        <Trash2 class="size-4" aria-hidden="true" />
+        Auftrag löschen
       </Button>
     </div>
     <div v-for="(claim, index) in order.job_claims" :key="index" class="grid gap-1 text-xs wrap-anywhere">

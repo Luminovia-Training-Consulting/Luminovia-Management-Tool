@@ -111,6 +111,8 @@ watch(
   },
   { immediate: true },
 )
+const pendingQuickAction = shallowRef<{ id: string; kind: 'edit' | 'delete' }>()
+const editRequestTick = ref(0)
 const refreshTick = ref(0)
 const course = shallowRef<CourseDetail>()
 const duplicating = ref(false)
@@ -125,6 +127,39 @@ const removal = reactive(
     refreshTick.value++
   }),
 )
+
+watch(inspectorOpen, (open) => {
+  if (!open) pendingQuickAction.value = undefined
+})
+watch([course, () => removal.allowed, pendingQuickAction], ([loadedCourse, deleteAllowed, action]) => {
+  if (!action || loadedCourse?.id !== action.id) return
+  if (action.kind === 'edit') {
+    pendingQuickAction.value = undefined
+    if (canPlan.value) editRequestTick.value++
+  } else if (action.kind === 'delete' && deleteAllowed) {
+    pendingQuickAction.value = undefined
+    void removal.review()
+  }
+})
+
+function onQuickEdit(id: string) {
+  if (!canPlan.value) return
+  select(id)
+  if (course.value?.id === id) {
+    editRequestTick.value++
+  } else {
+    pendingQuickAction.value = { id, kind: 'edit' }
+  }
+}
+
+function onQuickDelete(id: string) {
+  select(id)
+  if (course.value?.id === id && removal.allowed) {
+    void removal.review()
+  } else {
+    pendingQuickAction.value = { id, kind: 'delete' }
+  }
+}
 
 function refreshCourse() {
   refreshTick.value++
@@ -179,10 +214,13 @@ function saved(ids: string[]) {
       :actor="actor"
       :selected="selected"
       :can-plan="canPlan"
+      :show-actions="canPlan || isCompany"
       :refresh-tick="refreshTick"
       :template-filter="templateFilter"
       @refresh="refreshCourse"
       @select="select"
+      @quick-edit="onQuickEdit"
+      @quick-delete="onQuickDelete"
       @clear-template="clearTemplate"
     >
       <template #removal>
@@ -202,13 +240,16 @@ function saved(ids: string[]) {
         </div>
       </template>
       <template #actions>
-        <Button variant="brand" shape="pill" @click="planning = { mode: 'single' }">
+        <Button v-if="canPlan" variant="brand" shape="pill" @click="planning = { mode: 'single' }">
           <Plus class="size-4" aria-hidden="true" />
           Durchführung planen
         </Button>
-        <Button variant="tinted" size="sm" shape="pill" @click="planning = { mode: 'series' }">
+        <Button v-if="canPlan" variant="tinted" size="sm" shape="pill" @click="planning = { mode: 'series' }">
           <Layers class="size-4" aria-hidden="true" />
           Kursserie planen
+        </Button>
+        <Button v-if="canPlan || isCompany" variant="outline" size="sm" shape="pill" as-child>
+          <NuxtLink to="/templates">Kursvorlagen</NuxtLink>
         </Button>
       </template>
       <template #export="{ rows }">
@@ -224,17 +265,12 @@ function saved(ids: string[]) {
             <CourseArchive :rows="rows" @changed="refreshCourse" />
           </template>
           <CourseCatalogueExportDialog :actor="actor" />
-          <template v-if="canPlan || isCompany">
-            <Button variant="outline" shape="pill" as-child>
-              <NuxtLink to="/courses/exchange">
-                <FileJson class="size-4" aria-hidden="true" />
-                JSON-Import / Export
-              </NuxtLink>
-            </Button>
-            <Button variant="outline" shape="pill" as-child>
-              <NuxtLink to="/templates">Kursvorlagen</NuxtLink>
-            </Button>
-          </template>
+          <Button v-if="canPlan || isCompany" variant="outline" shape="pill" as-child>
+            <NuxtLink to="/courses/exchange">
+              <FileJson class="size-4" aria-hidden="true" />
+              JSON-Import / Export
+            </NuxtLink>
+          </Button>
         </Disclosure>
       </template>
     </CourseDirectoryPanel>
@@ -247,6 +283,9 @@ function saved(ids: string[]) {
       :selected="selected"
       :manage-orders="manageOrders"
       :can-plan="canPlan"
+      :can-remove="canRemoveCourse"
+      :delete-loading="removal.loading"
+      :edit-request-tick="editRequestTick"
       :refresh-tick="refreshTick"
       :reviewing="removal.reviewing"
       :allowed="removal.allowed"

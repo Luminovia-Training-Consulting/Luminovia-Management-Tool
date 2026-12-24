@@ -13,8 +13,8 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { dateTimeRange } from '../../../shared/courses/dates'
 import { courseFailure, type CourseDetail, type CourseFailure } from '~/lib/course-library'
 import { mayPlan, type PlannerContext } from '~/lib/course-planning'
-import { assertCurrent } from '~/lib/portal-setup'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { sessionRequest } from '~/lib/order-request'
+import { invalidateDomainCache } from '~/lib/query-cache'
 import {
   canEditDelivery,
   createVenue,
@@ -51,7 +51,7 @@ const success = ref('')
 const venueUnavailable = ref(false)
 let ctx: PlannerContext | undefined
 watch(
-  [() => props.course, () => session.value?.user.id, () => permissions.value.join(',')],
+  [() => props.course.id, () => session.value?.user.id, () => permissions.value.join(',')],
   (_, __, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
@@ -79,6 +79,11 @@ watch(
   },
   { immediate: true, flush: 'sync' },
 )
+function currentCtx(): PlannerContext | undefined {
+  const active = session.value
+  if (!ctx || !active || active.user.id !== ctx.session.user.id) return undefined
+  return { ...ctx, session: active }
+}
 async function locations(scope: PlannerContext, current: DeliveryView) {
   if (!current.organisation_id || !mayPlan(scope.permissions)) return
   try {
@@ -99,7 +104,7 @@ function openVenue() {
   venue.value = venueDraft(props.course.time_zone)
 }
 async function edit() {
-  const scope = ctx
+  const scope = currentCtx()
   const current = view.value
   if (!scope || !current || !editable.value || busy.value) return
   busy.value = true
@@ -123,7 +128,7 @@ function cancel() {
   else draft.value = undefined
 }
 async function save() {
-  const scope = ctx
+  const scope = currentCtx()
   const current = view.value
   if (!scope || !current || !draft.value || !editable.value || busy.value || locked.value) return
   busy.value = true
@@ -145,23 +150,19 @@ async function save() {
       saved = await saveDelivery(scope, props.course, current, draft.value)
     } else {
       const request = deliveryRequest(props.course, current, draft.value)
-      await assertCurrent(scope.client, scope.session)
-      scope.signal.throwIfAborted()
-      const { data, error } = await scope.client
-        .rpc('save_training_delivery', request)
-        .setHeader('Authorization', 'Bearer ' + scope.session.access_token)
-        .abortSignal(scope.signal)
-      scope.signal.throwIfAborted()
-      if (error) throw error
-      await assertCurrent(scope.client, scope.session)
-      scope.signal.throwIfAborted()
+      const data = await sessionRequest(
+        scope.client,
+        scope.session,
+        'save_training_delivery',
+        request,
+        scope.signal,
+      )
       saved = parseDelivery(data, props.course)
       if (saved.revision !== current.revision + 1 || saved.organisation_id !== current.organisation_id)
         throw new Error('unconfirmed')
     }
     scope.signal.throwIfAborted()
-    invalidateQueryCache('course-')
-    invalidateQueryCache('agenda')
+    invalidateDomainCache(`course-detail:${props.course.id}`, 'course-list:', 'agenda')
     view.value = saved
     draft.value = undefined
     success.value = 'Durchführung gespeichert.'

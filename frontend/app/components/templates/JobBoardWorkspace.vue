@@ -23,6 +23,7 @@ import { downloadCsv } from '~/lib/csv-export'
 import {
   buildDeletionAttempt,
   confirmEntityDeletion,
+  deletionAccess,
   previewEntityDeletion,
   type DeletionPlan,
 } from '~/lib/entity-removal'
@@ -89,8 +90,12 @@ const client = usePortal()
 const { session, authenticated, permissions } = usePortalAuth()
 const actorId = computed(() => (authenticated.value ? (session.value?.user.id ?? '') : ''))
 const { capabilities } = useInstallation()
+const hasJobDeleteAccess = ref(false)
 const canBulkDeleteJobs = computed(
-  () => permissions.value.includes('jobs.manage') && capabilities.value?.edition === 'internal',
+  () =>
+    permissions.value.includes('jobs.manage') &&
+    capabilities.value?.edition === 'internal' &&
+    hasJobDeleteAccess.value,
 )
 const rows = shallowRef<Offer[]>([])
 const lecturersByJob = shallowRef<ReadonlyMap<string, string[]>>(new Map())
@@ -111,11 +116,41 @@ const baseComplete = ref(false)
 const serverFilterActive = ref(false)
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let loadMoreController: AbortController | undefined
+let accessController: AbortController | undefined
 const deletionAbort = new AbortController()
-onScopeDispose(() => deletionAbort.abort())
+onScopeDispose(() => {
+  deletionAbort.abort()
+  accessController?.abort()
+})
 const deleteTarget = shallowRef<Offer>()
 const deletionCtx = computed(() =>
   client && session.value ? { client, session: session.value, signal: deletionAbort.signal } : undefined,
+)
+watch(
+  [
+    actorId,
+    authenticated,
+    () => permissions.value.includes('jobs.manage'),
+    () => capabilities.value?.edition === 'internal',
+    appeals,
+    targeted,
+  ],
+  async ([, isAuth, canManage, isInternal, isAppeals, isTargeted]) => {
+    accessController?.abort()
+    accessController = undefined
+    hasJobDeleteAccess.value = false
+    if (!isAuth || !canManage || !isInternal || isAppeals || isTargeted || !deletionCtx.value) return
+    const controller = new AbortController()
+    accessController = controller
+    const signal = AbortSignal.any([deletionAbort.signal, controller.signal])
+    try {
+      const access = await deletionAccess({ ...deletionCtx.value, signal })
+      if (!signal.aborted) hasJobDeleteAccess.value = access.kinds.includes('job')
+    } catch {
+      if (!signal.aborted) hasJobDeleteAccess.value = false
+    }
+  },
+  { immediate: true },
 )
 
 const searchIndex = computed(() =>
@@ -239,7 +274,7 @@ function isMutableOffer(card: Offer) {
 function isSelectableOffer(card: Offer) {
   return (
     isMutableOffer(card) ||
-    Boolean(canBulkDeleteJobs.value && card.status === 'archived' && card.confirmed_count === 0)
+    Boolean(canBulkDeleteJobs.value && card.status !== 'filled' && card.confirmed_count === 0)
   )
 }
 const visibleOffers = computed(() => visibleColumns.value.flatMap((column) => grouped.value[column]))
@@ -255,7 +290,7 @@ const bulkArchiveTargets = computed(() =>
   selectedOffers.value.filter((row) => row.status !== 'archived' && isMutableOffer(row)),
 )
 const bulkDeleteTargets = computed(() =>
-  selectedOffers.value.filter((row) => row.status === 'archived' && row.confirmed_count === 0),
+  selectedOffers.value.filter((row) => row.status !== 'filled' && row.confirmed_count === 0),
 )
 const confirmableJobDeletes = computed(() =>
   bulkDeleteItems.value.filter((item) => item.status === 'pending' && item.plan),
@@ -1385,8 +1420,8 @@ onScopeDispose(() => {
     <Dialog
       :open="bulkDeleteOpen"
       class="max-h-[90dvh] w-[min(46rem,calc(100%-2rem))]"
-      title="Archivierte Aufträge endgültig löschen"
-      description="Prüfung und schrittweise Entfernung ungenutzter archivierter Aufträge."
+      title="Aufträge endgültig löschen"
+      description="Prüfung und schrittweise Entfernung ungebuchter Aufträge (Entwurf, veröffentlicht oder archiviert)."
       @update:open="!$event && !busy && (bulkDeleteOpen = false)"
     >
       <div class="grid gap-4 text-sm">

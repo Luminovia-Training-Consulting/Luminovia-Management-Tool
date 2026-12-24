@@ -20,14 +20,7 @@ export function useScopedAction<T>(
   let request: ScopedRpc | undefined,
     key = retries()
   watch(
-    [
-      scope,
-      authenticated,
-      () => session.value?.user.id,
-      () => session.value?.access_token,
-      () => JSON.stringify(permissions.value),
-      retry,
-    ],
+    [scope, authenticated, () => session.value?.user.id, () => JSON.stringify(permissions.value), retry],
     async ([target], _, cleanup) => {
       const actor = session.value
       busy.value = false

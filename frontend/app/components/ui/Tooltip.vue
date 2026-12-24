@@ -28,7 +28,7 @@ const props = withDefaults(
           :side-offset="props.sideOffset"
           :class="
             cn(
-              'z-50 max-w-xs rounded-md border border-hairline bg-elevated px-2.5 py-1.5 text-xs text-foreground shadow-md',
+              'z-[65] max-w-xs rounded-md border border-hairline bg-elevated px-2.5 py-1.5 text-xs text-foreground shadow-md',
               props.class,
             )
           "

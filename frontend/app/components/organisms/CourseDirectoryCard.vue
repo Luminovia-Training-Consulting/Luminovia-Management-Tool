@@ -53,6 +53,7 @@ const props = defineProps<{
   more: boolean
   failure?: CourseFailure
   canPlan: boolean
+  showActions?: boolean
   lecturers: string[]
   companies: string[]
   canFilterMine: boolean
@@ -299,58 +300,86 @@ function submitPreset() {
 }
 
 const bulkMenuItems = computed<MenuActionItem[]>(() => [
-  {
-    key: 'csv',
-    label: `Auswahl CSV (${selectedCount.value})`,
-    icon: Download,
-    disabled: Boolean(props.bulkBusy || !selectedCount.value),
-  },
-  {
-    key: 'json',
-    label: `Auswahl JSON (${selectedCount.value})`,
-    icon: FileJson,
-    disabled: Boolean(props.bulkBusy || !selectedCount.value),
-  },
-  {
-    key: 'publish',
-    label: `Veröffentlichen (${props.selectedPublishableCount ?? 0})`,
-    icon: Eye,
-    disabled: Boolean(props.bulkBusy || !props.selectedPublishableCount),
-    separatorBefore: true,
-  },
-  {
-    key: 'unpublish',
-    label: `Auf Entwurf (${props.selectedUnpublishableCount ?? 0})`,
-    icon: EyeOff,
-    disabled: Boolean(props.bulkBusy || !props.selectedUnpublishableCount),
-  },
-  {
-    key: 'duplicate',
-    label: `Duplizieren (${selectedCount.value})`,
-    icon: Copy,
-    disabled: Boolean(props.bulkBusy || !selectedCount.value),
-  },
-  {
-    key: 'archive',
-    label: `Archivieren (${props.selectedActiveCount ?? 0})`,
-    icon: Archive,
-    disabled: Boolean(props.bulkBusy || !props.canBulkArchive),
-    separatorBefore: true,
-  },
-  {
-    key: 'restore',
-    label: `Wiederherstellen (${props.selectedArchivedCount ?? 0})`,
-    icon: Archive,
-    disabled: Boolean(props.bulkBusy || !props.canBulkRestore),
-  },
-  {
-    key: 'delete',
-    label: `Endgültig löschen (${selectedCount.value > 10 ? 'max. 10' : selectedCount.value})`,
-    icon: Trash2,
-    destructive: true,
-    disabled: Boolean(props.bulkBusy || selectedCount.value === 0 || selectedCount.value > 10),
-    separatorBefore: true,
-  },
+  ...(selectedCount.value > 0
+    ? [
+        {
+          key: 'csv',
+          label: `Auswahl CSV (${selectedCount.value})`,
+          icon: Download,
+          disabled: Boolean(props.bulkBusy),
+        } satisfies MenuActionItem,
+        {
+          key: 'json',
+          label: `Auswahl JSON (${selectedCount.value})`,
+          icon: FileJson,
+          disabled: Boolean(props.bulkBusy),
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  ...((props.selectedPublishableCount ?? 0) > 0
+    ? [
+        {
+          key: 'publish',
+          label: `Veröffentlichen (${props.selectedPublishableCount ?? 0})`,
+          icon: Eye,
+          disabled: Boolean(props.bulkBusy),
+          separatorBefore: true,
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  ...((props.selectedUnpublishableCount ?? 0) > 0
+    ? [
+        {
+          key: 'unpublish',
+          label: `Auf Entwurf (${props.selectedUnpublishableCount ?? 0})`,
+          icon: EyeOff,
+          disabled: Boolean(props.bulkBusy),
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  ...(selectedCount.value > 0
+    ? [
+        {
+          key: 'duplicate',
+          label: `Duplizieren (${selectedCount.value})`,
+          icon: Copy,
+          disabled: Boolean(props.bulkBusy),
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  ...((props.selectedActiveCount ?? 0) > 0
+    ? [
+        {
+          key: 'archive',
+          label: `Archivieren (${props.selectedActiveCount ?? 0})`,
+          icon: Archive,
+          disabled: Boolean(props.bulkBusy || !props.canBulkArchive),
+          separatorBefore: true,
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  ...((props.selectedArchivedCount ?? 0) > 0
+    ? [
+        {
+          key: 'restore',
+          label: `Wiederherstellen (${props.selectedArchivedCount ?? 0})`,
+          icon: Archive,
+          disabled: Boolean(props.bulkBusy || !props.canBulkRestore),
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  ...(selectedCount.value > 0
+    ? [
+        {
+          key: 'delete',
+          label: `Endgültig löschen (${selectedCount.value > 10 ? 'max. 10' : selectedCount.value})`,
+          icon: Trash2,
+          destructive: true,
+          disabled: Boolean(props.bulkBusy || selectedCount.value > 10),
+          separatorBefore: true,
+        } satisfies MenuActionItem,
+      ]
+    : []),
 ])
 
 function handleBulkMenu(key: string) {
@@ -382,6 +411,8 @@ const emit = defineEmits<{
   quickDuplicate: [id: string]
   quickPublish: [id: string, publish: boolean]
   quickArchive: [id: string, archive: boolean]
+  quickEdit: [id: string]
+  quickDelete: [id: string]
   savePreset: [name: string]
   applyPreset: [id: string]
   deletePreset: [id: string]
@@ -442,140 +473,8 @@ const emit = defineEmits<{
     </PageHeader>
     <slot name="removal" />
     <Alert v-if="bulkNotice" :tone="bulkNotice.tone" role="status">{{ bulkNotice.message }}</Alert>
-    <div
-      v-if="showBulkBar"
-      role="region"
-      aria-label="Mehrfachauswahl-Aktionen"
-      class="sticky top-18 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-card/95 px-4 py-3 shadow-md backdrop-blur-sm"
-    >
-      <div class="grid gap-0.5">
-        <span class="text-sm font-semibold tabular-nums">
-          {{ selectedCount }} {{ selectedCount === 1 ? 'Kurs' : 'Kurse' }} ausgewählt
-        </span>
-        <span v-if="selectedCount > 10" class="text-xs text-muted-foreground">
-          Endgültiges Löschen ist auf maximal 10 Kurse pro Vorgang begrenzt.
-        </span>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          shape="pill"
-          :disabled="bulkBusy || !filtered.length"
-          @click="emit('selectAllVisible')"
-        >
-          Alle auswählen
-        </Button>
-        <DropdownMenu :items="bulkMenuItems" label="Aktionen" @select="handleBulkMenu">
-          <template #trigger>
-            <Button variant="outline" size="sm" shape="pill" class="sm:hidden" :disabled="bulkBusy">
-              <MoreHorizontal aria-hidden="true" />
-              Aktionen
-            </Button>
-          </template>
-        </DropdownMenu>
-        <Button
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy || !selectedCount"
-          @click="exportCoursesCsv(true)"
-        >
-          <Download aria-hidden="true" />
-          Auswahl CSV ({{ selectedCount }})
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy || !selectedCount"
-          @click="emit('requestBulkJsonExport')"
-        >
-          <FileJson aria-hidden="true" />
-          Auswahl JSON ({{ selectedCount }})
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy || !selectedPublishableCount"
-          @click="emit('requestBulkPublish', true)"
-        >
-          <Eye aria-hidden="true" />
-          Veröffentlichen ({{ selectedPublishableCount ?? 0 }})
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy || !selectedUnpublishableCount"
-          @click="emit('requestBulkPublish', false)"
-        >
-          <EyeOff aria-hidden="true" />
-          Auf Entwurf ({{ selectedUnpublishableCount ?? 0 }})
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy || !selectedCount"
-          @click="emit('requestBulkDuplicate')"
-        >
-          <Copy aria-hidden="true" />
-          Duplizieren ({{ selectedCount }})
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy || !canBulkArchive"
-          @click="emit('requestBulkArchive', 'archive')"
-        >
-          <Archive aria-hidden="true" />
-          Archivieren ({{ selectedActiveCount ?? 0 }})
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy || !canBulkRestore"
-          @click="emit('requestBulkArchive', 'restore')"
-        >
-          <Archive aria-hidden="true" />
-          Wiederherstellen ({{ selectedArchivedCount ?? 0 }})
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden text-danger hover:border-danger/60 hover:bg-danger/10"
-          :disabled="bulkBusy || selectedCount === 0 || selectedCount > 10"
-          :title="selectedCount > 10 ? 'Maximal 10 Kurse gleichzeitig endgültig löschen' : undefined"
-          @click="emit('requestBulkDeletePreview')"
-        >
-          <Trash2 aria-hidden="true" />
-          Endgültig löschen ({{ selectedCount > 10 ? 'max. 10' : selectedCount }})
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          shape="pill"
-          :disabled="bulkBusy || selectedCount === 0"
-          @click="emit('clearSelection')"
-        >
-          Auswahl aufheben
-        </Button>
-      </div>
-    </div>
     <Card accent="blue" class="grid gap-3 rounded-2xl p-4">
-      <div v-if="canPlan" class="flex flex-wrap items-center gap-2">
+      <div v-if="canPlan || showActions" class="flex flex-wrap items-center gap-2">
         <slot name="actions" />
       </div>
       <div class="flex flex-wrap items-center gap-2.5">
@@ -769,6 +668,151 @@ const emit = defineEmits<{
         </Button>
       </div>
     </Card>
+    <div
+      v-if="showBulkBar"
+      role="region"
+      aria-label="Mehrfachauswahl-Aktionen"
+      class="sticky bottom-4 z-40 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-card/95 px-4 py-3 shadow-md backdrop-blur-sm"
+    >
+      <div class="grid gap-0.5">
+        <span class="text-sm font-semibold tabular-nums">
+          {{ selectedCount }} {{ selectedCount === 1 ? 'Kurs' : 'Kurse' }} ausgewählt
+        </span>
+        <span v-if="selectedCount > 10" class="text-xs text-muted-foreground">
+          Endgültiges Löschen ist auf maximal 10 Kurse pro Vorgang begrenzt.
+        </span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="bulkBusy || !filtered.length"
+          @click="emit('selectAllVisible')"
+        >
+          Alle auswählen
+        </Button>
+        <DropdownMenu
+          v-if="bulkMenuItems.length"
+          :items="bulkMenuItems"
+          label="Aktionen"
+          @select="handleBulkMenu"
+        >
+          <template #trigger>
+            <Button variant="outline" size="sm" shape="pill" class="sm:hidden" :disabled="bulkBusy">
+              <MoreHorizontal aria-hidden="true" />
+              Aktionen
+            </Button>
+          </template>
+        </DropdownMenu>
+        <Button
+          v-if="selectedCount > 0"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="max-sm:hidden"
+          :disabled="bulkBusy"
+          @click="exportCoursesCsv(true)"
+        >
+          <Download aria-hidden="true" />
+          Auswahl CSV ({{ selectedCount }})
+        </Button>
+        <Button
+          v-if="selectedCount > 0"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="max-sm:hidden"
+          :disabled="bulkBusy"
+          @click="emit('requestBulkJsonExport')"
+        >
+          <FileJson aria-hidden="true" />
+          Auswahl JSON ({{ selectedCount }})
+        </Button>
+        <Button
+          v-if="(selectedPublishableCount ?? 0) > 0"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="max-sm:hidden"
+          :disabled="bulkBusy"
+          @click="emit('requestBulkPublish', true)"
+        >
+          <Eye aria-hidden="true" />
+          Veröffentlichen ({{ selectedPublishableCount ?? 0 }})
+        </Button>
+        <Button
+          v-if="(selectedUnpublishableCount ?? 0) > 0"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="max-sm:hidden"
+          :disabled="bulkBusy"
+          @click="emit('requestBulkPublish', false)"
+        >
+          <EyeOff aria-hidden="true" />
+          Auf Entwurf ({{ selectedUnpublishableCount ?? 0 }})
+        </Button>
+        <Button
+          v-if="selectedCount > 0"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="max-sm:hidden"
+          :disabled="bulkBusy"
+          @click="emit('requestBulkDuplicate')"
+        >
+          <Copy aria-hidden="true" />
+          Duplizieren ({{ selectedCount }})
+        </Button>
+        <Button
+          v-if="(selectedActiveCount ?? 0) > 0"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="max-sm:hidden"
+          :disabled="bulkBusy || !canBulkArchive"
+          @click="emit('requestBulkArchive', 'archive')"
+        >
+          <Archive aria-hidden="true" />
+          Archivieren ({{ selectedActiveCount ?? 0 }})
+        </Button>
+        <Button
+          v-if="(selectedArchivedCount ?? 0) > 0"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="max-sm:hidden"
+          :disabled="bulkBusy || !canBulkRestore"
+          @click="emit('requestBulkArchive', 'restore')"
+        >
+          <Archive aria-hidden="true" />
+          Wiederherstellen ({{ selectedArchivedCount ?? 0 }})
+        </Button>
+        <Button
+          v-if="selectedCount > 0"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="max-sm:hidden text-danger hover:border-danger/60 hover:bg-danger/10"
+          :disabled="bulkBusy || selectedCount > 10"
+          :title="selectedCount > 10 ? 'Maximal 10 Kurse gleichzeitig endgültig löschen' : undefined"
+          @click="emit('requestBulkDeletePreview')"
+        >
+          <Trash2 aria-hidden="true" />
+          Endgültig löschen ({{ selectedCount > 10 ? 'max. 10' : selectedCount }})
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          shape="pill"
+          :disabled="bulkBusy || selectedCount === 0"
+          @click="emit('clearSelection')"
+        >
+          Auswahl aufheben
+        </Button>
+      </div>
+    </div>
     <div v-if="filtered.length" class="grid gap-5">
       <section
         v-for="group in groupedSections"
@@ -811,6 +855,8 @@ const emit = defineEmits<{
               @duplicate="emit('quickDuplicate', $event)"
               @toggle-publish="(id, publish) => emit('quickPublish', id, publish)"
               @toggle-archive="(id, archive) => emit('quickArchive', id, archive)"
+              @edit-course="emit('quickEdit', $event)"
+              @delete-course="emit('quickDelete', $event)"
             />
           </li>
         </ul>

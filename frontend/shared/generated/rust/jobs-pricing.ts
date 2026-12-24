@@ -135,6 +135,7 @@ export type JobBoardPageInput = {
   p_status?: string
   p_search?: string
   p_lecturer_id?: string
+  p_confirmed_only?: boolean
 }
 
 export type JobSourceMetadataInput = {

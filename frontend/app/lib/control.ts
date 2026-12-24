@@ -97,7 +97,7 @@ export function queueGroups(report: ControlCenter, permissions: readonly string[
       items: report.preparation.map((i) => ({
         title: i.complete + ' von ' + i.total + ' erledigt',
         detail: i.customer_visible + ' für Kunden sichtbar',
-        to: workspace(i.run_id),
+        to: '/readiness/' + i.run_id,
       })),
     },
     {

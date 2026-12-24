@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckCheck, Download, FilePlus2, Trash2, X } from 'lucide-vue-next'
+import { Bookmark, CheckCheck, Download, FilePlus2, SlidersHorizontal, Trash2, X } from 'lucide-vue-next'
 import { useRoute, useRuntimeConfig } from '#app'
 import { ref, computed, defineAsyncComponent, shallowRef, watch } from 'vue'
 import { z } from 'zod'
@@ -14,15 +14,19 @@ import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import Input from '~/components/ui/Input.vue'
+import Popover from '~/components/ui/Popover.vue'
 import Select from '~/components/ui/Select.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { companyFailure, type CompanyContext } from '~/lib/company-directory'
 import { membershipCompanies, type ContractCompany } from '~/lib/company-contracts'
 import {
   acknowledge,
   authorizedPdf,
   contractRecords,
+  contractStatusLabel,
   ownContractFiles,
   setContractStatus,
   type Contract,
@@ -33,7 +37,6 @@ import { downloadContract, downloadDocument } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { deletionAccess } from '~/lib/entity-removal'
 import { formatDateTimeDe } from '~/lib/format-cache'
-import { readProfileRoles } from '~/lib/profile'
 import {
   deleteFilterPreset,
   loadFilterPresets,
@@ -41,7 +44,6 @@ import {
   type FilterPreset,
 } from '~/lib/saved-presets'
 import { scopedRpc } from '~/lib/scoped-rpc'
-import Input from '~/components/ui/Input.vue'
 
 interface ContractFilterPreset {
   query: string
@@ -60,19 +62,12 @@ const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
 
-const statusLabels: Record<string, string> = {
-  active: 'Aktiv',
-  inactive: 'Inaktiv',
-  expired: 'Abgelaufen',
-  terminated: 'Beendet',
-  superseded: 'Ersetzt',
-}
-
 const EXPIRING_SOON_MS = 30 * 86_400_000
 
 const route = useRoute()
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
+const { roles, loaded: rolesLoaded, error: rolesError, retry: retryRoles } = useSessionRoles()
 const config = useRuntimeConfig().public
 const manager = computed(
   () =>
@@ -90,6 +85,8 @@ const companyFailed = ref(false)
 const busy = ref(false)
 const refreshing = ref(false)
 const registration = ref(false)
+const filterOpen = ref(false)
+const uploadResetKey = ref(0)
 const canDeleteContract = ref(false)
 const deleteQueue = shallowRef<Contract[]>([])
 const deleteTotal = ref(0)
@@ -116,7 +113,15 @@ const notice = ref('')
 const retry = ref(0)
 let nextNotice = ''
 const receipts = new Map<string, string>()
-const statusLabel = (status: string) => statusLabels[status] ?? status
+
+const popoverFilterCount = computed(() => {
+  let count = 0
+  if (statusFilter.value !== 'all') count++
+  if (kindFilter.value !== 'all') count++
+  if (ackFilter.value !== 'all') count++
+  if (sortBy.value !== 'newest') count++
+  return count
+})
 
 const presetScope = computed(() => (manager.value ? 'contracts-manager' : 'contracts-self'))
 watch(
@@ -147,6 +152,7 @@ function applyPreset(preset: FilterPreset<ContractFilterPreset>) {
   ackFilter.value = preset.filters.ackFilter
   sortBy.value = preset.filters.sortBy
   mine.value = preset.filters.mine
+  filterOpen.value = false
 }
 function removePreset(id: string) {
   const userId = session.value?.user.id
@@ -160,6 +166,10 @@ function isExpiringSoon(row: Contract, now = Date.now()): boolean {
   return Number.isFinite(expiresMs) && expiresMs > now && expiresMs - now <= EXPIRING_SOON_MS
 }
 
+function hasPdf(row: Contract): boolean {
+  return Boolean(row.sha256 && row.document_id && row.document_version_id)
+}
+
 function canAcknowledge(row: Contract): boolean {
   return (
     row.user_id === session.value?.user.id &&
@@ -169,8 +179,20 @@ function canAcknowledge(row: Contract): boolean {
   )
 }
 
-const kpis = computed(() => {
+function isSelectable(row: Contract): boolean {
+  return (manager.value && !mine.value) || canAcknowledge(row) || hasPdf(row)
+}
+
+const showPersonalSections = computed(() => !manager.value || mine.value)
+
+const scopedRecords = computed(() => {
   const all = records.value ?? []
+  if (!mine.value) return all
+  return all.filter((row) => row.user_id === session.value?.user.id)
+})
+
+const kpis = computed(() => {
+  const all = scopedRecords.value
   const now = Date.now()
   let active = 0
   let expiring = 0
@@ -186,8 +208,7 @@ const kpis = computed(() => {
 const filtered = computed(() => {
   const term = query.value.trim().toLocaleLowerCase('de')
   const now = Date.now()
-  const items = (records.value ?? []).filter((row) => {
-    if (mine.value && row.user_id !== session.value?.user.id) return false
+  const items = scopedRecords.value.filter((row) => {
     if (statusFilter.value === 'active' && row.status !== 'active') return false
     if (statusFilter.value === 'expiring' && !isExpiringSoon(row, now)) return false
     if (statusFilter.value === 'expired' && row.status !== 'expired') return false
@@ -229,11 +250,9 @@ const eligibleDeactivate = computed(() => selectedRows.value.filter((row) => row
 
 const eligibleAcknowledge = computed(() => selectedRows.value.filter(canAcknowledge))
 
-const hasAcknowledgeableVisible = computed(() => filtered.value.some(canAcknowledge))
+const eligibleDownload = computed(() => selectedRows.value.filter(hasPdf))
 
-const showBulkBar = computed(
-  () => filtered.value.length > 0 && ((manager.value && !mine.value) || hasAcknowledgeableVisible.value),
-)
+const showBulkBar = computed(() => filtered.value.length > 0 && filtered.value.some(isSelectable))
 
 const activeFilters = computed(() => {
   const pills: Array<{ key: string; label: string; clear: () => void }> = []
@@ -301,6 +320,12 @@ watch([query, mine, statusFilter, kindFilter, ackFilter, records], () => {
   const pruned = selectedIds.value.filter((id) => visible.has(id))
   if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
 })
+
+function triggerRetry() {
+  if (rolesError.value) retryRoles()
+  retry.value++
+}
+
 watch(
   [() => session.value?.user.id ?? '', permissions, () => route.fullPath, retry],
   async ([userId, , fullPath, currentRetry], previousValues, cleanup) => {
@@ -375,45 +400,86 @@ watch(
       }
       if (!signal.aborted) refreshing.value = false
       return
-    }
-    if (manager.value) {
-      try {
-        const roles = await readProfileRoles(client, context.session, signal)
-        if (signal.aborted) return
-        if (roles.some((role) => role === 'admin' || role === 'owner')) {
-          const access = await deletionAccess(context)
-          if (!signal.aborted) canDeleteContract.value = access.kinds.includes('contract')
-        }
-      } catch {
-        if (!signal.aborted) canDeleteContract.value = false
-      } finally {
-        if (!signal.aborted) refreshing.value = false
-      }
-      return
-    }
-    try {
-      const roles = await readProfileRoles(client, context.session, signal)
-      if (signal.aborted) return
-      if (roles.includes('client')) {
-        try {
-          const rows = await membershipCompanies(context)
-          if (!signal.aborted) companies.value = rows
-        } catch {
-          if (!signal.aborted) companyFailed.value = true
-        }
-      }
-      if (roles.some((role) => role === 'lecturer' || role === 'senior_lecturer')) {
-        const rows = await ownContractFiles(context)
-        if (!signal.aborted) files.value = rows
-      }
-    } catch {
-      if (!signal.aborted) filesFailed.value = true
     } finally {
-      if (!signal.aborted) refreshing.value = false
+      if (!signal.aborted && rolesLoaded.value) refreshing.value = false
     }
   },
   { immediate: true, flush: 'sync' },
 )
+
+watch(
+  [ctx, rolesLoaded, rolesError, () => roles.value.join(',')],
+  async ([context, isRolesLoaded, currentRolesError], _, cleanup) => {
+    if (!context || context.signal.aborted) return
+    if (currentRolesError) {
+      canDeleteContract.value = false
+      filesFailed.value = true
+      companyFailed.value = true
+      refreshing.value = false
+      return
+    }
+    if (!isRolesLoaded) return
+    const ctrl = new AbortController()
+    cleanup(() => ctrl.abort())
+    const scopedCtx = { ...context, signal: AbortSignal.any([ctrl.signal, context.signal]) }
+    const roleList = roles.value
+    const tasks: Promise<void>[] = []
+    if (manager.value && roleList.some((role) => role === 'admin' || role === 'owner')) {
+      tasks.push(
+        deletionAccess(scopedCtx)
+          .then((access) => {
+            if (!scopedCtx.signal.aborted) canDeleteContract.value = access.kinds.includes('contract')
+          })
+          .catch(() => {
+            if (!scopedCtx.signal.aborted) canDeleteContract.value = false
+          }),
+      )
+    } else {
+      canDeleteContract.value = false
+    }
+    if (roleList.includes('client')) {
+      tasks.push(
+        membershipCompanies(scopedCtx)
+          .then((rows) => {
+            if (!scopedCtx.signal.aborted) {
+              companies.value = rows
+              companyFailed.value = false
+            }
+          })
+          .catch(() => {
+            if (!scopedCtx.signal.aborted) companyFailed.value = true
+          }),
+      )
+    } else {
+      companies.value = []
+      companyFailed.value = false
+    }
+    if (roleList.some((role) => role === 'lecturer' || role === 'senior_lecturer')) {
+      tasks.push(
+        ownContractFiles(scopedCtx)
+          .then((rows) => {
+            if (!scopedCtx.signal.aborted) {
+              files.value = rows
+              filesFailed.value = false
+            }
+          })
+          .catch(() => {
+            if (!scopedCtx.signal.aborted) filesFailed.value = true
+          }),
+      )
+    } else {
+      files.value = undefined
+      filesFailed.value = false
+    }
+    try {
+      await Promise.all(tasks)
+    } finally {
+      if (!scopedCtx.signal.aborted && records.value !== undefined) refreshing.value = false
+    }
+  },
+  { immediate: true },
+)
+
 async function run(action: (ctx: CompanyContext) => Promise<void>) {
   const context = ctx.value
   if (!context || context.signal.aborted || busy.value) return
@@ -436,7 +502,7 @@ function toggleSelect(contractId: string, checked: boolean) {
   nextShiftKey.value = false
   const selectableIds = filtered.value
     .slice(0, limit.value)
-    .filter((row) => (manager.value && !mine.value) || canAcknowledge(row))
+    .filter(isSelectable)
     .map((row) => row.id)
   const next = new Set(selectedIds.value)
   if (
@@ -461,11 +527,10 @@ function toggleSelect(contractId: string, checked: boolean) {
   selectedIds.value = [...next]
 }
 function selectAllVisible() {
-  if (manager.value && !mine.value) {
-    selectedIds.value = filtered.value.map((row) => row.id)
-    return
-  }
-  selectedIds.value = filtered.value.filter(canAcknowledge).map((row) => row.id)
+  selectedIds.value = filtered.value
+    .slice(0, limit.value)
+    .filter(isSelectable)
+    .map((row) => row.id)
 }
 function clearSelection() {
   selectedIds.value = []
@@ -481,12 +546,39 @@ function exportContractsCsv(onlySelected = false) {
       row.user_name ?? '',
       row.kind === 'master' ? 'Hauptvertrag' : 'Nachtrag',
       row.version,
-      statusLabel(row.status),
+      contractStatusLabel(row.status),
       formatDateTimeDe(row.effective_from),
       row.expires_at ? formatDateTimeDe(row.expires_at) : 'Unbefristet',
       row.acknowledged_at ? formatDateTimeDe(row.acknowledged_at) : '',
     ]),
   )
+}
+function downloadSelectedPdfs() {
+  const targets = eligibleDownload.value
+  if (!targets.length) return
+  void run(async (context) => {
+    let ok = 0
+    let failed = 0
+    for (const row of targets) {
+      if (context.signal.aborted) return
+      try {
+        await downloadContract({ ...context, config, ...(await authorizedPdf(context, row)) })
+        ok++
+      } catch {
+        failed++
+      }
+    }
+    if (!context.signal.aborted) {
+      if (failed && ok) {
+        notice.value = `${ok} PDF(s) heruntergeladen.`
+        error.value = `${failed} PDF(s) konnten nicht geladen werden.`
+      } else if (failed) {
+        error.value = `${failed} PDF(s) konnten nicht geladen werden.`
+      } else {
+        notice.value = `${ok} PDF(s) heruntergeladen.`
+      }
+    }
+  })
 }
 function runBulkAction() {
   const mode = confirmBulk.value
@@ -585,7 +677,7 @@ function download(row: Contract) {
 }
 function upload(file: File, request: string) {
   void run(async (context) => {
-    if (!files.value || manager.value) return
+    if (!files.value || !showPersonalSections.value) return
     try {
       await uploadDocument(
         context.client,
@@ -603,6 +695,7 @@ function upload(file: File, request: string) {
     const rows = await ownContractFiles(context)
     if (!context.signal.aborted) {
       files.value = rows
+      uploadResetKey.value++
       notice.value = 'PDF hochgeladen. Die Registrierung erfolgt durch die Verwaltung.'
     }
   })
@@ -621,7 +714,7 @@ function downloadFile(file: ContractFile) {
 }
 function removeContractFile(file: ContractFile) {
   void run(async (context) => {
-    if (!files.value || manager.value) return
+    if (!files.value || !showPersonalSections.value) return
     try {
       await scopedRpc(context, 'rename_document', {
         p_id: file.id,
@@ -708,9 +801,9 @@ function onDeleteDialogOpen(open: boolean) {
 }
 </script>
 <template>
-  <AsyncState v-if="failure" :state="failure" @retry="retry++" />
+  <AsyncState v-if="failure" :state="failure" @retry="triggerRetry" />
   <AsyncState v-else-if="!ctx || !records" state="loading" />
-  <div v-else class="grid min-w-0 gap-4">
+  <div v-else class="mx-auto grid w-full max-w-5xl min-w-0 gap-4">
     <PageHeader
       :level="2"
       accent="mint"
@@ -786,79 +879,136 @@ function onDeleteDialogOpen(open: boolean) {
         </Button>
         <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
       </div>
-      <ContractToolbar
-        v-model:query="query"
-        :count="filtered.length"
-        :target="target"
-        :manager="manager"
-        :mine="mine"
-        :busy="busy || refreshing"
-        @reset-limit="limit = 25"
-        @toggle-mine="mine = !mine"
-        @retry="retry++"
-      />
-      <div class="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <Select v-model="statusFilter" aria-label="Vertragsstatus filtern" :disabled="busy">
-          <option value="all">Alle Status</option>
-          <option value="active">Aktiv</option>
-          <option value="expiring">Bald ablaufend (≤ 30 Tage)</option>
-          <option value="inactive">Inaktiv / Abgelaufen</option>
-          <option value="expired">Nur abgelaufen</option>
-        </Select>
-        <Select v-model="kindFilter" aria-label="Vertragsart filtern" :disabled="busy">
-          <option value="all">Alle Arten</option>
-          <option value="master">Hauptvertrag</option>
-          <option value="addendum">Nachtrag</option>
-        </Select>
-        <Select v-model="ackFilter" aria-label="Bestätigungsstatus filtern" :disabled="busy">
-          <option value="all">Alle Bestätigungen</option>
-          <option value="acknowledged">Bestätigt</option>
-          <option value="pending">Ausstehend</option>
-        </Select>
-        <Select v-model="sortBy" aria-label="Verträge sortieren" :disabled="busy">
-          <option value="newest">Neueste zuerst</option>
-          <option value="oldest">Älteste zuerst</option>
-          <option value="title">Titel (A–Z)</option>
-          <option value="expiry">Ablaufdatum</option>
-          <option value="person">Person (A–Z)</option>
-        </Select>
-      </div>
-      <div class="flex flex-wrap items-center gap-2 text-xs">
-        <form class="flex flex-wrap items-center gap-1.5" @submit.prevent="saveCurrentPreset">
-          <Input
-            v-model="presetName"
-            placeholder="Filteransicht speichern …"
-            aria-label="Name der Filteransicht"
-            maxlength="80"
-            class="h-8 w-48"
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="min-w-0 flex-1 space-y-2">
+          <ContractToolbar
+            v-model:query="query"
+            :count="filtered.length"
+            :target="target"
+            :manager="manager"
+            :mine="mine"
+            :busy="busy || refreshing"
+            @reset-limit="limit = 25"
+            @toggle-mine="mine = !mine"
+            @retry="triggerRetry"
           />
-          <Button type="submit" size="sm" variant="outline" shape="pill" :disabled="!presetName.trim()">
-            Speichern
-          </Button>
-        </form>
-        <div
-          v-for="preset in presets"
-          :key="preset.id"
-          class="inline-flex items-center overflow-hidden rounded-full border border-hairline bg-surface-muted/40"
-        >
-          <Button
-            size="sm"
-            variant="ghost"
-            class="h-7 rounded-none px-2.5 text-xs"
-            @click="applyPreset(preset)"
-          >
-            {{ preset.name }}
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            class="size-7 rounded-none px-1.5 text-muted-foreground hover:text-danger"
-            :aria-label="`Filteransicht ${preset.name} löschen`"
-            @click="removePreset(preset.id)"
-          >
-            <X class="size-3" aria-hidden="true" />
-          </Button>
         </div>
+        <Popover v-model:open="filterOpen" align="end" class="w-80 sm:w-96">
+          <template #trigger>
+            <Button
+              type="button"
+              :variant="popoverFilterCount > 0 ? 'tinted' : 'outline'"
+              size="sm"
+              shape="pill"
+              class="shrink-0 gap-1.5"
+              :aria-expanded="filterOpen"
+            >
+              <SlidersHorizontal class="size-4" aria-hidden="true" />
+              Filter &amp; Sortierung
+              <Badge
+                v-if="popoverFilterCount > 0"
+                variant="info"
+                class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
+              >
+                {{ popoverFilterCount }}
+              </Badge>
+            </Button>
+          </template>
+          <div class="grid gap-3">
+            <div class="flex items-center justify-between">
+              <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
+              <Button
+                v-if="popoverFilterCount > 0"
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-auto px-2 py-1 text-xs"
+                @click="resetAllFilters"
+              >
+                Zurücksetzen
+              </Button>
+            </div>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Status
+              <Select v-model="statusFilter" aria-label="Vertragsstatus filtern" :disabled="busy">
+                <option value="all">Alle Status</option>
+                <option value="active">Aktiv</option>
+                <option value="expiring">Bald ablaufend (≤ 30 Tage)</option>
+                <option value="inactive">Inaktiv / Abgelaufen</option>
+                <option value="expired">Nur abgelaufen</option>
+              </Select>
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Art
+              <Select v-model="kindFilter" aria-label="Vertragsart filtern" :disabled="busy">
+                <option value="all">Alle Arten</option>
+                <option value="master">Hauptvertrag</option>
+                <option value="addendum">Nachtrag</option>
+              </Select>
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Bestätigung
+              <Select v-model="ackFilter" aria-label="Bestätigungsstatus filtern" :disabled="busy">
+                <option value="all">Alle Bestätigungen</option>
+                <option value="acknowledged">Bestätigt</option>
+                <option value="pending">Ausstehend</option>
+              </Select>
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Sortierung
+              <Select v-model="sortBy" aria-label="Verträge sortieren" :disabled="busy">
+                <option value="newest">Neueste zuerst</option>
+                <option value="oldest">Älteste zuerst</option>
+                <option value="title">Titel (A–Z)</option>
+                <option value="expiry">Ablaufdatum</option>
+                <option value="person">Person (A–Z)</option>
+              </Select>
+            </label>
+            <div v-if="session?.user.id" class="grid gap-2 border-t border-hairline/70 pt-3">
+              <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                <Bookmark class="size-3.5" aria-hidden="true" />
+                Gespeicherte Ansichten
+              </p>
+              <form class="flex items-center gap-1.5" @submit.prevent="saveCurrentPreset">
+                <Input
+                  v-model="presetName"
+                  placeholder="Name der Ansicht"
+                  aria-label="Name der Filteransicht"
+                  maxlength="80"
+                  class="h-8 min-w-0 flex-1 text-xs"
+                />
+                <Button type="submit" size="sm" variant="outline" shape="pill" :disabled="!presetName.trim()">
+                  Speichern
+                </Button>
+              </form>
+              <div v-if="presets.length" class="flex flex-wrap gap-1.5">
+                <div
+                  v-for="preset in presets"
+                  :key="preset.id"
+                  class="inline-flex items-center overflow-hidden rounded-full border border-hairline bg-surface-muted/40"
+                >
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="h-7 rounded-none px-2.5 text-xs"
+                    @click="applyPreset(preset)"
+                  >
+                    {{ preset.name }}
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    class="size-7 rounded-none px-1.5 text-muted-foreground hover:text-danger"
+                    :aria-label="`Filteransicht ${preset.name} löschen`"
+                    @click="removePreset(preset.id)"
+                  >
+                    <X class="size-3" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </Popover>
       </div>
       <div v-if="activeFilters.length" class="flex flex-wrap items-center gap-1.5">
         <Button
@@ -912,6 +1062,17 @@ function onDeleteDialogOpen(open: boolean) {
             Auswahl CSV ({{ selectedIds.length }})
           </Button>
           <Button
+            v-if="eligibleDownload.length"
+            size="sm"
+            variant="outline"
+            shape="pill"
+            :disabled="busy"
+            @click="downloadSelectedPdfs"
+          >
+            <Download class="size-3.5" aria-hidden="true" />
+            Auswahl PDF ({{ eligibleDownload.length }})
+          </Button>
+          <Button
             v-if="eligibleAcknowledge.length"
             size="sm"
             variant="brand"
@@ -958,26 +1119,52 @@ function onDeleteDialogOpen(open: boolean) {
       <Alert v-if="error" tone="destructive">{{ error }}</Alert>
       <Alert v-if="notice" tone="success">{{ notice }}</Alert>
     </Card>
+    <Alert
+      v-if="filesFailed && showPersonalSections"
+      tone="destructive"
+      class="flex flex-wrap items-center justify-between gap-2"
+    >
+      <span>Eigene Vertragsdateien konnten nicht geladen werden.</span>
+      <Button size="sm" variant="outline" shape="pill" @click="triggerRetry">Erneut versuchen</Button>
+    </Alert>
     <ContractFilesCard
-      v-if="files"
-      :key="files.length"
+      v-if="files && showPersonalSections"
       :files="files"
       :busy="busy"
       :deletable="true"
+      :upload-reset-key="uploadResetKey"
       @upload="upload"
       @download-file="downloadFile"
       @remove-file="removeContractFile"
     />
-    <Card v-if="companies.length" accent="mint" class="grid min-w-0 gap-3 rounded-2xl"
+    <Alert
+      v-if="companyFailed && showPersonalSections"
+      tone="destructive"
+      class="flex flex-wrap items-center justify-between gap-2"
+    >
+      <span>Rahmenverträge deiner Unternehmen konnten nicht geladen werden.</span>
+      <Button size="sm" variant="outline" shape="pill" @click="triggerRetry">Erneut versuchen</Button>
+    </Alert>
+    <Card v-if="companies.length && showPersonalSections" accent="mint" class="grid min-w-0 gap-3 rounded-2xl"
       ><h3 class="font-display font-semibold">Rahmenverträge meiner Unternehmen</h3>
       <CompanyContracts v-for="company in companies" :key="company.id" :ctx="ctx" :company="company" />
     </Card>
-    <AsyncState v-if="filesFailed || companyFailed" state="unavailable" @retry="retry++" />
-    <AsyncState
-      v-if="!filtered.length && !companies.length"
-      state="empty"
-      message="Keine registrierten Verträge gefunden."
-    />
+    <div
+      v-if="!filtered.length && !(showPersonalSections && companies.length)"
+      class="grid justify-items-center gap-3 py-4"
+    >
+      <AsyncState
+        state="empty"
+        :message="
+          activeFilters.length
+            ? 'Keine Verträge entsprechen den aktuellen Filtern.'
+            : 'Keine registrierten Verträge gefunden.'
+        "
+      />
+      <Button v-if="activeFilters.length" variant="outline" size="sm" shape="pill" @click="resetAllFilters">
+        Filter zurücksetzen
+      </Button>
+    </div>
     <div
       v-if="filtered.length"
       class="grid min-w-0 gap-4"
@@ -993,7 +1180,7 @@ function onDeleteDialogOpen(open: boolean) {
         :busy="busy"
         :confirm-key="confirm"
         :deletable="canDeleteContract && !mine"
-        :selectable="(manager && !mine) || canAcknowledge(row)"
+        :selectable="isSelectable(row)"
         :selected="selectedIds.includes(row.id)"
         @download="download"
         @update="update"

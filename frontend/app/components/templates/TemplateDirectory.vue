@@ -471,32 +471,40 @@ async function executeBulkDelete() {
 }
 
 const bulkMenuItems = computed<MenuActionItem[]>(() => [
-  {
-    key: 'duplicate',
-    label: `Duplizieren (${selectedIds.value.size})`,
-    icon: Copy,
-    disabled: Boolean(saving.value || duplicating.value || !selectedIds.value.size),
-  },
-  {
-    key: 'json',
-    label: `Auswahl JSON (${selectedIds.value.size})`,
-    icon: FileJson,
-    disabled: Boolean(saving.value || exporting.value || !selectedIds.value.size),
-  },
-  {
-    key: 'csv',
-    label: `Auswahl CSV (${selectedIds.value.size})`,
-    icon: Download,
-    disabled: Boolean(saving.value || !selectedIds.value.size),
-  },
-  {
-    key: 'archive',
-    label: `Archivieren (${selectedActiveTemplates.value.length})`,
-    icon: Archive,
-    disabled: Boolean(saving.value || !selectedActiveTemplates.value.length),
-    separatorBefore: true,
-  },
-  ...(selectedArchivedTemplates.value.length
+  ...(selectedIds.value.size > 0
+    ? [
+        {
+          key: 'duplicate',
+          label: `Duplizieren (${selectedIds.value.size})`,
+          icon: Copy,
+          disabled: Boolean(saving.value || duplicating.value),
+        } satisfies MenuActionItem,
+        {
+          key: 'json',
+          label: `Auswahl JSON (${selectedIds.value.size})`,
+          icon: FileJson,
+          disabled: Boolean(saving.value || exporting.value),
+        } satisfies MenuActionItem,
+        {
+          key: 'csv',
+          label: `Auswahl CSV (${selectedIds.value.size})`,
+          icon: Download,
+          disabled: Boolean(saving.value),
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  ...(selectedActiveTemplates.value.length > 0
+    ? [
+        {
+          key: 'archive',
+          label: `Archivieren (${selectedActiveTemplates.value.length})`,
+          icon: Archive,
+          disabled: Boolean(saving.value),
+          separatorBefore: true,
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  ...(selectedArchivedTemplates.value.length > 0
     ? [
         {
           key: 'restore',
@@ -506,14 +514,14 @@ const bulkMenuItems = computed<MenuActionItem[]>(() => [
         } satisfies MenuActionItem,
       ]
     : []),
-  ...(selectedRemovableTargets.value.length || selectedIds.value.size === 0
+  ...(selectedRemovableTargets.value.length > 0
     ? [
         {
           key: 'delete',
           label: `Endgültig löschen (${selectedRemovableTargets.value.length})`,
           icon: Trash2,
           destructive: true,
-          disabled: Boolean(saving.value || !selectedRemovableTargets.value.length),
+          disabled: Boolean(saving.value),
           separatorBefore: true,
         } satisfies MenuActionItem,
       ]
@@ -709,7 +717,7 @@ function handleBulkMenu(key: string) {
         v-if="showBulkBar"
         role="region"
         aria-label="Mehrfachauswahl-Aktionen"
-        class="sticky top-18 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-card/95 px-4 py-3 shadow-md backdrop-blur-sm"
+        class="sticky bottom-4 z-40 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-card/95 px-4 py-3 shadow-md backdrop-blur-sm"
       >
         <span class="text-sm font-semibold tabular-nums">
           {{ selectedIds.size }} {{ selectedIds.size === 1 ? 'Vorlage' : 'Vorlagen' }} ausgewählt
@@ -724,7 +732,12 @@ function handleBulkMenu(key: string) {
           >
             Alle auswählen
           </Button>
-          <DropdownMenu :items="bulkMenuItems" label="Aktionen" @select="handleBulkMenu">
+          <DropdownMenu
+            v-if="bulkMenuItems.length"
+            :items="bulkMenuItems"
+            label="Aktionen"
+            @select="handleBulkMenu"
+          >
             <template #trigger>
               <Button variant="outline" size="sm" shape="pill" class="sm:hidden" :disabled="saving">
                 <MoreHorizontal aria-hidden="true" />
@@ -733,51 +746,55 @@ function handleBulkMenu(key: string) {
             </template>
           </DropdownMenu>
           <Button
+            v-if="selectedIds.size > 0"
             variant="outline"
             size="sm"
             shape="pill"
             class="max-sm:hidden"
-            :disabled="saving || duplicating || !selectedIds.size"
+            :disabled="saving || duplicating"
             @click="runBulkDuplicate"
           >
             <Copy aria-hidden="true" />
             Duplizieren ({{ selectedIds.size }})
           </Button>
           <Button
+            v-if="selectedIds.size > 0"
             variant="outline"
             size="sm"
             shape="pill"
             class="max-sm:hidden"
-            :disabled="saving || exporting || !selectedIds.size"
+            :disabled="saving || exporting"
             @click="runBulkJsonExport"
           >
             <FileJson aria-hidden="true" />
             Auswahl JSON ({{ selectedIds.size }})
           </Button>
           <Button
+            v-if="selectedIds.size > 0"
             variant="outline"
             size="sm"
             shape="pill"
             class="max-sm:hidden"
-            :disabled="saving || !selectedIds.size"
+            :disabled="saving"
             @click="exportTemplatesCsv(true)"
           >
             <Download aria-hidden="true" />
             Auswahl CSV ({{ selectedIds.size }})
           </Button>
           <Button
+            v-if="selectedActiveTemplates.length > 0"
             variant="outline"
             size="sm"
             shape="pill"
             class="max-sm:hidden"
-            :disabled="saving || !selectedActiveTemplates.length"
+            :disabled="saving"
             @click="requestBulkArchive(true)"
           >
             <Archive aria-hidden="true" />
             Archivieren ({{ selectedActiveTemplates.length }})
           </Button>
           <Button
-            v-if="selectedArchivedTemplates.length"
+            v-if="selectedArchivedTemplates.length > 0"
             variant="outline"
             size="sm"
             shape="pill"
@@ -789,12 +806,12 @@ function handleBulkMenu(key: string) {
             Wiederherstellen ({{ selectedArchivedTemplates.length }})
           </Button>
           <Button
-            v-if="selectedRemovableTargets.length || selectedIds.size === 0"
+            v-if="selectedRemovableTargets.length > 0"
             variant="outline"
             size="sm"
             shape="pill"
             class="max-sm:hidden text-danger hover:border-danger/60 hover:bg-danger/10"
-            :disabled="saving || !selectedRemovableTargets.length"
+            :disabled="saving"
             @click="openBulkDelete"
           >
             <Trash2 aria-hidden="true" />

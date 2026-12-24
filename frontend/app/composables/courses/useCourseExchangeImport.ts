@@ -15,11 +15,14 @@ import {
   localReview,
   matchReview,
   matchUnambiguousCompanyId,
+  NO_COMPANY_VALUE,
   resolveRowCompany,
   reviewedAction,
   type Access,
   type ExchangeAction,
   type ExchangeAssignee,
+  type ExchangeAudience,
+  type ExchangeMeetingDraft,
   type RowState,
 } from '~/lib/exchange-review'
 import { invalidateDomainCache } from '~/lib/query-cache'
@@ -50,12 +53,19 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
   const actions = shallowRef<Record<string, string>>({})
   const copies = shallowRef<Record<string, boolean>>({})
   const assignees = shallowRef<Record<string, ExchangeAssignee | null>>({})
+  const audiences = shallowRef<Record<string, ExchangeAudience>>({})
+  const requiresContracts = shallowRef<Record<string, boolean>>({})
+  const meetingLinks = shallowRef<Record<string, ExchangeMeetingDraft>>({})
   const bulkAction = ref<ExchangeAction>('draft')
   const bulkAssignee = shallowRef<ExchangeAssignee | null>(null)
+  const bulkAudience = ref<ExchangeAudience>('company')
+  const bulkRequiresContract = ref(false)
+  const bulkCompany = ref('')
   const bulkFeedback = ref('')
   const lecturerSearch = ref('')
   const lecturerRosterOnly = ref(false)
   const lecturers = shallowRef<ExchangeLecturerCandidate[]>([])
+  const lecturersByCompany = shallowRef<Record<string, ExchangeLecturerCandidate[]>>({})
   const lecturersBusy = ref(false)
   const lecturersLoaded = ref(false)
   const lecturersIssue = shallowRef<ExchangeDiagnostic>()
@@ -72,7 +82,11 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
   let lastCheckedRowCompanies = new Map<string, string | null>()
 
   const review = computed(() =>
-    localReview(entries.value, opts.access.value, company.value || null, companies.value, assignees.value),
+    localReview(entries.value, opts.access.value, company.value || null, companies.value, assignees.value, {
+      audiences: audiences.value,
+      requiresContracts: requiresContracts.value,
+      meetingLinks: meetingLinks.value,
+    }),
   )
   const enabledKeys = computed(() => new Set(review.value.inputs.keys()))
   const rows = computed(() => matchReview(review.value, matches.value ?? {}))
@@ -94,7 +108,9 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
   )
   const committing = computed(
     () =>
-      selected.value.some((row) => actions.value[row.key] !== 'draft') ||
+      selected.value.some(
+        (row) => actions.value[row.key] !== 'draft' && actions.value[row.key] !== 'template',
+      ) ||
       (opts.access.value.scope === 'company' && selected.value.some((row) => row.offer)),
   )
   const previewData = computed(() => {
@@ -156,8 +172,15 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     actions.value = {}
     copies.value = {}
     assignees.value = {}
+    audiences.value = {}
+    requiresContracts.value = {}
+    meetingLinks.value = {}
     bulkAssignee.value = null
+    bulkAudience.value = 'company'
+    bulkRequiresContract.value = false
+    bulkCompany.value = ''
     bulkFeedback.value = ''
+    lecturersByCompany.value = {}
     lecturersIssue.value = undefined
     lecturersBusy.value = false
     previewKey.value = null
@@ -183,9 +206,10 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     reset()
     company.value = opts.initialCompany.value
     lecturers.value = []
+    lecturersByCompany.value = {}
     lecturersLoaded.value = false
   })
-  watch([actions, copies, assignees], () => {
+  watch([actions, copies, assignees, audiences, requiresContracts, meetingLinks], () => {
     approved.value = false
   })
   watch([company, companies], () => {
@@ -253,6 +277,41 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     }
   }
 
+  function setRowAudience(key: string, value: ExchangeAudience) {
+    if (outcomes.value[key]?.status === 'imported') return
+    audiences.value = { ...audiences.value, [key]: value }
+    if (value === 'company' && Object.hasOwn(requiresContracts.value, key)) {
+      const nextContracts = { ...requiresContracts.value }
+      delete nextContracts[key]
+      requiresContracts.value = nextContracts
+    }
+    const updatedRow = rows.value.find((item) => item.key === key)
+    if (
+      updatedRow &&
+      (actions.value[key] === 'publish' || actions.value[key] === 'assign') &&
+      value === 'marketplace' &&
+      !updatedRow.hasPricing
+    ) {
+      actions.value = { ...actions.value, [key]: 'draft' }
+    }
+    clearFailedOutcome(key)
+    bulkFeedback.value = ''
+  }
+
+  function setRowRequiresContract(key: string, value: boolean) {
+    if (outcomes.value[key]?.status === 'imported') return
+    requiresContracts.value = { ...requiresContracts.value, [key]: value }
+    clearFailedOutcome(key)
+    bulkFeedback.value = ''
+  }
+
+  function setRowMeetingLink(key: string, value: ExchangeMeetingDraft) {
+    if (outcomes.value[key]?.status === 'imported') return
+    meetingLinks.value = { ...meetingLinks.value, [key]: value }
+    clearFailedOutcome(key)
+    bulkFeedback.value = ''
+  }
+
   async function applyCompanyToAll() {
     if (locked.value || !entries.value.length) return
     if (opts.access.value.scope === 'company' && !company.value) return
@@ -267,6 +326,90 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     }
     bulkFeedback.value = ''
     await check()
+  }
+
+  async function applyCompanyToTargets(targetCompanyId: string, targetKeys?: ReadonlySet<string>) {
+    if (locked.value || !entries.value.length) return
+    if (opts.access.value.scope === 'company' && (!targetCompanyId || targetCompanyId === NO_COMPANY_VALUE))
+      return
+    const next = { ...companies.value }
+    let applied = 0
+    for (const entry of entries.value) {
+      if (entry.status !== 'ready' || outcomes.value[entry.key]?.status === 'imported') continue
+      if (targetKeys && targetKeys.size > 0 && !targetKeys.has(entry.key)) continue
+      if (!targetCompanyId) delete next[entry.key]
+      else next[entry.key] = targetCompanyId
+      applied++
+    }
+    companies.value = next
+    bulkFeedback.value =
+      applied === 1
+        ? 'Unternehmen für 1 Kurs aktualisiert.'
+        : `Unternehmen für ${applied} Kurse aktualisiert.`
+    await check()
+  }
+
+  function applyCopyToDuplicates(copyFlag: boolean, targetKeys?: ReadonlySet<string>) {
+    if (locked.value) return { applied: 0 }
+    const next = { ...copies.value }
+    let applied = 0
+    for (const row of rows.value) {
+      if (targetKeys && targetKeys.size > 0 && !targetKeys.has(row.key)) continue
+      if (outcomes.value[row.key]?.status === 'imported' || !enabledKeys.value.has(row.key)) continue
+      if (!row.matches.length && !row.parallel) continue
+      next[row.key] = copyFlag
+      applied++
+    }
+    copies.value = next
+    approved.value = false
+    bulkFeedback.value =
+      applied === 0
+        ? 'Keine Duplikate in der Auswahl gefunden.'
+        : copyFlag
+          ? `${applied} ${applied === 1 ? 'Duplikat' : 'Duplikate'} als Kopie markiert.`
+          : `Kopien-Markierung für ${applied} ${applied === 1 ? 'Duplikat' : 'Duplikate'} entfernt.`
+    return { applied }
+  }
+
+  function applyBulkAudience(
+    audience: ExchangeAudience = bulkAudience.value,
+    requiresContract: boolean = bulkRequiresContract.value,
+    targetKeys?: ReadonlySet<string>,
+  ) {
+    if (locked.value) return { applied: 0, skipped: 0 }
+    const nextAudiences = { ...audiences.value }
+    const nextContracts = { ...requiresContracts.value }
+    const nextActions = { ...actions.value }
+    let applied = 0
+    let skipped = 0
+    for (const row of rows.value) {
+      if (targetKeys && targetKeys.size > 0 && !targetKeys.has(row.key)) continue
+      if (outcomes.value[row.key]?.status === 'imported' || !enabledKeys.value.has(row.key)) {
+        skipped++
+        continue
+      }
+      if (!row.canChangeAudience || (audience === 'marketplace' && !row.hasPricing)) {
+        skipped++
+        continue
+      }
+      nextAudiences[row.key] = audience
+      if (audience === 'marketplace') nextContracts[row.key] = requiresContract
+      else delete nextContracts[row.key]
+      if (
+        audience === 'marketplace' &&
+        !row.hasPricing &&
+        (nextActions[row.key] === 'publish' || nextActions[row.key] === 'assign')
+      ) {
+        nextActions[row.key] = 'draft'
+      }
+      applied++
+    }
+    audiences.value = nextAudiences
+    requiresContracts.value = nextContracts
+    actions.value = nextActions
+    approved.value = false
+    bulkFeedback.value = `${applied} ${applied === 1 ? 'Kurs' : 'Kurse'} auf ${audience === 'company' ? 'Unternehmens-Pool' : 'Stellenbörse'} gesetzt${skipped ? ` · ${skipped} nicht passend` : ''}.`
+    return { applied, skipped }
   }
 
   function applyBulkAssignee(targetKeys?: ReadonlySet<string>) {
@@ -308,8 +451,15 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
       if (targetAction === 'skip') {
         nextActions[row.key] = 'skip'
         applied++
-      } else if (targetAction === 'draft') {
+      } else if (targetAction === 'template') {
         if (row.requiredAssignment) {
+          skipped++
+        } else {
+          nextActions[row.key] = 'template'
+          applied++
+        }
+      } else if (targetAction === 'draft') {
+        if (row.requiredAssignment || !row.hasRun) {
           skipped++
         } else {
           nextActions[row.key] = 'draft'
@@ -369,21 +519,42 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     )
     try {
       const ctx = opts.makeContext(signal)
-      const list =
-        lecturerRosterOnly.value && targetIds.length
-          ? await listLecturerCandidates(ctx, {
-              rosterOrganisationIds: targetIds,
-              marketplaceOrganisationIds: targetIds,
+      if (lecturerRosterOnly.value && targetIds.length) {
+        // Query each company individually to avoid backend multi-company intersection filtering.
+        const pairs = await Promise.all(
+          targetIds.map(async (orgId) => {
+            const list = await listLecturerCandidates(ctx, {
+              rosterOrganisationIds: [orgId],
+              marketplaceOrganisationIds: [orgId],
               search: lecturerSearch.value,
               limit: 30,
             })
-          : await listMarketplaceLecturerCandidates(ctx, {
-              organisationIds: targetIds,
-              search: lecturerSearch.value,
-              limit: 30,
-            })
-      if (signal.aborted) return
-      lecturers.value = list
+            return [orgId, list] as const
+          }),
+        )
+        if (signal.aborted) return
+        const byCompany: Record<string, ExchangeLecturerCandidate[]> = {}
+        const merged = new Map<string, ExchangeLecturerCandidate>()
+        for (const [orgId, list] of pairs) {
+          byCompany[orgId] = list
+          for (const person of list) {
+            if (!merged.has(person.id)) merged.set(person.id, person)
+          }
+        }
+        lecturersByCompany.value = byCompany
+        lecturers.value = [...merged.values()].sort(
+          (a, b) => a.display_name.localeCompare(b.display_name, 'de') || a.id.localeCompare(b.id),
+        )
+      } else {
+        const list = await listMarketplaceLecturerCandidates(ctx, {
+          organisationIds: targetIds,
+          search: lecturerSearch.value,
+          limit: 30,
+        })
+        if (signal.aborted) return
+        lecturersByCompany.value = {}
+        lecturers.value = list
+      }
       lecturersLoaded.value = true
     } catch (e) {
       if (!signal.aborted) lecturersIssue.value = exchangeError(e, 'check')
@@ -452,6 +623,7 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
       nextRowCompanies.set(row.key, resolveRowCompany(row.key, companies.value, company.value))
     }
     approved.value = false
+    let hasAssignable = false
     try {
       const result = await reviewDestination(
         ctx,
@@ -466,11 +638,13 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
         const prevCompany = prevRowCompanies.get(row.key)
         const nextCompany = nextRowCompanies.get(row.key) ?? null
         const isEnabled = snapshot.inputs.has(row.key)
+        if (isEnabled && !isImported && row.canAssign) hasAssignable = true
         const companyUnchanged = prevRowCompanies.has(row.key) && prevCompany === nextCompany
         const prevAction = prevActions[row.key]
         const prevActionValid =
           prevAction === 'skip' ||
-          (prevAction === 'draft' && !row.requiredAssignment) ||
+          (prevAction === 'template' && !row.requiredAssignment) ||
+          (prevAction === 'draft' && !row.requiredAssignment && Boolean(row.hasRun)) ||
           (prevAction === 'publish' && Boolean(row.canPublish)) ||
           (prevAction === 'assign' && Boolean(row.canAssign && (row.effectiveAssigneeName || row.person)))
         if (isImported) {
@@ -483,7 +657,9 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
           nextActions[row.key] =
             !isEnabled || row.requiredAssignment || row.parallel || row.matches.length || row.companyMismatch
               ? 'skip'
-              : 'draft'
+              : row.hasRun
+                ? 'draft'
+                : 'template'
           nextCopies[row.key] = false
         }
       }
@@ -494,6 +670,16 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
       if (!ctx.signal.aborted) issue.value = exchangeError(e, 'check')
     } finally {
       if (!ctx.signal.aborted) busy.value = ''
+    }
+    if (
+      !ctx.signal.aborted &&
+      hasAssignable &&
+      opts.access.value.scope === 'staff' &&
+      opts.access.value.offers &&
+      !lecturersLoaded.value &&
+      !lecturersBusy.value
+    ) {
+      void searchLecturers()
     }
   }
 
@@ -512,18 +698,43 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
         const selections = selected.value.map((row) => {
           const source = checked.get(row.key)
           const action = actions.value[row.key]
-          if (!source || (action !== 'draft' && action !== 'publish' && action !== 'assign'))
+          if (
+            !source ||
+            (action !== 'template' && action !== 'draft' && action !== 'publish' && action !== 'assign')
+          )
             throw new Error('course_json_batch_destination')
           const rowCompanyId = resolveRowCompany(row.key, companies.value, company.value)
           const rowAssignee = assignees.value[row.key] ?? null
+          const preparedSource =
+            action === 'template'
+              ? {
+                  ...source,
+                  packageData: {
+                    ...source.packageData,
+                    run: null,
+                    offer: null,
+                    materials: [],
+                  },
+                }
+              : source
+          const audienceOverride =
+            action !== 'template' && row.canChangeAudience ? audiences.value[row.key] : undefined
+          const requiresContractOverride =
+            action !== 'template' && row.effectiveAudience === 'marketplace'
+              ? requiresContracts.value[row.key]
+              : undefined
           const selection = reviewedAction(
             row,
-            source,
+            preparedSource,
             rowCompanyId,
             account,
             action,
             !!copies.value[row.key],
             rowAssignee,
+            {
+              audienceOverride,
+              requiresContractOverride,
+            },
           )
           if (
             selection.parallelBaseKey !== undefined &&
@@ -594,12 +805,19 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     actions,
     copies,
     assignees,
+    audiences,
+    requiresContracts,
+    meetingLinks,
     bulkAction,
     bulkAssignee,
+    bulkAudience,
+    bulkRequiresContract,
+    bulkCompany,
     bulkFeedback,
     lecturerSearch,
     lecturerRosterOnly,
     lecturers,
+    lecturersByCompany,
     lecturersBusy,
     lecturersLoaded,
     lecturersIssue,
@@ -618,7 +836,13 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     setCopy,
     setRowCompany,
     setRowAssignee,
+    setRowAudience,
+    setRowRequiresContract,
+    setRowMeetingLink,
     applyCompanyToAll,
+    applyCompanyToTargets,
+    applyCopyToDuplicates,
+    applyBulkAudience,
     applyBulkAssignee,
     applyBulkAction,
     searchLecturers,

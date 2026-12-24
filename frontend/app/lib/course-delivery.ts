@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { CourseDetail } from './course-library'
-import { assertCurrent } from './portal-setup'
+import { sessionRequestRaw } from './order-request'
 import { meetingHref } from './agenda-command'
 import { mayPlan, type PlannerContext } from './course-planning'
 import { cachedRead, invalidateQueryCache } from './query-cache'
@@ -159,18 +159,7 @@ type DeliveryRpcArgs<K extends DeliveryRpcName> = K extends 'save_training_deliv
 async function rpc<K extends DeliveryRpcName>(ctx: PlannerContext, name: K, args: DeliveryRpcArgs<K>) {
   if (name !== 'training_delivery_view' && name !== 'save_training_delivery' && !mayPlan(ctx.permissions))
     throw new Error('denied')
-  const { client, session, signal } = ctx
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc(name, args)
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  return data
+  return sessionRequestRaw(ctx.client, ctx.session, name, args as Record<string, unknown>, ctx.signal)
 }
 export async function readDelivery(ctx: PlannerContext, run: Run) {
   const data = await rpc(ctx, 'training_delivery_view', { p_course_run_id: uuid.parse(run.id) })

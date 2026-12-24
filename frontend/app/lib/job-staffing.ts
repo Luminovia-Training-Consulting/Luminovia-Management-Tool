@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { JobDetail } from './jobs'
+import { cachedRead } from './query-cache'
 import type { ScopedRpc } from './scoped-rpc'
 import type { Retry } from './job-management'
 const id = z.uuid(),
@@ -52,7 +53,8 @@ const candidate = z.object({
 })
 export type Candidate = z.infer<typeof candidate>
 const reason = z.string().trim().min(5).max(1000)
-export type StaffingJob = Pick<JobDetail, 'id' | 'status' | 'dispatch_only'>
+export type StaffingJob = Pick<JobDetail, 'id' | 'status' | 'dispatch_only'> &
+  Partial<Pick<JobDetail, 'claim_deadline' | 'job_sessions' | 'capacity' | 'confirmed_count'>>
 export function assignmentRights(info: Lifecycle, job: StaffingJob, actor: string) {
   const assigned = !!info.confirmed_count || info.claims.some((c) => c.status === 'confirmed')
   const cancelled = info.claims.some((c) => c.status === 'cancelled')
@@ -67,6 +69,37 @@ export function assignmentRights(info: Lifecycle, job: StaffingJob, actor: strin
     reopen: manager && cancelled && !assigned && job.status !== 'published',
     dispatch: !!info.can_edit_dispatch && !!info.organisation_id,
   }
+}
+export function jobBlockingReasons(job: StaffingJob, info?: Lifecycle, isReplacement = false): string[] {
+  const reasons: string[] = []
+  if (job.status === 'archived') {
+    reasons.push('Dieser Auftrag ist archiviert.')
+    return reasons
+  }
+  const confirmed = info?.confirmed_count ?? job.confirmed_count ?? 0
+  if (
+    !isReplacement &&
+    (job.status === 'filled' || (job.capacity !== undefined && confirmed >= job.capacity))
+  ) {
+    reasons.push('Alle Plätze dieses Auftrags sind bereits belegt.')
+  }
+  if (job.job_sessions !== undefined) {
+    if (!job.job_sessions.length) {
+      reasons.push('Dieser Auftrag hat noch keine Termine.')
+    } else if (!isReplacement) {
+      const firstStart = Math.min(...job.job_sessions.map((slot) => Date.parse(slot.starts_at)))
+      if (Number.isFinite(firstStart) && firstStart <= Date.now()) {
+        reasons.push('Der erste Termin dieses Auftrags liegt bereits in der Vergangenheit.')
+      }
+    }
+  }
+  if (!isReplacement && job.claim_deadline && Date.parse(job.claim_deadline) <= Date.now()) {
+    reasons.push('Die Annahmefrist dieses Auftrags ist bereits abgelaufen.')
+  }
+  if (!isReplacement && job.status === 'draft' && info && !info.can_assign_unpublished) {
+    reasons.push('Dieser Auftrag ist noch ein Entwurf und nicht veröffentlicht.')
+  }
+  return reasons
 }
 export const eligibility: Record<string, string> = {
   eligible: 'Zuweisbar',
@@ -87,8 +120,25 @@ export const matchReasons: Record<string, string> = {
   hours: 'Uhrzeit',
   urgent: 'Vertretung',
 }
+export async function readJobLifecycleRaw(
+  request: ScopedRpc,
+  jobId: string,
+  actor: string,
+  force = false,
+): Promise<unknown> {
+  const key = id.parse(jobId)
+  return cachedRead(
+    {
+      userId: actor,
+      key: `orders:job_lifecycle:${key}`,
+      ttlMs: 15_000,
+      force,
+    },
+    () => request('job_lifecycle', { p_job_id: key }),
+  )
+}
 export async function inspectStaffing(request: ScopedRpc, job: StaffingJob, actor: string) {
-  const info = lifecycle.parse(await request('job_lifecycle', { p_job_id: job.id }))
+  const info = lifecycle.parse(await readJobLifecycleRaw(request, job.id, actor))
   const options =
     assignmentRights(info, job, actor).dispatch && info.organisation_id
       ? dispatch.parse(

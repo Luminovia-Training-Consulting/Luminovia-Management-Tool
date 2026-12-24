@@ -101,7 +101,20 @@ export function createPortalAuth(
       // Supabase auth callbacks must release their lock before another Auth call.
       await new Promise((resolve) => setTimeout(resolve, 0))
       if (version !== revision) return
-      const result = await client.rpc('portal_access')
+      const rpcWithTimeout = async <T>(call: PromiseLike<T>): Promise<T> => {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          return await Promise.race([
+            Promise.resolve(call),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => reject(new DOMException('Request timed out', 'TimeoutError')), 15_000)
+            }),
+          ])
+        } finally {
+          if (timer) clearTimeout(timer)
+        }
+      }
+      const result = await rpcWithTimeout(client.rpc('portal_access'))
       if (version !== revision) return
       const status = rpcStatus(result)
       const code = result.error?.code
@@ -120,7 +133,7 @@ export function createPortalAuth(
         })
       }
       const mfa = client.auth.mfa
-      const assurance = await mfa.getAuthenticatorAssuranceLevel()
+      const assurance = await rpcWithTimeout(mfa.getAuthenticatorAssuranceLevel())
       if (version !== revision) return
       if (assurance.error || !assurance.data.currentLevel) {
         throw assurance.error
@@ -135,7 +148,7 @@ export function createPortalAuth(
         (assurance.data.nextLevel === 'aal2' && assurance.data.currentLevel !== 'aal2')
       ) {
         clearAccess()
-        const devices = await mfa.listFactors()
+        const devices = await rpcWithTimeout(mfa.listFactors())
         if (version !== revision) return
         if (devices.error) {
           throw Object.assign(new Error('factors'), {
@@ -190,7 +203,7 @@ export function createPortalAuth(
         error.value = ''
         return
       }
-      const access = await client.rpc('get_my_permissions')
+      const access = await rpcWithTimeout(client.rpc('get_my_permissions'))
       if (version !== revision) return
       if (access.error) {
         throw Object.assign(new Error('permissions'), {

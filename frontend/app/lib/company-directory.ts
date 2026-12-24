@@ -1,7 +1,8 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
-import { assertCurrent } from './portal-setup'
+import { sessionRequestRaw } from './order-request'
 import { cachedRead } from './query-cache'
+import { resolveCurrentSession } from './scoped-rpc'
 import {
   canManageSetup,
   canResend,
@@ -166,15 +167,7 @@ async function rpc<K extends CompanyRpcName>(
   const { client, session, signal } = ctx
   if (!companyAccess(ctx.permissions) && !(allowSelfService && ctx.companySelfService))
     throw new Error('denied')
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc(route, args)
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
-  return data
+  return sessionRequestRaw(client, session, route, args as Record<string, unknown>, signal)
 }
 
 export async function readCompanies(ctx: CompanyContext, after?: string, force = false) {
@@ -290,14 +283,14 @@ export async function unlinkCompanyMember(ctx: CompanyContext, companyId: string
   await checkRoster(ctx)
   const targetUser = id.parse(userId)
   const targetCompany = id.parse(companyId)
-  await assertCurrent(ctx.client, ctx.session)
+  const activeSession = (await resolveCurrentSession(ctx.client, ctx.session)).session
   ctx.signal.throwIfAborted()
   const { error } = await ctx.client.functions.invoke(
     'accounts/v1/users/' + targetUser + '/organisations/' + targetCompany,
     {
       method: 'DELETE',
       signal: ctx.signal,
-      headers: { Authorization: 'Bearer ' + ctx.session.access_token },
+      headers: { Authorization: 'Bearer ' + activeSession.access_token },
     },
   )
   ctx.signal.throwIfAborted()

@@ -4,6 +4,7 @@ import {
   type CourseJsonBatchSelection,
   type CourseJsonBatchReadyEntry,
   type CourseJsonLecturerSelection,
+  type CourseJsonMeetingLink,
 } from '../../shared/courses/course-json-batch'
 import {
   courseJsonMatchCandidates,
@@ -22,14 +23,17 @@ import {
 import type { CourseJsonExistingMatch } from '../../shared/courses/course-json-batch-existing'
 import { labels } from '../../shared/courses/labels'
 import type { ExchangeScope } from './course-exchange'
+import { validClassroomUrl } from './course-workspace'
 import type { ExchangeDiagnostic } from './exchange-errors'
 import type { ReviewEntry } from './exchange-inspect'
 import { formatCurrencyDe, formatDateTimeDe, getDateTimeFormatter } from './format-cache'
 
 export const NO_COMPANY_VALUE = '__none__'
 
-export type ExchangeAction = 'skip' | 'draft' | 'publish' | 'assign'
+export type ExchangeAction = 'skip' | 'template' | 'draft' | 'publish' | 'assign'
 export type ExchangeAssignee = CourseJsonLecturerSelection
+export type ExchangeAudience = 'company' | 'marketplace'
+export type ExchangeMeetingDraft = { url: string; companyPlatform: boolean }
 export type Destination = { id: string; name: string }
 export type Access = {
   scope: ExchangeScope
@@ -58,7 +62,15 @@ export type ReviewRow = {
   hasPackage?: boolean
   hasRun?: boolean
   offer?: boolean
+  hasPricing?: boolean
   canSynthesizeOffer?: boolean
+  canChangeAudience?: boolean
+  effectiveAudience?: ExchangeAudience
+  effectiveRequiresContract?: boolean
+  needsMeeting?: boolean
+  meetingUrl?: string
+  companyPlatform?: boolean
+  meetingReady?: boolean
   canPublish?: boolean
   canAssign?: boolean
   sourceCompany?: string | null
@@ -115,12 +127,19 @@ function runHasFutureStart(run: NonNullable<CourseJsonPackage['run']>) {
   return Math.min(...run.sessions.map((s) => Date.parse(s.starts_at))) > Date.now()
 }
 
+export type LocalReviewOverrides = {
+  audiences?: Record<string, ExchangeAudience>
+  requiresContracts?: Record<string, boolean>
+  meetingLinks?: Record<string, ExchangeMeetingDraft>
+}
+
 export function localReview(
   entries: ReviewEntry[],
   access: Access,
   company: string | null,
   companyOverrides?: Record<string, string>,
   assigneeOverrides?: Record<string, ExchangeAssignee | null>,
+  extraOverrides?: LocalReviewOverrides,
 ) {
   const inputs = new Map<string, CourseJsonBatchReadyEntry>()
   const rows: ReviewRow[] = entries.map((entry) => {
@@ -171,32 +190,81 @@ export function localReview(
           : undefined) ??
       getCourseJsonTimingIssue(data) ??
       (quote && 'issue' in quote ? quote.issue : undefined)
-    const publish = courseJsonPublicationIssue(data)
     const mandatory = offer?.publication === 'recorded' || !!offer?.internal_customer_price
-    if (issue) base.issue = { code: issue, message: labels[issue][0] }
-    if (!base.issue && mandatory && publish) base.issue = { code: publish, message: labels[publish][0] }
-    const requiresCompany = access.scope === 'company' || courseJsonRequiresCompany(data)
-    if (!base.issue && (!requiresCompany || rowCompanyId)) inputs.set(entry.key, entry)
+    const rawPublishIssue = courseJsonPublicationIssue(data)
+    const needsMeeting = Boolean(
+      run &&
+      courseJsonNeedsMeeting(run) &&
+      !offer?.internal_customer_price &&
+      (!offer || offer.linked_course),
+    )
+    const meetingDraft = extraOverrides?.meetingLinks?.[entry.key]
+    const meetingUrl = meetingDraft?.url ?? ''
+    const companyPlatform = Boolean(meetingDraft?.companyPlatform)
+    const meetingReady =
+      !needsMeeting || companyPlatform || Boolean(meetingUrl.trim() && validClassroomUrl(meetingUrl.trim()))
     const canSynthesizeOffer = Boolean(
       access.scope === 'staff' && access.offers && !offer && run && rowCompanyId,
     )
+    const hasPricing = Boolean(offer?.pricing)
+    const canChangeAudience = Boolean(
+      access.scope === 'staff' &&
+      access.offers &&
+      !mandatory &&
+      (canSynthesizeOffer || (offer && offer.linked_course)),
+    )
+    const requestedAudience = canChangeAudience ? extraOverrides?.audiences?.[entry.key] : undefined
+    const effectiveAudience: ExchangeAudience | undefined =
+      requestedAudience ?? offer?.audience ?? (canSynthesizeOffer ? 'company' : undefined)
+    const effectiveRequiresContract =
+      effectiveAudience === 'marketplace' && !mandatory
+        ? (extraOverrides?.requiresContracts?.[entry.key] ??
+          Boolean(offer?.requires_contract ?? offer?.pricing?.basis === 'gross'))
+        : false
+    const marketplaceMissingPrice = effectiveAudience === 'marketplace' && !hasPricing
+    let publishIssueCode = rawPublishIssue
+    if (publishIssueCode === 'publishNeedsMeeting' && meetingReady) publishIssueCode = undefined
+    if (effectiveAudience === 'company' && publishIssueCode === 'publishNeedsPrice')
+      publishIssueCode = undefined
+    if (!publishIssueCode && marketplaceMissingPrice) publishIssueCode = 'publishNeedsPrice'
+
+    if (issue) base.issue = { code: issue, message: labels[issue][0] }
+    if (!base.issue && mandatory && publishIssueCode)
+      base.issue = { code: publishIssueCode, message: labels[publishIssueCode][0] }
+    const requiresCompany = access.scope === 'company' || courseJsonRequiresCompany(data)
+    if (!base.issue && (!requiresCompany || rowCompanyId)) inputs.set(entry.key, entry)
     const synthesizeBlocked =
-      canSynthesizeOffer && run && (courseJsonNeedsMeeting(run) || !runHasFutureStart(run))
+      canSynthesizeOffer &&
+      run &&
+      ((needsMeeting && !meetingReady) || !runHasFutureStart(run) || marketplaceMissingPrice)
     const selectedAssignee = assigneeOverrides?.[entry.key] ?? null
     const effectiveAssigneeName = selectedAssignee?.display_name ?? offer?.assignee?.display_name
     const canDirectStaffOffer =
       access.scope === 'staff' &&
       access.offers &&
       !base.issue &&
-      !publish &&
+      !publishIssueCode &&
       (Boolean(offer) || (canSynthesizeOffer && !synthesizeBlocked))
+    const publishHintText = marketplaceMissingPrice
+      ? 'Für die Stellenbörse werden Honorar-/Preisangaben in der JSON-Datei benötigt.'
+      : publishIssueCode
+        ? labels[publishIssueCode][0]
+        : undefined
     return {
       ...base,
       period: schedule(entry),
       requiresCompany,
       hasRun: Boolean(run),
       offer: !!offer,
+      hasPricing,
       canSynthesizeOffer,
+      canChangeAudience,
+      effectiveAudience,
+      effectiveRequiresContract,
+      needsMeeting,
+      meetingUrl,
+      companyPlatform,
+      meetingReady,
       canPublish: canDirectStaffOffer && !mandatory,
       canAssign: canDirectStaffOffer,
       sourceCompany: data.organisation_name ?? null,
@@ -212,7 +280,7 @@ export function localReview(
       attachments: (materials ?? []).filter((m) => !isCourseJsonPdfMaterial(m)).map((m) => m.name),
       skippedPdfs: (materials ?? []).filter((m) => isCourseJsonPdfMaterial(m)).map((m) => m.name),
       requiredAssignment: mandatory,
-      publishHint: publish ? labels[publish][0] : undefined,
+      publishHint: publishHintText,
       amount: quote && 'total' in quote ? formatCurrencyDe(quote.total, quote.currency) : undefined,
     }
   })
@@ -247,13 +315,30 @@ export function reviewedAction(
   entry: CourseJsonBatchReadyEntry,
   company: string | null,
   scope: ExchangeScope,
-  action: 'draft' | 'publish' | 'assign',
+  action: 'template' | 'draft' | 'publish' | 'assign',
   copy: boolean,
   assignee?: ExchangeAssignee | null,
+  options?: {
+    audienceOverride?: ExchangeAudience
+    requiresContractOverride?: boolean
+    meetingLink?: CourseJsonMeetingLink
+  },
 ): CourseJsonBatchSelection {
-  if (row.issue || row.key !== entry.key || (row.requiresCompany && !company))
-    throw new Error('course_json_batch_destination')
+  if (row.issue || row.key !== entry.key) throw new Error('course_json_batch_destination')
   if (!!(row.matches.length || row.parallel) !== copy) throw new Error('course_json_existing_match')
+  if (action === 'template') {
+    if (scope === 'company' && !company) throw new Error('course_json_batch_destination')
+    return {
+      entry,
+      organisationId: company,
+      publish: false,
+      assign: false,
+      createCopy: copy,
+      templateOnly: true,
+      ...(row.parallel ? { parallelBaseKey: row.parallel } : {}),
+    }
+  }
+  if (row.requiresCompany && !company) throw new Error('course_json_batch_destination')
   const synthesizeOffer = scope === 'staff' && !entry.packageData.offer && action !== 'draft'
   if (synthesizeOffer && (!entry.packageData.run || !company || !row.canSynthesizeOffer))
     throw new Error('course_json_offer_required')
@@ -270,6 +355,15 @@ export function reviewedAction(
     (assign && !assigneeName)
   )
     throw new Error('course_json_publication_incomplete')
+  const meetingLink =
+    publish && row.needsMeeting
+      ? (options?.meetingLink ??
+        (row.companyPlatform
+          ? { url: null, companyPlatform: true }
+          : row.meetingUrl?.trim()
+            ? { url: row.meetingUrl.trim(), companyPlatform: false }
+            : undefined))
+      : undefined
   return {
     entry,
     organisationId: company,
@@ -278,6 +372,11 @@ export function reviewedAction(
     createCopy: copy,
     ...(synthesizeOffer ? { synthesizeOffer: true } : {}),
     ...(chosenAssignee ? { assignee: chosenAssignee } : {}),
+    ...(options?.audienceOverride ? { audienceOverride: options.audienceOverride } : {}),
+    ...(options?.requiresContractOverride !== undefined
+      ? { requiresContractOverride: options.requiresContractOverride }
+      : {}),
+    ...(meetingLink ? { meetingLink } : {}),
     ...(row.parallel ? { parallelBaseKey: row.parallel } : {}),
   }
 }
@@ -405,15 +504,16 @@ export function buildExchangePreview(
   return {
     fileName: row.name,
     courseTitle: course.title,
-    kindLabel: !run
-      ? 'Kursvorlage'
-      : offer
-        ? offer.linked_course
-          ? 'Kurs mit verknüpftem Auftrag'
-          : 'Eigenständige Ausschreibung'
-        : willSynthesizeOffer
-          ? 'Kursdurchführung (Auftrag wird erzeugt)'
-          : 'Kursdurchführung',
+    kindLabel:
+      !run || action === 'template'
+        ? 'Kursvorlage'
+        : offer
+          ? offer.linked_course
+            ? 'Kurs mit verknüpftem Auftrag'
+            : 'Eigenständige Ausschreibung'
+          : willSynthesizeOffer
+            ? 'Kursdurchführung (Auftrag wird erzeugt)'
+            : 'Kursdurchführung',
     sourceCompany: data.organisation_name ?? null,
     targetCompany: targetCompanyName,
     companyMismatch: Boolean(row.companyMismatch),
@@ -451,86 +551,88 @@ export function buildExchangePreview(
             ? (meetingPlatformLabels[run.delivery.defaults.meeting_platform] ??
               run.delivery.defaults.meeting_platform)
             : null,
-          needsMeetingLink: courseJsonNeedsMeeting(run),
+          needsMeetingLink: Boolean(row.needsMeeting && !row.meetingReady),
           overridesEnabled: Boolean(run.delivery?.overrides_enabled),
           overrides,
         }
       : null,
     sessions,
     totalDurationLabel: formatDurationMinutes(totalDurationMinutes),
-    offer: offer
-      ? {
-          synthesized: false,
-          title: offer.title ?? course.title,
-          description: offer.description?.trim() || null,
-          linkedCourse: offer.linked_course,
-          location: offer.location?.trim() || null,
-          audience: offer.audience === 'company' ? 'Nur eigene Dozierende' : 'Stellenbörse',
-          publication:
-            offer.publication === 'published'
-              ? 'Veröffentlicht'
-              : offer.publication === 'recorded'
-                ? 'Bestandsauftrag'
-                : 'Entwurf',
-          terms: offer.terms?.trim() || null,
-          claimDeadline: deadlineLabel ?? null,
-          requiresContract: Boolean(offer.requires_contract),
-          topics: offer.topics ?? [],
-          internalCustomerPriceLabel:
-            offer.internal_customer_price !== undefined
-              ? formatCurrency(offer.internal_customer_price, 'EUR')
-              : null,
-          pricing: pricing
-            ? {
-                basisLabel: pricing.basis === 'gross' ? 'Brutto (Auftragspreis)' : 'Netto (Honorar)',
-                amountLabel: formatCurrency(pricing.amount, pricing.currency),
-                totalAmountLabel:
-                  quote && 'total' in quote
-                    ? `${formatCurrency(quote.total, quote.currency)}${quote.derived ? ' (aus Terminen berechnet)' : ''}`
-                    : quote && 'issue' in quote
-                      ? labels[quote.issue][0]
-                      : 'Nicht angegeben',
-                currency: pricing.currency,
-                rateUnitLabel: rateUnitLabels[pricing.rate_unit] ?? pricing.rate_unit,
-                platformShareLabel: platformShareLabel ?? 'Nicht angegeben',
-              }
-            : null,
-          trainingComponents: offer.training_components
-            ? {
-                unitMinutes: offer.training_components.configuration.unit_minutes,
-                unpaidBreakCount: offer.training_components.unpaid_breaks.length,
-                physicalSessionCount: offer.training_components.physical_sessions.length,
-                items: offer.training_components.configuration.components.map((c) => ({
-                  kind: c.kind,
-                  basis: c.basis,
-                  treatment: c.treatment,
-                  customerRate: c.customer_rate,
-                  agreedRate: c.agreed_rate ?? null,
-                  quantity: c.quantity ?? null,
-                  reason: c.reason || null,
-                  sessionRateCount: c.session_rates?.length ?? 0,
-                })),
-              }
-            : null,
-        }
-      : willSynthesizeOffer
+    offer:
+      offer && action !== 'template'
         ? {
-            synthesized: true,
-            title: course.title,
-            description: null,
-            linkedCourse: true,
-            location: null,
-            audience: 'Nur eigene Dozierende',
-            publication: 'Veröffentlicht',
-            terms: defaultSynthesizedOfferTerms,
-            claimDeadline: null,
-            requiresContract: false,
-            topics: [],
-            internalCustomerPriceLabel: null,
-            pricing: null,
-            trainingComponents: null,
+            synthesized: false,
+            title: offer.title ?? course.title,
+            description: offer.description?.trim() || null,
+            linkedCourse: offer.linked_course,
+            location: offer.location?.trim() || null,
+            audience:
+              (row.effectiveAudience ?? offer.audience) === 'company' ? 'Unternehmens-Pool' : 'Stellenbörse',
+            publication:
+              offer.publication === 'published'
+                ? 'Veröffentlicht'
+                : offer.publication === 'recorded'
+                  ? 'Bestandsauftrag'
+                  : 'Entwurf',
+            terms: offer.terms?.trim() || null,
+            claimDeadline: deadlineLabel ?? null,
+            requiresContract: Boolean(row.effectiveRequiresContract ?? offer.requires_contract),
+            topics: offer.topics ?? [],
+            internalCustomerPriceLabel:
+              offer.internal_customer_price !== undefined
+                ? formatCurrency(offer.internal_customer_price, 'EUR')
+                : null,
+            pricing: pricing
+              ? {
+                  basisLabel: pricing.basis === 'gross' ? 'Brutto (Auftragspreis)' : 'Netto (Honorar)',
+                  amountLabel: formatCurrency(pricing.amount, pricing.currency),
+                  totalAmountLabel:
+                    quote && 'total' in quote
+                      ? `${formatCurrency(quote.total, quote.currency)}${quote.derived ? ' (aus Terminen berechnet)' : ''}`
+                      : quote && 'issue' in quote
+                        ? labels[quote.issue][0]
+                        : 'Nicht angegeben',
+                  currency: pricing.currency,
+                  rateUnitLabel: rateUnitLabels[pricing.rate_unit] ?? pricing.rate_unit,
+                  platformShareLabel: platformShareLabel ?? 'Nicht angegeben',
+                }
+              : null,
+            trainingComponents: offer.training_components
+              ? {
+                  unitMinutes: offer.training_components.configuration.unit_minutes,
+                  unpaidBreakCount: offer.training_components.unpaid_breaks.length,
+                  physicalSessionCount: offer.training_components.physical_sessions.length,
+                  items: offer.training_components.configuration.components.map((c) => ({
+                    kind: c.kind,
+                    basis: c.basis,
+                    treatment: c.treatment,
+                    customerRate: c.customer_rate,
+                    agreedRate: c.agreed_rate ?? null,
+                    quantity: c.quantity ?? null,
+                    reason: c.reason || null,
+                    sessionRateCount: c.session_rates?.length ?? 0,
+                  })),
+                }
+              : null,
           }
-        : null,
+        : willSynthesizeOffer
+          ? {
+              synthesized: true,
+              title: course.title,
+              description: null,
+              linkedCourse: true,
+              location: null,
+              audience: row.effectiveAudience === 'marketplace' ? 'Stellenbörse' : 'Unternehmens-Pool',
+              publication: 'Veröffentlicht',
+              terms: defaultSynthesizedOfferTerms,
+              claimDeadline: null,
+              requiresContract: Boolean(row.effectiveRequiresContract),
+              topics: [],
+              internalCustomerPriceLabel: null,
+              pricing: null,
+              trainingComponents: null,
+            }
+          : null,
     fileAssignee: offer?.assignee
       ? {
           displayName: offer.assignee.display_name,

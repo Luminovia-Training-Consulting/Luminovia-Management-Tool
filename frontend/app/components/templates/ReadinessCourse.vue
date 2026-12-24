@@ -56,6 +56,7 @@ import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 
@@ -78,6 +79,11 @@ const directMeetingUrl = ref('')
 const accessBusy = ref(false)
 const accessNotice = ref('')
 const accessError = ref('')
+const assignTitle = ref('')
+const assignUser = ref('')
+const assignDue = ref('')
+const assignRequired = ref(false)
+const assignError = ref('')
 const editingTaskId = ref('')
 const editTaskTitle = ref('')
 const editTaskResponsible = ref('')
@@ -94,8 +100,16 @@ const taskBulkBusy = ref(false)
 const dayBulkBusy = ref(false)
 const dayBulkNotice = ref('')
 const dayBulkError = ref('')
+const pendingDays = shallowRef<ReadonlySet<string>>(new Set())
+const pendingAccess = shallowRef<ReadonlySet<string>>(new Set())
+const pendingTasks = shallowRef<ReadonlySet<string>>(new Set())
+const optimisticDays = shallowRef<ReadonlyMap<string, boolean>>(new Map())
+const optimisticAccess = shallowRef<ReadonlyMap<string, boolean>>(new Map())
+const optimisticTasks = shallowRef<ReadonlyMap<string, ReadinessTaskStatus>>(new Map())
+const rowError = ref('')
 let accessController: AbortController | undefined
 let bulkAbort: AbortController | undefined
+const rowControllers = new Set<AbortController>()
 
 const {
   value: row,
@@ -110,15 +124,27 @@ const {
 } = useCourseQuery(
   () => props.id,
   (ctx) => readReadiness(ctx, props.id),
+  { cacheKey: 'readiness-detail' },
 )
+
+function abortRowControllers() {
+  for (const ctrl of rowControllers) ctrl.abort()
+  rowControllers.clear()
+}
 
 watch(
   () => props.id,
   () => {
     bulkAbort?.abort()
     bulkAbort = undefined
+    abortRowControllers()
     confirm.value = false
     examMarked.value = false
+    assignTitle.value = ''
+    assignUser.value = ''
+    assignDue.value = ''
+    assignRequired.value = false
+    assignError.value = ''
     editingTaskId.value = ''
     confirmArchiveTaskId.value = ''
     editTaskError.value = ''
@@ -128,16 +154,30 @@ watch(
     taskBulkError.value = ''
     dayBulkNotice.value = ''
     dayBulkError.value = ''
+    pendingDays.value = new Set()
+    pendingAccess.value = new Set()
+    pendingTasks.value = new Set()
+    optimisticDays.value = new Map()
+    optimisticAccess.value = new Map()
+    optimisticTasks.value = new Map()
+    rowError.value = ''
   },
 )
 
 onScopeDispose(() => {
   accessController?.abort()
   bulkAbort?.abort()
+  abortRowControllers()
 })
 
 function invalidateReadinessCaches() {
-  invalidateDomainCache('course-readiness-batch:', 'cq:', 'course-', 'dashboard')
+  invalidateDomainCache(
+    'course-readiness-batch:',
+    'readiness-detail:',
+    'readiness-overview:',
+    'course-',
+    'dashboard',
+  )
 }
 
 const copiedSummary = ref(false)
@@ -150,7 +190,7 @@ async function copyReadinessSummary() {
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
   const link = origin ? `${origin}/readiness/${current.id}` : `/readiness/${current.id}`
   const summary = [
-    `${current.title} (${current.organisation_name})`,
+    `${current.title} (${current.organisation_name ?? 'Freier Kurs'})`,
     `Status: ${progressLabels[current.status]} · ${current.percentage} % (${current.completed_count}/${current.applicable_count})`,
     ...(current.starts_at ? [`Start: ${courseTime(current.starts_at, current.time_zone)}`] : []),
     ...(openList.length ? ['Offene Prüfpunkte:', ...openList] : ['Alle Prüfpunkte erledigt.']),
@@ -171,34 +211,48 @@ watch(
   row,
   (current) => {
     directMeetingUrl.value = current?.settings.meeting_url ?? ''
+    if (!current) return
+    if (optimisticDays.value.size) {
+      const next = new Map(optimisticDays.value)
+      for (const key of next.keys()) if (!pendingDays.value.has(key)) next.delete(key)
+      optimisticDays.value = next
+    }
+    if (optimisticAccess.value.size) {
+      const next = new Map(optimisticAccess.value)
+      for (const key of next.keys()) if (!pendingAccess.value.has(key)) next.delete(key)
+      optimisticAccess.value = next
+    }
+    if (optimisticTasks.value.size) {
+      const next = new Map(optimisticTasks.value)
+      for (const key of next.keys()) if (!pendingTasks.value.has(key)) next.delete(key)
+      optimisticTasks.value = next
+    }
   },
   { immediate: true },
 )
 
 watch(
-  [row, () => session.value?.user.id, () => capabilities.value?.lms],
-  async ([current]) => {
+  [
+    () => props.id,
+    () => session.value?.user.id,
+    () => capabilities.value?.lms,
+    () => capabilities.value?.academy,
+  ],
+  async ([runId, userId, lms, academy]) => {
     accessController?.abort()
     accessNotice.value = ''
     accessError.value = ''
     workspace.value = null
-    if (
-      !current ||
-      !(current.company_preparation || current.can_manage) ||
-      !client ||
-      !session.value ||
-      !capabilities.value
-    ) {
+    if (!runId || !client || !session.value || !userId || !capabilities.value || (!lms && !academy)) {
       return
     }
-    if (!capabilities.value.lms && !capabilities.value.academy) return
     const controller = new AbortController()
     accessController = controller
     const ctx: WorkspaceContext = {
       client,
       session: session.value,
       signal: controller.signal,
-      run: current.id,
+      run: runId,
       installation: capabilities.value,
       config,
     }
@@ -229,7 +283,7 @@ const canEditCompanyAccess = computed(() =>
   ),
 )
 const canEditDirectMeetingUrl = computed(() =>
-  Boolean(row.value && !capabilities.value?.lms && row.value.can_manage),
+  Boolean(row.value && row.value.can_manage && !canEditCompanyAccess.value),
 )
 const showCompanyDeliveryLink = computed(() =>
   Boolean(row.value && !capabilities.value?.lms && row.value.company_preparation),
@@ -251,6 +305,162 @@ const canMarkExam = computed(() =>
     ((row.value.can_manage && !row.value.company_preparation) || isAssignedLecturer.value),
   ),
 )
+
+const dayKey = (lecturerId: string, day: string) => `${lecturerId}:${day}`
+const isAccessPrepared = (access: { id: string; prepared: boolean }) =>
+  optimisticAccess.value.get(access.id) ?? access.prepared
+const isDayPrepared = (day: { lecturer_id: string; day: string; prepared: boolean }) =>
+  optimisticDays.value.get(dayKey(day.lecturer_id, day.day)) ?? day.prepared
+const effectiveTaskStatus = (task: ReadinessTask): ReadinessTaskStatus =>
+  optimisticTasks.value.get(task.id) ?? taskStatus(task)
+
+async function toggleAccessRow(lecturerId: string, prepared: boolean) {
+  const current = row.value
+  const activeSession = session.value
+  if (!current || !client || !activeSession || pendingAccess.value.has(lecturerId)) return
+  rowError.value = ''
+  const nextPending = new Set(pendingAccess.value)
+  nextPending.add(lecturerId)
+  pendingAccess.value = nextPending
+  const nextOpt = new Map(optimisticAccess.value)
+  nextOpt.set(lecturerId, prepared)
+  optimisticAccess.value = nextOpt
+  const ctrl = new AbortController()
+  rowControllers.add(ctrl)
+  try {
+    await changeReadiness({ client, session: activeSession, signal: ctrl.signal }, current, {
+      kind: 'access',
+      lecturerId,
+      prepared,
+    })
+    if (ctrl.signal.aborted) return
+    invalidateReadinessCaches()
+    reload()
+  } catch {
+    if (!ctrl.signal.aborted) {
+      const reverted = new Map(optimisticAccess.value)
+      reverted.delete(lecturerId)
+      optimisticAccess.value = reverted
+      rowError.value = 'Zugangsstatus konnte nicht gespeichert werden. Bitte erneut versuchen.'
+    }
+  } finally {
+    rowControllers.delete(ctrl)
+    if (!ctrl.signal.aborted) {
+      const done = new Set(pendingAccess.value)
+      done.delete(lecturerId)
+      pendingAccess.value = done
+    }
+  }
+}
+
+async function toggleDayRow(day: string, lecturerId: string, prepared: boolean) {
+  const current = row.value
+  const activeSession = session.value
+  const key = dayKey(lecturerId, day)
+  if (!current || !client || !activeSession || pendingDays.value.has(key)) return
+  rowError.value = ''
+  const nextPending = new Set(pendingDays.value)
+  nextPending.add(key)
+  pendingDays.value = nextPending
+  const nextOpt = new Map(optimisticDays.value)
+  nextOpt.set(key, prepared)
+  optimisticDays.value = nextOpt
+  const ctrl = new AbortController()
+  rowControllers.add(ctrl)
+  try {
+    await changeReadiness({ client, session: activeSession, signal: ctrl.signal }, current, {
+      kind: 'day',
+      day,
+      lecturerId,
+      prepared,
+    })
+    if (ctrl.signal.aborted) return
+    invalidateReadinessCaches()
+    reload()
+  } catch {
+    if (!ctrl.signal.aborted) {
+      const reverted = new Map(optimisticDays.value)
+      reverted.delete(key)
+      optimisticDays.value = reverted
+      rowError.value = 'Unterrichtstag konnte nicht aktualisiert werden. Bitte erneut versuchen.'
+    }
+  } finally {
+    rowControllers.delete(ctrl)
+    if (!ctrl.signal.aborted) {
+      const done = new Set(pendingDays.value)
+      done.delete(key)
+      pendingDays.value = done
+    }
+  }
+}
+
+async function toggleTaskRow(taskId: string, nextStatus: ReadinessTaskStatus) {
+  const current = row.value
+  const activeSession = session.value
+  if (!current || !client || !activeSession || pendingTasks.value.has(taskId)) return
+  rowError.value = ''
+  const nextPending = new Set(pendingTasks.value)
+  nextPending.add(taskId)
+  pendingTasks.value = nextPending
+  const nextOpt = new Map(optimisticTasks.value)
+  nextOpt.set(taskId, nextStatus)
+  optimisticTasks.value = nextOpt
+  const ctrl = new AbortController()
+  rowControllers.add(ctrl)
+  try {
+    await changeReadiness({ client, session: activeSession, signal: ctrl.signal }, current, {
+      kind: 'task',
+      id: taskId,
+      status: nextStatus,
+    })
+    if (ctrl.signal.aborted) return
+    invalidateReadinessCaches()
+    reload()
+  } catch {
+    if (!ctrl.signal.aborted) {
+      const reverted = new Map(optimisticTasks.value)
+      reverted.delete(taskId)
+      optimisticTasks.value = reverted
+      rowError.value = 'Aufgabenstatus konnte nicht gespeichert werden. Bitte erneut versuchen.'
+    }
+  } finally {
+    rowControllers.delete(ctrl)
+    if (!ctrl.signal.aborted) {
+      const done = new Set(pendingTasks.value)
+      done.delete(taskId)
+      pendingTasks.value = done
+    }
+  }
+}
+
+function submitNewTask() {
+  assignError.value = ''
+  try {
+    const dueAt = changedTime(assignDue.value, null)
+    const parsed = readinessTaskInputSchema.safeParse({
+      title: assignTitle.value.trim(),
+      responsible_user_id: assignUser.value,
+      required: assignRequired.value,
+      archived: false,
+      due_at: dueAt,
+    })
+    if (!parsed.success) {
+      assignError.value = 'Bitte Titel und verantwortliche Person prüfen.'
+      return
+    }
+    void save(async (ctx, data) => {
+      const result = await changeReadiness(ctx, data, { kind: 'assign', task: parsed.data })
+      invalidateReadinessCaches()
+      assignTitle.value = ''
+      assignUser.value = ''
+      assignRequired.value = false
+      assignDue.value = ''
+      return result
+    })
+  } catch {
+    assignError.value = 'Bitte die Fälligkeit prüfen.'
+  }
+}
 
 function change(action: ReadinessChange) {
   void save(async (ctx, data) => {
@@ -743,7 +953,7 @@ const responsibilities = {
   assignee: 'Zuständige Person',
 }
 function statusVariant(state: string) {
-  if (state === 'ready') return 'success'
+  if (state === 'ready' || state === 'completed') return 'success'
   if (state === 'blocked') return 'destructive'
   return 'warning'
 }
@@ -758,11 +968,12 @@ function formatDay(value: string) {
 </script>
 <template>
   <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
+  <Alert v-if="rowError" tone="destructive" role="alert">{{ rowError }}</Alert>
   <AsyncState v-if="!row" :state="status" @retry="reload" />
-  <fieldset v-else :disabled="busy || !!warning" class="grid min-w-0 gap-4 wrap-anywhere text-sm">
+  <div v-else class="grid min-w-0 gap-4 wrap-anywhere text-sm">
     <Card :accent="featureAccent(row.id).tone" class="grid min-w-0 gap-4 rounded-2xl">
       <header class="space-y-1.5">
-        <p class="text-muted-foreground">{{ row.organisation_name }}</p>
+        <p class="text-muted-foreground">{{ row.organisation_name ?? 'Freier Kurs' }}</p>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-display text-2xl leading-tight font-bold tracking-tight">{{ row.title }}</h3>
           <Badge :variant="statusVariant(row.status)" class="tabular-nums font-semibold">
@@ -821,6 +1032,22 @@ function formatDay(value: string) {
         <Checkbox v-model="onlyOpenChecks" class="min-h-8 text-xs">Nur offene Prüfpunkte</Checkbox>
       </div>
       <div
+        v-if="row.checks.some((item) => item.applicable) && !visibleChecks.length"
+        class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3 text-muted-foreground"
+      >
+        <p>Keine offenen Prüfpunkte – alle Anforderungen sind erfüllt.</p>
+        <Button
+          v-if="onlyOpenChecks"
+          type="button"
+          variant="ghost"
+          size="sm"
+          shape="pill"
+          @click="onlyOpenChecks = false"
+        >
+          Alle anzeigen
+        </Button>
+      </div>
+      <div
         v-for="check in visibleChecks"
         :key="check.code"
         class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3"
@@ -845,12 +1072,13 @@ function formatDay(value: string) {
             variant="tinted"
             size="sm"
             shape="pill"
+            :disabled="busy || !!warning"
             @click="change({ kind: 'sessions' })"
             ><CheckCircle2 aria-hidden="true" />Termine bestätigen</Button
           >
         </div>
       </div>
-      <ReadinessSettings v-if="row.can_manage" :course="row" @change="change" />
+      <ReadinessSettings v-if="row.can_manage" :course="row" :disabled="busy || !!warning" @change="change" />
     </Card>
     <Card
       v-if="
@@ -891,17 +1119,22 @@ function formatDay(value: string) {
         </Button>
       </template>
       <template v-else-if="canEditDirectMeetingUrl">
-        <FieldLabel label="Meeting- oder Kurslink (HTTPS)">
+        <FieldLabel label="Abweichender Meeting- oder Kurslink (HTTPS)">
           <Input
             v-model="directMeetingUrl"
             type="url"
             maxlength="2000"
             placeholder="https://..."
-            :disabled="busy"
+            :disabled="busy || !!warning"
           />
         </FieldLabel>
         <Alert v-if="accessError" tone="destructive">{{ accessError }}</Alert>
-        <Button shape="pill" class="justify-self-start" :disabled="busy" @click="saveDirectMeetingUrl">
+        <Button
+          shape="pill"
+          class="justify-self-start"
+          :disabled="busy || !!warning"
+          @click="saveDirectMeetingUrl"
+        >
           Meeting-Link speichern
         </Button>
       </template>
@@ -922,7 +1155,7 @@ function formatDay(value: string) {
         variant="accent"
         shape="pill"
         class="justify-self-start"
-        :disabled="busy"
+        :disabled="busy || !!warning"
         @click="createAccessTask"
       >
         Aufgabe anlegen: Dozenten-Zugang (Teams / Portal)
@@ -938,6 +1171,7 @@ function formatDay(value: string) {
           v-if="row.lecturers.some((item) => item.id === actor && !item.acknowledged)"
           shape="pill"
           class="justify-self-start"
+          :disabled="busy || !!warning"
           @click="change({ kind: 'instructions', confirmed: true })"
           ><CheckCircle2 aria-hidden="true" />Hinweise gelesen</Button
         >
@@ -947,6 +1181,7 @@ function formatDay(value: string) {
           size="sm"
           shape="pill"
           class="justify-self-start"
+          :disabled="busy || !!warning"
           @click="change({ kind: 'instructions', confirmed: false })"
           >Bestätigung zurücknehmen</Button
         >
@@ -955,9 +1190,10 @@ function formatDay(value: string) {
     <Card v-if="row.lecturers.length" accent="pink" class="grid gap-3 rounded-2xl">
       <h3 class="font-display text-base font-bold tracking-tight">Zugewiesene Lehrkräfte</h3>
       <div
-        v-for="lecturer in row.lecturers"
+        v-for="(lecturer, idx) in row.lecturers"
         :key="lecturer.id"
-        class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3 first-of-type:border-t-0 first-of-type:pt-0"
+        class="flex flex-wrap items-center justify-between gap-2"
+        :class="idx > 0 && 'border-t border-hairline/80 pt-3'"
       >
         <div class="flex flex-wrap items-center gap-2">
           <p class="font-medium">{{ lecturer.display_name }}</p>
@@ -986,7 +1222,7 @@ function formatDay(value: string) {
           variant="tinted"
           size="sm"
           shape="pill"
-          :disabled="busy || dayBulkBusy"
+          :disabled="busy || dayBulkBusy || !!warning"
           @click="markAllDaysPrepared"
         >
           <CheckCircle2 aria-hidden="true" />
@@ -996,23 +1232,28 @@ function formatDay(value: string) {
       <Alert v-if="dayBulkNotice" tone="success">{{ dayBulkNotice }}</Alert>
       <Alert v-if="dayBulkError" tone="warning">{{ dayBulkError }}</Alert>
       <div
-        v-for="access in row.access_checks"
+        v-for="(access, idx) in row.access_checks"
         :key="access.id"
-        class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-2 first-of-type:border-t-0 first-of-type:pt-0"
+        class="flex flex-wrap items-center justify-between gap-2"
+        :class="idx > 0 && 'border-t border-hairline/80 pt-2'"
       >
         <Checkbox
           v-if="(actor === access.id || row.can_manage) && access.access_key"
-          :model-value="access.prepared"
-          :disabled="busy"
-          @update:model-value="
-            (checked) => change({ kind: 'access', lecturerId: access.id, prepared: Boolean(checked) })
-          "
+          :model-value="isAccessPrepared(access)"
+          :disabled="pendingAccess.has(access.id) || !!warning"
+          @update:model-value="(checked) => void toggleAccessRow(access.id, Boolean(checked))"
         >
           {{ access.display_name }} · Zugang geprüft &amp; vorhanden (z. B. Teams / Portal / Link)
         </Checkbox>
         <p v-else>{{ access.display_name }} · Zugang</p>
-        <Badge :variant="access.prepared ? 'success' : 'warning'">
-          {{ access.prepared ? 'Zugang geprüft' : 'Zugang offen' }}
+        <Badge :variant="isAccessPrepared(access) ? 'success' : 'warning'">
+          {{
+            pendingAccess.has(access.id)
+              ? 'Speichert …'
+              : isAccessPrepared(access)
+                ? 'Zugang geprüft'
+                : 'Zugang offen'
+          }}
         </Badge>
       </div>
       <div
@@ -1022,23 +1263,21 @@ function formatDay(value: string) {
       >
         <Checkbox
           v-if="actor === day.lecturer_id || row.can_manage"
-          :model-value="day.prepared"
-          :disabled="busy"
-          @update:model-value="
-            (checked) =>
-              change({
-                kind: 'day',
-                day: day.day,
-                lecturerId: day.lecturer_id,
-                prepared: Boolean(checked),
-              })
-          "
+          :model-value="isDayPrepared(day)"
+          :disabled="pendingDays.has(dayKey(day.lecturer_id, day.day)) || dayBulkBusy || !!warning"
+          @update:model-value="(checked) => void toggleDayRow(day.day, day.lecturer_id, Boolean(checked))"
         >
           {{ day.display_name }} · {{ formatDay(day.day) }} vorbereitet
         </Checkbox>
         <p v-else class="tabular-nums">{{ day.display_name }} · {{ formatDay(day.day) }}</p>
-        <Badge :variant="day.prepared ? 'success' : 'warning'">
-          {{ day.prepared ? 'Vorbereitet' : 'Offen' }}
+        <Badge :variant="isDayPrepared(day) ? 'success' : 'warning'">
+          {{
+            pendingDays.has(dayKey(day.lecturer_id, day.day))
+              ? 'Speichert …'
+              : isDayPrepared(day)
+                ? 'Vorbereitet'
+                : 'Offen'
+          }}
         </Badge>
       </div>
       <div
@@ -1053,12 +1292,13 @@ function formatDay(value: string) {
           size="sm"
           shape="pill"
           class="justify-self-start"
+          :disabled="busy"
           @click="outline(plan.lecturer_id)"
           ><Download aria-hidden="true" />Unterrichtsplan herunterladen</Button
         >
         <CourseAttachmentPicker
           v-if="plan.lecturer_id === actor && plan.can_upload"
-          :disabled="busy"
+          :disabled="busy || !!warning"
           label="Unterrichtsplan hochladen"
           @upload="upload"
         />
@@ -1080,7 +1320,7 @@ function formatDay(value: string) {
         <Checkbox
           v-if="canMarkExam"
           :model-value="row.exam_decision.state === 'prepared' || examMarked"
-          :disabled="busy || row.exam_decision.state === 'prepared' || examMarked"
+          :disabled="busy || !!warning || row.exam_decision.state === 'prepared' || examMarked"
           @update:model-value="onMarkExam"
         >
           Klausur erstellt / Prüfung vorbereitet
@@ -1097,11 +1337,12 @@ function formatDay(value: string) {
             size="sm"
             shape="pill"
             class="justify-self-start"
+            :disabled="busy || !!warning"
             @click="confirm = true"
             >Keine Prüfung vorgesehen</Button
           >
           <div v-else class="flex flex-wrap gap-2">
-            <Button size="sm" shape="pill" @click="change({ kind: 'noExam' })"
+            <Button size="sm" shape="pill" :disabled="busy || !!warning" @click="change({ kind: 'noExam' })"
               >Ohne Prüfung bestätigen</Button
             >
             <Button variant="outline" size="sm" shape="pill" @click="confirm = false">Abbrechen</Button>
@@ -1109,7 +1350,7 @@ function formatDay(value: string) {
         </template>
       </div>
     </Card>
-    <Card v-if="row.tasks.length" accent="peach" class="grid gap-3 rounded-2xl">
+    <Card v-if="row.tasks.length || row.can_manage" accent="peach" class="grid gap-3 rounded-2xl">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-display text-base font-bold tracking-tight">Aufgaben</h3>
         <Button
@@ -1118,13 +1359,63 @@ function formatDay(value: string) {
           :variant="taskBulkMode ? 'brand' : 'outline'"
           size="sm"
           shape="pill"
-          :disabled="busy || taskBulkBusy"
+          :disabled="busy || taskBulkBusy || !!warning"
           :aria-pressed="taskBulkMode"
           @click="taskBulkMode = !taskBulkMode"
         >
           Mehrfachauswahl
         </Button>
       </div>
+      <Disclosure
+        v-if="row.can_manage && row.responsible_people.length"
+        trigger-class="font-semibold"
+        label="Aufgabe zuweisen"
+      >
+        <form class="mt-1 grid min-w-0 gap-3" @submit.prevent="submitNewTask">
+          <div class="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              shape="pill"
+              :disabled="busy || !!warning"
+              @click="
+                () => {
+                  assignTitle = 'Dozent hat Zugang (z. B. MS Teams / Firmenportal)'
+                  assignRequired = true
+                }
+              "
+              >Vorlage: Dozent hat Zugang (Teams / Portal)</Button
+            >
+          </div>
+          <label class="grid gap-1 text-sm font-medium"
+            >Aufgabe<Input v-model="assignTitle" required maxlength="500" :disabled="busy || !!warning"
+          /></label>
+          <label class="grid gap-1 text-sm font-medium"
+            >Verantwortlich<Select v-model="assignUser" required :disabled="busy || !!warning"
+              ><option value="">Bitte wählen</option>
+              <option v-for="person in row.responsible_people" :key="person.id" :value="person.id">
+                {{ person.display_name }}
+              </option></Select
+            ></label
+          >
+          <label class="grid gap-1 text-sm font-medium"
+            >Fällig am (Ortszeit dieses Geräts)<Input
+              v-model="assignDue"
+              type="datetime-local"
+              :disabled="busy || !!warning"
+          /></label>
+          <Checkbox v-model="assignRequired" :disabled="busy || !!warning">Erforderlich</Checkbox>
+          <Alert v-if="assignError" tone="destructive" role="alert">{{ assignError }}</Alert>
+          <Button
+            type="submit"
+            shape="pill"
+            class="justify-self-start"
+            :disabled="busy || !!warning || !assignTitle.trim()"
+            >Aufgabe zuweisen</Button
+          >
+        </form>
+      </Disclosure>
       <Alert v-if="taskBulkNotice" tone="success" role="status">{{ taskBulkNotice }}</Alert>
       <Alert v-if="taskBulkError" tone="destructive" role="alert">{{ taskBulkError }}</Alert>
       <div
@@ -1140,7 +1431,7 @@ function formatDay(value: string) {
             variant="outline"
             size="sm"
             shape="pill"
-            :disabled="busy || taskBulkBusy"
+            :disabled="busy || taskBulkBusy || !!warning"
             @click="selectAllTasks"
           >
             Alle auswählen
@@ -1150,7 +1441,7 @@ function formatDay(value: string) {
             variant="tinted"
             size="sm"
             shape="pill"
-            :disabled="busy || taskBulkBusy || !bulkOpenTasks.length"
+            :disabled="busy || taskBulkBusy || !!warning || !bulkOpenTasks.length"
             @click="bulkSetTaskStatus('prepared')"
           >
             Vorbereitet ({{ bulkOpenTasks.length }})
@@ -1160,7 +1451,7 @@ function formatDay(value: string) {
             variant="outline"
             size="sm"
             shape="pill"
-            :disabled="busy || taskBulkBusy || !bulkDoneTasks.length"
+            :disabled="busy || taskBulkBusy || !!warning || !bulkDoneTasks.length"
             @click="bulkSetTaskStatus('open')"
           >
             Nicht vorbereitet ({{ bulkDoneTasks.length }})
@@ -1170,7 +1461,7 @@ function formatDay(value: string) {
             variant="outline"
             size="sm"
             shape="pill"
-            :disabled="busy || taskBulkBusy || !bulkCancellableTasks.length"
+            :disabled="busy || taskBulkBusy || !!warning || !bulkCancellableTasks.length"
             @click="bulkSetTaskStatus('cancelled')"
           >
             Abgebrochen ({{ bulkCancellableTasks.length }})
@@ -1182,7 +1473,7 @@ function formatDay(value: string) {
                 variant="destructive"
                 size="sm"
                 shape="pill"
-                :disabled="busy || taskBulkBusy"
+                :disabled="busy || taskBulkBusy || !!warning"
                 @click="bulkArchiveTasks"
               >
                 Archivieren bestätigen ({{ bulkArchivableTasks.length }})
@@ -1205,7 +1496,7 @@ function formatDay(value: string) {
               size="sm"
               shape="pill"
               class="text-danger"
-              :disabled="busy || taskBulkBusy || !bulkArchivableTasks.length"
+              :disabled="busy || taskBulkBusy || !!warning || !bulkArchivableTasks.length"
               @click="taskBulkConfirmArchive = true"
             >
               Archivieren ({{ bulkArchivableTasks.length }})
@@ -1280,6 +1571,30 @@ function formatDay(value: string) {
           Meine Aufgaben
         </Button>
       </div>
+      <p v-if="!row.tasks.length" class="border-t border-hairline/80 pt-3 text-muted-foreground">
+        Noch keine Aufgaben angelegt.
+      </p>
+      <div
+        v-else-if="!filteredTasks.length"
+        class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3 text-muted-foreground"
+      >
+        <p>Keine Aufgaben entsprechen den aktuellen Filtern.</p>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          shape="pill"
+          @click="
+            () => {
+              taskSearch = ''
+              taskStateFilter = 'all'
+              mineTasksOnly = false
+            }
+          "
+        >
+          Filter zurücksetzen
+        </Button>
+      </div>
       <div v-for="task in filteredTasks" :key="task.id" class="grid gap-3 border-t border-hairline/80 pt-3">
         <form
           v-if="row.can_manage && editingTaskId === task.id"
@@ -1287,10 +1602,10 @@ function formatDay(value: string) {
           @submit.prevent="saveEditedTask(task)"
         >
           <FieldLabel label="Titel">
-            <Input v-model="editTaskTitle" maxlength="500" required :disabled="busy" />
+            <Input v-model="editTaskTitle" maxlength="500" required :disabled="busy || !!warning" />
           </FieldLabel>
           <FieldLabel label="Zuständige Person">
-            <Select v-model="editTaskResponsible" :disabled="busy">
+            <Select v-model="editTaskResponsible" :disabled="busy || !!warning">
               <option
                 v-if="!row.responsible_people.some((person) => person.id === task.responsible_user_id)"
                 :value="task.responsible_user_id"
@@ -1303,12 +1618,12 @@ function formatDay(value: string) {
             </Select>
           </FieldLabel>
           <FieldLabel label="Fälligkeit (Ortszeit dieses Geräts)">
-            <Input v-model="editTaskDue" type="datetime-local" :disabled="busy" />
+            <Input v-model="editTaskDue" type="datetime-local" :disabled="busy || !!warning" />
           </FieldLabel>
-          <Checkbox v-model="editTaskRequired" :disabled="busy">Erforderlich</Checkbox>
+          <Checkbox v-model="editTaskRequired" :disabled="busy || !!warning">Erforderlich</Checkbox>
           <Alert v-if="editTaskError" tone="destructive">{{ editTaskError }}</Alert>
           <div class="flex flex-wrap gap-2">
-            <Button type="submit" size="sm" shape="pill" :disabled="busy">Speichern</Button>
+            <Button type="submit" size="sm" shape="pill" :disabled="busy || !!warning">Speichern</Button>
             <Button
               type="button"
               variant="outline"
@@ -1322,22 +1637,30 @@ function formatDay(value: string) {
           </div>
         </form>
         <div v-else class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-start gap-2.5 space-y-1">
+          <div class="flex items-start gap-2.5">
             <Checkbox
               v-if="taskBulkMode && (task.can_complete || row.can_manage)"
               :model-value="selectedTaskIds.has(task.id)"
-              :disabled="busy || taskBulkBusy"
+              :disabled="busy || taskBulkBusy || !!warning"
               :aria-label="task.title + ' auswählen'"
               class="mt-0.5 min-h-6 shrink-0 gap-0"
               @update:model-value="toggleTaskSelect(task.id)"
             />
             <div class="space-y-1">
               <div class="flex flex-wrap items-center gap-2">
-                <p :class="taskStatus(task) === 'cancelled' ? 'text-muted-foreground line-through' : ''">
+                <p
+                  :class="
+                    effectiveTaskStatus(task) === 'cancelled' ? 'text-muted-foreground line-through' : ''
+                  "
+                >
                   {{ task.title }}
                 </p>
-                <Badge :variant="taskStatusMeta[taskStatus(task)].variant">
-                  {{ taskStatusMeta[taskStatus(task)].label }}
+                <Badge :variant="taskStatusMeta[effectiveTaskStatus(task)].variant">
+                  {{
+                    pendingTasks.has(task.id)
+                      ? 'Speichert …'
+                      : taskStatusMeta[effectiveTaskStatus(task)].label
+                  }}
                 </Badge>
                 <Badge v-if="task.required" variant="outline">Erforderlich</Badge>
               </div>
@@ -1359,17 +1682,23 @@ function formatDay(value: string) {
                 type="button"
                 size="sm"
                 shape="pill"
-                :variant="taskStatus(task) === opt.value ? 'default' : 'ghost'"
+                :variant="effectiveTaskStatus(task) === opt.value ? 'default' : 'ghost'"
                 class="min-h-8 px-2.5 text-xs"
-                :aria-pressed="taskStatus(task) === opt.value"
-                :disabled="busy || taskStatus(task) === opt.value"
-                @click="change({ kind: 'task', id: task.id, status: opt.value })"
+                :aria-pressed="effectiveTaskStatus(task) === opt.value"
+                :disabled="pendingTasks.has(task.id) || !!warning || effectiveTaskStatus(task) === opt.value"
+                @click="void toggleTaskRow(task.id, opt.value)"
               >
                 {{ opt.label }}
               </Button>
             </div>
             <template v-if="row.can_manage">
-              <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="startEditTask(task)">
+              <Button
+                variant="outline"
+                size="sm"
+                shape="pill"
+                :disabled="busy || !!warning"
+                @click="startEditTask(task)"
+              >
                 Bearbeiten
               </Button>
               <template v-if="confirmArchiveTaskId === task.id">
@@ -1377,7 +1706,7 @@ function formatDay(value: string) {
                   variant="destructive"
                   size="sm"
                   shape="pill"
-                  :disabled="busy"
+                  :disabled="busy || !!warning"
                   @click="archiveTask(task)"
                 >
                   Archivieren bestätigen
@@ -1398,7 +1727,7 @@ function formatDay(value: string) {
                 size="sm"
                 shape="pill"
                 class="text-danger"
-                :disabled="busy"
+                :disabled="busy || !!warning"
                 @click="confirmArchiveTaskId = task.id"
               >
                 Archivieren
@@ -1406,10 +1735,10 @@ function formatDay(value: string) {
             </template>
           </div>
         </div>
-      </div></Card
-    >
+      </div>
+    </Card>
     <Button variant="tinted" shape="pill" class="justify-self-start" @click="reload"
       ><RefreshCw aria-hidden="true" />Stand aktualisieren</Button
     >
-  </fieldset>
+  </div>
 </template>

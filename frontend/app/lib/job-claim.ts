@@ -5,6 +5,7 @@ import { canReadOrders, ownAllocation, type Allocation } from './orders'
 import { windowRows, type Appointment } from './agenda'
 import { assertCurrent } from './portal-setup'
 import { readJob, type JobDetail } from './jobs'
+import { hasTeachingRole } from '../../shared/auth/internal-capabilities'
 
 export type ClaimCheck =
   | {
@@ -144,6 +145,16 @@ export async function inspectOffer(ctx: ClaimContext, job: JobDetail): Promise<C
     sessionRolesCache.set(session, roles)
   }
   if (!canReadOrders(roles, permissions)) return { state: 'restricted' }
+  const isLecturer = hasTeachingRole(roles)
+  if (isActorListedOnJob(job, actor)) {
+    const courseRunId = await resolveCourseRunId(ctx, job)
+    return {
+      state: 'accepted',
+      jobId: job.id,
+      courseRunId,
+    }
+  }
+  if (!isLecturer) return { state: 'restricted' }
   const allocation = await ownAllocation(client, session, job.id, signal)
   if (allocation) {
     const courseRunId = await resolveCourseRunId(ctx, job)
@@ -206,7 +217,7 @@ export const claimMessages = {
 export async function acceptOffer(ctx: ClaimContext, job: JobDetail, consent: string, key: string) {
   const { client, session, signal } = ctx
   if (consent !== claimConsent(job, session.user.id)) throw new Error('offer_changed')
-  const latest = await readJob(client, session, job.id, signal)
+  const latest = await readJob(client, session, job.id, signal, true)
   if (claimConsent(latest, session.user.id) !== consent) return 'terms_changed'
   const review = await inspectOffer(ctx, latest)
   if (review.state === 'accepted') return 'already_assigned'

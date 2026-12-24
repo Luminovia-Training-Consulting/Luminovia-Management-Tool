@@ -17,18 +17,26 @@ function hashReader(fn: (...args: never[]) => unknown): string {
   return (hash >>> 0).toString(16)
 }
 
+export interface CourseQueryOptions {
+  cacheKey?: string
+}
+
 /** Invalidate pending reads and writes whenever the actor or selected resource changes. */
-export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext) => Promise<T>) {
+export function useCourseQuery<T>(
+  key: () => string,
+  read: (ctx: TemplateContext) => Promise<T>,
+  options?: CourseQueryOptions,
+) {
   const client = usePortal()
   const { session, permissions } = usePortalAuth()
   const value = shallowRef<T>()
-  const status = ref<CourseFailure | 'loading'>('loading')
+  const status = ref<CourseFailure | 'loading' | 'empty'>('loading')
   const retry = ref(0)
   const busy = ref(false)
   const warning = ref('')
   const transferError = ref('')
   const notice = ref('')
-  const readerId = hashReader(read)
+  const readerId = options?.cacheKey ?? hashReader(read)
   let current: TemplateContext | undefined
   let previousRetry = 0
   let previousUserId = ''
@@ -61,6 +69,7 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
         value.value = undefined
         previousUserId = userId
         previousLogicalKey = ''
+        status.value = 'empty'
         pendingLoad = Promise.resolve()
         return
       }
@@ -98,7 +107,7 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
         (fresh) => {
           if (!signal.aborted) {
             value.value = fresh
-            status.value = 'loading'
+            status.value = fresh === undefined ? 'empty' : 'loading'
           }
         },
         signal,
@@ -106,7 +115,7 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
         .then((result) => {
           if (!signal.aborted) {
             value.value = result
-            status.value = 'loading'
+            status.value = result === undefined ? 'empty' : 'loading'
           }
         })
         .catch((error) => {

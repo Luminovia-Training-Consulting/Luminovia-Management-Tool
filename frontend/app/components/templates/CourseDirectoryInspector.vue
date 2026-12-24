@@ -2,6 +2,7 @@
 import { defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
   courseDetail,
   courseFailure,
@@ -13,6 +14,7 @@ import {
   type CourseFailure,
   type PriceView,
 } from '~/lib/course-library'
+import { sessionRequest } from '~/lib/order-request'
 import { cachedRead, invalidateDomainCache } from '~/lib/query-cache'
 import type { RunPlan } from '~/lib/template-removal'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -28,6 +30,9 @@ const props = defineProps<{
   selected: string
   manageOrders: boolean
   canPlan: boolean
+  canRemove?: boolean
+  deleteLoading?: boolean
+  editRequestTick?: number
   refreshTick: number
   reviewing: boolean
   allowed: boolean
@@ -56,23 +61,58 @@ const emit = defineEmits<{
 }>()
 
 const portal = usePortal()
+const { session } = usePortalAuth()
 const course = shallowRef<CourseDetail>()
 const detailState = ref<CourseFailure | 'loading' | 'empty'>('loading')
 const showPrices = ref(false)
 const price = shallowRef<PriceView>()
 const adminEditOpen = ref(false)
 let detailRequest: AbortController | undefined
+let accessRequest: AbortController | undefined
 let priceRequest: AbortController | undefined
 let lastRefreshTick = props.refreshTick
+let lastEditRequestTick = props.editRequestTick ?? 0
 let lastActor = props.actor
 let lastSelected = props.selected
 let lastManageOrders = props.manageOrders
 
+function loadCommissionAccess(actor: string, loadedCourse: CourseDetail) {
+  accessRequest?.abort()
+  const currentSession = session.value
+  if (
+    !portal ||
+    !currentSession ||
+    !props.manageOrders ||
+    !loadedCourse.jobs.some((j) => !j.company_internal)
+  ) {
+    return
+  }
+  const controller = new AbortController()
+  accessRequest = controller
+  void cachedRead(
+    { userId: actor, key: 'commission-access', ttlMs: 60_000, signal: controller.signal },
+    async (sharedSignal) => {
+      const activeSession = session.value
+      if (!activeSession) return false
+      const data = await sessionRequest(portal, activeSession, 'commission_access', {}, sharedSignal)
+      return priceAccess.safeParse(data).data?.can_manage_gross === true
+    },
+  )
+    .then((allowed) => {
+      if (!controller.signal.aborted && course.value?.id === loadedCourse.id) {
+        showPrices.value = allowed
+      }
+    })
+    .catch(() => false)
+}
+
 async function inspect(force = false) {
   detailRequest?.abort()
+  accessRequest?.abort()
   priceRequest?.abort()
   const requested = props.selected
   const actor = props.actor
+  const currentSession = session.value
   const keepCurrent = force && Boolean(course.value && course.value.id === requested)
   if (!keepCurrent) {
     course.value = undefined
@@ -81,7 +121,7 @@ async function inspect(force = false) {
     showPrices.value = false
     detailState.value = 'loading'
   }
-  if (!portal || !actor || !requested) {
+  if (!portal || !actor || !currentSession || !requested) {
     detailState.value = 'denied'
     course.value = undefined
     emit('loaded', undefined)
@@ -93,20 +133,15 @@ async function inspect(force = false) {
     emit('loaded', undefined)
     return
   }
-  detailRequest = new AbortController()
-  const { signal } = detailRequest
+  const controller = new AbortController()
+  detailRequest = controller
+  const { signal } = controller
   try {
     const args = courseRequest(actor, requested, true)
-    const coursePromise = cachedRead(
+    const data = await cachedRead(
       { userId: actor, key: `course-detail:${requested}`, ttlMs: 25_000, force, signal },
-      async (sharedSignal) => {
-        const { data, error } = await portal.rpc('course_library', args).abortSignal(sharedSignal)
-        if (error) throw error
-        return data
-      },
+      (sharedSignal) => sessionRequest(portal, currentSession, 'course_library', args, sharedSignal),
     )
-    const accessPromise = props.manageOrders ? portal.rpc('commission_access').abortSignal(signal) : undefined
-    const [data, access] = await Promise.all([coursePromise, accessPromise])
     if (signal.aborted) return
     const result = courseDetail(data, requested)
     if (!result) {
@@ -117,9 +152,7 @@ async function inspect(force = false) {
     }
     course.value = result
     emit('loaded', result)
-    if (props.manageOrders && result.jobs.some((job) => !job.company_internal) && access && !access.error) {
-      showPrices.value = priceAccess.safeParse(access.data).data?.can_manage_gross === true
-    }
+    loadCommissionAccess(actor, result)
   } catch (error) {
     if (!signal.aborted && !keepCurrent) detailState.value = courseFailure(error)
   }
@@ -129,6 +162,9 @@ function reloadFresh() {
   invalidateDomainCache(
     `course-detail:${props.selected}`,
     'course-list:',
+    'course-facets',
+    'course-readiness-batch:',
+    'course-job-detail:',
     'course-job-fee:',
     'course-own-fees:',
     'course-commission:',
@@ -137,12 +173,15 @@ function reloadFresh() {
     'dashboard',
   )
   emit('refresh')
-  void inspect(true)
 }
 
 function onAdminSaved() {
   invalidateDomainCache(
-    'course-',
+    `course-detail:${props.selected}`,
+    'course-list:',
+    'course-facets',
+    'course-readiness-batch:',
+    'course-job-detail:',
     'course-job-fee:',
     'course-own-fees:',
     'course-commission:',
@@ -159,9 +198,11 @@ function openLinkedScheduleFromAdmin(run: CourseDetail) {
 }
 
 async function togglePrice(job: string) {
+  const currentSession = session.value
   if (
     !portal ||
     !props.actor ||
+    !currentSession ||
     !showPrices.value ||
     !course.value?.jobs.some((row) => row.id === job && !row.company_internal)
   )
@@ -171,20 +212,15 @@ async function togglePrice(job: string) {
     price.value = undefined
     return
   }
-  priceRequest = new AbortController()
-  const { signal } = priceRequest
+  const controller = new AbortController()
+  priceRequest = controller
+  const { signal } = controller
   price.value = { job, state: 'loading', rows: [] }
   try {
     const data = await cachedRead(
       { userId: props.actor, key: `course-commission:${job}`, ttlMs: 30_000, signal },
-      async (sharedSignal) => {
-        const { data, error } = await portal
-          .rpc('job_commission_report', { p_job_id: job })
-          .order('claim_id')
-          .abortSignal(sharedSignal)
-        if (error) throw error
-        return data
-      },
+      (sharedSignal) =>
+        sessionRequest(portal, currentSession, 'job_commission_report', { p_job_id: job }, sharedSignal),
     )
     if (signal.aborted) return
     price.value = { job, state: 'ready', rows: orderPrices(data, job) }
@@ -208,8 +244,17 @@ watch(
   },
   { immediate: true },
 )
+watch(
+  () => props.editRequestTick ?? 0,
+  (tick) => {
+    if (tick === lastEditRequestTick) return
+    lastEditRequestTick = tick
+    if (course.value && props.canPlan) adminEditOpen.value = true
+  },
+)
 onScopeDispose(() => {
   detailRequest?.abort()
+  accessRequest?.abort()
   priceRequest?.abort()
 })
 </script>
@@ -228,6 +273,8 @@ onScopeDispose(() => {
         :course="course"
         :can-plan="canPlan"
         :manage-orders="manageOrders"
+        :can-remove="canRemove"
+        :delete-loading="deleteLoading"
         :reviewing="reviewing"
         :allowed="allowed"
         :saving="saving"

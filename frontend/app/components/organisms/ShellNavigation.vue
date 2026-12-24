@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { LogOut } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import ThemePicker from '~/components/atoms/ThemePicker.vue'
 import NavigationGroup, { type NavigationGroupData } from '~/components/molecules/NavigationGroup.vue'
 import Button from '~/components/ui/Button.vue'
 import { pickText, type AppLocale } from '~/lib/i18n'
@@ -13,7 +12,6 @@ const props = withDefaults(
     groups: readonly NavigationGroupData[]
     collapsed?: boolean
     build: string | number
-    theme: 'light' | 'dark' | 'system'
     locale?: AppLocale
     /** Rendered on the navy desktop rail: leaves room for the decorative colour drops. */
     rail?: boolean
@@ -23,7 +21,6 @@ const props = withDefaults(
   { locale: 'de' },
 )
 const emit = defineEmits<{
-  'update:theme': [value: 'light' | 'dark' | 'system']
   follow: [to: string]
   signOut: []
 }>()
@@ -79,16 +76,9 @@ onMounted(() => {
         )
       "
     >
-      <ThemePicker
-        :model-value="theme"
-        :compact="collapsed"
-        @update:model-value="emit('update:theme', $event)"
-      />
       <p
         :title="'Build ' + build"
-        :class="
-          collapsed ? 'sr-only' : 'mt-2 truncate text-center font-mono text-xs text-muted-foreground/90'
-        "
+        :class="collapsed ? 'sr-only' : 'truncate text-center font-mono text-xs text-muted-foreground/90'"
       >
         Build {{ build }}
       </p>

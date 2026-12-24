@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BriefcaseBusiness,
   Building2,
+  Code2,
   FileJson2,
   FolderOpen,
   GraduationCap,
@@ -50,7 +51,7 @@ const look: Record<AreaId, { icon: Component; tone: Tone; description: string }>
   operations: {
     icon: BriefcaseBusiness,
     tone: 'peach',
-    description: 'Leitstelle, Aufträge, Kurse, Vorlagen, Themen, Kundendaten und Änderungsanträge',
+    description: 'Leitstand, Aufträge, Kurse, Vorlagen, Expertisen, Kundendaten und Änderungsanträge',
   },
   directory: {
     icon: UsersRound,
@@ -70,10 +71,10 @@ const look: Record<AreaId, { icon: Component; tone: Tone; description: string }>
   platform: {
     icon: ServerCog,
     tone: 'lilac',
-    description: 'E-Mail, System, Erscheinungsbild, White-Label, Ankündigungen und Support',
+    description: 'E-Mail, System, Erscheinungsbild, White-Label, Ankündigungen, API und Support',
   },
 }
-const dangerPaths = new Set(['/admin/platform/branding', '/admin/white-label', '/admin/deletions'])
+const dangerPaths = new Set(['/admin/deletions'])
 const areaPath = (id: string) => (exists('/admin/' + id) ? '/admin/' + id : undefined)
 const overview = computed(() => route.path === '/admin')
 const isPlatform = computed(() => route.path === '/admin/platform')
@@ -130,6 +131,9 @@ const allSections = computed(() =>
     }))
     .filter((item) => item.links.length || item.danger.length),
 )
+const platformDangerLinks = computed(() =>
+  links.value.filter((link) => link.area === 'platform' && dangerPaths.has(link.to)),
+)
 type QuickLink = { to: string; label: string; danger?: boolean }
 const quick = computed<QuickLink[]>(() => {
   const hasPath = (path: string) => links.value.some((link) => link.to === path)
@@ -151,7 +155,7 @@ const quick = computed<QuickLink[]>(() => {
     items.push({ to: systemTarget.value, label: 'System, Speicher & Releases' })
   }
   if (hasPath('/admin/deletions')) {
-    items.push({ to: '/admin/deletions', label: 'Danger Zone / Löschungen', danger: true })
+    items.push({ to: '/admin/deletions', label: 'Löschvorgänge', danger: true })
   }
   return items
 })
@@ -193,6 +197,13 @@ const nav = computed<SectionNavItem[]>(() => [
 const platformNav = computed<SectionNavItem[]>(() => {
   const hasPath = (path: string) => links.value.some((link) => link.to === path)
   const items: SectionNavItem[] = [
+    {
+      key: 'admin-overview',
+      label: 'Übersicht',
+      to: '/admin',
+      icon: LayoutGrid,
+      tone: 'blue',
+    },
     {
       key: 'settings',
       label: 'Plattformeinstellungen',
@@ -274,6 +285,15 @@ const platformNav = computed<SectionNavItem[]>(() => {
       tone: 'lilac',
     })
   }
+  if (hasPath('/api')) {
+    items.push({
+      key: 'api',
+      label: 'API & Integrationen',
+      to: '/api',
+      icon: Code2,
+      tone: 'lilac',
+    })
+  }
   if (hasPath('/admin/audit')) {
     items.push({
       key: 'audit',
@@ -341,32 +361,28 @@ const platformNav = computed<SectionNavItem[]>(() => {
       <div v-if="canManageRetention && settingsCtx" class="min-w-0 lg:col-span-2">
         <AccountRetention :ctx="settingsCtx" />
       </div>
-      <Card v-if="canViewSystem" accent="lilac" class="grid min-w-0 gap-3 rounded-2xl p-5 lg:col-span-2">
-        <header class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex min-w-0 items-start gap-3">
-            <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
-              <ServerCog class="size-5" aria-hidden="true" />
-            </span>
-            <div class="grid min-w-0 gap-0.5">
-              <h3 class="font-display text-lg leading-tight font-semibold tracking-tight">
-                System, Speicher & Releases
-              </h3>
-              <p class="text-sm text-muted-foreground">
-                Schreibgeschützte Übersicht zu Release-Stand, Speicherbelegung, Mail-Warteschlange und
-                Audit-Zahlen.
-              </p>
-            </div>
-          </div>
-          <Button as-child variant="outline" shape="pill" size="sm">
-            <NuxtLink :to="systemTarget">
-              Übersicht öffnen
-              <ArrowRight class="size-4" aria-hidden="true" />
-            </NuxtLink>
-          </Button>
-        </header>
-      </Card>
     </section>
-    <div v-if="sections.length" class="grid min-w-0 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <section
+      v-if="isPlatform && platformDangerLinks.length"
+      class="grid gap-2 rounded-2xl border border-danger/30 bg-danger/5 p-4"
+      aria-label="Gefahrenbereich"
+    >
+      <h3 class="text-xs font-semibold tracking-wide text-danger uppercase">Gefahrenbereich</h3>
+      <ul class="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
+        <li v-for="link in platformDangerLinks" :key="link.to">
+          <NuxtLink
+            :to="link.to"
+            class="group flex min-h-11 items-center justify-between gap-3 rounded-xl border border-danger/30 bg-surface px-3.5 py-2.5 text-sm font-medium transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            ><span class="wrap-anywhere">{{ link.title }}</span
+            ><ArrowRight aria-hidden="true" class="size-4 shrink-0 text-danger"
+          /></NuxtLink>
+        </li>
+      </ul>
+    </section>
+    <div
+      v-if="!isPlatform && sections.length"
+      class="grid min-w-0 items-start gap-4 md:grid-cols-2 xl:grid-cols-3"
+    >
       <Card
         v-for="group in sections"
         :key="group.id"

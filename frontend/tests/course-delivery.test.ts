@@ -101,9 +101,10 @@ describe('structured delivery setup', () => {
     await expect(
       saveDelivery({ ...ctx, permissions: [] }, run, { ...view, can_edit: false }, draft),
     ).rejects.toThrow('denied')
-    getSession.mockResolvedValueOnce({ data: { session: null } })
+    getSession.mockResolvedValue({ data: { session: null } })
     await expect(saveDelivery(ctx, run, view, draft)).rejects.toThrow('session_changed')
     expect(rpc).not.toHaveBeenCalled()
+    getSession.mockResolvedValue({ data: { session: ctx.session } })
     await expect(saveDelivery({ ...ctx, permissions: [] }, run, view, draft)).rejects.toThrow('unconfirmed')
     await expect(saveDelivery(ctx, run, view, draft)).rejects.toThrow('unconfirmed')
     abortSignal.mockResolvedValueOnce({ data: { ...view, revision: 3 } })

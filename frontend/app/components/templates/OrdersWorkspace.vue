@@ -5,6 +5,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Download,
+  Pencil,
   RefreshCw,
   UserPlus,
   X,
@@ -20,6 +21,9 @@ const JobSubstitutionsCard = defineAsyncComponent(
 )
 const AssignmentCompensation = defineAsyncComponent(
   () => import('~/components/templates/AssignmentCompensation.vue'),
+)
+const JobDirectEditDialog = defineAsyncComponent(
+  () => import('~/components/templates/JobDirectEditDialog.vue'),
 )
 const JobLinks = defineAsyncComponent(() => import('~/components/templates/JobLinks.vue'))
 const JobSickDay = defineAsyncComponent(() => import('~/components/templates/JobSickDay.vue'))
@@ -168,6 +172,18 @@ async function loadSubstitutions() {
   }
 }
 
+const directEditTarget = shallowRef<{ id: string; title: string }>()
+function openDirectEdit(id: string, title?: string) {
+  if (!canManageJobs.value) return
+  directEditTarget.value = { id, title: title ?? '' }
+}
+function onDirectEditSaved() {
+  directEditTarget.value = undefined
+  invalidateDomainCache('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
+  refresh.value++
+  retry.value++
+}
+
 watch(
   () => session.value?.user.id,
   (userId, previousUserId) => {
@@ -186,6 +202,7 @@ watch(
     substitutionError.value = ''
     acceptTarget.value = undefined
     proposeOpen.value = false
+    directEditTarget.value = undefined
     if (previousUserId !== undefined && substitutionsOpen.value) void loadSubstitutions()
   },
   { flush: 'sync' },
@@ -1007,6 +1024,17 @@ async function submitProposal() {
           <Alert v-if="sickDayNotice" tone="success">{{ sickDayNotice }}</Alert>
           <JobLinks :job="allocation.job_id" :lms="capabilities?.lms === true" />
           <Button
+            v-if="canManageJobs"
+            variant="outline"
+            shape="pill"
+            size="sm"
+            class="justify-self-start"
+            @click="openDirectEdit(allocation.job_id, selected?.title)"
+          >
+            <Pencil aria-hidden="true" />
+            Auftrag bearbeiten
+          </Button>
+          <Button
             v-if="canProposeSubstitution"
             variant="outline"
             shape="pill"
@@ -1076,6 +1104,16 @@ async function submitProposal() {
           </section>
           <JobLinks :job="selectedJobDetail.id" :lms="capabilities?.lms === true" />
           <div class="flex flex-wrap gap-2">
+            <Button
+              v-if="canManageJobs"
+              variant="outline"
+              shape="pill"
+              size="sm"
+              @click="openDirectEdit(selectedJobDetail.id, selectedJobDetail.title)"
+            >
+              <Pencil aria-hidden="true" />
+              Auftrag bearbeiten
+            </Button>
             <Button variant="accent" shape="pill" size="sm" as-child>
               <RouterLink :to="{ path: '/job-board', query: { job: selectedJobDetail.id } }">
                 Im Auftragsboard verwalten
@@ -1091,6 +1129,19 @@ async function submitProposal() {
         <AsyncState v-else state="loading" />
       </div>
     </Dialog>
+
+    <JobDirectEditDialog
+      v-if="canManageJobs && directEditTarget"
+      :open="true"
+      :job-id="directEditTarget.id"
+      :job-title="directEditTarget.title"
+      @update:open="
+        (open) => {
+          if (!open) directEditTarget = undefined
+        }
+      "
+      @saved="onDirectEditSaved"
+    />
 
     <Dialog
       :open="!!acceptTarget"

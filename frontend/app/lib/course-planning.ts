@@ -3,14 +3,23 @@ import {
   courseSeriesResult as resultSchema,
   courseSeriesRequest,
 } from '../../shared/courses/course-series-schema'
+import { jobEditReceiptSchema, jobEditSnapshotSchema } from '../../shared/jobs/job-edit'
 import type { Selection } from './course-presets'
-import { assertCurrent } from './portal-setup'
 import { dayKey, localDay } from './agenda'
 import { instant, localMinute } from './agenda-command'
 import { activeCompanyPage } from './company-directory'
 import { courseDetail, courseRequest, type CourseDetail, type CourseSession } from './course-library'
-import { sessionRequest } from './order-request'
-import type { NativeRpcArgs, NativeRpcName } from './scoped-rpc'
+import { sessionRequest, sessionRequestRaw } from './order-request'
+import {
+  BUSY_RETRY_DELAYS_MS,
+  RPC_TIMEOUT_MS,
+  isAuthTokenError,
+  resolveCurrentSession,
+  shouldRetryBusyRpc,
+  sleepAbortable,
+  type NativeRpcArgs,
+  type NativeRpcName,
+} from './scoped-rpc'
 import type { CourseTemplate, TemplateContext } from './template-library'
 
 type PlanningRpcName = Extract<
@@ -42,32 +51,54 @@ async function rpc<K extends PlanningRpcName>(
   if (!(allowCompany ? canManageTemplates(ctx.permissions, ctx.roles) : mayPlan(ctx.permissions)))
     throw new Error('denied')
   const { client, session, signal } = ctx
-  await assertCurrent(client, session)
+  if (name !== 'save_course_run' && name !== 'save_course_template') {
+    return sessionRequestRaw(client, session, name, args as Record<string, unknown>, signal)
+  }
   signal.throwIfAborted()
-  const request = client.rpc(name, args).setHeader('Authorization', 'Bearer ' + session.access_token)
-  if (name === 'save_course_run' || name === 'save_course_template')
-    request.setHeader('X-Luminovia-Editor', 'course-v1')
-  const { data, error } = await request.abortSignal(signal)
+  let activeSession = (await resolveCurrentSession(client, session)).session
   signal.throwIfAborted()
-  if (error) throw error
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  return data
+  let tokenRetried = false
+  let busyAttempt = 0
+  for (;;) {
+    const { data, error, status } = await client
+      .rpc(name, args)
+      .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
+      .setHeader('X-Luminovia-Editor', 'course-v1')
+      .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
+    signal.throwIfAborted()
+    if (!error) {
+      await resolveCurrentSession(client, activeSession)
+      signal.throwIfAborted()
+      return data
+    }
+    if (!tokenRetried && isAuthTokenError(error, status)) {
+      const resolved = await resolveCurrentSession(client, activeSession)
+      signal.throwIfAborted()
+      if (resolved.rotated) {
+        activeSession = resolved.session
+        tokenRetried = true
+        continue
+      }
+    }
+    const delay = BUSY_RETRY_DELAYS_MS[busyAttempt++]
+    if (delay === undefined || !shouldRetryBusyRpc(error, status, args as Record<string, unknown>)) {
+      throw error
+    }
+    await sleepAbortable(delay, signal)
+    activeSession = (await resolveCurrentSession(client, activeSession)).session
+    signal.throwIfAborted()
+  }
 }
 
 export async function templatePlanningBudget(ctx: PlannerContext, templateId: string) {
   if (!canManageTemplates(ctx.permissions, ctx.roles)) throw new Error('denied')
-  const { client, session, signal } = ctx
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc('course_template_planning_budget', { p_template_id: uuid.parse(templateId) })
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
+  const data = await sessionRequest(
+    ctx.client,
+    ctx.session,
+    'course_template_planning_budget',
+    { p_template_id: uuid.parse(templateId) },
+    ctx.signal,
+  )
   if (data == null) return null
   return (
     z
@@ -252,13 +283,38 @@ export async function saveRun(ctx: PlannerContext, values: RunDraft, run?: Cours
   if (!id || (payload.p_id && payload.p_id !== id)) throw new Error('unconfirmed')
   return id
 }
+function scheduleBlocked(message: string) {
+  return Object.assign(new Error('locked'), { userMessage: message })
+}
+export function isConflictError(error: unknown) {
+  if (!error || typeof error !== 'object') return false
+  const code = 'code' in error ? String(error.code) : ''
+  const status = 'status' in error ? Number(error.status) : undefined
+  const message = error instanceof Error ? error.message : ''
+  return code === 'PT409' || code === '40001' || status === 409 || message === 'STALE'
+}
 function editableOrder(ctx: PlannerContext, run: CourseDetail) {
   if (!mayPlan(ctx.permissions) || !ctx.permissions.includes('jobs.manage')) throw new Error('denied')
   const job = run.jobs[0]
-  if (run.archived_at || run.jobs.length !== 1 || !job || job.status === 'archived') throw new Error('locked')
+  if (run.archived_at) throw scheduleBlocked('Archivierte Kurse können nicht umterminiert werden.')
+  if (run.jobs.length !== 1 || !job) {
+    throw scheduleBlocked('Nur Kurse mit genau einem verknüpften Auftrag können hier umterminiert werden.')
+  }
+  if (job.status === 'archived') {
+    throw scheduleBlocked('Archivierte Aufträge können nicht umterminiert werden.')
+  }
   return job
 }
-export async function inspectLinkedSchedule(ctx: PlannerContext, run: CourseDetail) {
+export type LinkedSchedule = {
+  mode: 'offer' | 'direct_edit'
+  actor: string
+  run: CourseDetail
+  job: string
+  version: number
+  assignmentId?: string | null
+  reasonRequired: boolean
+}
+export async function inspectLinkedSchedule(ctx: PlannerContext, run: CourseDetail): Promise<LinkedSchedule> {
   const job = editableOrder(ctx, run)
   const { client, session, signal } = ctx
   const rights = z
@@ -270,15 +326,42 @@ export async function inspectLinkedSchedule(ctx: PlannerContext, run: CourseDeta
       organisation_id: uuid.nullable(),
     })
     .parse(await sessionRequest(client, session, 'job_lifecycle', { p_job_id: job.id }, signal))
-  if (
-    !rights.can_manage ||
-    !rights.can_edit ||
-    !rights.can_edit_schedule ||
-    rights.organisation_id !== run.organisation_id
+  if (!rights.can_manage || rights.organisation_id !== run.organisation_id) {
+    throw scheduleBlocked('Keine Berechtigung für die Terminänderung dieses Auftrags.')
+  }
+  if (rights.can_edit && rights.can_edit_schedule) {
+    // Read the linked slots after pinning the offer revision. A stale overview
+    // must never become the input for a newer offer.
+    const data = await sessionRequest(
+      client,
+      session,
+      'course_library',
+      courseRequest(session.user.id, run.id, true),
+      signal,
+    )
+    const fresh = courseDetail(data, run.id)
+    if (!fresh || fresh.organisation_id !== rights.organisation_id || editableOrder(ctx, fresh).id !== job.id)
+      throw scheduleBlocked(
+        'Der Kurs oder die Auftragsverknüpfung wurde zwischenzeitlich geändert. Bitte neu laden.',
+      )
+    return {
+      mode: 'offer',
+      actor: session.user.id,
+      run: fresh,
+      job: job.id,
+      version: rights.version,
+      reasonRequired: false,
+    }
+  }
+  const snapshot = jobEditSnapshotSchema.parse(
+    await sessionRequest(client, session, 'job_direct_edit_snapshot', { p_job_id: job.id }, signal),
   )
-    throw new Error('locked')
-  // Read the linked slots after pinning the offer revision. A stale overview
-  // must never become the input for a newer offer.
+  if (snapshot.job_id !== job.id) {
+    throw scheduleBlocked('Die Auftragsdaten stimmen nicht überein. Bitte neu laden.')
+  }
+  if (snapshot.fields.status === 'archived') {
+    throw scheduleBlocked('Archivierte Aufträge können nicht umterminiert werden.')
+  }
   const data = await sessionRequest(
     client,
     session,
@@ -287,12 +370,35 @@ export async function inspectLinkedSchedule(ctx: PlannerContext, run: CourseDeta
     signal,
   )
   const fresh = courseDetail(data, run.id)
-  if (!fresh || fresh.organisation_id !== rights.organisation_id || editableOrder(ctx, fresh).id !== job.id)
-    throw new Error('locked')
-  return { actor: session.user.id, run: fresh, job: job.id, version: rights.version }
+  if (!fresh || fresh.organisation_id !== rights.organisation_id || editableOrder(ctx, fresh).id !== job.id) {
+    throw scheduleBlocked(
+      'Der Kurs oder die Auftragsverknüpfung wurde zwischenzeitlich geändert. Bitte neu laden.',
+    )
+  }
+  if (snapshot.assignment_id) {
+    const freshJob = fresh.jobs[0]
+    if (freshJob?.capacity && freshJob.capacity > 1) {
+      throw scheduleBlocked(
+        'Termine eines mehrfach besetzten Auftrags können hier nicht direkt geändert werden.',
+      )
+    }
+    if (fresh.course_sessions.some((slot) => Date.parse(slot.starts_at) <= Date.now())) {
+      throw scheduleBlocked(
+        'Bereits begonnene Termine eines besetzten Auftrags können nicht mehr direkt verschoben werden.',
+      )
+    }
+  }
+  return {
+    mode: 'direct_edit',
+    actor: session.user.id,
+    run: fresh,
+    job: job.id,
+    version: snapshot.version,
+    assignmentId: snapshot.assignment_id,
+    reasonRequired: true,
+  }
 }
-export type LinkedSchedule = Awaited<ReturnType<typeof inspectLinkedSchedule>>
-export function scheduleChange(scope: LinkedSchedule, slots: SlotDraft[]) {
+export function scheduleChange(scope: LinkedSchedule, slots: SlotDraft[], reason = '') {
   const selected = sessions(slots)
   const original = scope.run.course_sessions
   if (
@@ -302,15 +408,27 @@ export function scheduleChange(scope: LinkedSchedule, slots: SlotDraft[]) {
     )
   )
     throw new Error('unchanged')
+  if (scope.mode === 'direct_edit' && scope.assignmentId) {
+    if (selected.some((row) => Date.parse(row.starts_at) <= Date.now())) {
+      throw scheduleBlocked('Neue Termine für einen besetzten Auftrag müssen in der Zukunft liegen.')
+    }
+  }
   const deadline = scope.run.jobs[0]?.claim_deadline
   if (deadline && selected[0] && Date.parse(selected[0].starts_at) < Date.parse(deadline))
     throw new Error('deadline')
+  const trimmedReason = reason.trim()
+  if (scope.reasonRequired) {
+    if (trimmedReason.includes('\0') || trimmedReason.length < 5 || trimmedReason.length > 2000) {
+      throw new Error('reason_required')
+    }
+  }
   return {
     p_job_id: scope.job,
     p_expected_version: scope.version,
     p_action: 'edit' as const,
     p_request_id: crypto.randomUUID(),
     p_payload: { sessions: selected },
+    ...(scope.reasonRequired ? { p_reason: trimmedReason } : {}),
   }
 }
 export type ScheduleChange = ReturnType<typeof scheduleChange>
@@ -322,7 +440,7 @@ export async function saveLinkedSchedule(ctx: PlannerContext, scope: LinkedSched
     change.p_job_id !== job.id ||
     change.p_expected_version !== scope.version
   )
-    throw new Error('locked')
+    throw scheduleBlocked('Die Planungsdaten sind veraltet. Bitte neu laden.')
   const rows = z
     .array(
       z.strictObject({
@@ -333,6 +451,32 @@ export async function saveLinkedSchedule(ctx: PlannerContext, scope: LinkedSched
     .min(1)
     .max(60)
     .parse(change.p_payload.sessions)
+  if (scope.mode === 'direct_edit') {
+    const cleanReason = z
+      .string()
+      .trim()
+      .min(5)
+      .max(2000)
+      .refine((value) => !value.includes('\0'))
+      .parse(change.p_reason ?? '')
+    const receipt = jobEditReceiptSchema.parse(
+      await sessionRequest(
+        ctx.client,
+        ctx.session,
+        'apply_job_direct_edit',
+        {
+          p_job_id: job.id,
+          p_expected_version: scope.version,
+          p_request_id: uuid.parse(change.p_request_id),
+          p_payload: { sessions: rows },
+          p_reason: cleanReason,
+        },
+        ctx.signal,
+      ),
+    )
+    if (receipt.job_id !== job.id || receipt.version <= scope.version) throw new Error('unconfirmed')
+    return
+  }
   // Restrict writes to the reviewed order and dates. The lifecycle command
   // rechecks the booking state and updates the linked course atomically.
   const result = await sessionRequest(
@@ -424,11 +568,16 @@ export async function planSeries(ctx: PlannerContext, draft: SeriesDraft, reques
 }
 export const unconfirmed = 'Keine Bestätigung erhalten. Prüfe den aktuellen Stand vor einem weiteren Versuch.'
 export function planningFailure(error: unknown) {
+  if (error && typeof error === 'object' && 'userMessage' in error && typeof error.userMessage === 'string') {
+    return error.userMessage
+  }
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
   if (code === '42501' || code === 'PT403' || (error instanceof Error && error.message === 'denied'))
     return 'Keine Berechtigung für diese Änderung.'
   if (code === 'PT409' || code === '40001' || (error instanceof Error && error.message === 'locked'))
     return 'Die Planung wurde geändert oder ist durch einen Auftrag gesperrt. Bitte neu laden.'
+  if (error instanceof Error && error.message === 'reason_required')
+    return 'Bitte eine Begründung angeben (mind. 5 Zeichen).'
   if (error instanceof Error && error.message === 'invalid_time')
     return 'Bitte eindeutige Zeiten ohne Überschneidungen eingeben. Das Ende muss nach dem Beginn liegen.'
   if (error instanceof Error && error.message === 'past_series')

@@ -29,13 +29,15 @@ export function adminLinks(roles: readonly string[], permissions: readonly strin
   function add(area: Area, to: string, title: string, enabled: boolean) {
     if (enabled) links.push({ area, to, title })
   }
-  add('operations', '/admin/assignments', 'Aufträge', jobs)
+  add('operations', '/orders', 'Aufträge', jobs)
   add('operations', '/job-board', 'Auftragsübersicht', jobs && management)
   add('operations', '/courses', 'Kurse', courses)
+  add('operations', '/courses/exchange', 'Kursimport und Export', courses)
+  add('operations', '/readiness', 'Kursvorbereitung', courses || jobs)
   add('operations', '/templates', 'Kursvorlagen', courses)
-  add('operations', '/topics', 'Themen', has('taxonomy.manage'))
-  add('operations', '/workbench', 'Kursabschluss', courses)
-  add('operations', '/control-center', 'Leitstelle', jobs)
+  add('operations', '/topics', 'Expertisen', has('taxonomy.manage'))
+  add('operations', '/workbench', 'Aufgaben', courses)
+  add('operations', '/control-center', 'Leitstand', jobs)
   add('operations', '/enquiries', 'Anfragen', management && organisations)
   add('operations', '/changes', 'Änderungsanträge', management)
   add('directory', '/admin/accounts', 'Konten und Rollen', has('users.manage'))
@@ -69,6 +71,7 @@ export function adminLinks(roles: readonly string[], permissions: readonly strin
   add('platform', '/admin/white-label', 'White-Label-Einrichtung', admin)
   add('platform', '/admin/platform/support', 'Support', has('support.manage'))
   add('platform', '/admin/announcements', 'Ankündigungen', has('announcements.manage'))
+  add('platform', '/api', 'API & Integrationen', admin)
   return links
 }
 

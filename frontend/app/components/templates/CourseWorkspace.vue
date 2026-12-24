@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FolderOpen } from 'lucide-vue-next'
+import { Archive, FolderOpen } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
 import { z } from 'zod'
@@ -22,19 +22,28 @@ import {
 } from '~/lib/company-lecturer-decisions'
 import { blockLecturerForCompany } from '~/lib/company-roster'
 import { downloadDocument } from '~/lib/document-download'
+import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import type { LibraryFile } from '~/lib/files'
 import { formatCurrencyDe } from '~/lib/format-cache'
 import { jobError, readJob, type JobDetail } from '~/lib/jobs'
-import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
+import { sessionRequest } from '~/lib/order-request'
+import {
+  cachedRead,
+  invalidateDomainCache,
+  invalidateQueryCache,
+  peekCached,
+  scopedCacheKey,
+} from '~/lib/query-cache'
 import { scopedRpc, type RequestContext } from '~/lib/scoped-rpc'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Select from '~/components/ui/Select.vue'
 import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
-import type { CourseDetail, PriceView } from '~/lib/course-library'
+import type { CourseDetail, CourseOrder, PriceView } from '~/lib/course-library'
 
 const CourseDelivery = defineAsyncComponent(() => import('~/components/templates/CourseDelivery.vue'))
 const JobPublishDraft = defineAsyncComponent(() => import('~/components/templates/JobPublishDraft.vue'))
@@ -46,8 +55,14 @@ const CourseLtiTools = defineAsyncComponent(() => import('~/components/templates
 const CourseSeriesRevision = defineAsyncComponent(
   () => import('~/components/templates/CourseSeriesRevision.vue'),
 )
+const JobDirectEditDialog = defineAsyncComponent(
+  () => import('~/components/templates/JobDirectEditDialog.vue'),
+)
 const JobStaffing = defineAsyncComponent(() => import('~/components/templates/JobStaffing.vue'))
 const JobCommission = defineAsyncComponent(() => import('~/components/templates/JobCommission.vue'))
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 const FileTransfer = defineAsyncComponent(() => import('~/components/templates/FileTransfer.vue'))
 
 const feeRowsSchema = z.array(
@@ -57,10 +72,12 @@ const feeRowsSchema = z.array(
     currency: z.string().regex(/^[A-Z]{3}$/),
   }),
 )
-const jobFeeSchema = z.object({
-  total_amount: z.number().nonnegative().nullable(),
-  currency: z.string().regex(/^[A-Z]{3}$/),
-  company_internal: z.boolean().optional(),
+const archiveLifecycleSchema = z.object({
+  version: z.int().nonnegative(),
+  can_manage: z.boolean(),
+  status: z.string().optional(),
+  claims: z.array(z.unknown()).optional(),
+  confirmed_count: z.int().nonnegative().optional(),
 })
 
 const jobDocumentSchema = z.object({
@@ -165,74 +182,62 @@ const isManagerViewer = computed(
   () => permissions.value.includes('jobs.manage') || permissions.value.includes('courses.manage'),
 )
 const feeSummary = shallowRef<string | null>(null)
+function refreshManagerFeeSummary(actor: string, jobs: readonly CourseOrder[]) {
+  const formatted: string[] = []
+  for (const job of jobs.filter((item) => !item.company_internal).slice(0, 5)) {
+    const cached = peekCached<JobDetail>(scopedCacheKey(actor, `course-job-detail:${job.id}`))
+    if (cached && !cached.company_internal && cached.total_amount !== null) {
+      formatted.push(formatCurrencyDe(cached.total_amount, cached.currency))
+    }
+  }
+  feeSummary.value = formatted.length ? formatted.join(' · ') : null
+}
 watch(
   [() => props.course.id, () => props.course.jobs, () => session.value?.user.id, isManagerViewer],
   async ([runId, jobs, actor, manager], _, cleanup) => {
     feeSummary.value = null
     if (!portal || !actor || !jobs.length) return
+    const externalJobs = jobs.filter((job) => !job.company_internal)
+    if (!externalJobs.length) return
+    if (manager) {
+      refreshManagerFeeSummary(actor, externalJobs)
+      return
+    }
     const controller = new AbortController()
     cleanup(() => controller.abort())
     const { signal } = controller
-    const externalJobs = jobs.filter((job) => !job.company_internal)
-    if (!externalJobs.length) return
     try {
       const assignedToActor = externalJobs.filter((job) =>
         (job.job_claims ?? []).some((claim) => claim.lecturer_id === actor),
       )
-      if (!manager && assignedToActor.length) {
-        const ids = assignedToActor.slice(0, 5).map((job) => job.id)
-        const data = await cachedRead(
-          {
-            userId: actor,
-            key: `course-own-fees:${runId}:${[...ids].sort().join(',')}`,
-            ttlMs: 30_000,
-            signal,
-          },
-          async (sharedSignal) => {
-            const { data, error } = await portal
-              .rpc('my_assignment_fees', { p_actor: actor, p_job_ids: ids })
-              .abortSignal(sharedSignal)
-            if (error) throw error
-            return data
-          },
-        )
-        if (signal.aborted) return
-        const parsed = feeRowsSchema.safeParse(data)
-        if (!parsed.success) return
-        const amounts = parsed.data.filter((item) => item.total_amount !== null)
-        if (amounts.length) {
-          feeSummary.value = amounts
-            .map((item) => formatCurrencyDe(item.total_amount!, item.currency))
-            .join(' · ')
-        }
-        return
-      }
-      if (manager) {
-        const jobIds = externalJobs.slice(0, 5).map((job) => job.id)
-        const results = await Promise.allSettled(
-          jobIds.map((jobId) =>
-            cachedRead(
-              { userId: actor, key: `course-job-fee:${jobId}`, ttlMs: 30_000, signal },
-              async (sharedSignal) => {
-                const { data, error } = await portal
-                  .rpc('job_detail', { p_job_id: jobId })
-                  .abortSignal(sharedSignal)
-                if (error) throw error
-                return data
-              },
-            ),
+      if (!assignedToActor.length) return
+      const currentSession = session.value
+      if (!currentSession) return
+      const ids = assignedToActor.slice(0, 5).map((job) => job.id)
+      const data = await cachedRead(
+        {
+          userId: actor,
+          key: `course-own-fees:${runId}:${[...ids].sort().join(',')}`,
+          ttlMs: 30_000,
+          signal,
+        },
+        (sharedSignal) =>
+          sessionRequest(
+            portal,
+            currentSession,
+            'my_assignment_fees',
+            { p_actor: actor, p_job_ids: ids },
+            sharedSignal,
           ),
-        )
-        if (signal.aborted) return
-        const formatted: string[] = []
-        for (const res of results) {
-          if (res.status !== 'fulfilled') continue
-          const parsed = jobFeeSchema.safeParse(res.value)
-          if (parsed.success && !parsed.data.company_internal && parsed.data.total_amount !== null) {
-            formatted.push(formatCurrencyDe(parsed.data.total_amount, parsed.data.currency))
-          }
-        }
-        if (formatted.length) feeSummary.value = formatted.join(' · ')
+      )
+      if (signal.aborted) return
+      const parsed = feeRowsSchema.safeParse(data)
+      if (!parsed.success) return
+      const amounts = parsed.data.filter((item) => item.total_amount !== null)
+      if (amounts.length) {
+        feeSummary.value = amounts
+          .map((item) => formatCurrencyDe(item.total_amount!, item.currency))
+          .join(' · ')
       }
     } catch {
       // Fee display is supplementary; missing or restricted fees stay omitted.
@@ -240,6 +245,17 @@ watch(
   },
   { immediate: true },
 )
+
+const canDeleteJob = ref(false)
+const directEditTarget = shallowRef<CourseOrder>()
+const archiveTarget = shallowRef<CourseOrder>()
+const deleteTarget = shallowRef<CourseOrder>()
+const jobActionBusy = ref(false)
+const jobActionNotice = ref('')
+const jobActionError = ref('')
+const deletionCtx = shallowRef<DeletionContext>()
+let deletionController: AbortController | undefined
+let jobActionController: AbortController | undefined
 
 function resetDecisions() {
   decisionController?.abort()
@@ -265,10 +281,26 @@ function resetFiles() {
   fileJobId.value = props.course.jobs[0]?.id ?? ''
 }
 
+function resetJobActions() {
+  deletionController?.abort()
+  deletionController = undefined
+  jobActionController?.abort()
+  jobActionController = undefined
+  deletionCtx.value = undefined
+  canDeleteJob.value = false
+  directEditTarget.value = undefined
+  archiveTarget.value = undefined
+  deleteTarget.value = undefined
+  jobActionBusy.value = false
+  jobActionNotice.value = ''
+  jobActionError.value = ''
+}
+
 function resetAll() {
   resetDecisions()
   resetStaffing()
   resetFiles()
+  resetJobActions()
 }
 
 function ensureFileContext() {
@@ -345,7 +377,7 @@ async function downloadJobFile(item: LibraryFile) {
 function onMaterialSaved() {
   uploadOpen.value = false
   filesNotice.value = 'Datei hochgeladen.'
-  invalidateQueryCache('course-')
+  invalidateQueryCache('course-job-files:')
   void loadJobFiles()
 }
 
@@ -363,7 +395,7 @@ function patchStaffingState(jobId: string, patch: Partial<JobStaffingState>) {
   }
 }
 
-async function loadJobDetail(jobId: string) {
+async function loadJobDetail(jobId: string, force = false) {
   const current = session.value
   if (!portal || !current) {
     patchStaffingState(jobId, {
@@ -377,9 +409,13 @@ async function loadJobDetail(jobId: string) {
   const signal = staffingController.signal
   patchStaffingState(jobId, { loading: true, failure: undefined, error: '' })
   try {
-    const detail = await readJob(portal, current, jobId, signal)
+    const detail = await cachedRead(
+      { userId: current.user.id, key: `course-job-detail:${jobId}`, ttlMs: 30_000, force, signal },
+      (sharedSignal) => readJob(portal, current, jobId, sharedSignal),
+    )
     if (signal.aborted) return
     patchStaffingState(jobId, { detail, loading: false, failure: undefined, error: '' })
+    if (isManagerViewer.value) refreshManagerFeeSummary(current.user.id, props.course.jobs)
   } catch (error) {
     if (signal.aborted) return
     const failure = jobError(error)
@@ -401,11 +437,19 @@ function toggleStaffing(jobId: string, open: boolean) {
 }
 
 function onStaffingChanged(jobId: string) {
-  invalidateQueryCache(`course-job-fee:${jobId}`)
-  invalidateQueryCache('course-own-fees:')
-  invalidateQueryCache('course-')
-  invalidateQueryCache('agenda')
-  void loadJobDetail(jobId)
+  invalidateDomainCache(
+    `course-job-detail:${jobId}`,
+    `course-job-fee:${jobId}`,
+    'course-own-fees:',
+    `course-detail:${props.course.id}`,
+    'course-list:',
+    'course-facets',
+    'course-readiness-batch:',
+    'agenda',
+    'orders:',
+    'dashboard',
+  )
+  void loadJobDetail(jobId, true)
   emit('reload')
 }
 
@@ -506,8 +550,7 @@ async function submitDecision(
             blockSuffix
           : 'Lehrkraft wurde entfernt.' + blockSuffix
     patchDecisionState(jobId, { busy: false, notice })
-    invalidateQueryCache('course-')
-    invalidateQueryCache('agenda')
+    invalidateCourseAndJobCaches(jobId)
     emit('reload')
   } catch {
     if (!ctx.signal.aborted)
@@ -527,8 +570,7 @@ async function undoRejection(jobId: string, claimId: string) {
     if (ctx.signal.aborted) return
     patchDecisionState(jobId, { busy: false, notice: 'Ablehnung wurde aufgehoben.' })
     await loadDecisions(jobId, true)
-    invalidateQueryCache('course-')
-    invalidateQueryCache('agenda')
+    invalidateCourseAndJobCaches(jobId)
     emit('reload')
   } catch {
     if (!ctx.signal.aborted)
@@ -591,6 +633,138 @@ watch(
   },
   { immediate: true },
 )
+
+watch(
+  [section, () => props.manageOrders, () => session.value?.user.id],
+  ([currentSection, canManage, userId]) => {
+    if (currentSection !== 'jobs' || !canManage || !portal || !userId || !session.value) return
+    if (deletionCtx.value && deletionCtx.value.session.user.id === userId) return
+    deletionController?.abort()
+    const active = new AbortController()
+    deletionController = active
+    const ctx: DeletionContext = { client: portal, session: session.value, signal: active.signal }
+    deletionCtx.value = ctx
+    void deletionAccess(ctx)
+      .then((access) => {
+        if (!active.signal.aborted) canDeleteJob.value = access.kinds.includes('job')
+      })
+      .catch(() => {
+        if (!active.signal.aborted) canDeleteJob.value = false
+      })
+  },
+  { immediate: true },
+)
+
+function invalidateCourseAndJobCaches(jobId?: string) {
+  invalidateDomainCache(
+    ...(jobId ? [`course-job-detail:${jobId}`, `course-job-fee:${jobId}`, `course-commission:${jobId}`] : []),
+    'course-own-fees:',
+    `course-detail:${props.course.id}`,
+    'course-list:',
+    'course-facets',
+    'course-readiness-batch:',
+    'agenda',
+    'orders:',
+    'dashboard',
+  )
+}
+
+function openDirectEdit(order: CourseOrder) {
+  jobActionNotice.value = ''
+  jobActionError.value = ''
+  directEditTarget.value = order
+}
+
+function openDeleteJob(order: CourseOrder) {
+  const currentSession = session.value
+  if (!portal || !currentSession || !canDeleteJob.value) return
+  jobActionNotice.value = ''
+  jobActionError.value = ''
+  if (!deletionCtx.value || deletionCtx.value.signal.aborted) {
+    deletionController?.abort()
+    deletionController = new AbortController()
+    deletionCtx.value = { client: portal, session: currentSession, signal: deletionController.signal }
+  } else {
+    deletionCtx.value = { ...deletionCtx.value, session: currentSession }
+  }
+  deleteTarget.value = order
+}
+
+function onJobEdited() {
+  const jobId = directEditTarget.value?.id
+  directEditTarget.value = undefined
+  jobActionNotice.value = 'Auftrag aktualisiert.'
+  jobActionError.value = ''
+  invalidateCourseAndJobCaches(jobId)
+  if (jobId && staffingStateFor(jobId).open) void loadJobDetail(jobId, true)
+  emit('reload')
+}
+
+function onJobDeleted() {
+  const target = deleteTarget.value
+  deleteTarget.value = undefined
+  jobActionNotice.value = target ? `„${target.title}“ wurde endgültig gelöscht.` : 'Auftrag gelöscht.'
+  jobActionError.value = ''
+  invalidateCourseAndJobCaches(target?.id)
+  emit('reload')
+}
+
+async function confirmArchiveJob() {
+  const target = archiveTarget.value
+  const currentSession = session.value
+  if (!target || !portal || !currentSession || jobActionBusy.value) return
+  jobActionController?.abort()
+  const active = new AbortController()
+  jobActionController = active
+  jobActionBusy.value = true
+  jobActionNotice.value = ''
+  jobActionError.value = ''
+  try {
+    const rawLifecycle = await sessionRequest(
+      portal,
+      currentSession,
+      'job_lifecycle',
+      { p_job_id: target.id },
+      active.signal,
+    )
+    const lifecycle = archiveLifecycleSchema.parse(rawLifecycle)
+    const hasConfirmed = (lifecycle.confirmed_count ?? 0) > 0 || (lifecycle.claims?.length ?? 0) > 0
+    if (!lifecycle.can_manage || lifecycle.status === 'archived' || hasConfirmed) {
+      archiveTarget.value = undefined
+      jobActionError.value = 'Dieser Auftrag kann derzeit nicht archiviert werden.'
+      return
+    }
+    const receipt = await sessionRequest(
+      portal,
+      currentSession,
+      'manage_job_offer',
+      {
+        p_job_id: target.id,
+        p_expected_version: lifecycle.version,
+        p_action: 'archived',
+        p_payload: {},
+        p_request_id: crypto.randomUUID(),
+      },
+      active.signal,
+    )
+    if (receipt !== target.id) throw new Error('unconfirmed')
+    if (active.signal.aborted) return
+    archiveTarget.value = undefined
+    jobActionNotice.value = `„${target.title}“ wurde archiviert.`
+    invalidateCourseAndJobCaches(target.id)
+    emit('reload')
+  } catch {
+    if (!active.signal.aborted) {
+      archiveTarget.value = undefined
+      jobActionError.value = 'Der Auftrag konnte nicht archiviert werden.'
+    }
+  } finally {
+    if (jobActionController === active) {
+      jobActionController = undefined
+      jobActionBusy.value = false
+    }
+  }
+}
 </script>
 <template>
   <div class="grid min-w-0 gap-4">
@@ -628,93 +802,106 @@ watch(
         />
       </template>
       <template #jobs>
-        <ul v-if="orderRows.length" class="space-y-2">
-          <CourseOrderRow
-            v-for="entry in orderRows"
-            :key="entry.job.id"
-            :order="entry.job"
-            :actor="session?.user.id"
-            :show-prices="showPrices"
-            :price="price?.job === entry.job.id ? price : undefined"
-            :can-open-job="!isCompanyViewer"
-            @price-request="$emit('priceRequest', $event)"
-          >
-            <JobPublishDraft
-              v-if="
-                manageOrders &&
-                !course.archived_at &&
-                (entry.job.status === 'draft' || entry.job.status === 'published')
+        <div class="grid gap-3">
+          <Alert v-if="jobActionNotice" tone="success" role="status">{{ jobActionNotice }}</Alert>
+          <Alert v-if="jobActionError" tone="destructive" role="alert">{{ jobActionError }}</Alert>
+          <ul v-if="orderRows.length" class="space-y-2">
+            <CourseOrderRow
+              v-for="entry in orderRows"
+              :key="entry.job.id"
+              :order="entry.job"
+              :actor="session?.user.id"
+              :show-prices="showPrices"
+              :price="price?.job === entry.job.id ? price : undefined"
+              :can-open-job="!isCompanyViewer"
+              :can-edit="manageOrders && !course.archived_at"
+              :can-archive="
+                manageOrders && entry.job.status !== 'archived' && (entry.job.job_claims?.length ?? 0) === 0
               "
-              :job-id="entry.job.id"
-              :published="entry.job.status === 'published'"
-              @changed="$emit('reload')"
-            />
-            <Disclosure
-              v-if="manageOrders"
-              :open="entry.staffing.open"
-              label="Besetzung, Zuweisung & Preise verwalten"
-              content-class="space-y-3"
-              @toggle="(open) => toggleStaffing(entry.job.id, open)"
+              :can-delete="canDeleteJob"
+              :action-busy="jobActionBusy"
+              @price-request="$emit('priceRequest', $event)"
+              @edit="openDirectEdit(entry.job)"
+              @archive="archiveTarget = entry.job"
+              @delete="openDeleteJob(entry.job)"
             >
-              <template v-if="entry.staffing.open">
-                <AsyncState v-if="entry.staffing.loading" state="loading" />
-                <AsyncState
-                  v-else-if="entry.staffing.error"
-                  :state="entry.staffing.failure ?? 'unavailable'"
-                  :message="entry.staffing.error"
-                  @retry="loadJobDetail(entry.job.id)"
-                />
-                <template v-else-if="entry.staffing.detail">
-                  <JobStaffing
-                    :key="entry.job.id"
-                    :job="entry.staffing.detail"
-                    @changed="onStaffingChanged(entry.job.id)"
+              <JobPublishDraft
+                v-if="
+                  manageOrders &&
+                  !course.archived_at &&
+                  (entry.job.status === 'draft' || entry.job.status === 'published')
+                "
+                :job-id="entry.job.id"
+                :published="entry.job.status === 'published'"
+                @changed="$emit('reload')"
+              />
+              <Disclosure
+                v-if="manageOrders"
+                :open="entry.staffing.open"
+                label="Besetzung, Zuweisung & Preise verwalten"
+                content-class="space-y-3"
+                @toggle="(open) => toggleStaffing(entry.job.id, open)"
+              >
+                <template v-if="entry.staffing.open">
+                  <AsyncState v-if="entry.staffing.loading" state="loading" />
+                  <AsyncState
+                    v-else-if="entry.staffing.error"
+                    :state="entry.staffing.failure ?? 'unavailable'"
+                    :message="entry.staffing.error"
+                    @retry="loadJobDetail(entry.job.id, true)"
                   />
-                  <JobCommission
-                    v-if="
-                      !entry.job.company_internal &&
-                      !entry.staffing.detail.dispatch_only &&
-                      canManageCommission &&
-                      capabilities
-                    "
-                    :key="'commission-' + entry.job.id"
-                    :job="entry.staffing.detail"
-                    :internal="capabilities.edition === 'internal'"
-                    @saved="onStaffingChanged(entry.job.id)"
-                  />
+                  <template v-else-if="entry.staffing.detail">
+                    <JobStaffing
+                      :key="entry.job.id"
+                      :job="entry.staffing.detail"
+                      @changed="onStaffingChanged(entry.job.id)"
+                    />
+                    <JobCommission
+                      v-if="
+                        !entry.job.company_internal &&
+                        !entry.staffing.detail.dispatch_only &&
+                        canManageCommission &&
+                        capabilities
+                      "
+                      :key="'commission-' + entry.job.id"
+                      :job="entry.staffing.detail"
+                      :internal="capabilities.edition === 'internal'"
+                      @saved="onStaffingChanged(entry.job.id)"
+                    />
+                  </template>
+                  <div class="flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" shape="pill" as-child>
+                      <NuxtLink :to="{ path: '/jobs', query: { job: entry.job.id } }">
+                        Im Auftragsbereich öffnen
+                      </NuxtLink>
+                    </Button>
+                    <Button size="sm" variant="outline" shape="pill" as-child>
+                      <NuxtLink :to="{ path: '/job-board', query: { job: entry.job.id } }">
+                        Auf dem Job-Board öffnen
+                      </NuxtLink>
+                    </Button>
+                  </div>
                 </template>
-                <div class="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" shape="pill" as-child>
-                    <NuxtLink :to="{ path: '/jobs', query: { job: entry.job.id } }">
-                      Im Auftragsbereich öffnen
-                    </NuxtLink>
-                  </Button>
-                  <Button size="sm" variant="outline" shape="pill" as-child>
-                    <NuxtLink :to="{ path: '/job-board', query: { job: entry.job.id } }">
-                      Auf dem Job-Board öffnen
-                    </NuxtLink>
-                  </Button>
-                </div>
-              </template>
-            </Disclosure>
-            <CompanyLecturerDecisionsList
-              v-if="isCompanyViewer"
-              :decisions="entry.decisions.decisions"
-              :rejected="entry.decisions.rejected"
-              :loading="entry.decisions.loading"
-              :busy="entry.decisions.busy"
-              :error="entry.decisions.error"
-              :notice="entry.decisions.notice"
-              :can-block="Boolean(course.organisation_id)"
-              @load="loadDecisions(entry.job.id)"
-              @decide="
-                (claimId, decision, options) => submitDecision(entry.job.id, claimId, decision, options)
-              "
-              @release="(claimId) => undoRejection(entry.job.id, claimId)"
-            />
-          </CourseOrderRow>
-        </ul>
-        <AsyncState v-else state="empty" message="Keine sichtbaren Aufträge für diese Durchführung." />
+              </Disclosure>
+              <CompanyLecturerDecisionsList
+                v-if="isCompanyViewer"
+                :decisions="entry.decisions.decisions"
+                :rejected="entry.decisions.rejected"
+                :loading="entry.decisions.loading"
+                :busy="entry.decisions.busy"
+                :error="entry.decisions.error"
+                :notice="entry.decisions.notice"
+                :can-block="Boolean(course.organisation_id)"
+                @load="loadDecisions(entry.job.id)"
+                @decide="
+                  (claimId, decision, options) => submitDecision(entry.job.id, claimId, decision, options)
+                "
+                @release="(claimId) => undoRejection(entry.job.id, claimId)"
+              />
+            </CourseOrderRow>
+          </ul>
+          <AsyncState v-else state="empty" message="Keine sichtbaren Aufträge für diese Durchführung." />
+        </div>
       </template>
       <template #lti>
         <CourseLtiTools v-if="section === 'lti'" :run="course.id" :read-only="Boolean(course.archived_at)" />
@@ -806,5 +993,44 @@ watch(
         </Button>
       </div>
     </template>
+    <JobDirectEditDialog
+      v-if="directEditTarget"
+      :open="!!directEditTarget"
+      :job-id="directEditTarget.id"
+      :job-title="directEditTarget.title"
+      @update:open="!$event && (directEditTarget = undefined)"
+      @saved="onJobEdited"
+    />
+    <Dialog
+      :open="!!archiveTarget"
+      title="Auftrag archivieren"
+      :description="archiveTarget?.title"
+      @update:open="!$event && !jobActionBusy && (archiveTarget = undefined)"
+    >
+      <p class="text-sm">
+        Der Auftrag „{{ archiveTarget?.title }}“ wird archiviert und aus der aktiven Auftragsbörse entfernt.
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" :disabled="jobActionBusy" @click="archiveTarget = undefined">
+            Abbrechen
+          </Button>
+          <Button :disabled="jobActionBusy" @click="confirmArchiveJob">
+            <Archive class="size-4" aria-hidden="true" />
+            {{ jobActionBusy ? 'Wird archiviert …' : 'Archivieren bestätigen' }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+    <PermanentDeletionDialog
+      v-if="deleteTarget && deletionCtx"
+      :open="!!deleteTarget"
+      :ctx="deletionCtx"
+      kind="job"
+      :target-id="deleteTarget.id"
+      :target-label="deleteTarget.title"
+      @update:open="!$event && (deleteTarget = undefined)"
+      @deleted="onJobDeleted"
+    />
   </div>
 </template>

@@ -323,7 +323,7 @@ export function useCompanyDirectory() {
   }
 
   watch(
-    [() => session.value?.user.id, () => session.value?.access_token, () => permissions.value.join(',')],
+    [() => session.value?.user.id, () => permissions.value.join(',')],
     (_, __, cleanup) => {
       selected.value = undefined
       selectedIds.value = []

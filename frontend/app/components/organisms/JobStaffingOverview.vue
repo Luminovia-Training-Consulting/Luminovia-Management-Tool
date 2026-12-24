@@ -20,6 +20,7 @@ defineProps<{
   contact?: StaffingInfo['dispatch_contact']
   canBlock?: boolean
   blocking?: boolean
+  blockingReasons?: readonly string[]
 }>()
 
 const emit = defineEmits<{
@@ -60,6 +61,12 @@ const emit = defineEmits<{
     </template>
     <template v-if="!job.dispatch_only">
       <Button v-if="rights.assign" @click="emit('start')">Lehrkraft zuweisen</Button>
+      <p
+        v-else-if="blockingReasons?.length && !result.claims.some((c) => c.status === 'confirmed')"
+        class="text-xs text-muted-foreground"
+      >
+        {{ blockingReasons.join(' ') }}
+      </p>
       <Disclosure
         v-if="rights.reopen || rights.duplicate || result.can_manage"
         label="Weitere Auftragsaktionen"

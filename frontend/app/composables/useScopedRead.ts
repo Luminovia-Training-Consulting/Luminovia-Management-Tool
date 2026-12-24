@@ -120,7 +120,25 @@ export function useScopedRead<T>(
           const record = await swrRead(
             entryKey,
             ttlMs,
-            () => read(rpc, target),
+            (sharedSignal) =>
+              new Promise<T>((resolve, reject) => {
+                if (sharedSignal.aborted) {
+                  reject(sharedSignal.reason ?? new DOMException('Aborted', 'AbortError'))
+                  return
+                }
+                const onAbort = () => reject(sharedSignal.reason ?? new DOMException('Aborted', 'AbortError'))
+                sharedSignal.addEventListener('abort', onAbort, { once: true })
+                read(rpc, target).then(
+                  (value) => {
+                    sharedSignal.removeEventListener('abort', onAbort)
+                    resolve(value)
+                  },
+                  (error) => {
+                    sharedSignal.removeEventListener('abort', onAbort)
+                    reject(error)
+                  },
+                )
+              }),
             (fresh) => {
               if (!active) return
               value.value = fresh

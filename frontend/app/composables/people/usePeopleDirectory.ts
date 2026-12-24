@@ -266,14 +266,15 @@ export function usePeopleDirectory() {
   }
 
   function probeAccountDeletion(currentCtx: PeopleContext) {
-    const hasDeletionRole = currentCtx.roles.some(
-      (role) => role === 'admin' || role === 'owner' || role === 'management',
-    )
-    if (!hasDeletionRole) {
+    const hasRoleManage = currentCtx.permissions.includes('users.roles.manage')
+    const hasDeletionRole =
+      accounts.value &&
+      currentCtx.roles.some((role) => role === 'admin' || role === 'owner' || role === 'management')
+    if (!hasRoleManage && !hasDeletionRole) {
       resetDeletionProbe()
       return
     }
-    const probeKey = `${currentCtx.session.user.id}:${currentCtx.roles.join(',')}`
+    const probeKey = `${currentCtx.session.user.id}:${hasRoleManage}:${currentCtx.roles.join(',')}`
     if (probedDeletionKey === probeKey) return
     probeController?.abort()
     probeController = new AbortController()
@@ -357,6 +358,7 @@ export function usePeopleDirectory() {
           editing.value = 'invite'
         }
       } else {
+        probeAccountDeletion(ctx.value)
         const directory = await readPeople(
           client,
           search.value,

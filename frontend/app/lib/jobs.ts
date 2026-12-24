@@ -3,6 +3,7 @@ import { sessionRequest } from './order-request'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { formatCurrencyDe, getDateTimeFormatter } from './format-cache'
+import { cachedRead } from './query-cache'
 
 const id = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -197,7 +198,20 @@ export async function readJob(
   session: Session,
   selected: string,
   signal: AbortSignal,
+  force = false,
 ) {
-  const data = await sessionRequest(client, session, 'job_detail', { p_job_id: id.parse(selected) }, signal)
-  return parseJob(data, selected)
+  const jobKey = id.parse(selected)
+  return cachedRead(
+    {
+      userId: session.user.id,
+      key: `orders:job_detail:${jobKey}`,
+      ttlMs: 20_000,
+      force,
+      signal,
+    },
+    async (reqSignal) => {
+      const data = await sessionRequest(client, session, 'job_detail', { p_job_id: jobKey }, reqSignal)
+      return parseJob(data, selected)
+    },
+  )
 }

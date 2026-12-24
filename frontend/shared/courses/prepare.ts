@@ -44,6 +44,9 @@ type Review = {
   createCopy?: boolean
   assignee?: { id: string; display_name: string } | null
   synthesizeOffer?: boolean
+  templateOnly?: boolean
+  audienceOverride?: 'company' | 'marketplace'
+  requiresContractOverride?: boolean
   signal?: AbortSignal
 }
 
@@ -65,6 +68,9 @@ export async function prepareCourseJsonImport(
     createCopy,
     assignee,
     synthesizeOffer,
+    templateOnly,
+    audienceOverride,
+    requiresContractOverride,
     signal,
   }: Review,
   prepareCourseJsonMaterial: (item: CourseJsonMaterial, clientId: string) => Promise<string>,
@@ -72,8 +78,11 @@ export async function prepareCourseJsonImport(
   const requestKey = z.uuid().parse(requestId)
   const target = z.uuid().nullable().parse(organisationId)
   const chosenAssignee = assignee ? lecturerOverrideSchema.parse(assignee) : null
-  const sourceMaterials = packageData.materials
-  const { materials: embedded = [], ...json } = courseJsonPackageSchema.parse(packageData)
+  const normalizedInput = templateOnly
+    ? { ...packageData, run: null, offer: null, materials: [] }
+    : packageData
+  const sourceMaterials = normalizedInput.materials
+  const { materials: embedded = [], ...json } = courseJsonPackageSchema.parse(normalizedInput)
   copyVerifiedCourseJsonMaterialCache(sourceMaterials, embedded)
   const uploadable = embedded.filter((material) => !isCourseJsonPdfMaterial(material))
   if (!json.offer && synthesizeOffer) {
@@ -85,6 +94,33 @@ export async function prepareCourseJsonImport(
       audience: 'company',
       publication: 'published',
       terms: 'Accepted lecturer assignment terms.',
+    }
+  }
+  if (json.offer && !templateOnly) {
+    if (audienceOverride === 'company') {
+      if (!json.offer.linked_course) throw new Error('course_json_audience_invalid')
+      const rest = { ...json.offer }
+      delete rest.pricing
+      delete rest.training_components
+      json.offer = {
+        ...rest,
+        audience: 'company',
+        requires_contract: false,
+        terms: rest.terms?.trim() ? rest.terms : 'Accepted lecturer assignment terms.',
+      }
+    } else if (audienceOverride === 'marketplace') {
+      if (!json.offer.pricing) throw new Error('course_json_offer_required')
+      json.offer = {
+        ...json.offer,
+        audience: 'marketplace',
+        requires_contract: requiresContractOverride ?? json.offer.requires_contract ?? false,
+        terms: json.offer.terms?.trim() ? json.offer.terms : 'Accepted lecturer assignment terms.',
+      }
+    } else if (requiresContractOverride !== undefined && json.offer.audience === 'marketplace') {
+      json.offer = {
+        ...json.offer,
+        requires_contract: requiresContractOverride,
+      }
     }
   }
   if (assign && chosenAssignee && json.offer) {

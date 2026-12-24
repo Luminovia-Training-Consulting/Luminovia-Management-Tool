@@ -47,8 +47,14 @@ export function useCourseRemoval(
       !!pending.value &&
       !pending.value.some((op) => op.id === course.value?.id),
   )
+  const loading = ref(false)
   let context: TemplateContext | undefined
   let preview: AbortController | undefined
+  function currentContext(): TemplateContext | undefined {
+    const active = session.value
+    if (!context || !active || active.user.id !== context.session.user.id) return undefined
+    return { ...context, session: active }
+  }
   function cancel() {
     preview?.abort()
     checking.value = ack.value = false
@@ -57,17 +63,19 @@ export function useCourseRemoval(
   }
   watch(course, cancel, { flush: 'sync' })
   watch(
-    [enabled, () => session.value?.access_token, retry],
+    [enabled, () => session.value?.user.id, retry],
     (_, __, cleanup) => {
       cancel()
       context = undefined
       attempt.value = pending.value = undefined
       notice.value = failure.value = ''
       saving.value = false
+      loading.value = false
       if (!enabled.value || !client || !session.value) return
       const controller = new AbortController()
       const { signal } = controller
       context = { client, session: session.value, signal }
+      loading.value = true
       cleanup(() => {
         controller.abort()
         preview?.abort()
@@ -79,18 +87,22 @@ export function useCourseRemoval(
         .catch((error) => {
           if (!signal.aborted) failure.value = messages[templateFailure(error)]
         })
+        .finally(() => {
+          if (!signal.aborted) loading.value = false
+        })
     },
     { immediate: true, flush: 'sync' },
   )
   async function review() {
-    if (!context || !course.value || !allowed.value) return
+    const ctx = currentContext()
+    if (!ctx || !course.value || !allowed.value) return
     cancel()
     failure.value = notice.value = ''
     checking.value = true
     preview = new AbortController()
     const { signal } = preview
     try {
-      const data = await reviewRun({ ...context, signal }, course.value.id)
+      const data = await reviewRun({ ...ctx, signal }, course.value.id)
       if (!signal.aborted) plan.value = data
     } catch (error) {
       if (!signal.aborted) previewError.value = messages[templateFailure(error)]
@@ -99,7 +111,7 @@ export function useCourseRemoval(
     }
   }
   async function execute(op?: TemplateReceipt) {
-    const ctx = context
+    const ctx = currentContext()
     const action = op ?? attempt.value
     if (
       !ctx ||
@@ -143,6 +155,7 @@ export function useCourseRemoval(
     pending,
     attempt,
     plan,
+    loading,
     checking,
     ack,
     confirmation,

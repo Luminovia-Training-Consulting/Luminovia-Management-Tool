@@ -14,6 +14,7 @@ export const preferences = z.object({
 export const requirements = z.object({
   version: z.number().int().positive(),
   can_edit: z.boolean(),
+  can_admin_override: z.boolean().optional(),
   qualification_topics: z.array(z.uuid()).max(20),
   document_evidence_required: z.boolean(),
   teaching_languages: z.array(languageCode).max(12),

@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
-import Dialog from '~/components/ui/Dialog.vue'
+import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import CourseSessionFields from '~/components/molecules/CourseSessionFields.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Dialog from '~/components/ui/Dialog.vue'
+import Textarea from '~/components/ui/Textarea.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { courseTime, courseTitle, type CourseDetail } from '~/lib/course-library'
 import {
   inspectLinkedSchedule,
+  isConflictError,
   planningFailure,
   runDraft,
   saveLinkedSchedule,
@@ -17,7 +21,8 @@ import {
   type ScheduleChange,
   type SlotDraft,
 } from '~/lib/course-planning'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidateDomainCache } from '~/lib/query-cache'
+
 const props = defineProps<{ run: CourseDetail }>()
 const emit = defineEmits<{ close: []; saved: [ids: string[]] }>()
 const client = usePortal()
@@ -29,50 +34,93 @@ watch([() => session.value?.user.id, () => permissions.value.join(',')], () => {
   controller.abort()
   emit('close')
 })
-const ctx =
-  client && session.value
-    ? { client, session: session.value, permissions: permissions.value, signal }
-    : undefined
+
+function currentCtx() {
+  if (!client || !session.value) return undefined
+  return { client, session: session.value, permissions: permissions.value, signal }
+}
+
 const state = shallowRef<LinkedSchedule>()
 const slots = ref<SlotDraft[]>([])
+const reason = ref('')
 const review = shallowRef<ScheduleChange>()
 const failure = ref('')
+const notice = ref('')
 const busy = ref(false)
+const loading = ref(false)
 const uncertain = ref(false)
-if (ctx)
-  void inspectLinkedSchedule(ctx, props.run)
-    .then((value) => {
-      if (signal.aborted) return
-      state.value = value
+let reloadedOnConflict = false
+
+async function loadState(preserveEdits = false) {
+  const ctx = currentCtx()
+  if (!ctx) {
+    failure.value = 'Keine Berechtigung für diese Änderung.'
+    return
+  }
+  loading.value = true
+  if (!preserveEdits) failure.value = ''
+  try {
+    const value = await inspectLinkedSchedule(ctx, props.run)
+    if (signal.aborted) return
+    state.value = value
+    if (!preserveEdits) {
       slots.value = runDraft(value.run).slots
-    })
-    .catch((error) => {
-      if (!signal.aborted) failure.value = planningFailure(error)
-    })
-else failure.value = 'Keine Berechtigung für diese Änderung.'
+      reason.value = ''
+    }
+    review.value = undefined
+  } catch (error) {
+    if (!signal.aborted) failure.value = planningFailure(error)
+  } finally {
+    if (!signal.aborted) loading.value = false
+  }
+}
+
+void loadState(false)
+
 function adjust() {
   review.value = undefined
   failure.value = ''
+  notice.value = ''
 }
+
 async function submit() {
-  if (!state.value || !ctx || busy.value) return
+  const ctx = currentCtx()
+  if (!state.value || !ctx || busy.value || loading.value) return
   failure.value = ''
+  notice.value = ''
   try {
     if (!review.value) {
-      review.value = scheduleChange(state.value, slots.value)
+      review.value = scheduleChange(state.value, slots.value, reason.value)
       return
     }
     busy.value = true
     await saveLinkedSchedule(ctx, state.value, review.value)
-    invalidateQueryCache('course-')
-    invalidateQueryCache('agenda')
+    invalidateDomainCache(
+      `course-detail:${state.value.run.id}`,
+      'course-list:',
+      'course-facets',
+      'course-readiness-batch:',
+      `course-job-detail:${state.value.job}`,
+      'agenda',
+      'orders:',
+      'dashboard',
+    )
     if (!signal.aborted) emit('saved', [state.value.run.id])
   } catch (error) {
     if (signal.aborted) return
+    if (review.value && isConflictError(error) && !reloadedOnConflict) {
+      reloadedOnConflict = true
+      await loadState(true)
+      if (!signal.aborted && !failure.value) {
+        notice.value =
+          'Der Auftrag wurde zwischenzeitlich geändert. Der aktuelle Stand wurde automatisch geladen – bitte deine Termine erneut prüfen und speichern.'
+      }
+      return
+    }
     failure.value = planningFailure(error)
     uncertain.value = !!review.value && failure.value === unconfirmed
   } finally {
-    busy.value = false
+    if (!signal.aborted) busy.value = false
   }
 }
 </script>
@@ -85,10 +133,22 @@ async function submit() {
     @update:open="!$event && !busy && emit('close')"
   >
     <div class="grid gap-4 text-sm">
-      <p v-if="!state && !failure" role="status">Auftrag und Termine werden geprüft …</p>
-      <p v-if="failure" class="text-danger" role="alert">{{ failure }}</p>
+      <p v-if="loading && !state" role="status">Auftrag und Termine werden geprüft …</p>
+      <Alert v-if="notice" tone="warning" role="status">{{ notice }}</Alert>
+      <Alert v-if="failure" tone="destructive" role="alert">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span>{{ failure }}</span>
+          <Button v-if="!state" variant="outline" size="sm" :disabled="loading" @click="loadState(false)">
+            Neu laden
+          </Button>
+        </div>
+      </Alert>
       <form v-if="state" class="grid gap-4" @submit.prevent="submit">
         <p class="wrap-anywhere">Änderungen gelten auch für den Auftrag „{{ state.run.jobs[0]?.title }}“.</p>
+        <Alert v-if="state.mode === 'direct_edit'" tone="info">
+          Dieser Auftrag nutzt die Direktbearbeitung (z. B. besetzter Auftrag oder vorherige Historie). Bitte
+          eine Begründung für die Terminänderung angeben.
+        </Alert>
         <div v-if="review" class="space-y-3">
           <h3 class="font-semibold">Neue Termine · {{ state.run.time_zone || 'UTC' }}</h3>
           <ol class="divide-y">
@@ -97,18 +157,41 @@ async function submit() {
               {{ courseTime(row.ends_at, state.run.time_zone) }}
             </li>
           </ol>
-          <Button variant="outline" :disabled="busy || uncertain" @click="adjust">Anpassen</Button>
+          <p
+            v-if="state.reasonRequired && review.p_reason"
+            class="text-xs text-muted-foreground wrap-anywhere"
+          >
+            Begründung: {{ review.p_reason }}
+          </p>
+          <Button type="button" variant="outline" :disabled="busy || uncertain" @click="adjust">
+            Anpassen
+          </Button>
         </div>
-        <CourseSessionFields v-else v-model="slots" />
-        <Button type="submit" :disabled="busy">{{
-          busy
-            ? 'Wird gespeichert …'
-            : uncertain
-              ? 'Gleichen Vorgang erneut prüfen'
-              : review
-                ? 'Termine verbindlich übernehmen'
-                : 'Termine prüfen'
-        }}</Button>
+        <template v-else>
+          <CourseSessionFields v-model="slots" />
+          <FieldLabel v-if="state.reasonRequired" label="Begründung (mind. 5 Zeichen)">
+            <Textarea
+              v-model="reason"
+              rows="3"
+              minlength="5"
+              maxlength="2000"
+              required
+              placeholder="Grund für die Terminänderung angeben …"
+              :disabled="busy || loading"
+            />
+          </FieldLabel>
+        </template>
+        <Button type="submit" :disabled="busy || loading">
+          {{
+            busy
+              ? 'Wird gespeichert …'
+              : uncertain
+                ? 'Gleichen Vorgang erneut prüfen'
+                : review
+                  ? 'Termine verbindlich übernehmen'
+                  : 'Termine prüfen'
+          }}
+        </Button>
       </form>
       <Button variant="ghost" :disabled="busy" @click="emit('close')">Abbrechen</Button>
     </div>

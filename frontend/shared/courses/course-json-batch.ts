@@ -126,6 +126,11 @@ export type CourseJsonBatchEntry =
       packageData: CourseJsonPackage
     })
 
+export type CourseJsonMeetingLink = {
+  url: string | null
+  companyPlatform: boolean
+}
+
 type BatchDestination = {
   organisationId: string | null
   publish: boolean
@@ -133,6 +138,10 @@ type BatchDestination = {
   existingJobId?: string
   assigneeId?: string
   synthesizeOffer?: boolean
+  templateOnly?: boolean
+  audienceOverride?: 'company' | 'marketplace'
+  requiresContractOverride?: boolean
+  meetingLink?: CourseJsonMeetingLink
 }
 
 type BatchScope = 'staff' | 'company'
@@ -183,7 +192,17 @@ async function batchRequestId(
   packageHash: string,
   createCopy: boolean,
 ) {
-  const { organisationId, publish, assign, assigneeId, synthesizeOffer } = destination
+  const {
+    organisationId,
+    publish,
+    assign,
+    assigneeId,
+    synthesizeOffer,
+    templateOnly,
+    audienceOverride,
+    requiresContractOverride,
+    meetingLink,
+  } = destination
   const encoded = new TextEncoder().encode(
     JSON.stringify([
       'luminovia-course-json-batch-v1',
@@ -193,6 +212,12 @@ async function batchRequestId(
       publish,
       assign,
       packageHash,
+      ...(templateOnly ? ['template-only'] : []),
+      ...(audienceOverride ? ['audience', audienceOverride] : []),
+      ...(requiresContractOverride !== undefined ? ['requires-contract', requiresContractOverride] : []),
+      ...(meetingLink
+        ? ['meeting-link', meetingLink.companyPlatform ? 'company' : (meetingLink.url ?? '')]
+        : []),
       ...(assign && assigneeId ? ['assignee', assigneeId.toLowerCase()] : []),
       ...(publish && synthesizeOffer ? ['synthesized-company-offer'] : []),
       ...(destination.existingJobId ? ['target', destination.existingJobId] : []),
@@ -347,11 +372,36 @@ const lecturerSelection = z.strictObject({
   display_name: z.string().trim().min(1).max(200),
 })
 
+function validMeetingLinkOverride(link: CourseJsonMeetingLink | undefined): boolean {
+  if (!link) return false
+  if (link.companyPlatform) return true
+  return typeof link.url === 'string' && /^https:\/\/[^:/?#]+/.test(link.url)
+}
+
 function checkSelection(
-  { entry, organisationId, publish, assign, synthesizeOffer, assignee }: CourseJsonBatchSelection,
+  {
+    entry,
+    organisationId,
+    publish,
+    assign,
+    synthesizeOffer,
+    assignee,
+    templateOnly,
+    audienceOverride,
+    meetingLink,
+  }: CourseJsonBatchSelection,
   scope: BatchScope,
 ) {
   const { offer, run } = entry.packageData
+  if (templateOnly) {
+    if (publish || assign || synthesizeOffer || !organisation.safeParse(organisationId).success) {
+      throw new Error('course_json_batch_destination')
+    }
+    if (scope === 'company' && !organisationId) {
+      throw new Error('company_course_json_package')
+    }
+    return
+  }
   if (
     scope === 'company' &&
     (!organisationId ||
@@ -359,6 +409,8 @@ function checkSelection(
       assign ||
       synthesizeOffer ||
       assignee ||
+      audienceOverride ||
+      meetingLink ||
       companyCourseJsonRejection(entry.packageData))
   )
     throw new Error('company_course_json_package')
@@ -369,9 +421,17 @@ function checkSelection(
     throw new Error('course_json_batch_destination')
   if (assignee && !lecturerSelection.safeParse(assignee).success)
     throw new Error('course_json_assignee_invalid')
-  const canSynthesize = Boolean(
-    synthesizeOffer && publish && organisationId && run && !courseJsonNeedsMeeting(run),
-  )
+  if (meetingLink && !validMeetingLinkOverride(meetingLink)) {
+    throw new Error('course_json_delivery_meeting_required')
+  }
+  if (audienceOverride === 'company' && offer && !offer.linked_course) {
+    throw new Error('course_json_audience_invalid')
+  }
+  if (audienceOverride === 'marketplace' && !offer?.pricing) {
+    throw new Error('course_json_offer_required')
+  }
+  const effectiveNeedsMeeting = Boolean(run && courseJsonNeedsMeeting(run) && !meetingLink)
+  const canSynthesize = Boolean(synthesizeOffer && publish && organisationId && run && !effectiveNeedsMeeting)
   const hasOffer = Boolean(offer) || canSynthesize
   if (publish && !hasOffer) throw new Error('course_json_offer_required')
   if (assign && (!publish || !(assignee || offer?.assignee)))
@@ -434,35 +494,67 @@ export async function createCourseJsonBatchPlan(
   const encoder = new TextEncoder()
   for (const selection of selections) {
     checkSelection(selection, scope)
-    const { entry, organisationId, publish, assign, createCopy = false, parallelBaseKey: baseKey } = selection
+    const {
+      entry,
+      organisationId,
+      publish,
+      assign,
+      createCopy = false,
+      parallelBaseKey: baseKey,
+      templateOnly,
+      audienceOverride,
+      requiresContractOverride,
+      meetingLink,
+    } = selection
     const parallelBaseKey = attempts.find(({ key }) => key === baseKey)?.duplicateOf ?? baseKey
     if (parallelBaseKey !== undefined && (!createCopy || !selectedKeys.has(parallelBaseKey)))
       throw new Error('course_json_parallel_plan_invalid')
     if (selectedKeys.has(entry.key)) throw new Error('course_json_batch_duplicate_selection')
     const basePackage = normalizedCourseJson(entry.packageData)
     const packageData = structuredClone(basePackage)
-    copyVerifiedCourseJsonMaterialCache(
-      entry.packageData.materials?.filter((material) => !isCourseJsonPdfMaterial(material)),
-      packageData.materials,
-    )
+    if (templateOnly) {
+      packageData.run = null
+      packageData.offer = null
+      packageData.materials = []
+    } else {
+      copyVerifiedCourseJsonMaterialCache(
+        entry.packageData.materials?.filter((material) => !isCourseJsonPdfMaterial(material)),
+        packageData.materials,
+      )
+    }
     const shouldSynthesize = Boolean(
-      publish && selection.synthesizeOffer && !packageData.offer && packageData.run,
+      !templateOnly && publish && selection.synthesizeOffer && !packageData.offer && packageData.run,
     )
-    const chosenAssignee = assign && selection.assignee ? selection.assignee : null
+    const chosenAssignee = !templateOnly && assign && selection.assignee ? selection.assignee : null
     if (shouldSynthesize) {
       packageData.offer = buildSynthesizedCompanyOffer(packageData.course.title, chosenAssignee)
-    } else if (assign && chosenAssignee && packageData.offer) {
-      packageData.offer = {
-        ...packageData.offer,
-        assignee: {
+    } else if (!templateOnly && packageData.offer) {
+      const nextOffer = { ...packageData.offer }
+      if (audienceOverride === 'company') {
+        delete nextOffer.pricing
+        delete nextOffer.training_components
+        nextOffer.audience = 'company'
+        nextOffer.requires_contract = false
+        nextOffer.terms = nextOffer.terms?.trim() ? nextOffer.terms : defaultSynthesizedOfferTerms
+      } else if (audienceOverride === 'marketplace') {
+        nextOffer.audience = 'marketplace'
+        nextOffer.requires_contract = requiresContractOverride ?? nextOffer.requires_contract ?? false
+        nextOffer.terms = nextOffer.terms?.trim() ? nextOffer.terms : defaultSynthesizedOfferTerms
+      } else if (requiresContractOverride !== undefined && nextOffer.audience === 'marketplace') {
+        nextOffer.requires_contract = requiresContractOverride
+      }
+      if (assign && chosenAssignee) {
+        nextOffer.assignee = {
           display_name: chosenAssignee.display_name.trim(),
           account_id: chosenAssignee.id.toLowerCase(),
-        },
+        }
       }
+      packageData.offer = nextOffer
     }
-    const hash =
-      normalizedHashCache.get(entry.packageData) ??
-      (await courseJsonSha256(encoder.encode(JSON.stringify(basePackage))))
+    const hash = templateOnly
+      ? await courseJsonSha256(encoder.encode(JSON.stringify(packageData)))
+      : (normalizedHashCache.get(entry.packageData) ??
+        (await courseJsonSha256(encoder.encode(JSON.stringify(basePackage)))))
     const target = selection.existingJobId
     if (
       target !== undefined &&
@@ -480,6 +572,17 @@ export async function createCourseJsonBatchPlan(
       assign,
       ...(chosenAssignee ? { assigneeId: chosenAssignee.id.toLowerCase() } : {}),
       ...(shouldSynthesize ? { synthesizeOffer: true } : {}),
+      ...(templateOnly ? { templateOnly: true } : {}),
+      ...(audienceOverride ? { audienceOverride } : {}),
+      ...(requiresContractOverride !== undefined ? { requiresContractOverride } : {}),
+      ...(meetingLink
+        ? {
+            meetingLink: {
+              url: meetingLink.companyPlatform ? null : meetingLink.url?.trim() || null,
+              companyPlatform: meetingLink.companyPlatform,
+            },
+          }
+        : {}),
     }
     // Applying an account may make two files identical. Duplicates are requests
     // for the same destination and action. Explicit copies get their own identity.

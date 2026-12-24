@@ -20,11 +20,13 @@ import {
   changeStaffing,
   eligibility,
   inspectStaffing,
+  jobBlockingReasons,
   type Booking,
   type Candidate,
   type StaffAction,
 } from '~/lib/job-staffing'
 import type { JobDetail } from '~/lib/jobs'
+import { invalidateDomainCache } from '~/lib/query-cache'
 
 const props = defineProps<{ job: JobDetail }>()
 const emit = defineEmits<{ changed: [job: string] }>()
@@ -46,12 +48,13 @@ const meeting = computed(() => meetingHref(result.value?.meeting_url ?? ''))
 const classId = ref('')
 const reason = ref('')
 const search = ref('')
-const term = ref('')
 const chosen = ref('')
 const exception = ref(false)
 const blockCompany = ref(false)
 const blockNotice = ref('')
 const blockTone = ref<'success' | 'info' | 'destructive'>('info')
+const loadingCandidates = ref(false)
+const submitting = ref(false)
 const people = shallowRef<Candidate[]>()
 const selected = computed(() => people.value?.find((c) => c.id === chosen.value))
 const replacement = shallowRef<Booking>()
@@ -59,12 +62,15 @@ const pendingBlock = shallowRef<Booking>()
 const operation = shallowRef<StaffAction>()
 const pending = shallowRef<ReturnType<typeof assignmentCommand>>()
 const refusal = ref('')
+const blockingReasons = computed(() =>
+  jobBlockingReasons(props.job, result.value, Boolean(replacement.value)),
+)
 
 const canSubmit = computed(() =>
   Boolean(
     selected.value &&
     !pending.value &&
-    term.value === search.value.trim() &&
+    !loadingCandidates.value &&
     (!replacement.value || reason.value.trim().length >= 5) &&
     (selected.value.eligibility === 'eligible' ||
       (!replacement.value && selected.value.eligibility === 'exception_available' && exception.value)),
@@ -73,9 +79,11 @@ const canSubmit = computed(() =>
 
 function reset() {
   operation.value = pending.value = replacement.value = pendingBlock.value = people.value = undefined
-  refusal.value = reason.value = search.value = term.value = chosen.value = error.value = ''
+  refusal.value = reason.value = search.value = chosen.value = error.value = ''
   exception.value = false
   blockCompany.value = false
+  loadingCandidates.value = false
+  submitting.value = false
   classId.value = result.value?.class_id ?? ''
 }
 watch(data, reset)
@@ -91,23 +99,28 @@ function toggle(value: boolean) {
 }
 function lookup() {
   const value = search.value.trim()
-  chosen.value = ''
-  people.value = []
+  if (people.value === undefined) people.value = []
+  loadingCandidates.value = true
+  error.value = ''
   void run(
     (rpc, current) => candidates(rpc, current, value, replacement.value?.id),
     (rows) => {
-      term.value = value
       people.value = rows
+      if (chosen.value && !rows.some((row) => row.id === chosen.value)) chosen.value = ''
     },
-  )
+  ).finally(() => {
+    loadingCandidates.value = false
+  })
 }
 function start(claim?: Booking) {
   reset()
   replacement.value = claim
+  people.value = []
   lookup()
 }
 function submit() {
   if (!pending.value && !canSubmit.value) return
+  submitting.value = true
   void run(
     async (rpc, current, key) => {
       pending.value ??= assignmentCommand(
@@ -124,13 +137,17 @@ function submit() {
       return assign(rpc, pending.value)
     },
     (status) => {
-      if (status === 'confirmed') emit('changed', props.job.id)
-      else {
+      if (status === 'confirmed') {
+        invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+        emit('changed', props.job.id)
+      } else {
         reset()
         refusal.value = eligibility[status] ?? 'Zuweisung abgelehnt. Bitte Stand neu laden.'
       }
     },
-  )
+  ).finally(() => {
+    submitting.value = false
+  })
 }
 function confirm() {
   const action = operation.value
@@ -172,6 +189,7 @@ function confirm() {
     ({ id, warning }) => {
       blockTone.value = 'info'
       blockNotice.value = warning
+      invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
       emit('changed', id)
     },
   )
@@ -235,8 +253,9 @@ const operations = {
         :replacement="replacement"
         :people="people"
         :selected="selected"
-        :term="term"
-        :busy="busy"
+        :blocking-reasons="blockingReasons"
+        :loading="loadingCandidates"
+        :submitting="submitting"
         :pending="!!pending"
         :can-submit="canSubmit"
         @lookup="lookup"
@@ -294,6 +313,7 @@ const operations = {
         :contact="contact"
         :can-block="canOfferBlock"
         :blocking="busy"
+        :blocking-reasons="blockingReasons"
         @start="start"
         @operate="operation = $event"
         @block="requestBlock"

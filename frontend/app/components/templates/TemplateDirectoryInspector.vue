@@ -54,7 +54,7 @@ const budget = shallowRef<{ amount: number; currency: string; rate_unit?: string
 let budgetController: AbortController | undefined
 
 watch(
-  [() => props.selected?.id, () => session.value?.access_token, () => props.roles.join(',')],
+  [() => props.selected?.id, () => session.value?.user.id, () => props.roles.join(',')],
   async ([templateId]) => {
     budgetController?.abort()
     budgetController = undefined

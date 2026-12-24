@@ -290,6 +290,8 @@ test('Manage private reference visibility, views and scheduled releases', async 
         publication++
         return reply({ ...plan, version: 4, state: 'released', can_schedule: false })
       }
+      case 'access':
+        return reply({ can_admin: false, kinds: [] })
     }
     errors.push('Unexpected request ' + name)
     return reply(null)
@@ -386,6 +388,8 @@ test('Assignment requires explicit approval of a contract exception, appeals use
         })
         reviewed = true
         return reply(null)
+      case 'access':
+        return reply({ can_admin: false, kinds: [] })
     }
     errors.push('Unexpected request ' + name)
     return reply(null)
@@ -456,6 +460,8 @@ test('Direct board links bypass global pages, scope withdrawals to the exact job
         })
         reviewed = true
         return reply({ id: slot, status: 'rejected' })
+      case 'access':
+        return reply({ can_admin: false, kinds: [] })
     }
     errors.push('Unexpected request ' + name)
     return reply(null)

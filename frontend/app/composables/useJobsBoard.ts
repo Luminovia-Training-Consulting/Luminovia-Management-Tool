@@ -259,7 +259,7 @@ export function useJobsBoard() {
       try {
         const owner = session.value
         current = controller.signal
-        const result = await readJob(client, owner, id, controller.signal)
+        const result = await readJob(client, owner, id, controller.signal, isRefreshOnly)
         if (controller.signal.aborted) return
         detail.value = result
         if (result.dispatch_only) return
@@ -292,6 +292,8 @@ export function useJobsBoard() {
   return {
     permissions,
     capabilities,
+    sessionRoles,
+    sessionRolesLoaded,
     selected,
     inspectorOpen,
     search,

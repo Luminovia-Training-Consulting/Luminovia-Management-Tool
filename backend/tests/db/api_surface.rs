@@ -2270,6 +2270,15 @@ fn reader_supports_contract_candidate_version(root: &Path) -> Result<bool, QaErr
     )
 }
 
+fn reader_supports_job_matching_admin_override(root: &Path) -> Result<bool, QaError> {
+    let src = fs::read_to_string(root.join("backend/src/invoice_repository/jobs/matching.rs"))?;
+    Ok(src.contains("struct Edit")
+        && src.contains("p_job_id: String")
+        && src.contains("p_expected_version: i32")
+        && src.contains("p_payload: Requirements")
+        && src.contains("p_admin_override: bool"))
+}
+
 async fn build_native_rpc_catalogue(
     db: &TestDatabase,
     references: &[RpcReference],
@@ -2615,6 +2624,8 @@ fn assert_rpc_argument_shapes(
     let comments_summary_supported = reader_routes.contains("resource_comments")
         && reader_supports_resource_comments_summary(root)?;
     let contract_candidate_version_supported = reader_supports_contract_candidate_version(root)?;
+    let job_matching_override_supported = reader_routes.contains("save_job_matching_requirements")
+        && reader_supports_job_matching_admin_override(root)?;
     for reference in references {
         let Some(entry) = entries.get(&reference.name) else {
             assert!(
@@ -2668,7 +2679,18 @@ fn assert_rpc_argument_shapes(
                     && shape
                         .required
                         .iter()
-                        .all(|k| matches!(k.as_str(), "p_user_id" | "p_version_id")));
+                        .all(|k| matches!(k.as_str(), "p_user_id" | "p_version_id")))
+                || (job_matching_override_supported
+                    && reference.name == "save_job_matching_requirements"
+                    && shape.possible.iter().all(|k| {
+                        matches!(
+                            k.as_str(),
+                            "p_job_id" | "p_expected_version" | "p_payload" | "p_admin_override"
+                        )
+                    })
+                    && ["p_job_id", "p_expected_version", "p_payload"]
+                        .iter()
+                        .all(|req| shape.required.iter().any(|s| s == req)));
             assert!(
                 matches_sql || matches_reader_projection,
                 "{}:{} cannot call {} with these RPC arguments: {}",

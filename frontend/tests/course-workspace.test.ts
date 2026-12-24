@@ -175,7 +175,7 @@ it('does not query the workspace if the internal installation is paused', async 
   const { ctx, rpc, abortSignal } = fixture()
   abortSignal.mockResolvedValueOnce({ data: { edition: 'internal', lms_available: false } })
   expect(await readWorkspace(ctx)).toBeNull()
-  expect(rpc).toHaveBeenCalledExactlyOnceWith('installation_capabilities')
+  expect(rpc).toHaveBeenCalledExactlyOnceWith('installation_capabilities', {})
 })
 it('reads standard materials with no premium-only fields, and rejects another run or conflicting access', async () => {
   const { ctx, rpc, abortSignal } = fixture()
@@ -325,9 +325,10 @@ it('rejects premium-only actions, unauthorised removal, cross-run mutations and 
   await expect(changeMaterial({ ...ctx, run: actor }, workspace, id, 'resource_remove')).rejects.toThrow(
     'denied',
   )
-  getSession.mockResolvedValueOnce({ data: { session: null } })
+  getSession.mockResolvedValue({ data: { session: null } })
   await expect(changeMaterial(ctx, workspace, id, 'resource_remove')).rejects.toThrow()
   expect(rpc).not.toHaveBeenCalled()
+  getSession.mockResolvedValue({ data: { session: ctx.session } })
   await changeMaterial(ctx, workspace, id, 'resource_remove')
   expect(rpc).toHaveBeenCalledWith('course_workspace_action', {
     p_run_id: run,

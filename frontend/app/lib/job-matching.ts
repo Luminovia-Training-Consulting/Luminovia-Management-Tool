@@ -49,7 +49,8 @@ export async function saveRequirements(
   values: JobMatchingRequirements,
   languages: string,
 ) {
-  if (!previous.can_edit || previous.version !== values.version) throw new Error('conflict')
+  if ((!previous.can_edit && !previous.can_admin_override) || previous.version !== values.version)
+    throw new Error('conflict')
   const { qualification_topics, teaching_languages, document_evidence_required } = requirements.parse({
     ...values,
     teaching_languages: teachingLanguageCodes(languages),
@@ -64,6 +65,7 @@ export async function saveRequirements(
       p_job_id: job,
       p_expected_version: previous.version,
       p_payload: { qualification_topics, teaching_languages, document_evidence_required },
+      p_admin_override: !previous.can_edit && Boolean(previous.can_admin_override),
     }),
   )
   if (next.version <= previous.version) throw new Error('conflict')

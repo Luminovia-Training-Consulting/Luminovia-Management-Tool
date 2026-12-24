@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute } from '#app'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import { usePortal } from '~/composables/usePortal'
@@ -14,6 +14,10 @@ const ctx = shallowRef<AdminContext>()
 const error = ref<'unavailable' | 'denied'>()
 const retry = ref(0)
 defineSlots<{ default(props: { ctx: AdminContext }): unknown }>()
+
+const slotKey = computed(
+  () => `${ctx.value?.session.user.id ?? ''}:${ctx.value?.permissions.join(',') ?? ''}`,
+)
 
 const openAdminRoutes = new Set([
   '/admin',
@@ -102,5 +106,5 @@ watch(
 <template>
   <AsyncState v-if="error" :state="error" @retry="onRetry" />
   <AsyncState v-else-if="!ctx" state="loading" />
-  <slot v-else :ctx="ctx" />
+  <div v-else :key="slotKey" class="contents"><slot :ctx="ctx" /></div>
 </template>

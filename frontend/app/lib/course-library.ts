@@ -13,6 +13,7 @@ const content = z.object({
   syllabus: z.string().nullable().optional(),
   prerequisites: z.string().nullable().optional(),
   exam_required: z.boolean(),
+  archived_at: instant.nullable().optional(),
 })
 const order = z.object({
   id,

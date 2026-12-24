@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import {
   matchingRequirements,
@@ -8,11 +8,14 @@ import {
   type JobMatchingRequirements,
 } from '~/lib/job-matching'
 import { readTopics } from '~/lib/profile'
+import { cachedRead } from '~/lib/query-cache'
 import Button from '~/components/ui/Button.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+
 const props = defineProps<{ job: string }>()
+const quickLanguages = ['de', 'en', 'fr', 'es', 'it', 'nl'] as const
 const open = ref(false),
   saved = ref(false),
   languages = ref('')
@@ -20,11 +23,43 @@ const draft = ref<JobMatchingRequirements>()
 const { state, data, busy, error, retry, run } = useScopedAction(
   () => (open.value ? props.job : undefined),
   async (rpc, ctx) => {
-    const record = await matchingRequirements(rpc, props.job)
-    const topics = await readTopics(ctx.client, ctx.session, ctx.signal)
+    const [record, topics] = await Promise.all([
+      matchingRequirements(rpc, props.job),
+      cachedRead(
+        {
+          userId: ctx.session.user.id,
+          key: 'taxonomy:job-topics',
+          ttlMs: 120_000,
+          signal: ctx.signal,
+        },
+        (reqSignal) => readTopics(ctx.client, ctx.session, reqSignal),
+      ),
+    ])
     return { record, topics }
   },
 )
+const canEdit = computed(() =>
+  Boolean(data.value && (data.value.record.can_edit || data.value.record.can_admin_override)),
+)
+const parsedLanguages = computed(() => {
+  const parts = languages.value
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean)
+  return [...new Set(parts)]
+})
+const languageError = computed(() => {
+  if (parsedLanguages.value.length > 12) return 'Maximal 12 Sprachkürzel erlaubt.'
+  if (parsedLanguages.value.some((code) => !/^[a-z]{2,3}$/.test(code))) {
+    return 'Bitte gültige ISO-Sprachkürzel mit 2–3 Kleinbuchstaben angeben (z. B. de, en).'
+  }
+  return ''
+})
+function toggleLanguage(code: string) {
+  const current = parsedLanguages.value
+  const next = current.includes(code) ? current.filter((item) => item !== code) : [...current, code]
+  languages.value = next.join(', ')
+}
 watch(
   data,
   (value) => {
@@ -36,7 +71,7 @@ watch(
 )
 function submit() {
   const values = draft.value
-  if (!values) return
+  if (!values || languageError.value) return
   saved.value = false
   void run(
     (rpc, current) => saveRequirements(rpc, props.job, current.record, values, languages.value),
@@ -62,8 +97,35 @@ function toggle(value: boolean) {
   >
     <AsyncState v-if="!data || !draft" :state="state" @retry="retry++" />
     <form v-else @submit.prevent="submit">
-      <fieldset class="grid min-w-0 gap-3" :disabled="busy || !data.record.can_edit">
-        <label>Sprachkürzel<Input v-model="languages" maxlength="60" placeholder="de, en" /></label>
+      <fieldset class="grid min-w-0 gap-3" :disabled="busy || !canEdit">
+        <p
+          v-if="!data.record.can_edit && data.record.can_admin_override"
+          class="text-xs text-muted-foreground"
+        >
+          Admin-Bearbeitung für veröffentlichten oder besetzten Auftrag aktiv.
+        </p>
+        <div class="grid gap-2">
+          <label class="grid gap-1">
+            Sprachkürzel
+            <Input v-model="languages" maxlength="60" placeholder="de, en" />
+          </label>
+          <div class="flex flex-wrap gap-1.5" role="group" aria-label="Schnellauswahl Sprachen">
+            <Button
+              v-for="code in quickLanguages"
+              :key="code"
+              type="button"
+              size="sm"
+              shape="pill"
+              :variant="parsedLanguages.includes(code) ? 'default' : 'outline'"
+              :aria-pressed="parsedLanguages.includes(code)"
+              :disabled="!parsedLanguages.includes(code) && parsedLanguages.length >= 12"
+              @click="toggleLanguage(code)"
+            >
+              {{ code }}
+            </Button>
+          </div>
+          <p v-if="languageError" role="alert" class="text-xs text-danger">{{ languageError }}</p>
+        </div>
         <p>Fachgebiete · {{ draft.qualification_topics.length }}/20</p>
         <div class="flex max-h-60 flex-wrap gap-2 overflow-auto">
           <Button
@@ -71,6 +133,7 @@ function toggle(value: boolean) {
               (t) => !t.archived_at || draft?.qualification_topics.includes(t.id),
             )"
             :key="topic.id"
+            type="button"
             class="max-w-full"
             size="sm"
             :disabled="
@@ -83,6 +146,7 @@ function toggle(value: boolean) {
           >
         </div>
         <Button
+          type="button"
           variant="outline"
           :aria-pressed="draft.document_evidence_required"
           @click="draft.document_evidence_required = !draft.document_evidence_required"
@@ -92,9 +156,11 @@ function toggle(value: boolean) {
           Mindestens ein Fachgebiet auswählen.
         </p>
         <Button
-          v-if="data.record.can_edit"
+          v-if="canEdit"
           type="submit"
-          :disabled="draft.document_evidence_required && !draft.qualification_topics.length"
+          :disabled="
+            Boolean(languageError) || (draft.document_evidence_required && !draft.qualification_topics.length)
+          "
           >Anforderungen speichern</Button
         >
       </fieldset>

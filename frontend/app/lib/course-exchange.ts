@@ -3,7 +3,6 @@ import type { CompanyContext } from './company-directory'
 import { companyLimit } from './company-directory'
 import { membershipCompanies } from './company-contracts'
 import { planCompanies } from './course-planning'
-import { assertCurrent } from './portal-setup'
 import { uploadDocument } from './document-upload'
 import { prepareCourseJsonImport } from '../../shared/courses/prepare'
 import {
@@ -18,13 +17,15 @@ import {
 } from '../../shared/courses/course-json-batch-existing'
 import type { CourseJsonBatchAttempt } from '../../shared/courses/course-json-batch'
 import type { CourseJsonImportResult } from '../../shared/courses/course-json-import-review'
-import type { NativeRpcArgs, NativeRpcName } from './scoped-rpc'
+import { isAuthTokenError, resolveCurrentSession, type NativeRpcArgs, type NativeRpcName } from './scoped-rpc'
 import {
   companyCourseJsonRejection,
   companyCourseJsonImportReceiptSchema,
   courseJsonImportPayloadSchema,
   courseJsonImportReceiptSchema,
+  courseJsonNeedsMeeting,
   courseJsonPublicationIssue,
+  courseJsonSha256,
   decodeCourseJsonBytes,
   isCourseJsonJobFile,
   type CourseJsonMaterial,
@@ -64,9 +65,32 @@ type Endpoint = Extract<
   | 'import_course_json_batch_item'
   | 'company_import_course_json_batch_item'
   | 'course_library'
+  | 'set_course_meeting_link'
+  | 'set_course_company_platform'
+  | 'job_lifecycle'
+  | 'manage_job_offer'
+  | 'manual_assignment_candidates'
+  | 'manual_assign_job'
 >
 const MAX_COMPANY_PAGES = 10
 const RPC_TIMEOUT_MS = 30_000
+
+const stepLifecycleSchema = z.object({ version: z.number().int().positive() })
+const stepCandidateSchema = z.array(
+  z.object({
+    id: z.uuid(),
+    name: z.string(),
+    eligibility: z.string(),
+    terms_version: z.number().int().positive(),
+  }),
+)
+
+async function deriveExchangeStepId(requestId: string, purpose: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`luminovia-course-exchange-step-v1:${requestId}:${purpose}`)
+  const digest = await courseJsonSha256(bytes)
+  const variant = ((parseInt(digest.charAt(16), 16) & 3) | 8).toString(16)
+  return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-${variant}${digest.slice(17, 20)}-${digest.slice(20, 32)}`
+}
 
 export const exchangeLecturerCandidateSchema = z.strictObject({
   id: z.uuid(),
@@ -84,16 +108,30 @@ export async function exchangeRpc<K extends Endpoint>(
   const { client, session, signal } = ctx
   signal.throwIfAborted()
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)])
-  await assertCurrent(client, session)
+  let activeSession = (await resolveCurrentSession(client, session)).session
   requestSignal.throwIfAborted()
-  const request = client.rpc(name, args).setHeader('Authorization', 'Bearer ' + session.access_token)
-  if (internal) request.setHeader('X-Luminovia-Exchange', 'internal-eur-v1')
-  const { data, error, status } = await request.abortSignal(requestSignal)
-  requestSignal.throwIfAborted()
-  if (error) courseJsonFailure(error, { status })
-  await assertCurrent(client, session)
-  requestSignal.throwIfAborted()
-  return data as unknown
+  let tokenRetried = false
+  for (;;) {
+    const request = client.rpc(name, args).setHeader('Authorization', 'Bearer ' + activeSession.access_token)
+    if (internal) request.setHeader('X-Luminovia-Exchange', 'internal-eur-v1')
+    const { data, error, status } = await request.abortSignal(requestSignal)
+    requestSignal.throwIfAborted()
+    if (error) {
+      if (!tokenRetried && isAuthTokenError(error, status)) {
+        const resolved = await resolveCurrentSession(client, activeSession)
+        requestSignal.throwIfAborted()
+        if (resolved.rotated) {
+          activeSession = resolved.session
+          tokenRetried = true
+          continue
+        }
+      }
+      courseJsonFailure(error, { status })
+    }
+    await resolveCurrentSession(client, activeSession)
+    requestSignal.throwIfAborted()
+    return data as unknown
+  }
 }
 
 export async function exchangeAccess(ctx: ExchangeContext) {
@@ -211,12 +249,13 @@ async function stageMaterial(ctx: ExchangeContext, item: CourseJsonMaterial, cli
     const version = z.uuid().nullable().parse(existing)
     if (version) return version
   }
+  const activeSession = (await resolveCurrentSession(client, session)).session
   const file = new File([decodeCourseJsonBytes(item)], item.name.normalize('NFC').trim(), {
     type: item.mime_type,
   })
   const doc = await uploadDocument(
     client,
-    session,
+    activeSession,
     config,
     { scope: 'personal', kind: 'material' },
     file,
@@ -230,7 +269,17 @@ export async function importReviewed(
   scope: ExchangeScope,
   attempt: CourseJsonBatchAttempt,
 ): Promise<CourseJsonImportResult> {
-  const { packageData, organisationId, requestId, createCopy, publish, assign } = attempt
+  const {
+    packageData,
+    organisationId,
+    requestId,
+    createCopy,
+    publish,
+    assign,
+    templateOnly,
+    meetingLink,
+    assigneeId,
+  } = attempt
   if (scope === 'company') {
     if (publish || assign || attempt.existingJobId || companyCourseJsonRejection(packageData))
       throw new Error('company_course_json_package')
@@ -252,12 +301,29 @@ export async function importReviewed(
     (packageData.offer && !ctx.permissions.includes('jobs.manage'))
   )
     throw Object.assign(new Error('denied'), { code: '42501' })
-  if (publish && courseJsonPublicationIssue(packageData))
+  const twoStepMeeting = Boolean(
+    !templateOnly && publish && meetingLink && packageData.run && courseJsonNeedsMeeting(packageData.run),
+  )
+  const pubIssue = courseJsonPublicationIssue(packageData)
+  if (publish && pubIssue && !(twoStepMeeting && pubIssue === 'publishNeedsMeeting'))
     throw new Error('course_json_publication_incomplete')
-  const args = await prepareCourseJsonImport({ ...attempt, signal: ctx.signal }, (file, key) =>
-    stageMaterial(ctx, file, key),
+  const step1Package =
+    twoStepMeeting && packageData.offer
+      ? { ...packageData, offer: { ...packageData.offer, publication: 'draft' as const } }
+      : packageData
+  const args = await prepareCourseJsonImport(
+    {
+      ...attempt,
+      packageData: step1Package,
+      publish: twoStepMeeting ? false : publish,
+      assign: twoStepMeeting ? false : assign,
+      synthesizeOffer: twoStepMeeting ? false : attempt.synthesizeOffer,
+      signal: ctx.signal,
+    },
+    (file, key) => stageMaterial(ctx, file, key),
   )
   const internal = !!(
+    !twoStepMeeting &&
     args.p_publish &&
     args.p_payload.offer?.internal_customer_price &&
     args.p_payload.offer.assignee
@@ -273,7 +339,62 @@ export async function importReviewed(
     internal,
   )
   const receipt = courseJsonImportReceiptSchema.parse(result)
-  if (receipt.published !== publish || (!receipt.template_id && !receipt.job_id))
-    throw new Error('course_json_receipt_mismatch')
-  return receipt
+  if (!twoStepMeeting) {
+    if (receipt.published !== publish || (!receipt.template_id && !receipt.job_id))
+      throw new Error('course_json_receipt_mismatch')
+    return receipt
+  }
+  if (!receipt.course_run_id || !receipt.job_id) throw new Error('course_json_receipt_mismatch')
+  if (meetingLink?.companyPlatform) {
+    await exchangeRpc(ctx, 'set_course_company_platform', {
+      p_run_id: receipt.course_run_id,
+      p_expected_version: 0,
+    }).catch((error) => {
+      if ((error as { status?: number } | null)?.status !== 409) throw error
+    })
+  } else if (meetingLink?.url) {
+    await exchangeRpc(ctx, 'set_course_meeting_link', {
+      p_run_id: receipt.course_run_id,
+      p_url: meetingLink.url,
+      p_expected_version: 0,
+    }).catch((error) => {
+      if ((error as { status?: number } | null)?.status !== 409) throw error
+    })
+  }
+  const lifecycle = stepLifecycleSchema.parse(
+    await exchangeRpc(ctx, 'job_lifecycle', { p_job_id: receipt.job_id }),
+  )
+  await exchangeRpc(ctx, 'manage_job_offer', {
+    p_job_id: receipt.job_id,
+    p_action: 'published',
+    p_expected_version: lifecycle.version,
+    p_request_id: await deriveExchangeStepId(requestId, 'publish'),
+    p_payload: {},
+  })
+  if (assign) {
+    const targetName = packageData.offer?.assignee?.display_name ?? ''
+    const nextLifecycle = stepLifecycleSchema.parse(
+      await exchangeRpc(ctx, 'job_lifecycle', { p_job_id: receipt.job_id }),
+    )
+    const candidates = stepCandidateSchema.parse(
+      await exchangeRpc(ctx, 'manual_assignment_candidates', {
+        p_job_id: receipt.job_id,
+        p_search: targetName,
+      }),
+    )
+    const chosen = assigneeId
+      ? candidates.find((item) => item.id === assigneeId)
+      : candidates.find((item) => item.name.trim() === targetName.trim())
+    if (!chosen || chosen.eligibility !== 'eligible') {
+      throw new Error('course_json_assignment_failed')
+    }
+    await exchangeRpc(ctx, 'manual_assign_job', {
+      p_job_id: receipt.job_id,
+      p_lecturer_id: chosen.id,
+      p_terms_version: chosen.terms_version,
+      p_expected_job_version: nextLifecycle.version,
+      p_request_id: await deriveExchangeStepId(requestId, 'assign'),
+    })
+  }
+  return { ...receipt, published: true }
 }

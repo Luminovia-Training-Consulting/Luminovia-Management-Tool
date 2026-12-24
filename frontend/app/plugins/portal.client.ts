@@ -46,10 +46,18 @@ export default defineNuxtPlugin(() => {
       void router.replace('/login')
     }
   })
-  const timer = window.setInterval(resume, 30_000)
+  let lastCheck = 0
+  const timer = window.setInterval(resume, 120_000)
   function resume() {
-    if ((auth.authenticated.value || auth.supportSession.value) && document.visibilityState === 'visible')
+    const now = Date.now()
+    if (
+      (auth.authenticated.value || auth.supportSession.value) &&
+      document.visibilityState === 'visible' &&
+      now - lastCheck >= 30_000
+    ) {
+      lastCheck = now
       void auth.recheck()
+    }
   }
   document.addEventListener('visibilitychange', resume)
   if (import.meta.hot) {

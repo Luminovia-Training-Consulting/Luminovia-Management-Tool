@@ -32,6 +32,14 @@ import { deCollator, getNumberFormatter } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
 import { cachedRead, invalidateDomainCache } from '~/lib/query-cache'
 import {
+  BUSY_RETRY_DELAYS_MS,
+  RPC_TIMEOUT_MS,
+  isAuthTokenError,
+  resolveCurrentSession,
+  shouldRetryBusyRpc,
+  sleepAbortable,
+} from '~/lib/scoped-rpc'
+import {
   deleteFilterPreset,
   loadFilterPresets,
   saveFilterPreset,
@@ -80,6 +88,7 @@ const props = defineProps<{
   actor?: string
   selected: string
   canPlan: boolean
+  showActions?: boolean
   refreshTick: number
   templateFilter?: string
 }>()
@@ -87,6 +96,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   refresh: []
   select: [id: string]
+  quickEdit: [id: string]
+  quickDelete: [id: string]
   clearTemplate: []
 }>()
 
@@ -237,7 +248,8 @@ function currentFilterKey() {
 
 async function loadFacets(force = false) {
   facetsRequest?.abort()
-  if (!portal || !props.actor) {
+  const currentSession = session.value
+  if (!portal || !props.actor || !currentSession) {
     serverFacets.value = undefined
     return
   }
@@ -247,11 +259,16 @@ async function loadFacets(force = false) {
   try {
     const parsed = await cachedRead(
       { userId: actor, key: 'course-facets', ttlMs: 45_000, force, signal: controller.signal },
-      async (signal) => {
-        const { data, error } = await portal
-          .rpc('course_library', { p_lookup: 'facets', internal: false, own: false })
-          .abortSignal(signal)
-        if (error) throw error
+      async (sharedSignal) => {
+        const activeSession = session.value
+        if (!activeSession) throw new Error('session_changed')
+        const data = await sessionRequest(
+          portal,
+          activeSession,
+          'course_library',
+          { p_lookup: 'facets', internal: false, own: false },
+          sharedSignal,
+        )
         const result = serverFacetsSchema.safeParse(data)
         if (!result.success) throw new Error('invalid_facets')
         return result.data
@@ -264,7 +281,7 @@ async function loadFacets(force = false) {
 }
 
 async function loadReadiness(pageRows: CourseSummary[], force = false) {
-  if (!portal || !props.actor) return
+  if (!portal || !props.actor || !session.value) return
   const actor = props.actor
   const missing = pageRows
     .filter((row) => !row.archived_at && (force || !readinessByRun.value.has(row.id)))
@@ -284,10 +301,15 @@ async function loadReadiness(pageRows: CourseSummary[], force = false) {
         return await cachedRead(
           { userId: actor, key, ttlMs: 30_000, force, signal },
           async (sharedSignal) => {
-            const { data, error } = await portal
-              .rpc('course_card_readiness', { p_course_run_ids: chunk })
-              .abortSignal(sharedSignal)
-            if (error) throw error
+            const activeSession = session.value
+            if (!activeSession) throw new Error('session_changed')
+            const data = await sessionRequest(
+              portal,
+              activeSession,
+              'course_card_readiness',
+              { p_course_run_ids: chunk },
+              sharedSignal,
+            )
             const parsed = courseCardReadinessListSchema.safeParse(data)
             if (!parsed.success) throw new Error('invalid_readiness')
             return parsed.data
@@ -312,7 +334,8 @@ async function load(append = false, force = false) {
   const { signal } = listRequest
   lastLoadAppend.value = append
   failure.value = undefined
-  if (!portal || !props.actor) {
+  const currentSession = session.value
+  if (!portal || !props.actor || !currentSession) {
     entries.value = []
     more.value = false
     baseComplete.value = false
@@ -327,7 +350,7 @@ async function load(append = false, force = false) {
   const hasServerFilter = Boolean(
     selectedCompanyId.value || selectedLecturerId.value || debouncedSearch.value,
   )
-  const args: Record<string, unknown> = {
+  const args = {
     ...courseRequest(actor, cursor, true),
     company: selectedCompanyId.value,
     ...(selectedLecturerId.value ? { lecturer: selectedLecturerId.value } : {}),
@@ -338,9 +361,9 @@ async function load(append = false, force = false) {
     const data = await cachedRead(
       { userId: actor, key: cacheKey, ttlMs: 25_000, force, signal },
       async (sharedSignal) => {
-        const { data, error } = await portal.rpc('course_library', args).abortSignal(sharedSignal)
-        if (error) throw error
-        return data
+        const activeSession = session.value
+        if (!activeSession) throw new Error('session_changed')
+        return sessionRequest(portal, activeSession, 'course_library', args, sharedSignal)
       },
     )
     if (signal.aborted) return
@@ -429,7 +452,7 @@ watch(
     readinessRequest = undefined
     baseComplete.value = false
     serverFilterActive.value = false
-    invalidateDomainCache('course-')
+    invalidateDomainCache('course-list:', 'course-facets', 'course-readiness-batch:')
     void loadFacets(true)
     void load(false, true)
   },
@@ -626,7 +649,15 @@ async function executeBulkArchive() {
       await applyArchive(ctx, items, archive)
     }
     if (controller.signal.aborted) return
-    invalidateDomainCache('course-', 'agenda', 'orders:', 'dashboard')
+    invalidateDomainCache(
+      'course-list:',
+      'course-facets',
+      'course-readiness-batch:',
+      ...items.map((item) => `course-detail:${item.id}`),
+      'agenda',
+      'orders:',
+      'dashboard',
+    )
     bulkArchiveDialog.value = undefined
     selectedIds.value = new Set()
     lastSelectedId.value = ''
@@ -700,6 +731,42 @@ async function openBulkDeletePreview() {
     }
   }
 }
+async function saveCourseRunWithEditor(id: string, payload: Record<string, unknown>, signal: AbortSignal) {
+  if (!portal || !session.value) throw new Error('session_changed')
+  signal.throwIfAborted()
+  let activeSession = (await resolveCurrentSession(portal, session.value)).session
+  signal.throwIfAborted()
+  let tokenRetried = false
+  let busyAttempt = 0
+  const args = { p_id: id, p_payload: payload }
+  for (;;) {
+    const { error, status } = await portal
+      .rpc('save_course_run', args)
+      .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
+      .setHeader('X-Luminovia-Editor', 'course-v1')
+      .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
+    signal.throwIfAborted()
+    if (!error) {
+      await resolveCurrentSession(portal, activeSession)
+      signal.throwIfAborted()
+      return
+    }
+    if (!tokenRetried && isAuthTokenError(error, status)) {
+      const resolved = await resolveCurrentSession(portal, activeSession)
+      signal.throwIfAborted()
+      if (resolved.rotated) {
+        activeSession = resolved.session
+        tokenRetried = true
+        continue
+      }
+    }
+    const delay = BUSY_RETRY_DELAYS_MS[busyAttempt++]
+    if (delay === undefined || !shouldRetryBusyRpc(error, status, args)) throw error
+    await sleepAbortable(delay, signal)
+    activeSession = (await resolveCurrentSession(portal, activeSession)).session
+    signal.throwIfAborted()
+  }
+}
 async function publishCourseRuns(targets: readonly CourseSummary[], publish: boolean) {
   if (!portal || !session.value || bulkBusy.value || !targets.length) return
   bulkAbort?.abort()
@@ -710,6 +777,7 @@ async function publishCourseRuns(targets: readonly CourseSummary[], publish: boo
   let updated = 0
   let skipped = 0
   let failed = 0
+  const updatedIds: string[] = []
   try {
     for (const row of targets) {
       if (controller.signal.aborted) return
@@ -730,13 +798,9 @@ async function publishCourseRuns(targets: readonly CourseSummary[], publish: boo
           sessions: row.course_sessions.map((s) => ({ starts_at: s.starts_at, ends_at: s.ends_at })),
           ...(isAdmin.value ? { p_admin_override: true } : {}),
         }
-        const { error } = await portal
-          .rpc('save_course_run', { p_id: row.id, p_payload: payload })
-          .setHeader('Authorization', 'Bearer ' + session.value.access_token)
-          .setHeader('X-Luminovia-Editor', 'course-v1')
-          .abortSignal(controller.signal)
-        if (error) throw error
+        await saveCourseRunWithEditor(row.id, payload, controller.signal)
         updated++
+        updatedIds.push(row.id)
       } catch {
         failed++
       }
@@ -752,7 +816,15 @@ async function publishCourseRuns(targets: readonly CourseSummary[], publish: boo
       message: parts.join(' · ') + '.',
     }
     if (updated > 0) {
-      invalidateDomainCache('course-', 'agenda', 'orders:', 'dashboard')
+      invalidateDomainCache(
+        'course-list:',
+        'course-facets',
+        'course-readiness-batch:',
+        ...updatedIds.map((id) => `course-detail:${id}`),
+        'agenda',
+        'orders:',
+        'dashboard',
+      )
       selectedIds.value = new Set()
       emit('refresh')
     }
@@ -799,7 +871,14 @@ async function duplicateCourseRuns(targets: readonly CourseSummary[]) {
           : `${duplicated} dupliziert, ${failed} fehlgeschlagen.`,
     }
     if (duplicated > 0) {
-      invalidateDomainCache('course-', 'agenda', 'orders:', 'dashboard')
+      invalidateDomainCache(
+        'course-list:',
+        'course-facets',
+        'course-readiness-batch:',
+        'agenda',
+        'orders:',
+        'dashboard',
+      )
       selectedIds.value = new Set()
       emit('refresh')
     }
@@ -919,6 +998,7 @@ async function executeBulkDelete() {
   const nextItems = bulkDeleteItems.value.map((item) => ({ ...item }))
   let deletedCount = 0
   let failedCount = 0
+  const deletedIds: string[] = []
   try {
     for (const item of nextItems) {
       if (controller.signal.aborted) return
@@ -940,6 +1020,7 @@ async function executeBulkDelete() {
         if (receipt.status === 'completed') {
           item.status = 'deleted'
           deletedCount++
+          deletedIds.push(item.id)
         } else {
           item.status = 'failed'
           failedCount++
@@ -962,7 +1043,15 @@ async function executeBulkDelete() {
       bulkDeleteError.value = `${deletedCount} gelöscht, ${failedCount} fehlgeschlagen oder ausstehend. Der Dialog bleibt zur Prüfung geöffnet.`
     }
     if (deletedCount > 0) {
-      invalidateDomainCache('course-', 'agenda', 'orders:', 'dashboard')
+      invalidateDomainCache(
+        'course-list:',
+        'course-facets',
+        'course-readiness-batch:',
+        ...deletedIds.map((id) => `course-detail:${id}`),
+        'agenda',
+        'orders:',
+        'dashboard',
+      )
       emit('refresh')
     }
   } finally {
@@ -994,6 +1083,7 @@ async function executeBulkDelete() {
     :more="more"
     :failure="failure"
     :can-plan="canPlan"
+    :show-actions="showActions"
     :template-filter="normalizedTemplateFilter"
     :template-filter-label="templateFilterLabel"
     :selection-mode="selectionMode"
@@ -1024,6 +1114,8 @@ async function executeBulkDelete() {
     @quick-duplicate="onQuickDuplicate"
     @quick-publish="onQuickPublish"
     @quick-archive="onQuickArchive"
+    @quick-edit="emit('quickEdit', $event)"
+    @quick-delete="emit('quickDelete', $event)"
     @save-preset="saveCurrentPreset"
     @apply-preset="applyFilterPreset"
     @delete-preset="removeFilterPreset"

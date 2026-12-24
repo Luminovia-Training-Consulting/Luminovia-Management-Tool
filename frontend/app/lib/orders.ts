@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { windowRows } from './agenda'
 import { sessionRequest as request } from './order-request'
-import { assertCurrent } from './portal-setup'
+import { resolveCurrentSession } from './scoped-rpc'
 
 const id = z.uuid()
 const date = z.iso.datetime({ offset: true })
@@ -34,21 +34,87 @@ const document = z.object({
 })
 const upcoming = z.array(z.object({ job_id: id, jobs: z.object({ title: z.string() }) })).max(100)
 const titles = z.array(z.object({ id, title: z.string() })).max(1000)
+const confirmedBoardLecturer = z.object({ id, display_name: z.string() })
+const confirmedBoardItem = z
+  .object({
+    id,
+    title: z.string(),
+    course_run_id: id.nullable(),
+    assigned_lecturers: z.array(confirmedBoardLecturer).default([]),
+  })
+  .transform((row): Order => ({
+    id: row.id,
+    title: row.title,
+    course_run_id: row.course_run_id,
+    assigned_lecturers: row.assigned_lecturers.map((person) => ({
+      id: person.id,
+      name: person.display_name,
+    })),
+  }))
+const confirmedBoardPageSchema = z.object({
+  items: z.array(confirmedBoardItem).max(100),
+  has_more: z.boolean(),
+  next_before_at: date.nullable(),
+  next_before_id: id.nullable(),
+  lecturers: z.array(confirmedBoardLecturer).max(500).default([]),
+})
 export type Order = {
   id: string
   title: string
   course_run_id?: string | null
   assigned_lecturers?: ReadonlyArray<{ id: string; name: string }>
 }
+export type ConfirmedBoardPageParams = {
+  limit?: number
+  before_at?: string | null
+  before_id?: string | null
+  search?: string | null
+  lecturer_id?: string | null
+}
+export type ConfirmedBoardPageResult = z.infer<typeof confirmedBoardPageSchema>
 export type Allocation = z.infer<typeof claim>
 export type OrderFile = z.infer<typeof document>
 
 export function canReadOrders(roles: readonly string[], permissions: readonly string[]) {
   return (
     roles.some((role) => role === 'lecturer' || role === 'senior_lecturer') ||
-    (roles.some((role) => role === 'admin' || role === 'owner' || role === 'management') &&
-      permissions.includes('jobs.manage'))
+    permissions.includes('jobs.manage')
   )
+}
+
+export async function readConfirmedBoardPage(
+  client: SupabaseClient,
+  session: Session,
+  permissions: readonly string[],
+  params: ConfirmedBoardPageParams,
+  signal: AbortSignal,
+): Promise<ConfirmedBoardPageResult> {
+  if (!permissions.includes('jobs.manage')) {
+    throw Object.assign(new Error('order_access'), { code: '42501' })
+  }
+  const activeSession = (await resolveCurrentSession(client, session)).session
+  const raw = await request(
+    client,
+    activeSession,
+    'job_board_page',
+    {
+      p_limit: params.limit ?? 100,
+      ...(params.before_at ? { p_before_at: params.before_at } : {}),
+      ...(params.before_id ? { p_before_id: params.before_id } : {}),
+      ...(params.search?.trim() ? { p_search: params.search.trim() } : {}),
+      ...(params.lecturer_id ? { p_lecturer_id: params.lecturer_id } : {}),
+      p_confirmed_only: true,
+    },
+    signal,
+  )
+  const data = confirmedBoardPageSchema.parse(raw)
+  if (new Set(data.items.map((item) => item.id)).size !== data.items.length) {
+    throw new Error('duplicate_order')
+  }
+  if (data.has_more && (!data.next_before_at || !data.next_before_id)) {
+    throw new Error('order_cursor_invalid')
+  }
+  return data
 }
 
 export async function readOrders(
@@ -58,15 +124,17 @@ export async function readOrders(
   month: Date | null,
   signal: AbortSignal,
 ) {
-  await assertCurrent(client, session)
-  const actor = session.user.id
+  let activeSession = (await resolveCurrentSession(client, session)).session
+  const actor = activeSession.user.id
   const roles = z
     .array(z.string())
-    .parse(await request(client, session, 'session_directory', { p_lookup: 'roles', user: actor }, signal))
+    .parse(
+      await request(client, activeSession, 'session_directory', { p_lookup: 'roles', user: actor }, signal),
+    )
   if (!canReadOrders(roles, permissions)) throw Object.assign(new Error('order_access'), { code: '42501' })
   if (!month) {
     const rows = upcoming.parse(
-      await request(client, session, 'assignment_case_rows', { p_actor: actor }, signal),
+      await request(client, activeSession, 'assignment_case_rows', { p_actor: actor }, signal),
     )
     const result = rows.map((row) => ({ id: row.job_id, title: row.jobs.title }))
     if (new Set(result.map((row) => row.id)).size !== result.length) throw new Error('duplicate_order')
@@ -75,7 +143,7 @@ export async function readOrders(
   const from = new Date(month.getFullYear(), month.getMonth(), 1)
   const to = new Date(month.getFullYear(), month.getMonth() + 1, 1)
   const slots = await windowRows(client, actor, 'assignments', from, to, signal)
-  await assertCurrent(client, session)
+  activeSession = (await resolveCurrentSession(client, activeSession)).session
   const jobs = [...new Set(slots.map((row) => id.parse(row.job)))]
   // Mixed company/lecturer calendars can include company appointments. Only
   // titles confirmed for this actor identify personal assignments.
@@ -84,7 +152,7 @@ export async function readOrders(
     const keys = jobs.slice(offset, offset + 1000)
     const expected = new Set(keys)
     const records = titles.parse(
-      await request(client, session, 'assignment_job_titles', { p_job_ids: keys }, signal),
+      await request(client, activeSession, 'assignment_job_titles', { p_job_ids: keys }, signal),
     )
     for (const row of records) {
       if (!expected.has(row.id) || found.has(row.id)) throw new Error('order_mismatch')

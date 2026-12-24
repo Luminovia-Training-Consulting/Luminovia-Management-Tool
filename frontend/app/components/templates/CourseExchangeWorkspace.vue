@@ -111,7 +111,7 @@ onScopeDispose(() => {
       </template>
     </PageHeader>
     <AsyncState v-if="opening" state="loading" />
-    <AsyncState v-else-if="!access" :state="denied ? 'denied' : 'unavailable'" @retry="initialize" />
+    <AsyncState v-else-if="!access" :state="denied ? 'denied' : 'unavailable'" @retry="initialize(true)" />
     <div v-else class="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <CourseExchangeImport :access="access" :initial-company="initialCompany" :make-context="context" />
       <aside class="grid min-w-0 gap-4">

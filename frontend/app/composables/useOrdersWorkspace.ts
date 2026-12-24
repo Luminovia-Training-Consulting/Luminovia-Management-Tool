@@ -5,7 +5,7 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadDocument } from '~/lib/document-download'
 import { getDateTimeFormatter } from '~/lib/format-cache'
-import { readBoardPage, type BoardLecturer } from '~/lib/job-board'
+import type { BoardLecturer } from '~/lib/job-board'
 import { jobError, jobId, readJob, type JobDetail, type JobError } from '~/lib/jobs'
 import { inspectOrder, requestWithdrawal, withdrawalLabels } from '~/lib/order-inspector'
 import { sessionRequest } from '~/lib/order-request'
@@ -15,6 +15,7 @@ import {
   orderDownload,
   ownAllocation,
   readAllocation,
+  readConfirmedBoardPage,
   readOrderFiles,
   readOrders,
   type Allocation,
@@ -172,27 +173,22 @@ export function useOrdersWorkspace() {
     loadMoreError.value = ''
     const signal = listController?.signal ?? new AbortController().signal
     try {
-      const page = await readBoardPage(
-        { client, session: session.value, permissions: permissions.value, signal },
+      const page = await readConfirmedBoardPage(
+        client,
+        session.value,
+        permissions.value,
         {
-          status: 'filled',
           limit: 100,
           before_at: nextCursor.before_at,
           before_id: nextCursor.before_id,
           search: debouncedQuery.value || null,
           lecturer_id: lecturerFilter.value === 'all' ? null : lecturerFilter.value,
         },
+        signal,
       )
       if (signal.aborted) return
       const seen = new Set(rows.value.map((row) => row.id))
-      const extra: Order[] = page.items
-        .filter((item) => !seen.has(item.id))
-        .map((item) => ({
-          id: item.id,
-          title: item.title,
-          course_run_id: item.course_run_id,
-          assigned_lecturers: item.assigned_lecturers,
-        }))
+      const extra: Order[] = page.items.filter((item) => !seen.has(item.id))
       rows.value = [...rows.value, ...extra]
       allHasMore.value = page.has_more
       nextCursor =
@@ -265,23 +261,20 @@ export function useOrdersWorkspace() {
               signal: controller.signal,
             },
             (signal) =>
-              readBoardPage(
-                { client, session: currentSession, permissions: permissions.value, signal },
+              readConfirmedBoardPage(
+                client,
+                currentSession,
+                permissions.value,
                 {
-                  status: 'filled',
                   limit: 100,
                   search: debouncedQuery.value || null,
                   lecturer_id: lecturerFilter.value === 'all' ? null : lecturerFilter.value,
                 },
+                signal,
               ),
           )
           if (controller.signal.aborted) return
-          rows.value = page.items.map((item) => ({
-            id: item.id,
-            title: item.title,
-            course_run_id: item.course_run_id,
-            assigned_lecturers: item.assigned_lecturers,
-          }))
+          rows.value = page.items
           if (page.lecturers.length || !keepLecturers) boardLecturers.value = page.lecturers
           allHasMore.value = page.has_more
           nextCursor =
@@ -310,6 +303,10 @@ export function useOrdersWorkspace() {
         status.value = undefined
       } catch (error) {
         if (!controller.signal.aborted) {
+          if (view === 'mine' && manages && jobError(error) === 'denied') {
+            orderView.value = 'all'
+            return
+          }
           if (sameScope) {
             listError.value = 'Aktualisierung fehlgeschlagen. Bestehende Aufträge bleiben sichtbar.'
           } else {

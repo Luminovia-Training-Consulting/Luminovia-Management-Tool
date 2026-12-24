@@ -104,10 +104,26 @@ const sortedOrganisations = computed(() =>
   }),
 )
 
+let pendingBulk: { ids: Set<string>; targetActive: boolean } | null = null
+
 watch([() => props.tab, () => props.query, roleFilter, statusFilter], () => {
+  pendingBulk = null
   selectedIds.value = []
   selectedOrgIds.value = []
 })
+
+watch(
+  () => props.accounts,
+  (rows) => {
+    if (!pendingBulk) return
+    const pending = pendingBulk
+    pendingBulk = null
+    const stateMap = new Map(rows.map((row) => [row.id, row.active]))
+    selectedIds.value = selectedIds.value.filter(
+      (id) => !pending.ids.has(id) || stateMap.get(id) !== pending.targetActive,
+    )
+  },
+)
 
 const selectableAccounts = computed(() =>
   filteredAccounts.value.filter((row) => row.id !== props.currentUserId && row.can_set_active),
@@ -180,8 +196,9 @@ function runBulkAction() {
   confirmBulk.value = null
   if (!mode || !selectedIds.value.length) return
   const ids = [...selectedIds.value]
-  selectedIds.value = []
-  emit('bulkSetActive', ids, mode === 'activate')
+  const targetActive = mode === 'activate'
+  pendingBulk = { ids: new Set(ids), targetActive }
+  emit('bulkSetActive', ids, targetActive)
 }
 
 function exportCsv() {
@@ -414,6 +431,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
       aria-label="Auswahl für Organisationen"
     >
       <span class="font-medium tabular-nums">{{ selectedOrgIds.length }} ausgewählt</span>
+      <span class="text-muted-foreground">für CSV-/JSON-Export</span>
       <Button
         size="sm"
         variant="outline"
@@ -506,17 +524,17 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
         :key="row.id"
         class="list-row-virtual flex flex-wrap items-center justify-between gap-2 py-4"
       >
-        <div class="flex min-w-0 items-center gap-3">
+        <div class="flex min-w-0 items-start gap-3">
           <Checkbox
-            class="shrink-0"
+            class="mt-0.5 shrink-0"
             :model-value="selectedOrgSet.has(row.id)"
             :disabled="busy"
             :aria-label="row.name + ' auswählen'"
             @update:model-value="toggleOrgSelect(row.id, Boolean($event))"
           />
-          <div class="min-w-0">
+          <div class="grid min-w-0 gap-0.5">
             <span class="font-medium wrap-anywhere">{{ row.name }}</span>
-            <span class="ml-2 text-xs text-muted-foreground font-mono break-all">{{ row.id }}</span>
+            <span class="font-mono text-xs text-muted-foreground break-all">{{ row.id }}</span>
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">

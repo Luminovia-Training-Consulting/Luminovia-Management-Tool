@@ -879,6 +879,9 @@ pub(crate) struct BoardPage {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_lecturer_id: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    p_confirmed_only: Option<bool>,
 }
 
 fn default_board_limit() -> usize {
@@ -922,6 +925,7 @@ pub(super) async fn board_page(db: &mut PgConnection, p: BoardPage) -> Result<Va
             status,
             search,
             lecturer_id: lecturer_id.as_deref(),
+            confirmed_only: p.p_confirmed_only.unwrap_or(false),
         },
     )
     .await?;

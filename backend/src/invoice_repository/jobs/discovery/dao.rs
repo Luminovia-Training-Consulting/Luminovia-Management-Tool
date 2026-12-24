@@ -50,6 +50,7 @@ pub(super) struct BoardPageQuery<'a> {
     pub status: Option<&'a str>,
     pub search: Option<&'a str>,
     pub lecturer_id: Option<&'a str>,
+    pub confirmed_only: bool,
 }
 
 pub(super) struct BoardPageItem {
@@ -85,6 +86,15 @@ fn board_page_query(params: &BoardPageQuery<'_>) -> sea_query::SelectStatement {
         .and_where(Expr::col(("j", "manager")));
     if let Some(status) = params.status {
         q.and_where(Expr::col(("j", "status")).eq(status));
+    }
+    if params.confirmed_only {
+        let has_confirmed = Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "dispatch_bookings"), "cb")
+            .and_where(Expr::col(("cb", "job_id")).equals(("j", "id")))
+            .and_where(Expr::col(("cb", "status")).eq("confirmed"))
+            .take();
+        q.and_where(Expr::exists(has_confirmed));
     }
     if let (Some(at), Some(bid)) = (params.before_at, params.before_id) {
         let timestamp = Expr::val(at.to_owned())
@@ -777,6 +787,7 @@ fn board_page_and_lecturers_queries_filter_and_bound_safely() {
         status: None,
         search: None,
         lecturer_id: None,
+        confirmed_only: false,
     }));
     assert!(
         plain_sql
@@ -792,6 +803,26 @@ fn board_page_and_lecturers_queries_filter_and_bound_safely() {
         plain_sql.0
     );
 
+    let (confirmed_sql, _) = statement(&board_page_query(&BoardPageQuery {
+        limit: 50,
+        before_at: None,
+        before_id: None,
+        status: None,
+        search: None,
+        lecturer_id: None,
+        confirmed_only: true,
+    }));
+    assert!(
+        confirmed_sql.0.contains("dispatch_bookings"),
+        "{}",
+        confirmed_sql.0
+    );
+    assert!(
+        confirmed_sql.0.contains("confirmed") || confirmed_sql.0.contains("EXISTS"),
+        "{}",
+        confirmed_sql.0
+    );
+
     let (filtered_sql, _) = statement(&board_page_query(&BoardPageQuery {
         limit: 25,
         before_at: Some("2026-01-01T00:00:00Z"),
@@ -799,6 +830,7 @@ fn board_page_and_lecturers_queries_filter_and_bound_safely() {
         status: Some("published"),
         search: Some(r"50%_Berlin"),
         lecturer_id: Some("00000000-0000-4000-8000-000000000002"),
+        confirmed_only: true,
     }));
     assert!(
         filtered_sql.0.contains("dispatch_bookings"),

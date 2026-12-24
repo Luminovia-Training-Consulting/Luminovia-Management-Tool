@@ -13,7 +13,8 @@ import Select from '~/components/ui/Select.vue'
 import { usePeopleDirectory } from '~/composables/people/usePeopleDirectory'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
-import { accountLimit, peopleLimit, type Person } from '~/lib/people-directory'
+import { accountLimit, peopleLimit, readAccounts, type Person } from '~/lib/people-directory'
+import { editProfileAllowed } from '~/lib/managed-account'
 import {
   accountCompanies,
   accountRoles,
@@ -24,6 +25,7 @@ import {
 } from '~/lib/people-management'
 
 const PeopleFeedback = defineAsyncComponent(() => import('~/components/templates/PeopleFeedback.vue'))
+const PeopleManaged = defineAsyncComponent(() => import('~/components/templates/PeopleManaged.vue'))
 const PeopleRoles = defineAsyncComponent(() => import('~/components/templates/PeopleRoles.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
@@ -93,8 +95,14 @@ const confirmBulkAction = ref<'activate' | 'deactivate' | null>(null)
 const exportBusy = ref(false)
 const sortBy = ref<'name_asc' | 'name_desc' | 'recent_signin' | 'role_asc'>('name_asc')
 const copiedBulk = ref('')
+const quickEditPerson = shallowRef<Person>()
+const quickEditBusy = ref(false)
 let copiedBulkTimer: ReturnType<typeof setTimeout> | undefined
-onBeforeUnmount(() => clearTimeout(copiedBulkTimer))
+let quickEditController: AbortController | undefined
+onBeforeUnmount(() => {
+  clearTimeout(copiedBulkTimer)
+  quickEditController?.abort()
+})
 
 const sortedRows = computed(() => {
   const list = [...filteredRows.value]
@@ -264,10 +272,52 @@ async function executeBulkActivation() {
   await bulkChangeActivation(action === 'activate')
 }
 
+function isHigherPrivilegeTarget(person: Person): boolean {
+  if (!ctx.value || !person.account) return false
+  if (ctx.value.roles.some((role) => role === 'admin' || role === 'owner')) return false
+  return person.account.roles.some((role) => role === 'admin' || role === 'owner' || role === 'management')
+}
+
+async function openQuickEditProfile(target: Person) {
+  const currentCtx = ctx.value
+  if (!currentCtx || !actor.value || target.id === actor.value || blocked.value) return
+  quickEditController?.abort()
+  const controller = new AbortController()
+  quickEditController = controller
+  bulkError.value = ''
+  try {
+    const pageData = await readAccounts(
+      currentCtx.client,
+      currentCtx.session,
+      target.id,
+      0,
+      AbortSignal.any([currentCtx.signal, controller.signal]),
+    )
+    if (controller.signal.aborted || currentCtx.signal.aborted) return
+    const account = pageData.rows.find((row) => row.id === target.id)
+    if (!account || !editProfileAllowed(currentCtx, account)) {
+      bulkError.value = 'Dieses Konto kann mit deinen aktuellen Rechten nicht bearbeitet werden.'
+      return
+    }
+    quickEditPerson.value = account
+  } catch {
+    if (!controller.signal.aborted && !currentCtx.signal.aborted) {
+      bulkError.value = 'Kontodaten konnten nicht geladen werden.'
+    }
+  }
+}
+
+function onQuickEditSaved(message?: string) {
+  quickEditPerson.value = undefined
+  onSavedNotice(message ?? 'Kontoprofil gespeichert.')
+}
+
 function startBulkDelete() {
   if (!canDeleteAccounts.value || !selectedIds.value.length || blocked.value) return
   const idSet = new Set(selectedIds.value)
-  const targets = sortedRows.value.filter((person) => idSet.has(person.id) && person.id !== actor.value)
+  const targets = sortedRows.value.filter(
+    (person) => idSet.has(person.id) && person.id !== actor.value && !isHigherPrivilegeTarget(person),
+  )
   if (!targets.length) return
   deletingAccount.value = undefined
   deleteTotal.value = targets.length
@@ -587,6 +637,7 @@ async function confirmBulkRole() {
       @activate="activate"
       @resend="resend"
       @toggle-edit="editing = $event"
+      @edit-profile="openQuickEditProfile"
       @delete-account="((deleteQueue = []), (deletingAccount = $event))"
       @busy="roleBusy = $event"
       @saved="onSavedNotice()"
@@ -722,5 +773,22 @@ async function confirmBulkRole() {
       @skip="skipDeleteQueue"
       @deleted="onDialogDeleted"
     />
+    <Dialog
+      v-if="ctx && quickEditPerson"
+      :open="true"
+      title="Kontoprofil bearbeiten"
+      description="Profilangaben, Kontaktdaten, Kurzprofil, Sprachen und Zeitzone dieses Kontos anpassen."
+      class="max-h-[92dvh] w-[min(42rem,calc(100%-2rem))]"
+      @update:open="!$event && !quickEditBusy && (quickEditPerson = undefined)"
+    >
+      <PeopleManaged
+        :ctx="ctx"
+        :person="quickEditPerson"
+        in-dialog
+        @busy="quickEditBusy = $event"
+        @saved="onQuickEditSaved"
+        @cancel="quickEditPerson = undefined"
+      />
+    </Dialog>
   </Card>
 </template>

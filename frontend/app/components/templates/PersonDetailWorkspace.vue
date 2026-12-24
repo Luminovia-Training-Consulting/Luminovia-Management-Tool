@@ -141,17 +141,30 @@ const profileCertificates = computed<ProfileDocumentRef[]>(() => {
   )
 })
 
+const canShowAccountEvidence = computed(() =>
+  Boolean(ctx.value && accountPerson.value && evidenceAllowed(ctx.value, accountPerson.value)),
+)
+const canEditProfile = computed(() =>
+  Boolean(ctx.value && accountPerson.value && editProfileAllowed(ctx.value, accountPerson.value)),
+)
+const canDeleteThisAccount = computed(() => {
+  if (!canDeleteAccount.value || isSelf.value || !user.value) return false
+  const targetRoles = accountPerson.value?.account?.roles
+  if (!targetRoles || ctx.value?.roles.some((role) => role === 'admin' || role === 'owner')) return true
+  return !targetRoles.some((role) => role === 'admin' || role === 'owner' || role === 'management')
+})
+
 const manageItems = computed<MenuActionItem[]>(() => {
   if (!permissions.value.includes('users.manage') || !user.value) return []
   const items: MenuActionItem[] = []
-  if (ctx.value && accountPerson.value && editProfileAllowed(ctx.value, accountPerson.value)) {
+  if (canEditProfile.value) {
     items.push({ key: 'profile', label: 'Kontoprofil bearbeiten', icon: Pencil })
   }
   if (permissions.value.includes('contracts.manage')) {
     items.push({ key: 'contracts', label: 'Verträge verwalten', icon: FileSignature })
   }
   items.push({ key: 'account', label: 'Konto & Rollen verwalten', icon: UserCog })
-  if (canDeleteAccount.value && !isSelf.value) {
+  if (canDeleteThisAccount.value) {
     items.push({
       key: 'delete',
       label: 'Account endgültig löschen',
@@ -225,12 +238,7 @@ watch(
             void readAccounts(client, nextCtx.session, targetId, 0, controller.signal)
               .then((page) => {
                 const account = page.rows.find((row) => row.id === targetId)
-                if (
-                  account &&
-                  !controller.signal.aborted &&
-                  ctx.value === updatedCtx &&
-                  evidenceAllowed(updatedCtx, account)
-                ) {
+                if (account && !controller.signal.aborted && ctx.value === updatedCtx) {
                   accountPerson.value = account
                 }
               })
@@ -238,7 +246,10 @@ watch(
                 // Without account access the read-only profile view stays in place.
               })
           }
-          if (roles.some((role) => role === 'admin' || role === 'owner' || role === 'management')) {
+          if (
+            permissions.value.includes('users.roles.manage') ||
+            roles.some((role) => role === 'admin' || role === 'owner' || role === 'management')
+          ) {
             void deletionAccess(updatedCtx)
               .then((info) => {
                 if (!controller.signal.aborted && ctx.value === updatedCtx) {
@@ -448,6 +459,28 @@ function onAccountDeleted() {
             Nachricht senden
           </NuxtLink>
         </Button>
+        <Button
+          v-if="canEditProfile"
+          type="button"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          @click="profileDialogOpen = true"
+        >
+          <Pencil class="size-4" aria-hidden="true" />
+          Profil bearbeiten
+        </Button>
+        <Button
+          v-if="canDeleteThisAccount"
+          type="button"
+          variant="destructive"
+          size="sm"
+          shape="pill"
+          @click="deleteDialogOpen = true"
+        >
+          <Trash2 class="size-4" aria-hidden="true" />
+          Account löschen
+        </Button>
         <DropdownMenu v-if="manageItems.length" :items="manageItems" @select="onManageSelect">
           <template #trigger>
             <Button variant="outline" size="sm" shape="pill" aria-label="Verwalten">
@@ -475,7 +508,7 @@ function onAccountDeleted() {
         @loaded="onLoaded"
       />
     </Card>
-    <div v-if="loadedDetails && !accountPerson" class="grid min-w-0 gap-4 md:grid-cols-2">
+    <div v-if="loadedDetails && !canShowAccountEvidence" class="grid min-w-0 gap-4 md:grid-cols-2">
       <Card accent="mint" class="grid min-w-0 content-start gap-3 rounded-2xl p-5">
         <h3 class="font-display font-semibold">Lebenslauf</h3>
         <div v-if="loadedDetails.cv" class="flex min-w-0 flex-wrap items-center justify-between gap-3">
@@ -527,7 +560,11 @@ function onAccountDeleted() {
         Download fehlgeschlagen. Öffne das Profil erneut.
       </Alert>
     </div>
-    <Card v-if="accountPerson" accent="mint" class="overflow-hidden rounded-2xl p-0">
+    <Card
+      v-if="canShowAccountEvidence && accountPerson"
+      accent="mint"
+      class="overflow-hidden rounded-2xl p-0"
+    >
       <div class="border-b border-hairline px-5 py-4">
         <h3 class="font-display font-semibold">Dokumente &amp; Qualifikationsnachweise</h3>
       </div>
@@ -640,13 +677,14 @@ function onAccountDeleted() {
       v-if="accountPerson && profileDialogOpen"
       :open="profileDialogOpen"
       title="Kontoprofil bearbeiten"
-      description="Anzeigename, Sprache und Zeitzone dieses Kontos anpassen."
+      description="Profilangaben, Kontaktdaten, Kurzprofil, Sprachen und Zeitzone dieses Kontos anpassen."
       class="w-[min(42rem,calc(100%-2rem))]"
       @update:open="onProfileDialogToggle"
     >
       <PeopleManaged
         :ctx="ctx"
         :person="accountPerson"
+        in-dialog
         @busy="profileBusy = $event"
         @saved="onProfileSaved"
         @cancel="profileDialogOpen = false"

@@ -20,7 +20,14 @@ export function portalClient(url: unknown, key: unknown): SupabaseClient | null 
       const claims = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')))
       if (claims?.role !== 'anon') return null
     }
+    const timeoutMs = 45_000
+    const timedFetch: typeof fetch = (input, init) => {
+      const timeout = AbortSignal.timeout(timeoutMs)
+      const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout
+      return fetch(input, { ...init, signal })
+    }
     return createClient(endpoint.href, key, {
+      global: { fetch: timedFetch },
       auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     })
   } catch {

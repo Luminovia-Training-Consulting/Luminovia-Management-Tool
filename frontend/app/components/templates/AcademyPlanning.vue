@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { DateTime } from 'luxon'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
@@ -44,27 +45,31 @@ const { value, status, reload, save, warning, notice, busy } = useCourseQuery(
 const candidate = computed(() =>
   value.value?.kind === 'assignment' ? value.value.rows.find((item) => item.id === target.value) : undefined,
 )
-watch(value, (item) => {
-  invalid.value = confirm.value = false
-  reason.value = target.value = ''
-  edit.value = undefined
-  if (item?.kind === 'publication') capacity.value = String(item.current?.capacity ?? '')
-  if (item?.kind === 'schedule' && item.current) {
-    const schedule = item.current
-    const clock = (iso: string) =>
-      DateTime.fromISO(iso, { zone: schedule.time_zone }).toFormat("yyyy-MM-dd'T'HH:mm")
-    edit.value = {
-      zone: schedule.time_zone,
-      venue: schedule.venue,
-      delivery: schedule.delivery_type,
-      slots: schedule.sessions.map((original) => ({
-        original,
-        start: clock(original.starts_at),
-        end: clock(original.ends_at),
-      })),
+watch(
+  value,
+  (item) => {
+    invalid.value = confirm.value = false
+    reason.value = target.value = ''
+    edit.value = undefined
+    if (item?.kind === 'publication') capacity.value = String(item.current?.capacity ?? '')
+    if (item?.kind === 'schedule' && item.current) {
+      const schedule = item.current
+      const clock = (iso: string) =>
+        DateTime.fromISO(iso, { zone: schedule.time_zone }).toFormat("yyyy-MM-dd'T'HH:mm")
+      edit.value = {
+        zone: schedule.time_zone,
+        venue: schedule.venue,
+        delivery: schedule.delivery_type,
+        slots: schedule.sessions.map((original) => ({
+          original,
+          start: clock(original.starts_at),
+          end: clock(original.ends_at),
+        })),
+      }
     }
-  }
-})
+  },
+  { immediate: true },
+)
 function close() {
   if (!busy.value) {
     mode.value = undefined
@@ -158,7 +163,7 @@ async function submit() {
           >
         </form>
       </template>
-      <AsyncState v-else-if="!value.current" state="denied" />
+      <AsyncState v-else-if="!value.current" state="denied" @retry="reload" />
       <template v-else-if="value.kind === 'publication'">
         <p>
           {{
@@ -206,6 +211,12 @@ async function submit() {
         </p>
         <Button type="submit">Termine speichern</Button>
       </form>
+      <div v-else-if="value.kind === 'schedule'" class="grid gap-3">
+        <Alert tone="warning" role="alert">
+          Die Termindaten konnten nicht initialisiert werden. Bitte lade den aktuellen Stand neu.
+        </Alert>
+        <Button variant="outline" class="justify-self-start" @click="reload">Neu laden</Button>
+      </div>
       <Button v-if="confirm" variant="ghost" @click="confirm = false">Zurück</Button>
     </fieldset>
   </Dialog>

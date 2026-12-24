@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { navigateTo } from '#app'
+import { Trash2, UserPen } from 'lucide-vue-next'
 import PeopleRow from '~/components/molecules/PeopleRow.vue'
 import PeopleRowActions from '~/components/organisms/PeopleRowActions.vue'
 import PeopleAccountExtras from '~/components/templates/PeopleAccountExtras.vue'
+import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import { apiAllowed, editProfileAllowed } from '~/lib/managed-account'
 import { activationAllowed, evidenceAllowed, type PeopleContext } from '~/lib/people-details'
@@ -10,7 +12,7 @@ import { canResend, type Person, type SendResult } from '~/lib/people-directory'
 import { canEditRoles } from '~/lib/people-management'
 import { canManageTakeover } from '~/lib/takeover'
 
-defineProps<{
+const props = defineProps<{
   rows: Person[]
   ctx?: PeopleContext
   inspect: boolean
@@ -28,16 +30,47 @@ defineProps<{
   status: Record<string, SendResult>
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   toggle: [id: string]
   'toggle-select': [id: string, checked: boolean]
   activate: [person: Person]
   resend: [person: Person]
   'toggle-edit': [key: string]
+  'edit-profile': [person: Person]
   'delete-account': [person: Person]
   busy: [active: boolean]
   saved: []
 }>()
+
+function isHigherPrivilegeTarget(person: Person): boolean {
+  if (!props.ctx || !person.account) return false
+  if (props.ctx.roles.some((role) => role === 'admin' || role === 'owner')) return false
+  return person.account.roles.some((role) => role === 'admin' || role === 'owner' || role === 'management')
+}
+
+function canQuickEdit(person: Person): boolean {
+  if (!props.ctx || !props.actor || person.id === props.actor) return false
+  if (person.account) return editProfileAllowed(props.ctx, person)
+  return (
+    props.permissions.includes('users.manage') &&
+    props.permissions.includes('users.roles.manage') &&
+    props.ctx.roles.some((role) => role === 'admin' || role === 'owner' || role === 'management')
+  )
+}
+
+function canQuickDelete(person: Person): boolean {
+  return Boolean(
+    props.canDeleteAccounts && props.actor && person.id !== props.actor && !isHigherPrivilegeTarget(person),
+  )
+}
+
+function onQuickEdit(person: Person) {
+  if (person.account) {
+    emit('toggle-edit', props.editing === 'profile-' + person.id ? '' : 'profile-' + person.id)
+    return
+  }
+  emit('edit-profile', person)
+}
 
 function openContracts(personId: string) {
   void navigateTo('/admin/contracts?user=' + personId)
@@ -77,6 +110,35 @@ function openContracts(personId: string) {
           @resend="$emit('resend', person)"
         />
       </div>
+      <div
+        v-if="ctx && (canQuickEdit(person) || canQuickDelete(person))"
+        class="flex flex-wrap items-center gap-2 px-5 pb-3"
+        :class="person.account && !person.account.active ? 'bg-danger/5' : undefined"
+      >
+        <Button
+          v-if="canQuickEdit(person)"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="blocked"
+          @click="onQuickEdit(person)"
+        >
+          <UserPen class="size-3.5" aria-hidden="true" />
+          {{ editing === 'profile-' + person.id ? 'Profil schließen' : 'Bearbeiten' }}
+        </Button>
+        <Button
+          v-if="canQuickDelete(person)"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="border-danger/40 text-danger hover:bg-danger/10 hover:text-danger"
+          :disabled="blocked"
+          @click="$emit('delete-account', person)"
+        >
+          <Trash2 class="size-3.5" aria-hidden="true" />
+          Account löschen
+        </Button>
+      </div>
       <PeopleRowActions
         v-if="person.account && ctx"
         :class="!person.account.active ? 'bg-danger/5' : undefined"
@@ -93,7 +155,7 @@ function openContracts(personId: string) {
           person.account.active &&
           person.account.roles.some((role) => role === 'lecturer' || role === 'senior_lecturer')
         "
-        :can-delete-account="Boolean(canDeleteAccounts && person.id !== actor)"
+        :can-delete-account="canQuickDelete(person)"
         :editing="editing"
         :blocked="blocked"
         @toggle-edit="$emit('toggle-edit', $event)"

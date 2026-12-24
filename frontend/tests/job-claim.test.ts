@@ -182,18 +182,16 @@ describe('Auftragsannahme', () => {
       courseRunId,
     })
 
-    const { ctx: lifecycleCtx } = fixture({
+    const { ctx: lifecycleCtx, rpc: lifecycleRpc } = fixture({
       session_directory: ['admin'],
       job_lifecycle: { claims: [{ lecturer_id: actor, status: 'confirmed', created_at: starts_at }] },
       job_related_navigation: { course_id: courseRunId },
     })
     const staffCtx = { ...lifecycleCtx, permissions: ['jobs.manage'] }
     await expect(inspectOffer(staffCtx, { ...offer, confirmed_count: 1 })).resolves.toMatchObject({
-      state: 'accepted',
-      jobId: id,
-      courseRunId,
-      confirmedAt: starts_at,
+      state: 'restricted',
     })
+    expect(lifecycleRpc.mock.calls.map(([name]) => name)).not.toContain('job_lifecycle')
   })
   it('requests personal changes in pages of 25, using the lookahead solely for pagination', async () => {
     const events = Array.from({ length: 26 }, () => ({

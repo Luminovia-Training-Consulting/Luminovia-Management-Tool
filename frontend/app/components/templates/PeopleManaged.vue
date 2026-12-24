@@ -5,8 +5,7 @@ import { z } from 'zod'
 import { editProfileAllowed, managedProfile, type Managed } from '~/lib/managed-account'
 import type { Person } from '~/lib/people-directory'
 import type { PeopleContext } from '~/lib/people-details'
-import { assertCurrent } from '~/lib/portal-setup'
-import { accessDenied, scopedRpc } from '~/lib/scoped-rpc'
+import { accessDenied, resolveCurrentSession, scopedRpc } from '~/lib/scoped-rpc'
 import { validZone } from '../../../shared/courses/dates'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -268,7 +267,7 @@ async function load() {
     const userId = z.uuid().parse(person.id)
     try {
       const response = await scopedRpc(ctx, 'managed_profile_details', { p_user_id: userId })
-      await assertCurrent(ctx.client, ctx.session)
+      await resolveCurrentSession(ctx.client, ctx.session)
       ctx.signal.throwIfAborted()
       const parsed = managedDetailsSchema.parse(response)
       if (parsed.id !== userId) throw new Error('person_mismatch')
@@ -342,7 +341,7 @@ async function save() {
         p_user_id: userId,
         p_payload: payload,
       })
-      await assertCurrent(ctx.client, ctx.session)
+      await resolveCurrentSession(ctx.client, ctx.session)
       ctx.signal.throwIfAborted()
       const saved = managedDetailsSchema.parse(response)
       if (saved.id !== userId) throw new Error('person_mismatch')

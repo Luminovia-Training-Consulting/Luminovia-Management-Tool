@@ -70,12 +70,6 @@ pub(super) async fn upcoming(
             .expr(Expr::col(("c", "job_id")).cast_as("text"))
             .columns([("c", "title"), ("c", "time_zone")])
             .from_as(("private", "discovery_assignment"), "c")
-            .join_as(
-                sea_query::JoinType::InnerJoin,
-                ("private", "reader_customer_jobs"),
-                "j",
-                Expr::col(("j", "id")).equals(("c", "job_id")),
-            )
             .and_where(Expr::exists(future))
             .order_by(("c", "created_at"), Order::Desc)
             .order_by(("c", "id"), Order::Desc)

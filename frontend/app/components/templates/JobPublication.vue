@@ -30,9 +30,14 @@ const audience = ref('marketplace'),
   search = ref('')
 const choices = shallowRef<Person[]>([]),
   people = shallowRef<Person[]>([])
+const candidatesLoading = ref(false),
+  candidatesLoaded = ref(false)
 const review = shallowRef<Action>(),
   invalid = ref(false)
 const restricted = computed(() => audience.value !== 'marketplace')
+const availableChoices = computed(() =>
+  choices.value.filter((p) => !people.value.some((item) => item.id === p.id)),
+)
 const names = computed(() => people.value.map((p) => p.name).join(', '))
 const canSchedule = computed(
   () => data.value?.can_schedule && data.value.state !== 'active' && data.value.state !== 'scheduled',
@@ -40,16 +45,25 @@ const canSchedule = computed(
 watch(data, () => {
   people.value = []
   choices.value = []
+  candidatesLoading.value = false
+  candidatesLoaded.value = false
   search.value = opens.value = until.value = ''
   review.value = undefined
   invalid.value = false
   audience.value = 'marketplace'
 })
 function lookup() {
+  candidatesLoading.value = true
+  candidatesLoaded.value = false
   void run(
     (rpc) => publicationPeople(rpc, props.job, search.value),
-    (result) => (choices.value = result),
-  )
+    (result) => {
+      choices.value = result
+      candidatesLoaded.value = true
+    },
+  ).finally(() => {
+    candidatesLoading.value = false
+  })
 }
 watch(restricted, (yes) => {
   if (yes && data.value) lookup()
@@ -159,11 +173,17 @@ function submit() {
                   maxlength="120"
                   @keydown.enter.prevent="lookup"
               /></label>
-              <Button variant="outline" @click="lookup">Personen suchen</Button>
-              <div class="max-h-40 space-y-1 overflow-auto">
+              <Button variant="outline" :disabled="busy || candidatesLoading" @click="lookup">{{
+                candidatesLoading ? 'Suche läuft …' : 'Personen suchen'
+              }}</Button>
+              <p v-if="candidatesLoading" role="status" class="text-xs text-muted-foreground">
+                Kandidaten werden geladen …
+              </p>
+              <div v-else-if="availableChoices.length" class="max-h-40 space-y-1 overflow-auto">
                 <Button
-                  v-for="person in choices.filter((p) => !people.some((item) => item.id === p.id))"
+                  v-for="person in availableChoices"
                   :key="person.id"
+                  type="button"
                   class="w-full justify-start"
                   size="sm"
                   variant="outline"
@@ -172,6 +192,13 @@ function submit() {
                   ><span class="truncate">+ {{ person.name }}</span></Button
                 >
               </div>
+              <p v-else-if="candidatesLoaded" class="text-xs text-muted-foreground">
+                {{
+                  choices.length
+                    ? 'Alle gefundenen Lehrkräfte sind bereits ausgewählt.'
+                    : 'Keine passenden Lehrkräfte gefunden.'
+                }}
+              </p>
               <strong>Auswahl · {{ people.length }}/40</strong>
               <Button
                 v-for="person in people"

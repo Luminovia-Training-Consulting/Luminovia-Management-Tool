@@ -28,7 +28,7 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
         :side-offset="props.sideOffset"
         :class="
           cn(
-            'z-50 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-hairline bg-elevated p-4 text-sm text-foreground shadow-lg focus:outline-none',
+            'z-60 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-hairline bg-elevated p-4 text-sm text-foreground shadow-lg focus:outline-none',
             props.class,
           )
         "

@@ -6,6 +6,8 @@ import {
   NO_COMPANY_VALUE,
   type Destination,
   type ExchangeAssignee,
+  type ExchangeAudience,
+  type ExchangeMeetingDraft,
   type ReviewRow,
   type RowState,
 } from '~/lib/exchange-review'
@@ -15,6 +17,7 @@ import Card from '~/components/ui/Card.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
+import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
 
@@ -39,6 +42,9 @@ const copy = defineModel<boolean>('copy', { required: true })
 const emit = defineEmits<{
   'update:companyOverride': [value: string]
   'update:assignee': [value: ExchangeAssignee | null]
+  'update:audience': [value: ExchangeAudience]
+  'update:requiresContract': [value: boolean]
+  'update:meetingLink': [value: ExchangeMeetingDraft]
   loadLecturers: []
   preview: [key: string]
 }>()
@@ -56,6 +62,20 @@ function onAssigneeChange(value: string) {
   }
   const found = lecturerOptions.value.find((person) => person.id === value)
   if (found) emit('update:assignee', { id: found.id, display_name: found.display_name })
+}
+
+function onAudienceChange(value: string | undefined) {
+  if (value === 'company' || value === 'marketplace') {
+    emit('update:audience', value)
+  }
+}
+
+function onMeetingUrlChange(value: string | undefined) {
+  emit('update:meetingLink', { url: value ?? '', companyPlatform: false })
+}
+
+function onCompanyPlatformChange(checked: boolean) {
+  emit('update:meetingLink', { url: checked ? '' : (props.row.meetingUrl ?? ''), companyPlatform: checked })
 }
 </script>
 <template>
@@ -181,6 +201,31 @@ function onAssigneeChange(value: string) {
         {{ row.publishHint }}
       </p>
       <div
+        v-if="staff && row.needsMeeting && reviewed && enabled"
+        class="grid gap-2 rounded-md border border-hairline/80 p-3 text-sm"
+      >
+        <p class="font-medium">Online-Zugang (für direkte Veröffentlichung/Zuweisung)</p>
+        <Checkbox
+          :model-value="Boolean(row.companyPlatform)"
+          :disabled="locked"
+          @update:model-value="onCompanyPlatformChange(Boolean($event))"
+        >
+          Firmenplattform (externer Zugang)
+        </Checkbox>
+        <FieldLabel v-if="!row.companyPlatform" label="Meeting-Link (HTTPS)">
+          <Input
+            :model-value="row.meetingUrl ?? ''"
+            type="url"
+            placeholder="https://teams.microsoft.com/..."
+            :disabled="locked"
+            @update:model-value="onMeetingUrlChange"
+          />
+        </FieldLabel>
+        <p v-if="!row.companyPlatform && row.meetingUrl && !row.meetingReady" class="text-xs text-danger">
+          Bitte eine gültige HTTPS-Meeting-URL eingeben oder „Firmenplattform“ wählen.
+        </p>
+      </div>
+      <div
         v-if="row.matches.length || row.parallel"
         class="space-y-1 rounded-md border border-hairline/80 p-3 text-sm"
       >
@@ -201,16 +246,46 @@ function onAssigneeChange(value: string) {
           >Aktion
           <Select v-model="action" :disabled="locked">
             <option value="skip">Überspringen</option>
-            <option v-if="!row.requiredAssignment" value="draft">
+            <option v-if="!row.requiredAssignment" value="template">Als Vorlage übernehmen</option>
+            <option v-if="row.hasRun && !row.requiredAssignment" value="draft">
               {{ staff ? 'Als Entwurf übernehmen' : row.offer ? 'Anfrage einreichen' : 'Kurs übernehmen' }}
             </option>
-            <option v-if="staff && row.canPublish" value="publish">Auftrag veröffentlichen</option>
+            <option v-if="staff && row.canPublish" value="publish">
+              {{
+                row.effectiveAudience === 'marketplace'
+                  ? 'In Stellenbörse veröffentlichen'
+                  : 'Im Unternehmens-Pool veröffentlichen'
+              }}
+            </option>
             <option v-if="staff && row.canAssign && row.effectiveAssigneeName" value="assign">
               Verbindlich zuweisen an {{ row.effectiveAssigneeName }}
             </option>
           </Select>
         </label>
-        <div v-if="staff && row.canAssign" class="grid min-w-0 gap-1.5">
+        <div
+          v-if="staff && row.canChangeAudience && action !== 'template' && action !== 'skip'"
+          class="grid min-w-0 gap-1.5"
+        >
+          <FieldLabel label="Kanal">
+            <Select
+              :model-value="row.effectiveAudience ?? 'company'"
+              :disabled="locked"
+              @update:model-value="onAudienceChange"
+            >
+              <option value="company">Unternehmens-Pool</option>
+              <option value="marketplace">Stellenbörse</option>
+            </Select>
+          </FieldLabel>
+          <Checkbox
+            v-if="row.effectiveAudience === 'marketplace'"
+            :model-value="Boolean(row.effectiveRequiresContract)"
+            :disabled="locked"
+            @update:model-value="$emit('update:requiresContract', Boolean($event))"
+          >
+            Vertrag erforderlich
+          </Checkbox>
+        </div>
+        <div v-if="staff && row.canAssign" class="grid min-w-0 gap-1.5 sm:col-span-2">
           <FieldLabel label="Dozent für Zuweisung">
             <Select
               :model-value="row.selectedAssignee?.id ?? ''"
@@ -247,7 +322,9 @@ function onAssigneeChange(value: string) {
         "
         class="text-xs text-muted-foreground"
       >
-        Beim Import wird automatisch ein verknüpfter Unternehmensauftrag angelegt.
+        Beim Import wird automatisch ein verknüpfter
+        {{ row.effectiveAudience === 'marketplace' ? 'Stellenbörsen-Auftrag' : 'Unternehmensauftrag' }}
+        angelegt.
       </p>
       <TransferDiagnostic v-if="state?.issue" :issue="state.issue" :request="state.requestId" />
     </template>

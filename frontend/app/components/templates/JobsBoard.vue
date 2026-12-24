@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
-import { ArrowLeft, Bookmark, Copy, Download, FolderOpen, Sparkles } from 'lucide-vue-next'
+import {
+  Archive,
+  ArrowLeft,
+  Bookmark,
+  Copy,
+  Download,
+  FolderOpen,
+  Pencil,
+  Sparkles,
+  Trash2,
+} from 'lucide-vue-next'
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { z } from 'zod'
@@ -18,6 +28,9 @@ const CompanyLecturerDecisionsList = defineAsyncComponent(
 )
 const JobBriefing = defineAsyncComponent(() => import('~/components/templates/JobBriefing.vue'))
 const JobCommission = defineAsyncComponent(() => import('~/components/templates/JobCommission.vue'))
+const JobDirectEditDialog = defineAsyncComponent(
+  () => import('~/components/templates/JobDirectEditDialog.vue'),
+)
 const JobLinks = defineAsyncComponent(() => import('~/components/templates/JobLinks.vue'))
 const JobPublication = defineAsyncComponent(() => import('~/components/templates/JobPublication.vue'))
 const JobRequirements = defineAsyncComponent(() => import('~/components/templates/JobRequirements.vue'))
@@ -41,11 +54,11 @@ import { useLecturerDecisions } from '~/composables/useLecturerDecisions'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedAction } from '~/composables/useScopedAction'
-import { useSessionRoles } from '~/composables/useSessionRoles'
 import { membershipCompanies } from '~/lib/company-contracts'
 import { downloadCsv } from '~/lib/csv-export'
 import { downloadDocument } from '~/lib/document-download'
 import { acceptedFiles, uploadDocument, uploadFailure } from '~/lib/document-upload'
+import { deletionAccess } from '~/lib/entity-removal'
 import { scopes, type LibraryFile } from '~/lib/files'
 import {
   cancelReplacement,
@@ -223,6 +236,8 @@ function withdrawReplacement(offer: ReplacementOffer) {
 const {
   permissions,
   capabilities,
+  sessionRoles: roles,
+  sessionRolesLoaded: rolesLoaded,
   selected,
   inspectorOpen,
   search,
@@ -330,10 +345,117 @@ async function loadOfferDelivery(jobId: string) {
   }
 }
 
+const editOpen = ref(false)
+const archiveOpen = ref(false)
+const archiving = ref(false)
+const archiveError = ref('')
+const canDeleteJob = ref(false)
 const duplicating = ref(false)
 const duplicateNotice = ref('')
 const duplicateError = ref('')
 let duplicateAbort: AbortController | undefined
+let archiveAbort: AbortController | undefined
+let accessAbort: AbortController | undefined
+
+const canEditJob = computed(
+  () =>
+    Boolean(detail.value) &&
+    permissions.value.includes('jobs.manage') &&
+    !detail.value?.dispatch_only &&
+    detail.value?.status !== 'archived',
+)
+const canArchiveJob = computed(
+  () =>
+    Boolean(detail.value) &&
+    permissions.value.includes('jobs.manage') &&
+    !detail.value?.dispatch_only &&
+    detail.value?.confirmed_count === 0 &&
+    detail.value?.status !== 'archived',
+)
+
+watch(
+  [
+    () => Boolean(detail.value),
+    () => permissions.value.includes('jobs.manage'),
+    () => capabilities.value?.edition === 'internal',
+    () => authSession.value?.user.id,
+  ],
+  async ([hasDetail, canManage, isInternal]) => {
+    accessAbort?.abort()
+    accessAbort = undefined
+    canDeleteJob.value = false
+    if (!hasDetail || !canManage || !isInternal || !deletionCtx.value) return
+    const controller = new AbortController()
+    accessAbort = controller
+    const signal = AbortSignal.any([deletionAbort.signal, controller.signal])
+    try {
+      const access = await deletionAccess({ ...deletionCtx.value, signal })
+      if (!signal.aborted) canDeleteJob.value = access.kinds.includes('job')
+    } catch {
+      if (!signal.aborted) canDeleteJob.value = false
+    }
+  },
+  { immediate: true },
+)
+
+function onJobEdited() {
+  duplicateNotice.value = 'Auftrag gespeichert.'
+  duplicateError.value = ''
+  invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
+  reload()
+}
+
+async function confirmArchiveJob() {
+  const job = detail.value
+  const currentSession = authSession.value
+  if (!portal || !currentSession || !job || !canArchiveJob.value || archiving.value) return
+  archiveAbort?.abort()
+  const controller = new AbortController()
+  archiveAbort = controller
+  archiving.value = true
+  archiveError.value = ''
+  duplicateNotice.value = ''
+  duplicateError.value = ''
+  try {
+    const rawLifecycle = await sessionRequest(
+      portal,
+      currentSession,
+      'job_lifecycle',
+      { p_job_id: job.id },
+      controller.signal,
+    )
+    const lifecycle = duplicateLifecycleSchema.parse(rawLifecycle)
+    const receipt = await sessionRequest(
+      portal,
+      currentSession,
+      'manage_job_offer',
+      {
+        p_job_id: job.id,
+        p_expected_version: lifecycle.version,
+        p_action: 'archived',
+        p_payload: {},
+        p_request_id: crypto.randomUUID(),
+      },
+      controller.signal,
+    )
+    if (receipt !== job.id) throw new Error('archive_conflict')
+    if (controller.signal.aborted) return
+    archiveOpen.value = false
+    duplicateNotice.value = 'Auftrag archiviert.'
+    invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
+    reload()
+  } catch {
+    if (!controller.signal.aborted) {
+      archiveError.value = 'Auftrag konnte nicht archiviert werden. Bitte Stand neu laden.'
+    }
+  } finally {
+    if (archiveAbort === controller) {
+      archiveAbort = undefined
+      archiving.value = false
+    }
+  }
+}
+
 async function duplicateCurrentJob() {
   const job = detail.value
   const currentSession = authSession.value
@@ -393,7 +515,6 @@ function openFromHub(id: string) {
   select(id)
 }
 
-const { roles, loaded: rolesLoaded } = useSessionRoles(() => inspectorOpen.value)
 const isCompanyViewer = computed(
   () =>
     !permissions.value.includes('jobs.manage') &&
@@ -438,6 +559,8 @@ onScopeDispose(() => {
   companyAbort?.abort()
   deliveryAbort?.abort()
   duplicateAbort?.abort()
+  archiveAbort?.abort()
+  accessAbort?.abort()
 })
 
 const {
@@ -470,10 +593,17 @@ function resetJobFiles() {
   uploadAbort?.abort()
   downloadAbort?.abort()
   deliveryAbort?.abort()
+  archiveAbort?.abort()
   filesAbort = undefined
   uploadAbort = undefined
   downloadAbort = undefined
   deliveryAbort = undefined
+  archiveAbort = undefined
+  editOpen.value = false
+  archiveOpen.value = false
+  archiving.value = false
+  archiveError.value = ''
+  deletionOpen.value = false
   offerDelivery.value = undefined
   offerDeliveryLoading.value = false
   offerDeliveryError.value = false
@@ -744,21 +874,88 @@ watch(inspectorOpen, (open, wasOpen) => {
           <ArrowLeft aria-hidden="true" />
           Zurück zur Übersicht
         </Button>
-        <Button
-          v-if="detail && permissions.includes('jobs.manage')"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          :disabled="duplicating"
-          @click="duplicateCurrentJob"
-        >
-          <Copy class="size-3.5" aria-hidden="true" />
-          {{ duplicating ? 'Wird dupliziert …' : 'Duplizieren' }}
-        </Button>
+        <div v-if="detail && permissions.includes('jobs.manage')" class="flex flex-wrap items-center gap-2">
+          <Button v-if="canEditJob" variant="outline" size="sm" shape="pill" @click="editOpen = true">
+            <Pencil class="size-3.5" aria-hidden="true" />
+            Bearbeiten
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="duplicating"
+            @click="duplicateCurrentJob"
+          >
+            <Copy class="size-3.5" aria-hidden="true" />
+            {{ duplicating ? 'Wird dupliziert …' : 'Duplizieren' }}
+          </Button>
+          <Button
+            v-if="canArchiveJob"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="archiving"
+            @click="archiveOpen = true"
+          >
+            <Archive class="size-3.5" aria-hidden="true" />
+            Archivieren
+          </Button>
+          <Button
+            v-if="canDeleteJob && deletionCtx"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            class="text-danger hover:border-danger/60 hover:bg-danger/10"
+            @click="deletionOpen = true"
+          >
+            <Trash2 class="size-3.5" aria-hidden="true" />
+            Auftrag löschen
+          </Button>
+        </div>
       </div>
       <Alert v-if="duplicateNotice" tone="success">{{ duplicateNotice }}</Alert>
       <Alert v-if="duplicateError" tone="destructive">{{ duplicateError }}</Alert>
       <template v-if="detail">
+        <JobDirectEditDialog
+          v-if="editOpen"
+          :open="editOpen"
+          :job-id="detail.id"
+          :job-title="detail.title"
+          @update:open="editOpen = $event"
+          @saved="onJobEdited"
+        />
+        <Dialog
+          :open="archiveOpen"
+          title="Auftrag archivieren"
+          :description="detail.title"
+          @update:open="!$event && !archiving && (archiveOpen = false)"
+        >
+          <div class="grid gap-3 text-sm">
+            <p>
+              Dieser ungebuchte Auftrag wird archiviert und ist danach nicht mehr im aktiven Auftragsangebot
+              sichtbar.
+            </p>
+            <Alert v-if="archiveError" tone="destructive">{{ archiveError }}</Alert>
+          </div>
+          <template #footer>
+            <div class="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" :disabled="archiving" @click="archiveOpen = false">Abbrechen</Button>
+              <Button :disabled="archiving" @click="confirmArchiveJob">
+                {{ archiving ? 'Wird archiviert …' : 'Archivieren bestätigen' }}
+              </Button>
+            </div>
+          </template>
+        </Dialog>
+        <PermanentDeletionDialog
+          v-if="deletionOpen && deletionCtx"
+          :open="deletionOpen"
+          :ctx="deletionCtx"
+          kind="job"
+          :target-id="detail.id"
+          :target-label="detail.title || 'Auftrag'"
+          @update:open="deletionOpen = $event"
+          @deleted="onJobDeleted"
+        />
         <header
           class="grid gap-4 rounded-3xl border border-hairline/90 bg-linear-to-br from-primary/15 via-card to-card p-6 shadow-xs sm:p-8"
         >
@@ -816,25 +1013,6 @@ watch(inspectorOpen, (open, wasOpen) => {
           >
             <h3 class="font-display text-lg font-bold tracking-tight">Weitere Bereiche</h3>
             <JobStaffing :key="detail.id" :job="detail" @changed="staffingChanged" />
-            <template
-              v-if="
-                permissions.includes('jobs.manage') && capabilities?.edition === 'internal' && deletionCtx
-              "
-            >
-              <Button variant="outline" class="justify-self-start text-danger" @click="deletionOpen = true">
-                Auftrag endgültig löschen
-              </Button>
-              <PermanentDeletionDialog
-                v-if="deletionOpen"
-                :open="deletionOpen"
-                :ctx="deletionCtx"
-                kind="job"
-                :target-id="detail.id"
-                :target-label="detail.title || 'Auftrag'"
-                @update:open="deletionOpen = $event"
-                @deleted="onJobDeleted"
-              />
-            </template>
             <template v-if="!detail.dispatch_only">
               <CompanyLecturerDecisionsList
                 v-if="isCompanyViewer"

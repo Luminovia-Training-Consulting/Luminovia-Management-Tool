@@ -9,6 +9,8 @@ import type {
   Destination,
   ExchangeAction,
   ExchangeAssignee,
+  ExchangeAudience,
+  ExchangeMeetingDraft,
   ReviewRow,
   RowState,
 } from '~/lib/exchange-review'
@@ -38,6 +40,7 @@ const props = defineProps<{
   actions: Record<string, string>
   copies: Record<string, boolean>
   lecturers: ExchangeLecturerCandidate[]
+  lecturersByCompany?: Record<string, ExchangeLecturerCandidate[]>
   lecturersBusy: boolean
   lecturersLoaded: boolean
   lecturersIssue?: ExchangeDiagnostic
@@ -46,12 +49,16 @@ const props = defineProps<{
   showCommit: boolean
   committing: boolean
   commitCount: number
+  complete?: number
   busy: boolean
   hasPlan: boolean
 }>()
 
 const approved = defineModel<boolean>('approved', { required: true })
 const bulkAction = defineModel<ExchangeAction>('bulkAction', { required: true })
+const bulkAudience = defineModel<ExchangeAudience>('bulkAudience', { required: true })
+const bulkRequiresContract = defineModel<boolean>('bulkRequiresContract', { required: true })
+const bulkCompany = defineModel<string>('bulkCompany', { required: true })
 const lecturerSearch = defineModel<string>('lecturerSearch', { required: true })
 const lecturerRosterOnly = defineModel<boolean>('lecturerRosterOnly', { required: true })
 
@@ -60,9 +67,15 @@ const emit = defineEmits<{
   updateCopy: [key: string, value: boolean]
   updateCompany: [key: string, value: string]
   updateAssignee: [key: string, value: ExchangeAssignee | null]
+  updateAudience: [key: string, value: ExchangeAudience]
+  updateRequiresContract: [key: string, value: boolean]
+  updateMeetingLink: [key: string, value: ExchangeMeetingDraft]
   updateBulkAssignee: [value: ExchangeAssignee | null]
   applyBulkAssignee: [targetKeys?: ReadonlySet<string>]
-  applyBulkAction: []
+  applyBulkAction: [targetKeys?: ReadonlySet<string>]
+  applyBulkCompany: [companyId: string, targetKeys?: ReadonlySet<string>]
+  applyCopyDuplicates: [copyFlag: boolean, targetKeys?: ReadonlySet<string>]
+  applyBulkAudience: [audience: ExchangeAudience, requiresContract: boolean, targetKeys?: ReadonlySet<string>]
   searchLecturers: []
   preview: [key: string]
   apply: []
@@ -134,12 +147,37 @@ const hasAssignableRows = computed(() =>
       props.enabledKeys.has(row.key) && props.outcomes[row.key]?.status !== 'imported' && row.canAssign,
   ),
 )
+const hasAudienceEditableRows = computed(() =>
+  props.rows.some(
+    (row) =>
+      props.enabledKeys.has(row.key) &&
+      props.outcomes[row.key]?.status !== 'imported' &&
+      row.canChangeAudience,
+  ),
+)
+const duplicateCount = computed(
+  () =>
+    props.rows.filter(
+      (row) =>
+        props.enabledKeys.has(row.key) &&
+        props.outcomes[row.key]?.status !== 'imported' &&
+        (row.matches.length > 0 || Boolean(row.parallel)) &&
+        (!selectedKeys.value.length || selectedSet.value.has(row.key)),
+    ).length,
+)
 const bulkLecturerOptions = computed(() => {
   const chosen = props.bulkAssignee
   if (!chosen || props.lecturers.some((person) => person.id === chosen.id)) return props.lecturers
   return [{ id: chosen.id, display_name: chosen.display_name }, ...props.lecturers]
 })
 const activeFeedback = computed(() => localFeedback.value || props.bulkFeedback)
+
+function lecturersForRow(row: ReviewRow): ExchangeLecturerCandidate[] {
+  if (lecturerRosterOnly.value && row.companyId && props.lecturersByCompany?.[row.companyId]) {
+    return props.lecturersByCompany[row.companyId]!
+  }
+  return props.lecturers
+}
 
 function toggleRowSelection(key: string, checked: boolean) {
   selectedKeys.value = checked
@@ -174,11 +212,28 @@ function exportReviewCsv() {
   if (!list.length) return
   downloadCsv(
     selectedKeys.value.length ? 'luminovia-import-pruefung-auswahl.csv' : 'luminovia-import-pruefung.csv',
-    ['Titel', 'Datei', 'Unternehmen', 'Dozent', 'Aktion', 'Bereit', 'Hinweise', 'Ergebnis', 'Diagnose'],
+    [
+      'Titel',
+      'Datei',
+      'Unternehmen',
+      'Kanal',
+      'Dozent',
+      'Aktion',
+      'Bereit',
+      'Hinweise',
+      'Ergebnis',
+      'Diagnose',
+    ],
     list.map((row) => {
       const state = props.outcomes[row.key]
       const outcome = state?.status ?? ''
       const diagnostic = state?.issue?.message ?? row.issue?.message ?? ''
+      const channel =
+        row.effectiveAudience === 'company'
+          ? 'Unternehmens-Pool'
+          : row.effectiveAudience === 'marketplace'
+            ? 'Stellenbörse'
+            : ''
       const notes = [
         row.matches.length ? `${row.matches.length} Duplikat(e)` : '',
         row.parallel ? 'Parallel' : '',
@@ -190,6 +245,7 @@ function exportReviewCsv() {
         row.title,
         row.name,
         row.companyName ?? row.sourceCompany ?? props.globalCompanyName ?? '',
+        channel,
         row.effectiveAssigneeName ?? row.person ?? '',
         props.actions[row.key] ?? 'skip',
         props.enabledKeys.has(row.key) ? 'Ja' : 'Nein',
@@ -211,69 +267,52 @@ function onBulkAssigneeChange(value: string) {
 }
 
 function onBulkActionChange(value: string | undefined) {
-  if (value === 'skip' || value === 'draft' || value === 'publish' || value === 'assign') {
+  if (
+    value === 'skip' ||
+    value === 'template' ||
+    value === 'draft' ||
+    value === 'publish' ||
+    value === 'assign'
+  ) {
     bulkAction.value = value
   }
+}
+
+function onBulkAudienceChange(value: string | undefined) {
+  if (value === 'company' || value === 'marketplace') {
+    bulkAudience.value = value
+    if (value === 'company') bulkRequiresContract.value = false
+  }
+}
+
+function currentTargetKeys(): ReadonlySet<string> | undefined {
+  return selectedKeys.value.length ? new Set(selectedKeys.value) : undefined
 }
 
 function runBulkAssignee() {
   if (!props.bulkAssignee) return
   localFeedback.value = ''
-  if (!selectedKeys.value.length) {
-    emit('applyBulkAssignee')
-    return
-  }
-  emit('applyBulkAssignee', new Set(selectedKeys.value))
+  emit('applyBulkAssignee', currentTargetKeys())
 }
 
 function runBulkAction() {
-  if (!selectedKeys.value.length) {
-    localFeedback.value = ''
-    emit('applyBulkAction')
-    return
-  }
-  const target = bulkAction.value
-  let applied = 0
-  let skipped = 0
-  for (const row of props.rows) {
-    if (!selectedSet.value.has(row.key)) continue
-    if (!props.enabledKeys.has(row.key) || props.outcomes[row.key]?.status === 'imported') {
-      skipped++
-      continue
-    }
-    if (target === 'skip') {
-      emit('updateAction', row.key, 'skip')
-      applied++
-    } else if (target === 'draft') {
-      if (row.requiredAssignment) skipped++
-      else {
-        emit('updateAction', row.key, 'draft')
-        applied++
-      }
-    } else if (target === 'publish') {
-      if (row.canPublish) {
-        emit('updateAction', row.key, 'publish')
-        applied++
-      } else skipped++
-    } else if (target === 'assign') {
-      if (!row.canAssign) {
-        skipped++
-        continue
-      }
-      const currentOverride = row.selectedAssignee ?? null
-      const effectiveName = currentOverride?.display_name ?? row.person ?? props.bulkAssignee?.display_name
-      if (!effectiveName) {
-        skipped++
-        continue
-      }
-      if (!currentOverride && !row.person && props.bulkAssignee) {
-        emit('updateAssignee', row.key, props.bulkAssignee)
-      }
-      emit('updateAction', row.key, 'assign')
-      applied++
-    }
-  }
-  localFeedback.value = `${applied} markierte ${applied === 1 ? 'Kurs' : 'Kurse'} aktualisiert${skipped ? ` · ${skipped} nicht passend` : ''}.`
+  localFeedback.value = ''
+  emit('applyBulkAction', currentTargetKeys())
+}
+
+function runBulkCompany() {
+  localFeedback.value = ''
+  emit('applyBulkCompany', bulkCompany.value, currentTargetKeys())
+}
+
+function runBulkCopyDuplicates() {
+  localFeedback.value = ''
+  emit('applyCopyDuplicates', true, currentTargetKeys())
+}
+
+function runBulkAudience() {
+  localFeedback.value = ''
+  emit('applyBulkAudience', bulkAudience.value, bulkRequiresContract.value, currentTargetKeys())
 }
 </script>
 
@@ -378,7 +417,62 @@ function runBulkAction() {
         <Button v-if="selectedKeys.length" size="sm" variant="ghost" shape="pill" @click="clearSelection">
           Auswahl aufheben
         </Button>
+        <Button
+          v-if="duplicateCount > 0"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          @click="runBulkCopyDuplicates"
+        >
+          Duplikate als Kopie ({{ duplicateCount }})
+        </Button>
       </div>
+    </div>
+
+    <div
+      class="grid min-w-0 gap-3 border-b border-hairline/80 pb-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
+    >
+      <FieldLabel
+        :label="selectedKeys.length ? 'Zielunternehmen für Auswahl' : 'Zielunternehmen für alle Kurse'"
+      >
+        <Select v-model="bulkCompany">
+          <option value="">Ohne Unternehmen (nur freie Kurse)</option>
+          <option v-for="c in companyOptions" :key="c.id" :value="c.id">
+            {{ c.name }}
+          </option>
+        </Select>
+      </FieldLabel>
+      <Button variant="outline" shape="pill" @click="runBulkCompany">
+        {{
+          selectedKeys.length
+            ? `Unternehmen für Auswahl (${selectedKeys.length})`
+            : 'Unternehmen für alle übernehmen'
+        }}
+      </Button>
+    </div>
+
+    <div
+      v-if="canManageOffers && hasAudienceEditableRows"
+      class="grid min-w-0 gap-3 border-b border-hairline/80 pb-4"
+    >
+      <div class="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <FieldLabel :label="selectedKeys.length ? 'Kanal für markierte Kurse' : 'Kanal für passende Kurse'">
+          <Select :model-value="bulkAudience" @update:model-value="onBulkAudienceChange">
+            <option value="company">Unternehmens-Pool</option>
+            <option value="marketplace">Stellenbörse</option>
+          </Select>
+        </FieldLabel>
+        <Button variant="outline" shape="pill" @click="runBulkAudience">
+          {{
+            selectedKeys.length
+              ? `Kanal für Auswahl (${selectedKeys.length})`
+              : 'Kanal für passende übernehmen'
+          }}
+        </Button>
+      </div>
+      <Checkbox v-if="bulkAudience === 'marketplace'" v-model="bulkRequiresContract">
+        Vertrag erforderlich (für Stellenbörse)
+      </Checkbox>
     </div>
 
     <div
@@ -433,8 +527,11 @@ function runBulkAction() {
       >
         <Select :model-value="bulkAction" @update:model-value="onBulkActionChange">
           <option value="skip">Überspringen</option>
+          <option value="template">Als Vorlage übernehmen</option>
           <option value="draft">Als Entwurf übernehmen</option>
-          <option v-if="canManageOffers" value="publish">Direkt in Stellenbörse veröffentlichen</option>
+          <option v-if="canManageOffers" value="publish">
+            Direkt veröffentlichen (Kanal gemäß Einstellung)
+          </option>
           <option v-if="canManageOffers" value="assign">Direkt / zwangsweise einem Dozenten zuweisen</option>
         </Select>
       </FieldLabel>
@@ -475,7 +572,7 @@ function runBulkAction() {
         :company-options="companyOptions"
         :company-override="companyOverrides[row.key] ?? ''"
         :global-company-name="globalCompanyName"
-        :lecturers="lecturers"
+        :lecturers="lecturersForRow(row)"
         :lecturers-busy="lecturersBusy"
         :lecturers-loaded="lecturersLoaded"
         :action="actions[row.key] ?? 'skip'"
@@ -484,6 +581,9 @@ function runBulkAction() {
         @update:copy="$emit('updateCopy', row.key, $event)"
         @update:company-override="$emit('updateCompany', row.key, $event)"
         @update:assignee="$emit('updateAssignee', row.key, $event)"
+        @update:audience="$emit('updateAudience', row.key, $event)"
+        @update:requires-contract="$emit('updateRequiresContract', row.key, $event)"
+        @update:meeting-link="$emit('updateMeetingLink', row.key, $event)"
         @load-lecturers="$emit('searchLecturers')"
         @preview="$emit('preview', $event)"
       />
@@ -494,6 +594,7 @@ function runBulkAction() {
     v-model:approved="approved"
     :committing="committing"
     :commit-count="commitCount"
+    :complete="complete"
     :busy="busy"
     :has-plan="hasPlan"
     @apply="$emit('apply')"

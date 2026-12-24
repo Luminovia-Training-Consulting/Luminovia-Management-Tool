@@ -50,9 +50,7 @@ function mutable(row: Offer) {
   return row.status !== 'filled' && row.can_transition && row.confirmed_count === 0
 }
 function selectable(row: Offer) {
-  return (
-    mutable(row) || Boolean(props.canBulkDelete && row.status === 'archived' && row.confirmed_count === 0)
-  )
+  return mutable(row) || Boolean(props.canBulkDelete && row.status !== 'filled' && row.confirmed_count === 0)
 }
 const hasSelectableCards = computed(() => props.cards.some(selectable))
 function assignedNames(card: Offer): string[] {

@@ -64,7 +64,7 @@ test('legacy reset links discard receipts and removal views use only safe reads'
   for (const path of ['/reset-status', '/admin/reset', '/reset']) {
     await page.goto(path + '?complete=true#' + actor)
     await expect(page).toHaveURL(/\/admin$/)
-    await expect(page.getByRole('link', { name: 'Löschvorgänge' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Löschvorgänge' }).first()).toBeVisible()
   }
   await page.getByRole('link', { name: 'Löschvorgänge' }).first().click()
   await expect(page.getByText('Kursvorlagen · Ausstehend')).toBeVisible()

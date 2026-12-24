@@ -6,7 +6,9 @@ import type {
 import { z } from 'zod'
 import type { ScopedRpc } from './scoped-rpc'
 import { readCommission } from './commission-report'
+import { readJobLifecycleRaw } from './job-staffing'
 import type { JobDetail } from './jobs'
+import { cachedRead, invalidateQueryCache } from './query-cache'
 
 export type { SetJobCommissionDailyInput, SetJobCommissionFixedTotalInput, SetJobCommissionInput }
 import {
@@ -47,23 +49,54 @@ const lifecycle = z.object({
   confirmed_count: z.int().nonnegative().optional(),
   claims: z.array(z.object({ status: z.string() })),
 })
+async function readCommissionAccess(rpc: ScopedRpc, actor: string) {
+  return cachedRead({ userId: actor, key: 'orders:commission_access', ttlMs: 60_000 }, async () =>
+    accessSchema.parse(await rpc('commission_access', {})),
+  )
+}
+const ok = <T>(value: T) => ({ ok: true as const, value })
+const fail = (error: unknown) => ({ ok: false as const, error })
 export async function jobPricing(rpc: ScopedRpc, job: JobDetail, actor: string, internal: boolean) {
   if (job.company_internal || job.dispatch_only) throw new Error('denied')
-  const access = accessSchema.parse(await rpc('commission_access', {}))
+  const editable = job.status === 'draft' || job.status === 'published'
+  const mightCheckPolicy = !job.confirmed_count
+  const [access, rowsResult, policyResult, infoResult] = await Promise.all([
+    readCommissionAccess(rpc, actor),
+    readCommission(rpc, { job: job.id }).then(ok, fail),
+    mightCheckPolicy
+      ? rpc('commission_offer_policy', { p_job_id: job.id })
+          .then((p) => policySchema.parse(p))
+          .then(ok, fail)
+      : Promise.resolve(ok(null)),
+    editable && mightCheckPolicy
+      ? readJobLifecycleRaw(rpc, job.id, actor)
+          .then((p) => lifecycle.parse(p))
+          .then(ok, fail)
+      : Promise.resolve(ok(null)),
+  ])
   if (!access.can_manage_gross && !access.can_manage_own_course_pricing) throw new Error('denied')
-  const rows = access.can_manage_gross ? await readCommission(rpc, { job: job.id }) : []
+  const rows = access.can_manage_gross
+    ? (() => {
+        if (!rowsResult.ok) throw rowsResult.error
+        return rowsResult.value
+      })()
+    : []
   if (rows.some((r) => r.currency !== job.currency)) throw new Error('denied')
   const confirmed = rows.filter((r) => r.claim_id !== null),
     offer = rows.find((r) => !r.claim_id)
-  const editable = job.status === 'draft' || job.status === 'published'
-  const [policy, info] = await Promise.all([
-    !confirmed.length
-      ? rpc('commission_offer_policy', { p_job_id: job.id }).then((p) => policySchema.parse(p))
-      : null,
+  const policy = !confirmed.length
+    ? (() => {
+        if (!policyResult.ok) throw policyResult.error
+        return policyResult.value
+      })()
+    : null
+  const info =
     editable && !confirmed.length
-      ? rpc('job_lifecycle', { p_job_id: job.id }).then((p) => lifecycle.parse(p))
-      : null,
-  ])
+      ? (() => {
+          if (!infoResult.ok) throw infoResult.error
+          return infoResult.value
+        })()
+      : null
   const first = confirmed[0]
   const correction =
     access.can_manage_gross &&
@@ -166,12 +199,25 @@ export function priceQuote(p: Pricing, d: PriceDraft) {
 export async function savePrice(rpc: ScopedRpc, p: Pricing, draft: PriceDraft) {
   const quote = priceQuote(p, draft)
   if (!quote) throw new Error('invalid')
-  const now = await jobPricing(rpc, p.job, p.actor, p.internal)
-  if (
-    !now.unlocked ||
-    now.info?.version !== p.info?.version ||
-    JSON.stringify([p.access, p.offer, p.policy]) !== JSON.stringify([now.access, now.offer, now.policy])
-  )
-    throw new Error('stale')
+  if (p.info?.version) {
+    const freshInfo = lifecycle.parse(await readJobLifecycleRaw(rpc, p.job.id, p.actor, true))
+    if (
+      !freshInfo.can_edit ||
+      freshInfo.version !== p.info.version ||
+      freshInfo.confirmed_count ||
+      freshInfo.claims.some((c) => c.status === 'confirmed')
+    ) {
+      throw new Error('stale')
+    }
+  } else {
+    const now = await jobPricing(rpc, p.job, p.actor, p.internal)
+    if (
+      !now.unlocked ||
+      now.info?.version !== p.info?.version ||
+      JSON.stringify([p.access, p.offer, p.policy]) !== JSON.stringify([now.access, now.offer, now.policy])
+    )
+      throw new Error('stale')
+  }
   await rpc(quote.route, quote.args)
+  invalidateQueryCache(`orders:job_lifecycle:${p.job.id}`)
 }

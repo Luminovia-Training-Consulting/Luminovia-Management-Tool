@@ -20,12 +20,18 @@ const props = withDefaults(
     label?: string
     compact?: boolean
     disabled?: boolean
+    allowDeselect?: boolean
     class?: HTMLAttributes['class']
     itemClass?: HTMLAttributes['class']
   }>(),
-  { type: 'single', orientation: 'horizontal', compact: false, disabled: false },
+  { type: 'single', orientation: 'horizontal', compact: false, disabled: false, allowDeselect: false },
 )
 const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>()
+
+function onUpdate(value: unknown) {
+  if (props.type === 'single' && !props.allowDeselect && (value === undefined || value === '')) return
+  emit('update:modelValue', value)
+}
 </script>
 
 <template>
@@ -42,7 +48,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>()
         props.class,
       )
     "
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="onUpdate"
   >
     <ToggleGroupItem
       v-for="item in props.items"
@@ -60,7 +66,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>()
         :class="
           cn(
             'min-h-10 gap-1.5 px-2 text-xs text-muted-foreground lg:min-h-8',
-            'rounded-xl data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-sm',
+            'rounded-xl data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-sm data-[state=on]:hover:bg-primary data-[state=on]:hover:text-primary-foreground',
             props.compact ? 'w-8 px-1' : 'flex-1',
             props.itemClass,
           )

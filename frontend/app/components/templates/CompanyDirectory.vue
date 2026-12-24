@@ -421,6 +421,7 @@ function onDeleteDialogOpen(open: boolean) {
           }}</Badge>
         </div>
         <CompanyInspectorBody
+          :key="selected.id"
           :detail="detail"
           :selected="selected"
           :edit="edit"
@@ -428,6 +429,7 @@ function onDeleteDialogOpen(open: boolean) {
           :permissions="permissions"
           :actor="session?.user.id ?? ''"
           :can-view-members="canViewMembers"
+          :can-delete-companies="canDeleteCompanies"
           :contacts-state="contacts.props.value"
           :members-state="members.props.value"
           :member-meta="memberMeta"

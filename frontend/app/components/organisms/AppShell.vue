@@ -119,7 +119,6 @@ watch(
 const navigation = computed(() => ({
   groups: props.groups,
   build: props.build,
-  theme: props.theme,
   locale: props.locale,
   showSignOut: props.showSignOut,
   signingOut: props.signingOut,
@@ -729,7 +728,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
     <div
       v-if="toasts.length"
       aria-live="polite"
-      class="portal-shell-chrome pointer-events-none fixed end-4 bottom-20 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2 lg:bottom-4"
+      class="portal-shell-chrome pointer-events-none fixed end-4 bottom-20 z-[70] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2 lg:bottom-4"
     >
       <Toast
         v-for="toast in toasts"

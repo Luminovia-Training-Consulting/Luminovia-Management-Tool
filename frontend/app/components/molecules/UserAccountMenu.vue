@@ -53,7 +53,7 @@ function handleSignOut() {
 </script>
 
 <template>
-  <Popover v-model:open="open" align="end" class="w-72 rounded-2xl p-3">
+  <Popover v-model:open="open" align="end" class="w-80 rounded-2xl p-3">
     <template #trigger>
       <Button
         variant="ghost"
@@ -98,7 +98,11 @@ function handleSignOut() {
         <p class="px-2 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
           {{ labels.themeLabel }}
         </p>
-        <ThemePicker :model-value="theme" @update:model-value="emit('update:theme', $event)" />
+        <ThemePicker
+          :model-value="theme"
+          :locale="locale"
+          @update:model-value="emit('update:theme', $event)"
+        />
         <div class="flex items-center justify-between gap-2 px-1 pt-1">
           <p class="px-1 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
             {{ labels.languageLabel }}

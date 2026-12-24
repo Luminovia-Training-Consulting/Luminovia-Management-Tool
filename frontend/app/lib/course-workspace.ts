@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { TemplateContext } from './template-library'
 import type { Installation } from './installation'
-import { assertCurrent } from './portal-setup'
+import { sessionRequest, sessionRequestRaw } from './order-request'
 import { downloadCourseResource } from './document-download'
 import { uploadDocument } from './document-upload'
 import { quizSchema } from './course-quiz'
@@ -314,18 +314,13 @@ async function workspaceRpc<K extends WorkspaceRpcName>(
   name: K,
   args: WorkspaceRpcArgs<K>,
 ) {
-  const { client, session, signal } = ctx
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc(name, { p_run_id: uuid.parse(ctx.run), ...args })
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  return data
+  return sessionRequestRaw(
+    ctx.client,
+    ctx.session,
+    name,
+    { p_run_id: uuid.parse(ctx.run), ...args } as Record<string, unknown>,
+    ctx.signal,
+  )
 }
 async function request(
   ctx: WorkspaceContext,
@@ -344,15 +339,7 @@ async function request(
     : workspaceRpc(ctx, 'course_workspace', { p_projection: projection })
 }
 export async function lmsAvailable(ctx: TemplateContext) {
-  const { client, session, signal } = ctx
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc('installation_capabilities')
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
+  const data = await sessionRequest(ctx.client, ctx.session, 'installation_capabilities', {}, ctx.signal)
   const flags = z.object({ edition: z.string(), lms_available: z.boolean() }).parse(data)
   if (flags.edition !== 'internal') throw new Error('denied')
   return flags.lms_available

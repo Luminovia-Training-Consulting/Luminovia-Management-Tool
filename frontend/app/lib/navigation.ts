@@ -123,7 +123,6 @@ const portal: Group[] = [
           '/admin/lecturer-blocks',
           '/admin/assignment-customer',
           '/admin/files',
-          '/admin/announcements',
           '/admin/clients',
           '/admin/operations',
           '/admin/directory',
@@ -146,7 +145,13 @@ const portal: Group[] = [
         label: 'Plattform & E-Mail',
         icon: ServerCog,
         any: platformAccess,
-        also: ['/admin/mail', '/admin/white-label', '/admin/deletions', '/admin/platform/system'],
+        also: [
+          '/admin/mail',
+          '/admin/white-label',
+          '/admin/deletions',
+          '/admin/platform/system',
+          '/admin/announcements',
+        ],
       },
     ],
   },
@@ -291,6 +296,13 @@ export function navigation(
         if (link.to === '/delivery' && clientOnly) return false
         if (link.academyAdmin && !academyAdmin) return false
         if (flags.academy && link.to === '/analytics/learning' && isParticipantOnly) return false
+        if (
+          link.to === '/orders' &&
+          !isLecturer &&
+          !roles?.some((r) => r === 'admin' || r === 'owner' || r === 'management') &&
+          !permissions.includes('jobs.manage')
+        )
+          return false
         if (roleFiltered) return allowedByRole.has(link.to)
         return !link.any || link.any.some((p) => permissions.includes(p))
       }),

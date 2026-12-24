@@ -132,16 +132,21 @@ function insertScaffold() {
 
 watch(
   [id, retry],
-  async (_, __, cleanup) => {
+  async ([, nextRetry], prev, cleanup) => {
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())
     const ctx = { ...props.ctx, signal: AbortSignal.any([ctrl.signal, props.ctx.signal]) }
+    const shouldReloadCompanies = !companies.value || (prev !== undefined && prev[1] !== nextRetry)
     failed.value = undefined
     current.value = proposal.value = undefined
     draft.value = message.value = ''
     messageTone.value = 'info'
     try {
-      if (!companies.value) companies.value = await customerCompanies(ctx)
+      if (shouldReloadCompanies) {
+        const nextCompanies = await customerCompanies(ctx)
+        if (ctx.signal.aborted) return
+        companies.value = nextCompanies
+      }
       if (!id.value || ctx.signal.aborted) return
       const result = await readCustomer(ctx, id.value)
       if (ctx.signal.aborted) return
@@ -221,14 +226,17 @@ async function download() {
       title="White-Label-Einrichtung"
       description="Ein Entwurf speichert die Einrichtung beim ausgewählten Unternehmen. Er startet keine Installation und versendet keine Einladung."
     />
-    <label v-if="companies" class="grid gap-1 text-sm font-medium"
-      >Unternehmen<Select v-model="id" :disabled="busy"
-        ><option value="">Bitte auswählen</option>
-        <option v-for="company in companies" :key="company.id" :value="company.id">
-          {{ company.name }}
-        </option></Select
-      ></label
-    >
+    <div v-if="companies" class="flex flex-wrap items-end gap-2">
+      <label class="grid min-w-60 flex-1 gap-1 text-sm font-medium"
+        >Unternehmen<Select v-model="id" :disabled="busy"
+          ><option value="">Bitte auswählen</option>
+          <option v-for="company in companies" :key="company.id" :value="company.id">
+            {{ company.name }}
+          </option></Select
+        ></label
+      >
+      <Button v-if="!id" variant="tinted" shape="pill" :disabled="busy" @click="retry++">Neu laden</Button>
+    </div>
     <AsyncState v-if="failed" :state="failed" @retry="retry++" />
     <AsyncState v-else-if="!companies || (id && !current)" state="loading" />
     <Card v-else-if="current" accent="lilac" class="grid min-w-0 gap-3 rounded-2xl p-4">

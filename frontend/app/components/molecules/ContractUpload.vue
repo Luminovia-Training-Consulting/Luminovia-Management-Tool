@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue'
+import { shallowRef, watch } from 'vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
 import Button from '~/components/ui/Button.vue'
-defineProps<{ busy: boolean }>()
+const props = defineProps<{ busy: boolean; resetKey?: number }>()
 defineEmits<{ upload: [file: File, request: string] }>()
 const pick = shallowRef<{ file: File; request: string }>()
+watch(
+  () => props.resetKey,
+  () => {
+    pick.value = undefined
+  },
+)
 function select(file: File) {
   pick.value = { file, request: crypto.randomUUID() }
 }

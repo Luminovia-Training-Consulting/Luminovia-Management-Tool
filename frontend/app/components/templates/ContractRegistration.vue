@@ -199,7 +199,7 @@ async function save() {
         >
       </div>
       <template v-if="files">
-        <ContractUpload :key="selected + revision" :busy="busy || review" @upload="upload" />
+        <ContractUpload :key="selected" :reset-key="revision" :busy="busy || review" @upload="upload" />
         <label
           >Geprüftes PDF<Select
             :model-value="draft.version"

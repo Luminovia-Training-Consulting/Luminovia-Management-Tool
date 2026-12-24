@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import { applyDocumentLocale, writeStoredLocale } from './i18n'
-import { scopedRpc, type RequestContext } from './scoped-rpc'
-import { assertCurrent } from './portal-setup'
+import { resolveCurrentSession, scopedRpc, type RequestContext } from './scoped-rpc'
 import { readProfileRoles } from './profile'
 import { cachedRead, invalidateQueryCache } from './query-cache'
 import { uiPreferencesSchema, type UiPreferencesPatch } from '../../shared/settings/ui-preferences-schema'
@@ -35,7 +34,7 @@ function write(ctx: SettingsContext) {
 }
 async function rpc(ctx: SettingsContext, name: string, args?: Record<string, unknown>) {
   const result = await scopedRpc(ctx, name, args)
-  await assertCurrent(ctx.client, ctx.session)
+  await resolveCurrentSession(ctx.client, ctx.session)
   ctx.signal.throwIfAborted()
   return result
 }

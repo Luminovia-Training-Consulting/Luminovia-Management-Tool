@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { DateTime } from 'luxon'
-import { Printer } from 'lucide-vue-next'
-import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef } from 'vue'
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Download, FileJson, Printer } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import {
@@ -25,12 +25,122 @@ import SearchField from '~/components/atoms/SearchField.vue'
 import OperationsQueue from '~/components/molecules/OperationsQueue.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
-import Input from '~/components/ui/Input.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
+import Input from '~/components/ui/Input.vue'
 const StartPlanning = defineAsyncComponent(() => import('./StartPlanning.vue'))
 const TrainingIndicators = defineAsyncComponent(() => import('./TrainingIndicators.vue'))
 const props = defineProps<{ ctx: AdminContext }>()
+
+type SectionKey = 'operations' | 'training' | 'finance' | 'startPlanning'
+type ControlPrefs = {
+  sections: Record<SectionKey, boolean>
+  onlyActiveSections?: boolean
+  queues: Record<string, boolean>
+}
+
+const defaultSectionState: Record<SectionKey, boolean> = {
+  operations: true,
+  training: false,
+  finance: true,
+  startPlanning: true,
+}
+
+function prefsKey(userId: string) {
+  return `luminovia.control-center.sections:${userId}`
+}
+
+function loadPrefs(userId: string): ControlPrefs | null {
+  if (typeof localStorage === 'undefined' || !userId) return null
+  try {
+    const raw = localStorage.getItem(prefsKey(userId))
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return null
+    const record = parsed as Record<string, unknown>
+    const rawSections =
+      typeof record.sections === 'object' && record.sections !== null
+        ? (record.sections as Record<string, unknown>)
+        : {}
+    const rawQueues =
+      typeof record.queues === 'object' && record.queues !== null
+        ? (record.queues as Record<string, unknown>)
+        : {}
+    const queues: Record<string, boolean> = {}
+    for (const [key, val] of Object.entries(rawQueues)) {
+      if (typeof val === 'boolean') queues[key] = val
+    }
+    return {
+      sections: {
+        operations:
+          typeof rawSections.operations === 'boolean'
+            ? rawSections.operations
+            : defaultSectionState.operations,
+        training:
+          typeof rawSections.training === 'boolean' ? rawSections.training : defaultSectionState.training,
+        finance: typeof rawSections.finance === 'boolean' ? rawSections.finance : defaultSectionState.finance,
+        startPlanning:
+          typeof rawSections.startPlanning === 'boolean'
+            ? rawSections.startPlanning
+            : defaultSectionState.startPlanning,
+      },
+      onlyActiveSections:
+        typeof record.onlyActiveSections === 'boolean' ? record.onlyActiveSections : undefined,
+      queues,
+    }
+  } catch {
+    return null
+  }
+}
+
+function savePrefs(userId: string, prefs: ControlPrefs) {
+  if (typeof localStorage === 'undefined' || !userId) return
+  try {
+    localStorage.setItem(prefsKey(userId), JSON.stringify(prefs))
+  } catch {
+    // Ignore storage quota or private browsing errors.
+  }
+}
+
+const initialPrefs = loadPrefs(props.ctx.session.user.id)
+const hasSavedOnlyActive = ref(initialPrefs?.onlyActiveSections !== undefined)
+const sectionOpen = ref<Record<SectionKey, boolean>>(initialPrefs?.sections ?? { ...defaultSectionState })
+const queueOpen = ref<Record<string, boolean>>(initialPrefs?.queues ?? {})
+const onlyActiveSections = ref(initialPrefs?.onlyActiveSections ?? false)
+
+function persistPrefs() {
+  savePrefs(props.ctx.session.user.id, {
+    sections: { ...sectionOpen.value },
+    onlyActiveSections: hasSavedOnlyActive.value ? onlyActiveSections.value : undefined,
+    queues: { ...queueOpen.value },
+  })
+}
+
+watch(sectionOpen, persistPrefs, { deep: true })
+watch(queueOpen, persistPrefs, { deep: true })
+
+function toggleOnlyActive() {
+  hasSavedOnlyActive.value = true
+  onlyActiveSections.value = !onlyActiveSections.value
+  persistPrefs()
+}
+
+function showAllSectionsFromPill() {
+  hasSavedOnlyActive.value = true
+  onlyActiveSections.value = false
+  persistPrefs()
+}
+
+function isQueueOpen(title: string) {
+  return queueOpen.value[title] ?? true
+}
+
+function setQueueOpen(title: string, value: boolean) {
+  queueOpen.value = { ...queueOpen.value, [title]: value }
+}
+
 const monthFormatter = getDateTimeFormatter('de-DE', {
   month: 'long',
   year: 'numeric',
@@ -72,17 +182,37 @@ function applyPreset(id: PeriodPresetId) {
   void refresh()
 }
 const has = (permission: string) => props.ctx.permissions.includes(permission)
+const showTrainingSection = computed(() => has('courses.manage') || has('finance.gross.read'))
+const showFinanceSection = computed(() => has('finance.manage'))
+const showStartSection = computed(() => has('courses.manage'))
+
+const visibleSectionKeys = computed<SectionKey[]>(() => [
+  'operations',
+  ...(showTrainingSection.value ? (['training'] as const) : []),
+  ...(showFinanceSection.value ? (['finance'] as const) : []),
+  ...(showStartSection.value ? (['startPlanning'] as const) : []),
+])
+
+const allSectionsOpen = computed(() => visibleSectionKeys.value.every((key) => sectionOpen.value[key]))
+function toggleAllSections() {
+  const next = !allSectionsOpen.value
+  const updated = { ...sectionOpen.value }
+  for (const key of visibleSectionKeys.value) updated[key] = next
+  sectionOpen.value = updated
+}
+
 const draft = ref(defaultPeriod(props.ctx.zone)),
   period = shallowRef({ ...draft.value }),
-  search = ref(''),
-  onlyActiveSections = ref(false)
+  search = ref('')
 const report = shallowRef<ControlCenter>(),
   finance = shallowRef<Awaited<ReturnType<typeof confirmedFinance>>>()
+const financePeriodKey = ref('')
+const startPlanCount = ref<number>()
 const error = ref<'unavailable' | 'denied'>(),
   financeError = ref(false),
   refreshing = ref(false),
-  training = ref(false),
   exporting = ref(false)
+
 const groups = computed(() => (report.value ? queueGroups(report.value, props.ctx.permissions) : []))
 const openQueueCount = computed(() => groups.value.reduce((sum, group) => sum + group.items.length, 0))
 const activeSections = computed(
@@ -104,21 +234,42 @@ const requests = computed(() => {
       to: item.job_id ? '/jobs/' + item.job_id : has('finance.gross.read') ? '/courses' : '',
     }))
 })
-const filteredGroups = computed(() => {
+const mappedGroups = computed(() => {
   const query = search.value.trim().toLocaleLowerCase('de')
-  return groups.value
-    .map((group, index) => {
-      const groupMatches = !query || group.title.toLocaleLowerCase('de').includes(query)
-      const items = groupMatches
-        ? group.items
-        : group.items.filter((item) =>
-            [item.title, item.detail].some((val) => val.toLocaleLowerCase('de').includes(query)),
-          )
-      return { group: { ...group, items }, accent: toneAt(index + 1) }
-    })
-    .filter(({ group }) => !onlyActiveSections.value || group.items.length > 0)
+  return groups.value.map((group, index) => {
+    const groupMatches = !query || group.title.toLocaleLowerCase('de').includes(query)
+    const items = groupMatches
+      ? group.items
+      : group.items.filter((item) =>
+          [item.title, item.detail].some((val) => val.toLocaleLowerCase('de').includes(query)),
+        )
+    return { group: { ...group, items }, accent: toneAt(index + 1) }
+  })
 })
+const filteredGroups = computed(() =>
+  mappedGroups.value.filter(({ group }) => !onlyActiveSections.value || group.items.length > 0),
+)
 const showRequestsSection = computed(() => !onlyActiveSections.value || requests.value.length > 0)
+const hiddenEmptyQueues = computed(() => {
+  if (!onlyActiveSections.value) return []
+  return [
+    ...(requests.value.length === 0 ? ['Unternehmensanfragen'] : []),
+    ...mappedGroups.value.filter(({ group }) => group.items.length === 0).map(({ group }) => group.title),
+  ]
+})
+
+const exportMenuItems = computed<MenuActionItem[]>(() => [
+  { key: 'csv', label: 'CSV-Export', icon: Download, disabled: !report.value },
+  { key: 'json', label: 'JSON-Export', icon: FileJson, disabled: !report.value },
+  { key: 'print', label: 'Drucken', icon: Printer, separatorBefore: true },
+])
+
+function onExportMenuSelect(key: string) {
+  if (key === 'csv') exportOverviewCsv()
+  else if (key === 'json') exportOverviewJson()
+  else if (key === 'print') printOverview()
+}
+
 function exportOverviewCsv() {
   if (!report.value) return
   const rows: string[][] = [
@@ -160,29 +311,77 @@ function printOverview() {
   if (typeof window !== 'undefined') window.print()
 }
 let controller: AbortController | undefined
-onScopeDispose(() => controller?.abort())
+let financeController: AbortController | undefined
+onScopeDispose(() => {
+  controller?.abort()
+  financeController?.abort()
+})
+
+async function loadFinance(targetPeriod: { from: string; until: string }, signal: AbortSignal) {
+  if (!showFinanceSection.value) return
+  const key = `${targetPeriod.from}:${targetPeriod.until}`
+  financeController?.abort()
+  const current = new AbortController()
+  financeController = current
+  const combined = AbortSignal.any([current.signal, signal, props.ctx.signal])
+  financeError.value = false
+  try {
+    const nextFinance = await confirmedFinance({ ...props.ctx, signal: combined }, targetPeriod)
+    if (!combined.aborted) {
+      finance.value = nextFinance
+      financePeriodKey.value = key
+    }
+  } catch {
+    if (!combined.aborted) financeError.value = true
+  } finally {
+    if (financeController === current) financeController = undefined
+  }
+}
+
+watch(
+  () => sectionOpen.value.finance,
+  (isOpen) => {
+    const key = `${period.value.from}:${period.value.until}`
+    if (isOpen && report.value && showFinanceSection.value && financePeriodKey.value !== key && controller) {
+      void loadFinance(period.value, controller.signal)
+    }
+  },
+)
+
 async function refresh() {
   if (!validPeriod(draft.value) || exporting.value) return
   controller?.abort()
+  financeController?.abort()
   const current = new AbortController()
   controller = current
   const ctx = { ...props.ctx, signal: AbortSignal.any([current.signal, props.ctx.signal]) }
-  period.value = { ...draft.value }
+  const nextPeriod = { ...draft.value }
+  period.value = nextPeriod
+  const periodKey = `${nextPeriod.from}:${nextPeriod.until}`
   refreshing.value = true
   error.value = undefined
   financeError.value = false
-  try {
-    const nextReport = await controlReport(ctx, period.value)
-    if (ctx.signal.aborted) return
-    report.value = nextReport
-    if (has('finance.manage')) {
-      try {
-        const nextFinance = await confirmedFinance(ctx, period.value)
-        if (!ctx.signal.aborted) finance.value = nextFinance
-      } catch {
-        if (!ctx.signal.aborted) financeError.value = true
+  if (financePeriodKey.value !== periodKey) {
+    finance.value = undefined
+    financePeriodKey.value = ''
+  }
+  const tasks: Promise<unknown>[] = [
+    controlReport(ctx, nextPeriod).then((nextReport) => {
+      if (ctx.signal.aborted) return
+      report.value = nextReport
+      if (!hasSavedOnlyActive.value) {
+        const hasActive =
+          nextReport.requests.length > 0 ||
+          queueGroups(nextReport, props.ctx.permissions).some((g) => g.items.length > 0)
+        onlyActiveSections.value = hasActive
       }
-    }
+    }),
+  ]
+  if (showFinanceSection.value && sectionOpen.value.finance) {
+    tasks.push(loadFinance(nextPeriod, ctx.signal))
+  }
+  try {
+    await Promise.all(tasks)
   } catch (e) {
     if (!ctx.signal.aborted) error.value = adminFailure(e)
   } finally {
@@ -213,12 +412,15 @@ void refresh()
       description="Tagesbetrieb, offene Anfragen und bestätigte Finanzwerte."
     >
       <template #actions>
-        <ExportButton format="csv" :disabled="!report" @click="exportOverviewCsv">CSV-Export</ExportButton>
-        <ExportButton format="json" :disabled="!report" @click="exportOverviewJson">JSON-Export</ExportButton>
-        <Button type="button" variant="outline" size="sm" shape="pill" @click="printOverview">
-          <Printer class="size-4" aria-hidden="true" />
-          Drucken
-        </Button>
+        <DropdownMenu label="Export &amp; Druck" :items="exportMenuItems" @select="onExportMenuSelect">
+          <template #trigger>
+            <Button type="button" variant="outline" size="sm" shape="pill">
+              <Download class="size-4" aria-hidden="true" />
+              Exportieren / Drucken
+              <ChevronDown class="size-3.5 text-muted-foreground" aria-hidden="true" />
+            </Button>
+          </template>
+        </DropdownMenu>
         <Button variant="outline" shape="pill" as-child>
           <NuxtLink to="/changes">Änderungsanträge</NuxtLink>
         </Button>
@@ -260,10 +462,17 @@ void refresh()
       <Alert v-if="error" tone="destructive">
         Aktualisierung fehlgeschlagen. Der zuletzt geladene Stand bleibt sichtbar.
       </Alert>
-      <p class="text-sm text-muted-foreground">
-        {{ invoiceDate(report.from) }} bis vor {{ invoiceDate(report.until) }} · {{ report.time_zone
-        }}<span v-if="refreshing"> · Aktualisiere …</span>
-      </p>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="text-sm text-muted-foreground">
+          {{ invoiceDate(report.from) }} bis vor {{ invoiceDate(report.until) }} · {{ report.time_zone
+          }}<span v-if="refreshing"> · Aktualisiere …</span>
+        </p>
+        <Button type="button" size="sm" variant="outline" shape="pill" @click="toggleAllSections">
+          <ChevronsDownUp v-if="allSectionsOpen" class="size-4" aria-hidden="true" />
+          <ChevronsUpDown v-else class="size-4" aria-hidden="true" />
+          {{ allSectionsOpen ? 'Alle einklappen' : 'Alle ausklappen' }}
+        </Button>
+      </div>
       <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Kennzahlenübersicht">
         <FinanceKpi tone="peach" label="Offene Anfragen" :value="String(report.requests.length)" />
         <FinanceKpi tone="mint" label="Offene Vorgänge" :value="String(openQueueCount)" />
@@ -271,7 +480,15 @@ void refresh()
           tone="blue"
           label="Gebuchte Finanzmonate"
           :value="
-            has('finance.manage') ? (finance ? String(finance.months.length) : financeError ? '–' : '…') : '–'
+            showFinanceSection
+              ? finance
+                ? String(finance.months.length)
+                : financeError
+                  ? '–'
+                  : sectionOpen.finance
+                    ? '…'
+                    : '–'
+              : '–'
           "
         />
         <FinanceKpi
@@ -281,94 +498,185 @@ void refresh()
           :hint="`von ${groups.length + 1} Bereichen`"
         />
       </div>
-      <div class="flex flex-wrap items-center gap-3">
-        <SearchField
-          v-model="search"
-          class="w-full sm:min-w-60 sm:flex-1"
-          label="Tagesgeschäft durchsuchen"
-          placeholder="Rubrik, Unternehmen, Titel oder Detail"
-        />
-        <Button
-          type="button"
-          size="sm"
-          shape="pill"
-          :variant="onlyActiveSections ? 'tinted' : 'outline'"
-          :aria-pressed="onlyActiveSections"
-          @click="onlyActiveSections = !onlyActiveSections"
-        >
-          Nur aktive Rubriken
-        </Button>
-      </div>
-      <h2 class="font-display text-lg font-semibold tracking-tight">Tagesgeschäft</h2>
-      <p v-if="!showRequestsSection && !filteredGroups.length" class="text-sm text-muted-foreground">
-        Keine aktiven Rubriken für diesen Filter gefunden.
-      </p>
-      <div v-else class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-        <OperationsQueue
-          v-if="showRequestsSection"
-          title="Unternehmensanfragen"
-          accent="peach"
-          :items="requests"
-        />
-        <OperationsQueue
-          v-for="{ group, accent } in filteredGroups"
-          :key="group.title"
-          v-bind="group"
-          :accent="accent"
-        />
-      </div>
-      <template v-if="has('courses.manage') || has('finance.gross.read')">
-        <Button variant="outline" shape="pill" :aria-expanded="training" @click="training = !training"
-          >Trainingssteuerung {{ training ? 'ausblenden' : 'anzeigen' }}</Button
-        >
-        <TrainingIndicators v-if="training" :period="period" :ctx="ctx" />
-      </template>
-      <Card v-if="has('finance.manage')" accent="yellow" class="grid gap-3 rounded-2xl p-5 text-sm">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <h2 class="font-display text-lg font-semibold tracking-tight">Bestätigte Aufträge und Zahlungen</h2>
-          <ExportButton
-            v-if="finance?.months.length"
-            format="csv"
-            :disabled="exporting"
-            :loading="exporting"
-            @click="download"
-            >CSV exportieren</ExportButton
+      <Disclosure
+        v-model:open="sectionOpen.operations"
+        class="rounded-2xl"
+        trigger-class="rounded-2xl px-5 py-4"
+        content-class="grid gap-4 p-5"
+      >
+        <template #summary>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-display text-lg font-semibold tracking-tight">Tagesgeschäft</h2>
+            <Badge variant="info" class="tabular-nums">{{ openQueueCount + requests.length }}</Badge>
+            <Badge variant="neutral" class="tabular-nums">{{ activeSections }} aktiv</Badge>
+          </div>
+        </template>
+        <div class="flex flex-wrap items-center gap-3">
+          <SearchField
+            v-model="search"
+            class="w-full sm:min-w-60 sm:flex-1"
+            label="Tagesgeschäft durchsuchen"
+            placeholder="Rubrik, Unternehmen, Titel oder Detail"
+          />
+          <Button
+            type="button"
+            size="sm"
+            shape="pill"
+            :variant="onlyActiveSections ? 'tinted' : 'outline'"
+            :aria-pressed="onlyActiveSections"
+            @click="toggleOnlyActive"
           >
+            Nur aktive Rubriken
+          </Button>
         </div>
-        <AsyncState v-if="financeError" state="unavailable" @retry="refresh" />
-        <AsyncState v-else-if="!finance" state="loading" />
-        <p v-else-if="!finance.months.length">Keine Buchungen.</p>
-        <template v-else
-          ><div
-            v-for="month in finance.months"
-            :key="month.month + month.currency"
-            class="grid gap-2 border-t pt-2 tabular-nums md:grid-cols-2 xl:grid-cols-5"
-          >
-            <strong>{{ formatMonth(month.month) }} · {{ month.currency }}</strong>
-            <span>Honorare {{ money(month.accepted_lecturer_cost, month.currency) }}</span
-            ><span>Zahlungen {{ money(month.lecturer_invoice_payments, month.currency) }}</span>
-            <template v-if="finance.gross_authorized"
-              ><span
-                >Umsatz
-                {{
-                  month.accepted_gross_known !== null
-                    ? money(month.accepted_gross_known, month.currency)
-                    : 'unbekannt'
-                }}
-                {{ month.unknown_gross_claims ? '(' + month.unknown_gross_claims + ' offen)' : '' }}</span
-              ><span
-                >Marge
-                {{
-                  month.accepted_margin_known !== null
-                    ? money(month.accepted_margin_known, month.currency)
-                    : 'unbekannt'
-                }}</span
-              ></template
-            >
-          </div></template
+        <p v-if="!showRequestsSection && !filteredGroups.length" class="text-sm text-muted-foreground">
+          Keine aktiven Rubriken für diesen Filter gefunden.
+        </p>
+        <div v-else class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          <OperationsQueue
+            v-if="showRequestsSection"
+            title="Unternehmensanfragen"
+            accent="peach"
+            :items="requests"
+            :collapsible="true"
+            :open="isQueueOpen('Unternehmensanfragen')"
+            @update:open="setQueueOpen('Unternehmensanfragen', $event)"
+          />
+          <OperationsQueue
+            v-for="{ group, accent } in filteredGroups"
+            :key="group.title"
+            v-bind="group"
+            :accent="accent"
+            :collapsible="true"
+            :open="isQueueOpen(group.title)"
+            @update:open="setQueueOpen(group.title, $event)"
+          />
+        </div>
+        <div
+          v-if="hiddenEmptyQueues.length"
+          class="flex flex-wrap items-center gap-1.5 border-t border-hairline/70 pt-3 text-xs text-muted-foreground"
         >
-      </Card>
-      <StartPlanning v-if="has('courses.manage')" :ctx="ctx" />
+          <span>Ohne Einträge ({{ hiddenEmptyQueues.length }}):</span>
+          <Button
+            v-for="label in hiddenEmptyQueues"
+            :key="label"
+            type="button"
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            class="h-6 px-2 text-xs text-muted-foreground"
+            @click="showAllSectionsFromPill"
+          >
+            {{ label }} (0)
+          </Button>
+        </div>
+      </Disclosure>
+      <Disclosure
+        v-if="showTrainingSection"
+        v-model:open="sectionOpen.training"
+        class="rounded-2xl"
+        trigger-class="rounded-2xl px-5 py-4"
+        content-class="p-5"
+      >
+        <template #summary>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-display text-lg font-semibold tracking-tight">Trainingssteuerung</h2>
+            <Badge variant="neutral">{{ sectionOpen.training ? 'Geöffnet' : 'Minimiert' }}</Badge>
+          </div>
+        </template>
+        <TrainingIndicators v-if="sectionOpen.training" :period="period" :ctx="ctx" :embedded="true" />
+      </Disclosure>
+      <Disclosure
+        v-if="showFinanceSection"
+        v-model:open="sectionOpen.finance"
+        class="rounded-2xl"
+        trigger-class="rounded-2xl px-5 py-4"
+        content-class="grid gap-3 p-5 text-sm"
+      >
+        <template #summary>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-display text-lg font-semibold tracking-tight">
+              Bestätigte Aufträge &amp; Zahlungen
+            </h2>
+            <Badge
+              :variant="financeError ? 'destructive' : finance ? 'success' : 'neutral'"
+              class="tabular-nums"
+            >
+              {{
+                financeError
+                  ? 'Fehler'
+                  : finance
+                    ? `${finance.months.length} Monate`
+                    : sectionOpen.finance
+                      ? 'Lädt …'
+                      : 'Minimiert'
+              }}
+            </Badge>
+          </div>
+        </template>
+        <template v-if="sectionOpen.finance">
+          <div v-if="finance?.months.length" class="flex justify-end">
+            <ExportButton format="csv" :disabled="exporting" :loading="exporting" @click="download"
+              >CSV exportieren</ExportButton
+            >
+          </div>
+          <AsyncState v-if="financeError" state="unavailable" @retry="refresh" />
+          <AsyncState v-else-if="!finance" state="loading" />
+          <p v-else-if="!finance.months.length" class="text-muted-foreground">Keine Buchungen.</p>
+          <template v-else
+            ><div
+              v-for="month in finance.months"
+              :key="month.month + month.currency"
+              class="grid gap-2 border-t border-hairline/80 pt-2 tabular-nums md:grid-cols-2 xl:grid-cols-5"
+            >
+              <strong>{{ formatMonth(month.month) }} · {{ month.currency }}</strong>
+              <span>Honorare {{ money(month.accepted_lecturer_cost, month.currency) }}</span
+              ><span>Zahlungen {{ money(month.lecturer_invoice_payments, month.currency) }}</span>
+              <template v-if="finance.gross_authorized"
+                ><span
+                  >Umsatz
+                  {{
+                    month.accepted_gross_known !== null
+                      ? money(month.accepted_gross_known, month.currency)
+                      : 'unbekannt'
+                  }}
+                  {{ month.unknown_gross_claims ? '(' + month.unknown_gross_claims + ' offen)' : '' }}</span
+                ><span
+                  >Marge
+                  {{
+                    month.accepted_margin_known !== null
+                      ? money(month.accepted_margin_known, month.currency)
+                      : 'unbekannt'
+                  }}</span
+                ></template
+              >
+            </div></template
+          >
+        </template>
+      </Disclosure>
+      <Disclosure
+        v-if="showStartSection"
+        v-model:open="sectionOpen.startPlanning"
+        class="rounded-2xl"
+        trigger-class="rounded-2xl px-5 py-4"
+        content-class="p-5"
+      >
+        <template #summary>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-display text-lg font-semibold tracking-tight">Kursstart &amp; Zuständigkeiten</h2>
+            <Badge v-if="startPlanCount !== undefined" variant="info" class="tabular-nums">
+              {{ startPlanCount }}
+            </Badge>
+            <Badge v-else variant="neutral">{{ sectionOpen.startPlanning ? 'Lädt …' : 'Minimiert' }}</Badge>
+          </div>
+        </template>
+        <StartPlanning
+          v-if="sectionOpen.startPlanning"
+          :ctx="ctx"
+          :embedded="true"
+          @loaded="startPlanCount = $event"
+        />
+      </Disclosure>
     </template>
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Ban, CheckCircle2, MapPin, Plus } from 'lucide-vue-next'
+import { Ban, CheckCircle2, MapPin, Plus, Trash2 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompanyContacts from '~/components/molecules/CompanyContacts.vue'
@@ -53,6 +53,7 @@ const props = defineProps<{
   permissions: readonly string[]
   actor: string
   canViewMembers: boolean
+  canDeleteCompanies?: boolean
   contactsState: {
     rows: CompanyContact[]
     loading: boolean
@@ -91,6 +92,9 @@ const emit = defineEmits<{
 
 const confirmingBlock = ref(false)
 const deletable = shallowRef<readonly string[]>([])
+const canDeleteOrganisation = computed(() =>
+  Boolean(props.canDeleteCompanies || deletable.value.includes('organisation')),
+)
 const removal = shallowRef<{ kind: DeletableKind; id: string; label: string }>()
 const activeTab = ref('overview')
 const unlinkedIds = shallowRef<string[]>([])
@@ -578,6 +582,15 @@ function confirmBlock() {
             <Ban class="size-4" aria-hidden="true" />
             Unternehmen sperren
           </Button>
+          <Button
+            v-if="detail && canDeleteOrganisation"
+            variant="destructive"
+            :disabled="blocking"
+            @click="removal = { kind: 'organisation', id: selected.id, label: selected.name }"
+          >
+            <Trash2 class="size-4" aria-hidden="true" />
+            Endgültig löschen
+          </Button>
         </template>
       </div>
       <div
@@ -683,7 +696,7 @@ function confirmBlock() {
           "
         />
         <section
-          v-if="detail && deletable.includes('organisation')"
+          v-if="detail && canDeleteOrganisation"
           class="grid gap-2 rounded-lg border border-danger/30 p-3"
           aria-label="Gefahrenbereich"
         >

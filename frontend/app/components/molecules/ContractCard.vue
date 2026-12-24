@@ -6,7 +6,7 @@ import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
-import type { Contract } from '~/lib/contracts'
+import { contractStatusLabel, type Contract } from '~/lib/contracts'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 
 const props = defineProps<{
@@ -49,21 +49,18 @@ const date = computed(() => {
 })
 const display = (instant: string) => date.value.format(new Date(instant))
 
-const statusLabels: Record<string, string> = {
-  active: 'Aktiv',
-  expired: 'Abgelaufen',
-  draft: 'Entwurf',
-  pending: 'Ausstehend',
-  archived: 'Archiviert',
-  cancelled: 'Storniert',
-}
-function statusLabel(status: string) {
-  return statusLabels[status] ?? status
-}
+const isPastExpiry = computed(() =>
+  Boolean(props.contract.expires_at && Date.parse(props.contract.expires_at) <= Date.now()),
+)
+const statusActionDisabled = computed(
+  () => props.busy || (props.contract.status !== 'active' && isPastExpiry.value),
+)
+
 function statusVariant(status: string) {
   if (status === 'active') return 'success'
-  if (status === 'expired' || status === 'archived') return 'neutral'
-  if (status === 'cancelled') return 'destructive'
+  if (status === 'expired' || status === 'archived' || status === 'inactive' || status === 'superseded')
+    return 'neutral'
+  if (status === 'cancelled' || status === 'terminated') return 'destructive'
   if (status === 'pending') return 'warning'
   return 'outline'
 }
@@ -85,7 +82,7 @@ function statusVariant(status: string) {
         />
         <h3 class="font-display font-semibold wrap-anywhere">{{ contract.title }}</h3>
       </div>
-      <Badge :variant="statusVariant(contract.status)">{{ statusLabel(contract.status) }}</Badge>
+      <Badge :variant="statusVariant(contract.status)">{{ contractStatusLabel(contract.status) }}</Badge>
     </div>
     <p v-if="manager" class="font-medium wrap-anywhere">{{ contract.user_name }}</p>
     <p class="text-muted-foreground tabular-nums">
@@ -114,7 +111,12 @@ function statusVariant(status: string) {
         size="sm"
         shape="pill"
         variant="outline"
-        :disabled="busy"
+        :disabled="statusActionDisabled"
+        :title="
+          contract.status !== 'active' && isPastExpiry
+            ? 'Abgelaufene Verträge können nicht aktiviert werden.'
+            : undefined
+        "
         @click="emit('update', contract, 'status')"
         >{{
           confirmKey === 'status' + contract.id

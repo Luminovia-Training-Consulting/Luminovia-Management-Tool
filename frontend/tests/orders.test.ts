@@ -63,9 +63,11 @@ it('reads upcoming assignments for the active lecturer with no history-page para
 it('uses staff permissions and rejects an unrelated company before querying assignments', async () => {
   expect(canReadOrders(['admin'], [])).toBe(false)
   expect(canReadOrders(['admin'], ['jobs.manage'])).toBe(true)
+  expect(canReadOrders(['client'], ['jobs.manage'])).toBe(true)
   expect(canReadOrders(['senior_lecturer'], [])).toBe(true)
+  expect(canReadOrders(['client'], [])).toBe(false)
   const { client, signal, rpc } = fixture(['client'])
-  await expect(readOrders(client, session, ['jobs.manage'], null, signal)).rejects.toMatchObject({
+  await expect(readOrders(client, session, [], null, signal)).rejects.toMatchObject({
     code: '42501',
   })
   expect(rpc).toHaveBeenCalledOnce()

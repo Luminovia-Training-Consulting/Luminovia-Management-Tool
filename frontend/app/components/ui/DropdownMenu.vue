@@ -46,7 +46,7 @@ const emit = defineEmits<{ select: [key: string] }>()
         :side-offset="props.sideOffset"
         :class="
           cn(
-            'z-50 min-w-44 rounded-xl border border-hairline bg-elevated p-1.5 text-sm text-foreground shadow-lg ring-1 ring-hairline/60 focus:outline-none',
+            'z-60 min-w-44 rounded-xl border border-hairline bg-elevated p-1.5 text-sm text-foreground shadow-lg ring-1 ring-hairline/60 focus:outline-none',
             props.class,
           )
         "

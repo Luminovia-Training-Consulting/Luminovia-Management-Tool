@@ -82,40 +82,10 @@ export function moveRequest(card: Offer, target: string, previous?: Move): Move 
     ? previous
     : { offer: card, target: next, key: crypto.randomUUID() }
 }
-const MANAGER_CACHE_TTL_MS = 15_000
-const managerRolesCache = new WeakMap<SupabaseClient, Map<string, { roles: string[]; expiresAt: number }>>()
-
 async function requireManager(ctx: BoardContext) {
-  const { client, session, signal, permissions } = ctx
-  if (!permissions.includes('jobs.manage')) {
+  if (!ctx.permissions.includes('jobs.manage')) {
     throw Object.assign(new Error('board_denied'), { code: '42501' })
   }
-  const cacheKey = `${session.user.id}:${session.access_token}`
-  let bySession = managerRolesCache.get(client)
-  const cached = bySession?.get(cacheKey)
-  let roles: string[]
-  if (cached && cached.expiresAt > Date.now()) {
-    roles = cached.roles
-  } else {
-    roles = z
-      .array(z.string())
-      .parse(
-        await sessionRequest(
-          client,
-          session,
-          'session_directory',
-          { p_lookup: 'roles', user: session.user.id },
-          signal,
-        ),
-      )
-    if (!bySession) {
-      bySession = new Map()
-      managerRolesCache.set(client, bySession)
-    }
-    bySession.set(cacheKey, { roles, expiresAt: Date.now() + MANAGER_CACHE_TTL_MS })
-  }
-  if (!roles.some((role) => role === 'admin' || role === 'owner' || role === 'management'))
-    throw Object.assign(new Error('board_denied'), { code: '42501' })
 }
 export async function readBoard(ctx: BoardContext) {
   await requireManager(ctx)
@@ -216,9 +186,11 @@ export async function boardTarget(ctx: BoardContext, raw: unknown, withdrawal?: 
   const job = z.uuid().parse(raw).toLowerCase()
   const requested = withdrawal === undefined ? undefined : z.uuid().parse(withdrawal).toLowerCase()
   await requireManager(ctx)
-  const detail = await readJob(ctx.client, ctx.session, job, ctx.signal)
+  const [detail, requests] = await Promise.all([
+    readJob(ctx.client, ctx.session, job, ctx.signal),
+    listWithdrawals(ctx, job),
+  ])
   if (detail.dispatch_only) throw Object.assign(new Error('board_denied'), { code: '42501' })
-  const requests = await listWithdrawals(ctx, job)
   return { detail, requests, requested, ctx }
 }
 

@@ -1,14 +1,17 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Copy, Pencil, Trash2 } from 'lucide-vue-next'
 import { courseTitle, type CourseDetail } from '~/lib/course-library'
 import type { RunPlan } from '~/lib/template-removal'
 import TemplateReview from '~/components/organisms/TemplateReview.vue'
 import Button from '~/components/ui/Button.vue'
 
-defineProps<{
+const props = defineProps<{
   course?: CourseDetail
   canPlan: boolean
   manageOrders: boolean
+  canRemove?: boolean
+  deleteLoading?: boolean
   reviewing: boolean
   allowed: boolean
   saving: boolean
@@ -32,6 +35,18 @@ defineEmits<{
   confirm: []
   review: []
 }>()
+
+const showDeleteButton = computed(
+  () => !props.reviewing && Boolean(props.course) && (props.allowed || Boolean(props.canRemove)),
+)
+const deleteDisabledReason = computed(() => {
+  if (props.allowed) return ''
+  if (props.failure) return 'Löschberechtigung konnte nicht geprüft werden.'
+  if (props.saving) return 'Löschvorgang wird ausgeführt …'
+  if (props.hasAttempt || props.hasPendingSelected) return 'Ein Löschvorgang für diesen Kurs läuft bereits.'
+  if (props.deleteLoading) return 'Löschberechtigung wird geprüft …'
+  return 'Löschen ist derzeit nicht verfügbar.'
+})
 </script>
 
 <template>
@@ -100,14 +115,20 @@ defineEmits<{
         Kursvorlagen verwalten
       </NuxtLink>
     </Button>
-    <Button
-      v-if="allowed && !reviewing"
-      variant="outline"
-      class="border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
-      @click="$emit('review')"
-    >
-      <Trash2 class="size-4" aria-hidden="true" />
-      Durchführung löschen
-    </Button>
+    <template v-if="showDeleteButton">
+      <Button
+        variant="outline"
+        class="border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
+        :disabled="!allowed"
+        :title="deleteDisabledReason || undefined"
+        @click="$emit('review')"
+      >
+        <Trash2 class="size-4" aria-hidden="true" />
+        {{ deleteLoading && !allowed ? 'Löschen wird geprüft …' : 'Durchführung löschen' }}
+      </Button>
+      <span v-if="!allowed && deleteDisabledReason" class="text-xs text-muted-foreground">
+        {{ deleteDisabledReason }}
+      </span>
+    </template>
   </div>
 </template>

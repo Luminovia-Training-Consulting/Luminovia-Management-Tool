@@ -10,6 +10,8 @@ import {
   GraduationCap,
   MapPin,
   Monitor,
+  Pencil,
+  Trash2,
   UserRound,
 } from 'lucide-vue-next'
 import { computed, inject, ref, type ShallowRef } from 'vue'
@@ -48,6 +50,8 @@ const emit = defineEmits<{
   duplicate: [id: string]
   togglePublish: [id: string, publish: boolean]
   toggleArchive: [id: string, archive: boolean]
+  editCourse: [id: string]
+  deleteCourse: [id: string]
 }>()
 const shiftPressed = ref(false)
 const canTogglePublish = computed(
@@ -82,12 +86,20 @@ function onToggle() {
 </script>
 
 <template>
-  <div class="relative flex h-full min-w-0 flex-col">
+  <div
+    :class="
+      cn(
+        'list-row-virtual group relative flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-hairline/90 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:hover:translate-y-0',
+        accentCardClass(accent),
+        (active || selected) && 'ring-2 ring-primary/45',
+      )
+    "
+  >
     <div
       v-if="selectable"
       class="absolute top-3.5 left-3.5 z-10"
       @pointerdown.capture="shiftPressed = $event.shiftKey"
-      @click.capture.stop="shiftPressed = $event.shiftKey"
+      @click.stop
     >
       <Checkbox
         :model-value="Boolean(selected)"
@@ -99,13 +111,7 @@ function onToggle() {
     </div>
     <Button
       variant="ghost"
-      :class="
-        cn(
-          'list-row-virtual group flex h-full w-full flex-col items-stretch justify-start gap-3 rounded-2xl border border-hairline/90 p-5 text-left font-normal whitespace-normal shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:bg-transparent hover:shadow-md',
-          accentCardClass(accent),
-          (active || selected) && 'ring-2 ring-primary/45',
-        )
-      "
+      class="flex h-auto w-full flex-1 flex-col items-stretch justify-start gap-3 rounded-none p-5 text-left font-normal whitespace-normal hover:bg-transparent"
       :aria-current="active ? 'true' : undefined"
       @click="emit('select', entry.row.id)"
     >
@@ -181,7 +187,19 @@ function onToggle() {
         </span>
       </span>
     </Button>
-    <div v-if="selectable" class="mt-1.5 flex flex-wrap items-center gap-1 px-1">
+    <div v-if="selectable" class="flex flex-wrap items-center gap-1 border-t border-hairline/70 px-4 py-2.5">
+      <Button
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        class="h-7 px-2 text-xs"
+        :disabled="busy"
+        :aria-label="'Bearbeiten: ' + entry.title"
+        @click.stop="emit('editCourse', entry.row.id)"
+      >
+        <Pencil class="size-3.5" aria-hidden="true" />
+        Bearbeiten
+      </Button>
       <Button
         v-if="canTogglePublish"
         variant="ghost"
@@ -220,6 +238,18 @@ function onToggle() {
         <ArchiveRestore v-if="entry.row.archived_at" class="size-3.5" aria-hidden="true" />
         <Archive v-else class="size-3.5" aria-hidden="true" />
         {{ entry.row.archived_at ? 'Wiederherstellen' : 'Archivieren' }}
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        class="h-7 px-2 text-xs text-danger hover:bg-danger/10 hover:text-danger"
+        :disabled="busy"
+        :aria-label="'Löschen: ' + entry.title"
+        @click.stop="emit('deleteCourse', entry.row.id)"
+      >
+        <Trash2 class="size-3.5" aria-hidden="true" />
+        Löschen
       </Button>
     </div>
   </div>

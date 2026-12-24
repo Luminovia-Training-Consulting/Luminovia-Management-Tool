@@ -49,7 +49,7 @@ function onToggle() {
       v-if="selectable"
       class="absolute top-3.5 left-3.5 z-10"
       @pointerdown.capture="shiftPressed = $event.shiftKey"
-      @click.capture.stop="shiftPressed = $event.shiftKey"
+      @click.stop
     >
       <Checkbox
         :model-value="Boolean(checked)"
