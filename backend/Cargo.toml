@@ -213,22 +213,6 @@ name = "luminovia-release-check"
 path = "src/bin/luminovia-release-check.rs"
 
 [[bin]]
-name = "luminovia-website-enquiry"
-path = "src/bin/luminovia-website-enquiry.rs"
-
-[[bin]]
-name = "luminovia-notices"
-path = "src/bin/luminovia-notices.rs"
-
-[[bin]]
-name = "luminovia-webhook"
-path = "src/bin/luminovia-webhook.rs"
-
-[[bin]]
-name = "luminovia-push"
-path = "src/bin/luminovia-push.rs"
-
-[[bin]]
 name = "luminovia-updater"
 path = "src/bin/luminovia-updater.rs"
 

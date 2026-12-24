@@ -11,7 +11,7 @@ Group=luminovia-webhook
 Environment=PORTAL_RUST_WEBHOOK_WORKER=0
 EnvironmentFile=-/etc/luminovia/webhook/delivery.env
 Environment=LUMINOVIA_WEBHOOK_WORKER_KEY_FILE=/etc/luminovia/webhook/worker.key
-ExecStart=/opt/luminovia-portal/finance/luminovia-webhook --watch
+ExecStart=/opt/luminovia-portal/finance/luminovia-worker --webhook --watch
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=65

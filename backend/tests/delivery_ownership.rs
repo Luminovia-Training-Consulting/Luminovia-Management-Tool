@@ -111,13 +111,10 @@ fn native_relay_requires_one_exact_service_without_legacy_credentials() {
 
 #[test]
 fn unconfigured_delivery_clients_do_not_consume_a_queue() {
-    for binary in [
-        env!("CARGO_BIN_EXE_luminovia-notices"),
-        env!("CARGO_BIN_EXE_luminovia-push"),
-    ] {
-        let result = Command::new(binary)
+    for args in [["--notices", "--run"], ["--push", "--run"]] {
+        let result = Command::new(env!("CARGO_BIN_EXE_luminovia-worker"))
             .env_clear()
-            .arg("--run")
+            .args(args)
             .output()
             .unwrap();
         assert!(result.status.success());
@@ -128,9 +125,9 @@ fn unconfigured_delivery_clients_do_not_consume_a_queue() {
         );
     }
     // Check mode validates configuration locally and never polls a destination.
-    let webhook = Command::new(env!("CARGO_BIN_EXE_luminovia-webhook"))
+    let webhook = Command::new(env!("CARGO_BIN_EXE_luminovia-worker"))
         .env_clear()
-        .arg("--check")
+        .args(["--webhook", "--check"])
         .output()
         .unwrap();
     assert!(!webhook.status.success());

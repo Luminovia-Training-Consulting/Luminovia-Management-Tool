@@ -116,10 +116,11 @@ fn runtime(profile: &str) -> io::Result<Value> {
             add(&path, &path, true)?;
         }
     }
-    for name in ["cds.yaml", "cds.native.yaml", "lds.template.yaml"] {
-        let path = format!("deploy/hostinger/selfhost/envoy/{name}");
-        add(&path, &path, false)?;
-    }
+    add(
+        "deploy/hostinger/selfhost/caddy/Caddyfile",
+        "deploy/hostinger/selfhost/caddy/Caddyfile",
+        false,
+    )?;
     for name in AUTH_TEMPLATES {
         add(
             &format!("{TEMPLATE_DEST}{name}"),

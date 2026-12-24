@@ -2084,6 +2084,8 @@ mod tests {
     fn generated_ts_bindings_are_in_sync() -> Result<(), String> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
             .ok_or_else(|| "missing repository root".to_owned())?;
         check_all(root)?;
         Ok(())
@@ -2138,6 +2140,8 @@ mod tests {
     fn every_native_rpc_catalogue_entry_is_in_rpc_map() -> Result<(), String> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
             .ok_or_else(|| "missing repository root".to_owned())?;
         let catalogue = fs::read_to_string(root.join("backend/data/native-rpc.generated.json"))
             .map_err(|err| format!("failed to read native-rpc.generated.json: {err}"))?;

@@ -105,12 +105,17 @@ pub fn validate<'a>(
         &format!("{NOTICES}LICENSE-DejaVu.txt"),
         &format!("{NOTICES}README.md"),
         "deploy/hostinger/selfhost/compose.native.yml",
-        "deploy/hostinger/selfhost/envoy/cds.native.yaml",
         "deploy/hostinger/finance/native-mail-admin.yml",
     ] {
         if !files.contains(required) {
             return Err("incomplete native runtime inputs");
         }
+    }
+    let gateway_ok = files.contains("deploy/hostinger/selfhost/caddy/Caddyfile")
+        || (standalone != Some(true)
+            && files.contains("deploy/hostinger/selfhost/envoy/cds.native.yaml"));
+    if !gateway_ok {
+        return Err("incomplete native runtime inputs");
     }
     if Some(files.contains("deploy/hostinger/finance/native-compose.yml")) == standalone {
         return Err("invalid native Compose layout");
@@ -338,18 +343,25 @@ mod tests {
             format!("{NOTICES}LICENSE-DejaVu.txt"),
             format!("{NOTICES}README.md"),
         ];
-        let paths = scripts.iter().chain(&notices).map(String::as_str).chain([
+        let base = scripts.iter().chain(&notices).map(String::as_str).chain([
             CATALOGUE,
             "deploy/hostinger/Caddyfile",
             "deploy/hostinger/compose.yml",
             "deploy/hostinger/selfhost/compose.native.yml",
-            "deploy/hostinger/selfhost/envoy/cds.native.yaml",
             "deploy/hostinger/finance/native-mail-admin.yml",
             "deploy/hostinger/maintenance/configure-os-daily.sh",
             "deploy/hostinger/supabase/upstream/volumes/api/envoy/docker-entrypoint.sh",
         ]);
+        let paths = base
+            .clone()
+            .chain(["deploy/hostinger/selfhost/caddy/Caddyfile"]);
         assert!(validate(paths.clone(), None).is_ok());
         assert!(validate(paths.clone(), Some(true)).is_ok());
         assert!(validate(paths, Some(false)).is_err());
+
+        let legacy = base.chain(["deploy/hostinger/selfhost/envoy/cds.native.yaml"]);
+        assert!(validate(legacy.clone(), None).is_ok());
+        assert!(validate(legacy.clone(), Some(true)).is_err());
+        assert!(validate(legacy, Some(false)).is_err());
     }
 }

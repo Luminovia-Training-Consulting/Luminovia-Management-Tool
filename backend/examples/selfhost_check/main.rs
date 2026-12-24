@@ -355,9 +355,9 @@ mod policy {
         }
     }
     pub(super) fn check(compose: &Value, server: &Env) -> Result<(), &'static str> {
-        // The readiness probe must reach Envoy's bound private listener.
+        // The readiness probe must reach Caddy's bound private listener.
         if field(field(service(compose, "api-gw")?, "healthcheck")?, "test")?
-            != &serde_json::json!(["CMD-SHELL", "timeout 1 bash -c '</dev/tcp/127.0.0.1/8000'"])
+            != &serde_json::json!(["CMD-SHELL", "nc -z 127.0.0.1 8000"])
         {
             return Err("Gateway readiness probe is invalid.");
         }
@@ -881,20 +881,20 @@ fn validate_native(here: &Path, legacy: &Value, native: &Value) -> Check<()> {
 }
 
 fn gateway_mount(here: &Path, native: &Value) -> Check<()> {
-    let source = here.join("envoy/cds.native.yaml");
+    let source = here.join("caddy/Caddyfile");
     let mounts = native["services"]["api-gw"]["volumes"]
         .as_array()
         .ok_or("missing gateway mounts")?;
     let mut found = mounts
         .iter()
-        .filter(|v| v["target"] == "/etc/envoy/cds.yaml");
-    let mount = found.next().ok_or("missing native clusters")?;
+        .filter(|v| v["target"] == "/etc/caddy/Caddyfile");
+    let mount = found.next().ok_or("missing native gateway config")?;
     if found.next().is_some()
         || mount["type"] != "bind"
         || mount["source"] != text(&source)?
         || mount["read_only"] != true
     {
-        return Err("native cluster mount must be unique and read-only");
+        return Err("native gateway mount must be unique and read-only");
     }
     Ok(())
 }
@@ -1055,8 +1055,8 @@ mod tests {
     #[test]
     fn native_profile_rejects_edge_or_writable_cluster_mounts() {
         let base = serde_json::json!({"services":{"api-gw":{"image":"test"}}});
-        let source = Path::new("/test").join("envoy/cds.native.yaml");
-        let mut native = serde_json::json!({"services":{"api-gw":{"image":"test","volumes":[{"type":"bind","read_only":true,"target":"/etc/envoy/cds.yaml","source":source.to_str().unwrap()}]}}});
+        let source = Path::new("/test").join("caddy/Caddyfile");
+        let mut native = serde_json::json!({"services":{"api-gw":{"image":"test","volumes":[{"type":"bind","read_only":true,"target":"/etc/caddy/Caddyfile","source":source.to_str().unwrap()}]}}});
         let validate = |v: &Value| validate_native(Path::new("/test"), &base, v);
         assert!(validate(&native).is_ok());
         let mut with_functions = native.clone();

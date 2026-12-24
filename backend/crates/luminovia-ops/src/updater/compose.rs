@@ -51,7 +51,7 @@ pub(super) const NATIVE_API_UNIT: &str = "luminovia-finance.service";
 #[cfg(test)]
 pub(super) const WEBSITE_ENQUIRY_UNIT: &str = "luminovia-website-enquiry.service";
 #[cfg(test)]
-pub(super) const WEBSITE_ENQUIRY_BIN: &str = "deploy/hostinger/finance/luminovia-website-enquiry";
+pub(super) const WEBSITE_ENQUIRY_BIN: &str = "deploy/hostinger/rust/luminovia-worker";
 #[cfg(test)]
 pub(super) const INVITE_HTTP_UNIT: &str = "luminovia-invite-http.service";
 #[cfg(test)]
@@ -59,7 +59,7 @@ pub(super) const DELETIONS_HTTP_UNIT: &str = "luminovia-deletions-http.service";
 #[cfg(test)]
 pub(super) const WEBHOOK_UNIT: &str = "luminovia-webhook.service";
 #[cfg(test)]
-pub(super) const WEBHOOK_BIN: &str = "deploy/hostinger/finance/luminovia-webhook";
+pub(super) const WEBHOOK_BIN: &str = "deploy/hostinger/rust/luminovia-worker";
 pub(super) const MONITOR_UNIT: &str = "luminovia-deployment-monitor.service";
 
 pub(super) const CAPTURE_PLAN: &str = "deploy/hostinger/backups/database-queries.json";

@@ -114,6 +114,9 @@ pub(super) async fn enqueue(db: &mut PgConnection, ids: &[String]) -> sqlx::Resu
             .columns(["notification_id", "occurrence_at"])
             .select_from_checked(ready),
     );
-    sqlx::query_with(sql, args).execute(db).await?;
+    let result = sqlx::query_with(sql, args).execute(&mut *db).await?;
+    if result.rows_affected() > 0 {
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_mail_queue", "offer_mail").await?;
+    }
     Ok(())
 }

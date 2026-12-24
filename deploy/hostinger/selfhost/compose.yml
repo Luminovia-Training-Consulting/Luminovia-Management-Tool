@@ -366,7 +366,7 @@ services:
       - no-new-privileges:true
   # Private API-key/routing boundary forwards only approved application services.
   api-gw:
-    image: envoyproxy/envoy:v1.40.2@sha256:8de97e654644827d62afdbf7e1d3dc9fee01a8690d410dd1c63a30dc6b6cecbb
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     networks:
       backend:
@@ -378,7 +378,7 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - timeout 1 bash -c '</dev/tcp/127.0.0.1/8000'
+        - nc -z 127.0.0.1 8000
       interval: 30s
       timeout: 5s
       retries: 3
@@ -392,10 +392,7 @@ services:
       storage:
         condition: service_healthy
     volumes:
-      - ../supabase/upstream/volumes/api/envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro
-      - ./envoy/cds.yaml:/etc/envoy/cds.yaml:ro
-      - ./envoy/lds.template.yaml:/etc/envoy/lds.template.yaml:ro
-      - ../supabase/upstream/volumes/api/envoy/docker-entrypoint.sh:/docker-entrypoint.sh:ro
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
     environment:
       ANON_KEY: ${ANON_KEY}
       SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
@@ -406,10 +403,14 @@ services:
       SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
       DASHBOARD_USERNAME: ${DASHBOARD_USERNAME}
       DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD}
-    entrypoint:
-      - /bin/sh
-      - /docker-entrypoint.sh
-    mem_limit: 128m
+    command:
+      - caddy
+      - run
+      - --config
+      - /etc/caddy/Caddyfile
+      - --adapter
+      - caddyfile
+    mem_limit: 64m
     cpu_shares: 512
     pids_limit: 256
     logging:

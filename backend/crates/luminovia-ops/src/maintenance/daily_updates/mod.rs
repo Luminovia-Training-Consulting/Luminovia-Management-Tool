@@ -88,11 +88,11 @@ pub(crate) const IMAGE_POLICIES: [ImagePolicy; 7] = [
     },
     ImagePolicy {
         service: "api-gw",
-        release: "envoyproxy/envoy",
-        image: "envoyproxy/envoy",
+        release: "caddyserver/caddy",
+        image: "library/caddy",
         prefix: "v",
-        image_prefix: None,
-        suffix: "",
+        image_prefix: Some(""),
+        suffix: "-alpine",
         file: BACKEND_COMPOSE,
     },
     ImagePolicy {

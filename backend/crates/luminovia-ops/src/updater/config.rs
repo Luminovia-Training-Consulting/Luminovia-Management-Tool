@@ -899,7 +899,7 @@ mod tests {
             "deploy/hostinger/rust/luminovia-maintenance"
         ));
         assert!(is_native_binary_path(
-            "deploy/hostinger/finance/luminovia-notices"
+            "deploy/hostinger/finance/luminovia-removal-auth"
         ));
         assert!(is_native_binary_path(
             "deploy/hostinger/updates/luminovia-release-check"

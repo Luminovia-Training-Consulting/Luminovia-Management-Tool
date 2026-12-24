@@ -1210,10 +1210,11 @@ fn collect_runtime_files(
             push_entry(&p, &p, true)?;
         }
     }
-    for name in ["cds.yaml", "cds.native.yaml", "lds.template.yaml"] {
-        let p = format!("deploy/hostinger/selfhost/envoy/{name}");
-        push_entry(&p, &p, false)?;
-    }
+    push_entry(
+        "deploy/hostinger/selfhost/caddy/Caddyfile",
+        "deploy/hostinger/selfhost/caddy/Caddyfile",
+        false,
+    )?;
     for name in AUTH_TEMPLATES {
         push_entry(
             &format!("{TEMPLATE_DEST}{name}"),
@@ -4233,7 +4234,7 @@ mod tests {
                 ("storage", test_image("supabase/storage-api:v1.89.12")),
                 ("functions", test_image("supabase/edge-runtime:v1.77.9")),
                 ("mail-relay", test_image("python:3.13.11-slim-bookworm")),
-                ("api-gw", test_image("envoyproxy/envoy:v1.39.6")),
+                ("api-gw", test_image("caddy:2-alpine")),
                 (
                     "mailpit",
                     test_image("public.ecr.aws/supabase/mailpit:v1.31.3"),
@@ -4285,16 +4286,8 @@ mod tests {
                 "dynamic_resources: {}",
             );
             self.put(
-                "deploy/hostinger/selfhost/envoy/cds.native.yaml",
-                "resources: []\n",
-            );
-            self.put(
-                "deploy/hostinger/selfhost/envoy/lds.template.yaml",
-                "resources: []\n",
-            );
-            self.put(
-                "deploy/hostinger/selfhost/envoy/cds.yaml",
-                "resources: []\n",
+                "deploy/hostinger/selfhost/caddy/Caddyfile",
+                ":8000 { respond 404 }\n",
             );
             self.put(
                 "deploy/hostinger/supabase/images.lock.json",

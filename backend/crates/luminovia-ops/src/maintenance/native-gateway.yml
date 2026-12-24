@@ -3,4 +3,4 @@
 services:
   api-gw:
     volumes:
-      - ./envoy/cds.native.yaml:/etc/envoy/cds.yaml:ro
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro

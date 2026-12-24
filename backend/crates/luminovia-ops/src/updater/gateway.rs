@@ -1151,21 +1151,21 @@ pub(crate) fn verify_rendered_backend_compose(
             )?;
         }
 
-        let expected_clusters = tree.join("deploy/hostinger/selfhost/envoy/cds.native.yaml");
-        let envoy_mounts: Vec<&Value> = services
+        let expected_gateway = tree.join("deploy/hostinger/selfhost/caddy/Caddyfile");
+        let caddy_mounts: Vec<&Value> = services
             .get("api-gw")
             .and_then(|s| s.get("volumes"))
             .and_then(Value::as_array)
             .map(|vols| {
                 vols.iter()
                     .filter(|m| {
-                        m.get("target").and_then(Value::as_str) == Some("/etc/envoy/cds.yaml")
+                        m.get("target").and_then(Value::as_str) == Some("/etc/caddy/Caddyfile")
                     })
                     .collect()
             })
             .unwrap_or_default();
-        require_native(envoy_mounts.len() == 1)?;
-        let mount = envoy_mounts[0];
+        require_native(caddy_mounts.len() == 1)?;
+        let mount = caddy_mounts[0];
         let source = mount
             .get("source")
             .and_then(Value::as_str)
@@ -1173,7 +1173,7 @@ pub(crate) fn verify_rendered_backend_compose(
         require_native(
             mount.get("type").and_then(Value::as_str) == Some("bind")
                 && mount.get("read_only").and_then(Value::as_bool) == Some(true)
-                && canonical_path_match(Path::new(source), &expected_clusters),
+                && canonical_path_match(Path::new(source), &expected_gateway),
         )?;
     }
 
@@ -1988,11 +1988,11 @@ mod tests {
     fn native_handoff_and_rendered_compose_verification_enforce_isolation() {
         let temp = tempfile::tempdir().unwrap();
         let tree = temp.path();
-        fs::create_dir_all(tree.join("deploy/hostinger/selfhost/envoy")).unwrap();
+        fs::create_dir_all(tree.join("deploy/hostinger/selfhost/caddy")).unwrap();
         fs::create_dir_all(tree.join("deploy/hostinger/finance")).unwrap();
         fs::write(
-            tree.join("deploy/hostinger/selfhost/envoy/cds.native.yaml"),
-            "resources: []\n",
+            tree.join("deploy/hostinger/selfhost/caddy/Caddyfile"),
+            ":8000 { respond 404 }\n",
         )
         .unwrap();
         fs::write(
@@ -2001,8 +2001,8 @@ mod tests {
         )
         .unwrap();
 
-        let cds_path = tree
-            .join("deploy/hostinger/selfhost/envoy/cds.native.yaml")
+        let caddy_path = tree
+            .join("deploy/hostinger/selfhost/caddy/Caddyfile")
             .to_string_lossy()
             .into_owned();
         let bridge_bin = tree
@@ -2024,16 +2024,16 @@ mod tests {
                     }
                 },
                 "api-gw": {
-                    "image": "envoyproxy/envoy:v1@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "image": "caddy:2-alpine@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
                     "volumes": [{
                         "type": "bind",
-                        "source": cds_path,
-                        "target": "/etc/envoy/cds.yaml",
+                        "source": caddy_path,
+                        "target": "/etc/caddy/Caddyfile",
                         "read_only": true
                     }]
                 },
                 "removal-auth": {
-                    "image": "envoyproxy/envoy:v1@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "image": "caddy:2-alpine@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
                     "network_mode": "service:auth",
                     "user": "10002:1006",
                     "environment": {

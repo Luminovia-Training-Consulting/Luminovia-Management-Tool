@@ -14,7 +14,7 @@ Environment=PORTAL_NOTIFICATION_MAIL_ENABLED=false
 EnvironmentFile=-/etc/luminovia/notices/notices.env
 Environment=LUMINOVIA_MAIL_WORKER_KEY_FILE=/etc/luminovia/notices/mail-worker.key
 Environment=LUMINOVIA_NOTIFICATION_SMTP_PASSWORD_FILE=/etc/luminovia/notices/smtp-password
-ExecStart=/opt/luminovia-portal/finance/luminovia-notices --run
+ExecStart=/opt/luminovia-portal/finance/luminovia-worker --notices --run
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=

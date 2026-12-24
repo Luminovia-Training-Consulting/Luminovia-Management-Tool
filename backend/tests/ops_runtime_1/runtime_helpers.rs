@@ -383,7 +383,9 @@ fn browser_evidence_selection_plan_and_fail_closed_acceptance() {
 fn web_push_rust_worker_and_service_worker_contracts_hold() {
     let root = repo_root();
     assert!(!root.join("scripts/notification-push-worker.mjs").exists());
-    let bin_src = fs::read_to_string(root.join("backend/src/bin/luminovia-push.rs")).unwrap();
+    let bin_src = fs::read_to_string(root.join("backend/src/bin/luminovia-worker.rs")).unwrap();
+    let lib_src =
+        fs::read_to_string(root.join("backend/crates/luminovia-workers/src/lib.rs")).unwrap();
     let mod_src =
         fs::read_to_string(root.join("backend/crates/luminovia-workers/src/push/mod.rs")).unwrap();
     let rt_src =
@@ -395,7 +397,9 @@ fn web_push_rust_worker_and_service_worker_contracts_hold() {
     let test_src =
         fs::read_to_string(root.join("backend/crates/luminovia-workers/src/push/tests.rs"))
             .unwrap();
-    assert!(bin_src.contains("luminovia_workers::run_push"));
+    assert!(bin_src.contains("luminovia_workers::run_worker"));
+    assert!(lib_src.contains("\"--push\""));
+    assert!(lib_src.contains("push::runtime::main_with_args"));
     assert!(mod_src.contains("mod crypto;"));
     assert!(mod_src.contains("mod vapid;"));
     assert!(rt_src.contains("use super::{crypto, network, vapid};"));

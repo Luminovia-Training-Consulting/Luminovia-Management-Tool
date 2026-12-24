@@ -225,11 +225,7 @@ mod academy_health {
                 return false;
             };
             let relay = service == "mail-relay";
-            let executable = if relay {
-                "luminovia-worker"
-            } else {
-                "luminovia-notices"
-            };
+            let executable = "luminovia-worker";
             let bound = |key: &str, file: &str, target: &str| {
                 let Some(dir) = profile[key]
                     .as_str()
@@ -278,7 +274,7 @@ mod academy_health {
                 let context = json!({"nativeMail":{"socket":"/runtime/mail","credentials":"/runtime/keys","binaries":"/runtime/bin"}});
                 for (service, executable) in [
                     ("mail-relay", "luminovia-worker"),
-                    ("notification-mail", "luminovia-notices"),
+                    ("notification-mail", "luminovia-worker"),
                 ] {
                     let bind = |source: &str, dest: &str| json!({"Type":"bind","Source":source,"Destination":dest,"RW":false});
                     let mut record = json!({"user":"10001:10001","executable":format!("/app/{executable}"),"image":IMAGE,

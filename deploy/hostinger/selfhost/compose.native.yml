@@ -1,6 +1,6 @@
-# Native Envoy overlay for deployments where every routed application
+# Native Caddy overlay for deployments where every routed application
 # function has a native worker implementation.
 services:
   api-gw:
     volumes:
-      - ./envoy/cds.native.yaml:/etc/envoy/cds.yaml:ro
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro

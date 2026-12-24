@@ -3102,9 +3102,7 @@ impl<D: HostDriver> UpdateController<D> {
         gateway::verify_storage_routes_verdict(&routes_verdict).map_err(UpdateFailure::new)?;
 
         if self.no_edge {
-            if handoff.native_compose
-                || incoming.contains("deploy/hostinger/selfhost/envoy/cds.yaml")
-            {
+            if incoming.contains("deploy/hostinger/selfhost/envoy/cds.yaml") {
                 let cds_path =
                     compose::no_symlink_under(stage, "deploy/hostinger/selfhost/envoy/cds.yaml")
                         .map_err(|_| UpdateFailure::new("native_cluster_mismatch"))?;
@@ -3134,6 +3132,18 @@ impl<D: HostDriver> UpdateController<D> {
                     .await?;
                 if rendered.is_empty() || rendered != cds_native {
                     return Err(UpdateFailure::new("native_cluster_mismatch"));
+                }
+            } else {
+                let gw_caddy_path =
+                    compose::no_symlink_under(stage, "deploy/hostinger/selfhost/caddy/Caddyfile")
+                        .map_err(|_| UpdateFailure::new("invalid_native_gateway"))?;
+                let gw_caddy_bytes = read_plain_limited(
+                    &gw_caddy_path,
+                    gateway::MAX_GATEWAY_FILE_BYTES as u64,
+                    "invalid_native_gateway",
+                )?;
+                if gw_caddy_bytes.is_empty() || std::str::from_utf8(&gw_caddy_bytes).is_err() {
+                    return Err(UpdateFailure::new("invalid_native_gateway"));
                 }
             }
             if handoff.native_relay {
@@ -6757,12 +6767,8 @@ mod tests {
                 mail_admin,
             ),
             (
-                "deploy/hostinger/selfhost/envoy/cds.yaml".to_owned(),
-                b"clusters: []\n".to_vec(),
-            ),
-            (
-                "deploy/hostinger/selfhost/envoy/cds.native.yaml".to_owned(),
-                b"native_clusters: []\n".to_vec(),
+                "deploy/hostinger/selfhost/caddy/Caddyfile".to_owned(),
+                b":8000 { respond 404 }\n".to_vec(),
             ),
             (
                 format!("{}LICENSE-DejaVu.txt", gateway::PDF_NOTICES_PREFIX),
@@ -6862,10 +6868,8 @@ mod tests {
     ) -> CommandFn {
         let compose_native = files["deploy/hostinger/selfhost/compose.native.yml"].clone();
         let mail_admin = files["deploy/hostinger/finance/native-mail-admin.yml"].clone();
-        let cds_native = files["deploy/hostinger/selfhost/envoy/cds.native.yaml"].clone();
         Box::new(move |_prog, args, stdin_data| match args.first().copied() {
             Some("--verify-storage-routes") => Ok(b"native-ingress-v1\n".to_vec()),
-            Some("--render-native-clusters") => Ok(cds_native.clone()),
             Some("--verify-native-compose") => Ok(format!(
                 "native-compose-v1 {} {}\n",
                 sha_hex(&compose_native),

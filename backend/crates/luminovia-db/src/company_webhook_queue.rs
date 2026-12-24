@@ -49,6 +49,18 @@ impl<'a> CompanyWebhookQueue<'a> {
             client: Client::new(key, path, uid, Family::Webhook)?,
         })
     }
+
+    /// Wait for a webhook queue wake-up notification or timeout sweep.
+    pub async fn wait_webhook_wakeup(
+        &self,
+        since: u64,
+        wait: Duration,
+    ) -> Result<(u64, bool), QueueError> {
+        self.client
+            .wait_wakeup("webhook", since, wait)
+            .await
+            .map_err(Into::into)
+    }
 }
 #[derive(Serialize)]
 struct LeaseArgs<'a> {

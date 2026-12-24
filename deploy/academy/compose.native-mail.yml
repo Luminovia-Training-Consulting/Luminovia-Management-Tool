@@ -1,6 +1,6 @@
 # Apply after compose.override.yml on a dedicated, provisioned Academy host.
 # Replace both mail service mounts and environment maps with the Rust
-# luminovia-worker --mail-relay and luminovia-notices executables (no service
+# luminovia-worker --mail-relay and luminovia-worker --notices executables (no service
 # key). Never point a tenant at another installation's authenticated IPC.
 x-mail-image: &mail-image gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 x-mail-socket: &mail-socket
@@ -46,8 +46,8 @@ services:
     image: *mail-image
     # The key and SMTP password are private files owned by UID 10001.
     user: "10001:10001"
-    entrypoint: ["/app/luminovia-notices"]
-    command: ["--run", "--watch-academy"]
+    entrypoint: ["/app/luminovia-worker"]
+    command: ["--notices", "--run", "--watch-academy"]
     group_add: ["${ACADEMY_MAIL_WORKER_GID:?Set the dedicated mail worker group}"]
     depends_on: !override
       mail-relay:
@@ -71,7 +71,7 @@ services:
         read_only: true
         bind: {create_host_path: false}
       - type: bind
-        source: ${ACADEMY_MAIL_BINARY_DIR:?Set the verified executable directory}/luminovia-notices
-        target: /app/luminovia-notices
+        source: ${ACADEMY_MAIL_BINARY_DIR:?Set the verified executable directory}/luminovia-worker
+        target: /app/luminovia-worker
         read_only: true
         bind: {create_host_path: false}

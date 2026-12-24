@@ -144,6 +144,7 @@ pub(in crate::invoice_repository) async fn request_test(
             .returning(Query::returning().expr(crate::invoice_repository::builder::text("id"))),
     );
     let ticket = sqlx::query_scalar_with(s, a).fetch_one(&mut *db).await?;
+    crate::storage::emit_pg_notify(&mut *db, "luminovia_mail_queue", "mail_test").await?;
     let (s, a) = statement(&audit_query(
         event,
         version,

@@ -21,13 +21,7 @@ const SERVICES: &[&str] = &[
     "luminovia-updater",
     "luminovia-worker",
 ];
-const TOOLS: &[(&str, &str)] = &[
-    ("luminovia-removal-auth", "removalAuth"),
-    ("luminovia-website-enquiry", "websiteEnquiry"),
-    ("luminovia-notices", "notices"),
-    ("luminovia-push", "pushDelivery"),
-    ("luminovia-webhook", "webhook"),
-];
+const TOOLS: &[(&str, &str)] = &[("luminovia-removal-auth", "removalAuth")];
 const CHECK: &str = "luminovia-release-check";
 const PROJECTIONS: &str =
     include_str!("../../../../backend/src/bin/reader/projection-inventory.json");

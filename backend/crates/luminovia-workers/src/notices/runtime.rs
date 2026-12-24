@@ -26,6 +26,18 @@ fn number(name: &str, default: usize, max: usize) -> io::Result<usize> {
         _ => Err(invalid()),
     }
 }
+fn sweep_seconds() -> io::Result<Duration> {
+    match env::var("PORTAL_WORKER_SWEEP_SECONDS") {
+        Err(env::VarError::NotPresent) => Ok(Duration::from_secs(45)),
+        Ok(v) => v
+            .parse::<u64>()
+            .ok()
+            .filter(|v| (30..=60).contains(v))
+            .map(Duration::from_secs)
+            .ok_or_else(invalid),
+        _ => Err(invalid()),
+    }
+}
 fn date() -> String {
     Timestamp::now()
         .to_zoned_datetime(TimeZone::UTC)
@@ -33,21 +45,27 @@ fn date() -> String {
         .to_string()
 }
 pub async fn main() -> i32 {
+    let args = env::args_os().skip(1).collect::<Vec<_>>();
+    main_with_args(&args).await
+}
+pub async fn main_with_args(args: &[std::ffi::OsString]) -> i32 {
     let mut run = false;
     let mut check = false;
     let mut watch = false;
-    for arg in env::args().skip(1) {
-        match arg.as_str() {
-            "--run" if !run => run = true,
-            "--check" if !check => check = true,
-            "--watch-academy" if !watch => watch = true,
+    let mut watch_academy = false;
+    for arg in args {
+        match arg.to_str() {
+            Some("--run") if !run => run = true,
+            Some("--check") if !check => check = true,
+            Some("--watch") if !watch && !watch_academy => watch = true,
+            Some("--watch-academy") if !watch && !watch_academy => watch_academy = true,
             _ => {
                 eprintln!("invalid arguments");
                 return 2;
             }
         }
     }
-    if run && check || watch && !run {
+    if run && check || (watch || watch_academy) && !run {
         eprintln!("invalid arguments");
         return 2;
     }
@@ -59,7 +77,7 @@ pub async fn main() -> i32 {
         println!("{{\"status\":\"disabled\",\"network_calls\":0}}");
         return 0;
     }
-    match execute(run, check, watch).await {
+    match execute(run, check, watch, watch_academy).await {
         Ok(code) => code,
         Err(_) => {
             eprintln!("{{\"status\":\"configuration_invalid\"}}");
@@ -67,7 +85,7 @@ pub async fn main() -> i32 {
         }
     }
 }
-async fn execute(run: bool, check: bool, watch: bool) -> io::Result<i32> {
+async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io::Result<i32> {
     let uid = tokio::net::UnixStream::pair()
         .map_err(|_| invalid())?
         .0
@@ -82,7 +100,7 @@ async fn execute(run: bool, check: bool, watch: bool) -> io::Result<i32> {
         Ok("internal") | Err(env::VarError::NotPresent) => Edition::Standard,
         _ => return Err(invalid()),
     };
-    if watch && (!run || edition != Edition::Academy) {
+    if watch_academy && (!run || edition != Edition::Academy) {
         return Err(invalid());
     }
     if env::var_os("PORTAL_NOTIFICATION_SERVICE_KEY").is_some()
@@ -102,6 +120,7 @@ async fn execute(run: bool, check: bool, watch: bool) -> io::Result<i32> {
     let timeout =
         Duration::from_secs(number("PORTAL_NOTIFICATION_TIMEOUT_SECONDS", 15, 20)? as u64);
     let batch = number("PORTAL_NOTIFICATION_BATCH", 10, 20)?;
+    let sweep = sweep_seconds()?;
     let portal =
         PortalOrigin::parse(&env::var("PORTAL_NOTIFICATION_APP_ORIGIN").map_err(|_| invalid())?)
             .map_err(|_| invalid())?;
@@ -123,6 +142,7 @@ async fn execute(run: bool, check: bool, watch: bool) -> io::Result<i32> {
         println!("{{\"status\":\"configuration_valid\",\"network_calls\":0}}");
         return Ok(0);
     }
+    let looping = watch || watch_academy;
     use tokio::signal::unix::{SignalKind, signal};
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -133,6 +153,7 @@ async fn execute(run: bool, check: bool, watch: bool) -> io::Result<i32> {
         }
     };
     tokio::pin!(shutdown);
+    let mut mail_seq = 0u64;
     loop {
         // A signal received during the previous idle wait prevents another
         // lease round from starting. Once a round starts, let it settle every
@@ -161,7 +182,7 @@ async fn execute(run: bool, check: bool, watch: bool) -> io::Result<i32> {
                     "{{\"status\":\"batch_complete\",\"accepted\":{},\"retry\":{},\"failed\":{},\"uncertain\":{},\"suppressed\":{},\"rpc_errors\":{}}}",
                     c.accepted, c.retry, c.failed, c.uncertain, c.suppressed, c.rpc_errors
                 );
-                if !watch {
+                if !looping {
                     return Ok(i32::from(
                         c.retry + c.failed + c.uncertain + c.rpc_errors > 0,
                     ));
@@ -169,7 +190,7 @@ async fn execute(run: bool, check: bool, watch: bool) -> io::Result<i32> {
             }
             Err(_) => {
                 eprintln!("{{\"status\":\"rpc_unavailable\"}}");
-                if !watch {
+                if !looping {
                     return Ok(1);
                 }
             }
@@ -179,7 +200,20 @@ async fn execute(run: bool, check: bool, watch: bool) -> io::Result<i32> {
                 println!("{{\"status\":\"shutdown\"}}");
                 return Ok(0);
             }
-            _ = tokio::time::sleep(Duration::from_secs(60)) => {}
+            result = queue.wait_mail_wakeup(mail_seq, sweep) => {
+                match result {
+                    Ok((new_seq, _)) => mail_seq = new_seq,
+                    Err(_) => {
+                        tokio::select! {
+                            _ = &mut shutdown => {
+                                println!("{{\"status\":\"shutdown\"}}");
+                                return Ok(0);
+                            }
+                            _ = tokio::time::sleep(sweep) => {}
+                        }
+                    }
+                }
+            }
         }
     }
 }

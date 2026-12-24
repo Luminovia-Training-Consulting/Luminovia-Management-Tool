@@ -112,7 +112,13 @@ mod ownership {
 }
 #[cfg(target_os = "linux")]
 pub async fn run() -> std::process::ExitCode {
-    if let [mode, alias] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    run_with_args(&args).await
+}
+
+#[cfg(target_os = "linux")]
+pub async fn run_with_args(args: &[std::ffi::OsString]) -> std::process::ExitCode {
+    if let [mode, alias] = args
         && mode == "--check-destination"
     {
         let status = linux::probe(alias.to_str().unwrap_or_default()).await;
@@ -123,7 +129,7 @@ pub async fn run() -> std::process::ExitCode {
             std::process::ExitCode::FAILURE
         };
     }
-    match linux::run().await {
+    match linux::run(args).await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(()) => {
             eprintln!("webhook worker unavailable");
@@ -134,6 +140,11 @@ pub async fn run() -> std::process::ExitCode {
 
 #[cfg(not(target_os = "linux"))]
 pub async fn run() -> std::process::ExitCode {
+    std::process::ExitCode::FAILURE
+}
+
+#[cfg(not(target_os = "linux"))]
+pub async fn run_with_args(_args: &[std::ffi::OsString]) -> std::process::ExitCode {
     std::process::ExitCode::FAILURE
 }
 
@@ -239,6 +250,18 @@ mod linux {
         }
         Ok(value)
     }
+    fn sweep_seconds() -> io::Result<Duration> {
+        let raw = match env::var("PORTAL_WORKER_SWEEP_SECONDS") {
+            Ok(value) => value,
+            Err(env::VarError::NotPresent) => return Ok(Duration::from_secs(45)),
+            Err(_) => return Err(denied()),
+        };
+        let value = raw.parse::<u64>().map_err(|_| denied())?;
+        if !(30..=60).contains(&value) {
+            return Err(denied());
+        }
+        Ok(Duration::from_secs(value))
+    }
     // Drain ready backlog sequentially, then give other workers a turn.
     // The current lease always finishes before observing a stop request.
     async fn drain(
@@ -253,9 +276,8 @@ mod linux {
         Ok(())
     }
 
-    pub(super) async fn run() -> Result<(), ()> {
-        let args = env::args_os().skip(1).collect::<Vec<_>>();
-        let [mode] = args.as_slice() else {
+    pub(super) async fn run(args: &[std::ffi::OsString]) -> Result<(), ()> {
+        let [mode] = args else {
             return Err(());
         };
         let watch = mode == "--watch";
@@ -288,11 +310,10 @@ mod linux {
         let mut resolver = network::Resolver::new(targets)?;
         let mut sender = network::Sender;
         let mut queue = CompanyWebhookQueue::new(&key, Path::new(SOCKET), uid).map_err(|_| ())?;
-        let interval = if watch || check {
-            poll_seconds().map_err(|_| ())?
-        } else {
-            60
-        };
+        if watch || check {
+            let _ = poll_seconds().map_err(|_| ())?;
+        }
+        let sweep = sweep_seconds().map_err(|_| ())?;
         if check {
             println!(
                 "{}",
@@ -312,6 +333,7 @@ mod linux {
             signal_stop.store(true, Ordering::Release);
         });
         let stopped = || stop.load(Ordering::Acquire) || !owner.current();
+        let mut webhook_seq = 0u64;
         loop {
             if drain(&stopped, async || {
                 dispatch_round(&mut queue, &mut resolver, &mut sender, &aliases, &stopped)
@@ -333,7 +355,17 @@ mod linux {
                 break;
             }
             tokio::select! {
-                _ = sleep(Duration::from_secs(interval)) => {},
+                result = queue.wait_webhook_wakeup(webhook_seq, sweep) => {
+                    match result {
+                        Ok((new_seq, _)) => webhook_seq = new_seq,
+                        Err(_) => {
+                            tokio::select! {
+                                _ = sleep(sweep) => {},
+                                _ = &mut shutdown => break,
+                            }
+                        }
+                    }
+                }
                 _ = &mut shutdown => break,
             }
         }

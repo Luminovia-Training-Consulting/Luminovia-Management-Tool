@@ -1,0 +1,502 @@
+{
+	admin off
+	auto_https off
+	log {
+		output stderr
+		format json
+		level ERROR
+	}
+}
+
+:8000 {
+	route {
+		@cors_preflight_acrh {
+			not path /functions/v1/*
+			header Origin *
+			header Access-Control-Request-Headers *
+			method OPTIONS
+		}
+		handle @cors_preflight_acrh {
+			route {
+				header Access-Control-Allow-Origin {http.request.header.Origin}
+				header Access-Control-Allow-Methods "GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD"
+				header Access-Control-Allow-Headers {http.request.header.Access-Control-Request-Headers}
+				header Access-Control-Max-Age "3600"
+				respond 204
+			}
+		}
+
+		@cors_preflight {
+			not path /functions/v1/*
+			header Origin *
+			method OPTIONS
+		}
+		handle @cors_preflight {
+			route {
+				header Access-Control-Allow-Origin {http.request.header.Origin}
+				header Access-Control-Allow-Methods "GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD"
+				header Access-Control-Allow-Headers "*"
+				header Access-Control-Max-Age "3600"
+				respond 204
+			}
+		}
+
+		@cors_actual {
+			not path /functions/v1/*
+			header Origin *
+		}
+		header @cors_actual {
+			defer
+			Access-Control-Allow-Origin {http.request.header.Origin}
+			Access-Control-Expose-Headers "*"
+		}
+
+		@no_xfh header !X-Forwarded-Host
+		request_header @no_xfh X-Forwarded-Host {http.request.hostport}
+		@no_xfp header !X-Forwarded-Port
+		request_header @no_xfp X-Forwarded-Port "8000"
+
+		# Public Auth routes (9 routes; no apikey required)
+		handle /auth/v1/verify* {
+			route {
+				uri strip_prefix /auth/v1
+				reverse_proxy auth:9999 {
+					header_up X-Forwarded-Prefix /auth/v1/verify
+					transport http {
+						dial_timeout 5s
+						response_header_timeout 30s
+					}
+				}
+			}
+		}
+
+		handle /auth/v1/callback* {
+			route {
+				uri strip_prefix /auth/v1
+				reverse_proxy auth:9999 {
+					header_up X-Forwarded-Prefix /auth/v1/callback
+					transport http {
+						dial_timeout 5s
+						response_header_timeout 30s
+					}
+				}
+			}
+		}
+
+		handle /auth/v1/authorize* {
+			route {
+				uri strip_prefix /auth/v1
+				reverse_proxy auth:9999 {
+					header_up X-Forwarded-Prefix /auth/v1/authorize
+					transport http {
+						dial_timeout 5s
+						response_header_timeout 30s
+					}
+				}
+			}
+		}
+
+		handle /auth/v1/.well-known/jwks.json* {
+			route {
+				uri strip_prefix /auth/v1
+				reverse_proxy auth:9999 {
+					header_up X-Forwarded-Prefix /auth/v1/.well-known/jwks.json
+					transport http {
+						dial_timeout 5s
+						response_header_timeout 30s
+					}
+				}
+			}
+		}
+
+		handle /auth/v1/.well-known/oauth-authorization-server* {
+			route {
+				uri strip_prefix /auth/v1
+				reverse_proxy auth:9999 {
+					header_up X-Forwarded-Prefix /auth/v1/.well-known/oauth-authorization-server
+					transport http {
+						dial_timeout 5s
+						response_header_timeout 30s
+					}
+				}
+			}
+		}
+
+		handle /auth/v1/.well-known/openid-configuration* {
+			route {
+				uri strip_prefix /auth/v1
+				reverse_proxy auth:9999 {
+					header_up X-Forwarded-Prefix /auth/v1/.well-known/openid-configuration
+					transport http {
+						dial_timeout 5s
+						response_header_timeout 30s
+					}
+				}
+			}
+		}
+
+		handle /.well-known/oauth-authorization-server/auth/v1 {
+			route {
+				uri strip_suffix /auth/v1
+				reverse_proxy auth:9999 {
+					header_up X-Forwarded-Prefix /.well-known/oauth-authorization-server/auth/v1
+					transport http {
+						dial_timeout 5s
+						response_header_timeout 30s
+					}
+				}
+			}
+		}
+
+		handle /auth/v1/sso/saml/acs* {
+			route {
+				uri strip_prefix /auth/v1
+				reverse_proxy auth:9999 {
+					header_up X-Forwarded-Prefix /auth/v1/sso/saml/acs
+					transport http {
+						dial_timeout 5s
+						response_header_timeout 30s
+					}
+				}
+			}
+		}
+
+		handle /auth/v1/sso/saml/metadata* {
+			route {
+				uri strip_prefix /auth/v1
+				reverse_proxy auth:9999 {
+					header_up X-Forwarded-Prefix /auth/v1/sso/saml/metadata
+					transport http {
+						dial_timeout 5s
+						response_header_timeout 30s
+					}
+				}
+			}
+		}
+
+		# Explicit /functions/v1/* allowlist (22 routes; empty upstream in native mode -> 503)
+		handle /functions/v1/files {
+			# route: portal-function-files
+			respond 503
+		}
+
+		handle /functions/v1/course-documents {
+			# route: portal-function-course-documents
+			respond 503
+		}
+
+		@portal_function_learning_lti {
+			path /functions/v1/learning-lti
+			method POST OPTIONS
+		}
+		handle @portal_function_learning_lti {
+			# route: portal-function-learning-lti
+			respond 503
+		}
+
+		@portal_function_learning_lti_jwks {
+			path /functions/v1/learning-lti/jwks
+			method GET
+		}
+		handle @portal_function_learning_lti_jwks {
+			# route: portal-function-learning-lti-jwks
+			respond 503
+		}
+
+		@portal_function_learning_lti_token {
+			path /functions/v1/learning-lti/token
+			method POST
+		}
+		handle @portal_function_learning_lti_token {
+			# route: portal-function-learning-lti-token
+			respond 503
+		}
+
+		@portal_function_learning_lti_deep_link_return {
+			path /functions/v1/learning-lti/deep-link-return
+			method POST
+		}
+		handle @portal_function_learning_lti_deep_link_return {
+			# route: portal-function-learning-lti-deep-link-return
+			respond 503
+		}
+
+		@portal_function_learning_lti_registration {
+			path /functions/v1/learning-lti/registration
+			method POST
+		}
+		handle @portal_function_learning_lti_registration {
+			# route: portal-function-learning-lti-registration
+			respond 503
+		}
+
+		@portal_function_learning_lti_discovery {
+			path /functions/v1/learning-lti/registration/configuration
+			method GET
+		}
+		handle @portal_function_learning_lti_discovery {
+			# route: portal-function-learning-lti-discovery
+			respond 503
+		}
+
+		@portal_function_learning_lti_memberships {
+			path_regexp ^/functions/v1/learning-lti/memberships/[0-9a-f-]+$
+			method GET
+		}
+		handle @portal_function_learning_lti_memberships {
+			# route: portal-function-learning-lti-memberships
+			respond 503
+		}
+
+		@portal_function_learning_lti_ags_lineitems {
+			path_regexp ^/functions/v1/learning-lti/ags/[0-9a-f-]+/lineitems$
+			method GET POST
+		}
+		handle @portal_function_learning_lti_ags_lineitems {
+			# route: portal-function-learning-lti-ags-lineitems
+			respond 503
+		}
+
+		@portal_function_learning_lti_ags_lineitem {
+			path_regexp ^/functions/v1/learning-lti/ags/[0-9a-f-]+/lineitems/[0-9a-f-]+$
+			method GET PUT DELETE
+		}
+		handle @portal_function_learning_lti_ags_lineitem {
+			# route: portal-function-learning-lti-ags-lineitem
+			respond 503
+		}
+
+		@portal_function_learning_lti_ags_scores {
+			path_regexp ^/functions/v1/learning-lti/ags/[0-9a-f-]+/lineitems/[0-9a-f-]+/scores$
+			method POST
+		}
+		handle @portal_function_learning_lti_ags_scores {
+			# route: portal-function-learning-lti-ags-scores
+			respond 503
+		}
+
+		@portal_function_learning_lti_ags_results {
+			path_regexp ^/functions/v1/learning-lti/ags/[0-9a-f-]+/lineitems/[0-9a-f-]+/results$
+			method GET
+		}
+		handle @portal_function_learning_lti_ags_results {
+			# route: portal-function-learning-lti-ags-results
+			respond 503
+		}
+
+		handle /functions/v1/calendar-feed {
+			# route: portal-function-calendar-feed
+			respond 503
+		}
+
+		handle /functions/v1/invite-lecturer {
+			# route: portal-function-invite-lecturer
+			respond 503
+		}
+
+		handle /functions/v1/website-enquiries {
+			# route: portal-function-website-enquiries
+			respond 503
+		}
+
+		handle /functions/v1/human-login {
+			# route: portal-function-human-login
+			respond 503
+		}
+
+		handle /functions/v1/human-recovery {
+			# route: portal-function-human-recovery
+			respond 503
+		}
+
+		@portal_function_company_integration {
+			path_regexp ^/functions/v1/company-integration(/enrolments|/participation)?$
+		}
+		handle @portal_function_company_integration {
+			# route: portal-function-company-integration
+			respond 503
+		}
+
+		@portal_function_portal_api {
+			path_regexp ^/functions/v1/portal-api/v1/[a-z][a-z0-9_]*$
+			method GET PUT PATCH DELETE OPTIONS
+		}
+		handle @portal_function_portal_api {
+			# route: portal-function-portal-api
+			respond 503
+		}
+
+		handle /functions/v1/mail-admin {
+			# route: portal-function-mail-admin
+			respond 503
+		}
+
+		handle /functions/v1/accounts {
+			# route: portal-function-accounts
+			respond 503
+		}
+
+		handle /functions/v1/accounts/* {
+			# route: portal-function-accounts
+			respond 503
+		}
+
+		# Storage route (no apikey required)
+		handle /storage/v1/* {
+			route {
+				uri strip_prefix /storage/v1
+				reverse_proxy storage:5000 {
+					header_up X-Forwarded-Prefix /storage/v1
+					transport http {
+						dial_timeout 5s
+						response_header_timeout 30s
+					}
+				}
+			}
+		}
+
+		# Explicitly deny Auth admin endpoints
+		handle /auth/v1/admin {
+			respond 404
+		}
+
+		handle /auth/v1/admin/* {
+			respond 404
+		}
+
+		# Protected routes: require valid apikey; translate opaque sb_* keys when configured
+		@protected {
+			path /auth/v1/* /rest/v1/ /rest/v1/* /realtime/v1/websocket
+		}
+		handle @protected {
+			route {
+				@ws_apikey {
+					path /realtime/v1/websocket
+					header !apikey
+					expression `{http.request.uri.query.apikey} != ""`
+				}
+				request_header @ws_apikey apikey {http.request.uri.query.apikey}
+
+				@query_apikey {
+					path /auth/v1/* /rest/v1/*
+					header !apikey
+					expression `{http.request.uri.query.apikey} != ""`
+				}
+				request_header @query_apikey apikey {http.request.uri.query.apikey}
+
+				@invalid_apikey {
+					expression `!({http.request.header.Apikey} != "" && (("{$ANON_KEY:}" != "" && {http.request.header.Apikey} == "{$ANON_KEY:}") || ("{$SERVICE_ROLE_KEY:}" != "" && {http.request.header.Apikey} == "{$SERVICE_ROLE_KEY:}") || ("{$SUPABASE_SECRET_KEY:}" != "" && "{$SUPABASE_PUBLISHABLE_KEY:}" != "" && "{$SERVICE_ROLE_KEY_ASYMMETRIC:}" != "" && "{$ANON_KEY_ASYMMETRIC:}" != "" && ({http.request.header.Apikey} == "{$SUPABASE_PUBLISHABLE_KEY:}" || {http.request.header.Apikey} == "{$SUPABASE_SECRET_KEY:}"))))`
+				}
+				handle @invalid_apikey {
+					route {
+						header Content-Type text/plain
+						respond "Unauthorized" 401
+					}
+				}
+
+				@translate_query_pub {
+					expression `"{$SUPABASE_SECRET_KEY:}" != "" && "{$SUPABASE_PUBLISHABLE_KEY:}" != "" && "{$SERVICE_ROLE_KEY_ASYMMETRIC:}" != "" && "{$ANON_KEY_ASYMMETRIC:}" != "" && {http.request.uri.query.apikey} == "{$SUPABASE_PUBLISHABLE_KEY:}"`
+				}
+				uri @translate_query_pub query apikey "{$ANON_KEY_ASYMMETRIC:}"
+				request_header @translate_query_pub apikey "{$ANON_KEY_ASYMMETRIC:}"
+
+				@translate_query_sec {
+					expression `"{$SUPABASE_SECRET_KEY:}" != "" && "{$SUPABASE_PUBLISHABLE_KEY:}" != "" && "{$SERVICE_ROLE_KEY_ASYMMETRIC:}" != "" && "{$ANON_KEY_ASYMMETRIC:}" != "" && {http.request.uri.query.apikey} == "{$SUPABASE_SECRET_KEY:}"`
+				}
+				uri @translate_query_sec query apikey "{$SERVICE_ROLE_KEY_ASYMMETRIC:}"
+				request_header @translate_query_sec apikey "{$SERVICE_ROLE_KEY_ASYMMETRIC:}"
+
+				@translate_header_pub {
+					expression `"{$SUPABASE_SECRET_KEY:}" != "" && "{$SUPABASE_PUBLISHABLE_KEY:}" != "" && "{$SERVICE_ROLE_KEY_ASYMMETRIC:}" != "" && "{$ANON_KEY_ASYMMETRIC:}" != "" && {http.request.header.Apikey} == "{$SUPABASE_PUBLISHABLE_KEY:}"`
+				}
+				request_header @translate_header_pub apikey "{$ANON_KEY_ASYMMETRIC:}"
+
+				@translate_header_sec {
+					expression `"{$SUPABASE_SECRET_KEY:}" != "" && "{$SUPABASE_PUBLISHABLE_KEY:}" != "" && "{$SERVICE_ROLE_KEY_ASYMMETRIC:}" != "" && "{$ANON_KEY_ASYMMETRIC:}" != "" && {http.request.header.Apikey} == "{$SUPABASE_SECRET_KEY:}"`
+				}
+				request_header @translate_header_sec apikey "{$SERVICE_ROLE_KEY_ASYMMETRIC:}"
+
+				handle /realtime/v1/websocket {
+					route {
+						uri replace /realtime/v1/ /socket/ 1
+						reverse_proxy realtime-dev.supabase-realtime:4000 {
+							header_up Host realtime-dev.supabase-realtime
+							header_up x-api-key {http.request.header.Apikey}
+							header_up X-Forwarded-Prefix /realtime/v1/
+							transport http {
+								dial_timeout 5s
+								response_header_timeout 30s
+							}
+						}
+					}
+				}
+
+				handle /rest/v1/ {
+					route {
+						@not_service_role {
+							expression `!({http.request.header.Apikey} != "" && (("{$SERVICE_ROLE_KEY:}" != "" && {http.request.header.Apikey} == "{$SERVICE_ROLE_KEY:}") || ("{$SERVICE_ROLE_KEY_ASYMMETRIC:}" != "" && {http.request.header.Apikey} == "{$SERVICE_ROLE_KEY_ASYMMETRIC:}")))`
+						}
+						handle @not_service_role {
+							route {
+								header Content-Type text/plain
+								respond "Forbidden" 403
+							}
+						}
+
+						@rest_root_synth {
+							expression `!{http.request.header.Authorization}.startsWith("Bearer ") || {http.request.header.Authorization}.startsWith("Bearer sb_")`
+						}
+						request_header @rest_root_synth Authorization "Bearer {http.request.header.Apikey}"
+
+						uri strip_prefix /rest/v1
+						reverse_proxy rest:3000 {
+							header_up X-Forwarded-Prefix /rest/v1/
+							transport http {
+								dial_timeout 5s
+								response_header_timeout 30s
+							}
+						}
+					}
+				}
+
+				handle /rest/v1/* {
+					route {
+						@rest_synth {
+							expression `!{http.request.header.Authorization}.startsWith("Bearer ") || {http.request.header.Authorization}.startsWith("Bearer sb_")`
+						}
+						request_header @rest_synth Authorization "Bearer {http.request.header.Apikey}"
+
+						uri strip_prefix /rest/v1
+						reverse_proxy rest:3000 {
+							header_up X-Forwarded-Prefix /rest/v1/
+							transport http {
+								dial_timeout 5s
+								response_header_timeout 30s
+							}
+						}
+					}
+				}
+
+				handle /auth/v1/* {
+					route {
+						@auth_synth {
+							expression `!{http.request.header.Authorization}.startsWith("Bearer ") || {http.request.header.Authorization}.startsWith("Bearer sb_")`
+						}
+						request_header @auth_synth Authorization "Bearer {http.request.header.Apikey}"
+
+						uri strip_prefix /auth/v1
+						reverse_proxy auth:9999 {
+							header_up X-Forwarded-Prefix /auth/v1/
+							transport http {
+								dial_timeout 5s
+								response_header_timeout 30s
+							}
+						}
+					}
+				}
+			}
+		}
+
+		respond 404
+	}
+}

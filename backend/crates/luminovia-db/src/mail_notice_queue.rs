@@ -235,6 +235,44 @@ mod linux {
             )
             .await
         }
+
+        /// Wait for a mail queue wake-up notification or timeout sweep.
+        pub async fn wait_mail_wakeup(
+            &self,
+            since: u64,
+            wait: Duration,
+        ) -> Result<(u64, bool), QueueError> {
+            let client = crate::worker_ipc::Client::new(
+                self.key,
+                &self.socket_path,
+                self.expected_uid,
+                crate::worker_ipc::Family::Mail,
+            )
+            .map_err(map_ipc)?;
+            client
+                .wait_wakeup("mail", since, wait)
+                .await
+                .map_err(map_ipc)
+        }
+
+        /// Wait for a push queue wake-up notification or timeout sweep.
+        pub async fn wait_push_wakeup(
+            &self,
+            since: u64,
+            wait: Duration,
+        ) -> Result<(u64, bool), QueueError> {
+            let client = crate::worker_ipc::Client::new(
+                self.key,
+                &self.socket_path,
+                self.expected_uid,
+                crate::worker_ipc::Family::Mail,
+            )
+            .map_err(map_ipc)?;
+            client
+                .wait_wakeup("push", since, wait)
+                .await
+                .map_err(map_ipc)
+        }
     }
 
     impl NotificationQueue for MailNoticeQueue<'_> {

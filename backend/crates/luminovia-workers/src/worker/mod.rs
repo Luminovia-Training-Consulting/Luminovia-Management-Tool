@@ -611,30 +611,67 @@ mod site;
 mod transport {
     //! Exactly one request per Unix stream. Server-generated challenges bind the
     //! payload to this connection. The response is authenticated independently.
-    use super::dispatch::Worker;
+    use super::{
+        QueueWakeups, WAIT_QUEUE_MAX_MS, WAIT_QUEUE_MIN_MS, WAIT_QUEUE_OP, WAIT_QUEUE_TIMEOUT,
+        dispatch::{self, Reply, Worker},
+        wait_shutdown,
+    };
     use hmac::{Hmac, KeyInit, Mac};
+    use serde::Deserialize;
     use sha2::Sha256;
     use std::{
         fs,
         io::{self, Error, ErrorKind},
         path::Path,
         sync::Arc,
+        time::Duration,
     };
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::UnixStream,
+        sync::{Semaphore, watch},
+        time::timeout,
     };
     use zeroize::Zeroizing;
 
     const MAX_REQUEST: usize = 4 * 1024 * 1024;
     const MAX_RESPONSE: usize = 8 * 1024 * 1024;
     const AUTH: usize = 32;
+    const IPC_TIMEOUT: Duration = Duration::from_secs(12);
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct WaitQueueRequest {
+        pub(super) channel: String,
+        pub(super) since: u64,
+        pub(super) timeout_ms: u64,
+    }
+
+    pub(super) fn parse_wait_request(body: &[u8]) -> Result<WaitQueueRequest, &'static str> {
+        let req: WaitQueueRequest = serde_json::from_slice(body).map_err(|_| "22023")?;
+        if !(WAIT_QUEUE_MIN_MS..=WAIT_QUEUE_MAX_MS).contains(&req.timeout_ms) {
+            return Err("22023");
+        }
+        Ok(req)
+    }
+
     pub struct Peer {
         key: Zeroizing<Vec<u8>>,
         worker: Arc<Worker>,
+        wakeups: QueueWakeups,
+        db_limit: Arc<Semaphore>,
+        wait_limit: Arc<Semaphore>,
+        shutdown: watch::Receiver<bool>,
     }
     impl Peer {
-        pub fn new(worker: Arc<Worker>, secret: &Path) -> io::Result<Self> {
+        pub(super) fn new(
+            worker: Arc<Worker>,
+            secret: &Path,
+            wakeups: QueueWakeups,
+            db_limit: Arc<Semaphore>,
+            wait_limit: Arc<Semaphore>,
+            shutdown: watch::Receiver<bool>,
+        ) -> io::Result<Self> {
             use std::os::unix::fs::PermissionsExt;
             let meta = fs::symlink_metadata(secret)?;
             if !secret.is_absolute()
@@ -651,7 +688,14 @@ mod transport {
             if key.len() != 64 || !key.iter().all(u8::is_ascii_hexdigit) {
                 return Err(ErrorKind::InvalidInput.into());
             }
-            Ok(Self { worker, key })
+            Ok(Self {
+                worker,
+                key,
+                wakeups,
+                db_limit,
+                wait_limit,
+                shutdown,
+            })
         }
         fn mac(&self, domain: u8, challenge: &[u8; 32], data: &[u8]) -> Hmac<Sha256> {
             let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(&self.key) else {
@@ -663,37 +707,13 @@ mod transport {
             mac.update(data);
             mac
         }
-        pub async fn serve(self: Arc<Self>, mut io: UnixStream) -> io::Result<()> {
-            let mut challenge = [0u8; 32];
-            getrandom::fill(&mut challenge).map_err(|_| Error::other("challenge unavailable"))?;
-            io.write_all(&challenge).await?;
-            let size = io.read_u32().await? as usize;
-            if !(4..=MAX_REQUEST).contains(&size) {
-                return Err(ErrorKind::InvalidData.into());
-            }
-            let mut supplied = [0; AUTH];
-            io.read_exact(&mut supplied).await?;
-            let mut bytes = Zeroizing::new(vec![0; size]);
-            io.read_exact(&mut bytes).await?;
-            self.mac(1, &challenge, &bytes)
-                .verify_slice(&supplied)
-                .map_err(|_| Error::from(ErrorKind::PermissionDenied))?;
-            let (name, body) = bytes.split_at(
-                bytes
-                    .iter()
-                    .position(|v| *v == 0)
-                    .ok_or(ErrorKind::InvalidInput)?,
-            );
-            if !(1..=80).contains(&name.len())
-                || !name
-                    .iter()
-                    .all(|v| v.is_ascii_lowercase() || v.is_ascii_digit() || *v == b'_')
-                || body.get(1) != Some(&b'{')
-            {
-                return Err(ErrorKind::InvalidInput.into());
-            }
-            let name = std::str::from_utf8(name).map_err(|_| ErrorKind::InvalidInput)?;
-            let reply = match self.worker.call(name, &body[1..]).await {
+        async fn write_reply(
+            &self,
+            io: &mut UnixStream,
+            challenge: &[u8; 32],
+            result: Reply,
+        ) -> io::Result<()> {
+            let reply = match result {
                 Ok(data) => serde_json::json!({"data":data,"error":null}),
                 Err(code) => {
                     serde_json::json!({"data":null,"error":{"code":code,"message":"Request declined"}})
@@ -705,10 +725,90 @@ mod transport {
                 return Err(ErrorKind::InvalidData.into());
             }
             io.write_u32(payload.len() as u32).await?;
-            io.write_all(&self.mac(2, &challenge, &payload).finalize().into_bytes())
+            io.write_all(&self.mac(2, challenge, &payload).finalize().into_bytes())
                 .await?;
             io.write_all(&payload).await?;
             io.shutdown().await
+        }
+        async fn serve_wait(
+            &self,
+            io: &mut UnixStream,
+            challenge: &[u8; 32],
+            body: &[u8],
+        ) -> io::Result<()> {
+            let result = match parse_wait_request(body) {
+                Err(code) => Err(code),
+                Ok(req) => {
+                    let mut shutdown = self.shutdown.clone();
+                    tokio::select! {
+                        biased;
+                        _ = wait_shutdown(&mut shutdown) => Err(dispatch::STORAGE),
+                        res = self.wakeups.wait(
+                            self.worker.family(),
+                            &req.channel,
+                            req.since,
+                            Duration::from_millis(req.timeout_ms),
+                        ) => res.map(|(seq, notified)| serde_json::json!({"seq": seq, "notified": notified})),
+                    }
+                }
+            };
+            self.write_reply(io, challenge, result).await
+        }
+        pub async fn serve(self: Arc<Self>, mut io: UnixStream) -> io::Result<()> {
+            let (challenge, bytes, split) = timeout(IPC_TIMEOUT, async {
+                let mut challenge = [0u8; 32];
+                getrandom::fill(&mut challenge)
+                    .map_err(|_| Error::other("challenge unavailable"))?;
+                io.write_all(&challenge).await?;
+                let size = io.read_u32().await? as usize;
+                if !(4..=MAX_REQUEST).contains(&size) {
+                    return Err(ErrorKind::InvalidData.into());
+                }
+                let mut supplied = [0; AUTH];
+                io.read_exact(&mut supplied).await?;
+                let mut bytes = Zeroizing::new(vec![0; size]);
+                io.read_exact(&mut bytes).await?;
+                self.mac(1, &challenge, &bytes)
+                    .verify_slice(&supplied)
+                    .map_err(|_| Error::from(ErrorKind::PermissionDenied))?;
+                let split = bytes
+                    .iter()
+                    .position(|v| *v == 0)
+                    .ok_or(ErrorKind::InvalidInput)?;
+                Ok::<_, io::Error>((challenge, bytes, split))
+            })
+            .await
+            .map_err(|_| Error::from(ErrorKind::TimedOut))??;
+            let (name, body) = bytes.split_at(split);
+            if !(1..=80).contains(&name.len())
+                || !name
+                    .iter()
+                    .all(|v| v.is_ascii_lowercase() || v.is_ascii_digit() || *v == b'_')
+                || body.get(1) != Some(&b'{')
+            {
+                return Err(ErrorKind::InvalidInput.into());
+            }
+            let name = std::str::from_utf8(name).map_err(|_| ErrorKind::InvalidInput)?;
+            if name == WAIT_QUEUE_OP {
+                let Ok(_wait_permit) = self.wait_limit.clone().try_acquire_owned() else {
+                    return Err(ErrorKind::WouldBlock.into());
+                };
+                return timeout(
+                    WAIT_QUEUE_TIMEOUT,
+                    self.serve_wait(&mut io, &challenge, &body[1..]),
+                )
+                .await
+                .map_err(|_| Error::from(ErrorKind::TimedOut))?;
+            }
+            let Ok(_db_permit) = self.db_limit.clone().try_acquire_owned() else {
+                return Err(ErrorKind::WouldBlock.into());
+            };
+            timeout(IPC_TIMEOUT, async {
+                let result = self.worker.call(name, &body[1..]).await;
+                self.write_reply(&mut io, &challenge, result).await
+            })
+            .await
+            .map_err(|_| Error::from(ErrorKind::TimedOut))?
         }
     }
 }
@@ -719,7 +819,189 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::{net::UnixListener, sync::Semaphore, task::JoinSet, time::timeout};
+use tokio::{
+    net::UnixListener,
+    sync::{Semaphore, watch},
+    task::JoinSet,
+    time::timeout,
+};
+
+const MAIL_QUEUE_CHANNEL: &str = "luminovia_mail_queue";
+const PUSH_QUEUE_CHANNEL: &str = "luminovia_push_queue";
+const WEBHOOK_QUEUE_CHANNEL: &str = "luminovia_webhook_queue";
+const WAIT_QUEUE_OP: &str = "wait_queue";
+const WAIT_QUEUE_MIN_MS: u64 = 100;
+const WAIT_QUEUE_MAX_MS: u64 = 45_000;
+const WAIT_QUEUE_SLOTS: usize = 4;
+const WAIT_QUEUE_TIMEOUT: Duration = Duration::from_secs(50);
+
+#[derive(Clone)]
+pub(super) struct QueueWakeups {
+    mail: watch::Sender<u64>,
+    push: watch::Sender<u64>,
+    webhook: watch::Sender<u64>,
+}
+
+impl QueueWakeups {
+    fn new() -> Self {
+        Self {
+            mail: watch::channel(0u64).0,
+            push: watch::channel(0u64).0,
+            webhook: watch::channel(0u64).0,
+        }
+    }
+
+    fn channel(&self, name: &str) -> Option<&watch::Sender<u64>> {
+        match name {
+            "mail" => Some(&self.mail),
+            "push" => Some(&self.push),
+            "webhook" => Some(&self.webhook),
+            _ => None,
+        }
+    }
+
+    fn notify(&self, channel: &str) {
+        if let Some(tx) = self.channel(channel) {
+            tx.send_modify(|value| *value = value.wrapping_add(1));
+        }
+    }
+
+    fn allow_channel(family: &str, channel: &str) -> bool {
+        matches!(
+            (family, channel),
+            ("mail", "mail" | "push") | ("webhook", "webhook")
+        )
+    }
+
+    async fn wait(
+        &self,
+        family: &str,
+        channel: &str,
+        since: u64,
+        wait: Duration,
+    ) -> Result<(u64, bool), &'static str> {
+        if !Self::allow_channel(family, channel) {
+            return Err(dispatch::ACCESS);
+        }
+        let tx = self.channel(channel).ok_or(dispatch::ACCESS)?;
+        let mut rx = tx.subscribe();
+        let current = *rx.borrow_and_update();
+        if current != since {
+            return Ok((current, true));
+        }
+        let bounded = wait.clamp(
+            Duration::from_millis(WAIT_QUEUE_MIN_MS),
+            Duration::from_millis(WAIT_QUEUE_MAX_MS),
+        );
+        match timeout(bounded, rx.changed()).await {
+            Ok(Ok(())) => Ok((*rx.borrow_and_update(), true)),
+            Ok(Err(_)) | Err(_) => Ok((*rx.borrow(), false)),
+        }
+    }
+}
+
+fn listened_channels(family: &str) -> &'static [(&'static str, &'static str)] {
+    match family {
+        "mail" => &[(MAIL_QUEUE_CHANNEL, "mail"), (PUSH_QUEUE_CHANNEL, "push")],
+        "webhook" => &[(WEBHOOK_QUEUE_CHANNEL, "webhook")],
+        _ => &[],
+    }
+}
+
+async fn wait_shutdown(shutdown: &mut watch::Receiver<bool>) {
+    while !*shutdown.borrow_and_update() {
+        if shutdown.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+async fn wait_backoff(shutdown: &mut watch::Receiver<bool>, delay: Duration) -> bool {
+    tokio::select! {
+        biased;
+        _ = wait_shutdown(shutdown) => true,
+        _ = tokio::time::sleep(delay) => false,
+    }
+}
+
+async fn run_queue_listener(
+    options: sqlx::postgres::PgConnectOptions,
+    channels: &'static [(&'static str, &'static str)],
+    wakeups: QueueWakeups,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_lazy_with(options);
+    let mut backoff = Duration::from_secs(1);
+    const MAX_BACKOFF: Duration = Duration::from_secs(5);
+    loop {
+        if *shutdown.borrow() {
+            return;
+        }
+        let listener = tokio::select! {
+            biased;
+            _ = wait_shutdown(&mut shutdown) => return,
+            result = sqlx::postgres::PgListener::connect_with(&pool) => result,
+        };
+        let mut listener = match listener {
+            Ok(listener) => listener,
+            Err(_) => {
+                if wait_backoff(&mut shutdown, backoff).await {
+                    return;
+                }
+                backoff = (backoff.saturating_mul(2)).min(MAX_BACKOFF);
+                continue;
+            }
+        };
+        let mut subscribed = true;
+        for (pg_channel, _) in channels {
+            let listen_result = tokio::select! {
+                biased;
+                _ = wait_shutdown(&mut shutdown) => return,
+                result = listener.listen(pg_channel) => result,
+            };
+            if listen_result.is_err() {
+                subscribed = false;
+                break;
+            }
+        }
+        if !subscribed {
+            if wait_backoff(&mut shutdown, backoff).await {
+                return;
+            }
+            backoff = (backoff.saturating_mul(2)).min(MAX_BACKOFF);
+            continue;
+        }
+        backoff = Duration::from_secs(1);
+        // Wake waiters on every connect/reconnect so notifications missed during
+        // startup or disconnect trigger an immediate sweep.
+        for (_, local_channel) in channels {
+            wakeups.notify(local_channel);
+        }
+        loop {
+            let message = tokio::select! {
+                biased;
+                _ = wait_shutdown(&mut shutdown) => return,
+                result = listener.recv() => result,
+            };
+            match message {
+                Ok(notification) => {
+                    for (pg_channel, local_channel) in channels {
+                        if notification.channel() == *pg_channel {
+                            wakeups.notify(local_channel);
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if wait_backoff(&mut shutdown, backoff).await {
+            return;
+        }
+        backoff = (backoff.saturating_mul(2)).min(MAX_BACKOFF);
+    }
+}
 
 // Restrict the socket directory to the operator-created worker directory.
 // systemd removes the instance directory on stop. Never unlink a path on startup.
@@ -774,9 +1056,43 @@ pub async fn run() -> Result<(), &'static str> {
     }
     let socket = dir.join(format!("{}.sock", worker.family()));
     let worker = Arc::new(worker);
+    let (listener_stop_tx, listener_stop_rx) = watch::channel(false);
+    let wakeups = QueueWakeups::new();
+    let listener_task = {
+        let channels = listened_channels(worker.family());
+        if channels.is_empty() {
+            None
+        } else {
+            let options = dispatch::db("WORKER")?;
+            let wakeups = wakeups.clone();
+            let stop_rx = listener_stop_rx.clone();
+            Some(tokio::spawn(run_queue_listener(
+                options, channels, wakeups, stop_rx,
+            )))
+        }
+    };
+    // Keep room for private IPC even if password exchanges are waiting on Auth.
+    let public_capacity = Arc::new(Semaphore::new(if documents || branding {
+        8
+    } else if login || lti {
+        4
+    } else {
+        6
+    }));
+    let db_slots = if documents || branding { 12 } else { 6 };
+    let limit = Arc::new(Semaphore::new(db_slots));
+    let wait_limit = Arc::new(Semaphore::new(WAIT_QUEUE_SLOTS));
+    let ipc_limit = Arc::new(Semaphore::new(db_slots + WAIT_QUEUE_SLOTS));
     let peer = Arc::new(
-        transport::Peer::new(worker.clone(), Path::new(&secret))
-            .map_err(|_| "invalid worker key")?,
+        transport::Peer::new(
+            worker.clone(),
+            Path::new(&secret),
+            wakeups,
+            limit.clone(),
+            wait_limit,
+            listener_stop_rx,
+        )
+        .map_err(|_| "invalid worker key")?,
     );
     let auth = login
         .then(login_auth::Auth::load)
@@ -794,15 +1110,6 @@ pub async fn run() -> Result<(), &'static str> {
     let http = (login || integration || lti || documents || branding)
         .then(|| Bound::bind(dir.join("http.sock")))
         .transpose()?;
-    // Keep room for private IPC even if password exchanges are waiting on Auth.
-    let public_capacity = Arc::new(Semaphore::new(if documents || branding {
-        8
-    } else if login || lti {
-        4
-    } else {
-        6
-    }));
-    let limit = Arc::new(Semaphore::new(if documents || branding { 12 } else { 6 }));
     let mut tasks = JoinSet::new();
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .map_err(|_| "signal unavailable")?;
@@ -813,11 +1120,11 @@ pub async fn run() -> Result<(), &'static str> {
             Some(_)=tasks.join_next(),if !tasks.is_empty()=>{},
             connection=listener.listener.accept()=>{
                 let (stream,_)=connection.map_err(|_|SOCKET)?;
-                let Ok(permit)=limit.clone().try_acquire_owned() else {continue};
+                let Ok(permit)=ipc_limit.clone().try_acquire_owned() else {continue};
                 let auth=peer.clone();
                 tasks.spawn(async move{
                     let _permit=permit;
-                    let _=timeout(Duration::from_secs(12),auth.serve(stream)).await;
+                    let _=auth.serve(stream).await;
                 });
             }
             connection=async { match &http { Some(socket) => socket.listener.accept().await, None => std::future::pending().await } }, if !(documents || branding) || (public_capacity.available_permits()>0 && limit.available_permits()>0) =>{
@@ -850,9 +1157,13 @@ pub async fn run() -> Result<(), &'static str> {
             }
         }
     }
+    let _ = listener_stop_tx.send(true);
     drop(http);
     drop(listener);
     while tasks.join_next().await.is_some() {}
+    if let Some(task) = listener_task {
+        let _ = task.await;
+    }
     Ok(())
 }
 
@@ -993,5 +1304,108 @@ mod identifier_tests {
         ] {
             assert!(!super::uuid(&invalid));
         }
+    }
+}
+
+#[cfg(test)]
+mod wakeup_tests {
+    use super::{QueueWakeups, dispatch, transport::parse_wait_request};
+    use std::time::Duration;
+
+    #[test]
+    fn family_isolation_and_invalid_channel_are_enforced() {
+        assert!(QueueWakeups::allow_channel("mail", "mail"));
+        assert!(QueueWakeups::allow_channel("mail", "push"));
+        assert!(!QueueWakeups::allow_channel("mail", "webhook"));
+        assert!(!QueueWakeups::allow_channel("mail", "other"));
+
+        assert!(QueueWakeups::allow_channel("webhook", "webhook"));
+        assert!(!QueueWakeups::allow_channel("webhook", "mail"));
+        assert!(!QueueWakeups::allow_channel("webhook", "push"));
+
+        for family in [
+            "entry",
+            "files",
+            "identity",
+            "integration",
+            "launch",
+            "platform",
+            "removal",
+        ] {
+            for channel in ["mail", "push", "webhook"] {
+                assert!(!QueueWakeups::allow_channel(family, channel));
+            }
+        }
+    }
+
+    #[test]
+    fn wait_request_validation_rejects_unknown_fields_and_out_of_bounds_timeout() {
+        let valid =
+            parse_wait_request(br#"{"channel":"mail","since":7,"timeout_ms":100}"#).unwrap();
+        assert_eq!(valid.channel, "mail");
+        assert_eq!(valid.since, 7);
+        assert_eq!(valid.timeout_ms, 100);
+        assert!(parse_wait_request(br#"{"channel":"push","since":0,"timeout_ms":45000}"#).is_ok());
+
+        for bad in [
+            br#"{"channel":"mail","since":0,"timeout_ms":99}"#.as_slice(),
+            br#"{"channel":"mail","since":0,"timeout_ms":45001}"#.as_slice(),
+            br#"{"channel":"mail","since":0,"timeout_ms":1000,"extra":true}"#.as_slice(),
+            br#"{"channel":"mail","since":0}"#.as_slice(),
+        ] {
+            assert_eq!(parse_wait_request(bad).err(), Some("22023"));
+        }
+    }
+
+    #[tokio::test]
+    async fn wait_handles_immediate_change_timeout_live_notify_and_access_control() {
+        let wakeups = QueueWakeups::new();
+        assert_eq!(
+            wakeups
+                .wait("mail", "webhook", 0, Duration::from_millis(100))
+                .await,
+            Err(dispatch::ACCESS)
+        );
+        assert_eq!(
+            wakeups
+                .wait("mail", "unknown", 0, Duration::from_millis(100))
+                .await,
+            Err(dispatch::ACCESS)
+        );
+
+        assert_eq!(
+            wakeups
+                .wait("mail", "mail", 0, Duration::from_millis(100))
+                .await,
+            Ok((0, false))
+        );
+
+        wakeups.notify("mail");
+        assert_eq!(
+            wakeups
+                .wait("mail", "mail", 0, Duration::from_millis(100))
+                .await,
+            Ok((1, true))
+        );
+        // Client ahead of a restarted worker also wakes immediately to sweep.
+        assert_eq!(
+            wakeups
+                .wait("mail", "mail", 9, Duration::from_millis(100))
+                .await,
+            Ok((1, true))
+        );
+
+        let notifier = wakeups.clone();
+        let notify_task = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            notifier.notify("push");
+        });
+        assert_eq!(
+            wakeups
+                .wait("mail", "push", 0, Duration::from_secs(2))
+                .await,
+            Ok((1, true))
+        );
+        notify_task.await.unwrap();
     }
 }

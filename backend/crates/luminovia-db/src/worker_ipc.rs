@@ -119,6 +119,63 @@ impl<'a> Client<'a> {
     {
         let bound = started + max_wait.min(self.family.call_limit());
         let deadline = deadline.min(bound);
+        self.call_with_limit(op, args, started, deadline, decode)
+            .await
+    }
+
+    pub(crate) async fn wait_wakeup(
+        &self,
+        channel: &'static str,
+        since: u64,
+        wait: Duration,
+    ) -> Result<(u64, bool), Error> {
+        #[derive(Serialize)]
+        struct WaitArgs<'a> {
+            channel: &'a str,
+            since: u64,
+            timeout_ms: u64,
+        }
+        let clamped = wait.clamp(Duration::from_millis(100), Duration::from_secs(45));
+        let timeout_ms = u64::try_from(clamped.as_millis()).map_err(|_| Error::Argument)?;
+        let started = Instant::now();
+        let deadline = started + clamped + Duration::from_secs(5);
+        self.call_with_limit(
+            "wait_queue",
+            WaitArgs {
+                channel,
+                since,
+                timeout_ms,
+            },
+            started,
+            deadline,
+            |value| {
+                let obj = value.as_object().ok_or(Error::Reply)?;
+                if obj.len() != 2 {
+                    return Err(Error::Reply);
+                }
+                let seq = obj.get("seq").and_then(Value::as_u64).ok_or(Error::Reply)?;
+                let notified = obj
+                    .get("notified")
+                    .and_then(Value::as_bool)
+                    .ok_or(Error::Reply)?;
+                Ok((seq, notified))
+            },
+        )
+        .await
+    }
+
+    async fn call_with_limit<T, A, F>(
+        &self,
+        op: &'static str,
+        args: A,
+        started: Instant,
+        deadline: Instant,
+        decode: F,
+    ) -> Result<T, Error>
+    where
+        A: Serialize,
+        F: FnOnce(Value) -> Result<T, Error>,
+    {
         if started >= deadline {
             return Err(Error::Deadline);
         }

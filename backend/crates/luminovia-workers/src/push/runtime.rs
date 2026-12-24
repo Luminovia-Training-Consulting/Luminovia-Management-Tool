@@ -131,7 +131,20 @@ pub(super) async fn deliver(
     counts
 }
 
-async fn execute(check: bool) -> Result<i32, ()> {
+fn sweep_seconds() -> Result<Duration, ()> {
+    match env::var("PORTAL_WORKER_SWEEP_SECONDS") {
+        Err(env::VarError::NotPresent) => Ok(Duration::from_secs(45)),
+        Ok(v) => v
+            .parse::<u64>()
+            .ok()
+            .filter(|v| (30..=60).contains(v))
+            .map(Duration::from_secs)
+            .ok_or(()),
+        _ => Err(()),
+    }
+}
+
+async fn execute(check: bool, watch: bool) -> Result<i32, ()> {
     let uid = tokio::net::UnixStream::pair()
         .map_err(|_| ())?
         .0
@@ -154,6 +167,7 @@ async fn execute(check: bool) -> Result<i32, ()> {
         .unwrap_or_else(|_| "mailto:info@luminovia.org".into());
     let vapid = Vapid::new(&public, &private, &subject)?;
     drop(private);
+    let sweep = sweep_seconds()?;
     let mut queue =
         MailNoticeQueue::new(&key, Path::new("/run/luminovia-mail/mail.sock"), worker_uid)
             .map_err(|_| ())?;
@@ -165,35 +179,92 @@ async fn execute(check: bool) -> Result<i32, ()> {
         return Ok(0);
     }
     use tokio::signal::unix::{SignalKind, signal};
-    // This is a finite oneshot. Drain already leased rows before exiting.
-    let _terminate = signal(SignalKind::terminate()).map_err(|_| ())?;
-    let _interrupt = signal(SignalKind::interrupt()).map_err(|_| ())?;
-    let counts = batch(&mut queue, &vapid).await?;
-    let mut summary = serde_json::to_value(&counts).map_err(|_| ())?;
-    summary["status"] = json!("batch_complete");
-    println!("{summary}");
-    Ok(i32::from(
-        counts.failed + counts.uncertain + counts.retry + counts.rpc_errors > 0,
-    ))
+    let mut terminate = signal(SignalKind::terminate()).map_err(|_| ())?;
+    let mut interrupt = signal(SignalKind::interrupt()).map_err(|_| ())?;
+    if !watch {
+        // Finite oneshot: drain already leased rows before exiting.
+        let counts = batch(&mut queue, &vapid).await?;
+        let mut summary = serde_json::to_value(&counts).map_err(|_| ())?;
+        summary["status"] = json!("batch_complete");
+        println!("{summary}");
+        return Ok(i32::from(
+            counts.failed + counts.uncertain + counts.retry + counts.rpc_errors > 0,
+        ));
+    }
+    let shutdown = async {
+        tokio::select! {
+            _ = terminate.recv() => {},
+            _ = interrupt.recv() => {},
+        }
+    };
+    tokio::pin!(shutdown);
+    let mut push_seq = 0u64;
+    loop {
+        if tokio::select! {
+            biased;
+            _ = &mut shutdown => true,
+            _ = std::future::ready(()) => false,
+        } {
+            println!("{}", json!({"status":"shutdown"}));
+            return Ok(0);
+        }
+        match batch(&mut queue, &vapid).await {
+            Ok(counts) => {
+                let mut summary = serde_json::to_value(&counts).map_err(|_| ())?;
+                summary["status"] = json!("batch_complete");
+                println!("{summary}");
+            }
+            Err(()) => {
+                eprintln!("{}", json!({"status":"rpc_unavailable"}));
+            }
+        }
+        tokio::select! {
+            _ = &mut shutdown => {
+                println!("{}", json!({"status":"shutdown"}));
+                return Ok(0);
+            }
+            result = queue.wait_push_wakeup(push_seq, sweep) => {
+                match result {
+                    Ok((new_seq, _)) => push_seq = new_seq,
+                    Err(_) => {
+                        tokio::select! {
+                            _ = &mut shutdown => {
+                                println!("{}", json!({"status":"shutdown"}));
+                                return Ok(0);
+                            }
+                            _ = tokio::time::sleep(sweep) => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 pub async fn main() -> i32 {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let check = match args.as_slice() {
-        [arg] if arg == "--check" => true,
-        [arg] if arg == "--run" && env::var("PORTAL_PUSH_ENABLED").as_deref() == Ok("true") => {
-            false
+    main_with_args(&args).await
+}
+
+pub async fn main_with_args(args: &[std::ffi::OsString]) -> i32 {
+    let (check, watch) = match args {
+        [arg] if arg == "--check" => (true, false),
+        [arg] if arg == "--run" => (false, false),
+        [arg] if arg == "--watch" => (false, true),
+        [a, b] if (a == "--run" && b == "--watch") || (a == "--watch" && b == "--run") => {
+            (false, true)
         }
-        [] | [_] if args.is_empty() || args[0] == "--run" => {
-            println!(
-                "{}",
-                json!({"status":"disabled_or_dry_run","network_calls":0})
-            );
-            return 0;
-        }
+        [] => (false, false),
         _ => return 2,
     };
-    execute(check).await.unwrap_or_else(|_| {
+    if !check && (args.is_empty() || env::var("PORTAL_PUSH_ENABLED").as_deref() != Ok("true")) {
+        println!(
+            "{}",
+            json!({"status":"disabled_or_dry_run","network_calls":0})
+        );
+        return 0;
+    }
+    execute(check, watch).await.unwrap_or_else(|_| {
         eprintln!("push_worker_failed");
         1
     })

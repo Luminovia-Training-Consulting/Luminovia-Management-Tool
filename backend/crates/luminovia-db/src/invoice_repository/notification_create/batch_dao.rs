@@ -66,7 +66,8 @@ pub(super) async fn queue(
             "assignment_change_state",
         ])
         .select_from_checked(emails)
-        .on_conflict(OnConflict::new().do_nothing().to_owned());
+        .on_conflict(OnConflict::new().do_nothing().to_owned())
+        .returning(Query::returning().expr(Expr::val(1)));
     let mut queued = CommonTableExpression::new();
     queued.table_name("mail").query(mail);
     let devices = Query::select()
@@ -100,8 +101,34 @@ pub(super) async fn queue(
             "subscription_generation",
         ])
         .select_from_checked(devices)
-        .on_conflict(OnConflict::new().do_nothing().to_owned());
-    let (sql, args) = statement(WithQuery::new().cte(batch).cte(queued).query(push));
-    sqlx::query_with(sql, args).execute(db).await?;
+        .on_conflict(OnConflict::new().do_nothing().to_owned())
+        .returning(Query::returning().expr(Expr::val(1)));
+    let mut push_cte = CommonTableExpression::new();
+    push_cte.table_name("push").query(push);
+    let summary = Query::select()
+        .expr_as(
+            Expr::exists(Query::select().expr(Expr::val(1)).from("mail").take()),
+            "mail_queued",
+        )
+        .expr_as(
+            Expr::exists(Query::select().expr(Expr::val(1)).from("push").take()),
+            "push_queued",
+        )
+        .take();
+    let (sql, args) = statement(
+        WithQuery::new()
+            .cte(batch)
+            .cte(queued)
+            .cte(push_cte)
+            .query(summary),
+    );
+    let (mail_queued, push_queued): (bool, bool) =
+        sqlx::query_as_with(sql, args).fetch_one(&mut *db).await?;
+    if mail_queued {
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_mail_queue", "notice").await?;
+    }
+    if push_queued {
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_push_queue", "notice").await?;
+    }
     Ok(())
 }

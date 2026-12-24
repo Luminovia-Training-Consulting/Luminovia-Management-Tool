@@ -9,7 +9,7 @@ use std::{
 #[cfg(unix)]
 pub(crate) mod sync_routes {
     //! Developer-only regeneration. No database or production services involved.
-    use super::{BAD, LIMIT, clusters_text, reference_text, routes_text};
+    use super::{BAD, LIMIT, reference_text, routes_text};
     use std::{
         fs::{self, OpenOptions},
         io::{self, Read, Write},
@@ -95,16 +95,12 @@ pub(crate) mod sync_routes {
     fn sync(root: &Path) -> io::Result<()> {
         let gateway = Source::read(root.join("deploy/hostinger/Caddyfile"))?;
         let docs = Source::read(root.join("docs/NATIVE_API.md"))?;
-        let envoy = root.join("deploy/hostinger/selfhost/envoy");
-        let clusters = Source::read(envoy.join("cds.yaml"))?;
-        let native = Source::read(envoy.join("cds.native.yaml"))?;
         // Validate and stage the full set before publishing any individual file.
         let changes = [
             gateway.stage(routes_text(&gateway.text).map_err(io::Error::other)?)?,
             docs.stage(reference_text().map_err(io::Error::other)?)?,
-            native.stage(clusters_text(&clusters.text).map_err(io::Error::other)?)?,
         ];
-        for input in [&gateway, &docs, &clusters, &native] {
+        for input in [&gateway, &docs] {
             input.unchanged()?;
         }
         for mut change in changes.into_iter().flatten() {

@@ -294,12 +294,16 @@ fn verify(root: &Path) {
     }
     let overlay = read(root, "deploy/hostinger/selfhost/compose.native.yml");
     assert!(
-        overlay.contains("./envoy/cds.native.yaml:/etc/envoy/cds.yaml:ro")
+        overlay.contains("./caddy/Caddyfile:/etc/caddy/Caddyfile:ro")
             && (!overlay.contains("  functions:")
                 || overlay.contains("  functions:\n    profiles:\n      - deno\n"))
     );
-    let clusters = read(root, "deploy/hostinger/selfhost/envoy/cds.native.yaml");
-    assert!(clusters.ends_with("    name: functions\n    connect_timeout: 5s\n    type: STATIC\n    load_assignment:\n      cluster_name: functions\n      endpoints: []\n"));
+    let caddyfile = read(root, "deploy/hostinger/selfhost/caddy/Caddyfile");
+    assert!(
+        caddyfile.contains("@protected")
+            && caddyfile.contains("respond 404")
+            && !caddyfile.contains("functions:9000")
+    );
     let reference = read(root, "docs/NATIVE_API.md");
     for (family, matchers) in routes {
         let list = matchers
