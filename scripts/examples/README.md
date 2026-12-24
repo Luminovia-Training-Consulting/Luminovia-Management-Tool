@@ -28,7 +28,7 @@ print(INSTALLATION["openApiVersion"], result.status, result.json())
 
 After an upgrade, download the new contract and clients together. Additive releases preserve existing operation IDs and request shapes. Check the `deprecated` flag in the generated operation catalogue and the matching OpenAPI operation description before moving to a replacement. Keep the previous signed package and matching client for supported rollback. Historic signed packages from before client distribution still provide the contract and can use the manual examples below.
 
-Read your organisation’s published course index with [curl](course-index.sh) or [Rust (`luminovia-ops --example-course-index`)](../../backend/src/bin/ops/examples_cli.rs). Use the server address in your installation’s OpenAPI download, for example `https://academy.example.invalid/backend`. Create a course-index key in the integration settings and store it on the server running your client.
+Read your organisation’s published course index with [curl](course-index.sh) or [Rust (`luminovia-ops --example-course-index`)](../../backend/crates/luminovia-ops/src/ops/examples_cli.rs). Use the server address in your installation’s OpenAPI download, for example `https://academy.example.invalid/backend`. Create a course-index key in the integration settings and store it on the server running your client.
 
 Choose one command below. The response includes course IDs, titles and time zones under `items`. Pass `next_cursor` as the sole argument for the next page. `null` indicates the last page. `HTTP 401` with `invalid_credential` means the installation rejected the key. Check that the key belongs to this installation and is still current.
 
@@ -67,7 +67,7 @@ unset LUMINOVIA_INTEGRATION_KEY
 
 ## Academy invitations and course drafts
 
-The [Academy client](../../backend/src/bin/ops/examples_cli.rs) uses the API base from your installation's OpenAPI document, its public API key and a short-lived access token from the documented human sign-in. Use an authorised staging Academy with active course access. Load the token for the specific actor before each command. Account invitations use an authorised Academy administrator or manager. Learner invitations from a course use a confirmed contact for the course's company. Course drafts use an authorised course manager.
+The [Academy client](../../backend/crates/luminovia-ops/src/ops/examples_cli.rs) uses the API base from your installation's OpenAPI document, its public API key and a short-lived access token from the documented human sign-in. Use an authorised staging Academy with active course access. Load the token for the specific actor before each command. Account invitations use an authorised Academy administrator or manager. Learner invitations from a course use a confirmed contact for the course's company. Course drafts use an authorised course manager.
 
 ```bash
 export LUMINOVIA_API_BASE_URL='https://academy.example.invalid/backend'
@@ -249,7 +249,7 @@ The test runs both index clients, plus the curl enrolment and report commands, o
 
 ## Signed course webhook receiver
 
-The [receiver](../../backend/src/bin/ops/webhook_receiver.rs) runs via `luminovia-ops --webhook-receiver` and opens a durable local inbox for one subscription. In **Admin → Companies → API integrations → Company webhooks** or **Academy administration → Signed course webhooks**, create a subscription for an operator-approved receiver alias. For internal customer accounting, choose **Customer accounting** and configure a separate receiver. Copy the one-time subscription signing key to the receiver's private secret store.
+The [receiver](../../backend/crates/luminovia-ops/src/ops/webhook_receiver.rs) runs via `luminovia-ops --webhook-receiver` and opens a durable local inbox for one subscription. In **Admin → Companies → API integrations → Company webhooks** or **Academy administration → Signed course webhooks**, create a subscription for an operator-approved receiver alias. For internal customer accounting, choose **Customer accounting** and configure a separate receiver. Copy the one-time subscription signing key to the receiver's private secret store.
 
 Customer accounting delivers separate events for a credit application, its reversal, a refund and its reversal. The receiver validates five fields before storing the event. These are the event ID, type, timestamp, version and affected customer invoice ID.
 

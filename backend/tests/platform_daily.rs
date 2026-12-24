@@ -1,7 +1,6 @@
 //! Preserve all seven schedules and 206 budgets from the daily split parity
 //! matrix. The expected digest covers independent PostgreSQL 17 decimal and
 //! timezone reference values in scenario, rate unit and budget order.
-#![cfg(feature = "finance-db")]
 use jiff::{Timestamp, tz::TimeZone};
 use luminovia_backend::{
     platform_split::{Budget, RateUnit, Schedule},

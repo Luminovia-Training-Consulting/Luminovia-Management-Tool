@@ -1,0 +1,168 @@
+//! Trusted files worker boundary. No HTTP deserializer or user routes.
+//! The caller verifies the exact immutable bytes, holds the upload lease,
+//! and passes the installation configured for this worker plus the actor
+//! from the verified session. Commit only on success, roll back on error.
+use super::{BAD, DENIED, INVALID, ReadError, STALE, digest, id};
+use sqlx::{Postgres, Transaction};
+
+pub struct Completion<'a> {
+    pub installation: &'a str,
+    pub actor: &'a str,
+    pub document_id: &'a str,
+    pub version_id: &'a str,
+    pub lease_id: &'a str,
+    pub sha256: &'a str,
+    pub scanner_version: &'a str,
+}
+pub async fn complete_invoice_upload(
+    tx: &mut Transaction<'_, Postgres>,
+    input: Completion<'_>,
+) -> Result<(), ReadError> {
+    complete(tx, input, true).await
+}
+/// Only for the expense-receipt branch of the files service. Other kinds
+/// have separate validation, authorization and retention requirements.
+pub async fn complete_expense_receipt(
+    tx: &mut Transaction<'_, Postgres>,
+    input: Completion<'_>,
+) -> Result<(), ReadError> {
+    complete(tx, input, false).await
+}
+
+async fn complete(
+    tx: &mut Transaction<'_, Postgres>,
+    input: Completion<'_>,
+    invoice: bool,
+) -> Result<(), ReadError> {
+    let db = &mut **tx;
+    let scanner = input.scanner_version;
+    let max = if invoice { 200 } else { 1024 };
+    if !digest(input.sha256)
+        || !(1..=max).contains(&scanner.chars().count())
+        || scanner.contains('\0')
+        || (!invoice
+            && !luminovia_domain::file_verification::accepted_file_receipt(scanner, "internal"))
+    {
+        return Err(BAD);
+    }
+    let actor = id(input.actor)?;
+    let document = id(input.document_id)?;
+    let version = id(input.version_id)?;
+    let lease = id(input.lease_id)?;
+    let kind = if invoice {
+        "invoice"
+    } else {
+        "expense_receipt"
+    };
+    // A single statement verifies the worker role and sets every local
+    // scope value before the protected views are read. No scope is
+    // installed if either role check fails.
+    worker_context!(&mut *db,
+        "billing_installation" => id(input.installation)?,
+        "billing_actor" => &actor,
+        "billing_lease" => &lease,
+        "billing_kind" => kind,
+        "billing_sha256" => input.sha256,
+        "billing_scanner" => scanner,
+        "billing_document" => &document,
+        "billing_version" => &version,
+    )
+    .await?
+    .ok_or(DENIED)?;
+    let owner: String = crate::invoice_repository::projection_dao::billing_worker_scope()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    if super::dao::lock_profiles(db).await? != if owner == actor { 1 } else { 2 } {
+        return Err(DENIED);
+    }
+    crate::invoice_repository::row_dao::billing_worker_lease(&lease)
+        .optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    crate::invoice_repository::row_dao::billing_worker_authorized(&owner)
+        .optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let doc = super::dao::lock_document(db, &document, &owner)
+        .await?
+        .ok_or(STALE)?;
+    let state: Option<String> =
+        crate::invoice_repository::projection_dao::billing_worker_version_for_id(&version)
+            .scalar_optional(&mut *db)
+            .await?;
+    // A repeated receipt completion with a recorded digest never audits twice.
+    if !invoice && doc == "clean" && state.as_deref() == Some("clean") {
+        return Ok(());
+    }
+    if state.as_deref() != Some("scanning") || (!invoice && doc != "scanning") {
+        return Err(if invoice { DENIED } else { STALE });
+    }
+    use crate::invoice_repository::scoped_worker_dao;
+    let updated = scoped_worker_dao::verify(db, input.sha256, scanner, &version, &document).await?;
+    if updated.rows_affected() != 1 {
+        return Err(STALE);
+    }
+    let updated = crate::invoice_repository::mutation_dao::update_billing_worker_document(
+        &mut *db, &document, &version,
+    )
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(STALE);
+    }
+    let action = if scanner == luminovia_domain::file_verification::FILE_VALIDATION_RECEIPT {
+        "document.format_validated"
+    } else {
+        "document.scan_clean"
+    };
+    let event = scoped_worker_dao::log_scan(db, &actor, action, &document).await?;
+    if event.rows_affected() != 1 {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+pub const BILLING_WORKER_ROUTES: &[&str] = &["/rest/v1/rpc/complete_invoice_upload"];
+
+/// Only for the verified Edge files worker. The ordinary document worker
+/// handles complete_document_upload, including expense receipts.
+pub async fn execute(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    installation: &str,
+    path: &str,
+    body: crate::invoice_repository::file_worker::FileInput<'_>,
+) -> Result<serde_json::Value, ReadError> {
+    if !BILLING_WORKER_ROUTES.contains(&path) {
+        return Err(DENIED);
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Payload {
+        p_document_id: String,
+        p_version_id: String,
+        p_lease_id: String,
+        p_sha256: String,
+        p_scanner_version: String,
+    }
+    let p: Payload = body.object().ok_or(BAD)?;
+    let actor = super::super::learning_scan::worker::verified_uploader(
+        tx,
+        installation,
+        &p.p_document_id,
+        &p.p_version_id,
+    )
+    .await?;
+    complete_invoice_upload(
+        tx,
+        Completion {
+            installation,
+            actor: &actor,
+            document_id: &p.p_document_id,
+            version_id: &p.p_version_id,
+            lease_id: &p.p_lease_id,
+            sha256: &p.p_sha256,
+            scanner_version: &p.p_scanner_version,
+        },
+    )
+    .await?;
+    Ok(serde_json::Value::Null)
+}

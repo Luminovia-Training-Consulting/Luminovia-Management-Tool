@@ -1,6 +1,5 @@
 //! Offline provisioning for the dedicated file worker login. The HTTP
 //! reader/writer login has no relation to this service-only scope.
-#[path = "file_worker_dao.rs"]
 mod dao;
 pub(crate) use dao::write_website_attachments_ddl;
 use std::io::{self, Write};
@@ -805,7 +804,6 @@ mod mutations {
         ]
     }
 }
-#[path = "file_worker/paths.rs"]
 mod paths;
 mod scope {
     use crate::commands::{setting, setting_uuid};

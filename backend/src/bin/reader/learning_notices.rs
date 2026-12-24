@@ -1,7 +1,6 @@
 //! Notification grants use the exact saved LMS row and its current authorized
 //! course scope. Recipient groups carry only identifiers.
 use super::{Projection, commands::Commands};
-#[path = "learning_notices/hooks.rs"]
 mod hooks;
 pub(super) use hooks::{install, trigger_pins};
 

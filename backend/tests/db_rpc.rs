@@ -1,7 +1,6 @@
 //! Real PostgreSQL security and transaction tests in a disposable database.
 //! Ported from `scripts/db-rpc-tests.mjs`.
 //! Skips cleanly unless `PORTAL_TEST_MODE=1` is set.
-#![cfg(feature = "finance-db")]
 
 pub mod qa;
 

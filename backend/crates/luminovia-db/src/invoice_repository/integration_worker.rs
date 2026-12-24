@@ -1,0 +1,270 @@
+//! Company integration persistence for the trusted worker only. The HTTP
+//! adapter enforces the route, method, Origin ban, input size and Bearer syntax,
+//! and hashes the hexadecimal secret before calling these functions. Never
+//! expose these inputs as public RPCs or send a credential or digest to logs.
+//! Use a fresh transaction, SET LOCAL ROLE service_role, pass the installation
+//! from worker configuration and commit every Ok response, including conflicts,
+//! so authenticated unsuccessful operations still count against the key.
+pub mod http;
+mod wire_read_dao;
+use super::scoped_worker_dao;
+use super::{ReadError, period::utc};
+use luminovia_domain::company_integration::is_participant_id;
+use luminovia_domain::identifiers::is_uuid_lower;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::{Connection, PgConnection, Postgres, Row, Transaction};
+
+type Result<T> = std::result::Result<T, ReadError>;
+fn status(s: &str) -> Value {
+    json!({"status":s})
+}
+struct Credential {
+    id: String,
+    hash: String,
+}
+struct Key<'a> {
+    id: &'a str,
+    hash: &'a str,
+    purpose: &'static str,
+    course: Option<&'a str>,
+    person: Option<&'a str>,
+}
+enum Access {
+    Granted { internal: bool },
+    Denied,
+    Limited,
+}
+async fn lock(
+    db: &mut PgConnection,
+    query: crate::invoice_repository::row_dao::Rows,
+) -> Result<bool> {
+    Ok(query.optional(db).await?.is_some())
+}
+async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Result<Access> {
+    if !is_uuid_lower(installation)
+        || !is_uuid_lower(k.id)
+        || k.hash.len() != 64
+        || !k
+            .hash
+            .bytes()
+            .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+    {
+        return Ok(Access::Denied);
+    }
+    let proof = luminovia_domain::hex::encode_lower(&Sha256::digest(k.hash.as_bytes()));
+    local_context!(&mut *db,
+        "ciw_installation" => installation,
+        "ciw_key" => k.id,
+        "ciw_proof" => proof,
+        "ciw_purpose" => k.purpose,
+        "ciw_run" => k.course.unwrap_or_default(),
+        "ciw_person" => k.person.unwrap_or_default(),
+        "ciw_used" => "",
+        "TimeZone" => @fixed: "UTC",
+    )
+    .await?;
+    let Some(edition) = crate::invoice_repository::projection_dao::ciw_identity()
+        .scalar_optional::<String>(&mut *db)
+        .await?
+    else {
+        return Ok(Access::Denied);
+    };
+    let internal = edition == "internal";
+    // Rotation locks the organisation first. Take the key lock in the same order.
+    if !lock(db, crate::invoice_repository::row_dao::ciw_company()).await? {
+        return Ok(Access::Denied);
+    }
+    let Some(row) = wire_read_dao::key_lock(db).await? else {
+        return Ok(Access::Denied);
+    };
+    // Sample after acquiring the key lock. Both the guarded update and the
+    // subsequent scope read recheck key validity without a clock-only query.
+    let now = super::period::calendar_precision(jiff::Timestamp::now())?;
+    let Some((start, next)) = super::token_meter::charge(&row, now)? else {
+        return Ok(Access::Limited);
+    };
+    let used = utc(now);
+    let updated = wire_read_dao::charge(db, start, next, &used).await?;
+    if updated.rows_affected() != 1 {
+        return Ok(Access::Denied);
+    }
+    local_context!(db, "ciw_used" => used).await?;
+    Ok(Access::Granted { internal })
+}
+async fn course_index(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    credential: &Credential,
+    limit: u8,
+    after: Option<String>,
+) -> Result<Value> {
+    if !(1..=50).contains(&limit) || after.as_deref().is_some_and(|c| !is_uuid_lower(c)) {
+        return Ok(status("denied"));
+    }
+    let key = Key {
+        id: &credential.id,
+        hash: &credential.hash,
+        purpose: "course-index",
+        course: None,
+        person: None,
+    };
+    match authorize(tx, installation, key).await? {
+        Access::Denied => return Ok(status("denied")),
+        Access::Limited => return Ok(status("rate_limited")),
+        Access::Granted { .. } => {}
+    }
+    let rows = wire_read_dao::index(tx, after.as_deref(), limit).await?;
+    if !lock(tx, crate::invoice_repository::row_dao::ciw_scope()).await? {
+        return Ok(status("denied"));
+    }
+    let more = rows.len() > limit as usize;
+    let mut items = Vec::with_capacity(rows.len().min(limit as usize));
+    for row in rows.into_iter().take(limit as usize) {
+        items.push(json!({"id":row.try_get::<&str,_>("id")?,"title":row.try_get::<&str,_>("title")?,"time_zone":row.try_get::<&str,_>("time_zone")?}));
+    }
+    let next = if more {
+        items.last().and_then(|v| v.get("id"))
+    } else {
+        None
+    };
+    Ok(json!({"status":"ok","items":items,"next_cursor":next}))
+}
+async fn course_operation(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    credential: &Credential,
+    course: &str,
+    person: Option<&str>,
+) -> Result<Value> {
+    if !is_uuid_lower(course) || person.is_some_and(|p| !is_participant_id(p)) {
+        return Ok(status("invalid_request"));
+    }
+    let purpose = if person.is_some() {
+        "course-enrolment"
+    } else {
+        "course-report"
+    };
+    let key = Key {
+        id: &credential.id,
+        hash: &credential.hash,
+        purpose,
+        course: Some(course),
+        person,
+    };
+    let db = &mut **tx;
+    let internal = match authorize(db, installation, key).await? {
+        Access::Denied => return Ok(status("denied")),
+        Access::Limited => return Ok(status("rate_limited")),
+        Access::Granted { internal } => internal,
+    };
+    if !lock(db, crate::invoice_repository::row_dao::ciw_run()).await?
+        || (internal
+            && (!lock(db, crate::invoice_repository::row_dao::ciw_platform()).await?
+                || !lock(db, crate::invoice_repository::row_dao::ciw_premium()).await?))
+    {
+        return Ok(status("not_found"));
+    }
+    let Some(person) = person else {
+        return report(db, course).await;
+    };
+    enrol(db, course, person, &credential.id).await
+}
+async fn report(db: &mut PgConnection, course: &str) -> Result<Value> {
+    // Read one snapshot and count in Rust without fetching participant IDs.
+    let rows = wire_read_dao::report(db).await?;
+    if !lock(db, crate::invoice_repository::row_dao::ciw_access()).await? {
+        return Ok(status("denied"));
+    }
+    let (mut sessions, mut enrolled, mut completed) = (0usize, 0usize, 0usize);
+    for kind in rows {
+        match kind.as_str() {
+            "session" => sessions += 1,
+            "enrolled" => enrolled += 1,
+            "completed" => completed += 1,
+            _ => return Err(ReadError::Invalid),
+        }
+    }
+    Ok(
+        json!({"status":"ok","course_id":course,"session_count":sessions,"enrolled_count":enrolled,"completed_count":completed}),
+    )
+}
+async fn enrol(db: &mut PgConnection, course: &str, person: &str, key: &str) -> Result<Value> {
+    for query in [
+        crate::invoice_repository::row_dao::ciw_profile(),
+        crate::invoice_repository::row_dao::ciw_role(),
+        crate::invoice_repository::row_dao::ciw_membership(),
+    ] {
+        if !lock(db, query).await? {
+            return Ok(status("not_found"));
+        }
+    }
+    let previous: Option<String> = crate::invoice_repository::projection_dao::ciw_prior()
+        .scalar_optional(&mut *db)
+        .await?;
+    match previous.as_deref() {
+        // Do not reopen a removed or completed registration on a retry.
+        Some("enrolled") => {}
+        Some(_) => return Ok(status("conflict")),
+        None => {
+            let mut savepoint = db.begin().await?;
+            match super::academy_capacity::Writer::Integration
+                .check(&mut savepoint, "enrolled")
+                .await
+            {
+                Err(
+                    ReadError::AcademyCourseUnpublished | ReadError::AcademyCourseCapacityReached,
+                ) => {
+                    savepoint.rollback().await?;
+                    return Ok(status("conflict"));
+                }
+                result => result?,
+            }
+            match create(&mut savepoint, key).await {
+                Ok(()) => savepoint.commit().await?,
+                Err(e)
+                    if e.as_database_error().and_then(|e| e.code()).as_deref() == Some("PT409") =>
+                {
+                    savepoint.rollback().await?;
+                    return Ok(status("conflict"));
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+    Ok(json!({"status":"ok","course_id":course,"participant_id":person}))
+}
+type WriteResult = std::result::Result<(), sqlx::Error>;
+fn changed(rows: sqlx::postgres::PgQueryResult) -> WriteResult {
+    if rows.rows_affected() == 1 {
+        Ok(())
+    } else {
+        Err(sqlx::Error::RowNotFound)
+    }
+}
+async fn create(db: &mut PgConnection, key: &str) -> WriteResult {
+    let (course, user, actor): (String, String, String) =
+        crate::invoice_repository::projection_dao::ciw_target()
+            .record_one(&mut *db)
+            .await?;
+    changed(scoped_worker_dao::register(db, &course, &user, &actor).await?)?;
+    super::academy_capacity::finish(db).await?;
+    let details =
+        json!({"status":"enrolled","previous":null,"user_id":user,"integration_key_id":key});
+    changed(scoped_worker_dao::journal(db, &actor, &course, details.to_string()).await?)?;
+    let rooms = wire_read_dao::rooms(db).await?;
+    if !rooms.is_empty() {
+        let count = rooms.len() as u64;
+        let result =
+            wire_read_dao::grant_rooms(db, &rooms, &user, jiff::Timestamp::now().to_string())
+                .await?;
+        if result.rows_affected() != count {
+            return Err(sqlx::Error::RowNotFound);
+        }
+    }
+    // Expiration during room synchronisation must roll back the registration.
+    crate::invoice_repository::row_dao::ciw_enrol()
+        .required(db)
+        .await?;
+    Ok(())
+}

@@ -1,0 +1,59 @@
+[package]
+name = "luminovia-db"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+ts-bindings = ["luminovia-domain/ts-bindings", "dep:ts-rs"]
+
+[dependencies]
+aes.workspace = true
+aws-lc-rs.workspace = true
+axum.workspace = true
+base64.workspace = true
+bytes.workspace = true
+cfb-mode.workspace = true
+flate2.workspace = true
+form_urlencoded.workspace = true
+futures-core.workspace = true
+getrandom.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+http-body-util.workspace = true
+httpdate.workspace = true
+jiff.workspace = true
+luminovia-domain = { workspace = true, features = ["http"] }
+luminovia-pdf.workspace = true
+md-5.workspace = true
+moka.workspace = true
+percent-encoding.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
+sea-query.workspace = true
+sea-query-sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+subtle.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "process"] }
+tokio-rustls.workspace = true
+tracing.workspace = true
+ts-rs = { workspace = true, optional = true }
+url.workspace = true
+utoipa.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+rustix.workspace = true
+
+[lints]
+workspace = true

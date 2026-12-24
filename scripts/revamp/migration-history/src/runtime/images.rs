@@ -39,7 +39,7 @@ pub(super) fn collect(
     Ok(images)
 }
 
-#[path = "../../../../../backend/src/bin/common/database_mounts.rs"]
+#[path = "../../../../../backend/crates/luminovia-domain/src/database_mounts.rs"]
 mod database_mounts;
 pub(crate) use database_mounts::{check_database_mounts, mentions_optional_initializer};
 pub(crate) const OPTIONAL_SERVICE_MOUNTS: &[&str] = &database_mounts::OPTIONAL_SERVICE_MOUNTS;
@@ -185,8 +185,12 @@ mod tests {
 
     #[test]
     fn actual_native_and_transitional_mounts_are_accepted() {
-        let relay = include_str!("../../../../../backend/src/bin/maintenance/native-relay.yml");
-        let health = include_str!("../../../../../backend/src/bin/maintenance/native-health.yml");
+        let relay = include_str!(
+            "../../../../../backend/crates/luminovia-ops/src/maintenance/native-relay.yml"
+        );
+        let health = include_str!(
+            "../../../../../backend/crates/luminovia-ops/src/maintenance/native-health.yml"
+        );
         let legacy = transitional_base();
         let rendered_4 =
             crate::compose::render(std::ffi::OsStr::new("4"), &[legacy, relay.to_owned()]).unwrap();

@@ -8,7 +8,7 @@ use std::{
 
 mod edge;
 mod health;
-#[path = "../../../../backend/src/bin/common/native_compose.rs"]
+#[path = "../../../../backend/crates/luminovia-domain/src/native_compose.rs"]
 mod native_compose;
 mod relay;
 
@@ -85,8 +85,10 @@ pub(super) fn render(profile: &OsStr, input: &[String]) -> io::Result<String> {
 mod tests {
     use super::*;
     const BASE: &str = include_str!("../../../../deploy/hostinger/selfhost/compose.yml");
-    const RELAY: &str = include_str!("../../../../backend/src/bin/maintenance/native-relay.yml");
-    const HEALTH: &str = include_str!("../../../../backend/src/bin/maintenance/native-health.yml");
+    const RELAY: &str =
+        include_str!("../../../../backend/crates/luminovia-ops/src/maintenance/native-relay.yml");
+    const HEALTH: &str =
+        include_str!("../../../../backend/crates/luminovia-ops/src/maintenance/native-health.yml");
 
     #[test]
     fn native_profile_renders_real_supabase_services_without_edge_or_scheduler() {

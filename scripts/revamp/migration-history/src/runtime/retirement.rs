@@ -1,8 +1,8 @@
 //! A storage-only host can temporarily retain Edge ingress and optional
 //! delivery workers. Account for the exact inputs before declaring ownership.
-#[path = "../../../../../backend/src/bin/common/edge_inputs.rs"]
+#[path = "../../../../../backend/crates/luminovia-domain/src/edge_inputs.rs"]
 mod edge_inputs;
-#[path = "../../../../../backend/src/bin/common/retired_inputs.rs"]
+#[path = "../../../../../backend/crates/luminovia-domain/src/retired_inputs.rs"]
 mod retired_inputs;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, io};

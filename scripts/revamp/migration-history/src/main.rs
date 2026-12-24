@@ -24,7 +24,7 @@ mod preflight_digest_dao;
 mod preview_delta;
 mod preview_policy;
 mod private_file;
-#[path = "../../../../backend/src/bin/maintenance/probe_queries.rs"]
+#[path = "../../../../backend/crates/luminovia-ops/src/maintenance/probe_queries.rs"]
 mod probe_queries;
 mod readiness_dao;
 mod recovered_credentials;

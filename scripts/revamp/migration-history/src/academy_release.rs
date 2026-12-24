@@ -3,27 +3,18 @@ use crate::release_git::git;
 use sha1::{Digest, Sha1};
 use std::{env, fs, io, path::Path};
 
-// Keep this list aligned with RELEASE_CHECKOUT_SCOPE in backend/src/bin/ops/academy_a/installation.rs.
+// Keep this list aligned with RELEASE_CHECKOUT_SCOPE in backend/crates/luminovia-ops/src/ops/academy_a/installation.rs.
 const SCOPE: &[&str] = &[
     "supabase/migrations",
     "supabase/migration-history.gz",
     "deploy/academy",
     "deploy/hostinger/selfhost",
-    "backend/src/bin/ops/academy_a.rs",
-    "backend/src/bin/ops/academy_a",
-    "backend/src/bin/ops/local_ops.rs",
-    "backend/src/bin/ops/academy_cli_b",
+    "backend/crates",
     "backend/src/bin/luminovia-maintenance.rs",
-    "backend/src/bin/maintenance/academy",
     "backend/src/bin/luminovia-academy.rs",
-    "backend/src/bin/academy_operator",
-    "backend/src/bin/academy_export",
-    "backend/src/bin/luminovia-storage-export.rs",
-    "backend/src/bin/storage_export",
     "backend/Cargo.toml",
     "backend/Cargo.lock",
     "scripts/build-academy-storage-export.sh",
-    "backend/src/transaction_dao.rs",
     "scripts/revamp/migration-history",
 ];
 
@@ -103,7 +94,9 @@ mod tests {
     use super::*;
     #[test]
     fn prebuild_and_native_guards_cover_the_same_paths() {
-        let rs = include_str!("../../../../backend/src/bin/ops/academy_a/installation.rs");
+        let rs = include_str!(
+            "../../../../backend/crates/luminovia-ops/src/ops/academy_a/installation.rs"
+        );
         let paths = rs
             .split_once("pub const RELEASE_CHECKOUT_SCOPE: &[&str] = &[")
             .unwrap()
@@ -125,9 +118,9 @@ mod tests {
         let run = |args: &[&str]| git(&root, args, &[]);
         run(&["init", "-q"])?;
         fs::create_dir_all(root.join("supabase/migrations"))?;
-        fs::create_dir_all(root.join("backend/src/bin/ops"))?;
+        fs::create_dir_all(root.join("backend/src/bin"))?;
         fs::write(root.join(".gitignore"), "*.sql\n")?;
-        let source = root.join("backend/src/bin/ops/academy_a.rs");
+        let source = root.join("backend/src/bin/luminovia-academy.rs");
         fs::write(&source, "first")?;
         run(&["add", "."])?;
         run(&[
@@ -159,14 +152,14 @@ mod tests {
         run(&[
             "update-index",
             "--assume-unchanged",
-            "backend/src/bin/ops/academy_a.rs",
+            "backend/src/bin/luminovia-academy.rs",
         ])?;
         fs::write(&source, "other")?;
         assert!(check_checkout(&root, commit).is_err());
         run(&[
             "update-index",
             "--no-assume-unchanged",
-            "backend/src/bin/ops/academy_a.rs",
+            "backend/src/bin/luminovia-academy.rs",
         ])?;
         run(&["add", "."])?;
         assert!(check_checkout(&root, commit).is_err());

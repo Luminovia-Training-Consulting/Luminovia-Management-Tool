@@ -10,9 +10,9 @@ const LICENSE: &str = "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e
 
 #[path = "inputs.rs"]
 pub(crate) mod inputs;
-#[path = "../../../../../backend/src/bin/common/native_inputs.rs"]
+#[path = "../../../../../backend/crates/luminovia-domain/src/native_inputs.rs"]
 mod native_inputs;
-#[path = "../../../../../backend/src/bin/common/release_paths.rs"]
+#[path = "../../../../../backend/crates/luminovia-domain/src/release_paths.rs"]
 mod release_paths;
 use native_inputs::{BOOTSTRAP, MIXED_ONLY};
 const PLAN_PATH: &str = "deploy/hostinger/backups/database-queries.json";
@@ -36,10 +36,15 @@ pub(super) fn delivery_workers() -> Option<&'static [&'static str]> {
 
 // Use the very same Git inputs as the installed verifier. The surrounding
 // packager supplies only the base Compose text and the static path inventory.
-const RELAY: &str = include_str!("../../../../../backend/src/bin/maintenance/native-relay.yml");
-const HEALTH: &str = include_str!("../../../../../backend/src/bin/maintenance/native-health.yml");
-const GATEWAY: &str = include_str!("../../../../../backend/src/bin/maintenance/native-gateway.yml");
-const MAIL: &str = include_str!("../../../../../backend/src/bin/maintenance/native-mail-admin.yml");
+const RELAY: &str =
+    include_str!("../../../../../backend/crates/luminovia-ops/src/maintenance/native-relay.yml");
+const HEALTH: &str =
+    include_str!("../../../../../backend/crates/luminovia-ops/src/maintenance/native-health.yml");
+const GATEWAY: &str =
+    include_str!("../../../../../backend/crates/luminovia-ops/src/maintenance/native-gateway.yml");
+const MAIL: &str = include_str!(
+    "../../../../../backend/crates/luminovia-ops/src/maintenance/native-mail-admin.yml"
+);
 const FONT_BYTES: &[u8] = include_bytes!("../../../../../backend/src/assets/DejaVuSans.ttf");
 const LICENCE_TEXT: &str = include_str!("../../../../../backend/src/assets/LICENSE-DejaVu.txt");
 const NOTICE: &str = include_str!("../../../../../backend/src/assets/README.md");

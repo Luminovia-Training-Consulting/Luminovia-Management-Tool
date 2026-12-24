@@ -2,7 +2,6 @@
 //! statements can use this insert-only projection. The original source view
 //! still checks the exact route, actor, entitlement and resource. Every other
 //! caller, nested trigger, worker and non-migrated operation keeps its hook.
-#[path = "activity_facts_dao.rs"]
 mod dao;
 use super::commands::{Commands, uid};
 use sea_query::{BinOper, Expr, ExprTrait, Func};

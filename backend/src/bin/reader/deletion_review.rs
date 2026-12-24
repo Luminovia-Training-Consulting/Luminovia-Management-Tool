@@ -1,6 +1,4 @@
-#[path = "deletion_review/digest.rs"]
 mod digest;
-#[path = "deletion_review/preview.rs"]
 mod preview;
 mod receipts {
     //! Only a single matching operation may be recorded for a plan request.
@@ -124,7 +122,6 @@ fn reviewer_check(login: &str) -> String {
         .take();
     crate::trigger_verification::role_check(login, Expr::exists(allowed))
 }
-#[path = "deletion_review/execution.rs"]
 pub(super) mod execution;
 use super::Projection;
 mod other {

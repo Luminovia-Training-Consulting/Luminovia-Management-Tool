@@ -360,7 +360,6 @@ mod identity {
             .take()
     }
 }
-#[path = "files_admin/visibility.rs"]
 mod visibility;
 mod write {
     use crate::commands::{Commands, path, uid};

@@ -4,7 +4,6 @@ use super::{
     commands::{Commands, path, setting_uuid, uid},
 };
 use sea_query::{Expr, ExprTrait, JoinType::InnerJoin, Query, SelectStatement};
-#[path = "billing_upload/service.rs"]
 mod service;
 pub(super) use service::service_views;
 

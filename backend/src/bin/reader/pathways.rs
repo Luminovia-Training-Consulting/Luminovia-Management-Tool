@@ -1,8 +1,6 @@
 //! Only authorised programme rows are projected. Reports and transitions live in Rust.
 use super::Projection;
-#[path = "pathways/detail.rs"]
 mod detail;
-#[path = "pathways/scope.rs"]
 mod scope;
 mod write {
     use crate::commands::{Commands, filtered_member, member, scalar_field, uid};

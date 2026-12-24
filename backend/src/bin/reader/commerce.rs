@@ -104,8 +104,7 @@ select format('comment on trigger {name} on {table} is %L',{seal})
         }
     }
 }
-#[path = "../../commerce_source.rs"]
-mod source;
+use luminovia_domain::commerce_source as source;
 
 const SOURCES: &[source::Source] = &[
     source::INVOICE,

@@ -1,0 +1,298 @@
+//! A company decision is independent of payment authority. If a bill
+//! exists only finance can finish the rejection, after resolving every line.
+use super::*;
+use crate::invoice_repository::single_capacity::SourceExt as _;
+mod wire_read_dao;
+use std::collections::BTreeMap;
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DecideCompanyLecturerInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Choice {
+    p_claim_id: String,
+    p_decision: String,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReleaseCompanyRejectionInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Target {
+    p_claim: String,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ResolveCompanyInvoiceRejectionInput")
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Resolve {
+    p_claim: String,
+    p_note: String,
+}
+pub(in crate::invoice_repository::jobs) async fn reviews(
+    db: &mut PgConnection,
+    _: Empty,
+) -> Result<Value> {
+    wire_read_dao::finance(&mut *db).await?.ok_or(DENIED)?;
+    let mut bills = BTreeMap::<String, Vec<Value>>::new();
+    for row in bounded(wire_read_dao::invoices(&mut *db).await?)? {
+        bills.entry(row.try_get(0)?).or_default().push(json!({
+            "number": row.try_get::<&str, _>(1)?,
+            "status": row.try_get::<&str, _>(2)?
+        }));
+    }
+    let mut items = vec![];
+    for row in bounded(wire_read_dao::pending(db).await?)? {
+        let key: &str = row.try_get(0)?;
+        items.push(json!({
+            "claim_id": key,
+            "job_id": row.try_get::<&str, _>(1)?,
+            "job_title": row.try_get::<&str, _>(2)?,
+            "lecturer_name": row.try_get::<&str, _>(3)?,
+            "requested_at": instant(row.try_get(4)?)?,
+            "invoices": bills.remove(key).unwrap_or_default()
+        }));
+    }
+    Ok(Value::Array(items))
+}
+struct Decision {
+    claim: String,
+    job: String,
+    teacher: String,
+    own: bool,
+    billed: bool,
+    emergency: bool,
+    status: String,
+    state: String,
+    capacity: i32,
+    version: i32,
+    deadline: Option<Timestamp>,
+    previous: Option<String>,
+}
+impl Decision {
+    async fn lock(db: &mut PgConnection, key: &str) -> Result<Self> {
+        let claim = id(key)?;
+        local_context!(&mut *db, "release_id" => &claim).await?;
+        crate::invoice_repository::row_dao::decision_write_profiles()
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+        let t = wire_read_dao::target(&mut *db).await?.ok_or(DENIED)?;
+        let teacher: String = t.try_get(1)?;
+        crate::invoice_repository::context_dao::Lock::key(&teacher)
+            .acquire(&mut *db)
+            .await?;
+        let job = crate::invoice_repository::projection_dao::release_write_jobs()
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+        let status = crate::invoice_repository::projection_dao::release_write_claims()
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+        let previous = crate::invoice_repository::projection_dao::decision_write_items()
+            .scalar_optional(db)
+            .await?;
+        Ok(Self {
+            claim,
+            job: t.try_get(0)?,
+            teacher,
+            own: t.try_get(2)?,
+            billed: t.try_get(3)?,
+            emergency: t.try_get(4)?,
+            status,
+            state: job.try_get(0)?,
+            capacity: job.try_get(1)?,
+            version: job.try_get(2)?,
+            deadline: job.try_get::<Option<&str>, _>(3)?.map(stamp).transpose()?,
+            previous,
+        })
+    }
+    async fn save(&self, db: &mut PgConnection, decision: &str) -> Result<()> {
+        if self.previous.is_some() {
+            crate::invoice_repository::mutation_dao::update_decision_write_items(
+                db,
+                decision,
+                jiff::Timestamp::now().to_string(),
+            )
+            .await?;
+        } else {
+            crate::invoice_repository::insert_dao::decision_write_items(db, &self.claim, decision)
+                .await?;
+        }
+        Ok(())
+    }
+    async fn audit(&self, db: &mut PgConnection, action: &str, mut details: Value) -> Result<()> {
+        details["job_id"] = json!(self.job);
+        crate::invoice_repository::journal_dao::DECISION_WRITE_AUDIT
+            .record(db, action, &self.claim, &details)
+            .await?;
+        Ok(())
+    }
+    async fn first_session(&self, db: &mut PgConnection) -> Result<Timestamp> {
+        dao::first_active_session(db).await
+    }
+    async fn cancel(&self, db: &mut PgConnection, first: Timestamp, why: &str) -> Result<bool> {
+        if self.emergency {
+            return Err(BAD);
+        }
+        let clear = matches!(self.state.as_str(), "filled" | "published")
+            && self.deadline.is_some_and(|t| t <= Timestamp::now());
+        let version = if clear {
+            local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
+            let next = self.version.checked_add(1).ok_or(STALE)?;
+            if crate::invoice_repository::jobs::job_revision_dao::release(
+                None,
+                next,
+                self.version,
+                crate::invoice_repository::single_capacity::Source::Release
+                    .capacity(db, &self.job)
+                    .await?,
+            )
+            .apply(db)
+            .await?
+                != 1
+            {
+                return Err(STALE);
+            }
+            next
+        } else {
+            self.version
+        };
+        let source = Locked {
+            claim: self.claim.clone(),
+            teacher: self.teacher.clone(),
+            job: self.job.clone(),
+            own: self.own,
+            first,
+            state: self.state.clone(),
+            capacity: self.capacity,
+            version,
+        };
+        source.company_release(db, why).await?;
+        Ok(clear)
+    }
+}
+pub(in crate::invoice_repository::jobs) async fn decide(
+    db: &mut PgConnection,
+    p: Choice,
+) -> Result<Value> {
+    let choice = p.p_decision.as_str();
+    if !matches!(choice, "accepted" | "rejected") {
+        return Err(BAD);
+    }
+    let d = Decision::lock(db, &p.p_claim_id).await?;
+    if d.previous.as_deref() == Some(choice) {
+        return Ok(Value::Null);
+    }
+    if d.status != "confirmed" {
+        return Err(STALE);
+    }
+    if d.previous.as_deref() == Some("review_required") {
+        return if choice == "rejected" {
+            Ok(Value::Null)
+        } else {
+            Err(STALE)
+        };
+    }
+    let mut cleared = false;
+    if choice == "rejected" {
+        let first = d.first_session(db).await?;
+        if d.billed {
+            d.save(db, "review_required").await?;
+            d.audit(db, "company.lecturer_rejection_finance_review", json!({}))
+                .await?;
+            return Ok(Value::Null);
+        }
+        d.save(db, choice).await?;
+        cleared = d.cancel(db, first, "Company rejected lecturer").await?;
+    } else {
+        d.save(db, choice).await?;
+    }
+    d.audit(
+        db,
+        &format!("company.lecturer_{choice}"),
+        json!({"expired_claim_deadline_cleared":cleared}),
+    )
+    .await?;
+    Ok(Value::Null)
+}
+pub(in crate::invoice_repository::jobs) async fn release(
+    db: &mut PgConnection,
+    p: Target,
+) -> Result<Value> {
+    let d = Decision::lock(db, &p.p_claim).await?;
+    if d.previous.as_deref() != Some("rejected") {
+        return Err(BAD);
+    }
+    let count = crate::invoice_repository::mutation_dao::update_decision_write_rejections(
+        &mut *db,
+        jiff::Timestamp::now().to_string(),
+    )
+    .await?
+    .rows_affected();
+    if count > 0 {
+        d.audit(
+            db,
+            "company.lecturer_rejection_released",
+            json!({"released_decisions":count}),
+        )
+        .await?;
+    }
+    Ok(Value::Null)
+}
+pub(in crate::invoice_repository::jobs) async fn resolve(
+    db: &mut PgConnection,
+    p: Resolve,
+) -> Result<Value> {
+    let note = p.p_note.trim();
+    if !(10..=1000).contains(&note.chars().count()) || note.contains('\0') {
+        return Err(BAD);
+    }
+    let d = Decision::lock(db, &p.p_claim).await?;
+    if d.previous.as_deref() == Some("rejected")
+        && d.status == "cancelled"
+        && crate::invoice_repository::row_dao::decision_write_reviews()
+            .optional(&mut *db)
+            .await?
+            .is_some()
+    {
+        return Ok(Value::Null);
+    }
+    if d.previous.as_deref() != Some("review_required") || d.status != "confirmed" || !d.billed {
+        return Err(STALE);
+    }
+    let first = d.first_session(db).await?;
+    let bills = bounded(
+        crate::invoice_repository::projection_dao::decision_write_invoices()
+            .row_all(&mut *db)
+            .await?,
+    )?;
+    if bills.is_empty() {
+        return Err(STALE);
+    }
+    let rows = bounded(wire_read_dao::invoice_states(&mut *db, &d.claim).await?)?;
+    if rows.len() != bills.len() {
+        return Err(STALE);
+    }
+    for row in rows {
+        if !matches!(row.try_get::<&str, _>(0)?, "rejected" | "cancelled")
+            || row.try_get::<bool, _>(1)?
+            || row.try_get::<bool, _>(2)?
+        {
+            return Err(STALE);
+        }
+    }
+    crate::invoice_repository::insert_dao::decision_write_reviews(&mut *db, &d.claim, note).await?;
+    dao::reject(db).await?;
+    d.cancel(db, first, "Company rejection after financial review")
+        .await?;
+    d.audit(
+        db,
+        "company.rejection_finance_resolved",
+        json!({"note":note}),
+    )
+    .await?;
+    Ok(Value::Null)
+}

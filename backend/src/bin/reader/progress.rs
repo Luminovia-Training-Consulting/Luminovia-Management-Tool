@@ -891,7 +891,6 @@ mod tasks {
             .take()
     }
 }
-#[path = "progress/write.rs"]
 mod write;
 
 pub(super) const PROJECTIONS: &[Projection] = &[

@@ -1,6 +1,5 @@
 //! Exercise the full former worksheet parity matrix without Node, subprocesses
 //! or machine timezone assumptions. Jiff is independent of CalendarDate.
-#![cfg(feature = "finance-db")]
 
 use jiff::{ToSpan, civil::Date};
 use luminovia_backend::framework_payment::{FrameworkPaymentDates, framework_payment_dates};

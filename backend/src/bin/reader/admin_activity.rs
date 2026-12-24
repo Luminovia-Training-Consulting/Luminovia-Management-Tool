@@ -1,9 +1,7 @@
 //! Offline migration of journal producers. Companion projections can return
 //! source facts only inside their signed mutation. Legacy and nested writes
 //! retain their original triggers, including the upload transition predicate.
-#[path = "../../invoice_repository/oversight/actions.rs"]
-mod actions;
-#[path = "admin_activity_dao.rs"]
+use luminovia_db::invoice_repository::oversight::actions;
 mod dao;
 use super::{
     audit_producers::{self, Hook},

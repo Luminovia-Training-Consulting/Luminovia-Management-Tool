@@ -15,6 +15,7 @@ const SCOPE: &[&str] = &[
     "Cargo.toml",
     "rust-toolchain.toml",
     "src",
+    "crates",
     "examples",
     "tests",
 ];
@@ -36,7 +37,7 @@ fn entry(line: &str) -> io::Result<(&str, &str)> {
         || !release_paths::allowed::<true>(&format!("deploy/hostinger/rust/{name}"))
         || !matches!(
             name.split_once('/'),
-            Some(("src" | "examples" | "tests", _))
+            Some(("src" | "crates" | "examples" | "tests", _))
         ) && !SCOPE[..3].contains(&name)
     {
         return Err(invalid());

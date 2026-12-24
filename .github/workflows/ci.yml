@@ -208,9 +208,8 @@ jobs:
           CARGO_BUILD_JOBS: "2"
         run: |
           cargo fmt --all -- --check
-          cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo clippy --locked --all-targets --features finance-db,calendar-api -- -D warnings
-          cargo run --quiet --locked --features ts-bindings --bin luminovia-ts-bindings -- --check
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+          cargo run --quiet --locked --features ts-bindings --bin luminovia-ci -- ts-bindings --check
       - name: Test native application and delivery profiles
         if: needs.scope.outputs.profile == 'full'
         working-directory: backend
@@ -219,11 +218,11 @@ jobs:
           CARGO_INCREMENTAL: "0"
           CARGO_BUILD_JOBS: "2"
         run: |
-          cargo nextest run --config-file ../.config/nextest.toml --locked --features finance-db,calendar-api --no-fail-fast
-          cargo test --doc --locked --features finance-db,calendar-api
-          cargo nextest run --config-file ../.config/nextest.toml --locked --no-default-features --features storage-export --bin luminovia-storage-export
-          cargo nextest run --config-file ../.config/nextest.toml --locked --features h5p-runtime --bin luminovia-h5p
-          cargo nextest run --config-file ../.config/nextest.toml --locked --features revamp-tools --bin luminovia-release-check
+          cargo nextest run --config-file ../.config/nextest.toml --locked --workspace --no-fail-fast
+          cargo test --doc --locked --workspace
+          cargo nextest run --config-file ../.config/nextest.toml --locked -p luminovia-storage-export --bin luminovia-storage-export
+          cargo nextest run --config-file ../.config/nextest.toml --locked -p luminovia-h5p --bin luminovia-h5p
+          cargo nextest run --config-file ../.config/nextest.toml --locked --bin luminovia-release-check
           cargo nextest run --locked --manifest-path ../scripts/revamp/migration-history/Cargo.toml
       - name: PR runtime, Edge and dependency checks
         if: needs.scope.outputs.profile != 'full'

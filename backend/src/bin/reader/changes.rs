@@ -527,7 +527,6 @@ mod scope {
         assert!(group.contains(r#""v"."group_id" = "r"."shared_schedule_group_id""#));
     }
 }
-#[path = "changes/source.rs"]
 mod source;
 mod write {
     use crate::commands::{Commands, member, path, setting_uuid, uid};

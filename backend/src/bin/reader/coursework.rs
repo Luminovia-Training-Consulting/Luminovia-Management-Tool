@@ -40,7 +40,6 @@ fn coursework_attachments() -> SelectStatement {
         .take()
 }
 
-#[path = "coursework/reads.rs"]
 mod reads;
 mod write {
     use crate::commands::{

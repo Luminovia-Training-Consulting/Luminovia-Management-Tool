@@ -1,6 +1,5 @@
 //! The native policy may examine only the actual recipient pool of the active
 //! command. These views are unavailable to API roles outside the writer session.
-#[path = "notice_policy_dao.rs"]
 mod dao;
 use luminovia_backend::invoice_repository::notice_policy::LearningPreference;
 use std::io::{self, Write};

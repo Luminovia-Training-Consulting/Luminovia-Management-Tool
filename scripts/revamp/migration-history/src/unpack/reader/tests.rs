@@ -1,4 +1,5 @@
 use super::*;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 use std::{
     fs::{self, OpenOptions},
@@ -6,7 +7,6 @@ use std::{
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 const BACKUP_NAME: &str = "20260604T120000Z-000000000001";
 const PARTS: [&str; 5] = [
@@ -57,9 +57,7 @@ fn synthetic_backup(path: &Path) {
             }),
         );
     }
-    let now = OffsetDateTime::now_utc()
-        .format(&Rfc3339)
-        .expect("UTC clock formats as RFC3339");
+    let now = Timestamp::now().to_string();
     private_json(
         &path.join("manifest.json"),
         &json!({
@@ -264,8 +262,8 @@ fn storage_and_freshness_limits_fail_closed() {
         space(tmp.path(), u64::MAX),
         Err("reader_insufficient_disk_replicas_preserved")
     );
-    let t = OffsetDateTime::now_utc();
-    let stamp = |h| (t + time::Duration::hours(h)).format(&Rfc3339).unwrap();
+    let t = Timestamp::now();
+    let stamp = |h: i64| (t + SignedDuration::from_hours(h)).to_string();
     for (start, end, hours) in [
         (-32, -31, 26),
         (-1, 1, 26),
@@ -347,9 +345,9 @@ fn earlier_or_equal_completion_cannot_replace_the_latest_verified_copy() {
     let manifest = other.join("manifest.json");
     let mut metadata = read(&manifest).unwrap();
     for offset in [0, 1] {
-        let date = (timestamp(&metadata["startedAt"]).unwrap() - time::Duration::hours(offset))
-            .format(&Rfc3339)
-            .unwrap();
+        let date = (timestamp(&metadata["startedAt"]).unwrap()
+            - SignedDuration::from_hours(offset))
+        .to_string();
         metadata["startedAt"] = json!(date);
         metadata["completedAt"] = json!(date);
         private_json(&manifest, &metadata);

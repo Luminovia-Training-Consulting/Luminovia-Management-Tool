@@ -284,10 +284,18 @@ fn company_course_webhook_worker_contract_and_v1_hmac_verification_hold() {
             .join("scripts/company-course-webhook-worker.mjs")
             .exists()
     );
-    let bin_src = fs::read_to_string(root.join("backend/src/bin/luminovia-webhook.rs")).unwrap();
-    let net_src = fs::read_to_string(root.join("backend/src/bin/webhook/network.rs")).unwrap();
-    let queue_src = fs::read_to_string(root.join("backend/src/company_webhook_queue.rs")).unwrap();
-    let round_src = fs::read_to_string(root.join("backend/src/company_webhook_round.rs")).unwrap();
+    let bin_src =
+        fs::read_to_string(root.join("backend/crates/luminovia-workers/src/webhook_bin.rs"))
+            .unwrap();
+    let net_src =
+        fs::read_to_string(root.join("backend/crates/luminovia-workers/src/webhook/network.rs"))
+            .unwrap();
+    let queue_src =
+        fs::read_to_string(root.join("backend/crates/luminovia-db/src/company_webhook_queue.rs"))
+            .unwrap();
+    let round_src =
+        fs::read_to_string(root.join("backend/crates/luminovia-db/src/company_webhook_round.rs"))
+            .unwrap();
     assert!(bin_src.contains("--check-destination"));
     assert!(bin_src.contains("--watch"));
     assert!(bin_src.contains("--run"));

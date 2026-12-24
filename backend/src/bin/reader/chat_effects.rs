@@ -1,5 +1,4 @@
 //! Writer-scoped chat effects. Keep stock triggers for unmarked and nested writes.
-#[path = "chat_effect_dao.rs"]
 mod dao;
 use crate::commands::{path, setting, uid};
 pub(super) use dao::commands;

@@ -1,0 +1,249 @@
+use super::*;
+mod dao;
+mod wire_read_dao;
+use crate::invoice_repository::chat_effects::Hide as ArchiveHide;
+
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CreateDmInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Direct {
+    p_user_id: String,
+}
+
+pub(super) async fn direct(db: &mut PgConnection, p: Direct) -> Result<Value> {
+    let peer = id(&p.p_user_id)?;
+    let actor = wire_read_dao::actor(&mut *db, &peer).await?.ok_or(DENIED)?;
+    let pair = if actor < peer {
+        format!("{actor}:{peer}")
+    } else {
+        format!("{peer}:{actor}")
+    };
+    {
+        use crate::invoice_repository::context_dao::{Lock, Marker};
+        Lock::key(format!("dm:{pair}"))
+            .with(
+                db,
+                [
+                    Marker::text("luminovia.chat_pair", &pair),
+                    Marker::text("luminovia.chat_peer", &peer),
+                ],
+            )
+            .await?;
+    }
+    if let Some(room) = wire_read_dao::existing(&mut *db, &pair).await? {
+        return Ok(json!(room));
+    }
+    let room = wire_read_dao::direct_room(&mut *db, &pair).await?;
+    wire_read_dao::pair_members(db, &room, &peer).await?;
+    Ok(json!(room))
+}
+
+pub(super) async fn general(db: &mut PgConnection, _: Empty) -> Result<Value> {
+    let allowed = wire_read_dao::general_allowed(&mut *db).await?;
+    if !allowed {
+        return Err(DENIED);
+    }
+    crate::invoice_repository::context_dao::Lock::key("chat-general")
+        .acquire(&mut *db)
+        .await?;
+    let existing: Option<String> =
+        crate::invoice_repository::projection_dao::messaging_write_general()
+            .scalar_optional(&mut *db)
+            .await?;
+    let room: String = match existing {
+        Some(id) => id,
+        None => wire_read_dao::general_room(&mut *db).await?,
+    };
+    let member = wire_read_dao::restore_member(&mut *db, &room).await?;
+    if member.rows_affected() == 0 {
+        crate::invoice_repository::insert_dao::messaging_write_lounge(db, &room).await?;
+    }
+    Ok(json!(room))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "UpdateChatGroupSettingsInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Settings {
+    p_room_id: String,
+    p_title: String,
+    p_description: String,
+    p_expected_version: i32,
+}
+
+pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value> {
+    let room = id(&p.p_room_id)?;
+    crate::invoice_repository::row_dao::messaging_write_manager()
+        .optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let current: i32 =
+        crate::invoice_repository::projection_dao::messaging_write_settings_for_id(&room)
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    let title = p.p_title.trim_matches(' ');
+    if !(1..=120).contains(&title.chars().count())
+        || p.p_description.chars().count() > 2000
+        || title.contains('\0')
+        || p.p_description.contains('\0')
+    {
+        return Err(BAD);
+    }
+    if current != p.p_expected_version {
+        return Err(ReadError::Conflict);
+    }
+    let next = current.checked_add(1).ok_or(INVALID)?;
+    if !wire_read_dao::settings(
+        &mut *db,
+        &room,
+        title,
+        p.p_description.trim_matches(' '),
+        next,
+        current,
+    )
+    .await?
+    {
+        return Err(ReadError::Conflict);
+    }
+    crate::invoice_repository::journal_dao::messaging_write_settings_log(
+        db,
+        &room,
+        &(json!({"version":next}).to_string()),
+    )
+    .await?;
+    Ok(json!(next))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetChatRetentionPolicyInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Retention {
+    #[serde(deserialize_with = "Option::deserialize")]
+    p_room_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    p_hours: Option<i32>,
+    p_expected_version: i32,
+}
+
+// General chat is internal only. The default can be changed only by a
+// deletion administrator, even when the caller can moderate individual rooms.
+pub(super) async fn retention(db: &mut PgConnection, p: Retention) -> Result<Value> {
+    let room = p.p_room_id.as_deref().map(id).transpose()?;
+    let input = Policy {
+        p_room_id: room.clone(),
+    };
+    if policy(
+        db,
+        Policy {
+            p_room_id: room.clone(),
+        },
+    )
+    .await?["can_edit"]
+        != true
+    {
+        return Err(DENIED);
+    }
+    let version = p.p_expected_version;
+    if version < 0
+        || (room.is_none() && p.p_hours.is_none())
+        || p.p_hours
+            .is_some_and(|hours| !luminovia_domain::chat_retention::PERIODS.contains(&hours))
+    {
+        return Err(BAD);
+    }
+    let next = version.checked_add(1).ok_or(BAD)?;
+    crate::invoice_repository::context_dao::Lock::key("chat-retention")
+        .acquire(&mut *db)
+        .await?;
+    if let Some(key) = &room {
+        crate::invoice_repository::row_dao::messaging_write_retention(key)
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    }
+    let result =
+        wire_read_dao::retention(&mut *db, room.as_deref(), p.p_hours, next, version).await?;
+    if result.rows_affected() != 1 {
+        return Err(ReadError::Conflict);
+    }
+    crate::invoice_repository::journal_dao::messaging_write_retention_log(
+        &mut *db,
+        room.as_deref(),
+        &(json!({"hours":p.p_hours}).to_string()),
+    )
+    .await?;
+    policy(db, input).await
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReactToMessageInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Reaction {
+    p_message_id: String,
+    p_emoji: String,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    p_remove: bool,
+}
+
+pub(super) async fn react(db: &mut PgConnection, p: Reaction) -> Result<Value> {
+    let message = id(&p.p_message_id)?;
+    if !dao::reaction_target_exists(db, &message).await? {
+        return Err(DENIED);
+    }
+    if !matches!(p.p_emoji.as_str(), "👍" | "❤️" | "🎉" | "💡" | "👀" | "✅") {
+        return Err(BAD);
+    }
+    let removed = p.p_remove.then(|| jiff::Timestamp::now().to_string());
+    dao::write_reaction(db, &message, &p.p_emoji, removed.as_deref()).await?;
+    Ok(Value::Null)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "HideChatMessageInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Hide {
+    p_message_id: String,
+}
+
+/// Retain the observed generation across the hide and membership update.
+/// Replaying an already hidden message must not invalidate the cursor twice.
+struct Generation(i64);
+impl Generation {
+    async fn lock(db: &mut PgConnection, room: &str) -> Result<Self> {
+        let version = dao::lock_hidden_generation(db, room).await?.ok_or(DENIED)?;
+        kind(db, room).await?;
+        Ok(Self(version))
+    }
+    async fn commit(self, db: &mut PgConnection, room: &str, clear: bool) -> Result<Value> {
+        let next = self.0.checked_add(1).ok_or(INVALID)?;
+        if !dao::advance_hidden_generation(db, room, self.0, next, clear).await? {
+            return Err(DENIED);
+        }
+        Ok(Value::Null)
+    }
+}
+
+pub(super) async fn hide(db: &mut PgConnection, p: Hide) -> Result<Value> {
+    let message = id(&p.p_message_id)?;
+    let room = dao::message_room(db, &message).await?.ok_or(DENIED)?;
+    let generation = Generation::lock(db, &room).await?;
+    if !ArchiveHide::Message(&message).apply(db).await? {
+        return Ok(Value::Null);
+    }
+    generation.commit(db, &room, false).await
+}
+
+pub(super) async fn clear(db: &mut PgConnection, p: Room) -> Result<Value> {
+    let room = id(&p.p_room_id)?;
+    pins::lock(db).await?;
+    let generation = Generation::lock(db, &room).await?;
+    ArchiveHide::Room(&room).apply(db).await?;
+    generation.commit(db, &room, true).await
+}

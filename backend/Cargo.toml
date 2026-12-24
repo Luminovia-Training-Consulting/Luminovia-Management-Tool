@@ -1,146 +1,32 @@
-[package]
-name = "luminovia-backend"
+[workspace]
+resolver = "3"
+members = [
+    ".",
+    "crates/luminovia-domain",
+    "crates/luminovia-pdf",
+    "crates/luminovia-auth",
+    "crates/luminovia-storage-export",
+    "crates/luminovia-h5p",
+    "crates/luminovia-db",
+    "crates/luminovia-api",
+    "crates/luminovia-workers",
+    "crates/luminovia-ops",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100.1"
 publish = false
-autobins = false
 
-# The default library build keeps its empty normal dependency graph.
-[features]
-default = []
-ts-bindings = ["finance-db", "openapi", "dep:ts-rs"]
-contract-review = ["dep:sha2"]
-revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
-openapi = ["dep:utoipa", "dep:serde", "dep:serde_json"]
-# The packaging launcher uses the same packer as the deployed updater.
-# Its isolated builds still select the full release features for each service.
-release-pack = ["revamp-tools", "openapi", "dep:base64", "dep:flate2", "dep:getrandom", "dep:rustix", "dep:serde", "dep:sha1", "dep:tempfile"]
-# Preserve both build entry points. A runtime with business routes always
-# uses scoped storage and may only contact Supabase Auth for identity.
-finance-api = ["finance-db"]
-calendar-api = ["finance-db"]
-finance-db = ["ci-tools", "dep:aws-lc-rs", "dep:moka", "dep:rustix", "dep:futures-core", "tokio/process", "dep:tempfile", "dep:ed25519-dalek", "dep:rustls", "dep:rustls-platform-verifier", "dep:tokio-rustls", "dep:subtle", "dep:zip", "dep:multer", "dep:bytes", "dep:hyper", "dep:hyper-util", "hyper/server", "hyper-util/service", "dep:libc", "dep:aes", "dep:cfb-mode", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "http-server", "dep:reqwest", "dep:serde_json", "dep:sea-query", "dep:sea-query-sqlx", "dep:sqlx", "dep:base64", "dep:p256", "dep:hkdf", "dep:aes-gcm", "dep:httpdate", "dep:flate2", "dep:krilla", "dep:rustybuzz", "dep:unicode-normalization"]
-ci-tools = ["dep:getrandom", "dep:jiff", "dep:percent-encoding", "dep:reqwest", "dep:rustix", "dep:serde", "dep:serde_json", "dep:sha1", "dep:sha2", "dep:tempfile", "dep:tokio", "tokio/fs", "tokio/process", "dep:url"]
-h5p-runtime = ["http-server", "tokio/fs", "dep:libc", "dep:http-body", "dep:url", "dep:percent-encoding", "dep:serde_json", "dep:reqwest", "dep:zip", "dep:flate2", "dep:sha2", "dep:tempfile"]
-storage-export = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio", "tokio/io-std"]
-http-server = ["openapi", "dep:axum", "dep:flate2", "dep:governor", "dep:http-body", "dep:http-body-util", "dep:serde", "dep:serde_json", "dep:thiserror", "dep:tokio", "dep:tower", "dep:tower-http", "dep:tracing", "dep:tracing-subscriber"]
-sentry = ["dep:tracing"]
-
-[[bin]]
-name = "luminovia-storage-export"
-path = "src/bin/luminovia-storage-export.rs"
-required-features = ["storage-export"]
-
-[[bin]]
-name = "luminovia-reader"
-path = "src/bin/luminovia-reader.rs"
-required-features = ["finance-db"]
-
-[[bin]]
-name = "luminovia-api"
-path = "src/bin/luminovia-api.rs"
-required-features = ["http-server"]
-
-[[example]]
-name = "routine_access"
-required-features = ["revamp-tools"]
-
-[[example]]
-name = "data_access_inventory"
-test = true
-
-[[example]]
-name = "reconcile_inventory"
-required-features = ["revamp-tools"]
-
-[[example]]
-name = "routine_classification"
-required-features = ["revamp-tools"]
-
-[[bin]]
-name = "luminovia-h5p"
-path = "src/bin/luminovia-h5p.rs"
-required-features = ["h5p-runtime"]
-
-[[bin]]
-name = "luminovia-ts-bindings"
-path = "src/bin/luminovia-ts-bindings.rs"
-required-features = ["ts-bindings"]
-
-[dependencies]
-aws-lc-rs = { version = "1.20", features = ["prebuilt-nasm"], optional = true }
-futures-core = { version = "0.3.34", default-features = false, optional = true }
-ed25519-dalek = { version = "3.0", features = ["pem"], optional = true }
-rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "logging", "prefer-post-quantum", "std", "tls12"], optional = true }
-rustls-platform-verifier = { version = "0.7", optional = true }
-tempfile = { version = "3.27", optional = true }
-thiserror = { version = "2", default-features = false, optional = true }
-tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "logging", "tls12"], optional = true }
-utoipa = { version = "6.0", optional = true }
-subtle = { version = "2.6", optional = true }
-zip = { version = "9.10", default-features = false, features = ["deflate-flate2"], optional = true }
-bytes = { version = "1", optional = true }
-http-body = { version = "1", optional = true }
-url = { version = "2", optional = true }
-percent-encoding = { version = "2", optional = true }
-aes-gcm = { version = "0.11", optional = true }
-hkdf = { version = "0.13", optional = true }
-httpdate = { version = "1", optional = true }
-krilla = { version = "0.8.2", default-features = false, features = ["simple-text"], optional = true }
-rustybuzz = { version = "0.20.1", optional = true }
-unicode-normalization = { version = "0.1.26", optional = true }
-flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"], optional = true }
-p256 = { version = "0.14", default-features = false, features = ["arithmetic", "ecdh", "ecdsa"], optional = true }
-aes = { version = "0.9", optional = true }
-cfb-mode = { version = "0.9", optional = true }
-hmac = { version = "0.13", optional = true }
-zeroize = { version = "1.9", features=["derive"], optional = true }
-md-5 = { version = "0.11", default-features = false, optional = true }
-jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"], optional = true }
-base64 = { version = "0.23", optional = true }
-getrandom = { version = "0.4", optional = true }
-sea-query = { version = "1.0", default-features = false, features = ["backend-postgres"], optional = true }
-sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sqlx-postgres", "postgres-array"], optional = true }
-sqlx = { version = "0.9.1", default-features = false, features = ["derive", "postgres", "runtime-tokio", "tls-rustls-aws-lc-rs-native-roots"], optional = true }
-form_urlencoded = { version = "1.2", optional = true }
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query"], optional = true }
-serde_json = { version = "1", optional = true }
-ts-rs = { version = "12.0", features = ["serde-json-impl"], optional = true }
-sha1 = { version = "0.11", optional = true }
-sha2 = { version = "0.11", optional = true }
-# Axum provides the Tower-backed middleware interfaces used by this binary.
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"], optional = true }
-# Use the typed length-limit error to distinguish 413 from other body failures.
-# The isolated Auth bridge uses HTTP/1 over one loopback TCP stream, with
-# no proxy, DNS, redirect or TLS connector in its transport.
-hyper = { version = "1.13", default-features = false, features = ["client", "http1"], optional = true }
-hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"], optional = true }
-http-body-util = { version = "0.1", optional = true }
-# Multipart uploads in the cross-platform local gateway and the Unix worker.
-multer = { version = "3.1", optional = true }
-serde = { version = "1", features = ["derive"], optional = true }
-# io-util supplies the TCP test's async reads and writes.
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"], optional = true }
-moka = { version = "0.12", default-features = false, features = ["future"], optional = true }
-tracing = { version = "0.1", optional = true }
-tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "json", "env-filter", "registry"], optional = true }
-tower = { version = "0.5", default-features = false, features = ["util"], optional = true }
-tower-http = { version = "0.7", default-features = false, features = ["compression-gzip", "limit", "request-id", "timeout", "trace"], optional = true }
-governor = { version = "0.10", optional = true }
-
-[target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1", optional = true, features = ["fs", "process"] }
-libc = { version = "0.2", optional = true }
-
-[lints.rust]
+[workspace.lints.rust]
 unsafe_code = "forbid"
 dead_code = "deny"
 unused_variables = "deny"
 unused_imports = "deny"
 unused_mut = "deny"
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
@@ -150,97 +36,293 @@ unimplemented = "deny"
 await_holding_lock = "deny"
 await_holding_refcell_ref = "deny"
 
-[[example]]
-name = "invoice_snapshot_probe"
-required-features = ["finance-api"]
+[workspace.dependencies]
+luminovia-domain = { path = "crates/luminovia-domain" }
+luminovia-pdf = { path = "crates/luminovia-pdf" }
+luminovia-auth = { path = "crates/luminovia-auth" }
+luminovia-db = { path = "crates/luminovia-db" }
+luminovia-api = { path = "crates/luminovia-api" }
+luminovia-workers = { path = "crates/luminovia-workers" }
+luminovia-ops = { path = "crates/luminovia-ops" }
 
-[[example]]
-name = "invoice_db_probe"
-required-features = ["finance-db"]
+aes = "0.9"
+aes-gcm = "0.11"
+aws-lc-rs = { version = "1.20", features = ["prebuilt-nasm"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
+base64 = "0.23"
+bytes = "1"
+cfb-mode = "0.9"
+ed25519-dalek = { version = "3.0", features = ["pem"] }
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+form_urlencoded = "1.2"
+futures-core = { version = "0.3.34", default-features = false }
+getrandom = "0.4"
+governor = "0.10"
+hkdf = "0.13"
+hmac = "0.13"
+http-body = "1"
+http-body-util = "0.1"
+httpdate = "1"
+hyper = { version = "1.13", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
+jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+krilla = { version = "0.8.2", default-features = false, features = ["simple-text"] }
+libc = "0.2"
+md-5 = { version = "0.11", default-features = false }
+moka = { version = "0.12", default-features = false, features = ["future"] }
+multer = "3.1"
+p256 = { version = "0.14", default-features = false, features = ["arithmetic", "ecdh", "ecdsa"] }
+percent-encoding = "2"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query"] }
+rustix = { version = "1.1", features = ["fs", "process"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "logging", "prefer-post-quantum", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
+rustybuzz = "0.20.1"
+sea-query = { version = "1.0", default-features = false, features = ["backend-postgres"] }
+sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sqlx-postgres", "postgres-array"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.11"
+sha2 = "0.11"
+sqlx = { version = "0.9.1", default-features = false, features = ["derive", "postgres", "runtime-tokio", "tls-rustls-aws-lc-rs-native-roots"] }
+subtle = "2.6"
+tempfile = "3.27"
+thiserror = { version = "2", default-features = false }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "logging", "tls12"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }
+tower-http = { version = "0.7", default-features = false, features = ["compression-gzip", "limit", "request-id", "timeout", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "json", "env-filter", "registry"] }
+ts-rs = { version = "12.0", features = ["serde-json-impl"] }
+unicode-normalization = "0.1.26"
+url = "2"
+utoipa = "6.0"
+zeroize = { version = "1.9", features = ["derive"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
+
+[package]
+name = "luminovia-backend"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+autobins = false
+autotests = false
+
+[features]
+default = []
+ts-bindings = ["luminovia-domain/ts-bindings", "luminovia-db/ts-bindings", "luminovia-ops/ts-bindings"]
+# Compatibility aliases kept for existing CLI/CI invocations.
+contract-review = []
+revamp-tools = []
+openapi = []
+release-pack = []
+finance-api = []
+calendar-api = []
+finance-db = []
+ci-tools = []
+http-server = []
+sentry = ["luminovia-api/sentry"]
+
+[dependencies]
+luminovia-domain.workspace = true
+luminovia-pdf.workspace = true
+luminovia-auth.workspace = true
+luminovia-db.workspace = true
+luminovia-api.workspace = true
+luminovia-workers.workspace = true
+luminovia-ops.workspace = true
+
+axum.workspace = true
+base64.workspace = true
+bytes.workspace = true
+flate2.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["server"] }
+hyper-util = { workspace = true, features = ["service"] }
+jiff.workspace = true
+p256.workspace = true
+reqwest.workspace = true
+sea-query.workspace = true
+sea-query-sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["fs", "process"] }
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+url.workspace = true
+utoipa.workspace = true
+zeroize.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+aes-gcm.workspace = true
+aws-lc-rs.workspace = true
+ed25519-dalek.workspace = true
+form_urlencoded.workspace = true
+hkdf.workspace = true
+httpdate.workspace = true
+multer.workspace = true
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
+subtle.workspace = true
+tokio-rustls.workspace = true
+unicode-normalization.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+rustix.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "luminovia-reader"
+path = "src/bin/reader/main.rs"
+
+[[bin]]
+name = "luminovia-api"
+path = "src/bin/luminovia-api.rs"
 
 [[bin]]
 name = "luminovia-removal-auth"
 path = "src/bin/luminovia-removal-auth.rs"
-required-features = ["finance-db"]
 
 [[bin]]
 name = "luminovia-worker"
 path = "src/bin/luminovia-worker.rs"
-required-features = ["finance-db"]
 
 [[bin]]
 name = "luminovia-academy"
 path = "src/bin/luminovia-academy.rs"
-required-features = ["finance-db"]
 
 [[bin]]
 name = "luminovia-maintenance"
 path = "src/bin/luminovia-maintenance.rs"
-required-features = ["finance-db"]
 
 [[bin]]
 name = "luminovia-release-check"
 path = "src/bin/luminovia-release-check.rs"
-required-features = ["revamp-tools"]
 
 [[bin]]
 name = "luminovia-website-enquiry"
 path = "src/bin/luminovia-website-enquiry.rs"
-required-features = ["finance-db"]
 
 [[bin]]
 name = "luminovia-notices"
 path = "src/bin/luminovia-notices.rs"
-required-features = ["finance-db"]
 
 [[bin]]
 name = "luminovia-webhook"
 path = "src/bin/luminovia-webhook.rs"
-required-features = ["finance-db"]
 
 [[bin]]
 name = "luminovia-push"
 path = "src/bin/luminovia-push.rs"
-required-features = ["finance-db"]
 
 [[bin]]
 name = "luminovia-updater"
 path = "src/bin/luminovia-updater.rs"
-required-features = ["finance-db"]
-
-[[bin]]
-name = "luminovia-package"
-path = "src/bin/luminovia-package.rs"
-required-features = ["release-pack"]
 
 [[bin]]
 name = "luminovia-ops"
 path = "src/bin/luminovia-ops.rs"
-required-features = ["finance-db"]
 
 [[bin]]
 name = "luminovia-ci"
 path = "src/bin/luminovia-ci.rs"
-required-features = ["ci-tools"]
+
+[[test]]
+name = "api"
+path = "tests/api_main.rs"
+
+[[test]]
+name = "cms_release_reconciliation"
+path = "tests/cms_release_reconciliation.rs"
+
+[[test]]
+name = "db"
+path = "tests/db_main.rs"
+
+[[test]]
+name = "db_rpc"
+path = "tests/db_rpc.rs"
+
+[[test]]
+name = "delivery_ownership"
+path = "tests/delivery_ownership.rs"
+
+[[test]]
+name = "finance_process"
+path = "tests/finance_process.rs"
+
+[[test]]
+name = "framework_dates"
+path = "tests/framework_dates.rs"
+
+[[test]]
+name = "ops_academy_a"
+path = "tests/ops_academy_a.rs"
+
+[[test]]
+name = "ops_academy_cli_b"
+path = "tests/ops_academy_cli_b_main.rs"
+
+[[test]]
+name = "ops_local_runtime"
+path = "tests/ops_local_runtime.rs"
+
+[[test]]
+name = "ops_runtime_1"
+path = "tests/ops_runtime_1/main.rs"
+
+[[test]]
+name = "platform_daily"
+path = "tests/platform_daily.rs"
+
+[[test]]
+name = "qa_smoke"
+path = "tests/qa_smoke.rs"
+
+[[test]]
+name = "xapi_delivery"
+path = "tests/xapi_delivery.rs"
+
+[[example]]
+name = "routine_access"
+
+[[example]]
+name = "data_access_inventory"
+test = true
+
+[[example]]
+name = "reconcile_inventory"
+
+[[example]]
+name = "routine_classification"
 
 [[example]]
 name = "catalogue_inventory"
-required-features = ["finance-db"]
 test = true
 
 [[example]]
 name = "catalogue_dependencies"
-required-features = ["finance-db"]
 test = true
 
 [[example]]
 name = "catalogue_access"
-required-features = ["finance-db"]
 test = true
 
 [[example]]
 name = "retained_data"
-required-features = ["finance-db"]
 test = true
 
 [[example]]
@@ -249,22 +331,18 @@ test = true
 
 [[example]]
 name = "academy_inventory_fixture"
-required-features = ["finance-db"]
 test = true
 
 [[example]]
 name = "course_registry_fixture"
-required-features = ["finance-db"]
 test = true
 
 [[example]]
 name = "selfhost_check"
-required-features = ["finance-db"]
 test = true
 
 [[example]]
 name = "qa_load"
-required-features = ["finance-db"]
 test = true
 
 [profile.dev]

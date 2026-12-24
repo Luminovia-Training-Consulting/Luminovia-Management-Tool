@@ -184,12 +184,9 @@ mod intake {
         }
     }
 }
-#[path = "paper_dao.rs"]
 mod paper_dao;
-#[path = "write_dao.rs"]
 mod write_dao;
 
-#[path = "authorized_dao.rs"]
 mod authorized_dao;
 mod facts {
     use super::{column, existence_query};
@@ -550,7 +547,6 @@ mod submission_gate {
         )
     }
 }
-#[path = "window_dao.rs"]
 mod window_dao;
 mod window_versions {
     //! Assignment, review, and exam version pins for learning scan windows.

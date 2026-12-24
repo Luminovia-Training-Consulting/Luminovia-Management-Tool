@@ -1,5 +1,4 @@
 //! Transition predicates scoped to the dedicated writer's exact mutations.
-#[path = "learning_remaining_dao.rs"]
 mod dao;
 use super::{Projection, commands::Commands};
 use dao::{HOOKS, Hook, MARK_PREFIX, PREVIOUS, PRIOR, PROBE, original_condition, write_hook_ddl};
@@ -70,7 +69,6 @@ mod branding {
             .take()
     }
 }
-#[path = "learning_remaining/readiness.rs"]
 mod readiness;
 
 pub(super) const PROJECTIONS: &[Projection] = &[

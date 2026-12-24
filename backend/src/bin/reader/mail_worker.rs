@@ -391,7 +391,6 @@ mod delivery_writes {
         ]
     }
 }
-#[path = "mail_worker/preparation.rs"]
 mod preparation;
 mod reminder_channels {
     //! Channel preferences and current device consent for scoped reminder rows.

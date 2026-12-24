@@ -282,7 +282,6 @@ grant insert(claim_id,sessions) on private.assignment_snapshot_write to authenti
         )));
     }
 }
-#[path = "authoring.rs"]
 mod authoring;
 mod avatar {
     //! Only use the native reservation decision for the exact submitted metadata.
@@ -370,11 +369,9 @@ select format('comment on trigger {name} on {table} is %L',{seal})
         Ok(())
     }
 }
-#[path = "business_activity.rs"]
 mod business_activity;
 mod native_zones;
 pub(super) use business_activity::{activity_guard, activity_view, prior_pin_guard};
-#[path = "claim_rules.rs"]
 mod claim_rules;
 mod commission_hooks {
     //! Only validated changes made through the locked commission_job path.
@@ -504,9 +501,7 @@ create or replace trigger {name} {event} on {table} for each row
         }
     }
 }
-#[path = "course_hooks.rs"]
 mod course_hooks;
-#[path = "course_ownership.rs"]
 mod course_ownership;
 mod invoice_authority {
     //! Only the native writer can handle active lines after it validated all
@@ -571,7 +566,6 @@ select format('comment on trigger invoice_item_active_claim on public.invoice_it
         )));
     }
 }
-#[path = "job_effects.rs"]
 mod job_effects;
 mod participant_activity {
     //! Installed alongside the paired enrolment writers. The academy capacity
@@ -732,11 +726,8 @@ select format('comment on trigger lock_compensation_role on public.user_roles is
         )
     }
 }
-#[path = "schedule_webhooks.rs"]
 mod schedule_webhooks;
-#[path = "single_capacity.rs"]
 mod single_capacity;
-#[path = "taxonomy.rs"]
 mod taxonomy;
 mod transition_activity {
     //! Claims and contact changes produce both a resource event and a specific

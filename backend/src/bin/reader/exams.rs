@@ -10,7 +10,6 @@ use sea_query::{
     JoinType::{InnerJoin, LeftJoin},
     Query, SelectStatement,
 };
-#[path = "exams/write.rs"]
 mod write;
 pub(super) use write::commands;
 

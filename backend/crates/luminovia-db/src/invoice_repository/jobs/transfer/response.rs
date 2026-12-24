@@ -1,0 +1,217 @@
+use super::*;
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RespondJobSubstitutionInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Response {
+    p_offer_id: String,
+    p_action: String,
+    p_quote_hash: Option<String>,
+    p_request_id: String,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    p_accept_terms: bool,
+}
+fn status(s: &str) -> Value {
+    json!({"status":s})
+}
+fn allowed(row: &PgRow, withdraw: bool) -> Result<bool> {
+    if withdraw {
+        Ok(flag(row, "proposer")? || flag(row, "original")? || flag(row, "manager")?)
+    } else {
+        flag(row, "recipient")
+    }
+}
+async fn close(
+    db: &mut PgConnection,
+    key: &str,
+    state: &str,
+    users: &[&str],
+    details: Value,
+) -> Result<Value> {
+    let (action, status_name) = match state {
+        "decline" => ("assignment.substitution_decline", "declined"),
+        "withdraw" => ("assignment.substitution_withdraw", "withdrawn"),
+        "accepted" => ("assignment.substitution_accepted", "accepted"),
+        _ => return Err(INVALID),
+    };
+    if state != "accepted"
+        && crate::invoice_repository::jobs::decision_dao::resolve(
+            key,
+            Some(status_name),
+            &utc(Timestamp::now()),
+        )
+        .apply(db)
+        .await?
+            != 1
+    {
+        return Err(STALE);
+    }
+    notice(db, key, "substitution_closed", users).await?;
+    audit(db, key, action, details).await?;
+    Ok(status(status_name))
+}
+mod wire_read_dao;
+pub(in crate::invoice_repository::jobs) async fn respond(
+    db: &mut PgConnection,
+    p: Response,
+) -> Result<Value> {
+    let key = id(&p.p_offer_id)?;
+    let req = id(&p.p_request_id)?;
+    let withdraw = match p.p_action.as_str() {
+        "accept" | "decline" => false,
+        "withdraw" => true,
+        _ => return Err(BAD),
+    };
+    let before = wire_read_dao::parties(&mut *db, &key)
+        .await?
+        .ok_or(DENIED)?;
+    if !allowed(&before, withdraw)? {
+        return Err(DENIED);
+    }
+    let claim = text(&before, "original_claim_id")?;
+    let old = text(&before, "lecturer_id")?;
+    let target = text(&before, "target_user_id")?;
+    let proposer = text(&before, "proposed_by")?;
+    let job = text(&before, "job_id")?;
+    locks(db, old, target, proposer, job, claim).await?;
+    let parties = wire_read_dao::parties(&mut *db, &key)
+        .await?
+        .ok_or(DENIED)?;
+    if !allowed(&parties, withdraw)? {
+        return Err(DENIED);
+    }
+    let users = BTreeSet::from([old, target, proposer])
+        .into_iter()
+        .collect::<Vec<_>>();
+    let offer = crate::invoice_repository::projection_dao::handoff_write_offers_for_id(&key)
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let current = text(&offer, "status")?;
+    let accept = p.p_action == "accept";
+    if (withdraw && current == "withdrawn") || (p.p_action == "decline" && current == "declined") {
+        return Ok(status(current));
+    }
+    if current != "pending" && !(accept && current == "accepted") {
+        return Ok(status("unavailable"));
+    }
+    if current == "pending" && stamp(text(&offer, "expires_at")?)? <= Timestamp::now() {
+        crate::invoice_repository::jobs::decision_dao::resolve(&key, None, &utc(Timestamp::now()))
+            .apply(db)
+            .await?;
+        return Ok(status("expired"));
+    }
+    if !accept {
+        return close(db, &key, &p.p_action, &users, json!({})).await;
+    }
+    if !p.p_accept_terms || p.p_quote_hash.as_deref() != Some(text(&offer, "quote_hash")?) {
+        return Err(BAD);
+    }
+    if !crate::invoice_repository::projection_dao::market_actor_by_teacher()
+        .scalar_one::<bool>(&mut *db)
+        .await?
+    {
+        return Ok(status("not_eligible"));
+    }
+    if current == "accepted" {
+        let accepted = text(&offer, "accepted_claim_id")?;
+        let state = wire_read_dao::accepted_state(&mut *db, accepted, job).await?;
+        return Ok(state.map_or_else(
+            || status("unavailable"),
+            |s| json!({"status":s,"claim_id":accepted}),
+        ));
+    }
+    local_context!(&mut *db,
+        "substitution_id" => &key,
+        "teacher_id" => target,
+        "offer_id" => job,
+    )
+    .await?;
+    scope(db, claim).await?;
+    let Some(source) = Source::load(db, false).await? else {
+        return Ok(status("unavailable"));
+    };
+    if short(source.dates.first) && (old == proposer || !flag(&parties, "proposer_can_manage")?) {
+        return Err(BAD);
+    }
+    let Some(person) = source
+        .people(db, "", Some(&[target.to_owned()]))
+        .await?
+        .pop()
+    else {
+        return Ok(status("not_eligible"));
+    };
+    if person.state != "eligible" {
+        return Ok(status(person.state));
+    }
+    let Some(quote) = source.quote(person)? else {
+        return Ok(status("terms_changed"));
+    };
+    for (field, expected) in [("quote", &quote.terms), ("pricing_context", &quote.context)] {
+        let raw = offer.try_get::<Option<&str>, _>(field)?;
+        if raw
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            .as_ref()
+            != Some(expected)
+        {
+            return Ok(status("terms_changed"));
+        }
+    }
+    if !source.reconciles(&quote)? {
+        return Ok(status("financial_review"));
+    }
+    if crate::invoice_repository::row_dao::allocation_history(&req)
+        .optional(&mut *db)
+        .await?
+        .is_some()
+    {
+        return Ok(status("idempotency_conflict"));
+    }
+    // Keep the offer scoped until all derived writes and chat access changes
+    // have succeeded. A concurrent calendar exclusion rolls the savepoint back.
+    let mut tx = db.begin().await?;
+    if crate::invoice_repository::jobs::decision_dao::accepting(&key, &utc(Timestamp::now()))
+        .apply(&mut tx)
+        .await?
+        != 1
+    {
+        tx.rollback().await?;
+        return Ok(status("expired"));
+    }
+    release::transfer(&mut tx, claim, true).await?;
+    let new = match allocate::transfer(&mut tx, &source.row, req.clone(), target.to_owned(), &quote)
+        .await
+    {
+        Err(ReadError::Conflict) => {
+            tx.rollback().await?;
+            return Ok(status("conflict"));
+        }
+        v => v?,
+    };
+    waiting_dao::delete_for_job(&mut tx, job).await?;
+    release::offers::directed(&mut tx, &key, claim, &new).await?;
+    if crate::invoice_repository::jobs::decision_dao::accepted(
+        &key,
+        &new,
+        &req,
+        &utc(Timestamp::now()),
+    )
+    .apply(&mut tx)
+    .await?
+        != 1
+    {
+        return Err(STALE);
+    }
+    local_context!(&mut *tx, "reconciled_claim" => "").await?;
+    close(
+        &mut tx,
+        &key,
+        "accepted",
+        &users,
+        json!({"source_claim_id":claim,"replacement_claim_id":new}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(json!({"status":"confirmed","claim_id":new}))
+}

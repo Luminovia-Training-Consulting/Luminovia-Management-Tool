@@ -935,6 +935,7 @@ async fn compare_earnings_inner(
     let mut child = Command::new(ctx.binary)
         .env_clear()
         .env("LUMINOVIA_API_BIND", &api_addr)
+        .env("LUMINOVIA_AUTH_CACHE_MS", "0")
         .env("LUMINOVIA_DASHBOARD_SQLX", "1")
         .env("LUMINOVIA_FINANCE_SUPABASE_URL", &origin)
         .env(

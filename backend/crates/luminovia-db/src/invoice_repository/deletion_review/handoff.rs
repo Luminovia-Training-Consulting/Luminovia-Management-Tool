@@ -1,0 +1,171 @@
+//! Revalidate the original contact and both sets of assignments. Only after
+//! the review matches may the actor replace (or clear) the references. The
+//! old plan is consumed and never authorizes deleting the source contact.
+use super::*;
+use md5::{Digest, Md5};
+mod fences;
+mod wire_read_dao;
+struct AssignmentSnapshot {
+    review: Value,
+    versions: BTreeSet<i32>,
+    runs: BTreeSet<String>,
+}
+
+fn digest(rows: &[String]) -> String {
+    Md5::digest(rows.join(",").as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join("")
+}
+fn lock_error(e: sqlx::Error) -> ReadError {
+    if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("55P03") {
+        CHANGED
+    } else {
+        e.into()
+    }
+}
+async fn authorize(db: &mut PgConnection) -> Result<()> {
+    if !wire_read_dao::authorized(db).await? {
+        return Err(DENIED);
+    }
+    Ok(())
+}
+pub(super) async fn assignments(db: &mut PgConnection, source: &str, org: &str) -> Result<Value> {
+    Ok(assignment_snapshot(db, source, org).await?.review)
+}
+async fn assignment_snapshot(
+    db: &mut PgConnection,
+    source: &str,
+    org: &str,
+) -> Result<AssignmentSnapshot> {
+    let rows = checked(
+        wire_read_dao::assignments(db, source)
+            .await
+            .map_err(lock_error)?,
+    )?;
+    let mut same = true;
+    let mut courses = Vec::with_capacity(rows.len());
+    let mut versions = BTreeSet::new();
+    let mut runs = BTreeSet::new();
+    for (run, version, company) in rows {
+        versions.insert(version);
+        same &= company.as_deref() == Some(org);
+        courses.push(crate::invoice_repository::canonical::canonical(&json!([
+            run, version, company
+        ])));
+        runs.insert(run);
+    }
+    let defaults = checked(
+        crate::invoice_repository::projection_dao::company_dispatch_settings_for_contact_id(source)
+            .scalar_all::<String>(db)
+            .await?,
+    )?;
+    same &= defaults.iter().all(|owner| owner == org);
+    Ok(AssignmentSnapshot {
+        review: json!({"compatible":same,"course_count":courses.len(),"course_hash":digest(&courses),
+ "company_default_count":defaults.len(),"dispatch_hash":digest(&defaults)}),
+        versions,
+        runs,
+    })
+}
+pub(in crate::invoice_repository) async fn run(
+    db: &mut PgConnection,
+    plan: &str,
+    replacement: Option<&str>,
+) -> Result<Value> {
+    let plan = uuid(plan)?;
+    let replacement = replacement.map(uuid).transpose()?;
+    let replacement = replacement.as_deref();
+    if !wire_read_dao::valid_context(db).await? {
+        return Err(INVALID);
+    }
+    confirm::lock_actor(db).await?;
+    let (source, raw) = plan_dao::owned_plan(db, &plan).await?.ok_or(BAD)?;
+    let source = uuid(&source)?;
+    if raw.len() > BYTES {
+        return Err(ReadError::TooLarge);
+    }
+    let expected: Value = serde_json::from_str(&raw).map_err(|_| INVALID)?;
+    authorize(db).await?;
+    if crate::invoice_repository::row_dao::deletion_operations(&plan)
+        .optional(&mut *db)
+        .await?
+        .is_some()
+    {
+        return Err(CHANGED);
+    }
+    let mut locks = Scope::default();
+    for t in [
+        "private.company_dispatch_settings",
+        "private.course_workspace_settings",
+    ] {
+        locks.add(t, "false");
+    }
+    confirm::lock_graph(db, &Catalog::default(), &locks).await?;
+    let contacts = wire_read_dao::contacts(db, &source, replacement)
+        .await
+        .map_err(lock_error)?;
+    let (_, org, _) = contacts
+        .iter()
+        .find(|(key, _, _)| key == &source)
+        .ok_or(CHANGED)?;
+    if let Some(key) = replacement
+        && (key == source
+            || !contacts
+                .iter()
+                .any(|(k, company, active)| k == key && company == org && *active))
+    {
+        return Err(BAD);
+    }
+    let AssignmentSnapshot {
+        review,
+        versions,
+        runs,
+    } = assignment_snapshot(db, &source, org).await?;
+    let cat = Catalog::load(db).await?;
+    let mut scope = Scope::default();
+    scope.add(
+        "public.organisation_contacts",
+        format!("x.id='{source}'::uuid"),
+    );
+    let mut actual = snapshot::review(db, &cat, &scope).await?;
+    actual["contact_reassignment"] = review.clone();
+    if expected != actual {
+        return Err(CHANGED);
+    }
+    let courses = review["course_count"].as_u64().ok_or(INVALID)?;
+    let defaults = review["company_default_count"].as_u64().ok_or(INVALID)?;
+    if review["compatible"] != true || courses + defaults == 0 {
+        return Err(BAD);
+    }
+    fences::check(db, &source, replacement, org, &runs, defaults > 0).await?;
+    local_context!(&mut *db, "handover_plan" => &plan).await?;
+    // lock_graph holds the workspace table through this update. The
+    // verified digest pins every run, organisation and original version.
+    // One row per distinct version keeps a single bulk write without
+    // extending the handover projection or accepting IDs from the caller.
+    if courses > 0 {
+        let n = wire_read_dao::reassign(db, &source, replacement, versions).await?;
+        if n != courses {
+            return Err(CHANGED);
+        }
+    }
+    let m = crate::invoice_repository::mutation_dao::update_handover_dispatch(
+        &mut *db,
+        &source,
+        replacement,
+    )
+    .await?
+    .rows_affected();
+    if m != defaults {
+        return Err(CHANGED);
+    }
+    let consumed = plan_dao::consume(db, &plan).await?.rows_affected();
+    if consumed != 1 {
+        return Err(CHANGED);
+    }
+    let details = json!({"plan_id":plan,"cleared":replacement.is_none(),"course_count":courses,"company_default_count":defaults});
+    receipt_dao::reassigned(db, &source, details.to_string()).await?;
+    Ok(json!({"course_count":courses,"company_default_count":defaults}))
+}

@@ -1,6 +1,5 @@
 //! The queue writer sees only notices inserted by the source command, in
 //! the same transaction. Device endpoints and auth secrets are never projected.
-#[path = "notification_create_dao.rs"]
 mod dao;
 use super::commands::Commands;
 pub(super) use dao::{ReminderWrite, relay_insert};

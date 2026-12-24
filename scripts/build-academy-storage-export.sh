@@ -20,8 +20,8 @@ trap 'rm -r -- "$build"' EXIT
 unset CARGO_ENCODED_RUSTFLAGS
 export RUSTFLAGS='-C target-feature=+crt-static -C strip=symbols'
 cargo "+$toolchain" build --manifest-path "$root/backend/Cargo.toml" --locked \
-    --target-dir "$build" --release --target "$target" --no-default-features \
-    --features storage-export --bin luminovia-storage-export
+    --target-dir "$build" --release --target "$target" \
+    -p luminovia-storage-export --bin luminovia-storage-export
 binary="$build/$target/release/luminovia-storage-export"
 readelf -W -l -d "$binary" > "$build/headers"
 if grep -Eq 'INTERP|\(NEEDED\)' "$build/headers"; then

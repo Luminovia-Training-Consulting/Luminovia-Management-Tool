@@ -7,7 +7,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "cargo run --quiet --locked --manifest-path ../../../backend/Cargo.toml --features h5p-runtime --bin luminovia-h5p -- --build"
+    "build": "cargo run --quiet --locked --manifest-path ../../../backend/Cargo.toml -p luminovia-h5p --bin luminovia-h5p -- --build"
   },
   "dependencies": {
     "h5p-standalone": "3.8.2"

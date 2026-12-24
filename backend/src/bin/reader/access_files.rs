@@ -210,7 +210,6 @@ mod documents {
             .take()
     }
 }
-#[path = "access_files/exam.rs"]
 mod exam;
 mod keys {
     //! Request identity pins and the legacy client request document gate.

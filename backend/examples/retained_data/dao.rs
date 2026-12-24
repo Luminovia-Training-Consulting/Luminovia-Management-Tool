@@ -80,11 +80,11 @@ pub(super) async fn scan(socket: &Path, database: &str) -> Result<super::Snapsho
     };
     let metadata = [
         ("schemas", schemas(&mut tx).await?),
-        ("columns", super::columns::scan(&mut tx).await?),
-        ("sequences", super::sequences::scan(&mut tx).await?),
-        ("roles", super::roles::scan(&mut tx).await?),
-        ("policies", super::policies::scan(&mut tx).await?),
-        ("routines", super::routines::scan(&mut tx).await?),
+        ("columns", super::columns_dao::scan(&mut tx).await?),
+        ("sequences", super::sequences_dao::scan(&mut tx).await?),
+        ("roles", super::roles_dao::scan(&mut tx).await?),
+        ("policies", super::policies_dao::scan(&mut tx).await?),
+        ("routines", super::routines_dao::scan(&mut tx).await?),
     ];
     tx.rollback().await?;
     for (schema, table) in [

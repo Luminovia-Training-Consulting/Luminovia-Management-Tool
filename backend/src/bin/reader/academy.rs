@@ -659,7 +659,6 @@ mod administration {
         }
     }
 }
-#[path = "academy/assignment.rs"]
 mod assignment;
 mod boundaries {
     use sea_query::{
@@ -783,9 +782,7 @@ mod boundaries {
         assert!(sql.contains("AND __BOUNDARY_PREDICATE__"));
     }
 }
-#[path = "academy/reporting.rs"]
 mod reporting;
-#[path = "academy/write.rs"]
 mod write;
 
 pub(super) use write::commands;

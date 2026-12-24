@@ -1,5 +1,5 @@
 //! Exercise the real Linux binary without a live user, production URL or proxy.
-#![cfg(all(target_os = "linux", feature = "finance-db"))]
+#![cfg(target_os = "linux")]
 use axum::http::StatusCode;
 use serde_json::json;
 use std::{

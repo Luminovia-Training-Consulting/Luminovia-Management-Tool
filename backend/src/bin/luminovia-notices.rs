@@ -1,15 +1,6 @@
-#[cfg(target_os = "linux")]
-#[path = "notices/runtime.rs"]
-mod runtime;
+//! Notification delivery worker entrypoint for `luminovia-notices`.
 
-#[cfg(target_os = "linux")]
 #[tokio::main(flavor = "current_thread")]
-async fn main() {
-    std::process::exit(runtime::main().await);
-}
-
-#[cfg(not(target_os = "linux"))]
-fn main() {
-    eprintln!("notification worker requires Linux");
-    std::process::exit(2);
+async fn main() -> std::process::ExitCode {
+    luminovia_workers::run_notices().await
 }

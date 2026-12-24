@@ -5,8 +5,6 @@
 //! - `scripts/runtime-academy-health.test.mjs`
 //! - `scripts/runtime-academy-host-preflight.test.mjs`
 
-#![cfg(feature = "finance-db")]
-
 pub mod qa;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};

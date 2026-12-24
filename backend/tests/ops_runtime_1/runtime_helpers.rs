@@ -384,12 +384,21 @@ fn web_push_rust_worker_and_service_worker_contracts_hold() {
     let root = repo_root();
     assert!(!root.join("scripts/notification-push-worker.mjs").exists());
     let bin_src = fs::read_to_string(root.join("backend/src/bin/luminovia-push.rs")).unwrap();
-    let rt_src = fs::read_to_string(root.join("backend/src/bin/push/runtime.rs")).unwrap();
-    let net_src = fs::read_to_string(root.join("backend/src/bin/push/network.rs")).unwrap();
-    let test_src = fs::read_to_string(root.join("backend/src/bin/push/tests.rs")).unwrap();
-    assert!(bin_src.contains("mod runtime;"));
-    assert!(rt_src.contains("mod crypto;"));
-    assert!(rt_src.contains("mod vapid;"));
+    let mod_src =
+        fs::read_to_string(root.join("backend/crates/luminovia-workers/src/push/mod.rs")).unwrap();
+    let rt_src =
+        fs::read_to_string(root.join("backend/crates/luminovia-workers/src/push/runtime.rs"))
+            .unwrap();
+    let net_src =
+        fs::read_to_string(root.join("backend/crates/luminovia-workers/src/push/network.rs"))
+            .unwrap();
+    let test_src =
+        fs::read_to_string(root.join("backend/crates/luminovia-workers/src/push/tests.rs"))
+            .unwrap();
+    assert!(bin_src.contains("luminovia_workers::run_push"));
+    assert!(mod_src.contains("mod crypto;"));
+    assert!(mod_src.contains("mod vapid;"));
+    assert!(rt_src.contains("use super::{crypto, network, vapid};"));
     assert!(net_src.contains("\"fcm.googleapis.com\""));
     assert!(net_src.contains("\"updates.push.services.mozilla.com\""));
     assert!(net_src.contains("\"web.push.apple.com\""));
@@ -416,8 +425,10 @@ async fn enquiries_http_replaces_deno_and_enforces_token_method_and_size_bounds(
         );
     }
 
-    let bin_src =
-        fs::read_to_string(root.join("backend/src/bin/luminovia-website-enquiry.rs")).unwrap();
+    let bin_src = fs::read_to_string(
+        root.join("backend/crates/luminovia-workers/src/website_enquiry_bin.rs"),
+    )
+    .unwrap();
     assert!(bin_src.contains("LUMINOVIA_WEBSITE_ENQUIRY_ENABLED"));
     assert!(bin_src.contains("LUMINOVIA_WEBSITE_ENQUIRY_TOKEN_FILE"));
     assert!(bin_src.contains("website_enquiry_listener::serve"));

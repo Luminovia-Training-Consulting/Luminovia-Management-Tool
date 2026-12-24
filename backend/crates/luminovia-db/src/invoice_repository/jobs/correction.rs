@@ -1,0 +1,455 @@
+//! Both reads and edits resolve the same effective assignment and disclosure
+//! policy. Do not copy the job's placeholder zero into a private price.
+use super::{
+    super::{
+        period::{bounded, stamp},
+        pricing::money,
+        records::cents,
+    },
+    *,
+};
+use jiff::Timestamp;
+use sqlx::postgres::PgRow;
+const DAILY: &str = "platform_share_per_teaching_day";
+fn text<'a>(r: &'a PgRow, field: &str) -> Result<&'a str> {
+    Ok(r.try_get(field)?)
+}
+fn flag(r: &PgRow, key: &str) -> Result<bool> {
+    Ok(r.try_get(key)?)
+}
+fn cash(r: &PgRow, key: &str) -> Result<Value> {
+    r.try_get::<Option<&str>, _>(key)?
+        .map(|s| money(cents(s)?.into()))
+        .transpose()
+        .map(Option::unwrap_or_default)
+}
+struct Snapshot {
+    job: PgRow,
+    claims: Vec<PgRow>,
+    first_start: Option<Timestamp>,
+    sessions: Vec<PgRow>,
+    topics: Vec<String>,
+}
+impl Snapshot {
+    async fn load(db: &mut PgConnection, key: &str) -> Result<Self> {
+        local_context!(&mut *db, "edit_job" => key).await?;
+        let job = crate::invoice_repository::projection_dao::correction_source()
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+        let claims = amendments::selected_terms(db, amendments::TermsFor::Correction).await?;
+        let first_start = if let [claim] = claims.as_slice() {
+            let id = text(claim, "id")?;
+            crate::invoice_repository::jobs::author_dao::starts(db, id).await?
+        } else {
+            None
+        };
+        let sessions = bounded(crate::invoice_repository::jobs::access_dao::sessions(db).await?)?;
+        let topics = bounded(
+            crate::invoice_repository::projection_dao::correction_topics()
+                .scalar_all(db)
+                .await?,
+        )?;
+        Ok(Self {
+            job,
+            claims,
+            first_start,
+            sessions,
+            topics,
+        })
+    }
+    fn scoped(&self) -> Result<bool> {
+        let j = &self.job;
+        let [c] = self.claims.as_slice() else {
+            return Ok(false);
+        };
+        Ok(flag(j, "management")?
+            && flag(j, "finance")?
+            && flag(c, "ledger")?
+            && !flag(c, "own")?
+            && text(j, "status")? != "archived"
+            && j.try_get::<i32, _>("capacity")? == 1
+            && !flag(j, "company_internal")?
+            && !flag(j, "sibling")?
+            && self.first_start.is_some_and(|t| t > Timestamp::now())
+            && !flag(c, "invoiced")?
+            && !flag(c, "under_review")?
+            && !flag(c, "billed")?
+            && !flag(c, "reserved")?)
+    }
+    fn daily(&self) -> Result<bool> {
+        let j = &self.job;
+        Ok(!flag(j, "company_internal")?
+            && flag(j, "commissioned")?
+            && (flag(j, "gross")?
+                || flag(j, "price_own")?
+                    && flag(j, "owned")?
+                    && (j
+                        .try_get::<Option<&str>, _>("platform_percent_override")?
+                        .is_some()
+                        || j.try_get::<Option<&str>, _>(DAILY)?.is_some())))
+    }
+    fn view(&self) -> Result<Value> {
+        let j = &self.job;
+        let claim = self.claims.first();
+        let gross = flag(j, "gross")?;
+        let cap = !gross && self.scoped()?;
+        let internal = flag(j, "company_internal")?;
+        let commission = flag(j, "commissioned")?;
+        let history = flag(j, "history")?;
+        let net = if let Some(c) = claim {
+            if flag(c, "ledger")? {
+                gross || cap
+            } else {
+                flag(j, "finance")?
+            }
+        } else {
+            flag(j, "finance")?
+        };
+        let mut sessions = Vec::new();
+        for r in &self.sessions {
+            sessions.push(json!({"starts_at":instant(text(r,"starts_at")?)?,"ends_at":instant(text(r,"ends_at")?)?}));
+        }
+        let mut fields = json!({"sessions":sessions,"topic_ids":self.topics,"requires_contract":flag(j,"requires_contract")?,
+ "claim_deadline":j.try_get::<Option<&str>,_>("claim_deadline")?.map(instant).transpose()?,
+ "amount":null,"total_amount":null,"gross_amount":null,"gross_total_amount":null});
+        for key in [
+            "title",
+            "description",
+            "location",
+            "time_zone",
+            "delivery_type",
+            "status",
+            "terms",
+            "currency",
+            "rate_unit",
+        ] {
+            fields[key] = json!(text(j, key)?)
+        }
+        if net && let Some(c) = claim {
+            let current = c
+                .try_get::<Option<&str>, _>("accepted")?
+                .map(serde_json::from_str::<Value>)
+                .transpose()
+                .map_err(|_| INVALID)?;
+            for field in ["rate_unit", "terms", "amount", "total_amount"] {
+                fields[field] = if let Some(v) = &current {
+                    v[field].clone()
+                } else if matches!(field, "amount" | "total_amount") {
+                    cash(c, field)?
+                } else {
+                    json!(text(c, field)?)
+                };
+            }
+        } else if net && !commission && !internal {
+            fields["amount"] = cash(j, "amount")?;
+            fields["total_amount"] = cash(j, "total_amount")?;
+        }
+        let source = claim.unwrap_or(j);
+        if gross {
+            fields["gross_amount"] = cash(source, "gross_amount")?;
+            fields["gross_total_amount"] = cash(source, "gross_total_amount")?;
+        }
+        if matches!(text(j, "status")?, "draft" | "published") && !history && self.daily()? {
+            fields[DAILY] = cash(j, DAILY)?;
+        }
+        let limit = if cap {
+            json!({"amount":cash(source,"gross_amount")?,"total_amount":cash(source,"gross_total_amount")?,"currency":text(j,"currency")?})
+        } else {
+            Value::Null
+        };
+        Ok(
+            json!({"job_id":text(j,"id")?,"version":j.try_get::<i32,_>("lifecycle_version")?,
+ "assignment_id":claim.map(|c|text(c,"id")).transpose()?,"can_edit_compensation":net&&!internal&&(claim.is_some()||!commission&&!history),
+ "compensation_cap":limit,"can_edit_gross":gross&&commission&&!history,"fields":fields}),
+        )
+    }
+}
+pub(super) async fn read(db: &mut PgConnection, p: Job) -> Result<Value> {
+    Snapshot::load(db, &id(&p.p_job_id)?).await?.view()
+}
+
+use super::super::{
+    canonical::canonical, contracts::coverage, exchange::schedule, links::secure_url, period::utc,
+    pricing, training::receipts::fingerprint,
+};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+mod accepted;
+mod calendar;
+mod pending;
+
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ApplyJobDirectEditInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Edit {
+    p_job_id: String,
+    p_expected_version: i32,
+    p_request_id: String,
+    p_payload: Value,
+    p_reason: Option<String>,
+}
+type Patch = serde_json::Map<String, Value>;
+const FINANCIAL: [&str; 5] = [
+    "amount",
+    "total_amount",
+    "gross_amount",
+    "gross_total_amount",
+    DAILY,
+];
+fn integer(v: &Value) -> Result<i64> {
+    let n = luminovia_domain::dashboard::cents(v.as_number().ok_or(BAD)?).map_err(|_| BAD)?;
+    if !(0..=999_999_999_999).contains(&n) {
+        return Err(BAD);
+    }
+    Ok(n)
+}
+fn patch(input: &Value, snapshot: &Value) -> Result<Patch> {
+    let previous = &snapshot["fields"];
+    let mut delta = Patch::new();
+    for (k, v) in input.as_object().ok_or(BAD)? {
+        let valid = match k.as_str() {
+            "title" | "description" | "location" | "delivery_type" | "time_zone" | "status"
+            | "terms" | "rate_unit" | "currency" => v.as_str().is_some_and(|s| !s.contains('\0')),
+            "sessions" | "topic_ids" => v.is_array(),
+            "requires_contract" => v.is_boolean(),
+            "claim_deadline" => v.is_null() || publish::when(v.as_str())?.is_some(),
+            key if FINANCIAL.contains(&key) => v.is_null() || v.is_number(),
+            _ => false,
+        };
+        if !valid {
+            return Err(BAD);
+        }
+        if previous.get(k) == Some(v) {
+            continue;
+        }
+        if FINANCIAL.contains(&k.as_str()) {
+            if v.is_null() {
+                if k != DAILY {
+                    return Err(BAD);
+                }
+                if previous.get(k).is_none_or(Value::is_null) {
+                    continue;
+                }
+            } else {
+                let n = integer(v)?;
+                if previous[k].is_number() && integer(&previous[k])? == n {
+                    continue;
+                }
+            }
+        }
+        if k == "claim_deadline"
+            && publish::when(v.as_str())?.is_some_and(|d| d <= Timestamp::now())
+        {
+            return Err(BAD);
+        }
+        if k == "status" && !matches!(v.as_str(), Some("draft" | "published" | "archived")) {
+            return Err(BAD);
+        }
+        delta.insert(k.clone(), v.clone());
+    }
+    if input.get("rate_unit").unwrap_or(&previous["rate_unit"]) == "fixed_total" {
+        for (a, b) in [
+            ("amount", "total_amount"),
+            ("gross_amount", "gross_total_amount"),
+        ] {
+            for (from, to) in [(a, b), (b, a)] {
+                if delta.contains_key(from) && input.get(to).is_none() {
+                    delta.insert(to.into(), input[from].clone());
+                }
+            }
+        }
+    }
+    Ok(delta)
+}
+async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
+    crate::invoice_repository::journal_dao::CORRECT_AUDIT
+        .record(db, action, key, &details)
+        .await?;
+    Ok(())
+}
+async fn first_correct_claim(db: &mut PgConnection) -> Result<Option<(String, String)>> {
+    let rows = crate::invoice_repository::projection_dao::correct_claims()
+        .record_all::<(String, String)>(&mut *db)
+        .await?;
+    Ok(rows.into_iter().min_by(|a, b| a.0.cmp(&b.0)))
+}
+async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot> {
+    let pending = first_correct_claim(db).await?;
+    if let Some((_, who)) = &pending {
+        if !crate::invoice_repository::jobs::access_dao::active(db, who).await? {
+            return Err(DENIED);
+        }
+        for scope in [who.clone(), format!("invoice:{who}")] {
+            crate::invoice_repository::context_dao::Lock::key(scope)
+                .acquire(&mut *db)
+                .await?;
+        }
+        crate::invoice_repository::row_dao::correct_topics()
+            .drain(&mut *db)
+            .await?;
+    }
+    let actual: i32 = crate::invoice_repository::projection_dao::correct_jobs()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    if actual != version {
+        return Err(STALE);
+    }
+    let current = first_correct_claim(db).await?;
+    if let Some((id, lecturer)) = &current {
+        let locked = crate::invoice_repository::projection_dao::correct_claims_for_id(id)
+            .scalar_optional::<String>(&mut *db)
+            .await?;
+        if locked.as_deref() != Some(lecturer.as_str()) {
+            return Err(STALE);
+        }
+    }
+    if pending != current {
+        return Err(STALE);
+    }
+    if pending.is_some()
+        && let Some(run) = crate::invoice_repository::projection_dao::correct_runs()
+            .scalar_optional::<String>(&mut *db)
+            .await?
+    {
+        for ns in ["course-readiness", "training-delivery"] {
+            crate::invoice_repository::context_dao::Lock::key(format!("{ns}:{run}"))
+                .acquire(&mut *db)
+                .await?;
+        }
+    }
+    Snapshot::load(db, key).await
+}
+pub(super) async fn write(db: &mut PgConnection, p: Edit) -> Result<Value> {
+    let job = id(&p.p_job_id)?;
+    let req = id(&p.p_request_id)?;
+    let reason = p
+        .p_reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Updated through the staff record editor");
+    if reason.contains('\0')
+        || !(5..=2000).contains(&reason.chars().count())
+        || p.p_expected_version < 1
+        || !p.p_payload.is_object()
+    {
+        return Err(BAD);
+    }
+    let digest = Sha256::digest(
+        canonical(&json!([job, p.p_expected_version, p.p_payload, reason])).as_bytes(),
+    )
+    .to_vec();
+    {
+        use crate::invoice_repository::context_dao::{Lock, Marker};
+        Lock::actor("staff-job-edit:", &req)
+            .with(db, [Marker::text("luminovia.edit_job", &job)])
+            .await?;
+    }
+    authorize(db, Scope::Manager, true).await?;
+    if let Some((old, result, scope)) =
+        crate::invoice_repository::projection_dao::correct_receipts_for_request_id(&req)
+            .record_optional::<(Vec<u8>, String, Option<String>)>(&mut *db)
+            .await?
+    {
+        let snapshot = Snapshot::load(db, &job).await?;
+        if !match scope.as_deref() {
+            None => true,
+            Some("gross") => flag(&snapshot.job, "gross")?,
+            Some("net") => flag(&snapshot.job, "finance")?,
+            Some("daily_platform") => snapshot.daily()?,
+            _ => false,
+        } {
+            return Err(DENIED);
+        }
+        if old != digest {
+            return Err(BAD);
+        }
+        return serde_json::from_str(&result).map_err(|_| INVALID);
+    }
+    let snap = lock(db, &job, p.p_expected_version).await?;
+    let view = snap.view()?;
+    let mut delta = patch(&p.p_payload, &view)?;
+    let keys: BTreeSet<_> = delta.keys().cloned().collect();
+    let desired = delta.remove("status");
+    let (scope, amendment) = if snap.claims.is_empty() {
+        (snap.pending(db, &delta, reason).await?, None)
+    } else {
+        let j = &snap.job;
+        if snap.claims.len() != 1
+            || flag(&snap.claims[0], "own")?
+            || flag(j, "sibling")?
+            || text(j, "status")? == "archived"
+            || j.try_get::<i32, _>("capacity")? != 1
+            || desired
+                .as_ref()
+                .is_some_and(|s| s != "published" || view["fields"]["status"] != "draft")
+        {
+            return Err(BAD);
+        }
+        if delta.is_empty() {
+            (None, None)
+        } else {
+            let (scope, key) = snap.accepted(db, &delta, reason).await?;
+            (scope, Some(key))
+        }
+    };
+    if let Some(state) = desired {
+        let mut action = state.as_str().ok_or(BAD)?;
+        if action == "published" && snap.claims.is_empty() && flag(&snap.job, "history")? {
+            action = "reopen"
+        }
+        lifecycle::staff_edit(
+            db,
+            &job,
+            action,
+            json!({"reason":reason.chars().take(1000).collect::<String>()}),
+        )
+        .await?;
+    }
+    let version: i32 =
+        crate::invoice_repository::projection_dao::correct_jobs_by_lifecycle_version()
+            .scalar_one(&mut *db)
+            .await?;
+    let receipt = json!({"job_id":job,"version":version,"assignment_id":view["assignment_id"],"amendment_id":amendment});
+    crate::invoice_repository::insert_dao::correct_receipts(
+        &mut *db,
+        req,
+        digest,
+        receipt.to_string(),
+        scope,
+    )
+    .await?;
+    if !keys.is_empty() {
+        audit(
+            db,
+            &job,
+            "job.staff_direct_edit",
+            json!({"fields":keys,"amendment_id":amendment}),
+        )
+        .await?;
+    }
+    Ok(receipt)
+}
+pub(super) async fn company_edit(
+    db: &mut PgConnection,
+    job: &str,
+    version: i32,
+    req: String,
+    changes: Value,
+    reason: &str,
+) -> Result<Value> {
+    write(
+        db,
+        Edit {
+            p_job_id: job.to_owned(),
+            p_expected_version: version,
+            p_request_id: req,
+            p_payload: changes,
+            p_reason: Some(reason.to_owned()),
+        },
+    )
+    .await
+}

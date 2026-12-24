@@ -287,7 +287,6 @@ mod contacts {
             .take()
     }
 }
-#[path = "readiness_dao.rs"]
 mod dao;
 mod delivery {
     use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
@@ -347,7 +346,6 @@ mod delivery {
             .take()
     }
 }
-#[path = "readiness_files.rs"]
 mod files;
 mod index {
     use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
@@ -960,7 +958,6 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("start_materials", files::start_materials()),
 ];
 
-#[path = "readiness_write/mod.rs"]
 mod write;
 pub(super) use write::commands;
 

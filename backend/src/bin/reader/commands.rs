@@ -1,6 +1,5 @@
 //! All mutation DAOs use the same login and privilege boundary. Only the
 //! offline installer sees these descriptors. HTTP data never enters the DDL.
-#[path = "commands_dao.rs"]
 mod dao;
 use std::io::{self, Write};
 

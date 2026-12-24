@@ -1,6 +1,6 @@
 //! Bind the packaged Caddyfile to the portal contract from the isolated
 //! backend checkout. Activation additionally checks the full API registry.
-#[path = "../../../../../backend/src/bin/common/storage_gateway.rs"]
+#[path = "../../../../../backend/crates/luminovia-domain/src/storage_gateway.rs"]
 mod storage_gateway;
 
 use serde_json::Value;

@@ -6,6 +6,7 @@ mod replica;
 mod tests;
 
 use config::{Config, configured, pin_fields};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use std::{
     ffi::OsString,
@@ -13,7 +14,6 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
-use time::{OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
 
 type Result<T> = std::result::Result<T, &'static str>;
 const IO: &str = "reader_io_or_metadata_failure";
@@ -43,13 +43,12 @@ fn write(path: &Path, value: &Value) -> Result<()> {
 }
 
 fn now() -> Result<String> {
-    OffsetDateTime::now_utc().format(&Rfc3339).map_err(|_| IO)
+    Ok(Timestamp::now().to_string())
 }
-fn timestamp(value: &Value) -> Result<OffsetDateTime> {
+fn timestamp(value: &Value) -> Result<Timestamp> {
     value
         .as_str()
-        .and_then(|s| OffsetDateTime::parse(s, &Rfc3339).ok())
-        .map(|date| date.to_offset(UtcOffset::UTC))
+        .and_then(|s| s.parse::<Timestamp>().ok())
         .ok_or("invalid_replica_freshness_evidence")
 }
 fn freshness(manifest: &Value, hours: u64) -> Result<Value> {
@@ -58,19 +57,17 @@ fn freshness(manifest: &Value, hours: u64) -> Result<Value> {
     }
     let start = timestamp(&manifest["startedAt"])?;
     let end = timestamp(&manifest["completedAt"])?;
-    let measured = OffsetDateTime::now_utc();
+    let measured = Timestamp::now();
     if start > end || end > measured {
         return Err("replica_backup_future_dated_or_unordered");
     }
-    let age = (measured - end).whole_seconds() as u64;
+    let age = measured.duration_since(end).as_secs() as u64;
     if age > hours * 3600 {
         return Err("replica_backup_stale");
     }
-    Ok(
-        json!({"verifiedAt":measured.format(&Rfc3339).map_err(|_|IO)?,
-        "backupCompletedAt":end.format(&Rfc3339).map_err(|_|IO)?,
-        "backupAgeSeconds":age,"maxAgeHours":hours}),
-    )
+    Ok(json!({"verifiedAt":measured.to_string(),
+        "backupCompletedAt":end.to_string(),
+        "backupAgeSeconds":age,"maxAgeHours":hours}))
 }
 fn space(path: &Path, bytes: u64) -> Result<()> {
     super::headroom(path, bytes).map_err(|_| "reader_insufficient_disk_replicas_preserved")

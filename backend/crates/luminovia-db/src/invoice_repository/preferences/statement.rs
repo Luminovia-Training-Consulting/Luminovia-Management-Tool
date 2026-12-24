@@ -1,0 +1,238 @@
+//! Civil-date statements are selected by the first non-superseded session.
+//! Load complete invoices to allocate partial payments across period boundaries.
+use super::{
+    super::{
+        MAX_PAYMENTS,
+        canonical::canonical,
+        ordered_rows::InvoiceRank,
+        period::{date, elapsed, midnight, stamp},
+        pricing::money,
+        records::cents,
+        settlement::Bill,
+    },
+    *,
+};
+use sha2::{Digest, Sha256};
+use sqlx::postgres::PgRow;
+
+mod wire_read_dao;
+pub(in crate::invoice_repository) use wire_read_dao::signatures;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Input {
+    p_from: String,
+    p_until: String,
+    #[serde(default)]
+    p_all: bool,
+    #[serde(default)]
+    p_render_lines: bool,
+}
+const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
+type Dates = BTreeMap<String, (Timestamp, Timestamp)>;
+async fn window(
+    db: &mut PgConnection,
+    from: Timestamp,
+    until: Timestamp,
+    all: bool,
+) -> Result<Dates> {
+    let mut dates = Dates::new();
+    let slots = wire_read_dao::sessions(db, utc(from), utc(until), all, LIMIT as u64).await?;
+    for row in slots {
+        let begin = stamp(row.try_get(1)?)?;
+        let end = stamp(row.try_get(2)?)?;
+        dates
+            .entry(row.try_get(0)?)
+            .and_modify(|(a, b)| {
+                *a = (*a).min(begin);
+                *b = (*b).max(end);
+            })
+            .or_insert((begin, end));
+    }
+    dates.retain(|_, (first, _)| *first >= from && *first < until);
+    if dates.len() > 1000 {
+        return Err(ReadError::TooLarge);
+    }
+    Ok(dates)
+}
+#[derive(Default)]
+struct Payment {
+    current: Option<(InvoiceRank, PgRow)>,
+    series: i128,
+    paid: i128,
+    reserved: bool,
+}
+async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<String, Payment>> {
+    let mut ledger = BTreeMap::<String, Payment>::new();
+    if keys.is_empty() {
+        return Ok(ledger);
+    }
+    for key in wire_read_dao::reservations(db, keys, LIMIT as u64).await? {
+        ledger.entry(key).or_default().reserved = true;
+    }
+    let mut bills = BTreeMap::new();
+    for row in wire_read_dao::invoices(db, keys, true, LIMIT as u64).await? {
+        let line = ledger.entry(row.try_get(1)?).or_default();
+        let total = i128::from(cents(row.try_get(4)?)?);
+        if row.try_get::<Option<&str>, _>(6)?.is_some() {
+            line.series += total;
+        }
+        if matches!(row.try_get::<&str, _>(3)?, "cancelled" | "rejected") {
+            continue;
+        }
+        bills.entry(row.try_get::<String, _>(0)?).or_insert(Bill {
+            total,
+            paid: 0,
+            items: vec![],
+        });
+        let rank = InvoiceRank::read(&row)?;
+        if line.current.as_ref().is_none_or(|(best, _)| rank < *best) {
+            line.current = Some((rank, row));
+        }
+    }
+    if bills.is_empty() {
+        return Ok(ledger);
+    }
+    let ids: Vec<_> = bills.keys().cloned().collect();
+    for row in wire_read_dao::invoices(db, &ids, false, LIMIT as u64).await? {
+        let bill = bills.get_mut(row.try_get::<&str, _>(0)?).ok_or(INVALID)?;
+        let weight = if row.try_get::<Option<&str>, _>(6)?.is_some()
+            || row.try_get::<Option<&str>, _>(7)?.is_some()
+        {
+            bill.total
+        } else {
+            i128::from(cents(
+                row.try_get::<Option<&str>, _>(11)?
+                    .unwrap_or(row.try_get(10)?),
+            )?)
+        };
+        bill.items.push((row.try_get(1)?, weight));
+    }
+    for (id, amount) in wire_read_dao::payments(db, &ids, LIMIT as u64).await? {
+        let id = id.ok_or(ReadError::Unavailable)?;
+        let bill = bills.get_mut(&id).ok_or(INVALID)?;
+        bill.paid += i128::from(cents(amount.as_deref().ok_or(ReadError::Unavailable)?)?);
+    }
+    for bill in bills.into_values() {
+        bill.distribute(|id, n| {
+            if let Some(line) = ledger.get_mut(id) {
+                line.paid += n;
+            }
+        })?;
+    }
+    Ok(ledger)
+}
+async fn minutes(db: &mut PgConnection, ids: &[String], all: bool) -> Result<Vec<Value>> {
+    let mut minutes = BTreeMap::<String, i64>::new();
+    for entry in wire_read_dao::minutes(db, ids, all, LIMIT as u64).await? {
+        let duration = elapsed(
+            stamp(entry.start.as_deref().ok_or(ReadError::Unavailable)?)?,
+            stamp(entry.end.as_deref().ok_or(ReadError::Unavailable)?)?,
+        );
+        *minutes
+            .entry(entry.claim.ok_or(ReadError::Unavailable)?)
+            .or_default() +=
+            duration.div_euclid(60_000_000) - entry.breaks.ok_or(ReadError::Unavailable)?;
+    }
+    Ok(minutes
+        .into_iter()
+        .map(|(claim_id, n)| json!({"claim_id":claim_id,"minutes":n}))
+        .collect())
+}
+#[derive(Default)]
+struct Total {
+    expected: i128,
+    completed: i128,
+    invoiced: i128,
+    paid: i128,
+}
+pub(super) async fn read(db: &mut PgConnection, args: Input) -> Result<Value> {
+    let me = wire_read_dao::actor(db).await?.ok_or(ReadError::Denied)?;
+    if args.p_all && !me.try_get::<bool, _>(0)? {
+        return Err(ReadError::Denied);
+    }
+    let name: &str = me.try_get(1)?;
+    let zone = jiff::tz::TimeZone::get(name).map_err(|_| INVALID)?;
+    let now = jiff::Timestamp::now();
+    let from = date(&args.p_from).ok_or(BAD)?;
+    let until = date(&args.p_until).ok_or(BAD)?;
+    if until <= from || from.duration_until(until).as_secs() > 93 * 86400 {
+        return Err(BAD);
+    }
+    let dates = window(
+        db,
+        midnight(from, &zone)?,
+        midnight(until, &zone)?,
+        args.p_all,
+    )
+    .await?;
+    let keys: Vec<_> = dates.keys().cloned().collect();
+    let mut ledger = payments(db, &keys).await?;
+    let mut entries = BTreeMap::new();
+    let mut totals = BTreeMap::<String, Total>::new();
+    let heads = wire_read_dao::versions(db, &keys, args.p_all).await?;
+    if heads.len() != keys.len() {
+        return Err(INVALID);
+    }
+    let claims = wire_read_dao::claims(db, heads, args.p_all).await?;
+    if claims.len() != keys.len() {
+        return Err(INVALID);
+    }
+    for row in claims {
+        let text = |i: usize| row.try_get::<&str, _>(i);
+        let revised = |i: usize| row.try_get::<Option<&str>, _>(i);
+        let id = text(0)?;
+        let &(start, end) = dates.get(id).ok_or(INVALID)?;
+        let payment = ledger.remove(id).unwrap_or_default();
+        let field = |i: usize| -> Result<Option<&str>> {
+            Ok(payment
+                .current
+                .as_ref()
+                .map(|(_, r)| r.try_get::<Option<&str>, _>(i))
+                .transpose()?
+                .flatten())
+        };
+        let gross = if field(8)? == Some("final") {
+            field(9)?
+        } else {
+            None
+        };
+        let amount = i128::from(cents(revised(10)?.unwrap_or(text(6)?))?);
+        let total = i128::from(cents(gross.or(revised(12)?).unwrap_or(text(8)?))?);
+        let status = text(5)?;
+        let bucket = totals.entry(text(9)?.to_owned()).or_default();
+        let stage = if status == "cancelled" {
+            "cancelled"
+        } else if end <= now {
+            bucket.completed += total;
+            "completed"
+        } else {
+            bucket.expected += total;
+            "expected"
+        };
+        bucket.paid += payment.paid;
+        if payment.reserved {
+            bucket.invoiced += payment.series;
+        } else if status == "confirmed" && payment.current.is_some() {
+            bucket.invoiced += total;
+        }
+        entries.insert((start,id.to_owned()),json!({"claim_id":id,"lecturer_id":text(1)?,"lecturer_name":text(2)?,"title":text(3)?,"customer_name":revised(4)?.unwrap_or(""),"status":status,
+  "amount":money(amount)?,"total_amount":money(total)?,"currency":text(9)?,"rate_unit":revised(11)?.unwrap_or(text(7)?),
+  "accepted_at":utc(stamp(text(13)?)?),"starts_at":utc(start),"ends_at":utc(end),"stage":stage,"invoice_id":field(0)?,"invoice_number":field(2)?,"invoice_status":field(3)?,"due_on":field(5)?,"paid_amount":money(payment.paid)?}));
+    }
+    if entries.len() != dates.len() {
+        return Err(INVALID);
+    }
+    let totals=totals.into_iter().map(|(currency,t)|Ok(json!({"currency":currency,"expected":money(t.expected)?,"completed":money(t.completed)?,"invoiced":money(t.invoiced)?,"paid":money(t.paid)?}))).collect::<Result<Vec<_>>>()?;
+    let data = json!({"type":"finance_statement","from":args.p_from,"until":args.p_until,"time_zone":name,"scope":if args.p_all{"management"}else{"own"},"account_name":me.try_get::<&str,_>(2)?,"period_basis":"assignment_start","claims":entries.into_values().collect::<Vec<_>>(),"totals":totals,"approved_minutes":minutes(db,&keys,args.p_all).await?});
+    let hash = luminovia_domain::hex::encode_lower(&Sha256::digest(canonical(&data).as_bytes()));
+    let lines = args
+        .p_render_lines
+        .then(|| luminovia_domain::document_lines::statement(&data, &hash));
+    let mut result = json!({"hash":hash});
+    result["data"] = data;
+    if let Some(lines) = lines {
+        result["render_lines"] = Value::Array(lines.into_iter().map(Value::String).collect());
+    }
+    Ok(result)
+}

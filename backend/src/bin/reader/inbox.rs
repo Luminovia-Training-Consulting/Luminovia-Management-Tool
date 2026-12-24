@@ -754,10 +754,8 @@ mod replacement {
     }
 }
 pub(super) use replacement::REPLACEMENTS;
-#[path = "inbox/assignments.rs"]
 mod assignments;
 pub(super) use assignments::ASSIGNMENTS;
-#[path = "inbox/learning.rs"]
 mod learning;
 use crate::{
     commands::{scalar_field, uid},

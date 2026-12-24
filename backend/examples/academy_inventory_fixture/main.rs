@@ -1,11 +1,6 @@
 //! Read-only historical snapshot. A bounded JSON header is followed by the
 //! original psql lines. No credentials, source statements or signed terms.
-#[path = "../../src/bin/academy_operator/contract.rs"]
-mod contract;
-#[path = "../../src/bin/academy_operator/ledger.rs"]
-mod ledger;
-#[path = "../../src/bin/academy_operator/ledger_dao.rs"]
-mod ledger_dao;
+use luminovia_ops::academy_operator::{contract, ledger, ledger_dao};
 pub(crate) mod plan;
 mod quota {
     use serde_json::{Value, json};

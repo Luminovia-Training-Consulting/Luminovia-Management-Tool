@@ -157,7 +157,6 @@ mod courses {
         assert!(sql.contains("luminovia.support_topics"));
     }
 }
-#[path = "assistance/reads.rs"]
 pub(super) mod reads;
 mod write {
     use crate::commands::{

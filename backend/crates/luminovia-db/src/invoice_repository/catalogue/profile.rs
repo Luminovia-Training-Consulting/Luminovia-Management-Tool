@@ -1,0 +1,280 @@
+mod wire_read_dao;
+use super::*;
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ManagedProfileInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Target {
+    p_user_id: String,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveManagedProfileInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Update {
+    p_user_id: String,
+    p_payload: Value,
+    p_expected: Value,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetLecturerExpertiseInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Expertise {
+    p_user_id: String,
+    p_topic_id: String,
+    p_selected: bool,
+}
+pub(super) async fn load(
+    db: &mut PgConnection,
+    a: &PgRow,
+    teacher: bool,
+    write: bool,
+) -> Result<Value> {
+    if !flag(a, "roles")? {
+        return Err(DENIED);
+    }
+    if write {
+        crate::invoice_repository::row_dao::catalogue_edit_profiles()
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    }
+    let p = crate::invoice_repository::projection_dao::catalogue_people()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let roles = crate::invoice_repository::projection_dao::catalogue_roles()
+        .scalar_all::<String>(db)
+        .await?;
+    // Owners and administrators may manage their peers. Management must not edit
+    // an owner, management or admin profile, even if it also has a lecturer role.
+    if !flag(a, "admin")?
+        && !flag(a, "owner")?
+        && (!flag(a, "management")?
+            || roles
+                .iter()
+                .any(|r| matches!(r.as_str(), "admin" | "management" | "owner")))
+    {
+        return Err(DENIED);
+    }
+    if teacher
+        && (!flag(&p, "active")?
+            || !roles
+                .iter()
+                .any(|r| matches!(r.as_str(), "lecturer" | "senior_lecturer")))
+    {
+        return Err(DENIED);
+    }
+    Ok(
+        json!({"display_name":text(&p,"display_name")?,"locale":text(&p,"locale")?,"time_zone":text(&p,"time_zone")?}),
+    )
+}
+pub(super) async fn read(db: &mut PgConnection, p: Target) -> Result<Value> {
+    let a = actor(db, Some(&id(&p.p_user_id)?), false, true).await?;
+    if !flag(&a, "users")? {
+        return Err(DENIED);
+    }
+    load(db, &a, false, false).await
+}
+pub(super) async fn save(db: &mut PgConnection, p: Update) -> Result<Value> {
+    let key = id(&p.p_user_id)?;
+    let a = actor(db, Some(&key), true, true).await?;
+    if !flag(&a, "users")? {
+        return Err(DENIED);
+    }
+    if load(db, &a, false, true).await? != p.p_expected {
+        return Err(STALE);
+    }
+    update(db, &key, &p.p_payload).await
+}
+pub(super) async fn update(db: &mut PgConnection, key: &str, v: &Value) -> Result<Value> {
+    if v.as_object().ok_or(BAD)?.len() != 3 {
+        return Err(BAD);
+    }
+    let name = v["display_name"].as_str().ok_or(BAD)?.trim();
+    let locale = string(v, "locale", 2)?;
+    let zone = string(v, "time_zone", 128)?;
+    if !(1..=120).contains(&name.chars().count())
+        || name.contains('\0')
+        || !matches!(locale, "de" | "en")
+    {
+        return Err(BAD);
+    }
+    crate::invoice_repository::period::arm_zone(db, zone).await?;
+    let n = wire_read_dao::update_profile(db, key, name, locale, zone).await?;
+    if n.rows_affected() != 1 {
+        return Err(DENIED);
+    }
+    audit(
+        db,
+        key,
+        "account.profile_updated",
+        json!({"fields":["display_name","locale","time_zone"]}),
+    )
+    .await?;
+    Ok(json!({"display_name":name,"locale":locale,"time_zone":zone}))
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveOwnExpertiseInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OwnExpertise {
+    p_topic_id: String,
+    p_selected: bool,
+}
+
+pub(super) async fn save_own(db: &mut PgConnection, p: OwnExpertise) -> Result<Value> {
+    use crate::invoice_repository::taxonomy;
+
+    let topic = id(&p.p_topic_id)?;
+    // Serialize even when the link does not exist yet. Management changes
+    // and evidence commands take this profile lock before the topic link.
+    let key: String = crate::invoice_repository::projection_dao::catalogue_lock_profile()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let roles = crate::invoice_repository::row_dao::catalogue_lock_roles()
+        .all(&mut *db)
+        .await?;
+    if roles.is_empty() {
+        return Err(DENIED);
+    }
+
+    let change = if p.p_selected {
+        // Active topics only for new links. A repeat must not reset a verification.
+        taxonomy::topics(db, &[&topic], TaxonomyWrite::Own.signature()).await?;
+        taxonomy_dao::select(db, None, &topic).await?
+    } else {
+        // An archived topic may still be removed from the user's own selections.
+        deselect(db, &key, &topic, Selection::Own).await?
+    };
+    record_selection(db, &key, &topic, p.p_selected, change, Selection::Own).await?;
+    Ok(Value::Null)
+}
+
+pub(super) async fn change(db: &mut PgConnection, p: Expertise) -> Result<Value> {
+    let key = id(&p.p_user_id)?;
+    let a = actor(db, Some(&key), true, true).await?;
+    if !flag(&a, "verify")? {
+        return Err(DENIED);
+    }
+    load(db, &a, true, true).await?;
+    select(db, &key, &id(&p.p_topic_id)?, p.p_selected).await?;
+    Ok(Value::Null)
+}
+pub(super) async fn select(
+    db: &mut PgConnection,
+    key: &str,
+    topic: &str,
+    selected: bool,
+) -> Result<()> {
+    let n = if selected {
+        crate::invoice_repository::row_dao::catalogue_edit_topics(topic)
+            .optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
+        crate::invoice_repository::taxonomy::topics(
+            db,
+            &[topic],
+            TaxonomyWrite::Managed.signature(),
+        )
+        .await?;
+        taxonomy_dao::select(db, Some(key), topic).await?
+    } else {
+        deselect(db, key, topic, Selection::Managed).await?
+    };
+    record_selection(db, key, topic, selected, n, Selection::Managed).await
+}
+
+async fn record_selection(
+    db: &mut PgConnection,
+    key: &str,
+    topic: &str,
+    selected: bool,
+    change: sqlx::postgres::PgQueryResult,
+    scope: Selection,
+) -> Result<()> {
+    if change.rows_affected() != 0 {
+        audit(
+            db,
+            key,
+            "qualification.expertise_selection_changed",
+            json!({"topic_id":topic,"selected":selected}),
+        )
+        .await?;
+    } else if !selected {
+        // Repeated removals are a no-op. Never present a verified link as removed.
+        if wire_read_dao::selected(db, scope, topic).await? {
+            return Err(STALE);
+        }
+    }
+    Ok(())
+}
+
+pub(super) enum Selection {
+    Own,
+    Managed,
+}
+
+// The profile and topic selection are locked by the same transaction.
+// Unrelated deletes, including profile purge, keep the database hook.
+async fn deselect(
+    db: &mut PgConnection,
+    key: &str,
+    topic: &str,
+    scope: Selection,
+) -> Result<sqlx::postgres::PgQueryResult> {
+    let native = match scope {
+        Selection::Own => true,
+        Selection::Managed => matches!(
+            profile_dao::path(db).await?.as_deref(),
+            Some("/rpc/course_catalogue_json_apply" | "/rpc/set_lecturer_expertise")
+        ),
+    };
+    if native {
+        local_context!(&mut *db,
+            "deselect_user" => @identifier: key,
+            "deselect_topic" => @identifier: topic,
+        )
+        .await?;
+    }
+    let change = profile_dao::deselect(db, scope, key, topic).await?;
+    if native {
+        if change.rows_affected() == 1 {
+            withdraw(db, key, topic).await?;
+        }
+        local_context!(db,
+            "deselect_user" => "",
+            "deselect_topic" => "",
+        )
+        .await?;
+    }
+    Ok(change)
+}
+
+async fn withdraw(db: &mut PgConnection, key: &str, topic: &str) -> Result<()> {
+    let state = wire_read_dao::state(db, key, topic).await?;
+    let Some((prior, proof)) = state else {
+        return Ok(());
+    };
+    let next = prior.checked_add(1).ok_or(INVALID)?;
+    if let Some(id) = proof.as_deref() {
+        let active: bool = crate::invoice_repository::projection_dao::deselect_proof_for_id(id)
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(STALE)?;
+        if active {
+            let action_at = jiff::Timestamp::now().to_string();
+            crate::invoice_repository::mutation_dao::update_deselect_proof(
+                &mut *db, id, &action_at,
+            )
+            .await?;
+        }
+    }
+    super::catalogue_activity_dao::withdraw_proof(db, key, topic, prior, next).await?;
+    profile_dao::withdrawal(db, key, topic, next, proof).await?;
+    Ok(())
+}
+
+pub use wire_read_dao::profile_activity_hooks;

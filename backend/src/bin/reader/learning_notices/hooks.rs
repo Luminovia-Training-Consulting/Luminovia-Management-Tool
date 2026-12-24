@@ -1,6 +1,5 @@
 //! Offline verification of the deployed LMS hooks. A guarded trigger only
 //! bypasses its legacy effect for the dedicated writer and matching Rust row.
-#[path = "hooks_dao.rs"]
 mod dao;
 use dao::{HOOKS, Hook, PROBE, write_hook_ddl};
 use std::io::{self, Write};

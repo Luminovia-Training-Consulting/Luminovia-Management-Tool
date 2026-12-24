@@ -1,6 +1,5 @@
 //! Release reconciliation tests against a disposable GitHub metadata and asset fixture.
 //! Ported from `scripts/cms-release-reconciliation.test.mjs`.
-#![cfg(feature = "finance-db")]
 
 use std::fs;
 use std::path::{Path, PathBuf};

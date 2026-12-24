@@ -1,0 +1,259 @@
+//! Class directories and dispatch defaults. An explicit empty selection
+//! suppresses the automatic single reachable contact.
+use super::*;
+mod wire_read_dao;
+use crate::invoice_repository::{links::reachable, period::bounded, records::instant};
+pub use wire_read_dao::class_activity_hooks;
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveCompanyDispatchClassInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Save {
+    p_organisation_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    p_class_id: Option<String>,
+    p_name: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    p_meeting_url: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Note {
+    p_class_id: String,
+    p_comment: String,
+    p_request_id: String,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SaveCompanyDispatchSettingsInput")
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Selection {
+    p_organisation_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    p_contact_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    p_new_contact: Option<Contact>,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CompanyDispatchContactPayload"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Contact {
+    name: String,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
+    email: String,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
+    phone: String,
+}
+
+pub(super) async fn premium_list(db: &mut PgConnection, _: account::Empty) -> Result<Value> {
+    if !flag(&actor(db, None, false, false).await?, "companies")? {
+        return Err(DENIED);
+    }
+    let rows = bounded(wire_read_dao::premium().all(db).await?)?;
+    let mut list = Vec::with_capacity(rows.len());
+    for r in &rows {
+        list.push(json!({"organisation_id":text(r,"id")?,"enabled":r.try_get::<Option<bool>,_>("enabled")?.unwrap_or_default(),
+ "version":r.try_get::<Option<i32>,_>("version")?.unwrap_or_default(),"updated_at":r.try_get::<Option<&str>,_>("updated_at")?.map(instant).transpose()?}));
+    }
+    Ok(Value::Array(list))
+}
+pub(super) async fn series(db: &mut PgConnection, p: Organisation) -> Result<Value> {
+    let key = id(&p.p_organisation_id)?;
+    wire_read_dao::organisation_access(&key)
+        .optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let rows = bounded(wire_read_dao::series(&key).all(&mut *db).await?)?;
+    let rows = crate::invoice_repository::text_case::named(rows)?;
+    Ok(Value::Array(
+        rows.iter()
+            .map(|r| Ok(json!({"id":text(r,"id")?,"name":text(r,"name")?})))
+            .collect::<Result<Vec<_>>>()?,
+    ))
+}
+pub(super) async fn directory(db: &mut PgConnection, p: Organisation) -> Result<Value> {
+    read(db, &id(&p.p_organisation_id)?).await
+}
+async fn read(db: &mut PgConnection, key: &str) -> Result<Value> {
+    let selected: Option<Option<String>> = wire_read_dao::selected_contact(key)
+        .optional(&mut *db)
+        .await?
+        .map(|row| row.try_get("contact_id"))
+        .transpose()?;
+    crate::invoice_repository::row_dao::class_directory(key)
+        .optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let class_rows = bounded(wire_read_dao::entries(key).all(&mut *db).await?)?;
+    let class_rows = crate::invoice_repository::text_case::named(class_rows)?;
+    let classes=class_rows.iter().map(|r|Ok(json!({"id":text(r,"id")?,"name":text(r,"name")?,"meeting_url":r.try_get::<Option<&str>,_>("meeting_url")?}))).collect::<Result<Vec<_>>>()?;
+    let rows = bounded(wire_read_dao::contacts(key).all(&mut *db).await?)?;
+    let rows = crate::invoice_repository::text_case::named(rows)?;
+    let mut contacts = Vec::with_capacity(rows.len());
+    let mut options = Vec::new();
+    for r in &rows {
+        let (id, name, email, phone) = (
+            text(r, "id")?,
+            text(r, "name")?,
+            text(r, "email")?,
+            text(r, "phone")?,
+        );
+        if match &selected {
+            Some(v) => v.as_deref() == Some(id),
+            None => reachable(name, email, phone),
+        } {
+            options.push(id)
+        }
+        contacts.push(json!({"id":id,"name":name,"email":email,"phone":phone}));
+    }
+    let (contact, source) = match (options.as_slice(), selected) {
+        ([id], Some(_)) => (Some(*id), Some("company_default")),
+        ([id], None) => (Some(*id), Some("company_single")),
+        (_, Some(None)) => (None, Some("none")),
+        _ => (None, None),
+    };
+    Ok(json!({"classes":classes,"contacts":contacts,"contact_id":contact,"contact_source":source}))
+}
+async fn lock(db: &mut PgConnection, key: &str, lms: bool) -> Result<()> {
+    if lms {
+        premium::platform(db).await?;
+    }
+    let a = actor(db, Some(key), true, false).await?;
+    wire_read_dao::lock_company(db, lms).await?.ok_or(DENIED)?;
+    if !flag(&a, "jobs")? && !flag(&a, "companies")? {
+        crate::invoice_repository::row_dao::catalogue_lms_membership()
+            .optional(db)
+            .await?
+            .ok_or(DENIED)?;
+    }
+    Ok(())
+}
+pub(super) async fn note(db: &mut PgConnection, p: Note) -> Result<Value> {
+    let class = id(&p.p_class_id)?;
+    let req = id(&p.p_request_id)?;
+    let comment = p.p_comment.trim();
+    if comment.is_empty() || comment.contains('\0') || comment.chars().count() > 2000 {
+        return Err(BAD);
+    }
+    let key: String = crate::invoice_repository::projection_dao::class_entries_for_id(&class)
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    lock(db, &key, true).await?;
+    let created = note_dao::create(db, &class, &key, &req, comment).await?;
+    if let Some(value) = created {
+        return Ok(Value::String(value));
+    }
+    let value = note_dao::lookup(db, &req, &class, comment)
+        .await?
+        .ok_or(STALE)?;
+    Ok(Value::String(value))
+}
+fn valid_field(s: &str, n: usize) -> bool {
+    s.chars().count() <= n && !s.chars().any(char::is_control)
+}
+fn room(url: &str) -> bool {
+    if url.len() > 2048 || !url.bytes().all(|c| c.is_ascii_graphic() && c != b'\\') {
+        return false;
+    }
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['?', '/', '#']).next().unwrap_or_default();
+    let host = if let Some((host, port)) = authority.split_once(':') {
+        if port.len() > 5
+            || !port.bytes().all(|b| b.is_ascii_digit())
+            || !port.parse::<u16>().is_ok_and(|v| v > 0)
+        {
+            return false;
+        }
+        host
+    } else {
+        authority
+    };
+    host.len() <= 253
+        && host
+            .rsplit_once('.')
+            .is_some_and(|(_, last)| last.as_bytes().first().is_some_and(u8::is_ascii_alphabetic))
+        && host.split('.').all(|label| {
+            label.len() <= 63
+                && label
+                    .as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_alphanumeric)
+                && label
+                    .as_bytes()
+                    .last()
+                    .is_some_and(u8::is_ascii_alphanumeric)
+                && label
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+}
+pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
+    let key = id(&p.p_organisation_id)?;
+    let name = p.p_name.trim();
+    let url = p
+        .p_meeting_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if name.is_empty() || !valid_field(name, 100) || url.is_some_and(|s| !room(s)) {
+        return Err(BAD);
+    }
+    lock(db, &key, true).await?;
+    crate::invoice_repository::context_dao::Lock::key(format!("course-class:{}", key))
+        .acquire(&mut *db)
+        .await?;
+    if let Some(class) = p.p_class_id {
+        if !catalogue_activity_dao::edit_class(db, &id(&class)?, name, url).await? {
+            return Err(DENIED);
+        }
+    } else {
+        if wire_read_dao::at_capacity(db, 100).await? {
+            return Err(STALE);
+        }
+        wire_read_dao::create_class(db, &key, name, url).await?;
+    }
+    read(db, &key).await
+}
+pub(super) async fn contact(db: &mut PgConnection, p: Selection) -> Result<Value> {
+    let key = id(&p.p_organisation_id)?;
+    lock(db, &key, false).await?;
+    let selected = match (p.p_new_contact, p.p_contact_id) {
+        (Some(_), Some(_)) => return Err(BAD),
+        (Some(new), None) => {
+            let name = new.name.trim();
+            let email = new.email.trim();
+            let phone = new.phone.trim();
+            if name.is_empty()
+                || !valid_field(name, 120)
+                || !valid_field(email, 254)
+                || !valid_field(phone, 50)
+                || (!email.is_empty() && !reachable(name, email, ""))
+            {
+                return Err(BAD);
+            }
+            Some(catalogue_activity_dao::contact(db, &key, name, email, phone).await?)
+        }
+        (None, Some(target)) => {
+            let target = id(&target)?;
+            crate::invoice_repository::row_dao::class_write_contacts(&target)
+                .optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
+            Some(target)
+        }
+        (None, None) => None,
+    };
+    if !wire_read_dao::update_defaults(db, &key, selected.as_deref()).await? {
+        wire_read_dao::create_defaults(db, &key, selected.as_deref()).await?;
+    }
+    read(db, &key).await
+}

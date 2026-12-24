@@ -1,6 +1,5 @@
 //! Exact command guards cover only work performed in the signed calendar
 //! handlers. Other writers retain both calendar conflict hooks.
-#[path = "calendar_effects_dao.rs"]
 mod dao;
 use super::commands::{Commands, path, setting, uid};
 use crate::{

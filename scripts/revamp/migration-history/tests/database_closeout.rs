@@ -145,7 +145,7 @@ fn summary_commands_and_consumers_share_one_reviewed_digest() {
         out.stdout
     };
     let reset = sha256(&run("reset-plan"));
-    let packer = "backend/src/bin/updater/packer.rs";
+    let packer = "backend/crates/luminovia-ops/src/updater/packer.rs";
     assert!(
         fs::read_to_string(root().join(packer))
             .unwrap()
@@ -159,7 +159,7 @@ fn summary_commands_and_consumers_share_one_reviewed_digest() {
         run("database-summary")
     );
     let subset = sha256(&serde_json::to_vec(&release["updater"]).unwrap());
-    let migration = "backend/src/bin/updater/migration.rs";
+    let migration = "backend/crates/luminovia-ops/src/updater/migration.rs";
     let source = fs::read_to_string(root().join(migration)).unwrap();
     assert!(
         source.contains("UPDATER_PLAN_SHA256") && source.contains(&subset),
@@ -167,7 +167,7 @@ fn summary_commands_and_consumers_share_one_reviewed_digest() {
     );
     let digest = sha256(&bytes);
     for consumer in [
-        "backend/src/bin/maintenance/preflight/catalogue.rs",
+        "backend/crates/luminovia-ops/src/maintenance/preflight/catalogue.rs",
         "scripts/revamp/migration-history/src/runtime/owners.rs",
     ] {
         let source = fs::read_to_string(root().join(consumer)).unwrap();

@@ -374,6 +374,7 @@ async fn compare_invoice_http(args: CompareInvoiceHttpArgs<'_>) -> Result<(), Qa
 
     let mut child = Command::new(args.binary)
         .env("LUMINOVIA_API_BIND", &address)
+        .env("LUMINOVIA_AUTH_CACHE_MS", "0")
         .env("LUMINOVIA_FINANCE_SUPABASE_URL", &origin)
         .env(
             "LUMINOVIA_FINANCE_PUBLISHABLE_KEY",

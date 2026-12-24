@@ -711,7 +711,6 @@ mod retained {
         )
     }
 }
-#[path = "attendance/scope.rs"]
 mod scope;
 mod sign {
     use crate::commands::{path, setting, setting_uuid};

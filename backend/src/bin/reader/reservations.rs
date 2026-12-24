@@ -2,7 +2,6 @@
 //! The Rust allocator holds the global, actor and owner locks before quota reads.
 use super::{Projection, commands::Commands};
 
-#[path = "reservations/access.rs"]
 mod access;
 mod actor {
     use crate::{

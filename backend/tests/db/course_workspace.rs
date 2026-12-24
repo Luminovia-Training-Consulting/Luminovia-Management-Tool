@@ -1,5 +1,3 @@
-#![cfg(feature = "finance-db")]
-
 use aws_lc_rs::{
     rsa::{KeyPair, KeySize},
     signature::KeyPair as _,

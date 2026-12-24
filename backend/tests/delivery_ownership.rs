@@ -1,12 +1,11 @@
 //! Exercise preflight binaries with synthetic inputs and no host credentials.
 //! No worker is enabled and no live queue or database is required.
-#![cfg(all(target_os = "linux", feature = "finance-db"))]
+#![cfg(target_os = "linux")]
 
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
-#[path = "../src/bin/storage/auth_fences.rs"]
-mod auth_fences;
+use luminovia_domain::auth_fences;
 const SITE: &str = "76e94c94-b3fb-45b7-84c1-faf3ee7f52a1";
 fn verify(args: &[&str], facts: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_luminovia-maintenance"))
@@ -91,7 +90,7 @@ fn mixed_installations_and_retained_schedulers_fail_closed() {
 
 #[test]
 fn native_relay_requires_one_exact_service_without_legacy_credentials() {
-    let service = include_str!("../src/bin/maintenance/native-relay.yml");
+    let service = include_str!("../crates/luminovia-ops/src/maintenance/native-relay.yml");
     let fixture = format!("services:\n{service}  # Transactional source\n  db:\n");
     let args = ["--verify-native-relay"];
     let output = verify(&args, &fixture);

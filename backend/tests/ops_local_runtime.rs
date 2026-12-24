@@ -3,7 +3,6 @@
 //!
 //! Ported from `scripts/runtime-first-start.test.mjs`, `scripts/runtime-stop.test.mjs`,
 //! `scripts/runtime-supervisor-cancellation.test.mjs`, and `scripts/runtime-persistence-check.mjs`.
-#![cfg(feature = "finance-db")]
 
 use std::path::PathBuf;
 use std::process::Command;

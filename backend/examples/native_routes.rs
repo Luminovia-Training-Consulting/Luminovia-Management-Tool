@@ -1,8 +1,7 @@
 //! Offline source and ingress parity check. Run from the repository root or backend.
 //! Reuse the release parser and the package planner's real retirement lists.
-#[path = "../src/bin/common/storage_gateway.rs"]
-mod gateway;
 use luminovia_backend::{edge_inputs as edge, native_inputs as native, retired_inputs as retired};
+use luminovia_domain::storage_gateway as gateway;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -16,127 +15,127 @@ const ROUTES: &[(&str, &str, &str, &str)] = &[
         "accounts",
         "nativeAccountCreate",
         "invite-lecturer",
-        "bin/worker/invite_http.rs",
+        "crates/luminovia-workers/src/worker/invite_http.rs",
     ),
     (
         "accounts",
         "nativeAccountCreatePreflight",
         "invite-lecturer",
-        "bin/worker/invite_http.rs",
+        "crates/luminovia-workers/src/worker/invite_http.rs",
     ),
     (
         "accounts",
         "nativeAccountInvites",
         "invite-lecturer",
-        "bin/worker/invite_http.rs",
+        "crates/luminovia-workers/src/worker/invite_http.rs",
     ),
     (
         "accounts",
         "nativeAccountOpenApi",
         "platform-finance",
-        "bin/finance/portal/mod.rs",
+        "crates/luminovia-api/src/finance/portal/mod.rs",
     ),
     (
         "accounts",
         "nativeAccountUser",
         "platform-finance",
-        "bin/finance/portal/accounts/mod.rs",
+        "crates/luminovia-api/src/finance/portal/accounts/mod.rs",
     ),
     (
         "accounts",
         "nativeDeletions",
         "deletions",
-        "bin/worker/deletion_http.rs",
+        "crates/luminovia-workers/src/worker/deletion_http.rs",
     ),
     (
         "calendar-feed",
         "rustCalendar",
         "platform-finance",
-        "bin/calendar/mod.rs",
+        "crates/luminovia-api/src/calendar/mod.rs",
     ),
     (
         "company-integration",
         "nativeIntegration",
         "company-integration",
-        "bin/worker/company_http.rs",
+        "crates/luminovia-workers/src/worker/company_http.rs",
     ),
     (
         "course-documents",
         "nativeDocuments",
         "documents",
-        "bin/worker/document_http.rs",
+        "crates/luminovia-workers/src/worker/document_http.rs",
     ),
     (
         "files",
         "nativeAcademyRead",
         "platform-finance",
-        "bin/finance/mod.rs",
+        "crates/luminovia-api/src/finance/mod.rs",
     ),
     (
         "files",
         "nativeBranding",
         "branding",
-        "bin/worker/branding_http.rs",
+        "crates/luminovia-workers/src/worker/branding_http.rs",
     ),
     (
         "files",
         "nativeDocumentsDownload",
         "documents",
-        "bin/worker/document_http.rs",
+        "crates/luminovia-workers/src/worker/document_http.rs",
     ),
     (
         "files",
         "nativeFilesPreflight",
         "documents",
-        "bin/worker/document_http.rs",
+        "crates/luminovia-workers/src/worker/document_http.rs",
     ),
     (
         "files",
         "nativeUploads",
         "documents",
-        "bin/worker/document_http.rs",
+        "crates/luminovia-workers/src/worker/document_http.rs",
     ),
     (
         "human-login",
         "nativeLogin",
         "human-login",
-        "bin/worker/login_http.rs",
+        "crates/luminovia-workers/src/worker/login_http.rs",
     ),
     (
         "invite-lecturer",
         "nativeInvite",
         "invite-lecturer",
-        "bin/worker/invite_http.rs",
+        "crates/luminovia-workers/src/worker/invite_http.rs",
     ),
     (
         "learning-lti",
         "nativeLti",
         "learning-lti",
-        "bin/worker/lti_http.rs",
+        "crates/luminovia-workers/src/worker/lti_http.rs",
     ),
     (
         "learning-lti",
         "nativeLtiFull",
         "learning-lti",
-        "bin/worker/lti_http.rs",
+        "crates/luminovia-workers/src/worker/lti_http.rs",
     ),
     (
         "mail-admin",
         "nativeMailAdmin",
         "platform-finance",
-        "bin/finance/mail_admin/mod.rs",
+        "crates/luminovia-api/src/finance/mail_admin/mod.rs",
     ),
     (
         "portal-api",
         "nativePortal",
         "platform-finance",
-        "bin/finance/portal/mod.rs",
+        "crates/luminovia-api/src/finance/portal/mod.rs",
     ),
     (
         "website-enquiries",
         "nativeWebsite",
         "website-enquiry",
-        "website_enquiry_http.rs",
+        "crates/luminovia-db/src/website_enquiry_http.rs",
     ),
 ];
 const LEGACY: [&str; 2] = ["calendar-feed", "company-integration"];
@@ -235,14 +234,14 @@ fn check_entries(root: &Path, families: &BTreeSet<&str>) {
             "native package accepted {file}"
         );
     }
-    let calendar = read(root, "backend/src/bin/calendar/mod.rs");
+    let calendar = read(root, "backend/crates/luminovia-api/src/calendar/mod.rs");
     assert!(
         calendar.contains("direct::snapshot(pool, hash)")
             && !calendar.contains("calendar_subscription_snapshot")
     );
     let company = read(
         root,
-        "backend/src/invoice_repository/integration_worker/http.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/integration_worker/http.rs",
     );
     assert!(
         company.contains("company_integration::decide_route")
@@ -267,7 +266,7 @@ fn verify(root: &Path) {
             1,
             "{matcher}"
         );
-        let handler = read(root, &format!("backend/src/{source}"));
+        let handler = read(root, &format!("backend/{source}"));
         assert!(
             handler.contains(&format!("/functions/v1/{family}")),
             "missing {family} in {source}"
@@ -363,15 +362,7 @@ mod tests {
 // Exercise the same dependency-free decision code the two live Rust
 // handlers call, including their legacy characterization suites.
 #[cfg(test)]
-#[path = "../src/calendar_feed.rs"]
-mod calendar_feed;
-#[cfg(test)]
-mod identifiers {
-    pub(crate) use luminovia_backend::identifiers::is_uuid_lower;
-}
-#[cfg(test)]
-#[path = "../src/company_integration.rs"]
-mod company_integration;
+use luminovia_domain::{calendar_feed, company_integration};
 
 #[cfg(test)]
 mod legacy_routes {
@@ -388,13 +379,13 @@ mod legacy_routes {
             (
                 "calendar-feed",
                 &["calendar_subscription_snapshot"][..],
-                "backend/src/bin/calendar/mod.rs",
+                "backend/crates/luminovia-api/src/calendar/mod.rs",
                 "direct::snapshot(pool, hash)",
             ),
             (
                 "company-integration",
                 &["integration_course_index", "integration_course_operation"][..],
-                "backend/src/invoice_repository/integration_worker/http.rs",
+                "backend/crates/luminovia-db/src/invoice_repository/integration_worker/http.rs",
                 "company_integration::decide_route",
             ),
         ] {

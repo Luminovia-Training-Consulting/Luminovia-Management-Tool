@@ -1,6 +1,5 @@
 //! Offline provisioning only. Use a dedicated NOINHERIT login
 //! that can SET ROLE service_role, never an HTTP reader or writer login.
-#[path = "service_dao.rs"]
 mod dao;
 use crate::worker_login::validate_login;
 use dao::{

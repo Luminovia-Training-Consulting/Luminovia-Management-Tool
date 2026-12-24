@@ -5,9 +5,8 @@ use luminovia_backend::identifiers::UserId;
 use std::io::{self, Write};
 
 const SIGNUP: &str = "37318b2bab678a5941302b4e7103fba939ff2b64b304f3bc6f23a2e9fddb6759";
-#[path = "../storage/auth_fences.rs"]
-mod auth_fences;
 use auth_fences::PASSWORD;
+use luminovia_domain::auth_fences;
 
 use sea_query::{BinOper, Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
 

@@ -2217,7 +2217,7 @@ fn extract_api_route_names(src: &str, out: &mut BTreeSet<String>) {
 }
 
 fn scan_invoice_repository_routes(root: &Path) -> Result<BTreeSet<String>, QaError> {
-    let repo_dir = root.join("backend/src/invoice_repository");
+    let repo_dir = root.join("backend/crates/luminovia-db/src/invoice_repository");
     let mut files = Vec::new();
     collect_rust_files(&repo_dir, &mut files)?;
     files.sort();
@@ -2247,20 +2247,24 @@ fn scan_invoice_repository_routes(root: &Path) -> Result<BTreeSet<String>, QaErr
 }
 
 fn reader_supports_dashboard_projection(root: &Path) -> Result<bool, QaError> {
-    let src = fs::read_to_string(root.join("backend/src/bin/finance/mod.rs"))?;
+    let src = fs::read_to_string(root.join("backend/crates/luminovia-api/src/finance/mod.rs"))?;
     Ok(src.contains("p_projection: Projection") && src.contains("Projection::Inputs"))
 }
 
 fn reader_supports_resource_comments_summary(root: &Path) -> Result<bool, QaError> {
-    let src =
-        fs::read_to_string(root.join("backend/src/invoice_repository/comments/discussion.rs"))?;
+    let src = fs::read_to_string(
+        root.join("backend/crates/luminovia-db/src/invoice_repository/comments/discussion.rs"),
+    )?;
     Ok(src.contains("p_summary: bool"))
 }
 
 fn reader_supports_contract_candidate_version(root: &Path) -> Result<bool, QaError> {
-    let framework = fs::read_to_string(root.join("backend/src/invoice_repository/framework.rs"))?;
-    let lecturer =
-        fs::read_to_string(root.join("backend/src/invoice_repository/framework/lecturer.rs"))?;
+    let framework = fs::read_to_string(
+        root.join("backend/crates/luminovia-db/src/invoice_repository/framework.rs"),
+    )?;
+    let lecturer = fs::read_to_string(
+        root.join("backend/crates/luminovia-db/src/invoice_repository/framework/lecturer.rs"),
+    )?;
     Ok(
         framework.contains("\"/rest/v1/rpc/contract_registration_candidates\"")
             && framework.contains("Command::Candidates(")
@@ -2271,7 +2275,9 @@ fn reader_supports_contract_candidate_version(root: &Path) -> Result<bool, QaErr
 }
 
 fn reader_supports_job_matching_admin_override(root: &Path) -> Result<bool, QaError> {
-    let src = fs::read_to_string(root.join("backend/src/invoice_repository/jobs/matching.rs"))?;
+    let src = fs::read_to_string(
+        root.join("backend/crates/luminovia-db/src/invoice_repository/jobs/matching.rs"),
+    )?;
     Ok(src.contains("struct Edit")
         && src.contains("p_job_id: String")
         && src.contains("p_expected_version: i32")
@@ -2280,7 +2286,9 @@ fn reader_supports_job_matching_admin_override(root: &Path) -> Result<bool, QaEr
 }
 
 fn reader_supports_acknowledge_instructions_lecturer(root: &Path) -> Result<bool, QaError> {
-    let src = fs::read_to_string(root.join("backend/src/invoice_repository/readiness/tasks.rs"))?;
+    let src = fs::read_to_string(
+        root.join("backend/crates/luminovia-db/src/invoice_repository/readiness/tasks.rs"),
+    )?;
     Ok(src.contains("struct Instructions")
         && src.contains("p_course_run_id: String")
         && src.contains("p_instruction_version: i32")
@@ -2290,8 +2298,9 @@ fn reader_supports_acknowledge_instructions_lecturer(root: &Path) -> Result<bool
 }
 
 fn reader_supports_support_ticket_admin_override(root: &Path) -> Result<bool, QaError> {
-    let src =
-        fs::read_to_string(root.join("backend/src/invoice_repository/assistance/changes.rs"))?;
+    let src = fs::read_to_string(
+        root.join("backend/crates/luminovia-db/src/invoice_repository/assistance/changes.rs"),
+    )?;
     Ok(src.contains("struct Update")
         && src.contains("p_request_id: String")
         && src.contains("p_payload: Value")
@@ -2302,7 +2311,9 @@ fn reader_supports_support_ticket_admin_override(root: &Path) -> Result<bool, Qa
 }
 
 fn reader_supports_archive_course_runs_admin_override(root: &Path) -> Result<bool, QaError> {
-    let src = fs::read_to_string(root.join("backend/src/invoice_repository/catalogue/archive.rs"))?;
+    let src = fs::read_to_string(
+        root.join("backend/crates/luminovia-db/src/invoice_repository/catalogue/archive.rs"),
+    )?;
     Ok(src.contains("struct Batch")
         && src.contains("p_items: Vec<Value>")
         && src.contains("p_archive: bool")
@@ -2310,14 +2321,16 @@ fn reader_supports_archive_course_runs_admin_override(root: &Path) -> Result<boo
 }
 
 fn reader_supports_board_page_include_lecturers(root: &Path) -> Result<bool, QaError> {
-    let src = fs::read_to_string(root.join("backend/src/invoice_repository/jobs/discovery.rs"))?;
+    let src = fs::read_to_string(
+        root.join("backend/crates/luminovia-db/src/invoice_repository/jobs/discovery.rs"),
+    )?;
     Ok(src.contains("struct BoardPage") && src.contains("pub p_include_lecturers: Option<bool>"))
 }
 
 fn reader_supports_calendar_course_runs_include_events(root: &Path) -> Result<bool, QaError> {
-    let src = fs::read_to_string(
-        root.join("backend/src/invoice_repository/preferences/planner/schedule.rs"),
-    )?;
+    let src = fs::read_to_string(root.join(
+        "backend/crates/luminovia-db/src/invoice_repository/preferences/planner/schedule.rs",
+    ))?;
     Ok(src.contains("struct Window") && src.contains("p_include_events: bool"))
 }
 

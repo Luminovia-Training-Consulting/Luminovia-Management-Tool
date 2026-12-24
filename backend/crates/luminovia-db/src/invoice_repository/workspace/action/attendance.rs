@@ -1,0 +1,183 @@
+use super::*;
+use crate::invoice_repository::attendance::AttendanceSnapshot;
+use crate::invoice_repository::learning_remaining::{
+    attendance_register_status, completion_pdf_brand,
+};
+use crate::invoice_repository::period::stamp;
+mod wire_read_dao;
+pub use wire_read_dao::{attendance_signatures, certificate_activity_hooks};
+pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option<String>> {
+    let report = c.kind == "attendance_report";
+    require(c.has(if report { "learner" } else { "staff" }))?;
+    let session = key(&c.data["session_id"])?;
+    let user = if report {
+        c.actor.clone()
+    } else {
+        key(&c.data["user_id"])?
+    };
+    local_context!(&mut *db,
+        "ws_user" => &user,
+        "ws_session" => &session,
+    )
+    .await?;
+    let (starts_at, ends_at) =
+        crate::invoice_repository::projection_dao::ws_session_facts_for_id(&session)
+            .record_optional::<(String, String)>(&mut *db)
+            .await?
+            .ok_or(if report { BAD } else { DENIED })?;
+    let now = jiff::Timestamp::now();
+    let start = stamp(&starts_at)?;
+    let end = stamp(&ends_at)?;
+    if report {
+        if !facts::check_in_window(now, start, end) {
+            return Err(BAD);
+        }
+        wire_read_dao::report(db, &session).await?;
+        return Ok(None);
+    }
+    require(end <= now)?;
+    lock(db, crate::invoice_repository::row_dao::ws_lock_enrolled()).await?;
+    let state = string(&c.data["state"])?;
+    let reason = line(&c.data["reason"], 3, 500)?;
+    let minutes = integer(&c.data["minutes"])?;
+    let duration = (end.as_microsecond() - start.as_microsecond() + 59_999_999) / 60_000_000;
+    if !matches!(state, "absent" | "attended")
+        || minutes < 0
+        || i64::from(minutes) > duration
+        || (state == "absent" && minutes != 0)
+    {
+        return Err(BAD);
+    }
+    serial(db, format!("attendance:{session}:{user}")).await?;
+    let old = AttendanceSnapshot::read(wire_read_dao::snapshot(db, &user, &session).await?)?;
+    if old.version.unwrap_or_default() != c.expected {
+        return Err(STALE);
+    }
+    if cert_dao::active(db, &user).await? {
+        return Err(BAD);
+    }
+    state_dao::attendance(
+        db,
+        &session,
+        &user,
+        old.audit()?,
+        json!({"state":state,"minutes":minutes}).to_string(),
+        reason,
+    )
+    .await?;
+    let notice = old.changed(state, minutes).then_some(Notice::Attendance {
+        session: &session,
+        learner: &user,
+    });
+    if let Some(notice) = notice {
+        notice.arm(db, c.run).await?;
+    }
+    let milestone = crate::invoice_repository::course_hooks::Milestone::Attendance
+        .arm(db, true)
+        .await?;
+    if let Some(previous_state) = old.state.as_deref() {
+        let prior_register = old.register_status.as_deref();
+        let register =
+            attendance_register_status(previous_state, prior_register, state, prior_register);
+        if !wire_read_dao::update(
+            db,
+            wire_read_dao::UpdateArgs {
+                state,
+                minutes,
+                register,
+                user: &user,
+                session: &session,
+                next: next_version(c.expected)?,
+                expected: c.expected,
+                now: &jiff::Timestamp::now().to_string(),
+            },
+        )
+        .await?
+        {
+            return Err(STALE);
+        }
+    } else {
+        crate::invoice_repository::insert_dao::ws_edit_attendance(
+            &mut *db, &session, &user, state, minutes,
+        )
+        .await?;
+    }
+    milestone.finish(db, &session).await?;
+    if let Some(notice) = notice {
+        notice.emit(db, &session).await?;
+    }
+    Ok(Some(session))
+}
+pub(super) async fn certificate(db: &mut PgConnection, c: &Change<'_>) -> Result<Option<String>> {
+    if c.kind == "completion_revoke" {
+        require(c.has("staff"))?;
+        let target = key(&c.data["id"])?;
+        let reason = line(&c.data["reason"], 3, 500)?;
+        let user = crate::invoice_repository::projection_dao::ws_edit_cert_for_id(&target)
+            .scalar_optional::<String>(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+        serial(db, format!("completion:{}:{user}", c.run)).await?;
+        let notice = Notice::CompletionRevoked(&target);
+        notice.arm(db, c.run).await?;
+        let milestone = crate::invoice_repository::course_hooks::Milestone::Completion
+            .arm(db, true)
+            .await?;
+        if !wire_read_dao::revoke(db, &target, reason).await? {
+            return Err(BAD);
+        }
+        milestone.finish(db, &target).await?;
+        notice.emit(db, &target).await?;
+        audit(
+            db,
+            "course.completion_revoked",
+            &target,
+            json!({"course_run_id":c.run,"reason":reason}),
+        )
+        .await?;
+        return Ok(Some(target));
+    }
+    require(c.has("learner"))?;
+    let status = super::super::super::progress::completion_status(db, c.run).await?;
+    if status["state"] != "ready" {
+        return Err(BAD);
+    }
+    let name: String = crate::invoice_repository::projection_dao::ws_writer_by_display_name()
+        .scalar_one(&mut *db)
+        .await?;
+    let attendance = wire_read_dao::minutes(db).await?;
+    let minutes = attendance
+        .into_iter()
+        .reduce(|total, minutes| total + minutes);
+    let mut facts = json!({"participant":name,"course":c.scope["title"],"time_zone":c.scope["time_zone"],"starts_at":c.scope["starts_at"],"ends_at":c.scope["ends_at"],"verified_minutes":minutes,"quiz_passed":!status["quiz_version"].is_null(),"quiz_version":status["quiz_version"]});
+    let policy = &status["policy"];
+    if !policy.is_null() {
+        facts["completion_policy_version"] = policy["version"].clone();
+        facts["attendance_percent"] = policy["attendance_percent"].clone();
+        for name in ["assignment", "competency"] {
+            let x = &policy[name]["exception"];
+            facts[format!("{name}_exception_revision")] = if flag(x, "accepted") {
+                x["revision"].clone()
+            } else {
+                Value::Null
+            };
+        }
+    }
+    if !c.has("internal") {
+        Notice::CompletionIssued.arm(db, c.run).await?;
+    }
+    let milestone = crate::invoice_repository::course_hooks::Milestone::Completion
+        .arm(db, true)
+        .await?;
+    let brand = if c.has("internal") {
+        None
+    } else {
+        completion_pdf_brand(db).await?
+    };
+    let target = wire_read_dao::create_certificate(db, c.run, facts.to_string(), brand).await?;
+    milestone.finish(db, &target).await?;
+    if !c.has("internal") {
+        Notice::CompletionIssued.emit(db, &target).await?;
+    }
+    Ok(Some(target))
+}

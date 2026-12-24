@@ -342,7 +342,6 @@ mod scope {
             .take()
     }
 }
-#[path = "planner_blocks/windows.rs"]
 mod windows;
 mod write {
     use crate::commands::{Commands, member, path, scalar_field, uid};

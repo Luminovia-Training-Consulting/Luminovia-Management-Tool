@@ -68,9 +68,12 @@ mod tests {
     use super::*;
 
     const BASE: &str = include_str!("../../../../../deploy/hostinger/selfhost/compose.yml");
-    const RELAY: &str = include_str!("../../../../../backend/src/bin/maintenance/native-relay.yml");
-    const HEALTH: &str =
-        include_str!("../../../../../backend/src/bin/maintenance/native-health.yml");
+    const RELAY: &str = include_str!(
+        "../../../../../backend/crates/luminovia-ops/src/maintenance/native-relay.yml"
+    );
+    const HEALTH: &str = include_str!(
+        "../../../../../backend/crates/luminovia-ops/src/maintenance/native-health.yml"
+    );
 
     #[test]
     fn native_profile_rejects_an_aliased_mount_and_a_changed_source() {

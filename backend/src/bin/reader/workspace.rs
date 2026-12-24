@@ -235,7 +235,6 @@ mod activity {
         assert!(sql.contains("LIMIT 1 OFFSET 2"));
     }
 }
-#[path = "workspace/detail.rs"]
 mod detail;
 mod files {
     use crate::commands::uid;
@@ -555,9 +554,7 @@ mod files {
         assert!(sql.contains(r#""f"."internal" IS NOT FALSE"#));
     }
 }
-#[path = "workspace/scope.rs"]
 mod scope;
-#[path = "workspace/write.rs"]
 mod write;
 
 pub(super) use write::commands;

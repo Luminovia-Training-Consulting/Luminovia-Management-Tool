@@ -1,7 +1,6 @@
 use super::Projection;
 use crate::commands::{path, setting, setting_uuid, uid};
 use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
-#[path = "learning_scan/service.rs"]
 mod service;
 pub(super) use service::service_views;
 pub(super) const PROJECTIONS: &[Projection] = &[

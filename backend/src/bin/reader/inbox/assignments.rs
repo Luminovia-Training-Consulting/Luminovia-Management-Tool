@@ -80,7 +80,6 @@ mod credentials {
         }
     }
 }
-#[path = "assignments/jobs.rs"]
 mod jobs;
 mod offers {
     //! Offer notifications and their candidate schedule and requirement facts.

@@ -1,0 +1,188 @@
+use super::snapshot_dao as dao;
+use super::*;
+use md5::{Digest, Md5};
+
+pub(super) fn digest(data: &[u8]) -> String {
+    super::super::request_keys::fingerprint(data)
+}
+
+// Existing plans fingerprint the concatenation of the hexadecimal row
+// fingerprints. Feed those bytes directly, without allocating a second copy.
+pub(super) fn digest_list(rows: &[String]) -> String {
+    let mut hash = Md5::new();
+    for row in rows {
+        hash.update(row.as_bytes());
+    }
+    luminovia_domain::hex::encode_lower(hash.finalize().as_slice())
+}
+
+/// Only use for sources that already have a stable canonical order.
+async fn ordered(db: &mut PgConnection, owner: Option<&str>) -> Result<(usize, String)> {
+    let mut rows = dao::ordered(db, owner);
+    let mut count = 0;
+    let mut hash = Md5::new();
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        if count >= LIMIT {
+            return Err(ReadError::TooLarge);
+        }
+        let value: &str = row.try_get(0)?;
+        if owner.is_some() {
+            hash.update(digest(value.as_bytes()).as_bytes());
+        } else {
+            hash.update(value.as_bytes());
+        }
+        count += 1;
+    }
+    Ok((
+        count,
+        luminovia_domain::hex::encode_lower(hash.finalize().as_slice()),
+    ))
+}
+
+pub(super) async fn audit(db: &mut PgConnection) -> Result<(usize, String)> {
+    ordered(db, None).await
+}
+pub(super) async fn owned_rooms(db: &mut PgConnection, owner: &str) -> Result<(usize, String)> {
+    ordered(db, Some(owner)).await
+}
+
+/// Restrict each reference check independently. Labels stay in Rust, and
+/// each matching row returns only the index of its check, never row contents.
+async fn references(
+    db: &mut PgConnection,
+    checks: &mut Vec<(String, selection_dao::Check)>,
+    blockers: &mut Vec<Value>,
+) -> Result<()> {
+    if checks.is_empty() {
+        return Ok(());
+    }
+    let mut counts = vec![0usize; checks.len()];
+    let mut stream = selection_dao::hits(db, checks);
+    while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        let n = counts.get_mut(row? as usize).ok_or(INVALID)?;
+        *n += 1;
+        if *n > LIMIT {
+            return Err(ReadError::TooLarge);
+        }
+    }
+    for ((kind, _), count) in checks.drain(..).zip(counts) {
+        if count > 0 {
+            blockers.push(json!({"code":"referenced","kind":kind,"count":count}));
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn review(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> Result<Value> {
+    review_with(db, cat, s, false, false).await
+}
+pub(super) async fn review_other(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> Result<Value> {
+    review_with(db, cat, s, true, false).await
+}
+pub(super) async fn review_remaining(
+    db: &mut PgConnection,
+    cat: &Catalog,
+    s: &Scope,
+) -> Result<Value> {
+    review_with(db, cat, s, false, true).await
+}
+async fn review_with(
+    db: &mut PgConnection,
+    cat: &Catalog,
+    s: &Scope,
+    other: bool,
+    extra: bool,
+) -> Result<Value> {
+    let mut counts = json!({});
+    let mut hashes = json!({});
+    let mut blockers = Vec::new();
+    let mut total = 0usize;
+    let mut deliveries = 0;
+    // Resolve privileges in a single statement, keeping the scope's order.
+    let names = s.0.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>();
+    for name in &names {
+        catalog::table(name)?;
+    }
+    let privileges = dao::privileges(db, &names).await?;
+    if privileges.len() != names.len() {
+        return Err(INVALID);
+    }
+    for ((t, p), (oid, raw)) in s.0.iter().zip(privileges) {
+        let mode = if other {
+            selection_dao::Review::Other
+        } else if extra {
+            selection_dao::Review::Restricted
+        } else {
+            selection_dao::Review::Direct
+        };
+        let mut digests = Vec::new();
+        // Stream long text one row at a time. PostgreSQL's
+        // canonical jsonb text preserves numeric scale and original timestamp types.
+        // Extra platform relations grant only identifiers and a row digest.
+        // Never fetch integration secrets or other protected row contents.
+        let keys = extra && remaining::projection(t).is_some();
+        let raw = raw && !keys;
+        {
+            let mut rows = mode.digest_rows(db, t, p, oid, raw, LIMIT - total)?;
+            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+                let row = row?;
+                total += 1;
+                if total > LIMIT {
+                    return Err(ReadError::TooLarge);
+                }
+                let state: Option<&str> = row.try_get(1)?;
+                if matches!(state, Some("leased" | "sending" | "uncertain")) {
+                    deliveries += 1;
+                }
+                let canonical: &str = row.try_get(0)?;
+                digests.push(if raw {
+                    digest(canonical.as_bytes())
+                } else {
+                    canonical.to_owned()
+                });
+            }
+        }
+        digests.sort_unstable();
+        counts[t] = json!(digests.len());
+        hashes[t] = json!(digest_list(&digests));
+        if digests.is_empty() {
+            continue;
+        }
+        // A retained binding protects the whole version history, even
+        // when an older version has no inbound reference of its own.
+        let mut checks = Vec::new();
+        if let Some(check) = mode.retained(t, p)? {
+            checks.push(("retained_contract".to_owned(), check));
+        }
+        for fk in cat.references(t) {
+            catalog::table(&fk.child)?;
+            // Only the exact room ownership FK is released by the worker.
+            if other && t == "public.profiles" && fk.chat_owner() {
+                continue;
+            }
+            let check = mode.reference(t, p, fk, s.selector(&fk.child))?;
+            checks.push((fk.child.clone(), check));
+            if checks.len() >= 12
+                || checks.iter().map(|(_, q)| q.weight).sum::<usize>() >= 128 * 1024
+            {
+                references(db, &mut checks, &mut blockers).await?;
+            }
+        }
+        references(db, &mut checks, &mut blockers).await?;
+    }
+    if deliveries > 0 {
+        blockers.push(
+            json!({"code":"referenced","kind":"pending_external_deliveries","count":deliveries}),
+        );
+    }
+    let entries: Vec<_> =
+        s.0.iter()
+            .map(|(table, predicate)| json!({"table":table,"predicate":predicate}))
+            .collect();
+    let value = json!({"scope":entries,"counts":counts,"hashes":hashes,"blockers":blockers});
+    if value.to_string().len() > BYTES {
+        return Err(ReadError::TooLarge);
+    }
+    Ok(value)
+}

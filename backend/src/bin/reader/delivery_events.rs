@@ -9,7 +9,7 @@ const PUSH_PINS: &[&str] = &[
 ];
 const WEBHOOK_PINS: &[&str] = &["54a5bad0f18eb4f8900776d56ee3a8992501618cf8529e46bfb1bf786cc2162f"];
 
-include!("../maintenance/auth_events/policy.rs");
+include!("../../../crates/luminovia-ops/src/maintenance/auth_events/policy.rs");
 
 pub(super) fn install(out: &mut impl Write, login: &str, push: bool) -> io::Result<()> {
     let (name, table, view, role, grantee, argument, states) = if push {

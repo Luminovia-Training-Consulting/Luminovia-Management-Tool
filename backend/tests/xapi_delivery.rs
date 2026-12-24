@@ -1,6 +1,6 @@
 //! Exercise the operator's native transport, including its process exit status.
 //! All traffic is confined to a disposable loopback learner record store.
-#![cfg(all(unix, feature = "finance-db"))]
+#![cfg(unix)]
 
 use axum::{
     Router,

@@ -697,7 +697,6 @@ mod earning {
         }
     }
 }
-#[path = "access/staff.rs"]
 mod staff;
 
 fn permission(name: &'static str) -> Expr {
@@ -724,7 +723,6 @@ fn assignment(claim: Expr) -> SelectStatement {
         .take()
 }
 
-#[path = "access/forecast.rs"]
 mod forecast;
 
 pub(super) const GATE: &str = "dashboard_reader";

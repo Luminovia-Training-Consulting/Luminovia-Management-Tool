@@ -507,7 +507,7 @@ mod standalone {
             "migration-history",
             &[],
         )?;
-        let templates = root.join("backend/src/bin/maintenance");
+        let templates = root.join("backend/crates/luminovia-ops/src/maintenance");
         let file = |p: &Path| fs::read_to_string(p).map_err(|_| "missing standalone template");
         let inputs = [
             file(&here.join("compose.yml"))?,

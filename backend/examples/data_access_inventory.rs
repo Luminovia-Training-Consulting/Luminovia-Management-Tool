@@ -316,7 +316,8 @@ mod tests {
 
     #[test]
     fn migrated_modules_only_execute_queries_in_daos() -> io::Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/invoice_repository");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("crates/luminovia-db/src/invoice_repository");
         let mut files = 0;
         let mut inspect = |path: &Path, source: &str| {
             let name = path.file_name().unwrap().to_str().unwrap();
@@ -452,26 +453,74 @@ mod tests {
                 visit(&root.join(module), &root, &mut inspect)?;
             }
         }
-        let binaries = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
-        for name in [
-            "academy_operator/mod.rs",
-            "academy_operator/access.rs",
-            "academy_operator/licence.rs",
-            "academy_operator/first_profile.rs",
-            "academy_operator/administrator.rs",
-            "academy_operator/status.rs",
-            "maintenance/alerts/mod.rs",
-            "calendar/direct.rs",
-            "maintenance/mod.rs",
-            "maintenance/auth_events/mod.rs",
-            "maintenance/push.rs",
-            "maintenance/chat.rs",
-            "maintenance/publication/mod.rs",
-            "maintenance/publication/course.rs",
-            "maintenance/publication/matching.rs",
-            "maintenance/publication/job.rs",
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for (name, rel) in [
+            (
+                "academy_operator/mod.rs",
+                "crates/luminovia-ops/src/academy_operator/mod.rs",
+            ),
+            (
+                "academy_operator/access.rs",
+                "crates/luminovia-ops/src/academy_operator/access.rs",
+            ),
+            (
+                "academy_operator/licence.rs",
+                "crates/luminovia-ops/src/academy_operator/licence.rs",
+            ),
+            (
+                "academy_operator/first_profile.rs",
+                "crates/luminovia-ops/src/academy_operator/first_profile.rs",
+            ),
+            (
+                "academy_operator/administrator.rs",
+                "crates/luminovia-ops/src/academy_operator/administrator.rs",
+            ),
+            (
+                "academy_operator/status.rs",
+                "crates/luminovia-ops/src/academy_operator/status.rs",
+            ),
+            (
+                "maintenance/alerts/mod.rs",
+                "crates/luminovia-ops/src/maintenance/alerts/mod.rs",
+            ),
+            (
+                "calendar/direct.rs",
+                "crates/luminovia-api/src/calendar/direct.rs",
+            ),
+            (
+                "maintenance/mod.rs",
+                "crates/luminovia-ops/src/maintenance/mod.rs",
+            ),
+            (
+                "maintenance/auth_events/mod.rs",
+                "crates/luminovia-ops/src/maintenance/auth_events/mod.rs",
+            ),
+            (
+                "maintenance/push.rs",
+                "crates/luminovia-ops/src/maintenance/push.rs",
+            ),
+            (
+                "maintenance/chat.rs",
+                "crates/luminovia-ops/src/maintenance/chat.rs",
+            ),
+            (
+                "maintenance/publication/mod.rs",
+                "crates/luminovia-ops/src/maintenance/publication/mod.rs",
+            ),
+            (
+                "maintenance/publication/course.rs",
+                "crates/luminovia-ops/src/maintenance/publication/course.rs",
+            ),
+            (
+                "maintenance/publication/matching.rs",
+                "crates/luminovia-ops/src/maintenance/publication/matching.rs",
+            ),
+            (
+                "maintenance/publication/job.rs",
+                "crates/luminovia-ops/src/maintenance/publication/job.rs",
+            ),
         ] {
-            inspect(Path::new(name), &fs::read_to_string(binaries.join(name))?)?;
+            inspect(Path::new(name), &fs::read_to_string(manifest.join(rel))?)?;
         }
         inspect(
             Path::new("exam_papers.rs"),
@@ -508,7 +557,8 @@ mod tests {
 
     #[test]
     fn all_job_queries_are_bound_and_executed_by_daos() -> io::Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/invoice_repository");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("crates/luminovia-db/src/invoice_repository");
         let mut inspect = |path: &Path, source: &str| {
             let name = path.file_name().unwrap().to_string_lossy();
             let counts = markers(source);
@@ -620,8 +670,8 @@ mod tests {
 
     #[test]
     fn fixed_transaction_operations_stay_closed_and_scoped() -> io::Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let source = fs::read_to_string(root.join("transaction_dao.rs"))?;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let source = fs::read_to_string(root.join("crates/luminovia-db/src/transaction_dao.rs"))?;
         let implementation = source.split("#[cfg(test)]").next().unwrap();
         let (locks, profiles) = implementation.split_once("pub enum Profile").unwrap();
         assert_eq!(locks.matches("Self::").count(), 9);
@@ -648,12 +698,27 @@ mod tests {
             assert!(!implementation.contains(token), "{token}");
         }
         for (file, operation) in [
-            ("bin/academy_operator/session_dao.rs", "AcademyInstallation"),
-            ("bin/academy_operator/session_dao.rs", "AcademyUsers"),
-            ("bin/maintenance/alerts/dao.rs", "CourseAlerts"),
-            ("bin/maintenance/dao.rs", "Maintenance"),
-            ("bin/maintenance/publication/dao.rs", "Publication"),
-            ("bin/maintenance/auth_events/dao.rs", "AuthEvents"),
+            (
+                "crates/luminovia-ops/src/academy_operator/session_dao.rs",
+                "AcademyInstallation",
+            ),
+            (
+                "crates/luminovia-ops/src/academy_operator/session_dao.rs",
+                "AcademyUsers",
+            ),
+            (
+                "crates/luminovia-ops/src/maintenance/alerts/dao.rs",
+                "CourseAlerts",
+            ),
+            ("crates/luminovia-ops/src/maintenance/dao.rs", "Maintenance"),
+            (
+                "crates/luminovia-ops/src/maintenance/publication/dao.rs",
+                "Publication",
+            ),
+            (
+                "crates/luminovia-ops/src/maintenance/auth_events/dao.rs",
+                "AuthEvents",
+            ),
         ] {
             let code = fs::read_to_string(root.join(file))?;
             assert_eq!(
@@ -668,19 +733,55 @@ mod tests {
 
     #[test]
     fn binary_dao_exceptions_are_bounded() -> io::Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
-        for (file, ceiling) in [
-            ("calendar/dao.rs", 0),
-            ("worker/dispatch/role_dao.rs", 0),
-            ("academy_operator/session_dao.rs", 0),
-            ("academy_operator/status_dao.rs", 0),
-            ("maintenance/dao.rs", 0),
-            ("maintenance/auth_events/dao.rs", 0),
-            ("maintenance/alerts/dao.rs", 0),
-            ("maintenance/publication/dao.rs", 0),
-            ("maintenance/push/dao.rs", 0),
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for (file, rel, ceiling) in [
+            (
+                "calendar/dao.rs",
+                "crates/luminovia-api/src/calendar/dao.rs",
+                0,
+            ),
+            (
+                "worker/dispatch/role_dao.rs",
+                "crates/luminovia-workers/src/worker/dispatch/role_dao.rs",
+                0,
+            ),
+            (
+                "academy_operator/session_dao.rs",
+                "crates/luminovia-ops/src/academy_operator/session_dao.rs",
+                0,
+            ),
+            (
+                "academy_operator/status_dao.rs",
+                "crates/luminovia-ops/src/academy_operator/status_dao.rs",
+                0,
+            ),
+            (
+                "maintenance/dao.rs",
+                "crates/luminovia-ops/src/maintenance/dao.rs",
+                0,
+            ),
+            (
+                "maintenance/auth_events/dao.rs",
+                "crates/luminovia-ops/src/maintenance/auth_events/dao.rs",
+                0,
+            ),
+            (
+                "maintenance/alerts/dao.rs",
+                "crates/luminovia-ops/src/maintenance/alerts/dao.rs",
+                0,
+            ),
+            (
+                "maintenance/publication/dao.rs",
+                "crates/luminovia-ops/src/maintenance/publication/dao.rs",
+                0,
+            ),
+            (
+                "maintenance/push/dao.rs",
+                "crates/luminovia-ops/src/maintenance/push/dao.rs",
+                0,
+            ),
         ] {
-            let source = fs::read_to_string(root.join(file))?;
+            let source = fs::read_to_string(root.join(rel))?;
             let calls = markers(&source);
             assert!(calls.queries - calls.bound_statements <= ceiling, "{file}");
             assert_eq!(calls.asserted + calls.raw, 0, "{file}");
@@ -693,7 +794,8 @@ mod tests {
 
     #[test]
     fn builder_daos_reject_inline_fragments_and_track_legacy_calls() -> io::Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/invoice_repository");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("crates/luminovia-db/src/invoice_repository");
         for (file, remaining) in [
             ("jobs/changes/dao.rs", 0),
             ("jobs/discovery/dao.rs", 0),
@@ -1290,7 +1392,8 @@ mod tests {
 
     #[test]
     fn repository_session_and_lock_calls_use_builders() -> io::Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/invoice_repository");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("crates/luminovia-db/src/invoice_repository");
         visit(&root, &root, &mut |path, source| {
             let folded = source
                 .split_whitespace()
@@ -1313,7 +1416,7 @@ mod tests {
 
     #[test]
     fn dynamic_sql_requires_explicit_review() -> io::Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/luminovia-db/src");
         visit(&root, &root, &mut |path, source| {
             let path = path.to_string_lossy().replace('\\', "/");
             let limits = match path.strip_prefix("invoice_repository/").unwrap_or("") {

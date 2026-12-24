@@ -158,7 +158,6 @@ mod content {
             .take()
     }
 }
-#[path = "learning_files/lock.rs"]
 mod lock;
 mod resources {
     use crate::commands::uid;

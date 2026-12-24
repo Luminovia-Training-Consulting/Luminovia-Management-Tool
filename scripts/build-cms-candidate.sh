@@ -29,8 +29,8 @@ git diff --exit-code --quiet HEAD -- .
 rustup toolchain install 1.100.1 --profile minimal --no-self-update
 export RUSTUP_TOOLCHAIN=1.100.1
 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo run --locked --manifest-path backend/Cargo.toml \
-  --features release-pack --bin luminovia-package -- \
-  --package-release --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/cms-release"
+  --bin luminovia-ci -- package-release \
+  --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/cms-release"
 git diff --exit-code --quiet HEAD -- .
 (
   cd "$RUNNER_TEMP/cms-release"

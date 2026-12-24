@@ -170,7 +170,6 @@ mod identity {
         Expr::SubQuery(None, Box::new(query.into()))
     }
 }
-#[path = "pricing/jobs.rs"]
 mod jobs;
 mod visibility {
     //! Pricing facts and write eligibility projections.

@@ -338,7 +338,6 @@ mod export {
         }
     }
 }
-#[path = "catalogue_courses/library.rs"]
 mod library;
 mod selected {
     //! Catalogue facts scoped to the currently selected course or template.

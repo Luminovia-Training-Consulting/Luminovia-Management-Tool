@@ -329,10 +329,14 @@ async fn h5p_download_retries_transient_errors_and_rejects_permanent_or_oversize
 #[test]
 fn h5p_serve_rust_binary_preserves_headers_routing_and_bounded_streaming() {
     let root = repo_root();
-    let h5p_main = fs::read_to_string(root.join("backend/src/bin/luminovia-h5p.rs")).unwrap();
-    let policy = fs::read_to_string(root.join("backend/src/bin/h5p/policy.rs")).unwrap();
-    let stream = fs::read_to_string(root.join("backend/src/bin/h5p/stream.rs")).unwrap();
-    let routing = fs::read_to_string(root.join("backend/src/bin/h5p/routing.rs")).unwrap();
+    let h5p_main =
+        fs::read_to_string(root.join("backend/crates/luminovia-h5p/src/main.rs")).unwrap();
+    let policy =
+        fs::read_to_string(root.join("backend/crates/luminovia-h5p/src/policy.rs")).unwrap();
+    let stream =
+        fs::read_to_string(root.join("backend/crates/luminovia-h5p/src/stream.rs")).unwrap();
+    let routing =
+        fs::read_to_string(root.join("backend/crates/luminovia-h5p/src/routing.rs")).unwrap();
 
     assert!(h5p_main.contains("stream::body(file, size)"));
     assert!(h5p_main.contains("routing::route("));
@@ -903,10 +907,13 @@ fn supabase_rls_policies_wrap_auth_helpers_for_initplan() -> Result<(), Box<dyn 
 fn dba_index_emitter_and_hot_daos_enforce_concurrent_and_initplan()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = repo_root();
-    let maintenance_mod = fs::read_to_string(root.join("backend/src/bin/maintenance/mod.rs"))?;
+    let maintenance_mod =
+        fs::read_to_string(root.join("backend/crates/luminovia-ops/src/maintenance/mod.rs"))?;
     let maintenance_bin =
-        fs::read_to_string(root.join("backend/src/bin/luminovia-maintenance.rs"))?;
-    let emitter = fs::read_to_string(root.join("backend/src/bin/maintenance/dba_indexes_dao.rs"))?;
+        fs::read_to_string(root.join("backend/crates/luminovia-ops/src/maintenance_bin.rs"))?;
+    let emitter = fs::read_to_string(
+        root.join("backend/crates/luminovia-ops/src/maintenance/dba_indexes_dao.rs"),
+    )?;
     let emitter_impl = emitter.split("#[cfg(test)]").next().unwrap_or(&emitter);
 
     assert!(maintenance_mod.contains("pub(crate) mod dba_indexes_dao;"));
@@ -966,21 +973,21 @@ fn dba_index_emitter_and_hot_daos_enforce_concurrent_and_initplan()
     }
 
     let hot_daos = [
-        "backend/src/invoice_repository/access/dao.rs",
-        "backend/src/invoice_repository/catalogue/directory/wire_read_dao.rs",
-        "backend/src/invoice_repository/catalogue/settings/wire_read_dao.rs",
-        "backend/src/invoice_repository/catalogue/account/wire_read_dao.rs",
-        "backend/src/invoice_repository/profiles/dao.rs",
-        "backend/src/invoice_repository/people/dao.rs",
-        "backend/src/invoice_repository/preferences/statement/wire_read_dao.rs",
-        "backend/src/invoice_repository/preferences/invitations/wire_read_dao.rs",
-        "backend/src/invoice_repository/coursework/scope_dao.rs",
-        "backend/src/invoice_repository/coursework/actions/dao.rs",
-        "backend/src/invoice_repository/topics/dao.rs",
-        "backend/src/invoice_repository/topics/groups/dao.rs",
-        "backend/src/invoice_repository/topics/invitations/dao.rs",
-        "backend/src/invoice_repository/pathways/portfolio/wire_read_dao.rs",
-        "backend/src/invoice_repository/row_dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/access/dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/catalogue/directory/wire_read_dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/catalogue/settings/wire_read_dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/catalogue/account/wire_read_dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/profiles/dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/people/dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/preferences/statement/wire_read_dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/preferences/invitations/wire_read_dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/coursework/scope_dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/coursework/actions/dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/topics/dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/topics/groups/dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/topics/invitations/dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/pathways/portfolio/wire_read_dao.rs",
+        "backend/crates/luminovia-db/src/invoice_repository/row_dao.rs",
     ];
     for rel in hot_daos {
         let src = fs::read_to_string(root.join(rel))?;

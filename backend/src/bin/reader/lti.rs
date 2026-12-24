@@ -51,7 +51,6 @@ pub(super) fn session(out: &mut impl Write) -> io::Result<()> {
     )?;
     writeln!(out, r"\endif")
 }
-#[path = "lti/views.rs"]
 mod views;
 mod write {
     use crate::commands::{Commands, scalar_field, uid};
