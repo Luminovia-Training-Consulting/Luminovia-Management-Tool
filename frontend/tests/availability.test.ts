@@ -9,7 +9,7 @@ import {
   sharedAvailabilityEntrySchema,
   summarizeAvailability,
 } from '../app/lib/availability'
-import { clearQueryCache } from '../app/lib/query-cache'
+import { clearPortalQueries } from '../app/lib/query-client'
 
 const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
 const entryId = '02cf61e1-98ab-41e0-b2ab-4bd33c59bc55'
@@ -49,7 +49,7 @@ function makeFixture(data: unknown) {
 }
 
 beforeEach(() => {
-  clearQueryCache()
+  clearPortalQueries()
 })
 
 describe('availability schemas', () => {

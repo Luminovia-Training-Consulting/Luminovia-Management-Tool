@@ -25,7 +25,7 @@ import { adminFailure, type AdminContext } from '~/lib/admin'
 import { taskScope } from '~/lib/closeout'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import { scopedRpc, type ScopedRpc } from '~/lib/scoped-rpc'
 import {
   bulkUpdateWorkTaskState,
@@ -267,7 +267,7 @@ async function executeBulkState(targets: WorkTaskItem[], nextState: WorkTaskStat
       nextState,
     )
     if (controller.signal.aborted) return
-    invalidateDomainCache('dashboard', 'workbench', 'tasks')
+    invalidateDomainQueries('dashboard', 'workbench', 'tasks')
     clearSelection()
     notice.value = `${updated} Aufgabe(n) auf „${stateLabels[nextState]}“ gesetzt.`
     await loadTasks(false)
@@ -339,7 +339,7 @@ async function submitTask() {
       },
     })
     if (controller.signal.aborted) return
-    invalidateDomainCache('dashboard', 'workbench', 'tasks')
+    invalidateDomainQueries('dashboard', 'workbench', 'tasks')
     editorOpen.value = false
     notice.value = existing ? 'Aufgabe aktualisiert.' : 'Aufgabe angelegt.'
     await loadTasks(false)

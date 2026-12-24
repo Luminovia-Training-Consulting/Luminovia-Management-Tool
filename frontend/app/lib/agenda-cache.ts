@@ -1,34 +1,30 @@
+import type { Query, QueryKey } from '@tanstack/vue-query'
 import type { Appointment } from './agenda'
 import { monthDays } from './agenda-display'
 import { agendaRange } from './agenda-tools'
-import { onClearQueryCache, onInvalidateDomainCache, SWR_STALE_WINDOW_MS } from './query-cache'
+import {
+  DEFAULT_QUERY_GC_MS,
+  SWR_STALE_WINDOW_MS,
+  invalidatePortalQueries,
+  invalidatePortalQueriesForUser,
+  portalQueryClient,
+  portalQueryKey,
+  registerPortalDomainInvalidationHook,
+  removePortalQuery,
+  setPortalQueryData,
+} from './query-client'
 import { accessDenied } from './scoped-rpc'
-import { readStorageJson, removeStorage, writeStorageJson } from './storage'
 
 export type AgendaScope = 'personal' | 'courses'
 export type AgendaSourceName = 'personal' | 'assignments' | 'courses' | 'events'
 export type AgendaCacheState = 'fresh' | 'stale' | 'miss'
-
-export interface AgendaSourceEntry {
-  rows: Appointment[]
-  fetchedAt: number
-}
-
-export interface AgendaMonthBucket {
-  version: number
-  actor: string
-  scope: AgendaScope
-  zone: string
-  month: string
-  lastUsedAt: number
-  sources: Partial<Record<AgendaSourceName, AgendaSourceEntry>>
-}
 
 export interface AgendaBucketKeyParams {
   actor: string
   scope: AgendaScope
   zone: string
   month: string
+  permKey?: string
 }
 
 export interface AgendaSourceKeyParams extends AgendaBucketKeyParams {
@@ -41,116 +37,19 @@ export interface AgendaCacheSnapshot {
   fetchedAt?: number
 }
 
-interface AgendaIndexEntry {
-  id: string
-  storageKey: string
-  lastUsedAt: number
+export interface LoadAgendaSourceOptions extends AgendaSourceKeyParams {
+  loader: (signal: AbortSignal) => Promise<Appointment[]>
+  ttlMs?: number
+  staleWindowMs?: number
+  force?: boolean
+  background?: boolean
+  signal?: AbortSignal
 }
 
-interface AgendaInflightEntry {
-  epoch: number
-  invalidated: boolean
-  background: boolean
-  controller: AbortController
-  waiters: number
-  settled: boolean
-  promise: Promise<Appointment[]>
-}
-
-export const AGENDA_MAX_MONTHS = 8
 export const AGENDA_FRESH_TTL_MS = 30_000
 export const AGENDA_STALE_WINDOW_MS = SWR_STALE_WINDOW_MS
-export const AGENDA_STORAGE_PREFIX = 'luminovia:agenda-cache:v1:'
-export const AGENDA_STORAGE_INDEX_KEY = `${AGENDA_STORAGE_PREFIX}index`
 
-const CACHE_VERSION = 1
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
-const VALID_SCOPES = new Set<string>(['personal', 'courses'])
-const VALID_SOURCES = new Set<string>(['personal', 'assignments', 'courses', 'events'])
-
-const buckets = new Map<string, AgendaMonthBucket>()
-const inflight = new Map<string, AgendaInflightEntry>()
-const persistedKeys = new Map<string, string>()
-
-let hydrated = false
-let cacheEpoch = 0
-
-function makeBucketId(params: AgendaBucketKeyParams): string {
-  const { actor, scope, zone, month } = params
-  return `${actor.length}:${actor}::${scope}::${zone.length}:${zone}::${month}`
-}
-
-function makeSourceInflightKey(params: AgendaSourceKeyParams): string {
-  return `${makeBucketId(params)}::${params.source}`
-}
-
-function hashKey(input: string): string {
-  let h1 = 0x811c9dc5
-  let h2 = 0x01000193
-  for (let i = 0; i < input.length; i++) {
-    const code = input.charCodeAt(i)
-    h1 ^= code
-    h1 = Math.imul(h1, 0x01000193)
-    h2 ^= code + i
-    h2 = Math.imul(h2, 0x85ebca6b)
-  }
-  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`
-}
-
-function bucketStorageKey(id: string): string {
-  return `${AGENDA_STORAGE_PREFIX}b:${hashKey(id)}`
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isAppointmentLike(value: unknown): value is Appointment {
-  if (!isPlainObject(value)) return false
-  return (
-    typeof value.id === 'string' &&
-    typeof value.start === 'string' &&
-    typeof value.end === 'string' &&
-    typeof value.title === 'string' &&
-    typeof value.description === 'string'
-  )
-}
-
-function isValidSourceEntry(value: unknown): value is AgendaSourceEntry {
-  if (!isPlainObject(value)) return false
-  if (typeof value.fetchedAt !== 'number' || !Number.isFinite(value.fetchedAt)) return false
-  if (!Array.isArray(value.rows)) return false
-  return value.rows.every(isAppointmentLike)
-}
-
-function isValidBucket(value: unknown): value is AgendaMonthBucket {
-  if (!isPlainObject(value)) return false
-  if (value.version !== CACHE_VERSION) return false
-  if (typeof value.actor !== 'string' || !value.actor) return false
-  if (typeof value.scope !== 'string' || !VALID_SCOPES.has(value.scope)) return false
-  if (typeof value.zone !== 'string' || !value.zone) return false
-  if (typeof value.month !== 'string' || !MONTH_PATTERN.test(value.month)) return false
-  if (typeof value.lastUsedAt !== 'number' || !Number.isFinite(value.lastUsedAt)) return false
-  if (!isPlainObject(value.sources)) return false
-  for (const [source, entry] of Object.entries(value.sources)) {
-    if (!VALID_SOURCES.has(source)) return false
-    if (entry !== undefined && !isValidSourceEntry(entry)) return false
-  }
-  return true
-}
-
-function isValidIndex(value: unknown): value is AgendaIndexEntry[] {
-  if (!Array.isArray(value)) return false
-  return value.every(
-    (entry) =>
-      isPlainObject(entry) &&
-      typeof entry.id === 'string' &&
-      typeof entry.storageKey === 'string' &&
-      entry.storageKey.startsWith(`${AGENDA_STORAGE_PREFIX}b:`) &&
-      typeof entry.lastUsedAt === 'number' &&
-      Number.isFinite(entry.lastUsedAt),
-  )
-}
 
 function sourceNamesForScope(scope: AgendaScope): readonly AgendaSourceName[] {
   return scope === 'courses' ? ['courses', 'events'] : ['personal', 'assignments']
@@ -160,126 +59,70 @@ export function agendaSourceNames(scope: AgendaScope): readonly AgendaSourceName
   return sourceNamesForScope(scope)
 }
 
-function persistIndex(): void {
-  const index: AgendaIndexEntry[] = []
-  for (const [id, bucket] of buckets) {
-    const storageKey = persistedKeys.get(id)
-    if (storageKey) {
-      index.push({ id, storageKey, lastUsedAt: bucket.lastUsedAt })
-    }
-  }
-  if (!index.length) {
-    removeStorage(AGENDA_STORAGE_INDEX_KEY, 'session')
-    return
-  }
-  writeStorageJson(AGENDA_STORAGE_INDEX_KEY, index, 'session')
+/** Build a structured in-memory TanStack QueryKey for a single agenda month/source bucket. */
+export function agendaBucketQueryKey(
+  userId: string,
+  permKey: string,
+  scope: AgendaScope,
+  monthKey: string,
+  source: AgendaSourceName,
+  zone?: string,
+): readonly ['portal', string, string, ...unknown[]] {
+  return zone !== undefined
+    ? portalQueryKey(userId, permKey, 'agenda', scope, monthKey, source, zone)
+    : portalQueryKey(userId, permKey, 'agenda', scope, monthKey, source)
 }
 
-function removePersistedBucket(id: string): void {
-  const storageKey = persistedKeys.get(id)
-  if (storageKey) {
-    removeStorage(storageKey, 'session')
-    persistedKeys.delete(id)
-  } else {
-    removeStorage(bucketStorageKey(id), 'session')
-  }
+function keyForParams(params: AgendaSourceKeyParams) {
+  return agendaBucketQueryKey(
+    params.actor,
+    params.permKey ?? '',
+    params.scope,
+    params.month,
+    params.source,
+    params.zone,
+  )
 }
 
-function evictExcessBuckets(limit = AGENDA_MAX_MONTHS): boolean {
-  let evicted = false
-  while (buckets.size > limit) {
-    const oldestId = buckets.keys().next().value
-    if (oldestId === undefined) break
-    buckets.delete(oldestId)
-    removePersistedBucket(oldestId)
-    evicted = true
-  }
-  return evicted
+function isAgendaQueryKey(queryKey: QueryKey): boolean {
+  return Array.isArray(queryKey) && queryKey[0] === 'portal' && queryKey[3] === 'agenda'
 }
 
-function persistBucket(id: string, bucket: AgendaMonthBucket): void {
-  const storageKey = bucketStorageKey(id)
-  if (writeStorageJson(storageKey, bucket, 'session')) {
-    persistedKeys.set(id, storageKey)
-    persistIndex()
-    return
-  }
-  // Handle QuotaExceededError by shedding oldest persisted buckets before giving up.
-  const candidates = [...persistedKeys.entries()].filter(([existingId]) => existingId !== id)
-  for (const [oldestId, oldestKey] of candidates) {
-    removeStorage(oldestKey, 'session')
-    persistedKeys.delete(oldestId)
-    if (writeStorageJson(storageKey, bucket, 'session')) {
-      persistedKeys.set(id, storageKey)
-      persistIndex()
-      return
-    }
-  }
-  persistedKeys.delete(id)
-  persistIndex()
+function isAgendaQuery(query: Query): boolean {
+  return isAgendaQueryKey(query.queryKey)
 }
 
-function ensureHydrated(): void {
-  if (hydrated) return
-  hydrated = true
-  const rawIndex = readStorageJson<unknown>(AGENDA_STORAGE_INDEX_KEY, 'session')
-  if (!isValidIndex(rawIndex)) {
-    removeStorage(AGENDA_STORAGE_INDEX_KEY, 'session')
-    return
-  }
-  const now = Date.now()
-  const maxAge = AGENDA_FRESH_TTL_MS + AGENDA_STALE_WINDOW_MS
-  const loaded: Array<{ id: string; storageKey: string; bucket: AgendaMonthBucket }> = []
-  let dirty = false
-  for (const entry of rawIndex) {
-    const rawBucket = readStorageJson<unknown>(entry.storageKey, 'session')
-    if (!isValidBucket(rawBucket) || makeBucketId(rawBucket) !== entry.id) {
-      removeStorage(entry.storageKey, 'session')
-      dirty = true
-      continue
-    }
-    const freshSources: Partial<Record<AgendaSourceName, AgendaSourceEntry>> = {}
-    let kept = false
-    for (const [name, sourceEntry] of Object.entries(rawBucket.sources) as Array<
-      [AgendaSourceName, AgendaSourceEntry | undefined]
-    >) {
-      if (!sourceEntry) continue
-      if (now - sourceEntry.fetchedAt < maxAge) {
-        freshSources[name] = sourceEntry
-        kept = true
-      } else {
-        dirty = true
-      }
-    }
-    if (!kept) {
-      removeStorage(entry.storageKey, 'session')
-      dirty = true
-      continue
-    }
-    loaded.push({
-      id: entry.id,
-      storageKey: entry.storageKey,
-      bucket: { ...rawBucket, sources: freshSources },
-    })
-  }
-  loaded.sort((a, b) => a.bucket.lastUsedAt - b.bucket.lastUsedAt)
-  for (const item of loaded) {
-    buckets.delete(item.id)
-    buckets.set(item.id, item.bucket)
-    persistedKeys.set(item.id, item.storageKey)
-  }
-  if (evictExcessBuckets() || dirty) {
-    persistIndex()
-  }
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException('Aborted', 'AbortError')
 }
 
-function touchBucket(id: string, bucket: AgendaMonthBucket, now: number): void {
-  bucket.lastUsedAt = now
-  buckets.delete(id)
-  buckets.set(id, bucket)
-  if (persistedKeys.has(id)) {
-    persistIndex()
-  }
+function withCallerSignal<T>(promise: Promise<T>, callerSignal?: AbortSignal): Promise<T> {
+  if (!callerSignal) return promise
+  if (callerSignal.aborted) return Promise.reject(abortReason(callerSignal))
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const onAbort = () => {
+      if (settled) return
+      settled = true
+      callerSignal.removeEventListener('abort', onAbort)
+      reject(abortReason(callerSignal))
+    }
+    callerSignal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        if (settled) return
+        settled = true
+        callerSignal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error) => {
+        if (settled) return
+        settled = true
+        callerSignal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
 }
 
 export function appointmentIdentity(row: Appointment): string {
@@ -341,163 +184,55 @@ export function monthWindowBounds(month: string, zone: string): { start: Date; e
   return agendaRange(days[0]!, days.at(-1)!, zone)
 }
 
+/** Read an in-memory agenda bucket snapshot from `portalQueryClient` without browser storage persistence. */
+export function peekAgendaBucket(
+  queryKey: QueryKey,
+  ttlMs = AGENDA_FRESH_TTL_MS,
+  staleWindowMs = AGENDA_STALE_WINDOW_MS,
+): AgendaCacheSnapshot {
+  const state = portalQueryClient.getQueryState<Appointment[]>(queryKey)
+  if (!state || state.data === undefined || state.dataUpdatedAt <= 0) {
+    return { state: 'miss', rows: [] }
+  }
+  const age = Date.now() - state.dataUpdatedAt
+  if (age >= ttlMs + staleWindowMs) {
+    removePortalQuery(queryKey)
+    return { state: 'miss', rows: [] }
+  }
+  return {
+    state: age < ttlMs ? 'fresh' : 'stale',
+    rows: state.data,
+    fetchedAt: state.dataUpdatedAt,
+  }
+}
+
+export function setAgendaBucket(queryKey: QueryKey, rows: readonly Appointment[]): void {
+  setPortalQueryData<Appointment[]>(queryKey, [...rows])
+}
+
+export function removeAgendaBucket(queryKey: QueryKey): void {
+  removePortalQuery(queryKey)
+}
+
 export function peekAgendaSource(
   params: AgendaSourceKeyParams,
   ttlMs = AGENDA_FRESH_TTL_MS,
   staleWindowMs = AGENDA_STALE_WINDOW_MS,
-  touch = true,
 ): AgendaCacheSnapshot {
-  ensureHydrated()
-  const id = makeBucketId(params)
-  const bucket = buckets.get(id)
-  if (!bucket) return { state: 'miss', rows: [] }
-  if (
-    bucket.actor !== params.actor ||
-    bucket.scope !== params.scope ||
-    bucket.zone !== params.zone ||
-    bucket.month !== params.month
-  ) {
-    return { state: 'miss', rows: [] }
-  }
-  const entry = bucket.sources[params.source]
-  if (!entry) return { state: 'miss', rows: [] }
-  const now = Date.now()
-  const age = now - entry.fetchedAt
-  if (age >= ttlMs + staleWindowMs) {
-    delete bucket.sources[params.source]
-    if (!Object.keys(bucket.sources).length) {
-      buckets.delete(id)
-      removePersistedBucket(id)
-      persistIndex()
-    } else {
-      persistBucket(id, bucket)
-    }
-    return { state: 'miss', rows: [] }
-  }
-  if (touch) touchBucket(id, bucket, now)
-  return {
-    state: age < ttlMs ? 'fresh' : 'stale',
-    rows: entry.rows,
-    fetchedAt: entry.fetchedAt,
-  }
+  return peekAgendaBucket(keyForParams(params), ttlMs, staleWindowMs)
 }
 
-export function writeAgendaSource(
-  params: AgendaSourceKeyParams,
-  rows: readonly Appointment[],
-  fetchedAt = Date.now(),
-): void {
-  ensureHydrated()
-  const id = makeBucketId(params)
-  const existing = buckets.get(id)
-  const nextBucket: AgendaMonthBucket = existing
-    ? {
-        ...existing,
-        lastUsedAt: fetchedAt,
-        sources: {
-          ...existing.sources,
-          [params.source]: { rows: [...rows], fetchedAt },
-        },
-      }
-    : {
-        version: CACHE_VERSION,
-        actor: params.actor,
-        scope: params.scope,
-        zone: params.zone,
-        month: params.month,
-        lastUsedAt: fetchedAt,
-        sources: {
-          [params.source]: { rows: [...rows], fetchedAt },
-        },
-      }
-  buckets.delete(id)
-  buckets.set(id, nextBucket)
-  evictExcessBuckets()
-  persistBucket(id, nextBucket)
+export function writeAgendaSource(params: AgendaSourceKeyParams, rows: readonly Appointment[]): void {
+  setAgendaBucket(keyForParams(params), rows)
 }
 
 export function evictAgendaSource(params: AgendaSourceKeyParams): void {
-  ensureHydrated()
-  const id = makeBucketId(params)
-  const bucket = buckets.get(id)
-  if (!bucket || !bucket.sources[params.source]) return
-  delete bucket.sources[params.source]
-  if (!Object.keys(bucket.sources).length) {
-    buckets.delete(id)
-    removePersistedBucket(id)
-    persistIndex()
-  } else {
-    persistBucket(id, bucket)
-  }
-}
-
-function abortReason(signal: AbortSignal): unknown {
-  return signal.reason ?? new DOMException('Aborted', 'AbortError')
-}
-
-function attachWaiter(
-  key: string,
-  record: AgendaInflightEntry,
-  callerSignal?: AbortSignal,
-): Promise<Appointment[]> {
-  record.waiters++
-  if (!callerSignal) {
-    let released = false
-    return record.promise.finally(() => {
-      if (released) return
-      released = true
-      record.waiters--
-    })
-  }
-  return new Promise<Appointment[]>((resolve, reject) => {
-    let done = false
-    const detach = () => {
-      callerSignal.removeEventListener('abort', onAbort)
-    }
-    const onAbort = () => {
-      if (done) return
-      done = true
-      detach()
-      record.waiters--
-      if (record.waiters === 0 && !record.settled && !record.background) {
-        if (inflight.get(key) === record) inflight.delete(key)
-        record.invalidated = true
-        record.controller.abort(abortReason(callerSignal))
-      }
-      reject(abortReason(callerSignal))
-    }
-    callerSignal.addEventListener('abort', onAbort, { once: true })
-    record.promise.then(
-      (rows) => {
-        if (done) return
-        done = true
-        detach()
-        record.waiters--
-        resolve(rows)
-      },
-      (err) => {
-        if (done) return
-        done = true
-        detach()
-        record.waiters--
-        reject(err)
-      },
-    )
-  })
-}
-
-export interface LoadAgendaSourceOptions extends AgendaSourceKeyParams {
-  loader: (signal: AbortSignal) => Promise<Appointment[]>
-  ttlMs?: number
-  staleWindowMs?: number
-  force?: boolean
-  background?: boolean
-  signal?: AbortSignal
+  removeAgendaBucket(keyForParams(params))
 }
 
 /**
- * Deduplicate and cache a single month/source read in L1 memory + L2 sessionStorage.
- * If `force` is false and the bucket entry is fresh, returns immediately without calling `loader`.
+ * Deduplicate and cache a single month/source read strictly in memory via `portalQueryClient`.
+ * Preserves existing cached rows on transient failures and evicts them on `accessDenied`.
  */
 export function loadAgendaSource(options: LoadAgendaSourceOptions): Promise<Appointment[]> {
   if (options.signal?.aborted) {
@@ -507,151 +242,86 @@ export function loadAgendaSource(options: LoadAgendaSourceOptions): Promise<Appo
   const staleWindowMs = options.staleWindowMs ?? AGENDA_STALE_WINDOW_MS
   const params: AgendaSourceKeyParams = {
     actor: options.actor,
+    permKey: options.permKey,
     scope: options.scope,
     zone: options.zone,
     month: options.month,
     source: options.source,
   }
+  const queryKey = keyForParams(params)
+  const gcTime = Math.max(Math.max(0, ttlMs) + Math.max(0, staleWindowMs), DEFAULT_QUERY_GC_MS)
 
-  if (!options.force) {
-    const cached = peekAgendaSource(params, ttlMs, staleWindowMs)
-    if (cached.state === 'fresh') {
-      return Promise.resolve(cached.rows)
-    }
-  }
-
-  const key = makeSourceInflightKey(params)
-  const existing = inflight.get(key)
-  if (existing && existing.epoch === cacheEpoch && !options.force) {
-    return attachWaiter(key, existing, options.signal)
-  }
-  if (existing) {
-    existing.invalidated = true
-    inflight.delete(key)
-  }
-
-  const controller = new AbortController()
-  const record: AgendaInflightEntry = {
-    epoch: cacheEpoch,
-    invalidated: false,
-    background: Boolean(options.background),
-    controller,
-    waiters: 0,
-    settled: false,
-    promise: Promise.resolve([]),
-  }
-  inflight.set(key, record)
-
-  let raw: Promise<Appointment[]>
-  try {
-    raw = Promise.resolve(options.loader(controller.signal))
-  } catch (error) {
-    raw = Promise.reject(error)
-  }
-
-  record.promise = raw
-    .then((rows) => {
-      if (!record.invalidated && record.epoch === cacheEpoch && ttlMs > 0) {
-        const bounds = monthWindowBounds(params.month, params.zone)
-        const scoped = sliceAppointmentsToRange(rows, bounds.start, bounds.end)
-        writeAgendaSource(params, scoped)
-        return scoped
-      }
-      return rows
+  const pending = portalQueryClient
+    .fetchQuery<Appointment[]>({
+      queryKey,
+      staleTime: options.force ? 0 : Math.max(0, ttlMs),
+      gcTime,
+      retry: false,
+      queryFn: async ({ signal }) => {
+        const rows = await options.loader(signal)
+        if (ttlMs > 0) {
+          const bounds = monthWindowBounds(params.month, params.zone)
+          return sliceAppointmentsToRange(rows, bounds.start, bounds.end)
+        }
+        return rows
+      },
     })
-    .catch((error) => {
-      if (!record.invalidated && record.epoch === cacheEpoch && accessDenied(error)) {
-        evictAgendaSource(params)
-      }
-      throw error
-    })
-    .finally(() => {
-      record.settled = true
-      if (inflight.get(key) === record) inflight.delete(key)
-    })
+    .then(
+      (rows) => {
+        if (ttlMs <= 0) {
+          removePortalQuery(queryKey)
+        }
+        return rows
+      },
+      (error) => {
+        if (accessDenied(error)) {
+          removePortalQuery(queryKey)
+        }
+        throw error
+      },
+    )
 
-  return attachWaiter(key, record, options.signal)
+  return withCallerSignal(pending, options.signal)
 }
 
-function clearPersistedIndexAndKeys(): void {
-  const rawIndex = readStorageJson<unknown>(AGENDA_STORAGE_INDEX_KEY, 'session')
-  if (isValidIndex(rawIndex)) {
-    for (const entry of rawIndex) {
-      removeStorage(entry.storageKey, 'session')
-    }
+export function invalidateAgendaQueries(actor?: string): void {
+  if (actor) {
+    invalidatePortalQueriesForUser(actor, 'agenda')
+    return
   }
-  for (const storageKey of persistedKeys.values()) {
-    removeStorage(storageKey, 'session')
-  }
-  persistedKeys.clear()
-  removeStorage(AGENDA_STORAGE_INDEX_KEY, 'session')
-}
-
-export function clearAgendaCache(): void {
-  cacheEpoch++
-  buckets.clear()
-  clearPersistedIndexAndKeys()
-  hydrated = true
-  const active = [...inflight.values()]
-  inflight.clear()
-  for (const record of active) {
-    record.invalidated = true
-    record.controller.abort(new DOMException('Agenda cache cleared', 'AbortError'))
-  }
+  invalidatePortalQueries('agenda')
 }
 
 export function invalidateAgendaCache(actor?: string): void {
-  if (!actor) {
-    clearAgendaCache()
-    return
-  }
-  cacheEpoch++
-  for (const [id, bucket] of buckets) {
-    if (bucket.actor === actor) {
-      buckets.delete(id)
-      removePersistedBucket(id)
-    }
-  }
-  persistIndex()
-  const prefix = `${actor.length}:${actor}::`
-  for (const [key, record] of inflight) {
-    if (key.startsWith(prefix)) {
-      record.invalidated = true
-      inflight.delete(key)
-      record.controller.abort(new DOMException('Agenda cache invalidated', 'AbortError'))
-    }
-  }
+  invalidateAgendaQueries(actor)
 }
 
-export function agendaCacheStats(): { months: number; persisted: number; inflight: number } {
-  ensureHydrated()
-  return {
-    months: buckets.size,
-    persisted: persistedKeys.size,
-    inflight: inflight.size,
-  }
+export function clearAgendaCache(): void {
+  void portalQueryClient.cancelQueries({ predicate: isAgendaQuery })
+  portalQueryClient.removeQueries({ predicate: isAgendaQuery })
 }
 
-function shouldInvalidatePrefixes(prefixes: readonly string[]): boolean {
+export function agendaCacheStats(): { entries: number; inflight: number } {
+  const all = portalQueryClient.getQueryCache().getAll()
+  let entries = 0
+  let inflight = 0
+  for (const query of all) {
+    if (!isAgendaQuery(query)) continue
+    if (query.state.data !== undefined) entries++
+    if (query.state.fetchStatus === 'fetching') inflight++
+  }
+  return { entries, inflight }
+}
+
+function shouldInvalidateAliasPrefixes(prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => {
     const normalized = prefix.trim().toLowerCase()
-    return (
-      !normalized ||
-      normalized === 'agenda' ||
-      normalized.startsWith('agenda:') ||
-      normalized.startsWith('agenda-') ||
-      normalized === 'calendar' ||
-      normalized.startsWith('calendar:')
-    )
+    return normalized === 'calendar' || normalized.startsWith('calendar:') || normalized.startsWith('agenda-')
   })
 }
 
-onClearQueryCache(() => {
-  clearAgendaCache()
-})
-
-onInvalidateDomainCache((prefixes) => {
-  if (shouldInvalidatePrefixes(prefixes)) {
-    clearAgendaCache()
+registerPortalDomainInvalidationHook((prefixes) => {
+  if (shouldInvalidateAliasPrefixes(prefixes)) {
+    invalidateAgendaQueries()
   }
 })

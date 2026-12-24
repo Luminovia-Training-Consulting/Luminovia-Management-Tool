@@ -28,12 +28,12 @@ import { formatCurrencyDe } from '~/lib/format-cache'
 import { jobError, readJob, type JobDetail } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
 import {
-  cachedRead,
-  invalidateDomainCache,
-  invalidateQueryCache,
-  peekCached,
-  scopedCacheKey,
-} from '~/lib/query-cache'
+  fetchPortalQuery,
+  invalidateDomainQueries,
+  invalidatePortalQueries,
+  peekPortalQuery,
+  portalDomainKey,
+} from '~/lib/query-client'
 import { scopedRpc, type RequestContext } from '~/lib/scoped-rpc'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -185,7 +185,7 @@ const feeSummary = shallowRef<string | null>(null)
 function refreshManagerFeeSummary(actor: string, jobs: readonly CourseOrder[]) {
   const formatted: string[] = []
   for (const job of jobs.filter((item) => !item.company_internal).slice(0, 5)) {
-    const cached = peekCached<JobDetail>(scopedCacheKey(actor, `course-job-detail:${job.id}`))
+    const cached = peekPortalQuery<JobDetail>(portalDomainKey(actor, `course-job-detail:${job.id}`))
     if (cached && !cached.company_internal && cached.total_amount !== null) {
       formatted.push(formatCurrencyDe(cached.total_amount, cached.currency))
     }
@@ -214,7 +214,7 @@ watch(
       const currentSession = session.value
       if (!currentSession) return
       const ids = assignedToActor.slice(0, 5).map((job) => job.id)
-      const data = await cachedRead(
+      const data = await fetchPortalQuery(
         {
           userId: actor,
           key: `course-own-fees:${runId}:${[...ids].sort().join(',')}`,
@@ -328,7 +328,7 @@ async function loadJobFiles() {
   if (!ctx) return
   filesLoading.value = true
   try {
-    const raw = await cachedRead(
+    const raw = await fetchPortalQuery(
       { userId: ctx.session.user.id, key: `course-job-files:${jobId}`, ttlMs: 25_000, signal: ctx.signal },
       (sharedSignal) =>
         scopedRpc({ ...ctx, signal: sharedSignal }, 'document_discovery', {
@@ -377,7 +377,7 @@ async function downloadJobFile(item: LibraryFile) {
 function onMaterialSaved() {
   uploadOpen.value = false
   filesNotice.value = 'Datei hochgeladen.'
-  invalidateQueryCache('course-job-files:')
+  invalidatePortalQueries('course-job-files:')
   void loadJobFiles()
 }
 
@@ -409,7 +409,7 @@ async function loadJobDetail(jobId: string, force = false) {
   const signal = staffingController.signal
   patchStaffingState(jobId, { loading: true, failure: undefined, error: '' })
   try {
-    const detail = await cachedRead(
+    const detail = await fetchPortalQuery(
       { userId: current.user.id, key: `course-job-detail:${jobId}`, ttlMs: 30_000, force, signal },
       (sharedSignal) => readJob(portal, current, jobId, sharedSignal),
     )
@@ -437,7 +437,7 @@ function toggleStaffing(jobId: string, open: boolean) {
 }
 
 function onStaffingChanged(jobId: string) {
-  invalidateDomainCache(
+  invalidateDomainQueries(
     `course-job-detail:${jobId}`,
     `course-job-fee:${jobId}`,
     'course-own-fees:',
@@ -481,7 +481,7 @@ async function loadDecisions(jobId: string, preserveNotice = false) {
   if (!ctx) return
   patchDecisionState(jobId, { loading: true, error: '', ...(preserveNotice ? {} : { notice: '' }) })
   try {
-    const [decisions, rejected] = await cachedRead(
+    const [decisions, rejected] = await fetchPortalQuery(
       {
         userId: ctx.session.user.id,
         key: `course-lecturer-decisions:${jobId}`,
@@ -656,7 +656,7 @@ watch(
 )
 
 function invalidateCourseAndJobCaches(jobId?: string) {
-  invalidateDomainCache(
+  invalidateDomainQueries(
     ...(jobId ? [`course-job-detail:${jobId}`, `course-job-fee:${jobId}`, `course-commission:${jobId}`] : []),
     'course-own-fees:',
     `course-detail:${props.course.id}`,

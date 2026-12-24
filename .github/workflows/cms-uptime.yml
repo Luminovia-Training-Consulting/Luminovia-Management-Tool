@@ -14,8 +14,6 @@ jobs:
     if: github.repository == 'Luminovia-Training-Consulting/Luminovia-Management-Tool' && github.ref == 'refs/heads/main' && vars.CMS_UPTIME_ORIGIN != ''
     runs-on: ubuntu-latest
     timeout-minutes: 4
-    env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/monitor
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,6 +22,7 @@ jobs:
         run: |
           rustup toolchain install 1.100.1 --profile minimal --no-self-update
           echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/monitor" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: deploy/hostinger/monitoring

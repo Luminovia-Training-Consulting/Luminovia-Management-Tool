@@ -22,7 +22,7 @@ import { saveBlob } from '~/lib/document-download'
 import { runBounded } from '~/lib/finance-actions'
 import { deCollator, formatDateTimeDe } from '~/lib/format-cache'
 import type { FinanceMode } from '~/lib/finance'
-import { invalidateDomainCache, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import { invalidateDomainQueries, portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import {
   defaultTimesheetPeriod,
@@ -231,7 +231,7 @@ async function load(forceAll?: boolean, forceRefresh = false) {
   try {
     const ctx = buildContext(ctrl.signal)
     const userId = ctx.session.user.id
-    const cacheKey = scopedCacheKey(userId, `finance:timesheets:${period.from}:${period.until}:${useAll}`)
+    const cacheKey = portalDomainKey(userId, `finance:timesheets:${period.from}:${period.until}:${useAll}`)
     const applyResponse = (response: Awaited<ReturnType<typeof fetchTimesheets>>) => {
       timeZone.value = response.time_zone
       canReview.value = response.can_review
@@ -242,10 +242,10 @@ async function load(forceAll?: boolean, forceRefresh = false) {
       selectedIds.value = []
       loadedOnce.value = true
     }
-    if (forceRefresh) invalidateDomainCache('finance:timesheets:')
+    if (forceRefresh) invalidateDomainQueries('finance:timesheets:')
     const response = forceRefresh
       ? await fetchTimesheets(ctx, { from: period.from, until: period.until, all: useAll })
-      : await swrRead(
+      : await swrPortalQuery(
           cacheKey,
           30_000,
           () => fetchTimesheets(ctx, { from: period.from, until: period.until, all: useAll }),
@@ -366,7 +366,7 @@ async function submitEditor() {
     if (ctrl.signal.aborted) return
     editorOpen.value = false
     notice.value = 'Stundennachweis gespeichert.'
-    invalidateDomainCache('finance:timesheets:', 'finance:')
+    invalidateDomainQueries('finance:timesheets:', 'finance:')
     await load(undefined, true)
   } catch (error) {
     if (ctrl.signal.aborted) return
@@ -423,7 +423,7 @@ async function runManageBatch(targets: readonly Timesheet[], action: TimesheetAc
         succeeded === 1
           ? `1 Stundennachweis: ${timesheetActionLabels[action]}.`
           : `${succeeded} Stundennachweise: ${timesheetActionLabels[action]}.`
-      invalidateDomainCache('finance:timesheets:', 'finance:')
+      invalidateDomainQueries('finance:timesheets:', 'finance:')
     }
     if (failedTitles.length) {
       errorText.value = `Nicht verarbeitet (${failedTitles.length}): ${failedTitles.join(', ')}.`

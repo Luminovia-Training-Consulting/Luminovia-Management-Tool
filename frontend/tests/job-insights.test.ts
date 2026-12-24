@@ -11,7 +11,7 @@ import {
   waitlistEntrySchema,
   type JobInsightsContext,
 } from '../app/lib/job-insights'
-import { clearQueryCache } from '../app/lib/query-cache'
+import { clearPortalQueries } from '../app/lib/query-client'
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
 const JOB_ID = '22222222-2222-4222-8222-222222222222'
@@ -140,11 +140,11 @@ describe('job-insights schemas', () => {
 
 describe('job-insights cache and mutations', () => {
   beforeEach(() => {
-    clearQueryCache()
+    clearPortalQueries()
   })
 
   afterEach(() => {
-    clearQueryCache()
+    clearPortalQueries()
     vi.restoreAllMocks()
   })
 

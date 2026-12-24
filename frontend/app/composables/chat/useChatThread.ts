@@ -26,35 +26,39 @@ import { watchChat } from '~/lib/chat-realtime'
 import { downloadDocument } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { sessionRequest } from '~/lib/order-request'
-import { onClearQueryCache } from '~/lib/query-cache'
+import {
+  peekPortalQuery,
+  portalQueryClient,
+  portalQueryKey,
+  removePortalQuery,
+  setPortalQueryData,
+} from '~/lib/query-client'
 import { requestKey, type Attempt } from '~/lib/request-key'
 
 const MAX_BUFFERED_ROOMS = 20
 const DISCONNECT_POLL_INTERVAL_MS = 15_000
+const ROOM_BUFFER_PREFIX = 'chat:room-buffer'
 
 interface BufferedRoomMessages {
   messages: ChatMessage[]
   more: boolean
 }
 
-const roomMessageBuffer = new Map<string, BufferedRoomMessages>()
-onClearQueryCache(() => {
-  roomMessageBuffer.clear()
-})
-
-function bufferKey(actor: string, roomId: string): string {
-  return `${actor}:${roomId}`
+function roomBufferKey(actor: string, roomId: string) {
+  return portalQueryKey(actor, '', ROOM_BUFFER_PREFIX, roomId)
 }
 
 function writeRoomBuffer(actor: string, roomId: string, messages: ChatMessage[], more: boolean) {
   if (!actor || !roomId) return
-  const key = bufferKey(actor, roomId)
-  roomMessageBuffer.delete(key)
-  roomMessageBuffer.set(key, { messages, more })
-  while (roomMessageBuffer.size > MAX_BUFFERED_ROOMS) {
-    const oldest = roomMessageBuffer.keys().next().value
-    if (oldest === undefined) break
-    roomMessageBuffer.delete(oldest)
+  setPortalQueryData<BufferedRoomMessages>(roomBufferKey(actor, roomId), { messages, more })
+  const buffered = portalQueryClient.getQueryCache().findAll({
+    queryKey: portalQueryKey(actor, '', ROOM_BUFFER_PREFIX),
+  })
+  if (buffered.length > MAX_BUFFERED_ROOMS) {
+    buffered.sort((a, b) => a.state.dataUpdatedAt - b.state.dataUpdatedAt)
+    for (const entry of buffered.slice(0, buffered.length - MAX_BUFFERED_ROOMS)) {
+      removePortalQuery(entry.queryKey)
+    }
   }
 }
 
@@ -539,7 +543,7 @@ export function useChatThread(opts: ChatThreadOptions) {
       if (signal.aborted) return
       const kind = chatError(error)
       if (kind === 'denied') {
-        roomMessageBuffer.delete(bufferKey(opts.actor.value, room.id))
+        removePortalQuery(roomBufferKey(opts.actor.value, room.id))
         messages.value = []
         failure.value = kind
         opts.onDenied(room.id)
@@ -584,7 +588,9 @@ export function useChatThread(opts: ChatThreadOptions) {
       clearDisconnectPoll()
       clearHistory()
       const cached =
-        messageAnchor === undefined ? roomMessageBuffer.get(bufferKey(opts.actor.value, roomId)) : undefined
+        messageAnchor === undefined
+          ? peekPortalQuery<BufferedRoomMessages>(roomBufferKey(opts.actor.value, roomId))
+          : undefined
       if (cached) {
         messages.value = cached.messages
         more.value = cached.more
@@ -620,7 +626,7 @@ export function useChatThread(opts: ChatThreadOptions) {
           },
           revoke: () => {
             clearDisconnectPoll()
-            roomMessageBuffer.delete(bufferKey(user, roomId))
+            removePortalQuery(roomBufferKey(user, roomId))
             clearHistory()
             resetActions()
             opts.onRevoke(roomId)

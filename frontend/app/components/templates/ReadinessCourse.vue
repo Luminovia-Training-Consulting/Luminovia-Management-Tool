@@ -32,7 +32,7 @@ import { meetingHref } from '~/lib/agenda-command'
 import { courseTime } from '~/lib/course-library'
 import { downloadCsv } from '~/lib/csv-export'
 import { invoiceDate } from '~/lib/finance'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -171,7 +171,7 @@ onScopeDispose(() => {
 })
 
 function invalidateReadinessCaches() {
-  invalidateDomainCache(
+  invalidateDomainQueries(
     'course-readiness-batch:',
     'readiness-detail:',
     'readiness-overview:',

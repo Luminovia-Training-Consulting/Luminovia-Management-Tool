@@ -1,24 +1,28 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from '#app'
+import { queryOptions, useQueries, useQuery, type QueryKey } from '@tanstack/vue-query'
 import { CalendarClock, Download } from 'lucide-vue-next'
 import { z } from 'zod'
 import { addMonths, format, parseISO } from 'date-fns'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import {
-  invalidateDomainCache,
-  invalidateQueryCacheForUser,
-  peekCached,
-  scopedCacheKey,
-  swrRead,
-} from '~/lib/query-cache'
+  DEFAULT_QUERY_GC_MS,
+  invalidateDomainQueries,
+  invalidatePortalQueriesForUser,
+  portalQueryClient,
+  portalQueryKey,
+  setPortalQueryData,
+} from '~/lib/query-client'
 import {
+  AGENDA_FRESH_TTL_MS,
+  AGENDA_STALE_WINDOW_MS,
   adjacentMonths,
+  agendaBucketQueryKey,
   agendaSourceNames,
-  loadAgendaSource,
   monthsForDayRange,
   monthWindowBounds,
-  peekAgendaSource,
+  removeAgendaBucket,
   sliceAppointmentsToRange,
   type AgendaScope,
   type AgendaSourceName,
@@ -113,6 +117,7 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onCalendarKeydown)
   actionController?.abort()
   clearIdlePrefetch()
+  cleanupStaleDeniedKeys()
 })
 const day = computed(() =>
   !props.compact && calendarDate(route.query.day) ? String(route.query.day) : today,
@@ -141,44 +146,34 @@ const range = computed(() =>
     ? agendaRange(days.value[0]!, days.value.at(-1)!, zone.value)
     : agendaRange(day.value, activeEndDay.value, zone.value),
 )
-const palette = shallowRef<Palette>()
-watch(
-  [() => (authenticated.value ? session.value?.user.id : undefined), () => props.compact],
-  ([actor, isCompact], _, cleanup) => {
-    if (!actor || !client || !session.value || isCompact) {
-      palette.value = undefined
-      return
-    }
-    const controller = new AbortController()
-    cleanup(() => controller.abort())
-    const key = scopedCacheKey(actor, 'agenda-colors')
-    const cached = peekCached<Palette>(key)
-    if (cached !== undefined) palette.value = cached
-    void swrRead(
-      key,
-      COLOR_PREFS_TTL_MS,
-      (signal) => {
-        const latest = session.value
-        if (!latest || latest.user.id !== actor) return Promise.reject(new Error('denied'))
-        return readColors({ client, session: latest, signal })
-      },
-      (fresh) => {
-        if (!controller.signal.aborted) palette.value = fresh
-      },
-    )
-      .then((result) => {
-        if (!controller.signal.aborted) palette.value = result
-      })
-      .catch(() => {
-        // Optional colour preference falls back to default tones.
-      })
+const actorId = computed(() => (authenticated.value ? (session.value?.user.id ?? '') : ''))
+const permKey = computed(() => permissions.value.join(','))
+const colorsQueryKey = computed(() => portalQueryKey(actorId.value, permKey.value, 'agenda-colors'))
+const colorsQuery = useQuery<Palette>(
+  {
+    queryKey: colorsQueryKey,
+    enabled: computed(() => Boolean(actorId.value && client && session.value && !props.compact)),
+    staleTime: COLOR_PREFS_TTL_MS,
+    gcTime: Math.max(COLOR_PREFS_TTL_MS, DEFAULT_QUERY_GC_MS),
+    retry: false,
+    queryFn: ({ signal }) => {
+      const actor = actorId.value
+      const latest = session.value
+      if (!client || !latest || !actor || latest.user.id !== actor) {
+        return Promise.reject(new Error('denied'))
+      }
+      return readColors({ client, session: latest, signal })
+    },
   },
-  { immediate: true },
+  portalQueryClient,
+)
+const palette = computed<Palette | undefined>(() =>
+  actorId.value && !props.compact ? colorsQuery.data.value : undefined,
 )
 function onColorsSaved(next: Palette) {
-  palette.value = next
-  const actor = session.value?.user.id
-  if (actor) invalidateQueryCacheForUser(actor, 'agenda-colors')
+  if (!actorId.value) return
+  setPortalQueryData(colorsQueryKey.value, next)
+  invalidatePortalQueriesForUser(actorId.value, 'agenda-colors')
 }
 function toggleView() {
   void router.replace({
@@ -224,30 +219,241 @@ function edit(item?: Appointment) {
   actionError.value = ''
 }
 function completed(date: string) {
-  invalidateDomainCache('agenda', 'dashboard')
+  invalidateDomainQueries('agenda', 'dashboard')
   editor.value = undefined
   saved.value = true
   actionError.value = ''
   search.value = ''
   if (shared.value || (date && date !== day.value)) navigate(date || day.value, false, '')
-  refresh.value++
 }
 function toolsChanged() {
-  invalidateDomainCache('agenda', 'dashboard')
-  refresh.value++
+  invalidateDomainQueries('agenda', 'dashboard')
 }
-const message = ref<string>()
-const loadWarning = ref('')
-const loadWarningCanRetry = ref(false)
+const sourceLabels: Record<AgendaSourceName, string> = {
+  courses: 'Kurstermine',
+  events: 'Veranstaltungen',
+  personal: 'Persönliche Termine',
+  assignments: 'Aufträge',
+}
+function formatSourceList(sources: Iterable<AgendaSourceName>): string {
+  const labels = [...sources].map((source) => sourceLabels[source])
+  if (labels.length <= 1) return labels[0] ?? 'Termine'
+  if (labels.length === 2) return `${labels[0]} und ${labels[1]}`
+  return `${labels.slice(0, -1).join(', ')} und ${labels.at(-1)}`
+}
+function emptyMessage(courses: boolean) {
+  return courses
+    ? 'Keine Kurstermine oder Veranstaltungen in diesem Zeitraum.'
+    : 'Keine persönlichen Termine oder bestätigten Aufträge in diesem Zeitraum.'
+}
+function sourceLoader(
+  actor: string,
+  source: AgendaSourceName,
+  from: Date,
+  to: Date,
+): (sharedSignal: AbortSignal) => Promise<Appointment[]> {
+  if (!client) return () => Promise.reject(new Error('denied'))
+  switch (source) {
+    case 'courses':
+      return (s) => courseRows(client, from, to, s)
+    case 'events':
+      return (s) => eventRows(client, from, to, s)
+    case 'personal':
+      return (s) => windowRows(client, actor, 'personal', from, to, s)
+    case 'assignments':
+      return (s) => assignmentRows(client, actor, from, to, s)
+  }
+}
+const scope = computed<AgendaScope>(() => (shared.value ? 'courses' : 'personal'))
+type BucketTask = {
+  actor: string
+  month: string
+  source: AgendaSourceName
+  bounds: { start: Date; end: Date }
+  queryKey: readonly ['portal', string, string, ...unknown[]]
+}
+const bucketTasks = computed<BucketTask[]>(() => {
+  const actor = actorId.value
+  if (!actor || !client) return []
+  const currentScope = scope.value
+  const currentZone = zone.value
+  const currentPermKey = permKey.value
+  const sources = agendaSourceNames(currentScope)
+  const tasks: BucketTask[] = []
+  for (const targetMonth of visibleMonths.value) {
+    let bounds: { start: Date; end: Date }
+    try {
+      bounds = monthWindowBounds(targetMonth, currentZone)
+    } catch {
+      continue
+    }
+    for (const source of sources) {
+      tasks.push({
+        actor,
+        month: targetMonth,
+        source,
+        bounds,
+        queryKey: agendaBucketQueryKey(actor, currentPermKey, currentScope, targetMonth, source, currentZone),
+      })
+    }
+  }
+  return tasks
+})
+const sourceQueries = useQueries(
+  {
+    queries: () =>
+      bucketTasks.value.map((task) =>
+        queryOptions({
+          queryKey: task.queryKey,
+          enabled: Boolean(actorId.value && client),
+          staleTime: AGENDA_FRESH_TTL_MS,
+          gcTime: AGENDA_FRESH_TTL_MS + AGENDA_STALE_WINDOW_MS,
+          retry: false,
+          queryFn: async ({ signal }): Promise<Appointment[]> => {
+            if (!client) throw new Error('denied')
+            const rows = await sourceLoader(
+              task.actor,
+              task.source,
+              task.bounds.start,
+              task.bounds.end,
+            )(signal)
+            return sliceAppointmentsToRange(rows, task.bounds.start, task.bounds.end)
+          },
+        }),
+      ),
+  },
+  portalQueryClient,
+)
+const agendaViewState = computed(() => {
+  const tasks = bucketTasks.value
+  const results = sourceQueries.value
+  if (!actorId.value || !client) {
+    return {
+      items: [] as Appointment[],
+      hydrating: false,
+      status: 'denied' as 'loading' | 'unavailable' | 'denied' | 'empty' | undefined,
+      message: undefined as string | undefined,
+      warning: '',
+      warningCanRetry: false,
+      allSettled: false,
+      hasFailures: false,
+      allDenied: false,
+      deniedKeys: [] as QueryKey[],
+    }
+  }
+  const rawRows: Appointment[] = []
+  const failures: unknown[] = []
+  const failedSources = new Set<AgendaSourceName>()
+  const failedDeniedSources = new Set<AgendaSourceName>()
+  const failedTransientSources = new Set<AgendaSourceName>()
+  const deniedKeys: QueryKey[] = []
+  let fulfilledOrCachedCount = 0
+  let anyFetching = false
+  let anyPending = false
+
+  for (let i = 0; i < tasks.length; i++) {
+    const task = tasks[i]!
+    const q = results[i]
+    if (!q) {
+      anyPending = true
+      continue
+    }
+    if (q.isFetching) anyFetching = true
+    if (q.isError) {
+      failures.push(q.error)
+      failedSources.add(task.source)
+      if (accessDenied(q.error)) {
+        failedDeniedSources.add(task.source)
+        deniedKeys.push(task.queryKey)
+      } else {
+        failedTransientSources.add(task.source)
+        if (q.data !== undefined) {
+          rawRows.push(...q.data)
+        }
+      }
+      continue
+    }
+    if (q.isPending) {
+      anyPending = true
+      continue
+    }
+    if (q.data !== undefined) {
+      fulfilledOrCachedCount++
+      rawRows.push(...q.data)
+    }
+  }
+
+  const scopedItems = sliceAppointmentsToRange(rawRows, range.value.start, range.value.end)
+  const allDenied = failures.length > 0 && failures.every((reason) => accessDenied(reason))
+  const allSettled = tasks.length > 0 && !anyFetching && !anyPending
+
+  let nextStatus: 'loading' | 'unavailable' | 'denied' | 'empty' | undefined
+  let nextMessage: string | undefined
+  let warning = ''
+  let warningCanRetry = false
+
+  if (failures.length) {
+    const hasDataOrSuccess = fulfilledOrCachedCount > 0 || scopedItems.length > 0
+    const failedLabel = formatSourceList(failedSources)
+    const transientLabel = formatSourceList(failedTransientSources)
+    const deniedLabel = formatSourceList(failedDeniedSources)
+    if (hasDataOrSuccess) {
+      nextStatus = undefined
+      warningCanRetry = failedTransientSources.size > 0
+      if (failedDeniedSources.size && failedTransientSources.size) {
+        warning = `${transientLabel} konnten nicht geladen werden. Kein Zugriff auf ${deniedLabel}. Vorhandene Termine bleiben sichtbar.`
+      } else if (allDenied) {
+        warning = `Kein Zugriff auf ${deniedLabel}. Vorhandene Termine bleiben sichtbar.`
+      } else {
+        warning = `${transientLabel} konnten nicht geladen werden. Vorhandene Termine bleiben sichtbar.`
+      }
+    } else if (anyPending) {
+      nextStatus = 'loading'
+    } else {
+      nextStatus = allDenied ? 'denied' : 'unavailable'
+      nextMessage = allDenied
+        ? `Kein Zugriff auf ${failedLabel}.`
+        : `${failedLabel} konnten nicht geladen werden.`
+    }
+  } else if (anyPending) {
+    nextStatus = 'loading'
+  } else if (!scopedItems.length) {
+    nextStatus = 'empty'
+    nextMessage = emptyMessage(shared.value)
+  }
+
+  return {
+    items: scopedItems,
+    hydrating: anyFetching,
+    status: nextStatus,
+    message: nextMessage,
+    warning,
+    warningCanRetry,
+    allSettled,
+    hasFailures: failures.length > 0,
+    allDenied,
+    deniedKeys,
+  }
+})
 const selected = shallowRef<Appointment>()
 const meeting = computed(() => meetingHref(selected.value?.personal?.meeting ?? ''))
-const items = shallowRef<Appointment[]>([])
+const items = computed(() => agendaViewState.value.items)
+const message = computed(() => agendaViewState.value.message)
+const loadWarning = computed(() => agendaViewState.value.warning)
+const loadWarningCanRetry = computed(() => agendaViewState.value.warningCanRetry)
+const status = computed(() => agendaViewState.value.status)
+const hydrating = computed(() => agendaViewState.value.hydrating)
 const needsOrderRoles = computed(
   () => !permissions.value.includes('jobs.manage') && items.value.some((row) => Boolean(row.job)),
 )
 const { roles: sessionRoles } = useSessionRoles(() => needsOrderRoles.value)
 const canOpenOrders = computed(() => canReadOrders(sessionRoles.value, permissions.value))
-const hydrating = ref(false)
+function refetchActive() {
+  if (!actorId.value || !client) return
+  for (const task of bucketTasks.value) {
+    void portalQueryClient.invalidateQueries({ queryKey: task.queryKey, exact: true, refetchType: 'active' })
+  }
+}
 function matchesCategory(row: Appointment, category: AgendaCategoryFilter) {
   if (category === 'all') return true
   if (category === 'personal') return Boolean(row.personal)
@@ -349,9 +555,6 @@ const display = computed(() => {
   if (dayItems.length || hasMonthRows.value) return dayItems
   return visible.value
 })
-const status = ref<'loading' | 'unavailable' | 'denied' | 'empty'>()
-const refresh = ref(0)
-let lastRefresh = 0
 const date = getDateTimeFormatter('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })
 const full = computed(() =>
   getDateTimeFormatter('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone: zone.value }),
@@ -433,10 +636,9 @@ async function runPersonalAction(item: Appointment, mode: 'delete' | 'duplicate'
           })
     await saveAppointment(client, current, operation, crypto.randomUUID(), controller.signal)
     if (controller.signal.aborted) return
-    invalidateDomainCache('agenda', 'dashboard')
+    invalidateDomainQueries('agenda', 'dashboard')
     selected.value = undefined
     saved.value = true
-    refresh.value++
   } catch (err) {
     if (!controller.signal.aborted) actionError.value = appointmentFailure(err)
   } finally {
@@ -458,50 +660,40 @@ function move(n: number) {
   }
   navigate(dayKey(n ? localDay(first.value, 7 * n) : new Date()))
 }
-watch([range, shared, () => session.value?.user.id], ([, nextShared, nextUser], prev) => {
+watch([range, shared, actorId], ([, nextShared, nextUser], prev) => {
   search.value = ''
   editor.value = undefined
   actionError.value = ''
+  selected.value = undefined
   if (prev && (nextShared !== prev[1] || nextUser !== prev[2])) categoryFilter.value = 'all'
   if (prev && nextUser !== prev[2]) saved.value = false
 })
-const sourceLabels: Record<AgendaSourceName, string> = {
-  courses: 'Kurstermine',
-  events: 'Veranstaltungen',
-  personal: 'Persönliche Termine',
-  assignments: 'Aufträge',
-}
 let cancelIdlePrefetch: (() => void) | undefined
 function clearIdlePrefetch() {
   cancelIdlePrefetch?.()
   cancelIdlePrefetch = undefined
 }
-function emptyMessage(courses: boolean) {
-  return courses
-    ? 'Keine Kurstermine oder Veranstaltungen in diesem Zeitraum.'
-    : 'Keine persönlichen Termine oder bestätigten Aufträge in diesem Zeitraum.'
-}
-function sourceLoader(
-  actor: string,
-  source: AgendaSourceName,
-  from: Date,
-  to: Date,
-): (sharedSignal: AbortSignal) => Promise<Appointment[]> {
-  if (!client) return () => Promise.reject(new Error('denied'))
-  switch (source) {
-    case 'courses':
-      return (s) => courseRows(client, from, to, s)
-    case 'events':
-      return (s) => eventRows(client, from, to, s)
-    case 'personal':
-      return (s) => windowRows(client, actor, 'personal', from, to, s)
-    case 'assignments':
-      return (s) => assignmentRows(client, actor, from, to, s)
+let lastDeniedKeys: QueryKey[] = []
+function cleanupStaleDeniedKeys(activeKeys?: Set<string>) {
+  const remaining: QueryKey[] = []
+  for (const key of lastDeniedKeys) {
+    if (activeKeys?.has(JSON.stringify(key))) {
+      remaining.push(key)
+    } else {
+      removeAgendaBucket(key)
+    }
   }
+  lastDeniedKeys = remaining
 }
-function prefetchMonths(actor: string, scope: AgendaScope, currentZone: string, months: readonly string[]) {
+function prefetchMonths(
+  actor: string,
+  targetScope: AgendaScope,
+  currentZone: string,
+  months: readonly string[],
+) {
   if (!client) return
-  const sources = agendaSourceNames(scope)
+  const currentPermKey = permKey.value
+  const sources = agendaSourceNames(targetScope)
   for (const targetMonth of months) {
     let bounds: { start: Date; end: Date }
     try {
@@ -510,30 +702,34 @@ function prefetchMonths(actor: string, scope: AgendaScope, currentZone: string, 
       continue
     }
     for (const source of sources) {
-      const cached = peekAgendaSource(
-        { actor, scope, zone: currentZone, month: targetMonth, source },
-        undefined,
-        undefined,
-        false,
-      )
-      if (cached.state === 'fresh') continue
-      void loadAgendaSource({
+      const queryKey = agendaBucketQueryKey(
         actor,
-        scope,
-        zone: currentZone,
-        month: targetMonth,
+        currentPermKey,
+        targetScope,
+        targetMonth,
         source,
-        background: true,
-        loader: sourceLoader(actor, source, bounds.start, bounds.end),
-      }).catch(() => {
-        // Intent and idle prefetches fail silently and never interrupt the active view.
-      })
+        currentZone,
+      )
+      void portalQueryClient
+        .prefetchQuery({
+          queryKey,
+          staleTime: AGENDA_FRESH_TTL_MS,
+          gcTime: AGENDA_FRESH_TTL_MS + AGENDA_STALE_WINDOW_MS,
+          retry: false,
+          queryFn: async ({ signal }): Promise<Appointment[]> => {
+            const rows = await sourceLoader(actor, source, bounds.start, bounds.end)(signal)
+            return sliceAppointmentsToRange(rows, bounds.start, bounds.end)
+          },
+        })
+        .catch(() => {
+          // Intent and idle prefetches fail silently and never interrupt the active view.
+        })
     }
   }
 }
 function scheduleAdjacentPrefetch(
   actor: string,
-  scope: AgendaScope,
+  targetScope: AgendaScope,
   currentZone: string,
   months: readonly string[],
 ) {
@@ -551,12 +747,12 @@ function scheduleAdjacentPrefetch(
     if (
       !authenticated.value ||
       session.value?.user.id !== actor ||
-      (shared.value ? 'courses' : 'personal') !== scope ||
+      scope.value !== targetScope ||
       zone.value !== currentZone
     ) {
       return
     }
-    prefetchMonths(actor, scope, currentZone, [...neighbors])
+    prefetchMonths(actor, targetScope, currentZone, [...neighbors])
   }
   if (typeof window.requestIdleCallback === 'function') {
     const handle = window.requestIdleCallback(runPrefetch, { timeout: 1500 })
@@ -566,208 +762,51 @@ function scheduleAdjacentPrefetch(
     cancelIdlePrefetch = () => window.clearTimeout(timer)
   }
 }
-function formatSourceList(sources: Iterable<AgendaSourceName>): string {
-  const labels = [...sources].map((source) => sourceLabels[source])
-  if (labels.length <= 1) return labels[0] ?? 'Termine'
-  if (labels.length === 2) return `${labels[0]} und ${labels[1]}`
-  return `${labels.slice(0, -1).join(', ')} und ${labels.at(-1)}`
-}
 function prefetchStep(offset: number) {
-  if (props.compact || !authenticated.value || !session.value?.user.id || !client || !offset) return
-  const actor = session.value.user.id
-  const scope: AgendaScope = shared.value ? 'courses' : 'personal'
+  if (props.compact || !actorId.value || !client || !offset) return
   const targets = monthly.value
     ? [shiftIsoDayByMonths(day.value, offset).slice(0, 7)]
     : monthsForDayRange(
         dayKey(localDay(first.value, 7 * offset)),
         dayKey(localDay(first.value, 7 * offset + 6)),
       )
-  prefetchMonths(actor, scope, zone.value, targets)
+  prefetchMonths(actorId.value, scope.value, zone.value, targets)
 }
 watch(
-  [range, () => (authenticated.value ? session.value?.user.id : undefined), shared, zone, refresh],
-  async ([{ start: from, end: to }, actor, courses, currentZone, currentRefresh], prev, cleanup) => {
-    const force = currentRefresh > 0 && currentRefresh !== lastRefresh
-    const isRefreshOnly =
-      force &&
-      prev !== undefined &&
-      prev[0]?.start.getTime() === from.getTime() &&
-      prev[0]?.end.getTime() === to.getTime() &&
-      prev[1] === actor &&
-      prev[2] === courses &&
-      prev[3] === currentZone &&
-      items.value.length > 0
-    lastRefresh = currentRefresh
-    message.value = undefined
-    loadWarning.value = ''
-    loadWarningCanRetry.value = false
-    clearIdlePrefetch()
-    if (!actor || !client) {
-      items.value = []
-      selected.value = undefined
-      hydrating.value = false
-      status.value = 'denied'
-      return
-    }
-    const controller = new AbortController()
-    cleanup(() => {
-      controller.abort()
+  () => [agendaViewState.value.allDenied, items.value.length] as const,
+  ([allDenied, count]) => {
+    if (allDenied && !count) selected.value = undefined
+  },
+)
+watch(
+  [
+    () => agendaViewState.value.deniedKeys,
+    () => bucketTasks.value.map((t) => JSON.stringify(t.queryKey)).join('|'),
+  ],
+  ([nextDenied]) => {
+    const activeSet = new Set(bucketTasks.value.map((task) => JSON.stringify(task.queryKey)))
+    cleanupStaleDeniedKeys(activeSet)
+    const merged = new Map<string, QueryKey>()
+    for (const key of lastDeniedKeys) merged.set(JSON.stringify(key), key)
+    for (const key of nextDenied) merged.set(JSON.stringify(key), key)
+    lastDeniedKeys = [...merged.values()]
+  },
+)
+watch(
+  [
+    () => agendaViewState.value.allSettled,
+    () => agendaViewState.value.hasFailures,
+    actorId,
+    scope,
+    zone,
+    () => visibleMonths.value.join(','),
+  ],
+  ([settled, hasFailures, actor, currentScope, currentZone]) => {
+    if (!settled || hasFailures || !actor || !client) {
       clearIdlePrefetch()
-    })
-    const { signal } = controller
-    const scope: AgendaScope = courses ? 'courses' : 'personal'
-    const months = visibleMonths.value
-    const sources = agendaSourceNames(scope)
-
-    type PairTask = {
-      key: string
-      month: string
-      source: AgendaSourceName
-      bounds: { start: Date; end: Date }
-      stale: boolean
-    }
-    const allPairs: PairTask[] = []
-    const missingPairs: PairTask[] = []
-    const stalePairs: PairTask[] = []
-    const liveRows = new Map<string, Appointment[]>()
-    const fallbackRows = new Map<string, Appointment[]>()
-
-    for (const targetMonth of months) {
-      const bounds = monthWindowBounds(targetMonth, currentZone)
-      for (const source of sources) {
-        const key = `${targetMonth}:${source}`
-        const cached = peekAgendaSource(
-          { actor, scope, zone: currentZone, month: targetMonth, source },
-          undefined,
-          undefined,
-          !force,
-        )
-        const task: PairTask = { key, month: targetMonth, source, bounds, stale: cached.state === 'stale' }
-        allPairs.push(task)
-        if (cached.state !== 'miss') {
-          fallbackRows.set(key, cached.rows)
-        }
-        if (force || cached.state === 'miss') {
-          missingPairs.push(task)
-        } else {
-          liveRows.set(key, cached.rows)
-          if (cached.state === 'stale') stalePairs.push(task)
-        }
-      }
-    }
-
-    const freshPairCount = allPairs.length - missingPairs.length - stalePairs.length
-    const cachedVisible = sliceAppointmentsToRange([...liveRows.values()].flat(), from, to)
-    if (!isRefreshOnly) {
-      selected.value = undefined
-      items.value = cachedVisible
-    }
-
-    if (!force && !missingPairs.length && !stalePairs.length) {
-      hydrating.value = false
-      status.value = items.value.length ? undefined : 'empty'
-      if (!items.value.length) message.value = emptyMessage(courses)
-      scheduleAdjacentPrefetch(actor, scope, currentZone, months)
       return
     }
-
-    const isStaleComplete = !force && !missingPairs.length && stalePairs.length > 0
-    hydrating.value = true
-    status.value = isStaleComplete ? undefined : 'loading'
-
-    const toFetch = force ? allPairs : [...missingPairs, ...stalePairs]
-    const failedSources = new Set<AgendaSourceName>()
-    const failedDeniedSources = new Set<AgendaSourceName>()
-    const failedTransientSources = new Set<AgendaSourceName>()
-    const failures: unknown[] = []
-
-    const results = await Promise.allSettled(
-      toFetch.map(async (task) => {
-        const batch = await loadAgendaSource({
-          actor,
-          scope,
-          zone: currentZone,
-          month: task.month,
-          source: task.source,
-          force: force || task.stale,
-          background: isStaleComplete,
-          signal,
-          loader: sourceLoader(actor, task.source, task.bounds.start, task.bounds.end),
-        })
-        if (signal.aborted) return
-        liveRows.set(task.key, batch)
-        // Stream faster sources on cold/partial loads while preserving atomic swaps on refreshes and SWR.
-        if (!force && !isRefreshOnly && !isStaleComplete) {
-          items.value = sliceAppointmentsToRange([...liveRows.values()].flat(), from, to)
-        }
-      }),
-    )
-    if (signal.aborted) return
-
-    let fulfilledCount = 0
-    for (let i = 0; i < results.length; i++) {
-      const result = results[i]!
-      const task = toFetch[i]!
-      if (result.status === 'fulfilled') {
-        fulfilledCount++
-        continue
-      }
-      failures.push(result.reason)
-      failedSources.add(task.source)
-      if (accessDenied(result.reason)) {
-        failedDeniedSources.add(task.source)
-        liveRows.delete(task.key)
-      } else {
-        failedTransientSources.add(task.source)
-        const cachedFallback = fallbackRows.get(task.key)
-        if (cachedFallback && !liveRows.has(task.key)) {
-          liveRows.set(task.key, cachedFallback)
-        }
-      }
-    }
-
-    const allDenied = failures.length > 0 && failures.every((reason) => accessDenied(reason))
-    if (force || isRefreshOnly || isStaleComplete) {
-      if (
-        failures.length < results.length ||
-        failedDeniedSources.size > 0 ||
-        isStaleComplete ||
-        (!items.value.length && liveRows.size > 0)
-      ) {
-        items.value = sliceAppointmentsToRange([...liveRows.values()].flat(), from, to)
-      }
-    } else {
-      items.value = sliceAppointmentsToRange([...liveRows.values()].flat(), from, to)
-    }
-    if (allDenied && !items.value.length) selected.value = undefined
-
-    hydrating.value = false
-    if (failures.length) {
-      const hasDataOrSuccess = fulfilledCount > 0 || freshPairCount > 0 || items.value.length > 0
-      const failedLabel = formatSourceList(failedSources)
-      const transientLabel = formatSourceList(failedTransientSources)
-      const deniedLabel = formatSourceList(failedDeniedSources)
-      if (hasDataOrSuccess) {
-        status.value = undefined
-        loadWarningCanRetry.value = failedTransientSources.size > 0
-        if (failedDeniedSources.size && failedTransientSources.size) {
-          loadWarning.value = `${transientLabel} konnten nicht geladen werden. Kein Zugriff auf ${deniedLabel}. Vorhandene Termine bleiben sichtbar.`
-        } else if (allDenied) {
-          loadWarning.value = `Kein Zugriff auf ${deniedLabel}. Vorhandene Termine bleiben sichtbar.`
-        } else {
-          loadWarning.value = `${transientLabel} konnten nicht geladen werden. Vorhandene Termine bleiben sichtbar.`
-        }
-      } else {
-        status.value = allDenied ? 'denied' : 'unavailable'
-        message.value = allDenied
-          ? `Kein Zugriff auf ${failedLabel}.`
-          : `${failedLabel} konnten nicht geladen werden.`
-      }
-    } else {
-      status.value = items.value.length ? undefined : 'empty'
-      if (!items.value.length) message.value = emptyMessage(courses)
-      scheduleAdjacentPrefetch(actor, scope, currentZone, months)
-    }
+    scheduleAdjacentPrefetch(actor, currentScope, currentZone, visibleMonths.value)
   },
   { immediate: true },
 )
@@ -801,7 +840,7 @@ watch(
           :has-run-filter="!!run"
           :can-plan-course="shared && permissions.includes('courses.manage')"
           :create-course-href="createCourse"
-          @refresh="refresh++"
+          @refresh="refetchActive"
           @clear-run="navigate(day, true, '')"
         >
           <Button
@@ -852,7 +891,7 @@ watch(
         :items="items"
         :display="display"
         :selected="selected"
-        @retry="refresh++"
+        @retry="refetchActive"
         @navigate="selectDay"
         @select="selected = $event"
         @open="open"

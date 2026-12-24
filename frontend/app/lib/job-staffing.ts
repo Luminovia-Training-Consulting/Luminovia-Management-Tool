@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { JobDetail } from './jobs'
-import { cachedRead } from './query-cache'
+import { fetchPortalQuery } from './query-client'
 import type { ScopedRpc } from './scoped-rpc'
 import type { Retry } from './job-management'
 const id = z.uuid(),
@@ -127,7 +127,7 @@ export async function readJobLifecycleRaw(
   force = false,
 ): Promise<unknown> {
   const key = id.parse(jobId)
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: actor,
       key: `orders:job_lifecycle:${key}`,

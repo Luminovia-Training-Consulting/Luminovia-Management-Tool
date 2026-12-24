@@ -44,7 +44,7 @@ import { presetVenues } from '~/lib/course-presets'
 import { courseRpc } from '~/lib/course-request'
 import { deletionAccess, type DeletableKind } from '~/lib/entity-removal'
 import type { AccountStatusMeta } from '~/lib/people-directory'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidatePortalQueries } from '~/lib/query-client'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import type { Venue } from '../../../shared/courses/delivery-schema'
 
@@ -316,7 +316,7 @@ function removed() {
   const done = removal.value
   removal.value = undefined
   if (done?.kind === 'organisation') {
-    invalidateQueryCache('companies:')
+    invalidatePortalQueries('companies:')
     emit('saved')
   } else if (done?.kind === 'account') emit('load-members', true)
   else {
@@ -457,7 +457,7 @@ async function persistVenue(
         archived: options.archived,
       },
     })
-    invalidateQueryCache('venues:')
+    invalidatePortalQueries('venues:')
     if (signal.aborted) return
     if (options.closeForm) cancelVenue()
     venueNotice.value = options.successMessage

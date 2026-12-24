@@ -4,7 +4,7 @@ import { useScopedAction } from '~/composables/useScopedAction'
 import { jobPricing, priceQuote, initialPrice, savePrice, type PriceDraft } from '~/lib/job-commission'
 import type { JobDetail } from '~/lib/jobs'
 import { money } from '~/lib/finance'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 const JobSplitCorrection = defineAsyncComponent(() => import('~/components/templates/JobSplitCorrection.vue'))
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -28,7 +28,7 @@ watch(data, () => (draft.value = undefined))
 watch(draft, () => (confirm.value = false), { deep: true })
 const format = (value: number) => money(value, props.job.currency)
 function done() {
-  invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+  invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
   saved.value = true
   retry.value++
   emit('saved')

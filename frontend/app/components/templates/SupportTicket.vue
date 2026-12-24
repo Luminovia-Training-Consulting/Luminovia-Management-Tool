@@ -6,7 +6,7 @@ import { adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import {
   ticket,
   ticketDraft,
@@ -246,7 +246,7 @@ async function send() {
     }
     await updateTicket(ctx, snapshot, op, draft, keys, documentId)
     if (ctx.signal.aborted) return
-    invalidateDomainCache('support:')
+    invalidateDomainQueries('support:')
     if (op === 'delete') {
       close()
       await router.replace('/admin/platform/support')

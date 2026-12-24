@@ -3,7 +3,6 @@ import { computed, effectScope, getCurrentInstance, onMounted, watch } from 'vue
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { persistUiPreferencePatch } from '~/lib/account-settings'
 import {
   applyDocumentLocale,
   pickText,
@@ -46,14 +45,16 @@ export function useLocale() {
   async function setLocale(next: AppLocale): Promise<boolean> {
     userChanged.value = true
     applyLocal(next)
-    if (!client || !authenticated.value || !session.value) return true
+    const activeSession = session.value
+    if (!client || !authenticated.value || !activeSession) return true
     const controller = new AbortController()
     const academy = capabilities.value?.academy ?? runtimeEdition === 'academy'
     try {
+      const { persistUiPreferencePatch } = await import('~/lib/account-settings')
       await persistUiPreferencePatch(
         {
           client,
-          session: session.value,
+          session: activeSession,
           permissions: permissions.value,
           signal: controller.signal,
           academy,

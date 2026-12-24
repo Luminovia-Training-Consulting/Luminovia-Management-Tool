@@ -10,7 +10,7 @@ import {
 } from '../app/lib/admin'
 import { auditRange, auditPage, auditExport } from '../app/lib/admin-audit'
 import { mailConfig, mailPayload, transportDraft, retryDelivery, type Delivery } from '../app/lib/admin-mail'
-import { clearQueryCache } from '../app/lib/query-cache'
+import { clearPortalQueries } from '../app/lib/query-client'
 import {
   readBrand,
   saveBrand,
@@ -457,12 +457,12 @@ it('distinguishes malformed customer files without reflecting input into diagnos
   expect(customerIssue({ code: '40001' })).toContain('REVISION_CHANGED')
 })
 
-it('caches admin zone/roles per user and permissions and clears on clearQueryCache', () => {
+it('caches admin zone/roles per user and permissions and clears on clearPortalQueries', () => {
   clearCachedAdmin()
   setCachedAdmin(actor, ['users.manage'], ['admin'], 'Europe/Berlin')
   expect(peekCachedAdmin(actor, ['users.manage'])).toEqual({ roles: ['admin'], zone: 'Europe/Berlin' })
   expect(peekCachedAdmin(actor, ['jobs.manage'])).toBeUndefined()
-  clearQueryCache()
+  clearPortalQueries()
   expect(peekCachedAdmin(actor, ['users.manage'])).toBeUndefined()
 })
 

@@ -47,7 +47,7 @@ export async function runAdminRoleCheck(page: Page) {
   await expect(page.getByRole('heading', { name: 'Dateibibliothek' })).toBeVisible()
 
   await visitRoute(page, '/assistance')
-  await expect(page.getByRole('heading', { name: 'Hilfe & Support' })).toBeVisible()
+  await expect(page.locator('#main-content').getByRole('heading', { name: 'Hilfe & Support' })).toBeVisible()
 
   await visitRoute(page, '/help')
   await expect(page.getByRole('heading', { name: /Hilfe/ })).toBeVisible()

@@ -47,7 +47,7 @@ import { downloadDatevCsv } from '~/lib/finance-csv'
 import { journalDownload, readJournal } from '~/lib/finance-journal'
 import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
 import { sessionRequest } from '~/lib/order-request'
-import { invalidateDomainCache, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import { invalidateDomainQueries, portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 import { scopedRpc, type ScopedRpc } from '~/lib/scoped-rpc'
 import {
   filterSettlementJournal,
@@ -277,11 +277,11 @@ async function loadJournal(force = false) {
       const rpc: ScopedRpc = (method, ...args) => scopedRpc(ctx, method, ...args)
       return readJournal(rpc, parsed.data)
     }
-    const cacheKey = scopedCacheKey(userId, `finance:journal:${parsed.data.p_from}:${parsed.data.p_to}`)
-    if (force) invalidateDomainCache('finance:journal:')
+    const cacheKey = portalDomainKey(userId, `finance:journal:${parsed.data.p_from}:${parsed.data.p_to}`)
+    if (force) invalidateDomainQueries('finance:journal:')
     const report = force
       ? await loader()
-      : await swrRead(
+      : await swrPortalQuery(
           cacheKey,
           60_000,
           loader,
@@ -349,7 +349,7 @@ async function handleBulkInvoiceReview(
           : nextStatus === 'cancelled'
             ? `${okCount} Rechnung(en) storniert.`
             : `${okCount} Rechnung(en) abgelehnt.`
-      invalidateDomainCache('finance:')
+      invalidateDomainQueries('finance:')
     }
     if (failedNumbers.length) {
       bulkError.value = `Nicht aktualisiert: ${failedNumbers.join(', ')}.`
@@ -382,7 +382,7 @@ async function handleBulkInvoiceLabels(targets: FinanceInvoice[], labelsText: st
     if (ctrl.signal.aborted) return
     if (okCount > 0) {
       bulkMessage.value = `Schlagwörter für ${okCount} Rechnung(en) gespeichert.`
-      invalidateDomainCache('finance:')
+      invalidateDomainQueries('finance:')
     }
     if (failedNumbers.length) bulkError.value = `Nicht aktualisiert: ${failedNumbers.join(', ')}.`
     await refresh(mode.value)
@@ -425,7 +425,7 @@ async function handleBulkInvoicePay(targets: FinanceInvoice[], paidAt: string, r
     if (ctrl.signal.aborted) return
     if (okCount > 0) {
       bulkMessage.value = `${okCount} Rechnung(en) als bezahlt markiert.`
-      invalidateDomainCache('finance:')
+      invalidateDomainQueries('finance:')
     }
     if (failedNumbers.length) bulkError.value = `Zahlung nicht erfasst: ${failedNumbers.join(', ')}.`
     await refresh(mode.value)
@@ -524,8 +524,8 @@ async function loadSummary() {
   summaryError.value = undefined
   const activeSession = session.value
   try {
-    const cacheKey = scopedCacheKey(activeSession.user.id, 'finance:dashboard_financial_summary')
-    const parsed = await swrRead(
+    const cacheKey = portalDomainKey(activeSession.user.id, 'finance:dashboard_financial_summary')
+    const parsed = await swrPortalQuery(
       cacheKey,
       60_000,
       async () => {

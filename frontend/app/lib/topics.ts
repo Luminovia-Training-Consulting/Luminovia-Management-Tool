@@ -18,7 +18,7 @@ import { requireAdminRoute, type AdminContext } from './admin'
 import { scopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { saveBlob } from './document-download'
-import { cachedRead, invalidateQueryCache } from './query-cache'
+import { fetchPortalQuery, invalidatePortalQueries } from './query-client'
 export type {
   SaveTaxonomyTopicInput,
   SetTaxonomyTopicArchivedInput,
@@ -48,7 +48,7 @@ export async function catalogue(ctx: AdminContext, search: string, kind: string,
     p_kind: kind,
     p_include_archived: archived,
   }
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key: 'taxonomy:' + JSON.stringify(args),
@@ -96,7 +96,7 @@ export async function saveTopic(
   )
   if (topic && id !== topic.id) throw new Error('changed')
   await assertCurrent(ctx.client, ctx.session)
-  invalidateQueryCache('taxonomy:')
+  invalidatePortalQueries('taxonomy:')
 }
 export async function archiveTopic(ctx: AdminContext, topic: TaxonomyTopic) {
   requireAdminRoute(ctx, '/topics')
@@ -106,7 +106,7 @@ export async function archiveTopic(ctx: AdminContext, topic: TaxonomyTopic) {
     p_archived: !topic.archived_at,
   })
   await assertCurrent(ctx.client, ctx.session)
-  invalidateQueryCache('taxonomy:')
+  invalidatePortalQueries('taxonomy:')
 }
 export function topicBlob(items: TaxonomyTopic[]) {
   return tableJsonBlob(
@@ -145,7 +145,7 @@ export type TopicRow = Awaited<ReturnType<typeof topicPreview>>[number]
 export async function importTopic(ctx: AdminContext, row: TopicRow) {
   requireAdminRoute(ctx, '/topics')
   await transferRow(ctx, 'taxonomy', null, row)
-  invalidateQueryCache('taxonomy:')
+  invalidatePortalQueries('taxonomy:')
 }
 
 /** Assign a topic to a lecturer's expertise; the backend enforces the delegation rules. */

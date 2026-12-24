@@ -19,7 +19,7 @@ import {
   type JobDirectEditDraft,
   type JobDirectEditSnapshot,
 } from '~/lib/job-direct-edit'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import { accessDenied } from '~/lib/scoped-rpc'
 
 const props = defineProps<{
@@ -143,7 +143,7 @@ async function submit() {
     )
     if (active.signal.aborted) return
     if (result.changed) {
-      invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+      invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
       emit('saved')
     }
     emit('update:open', false)

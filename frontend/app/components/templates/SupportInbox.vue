@@ -7,7 +7,13 @@ import { adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
-import { invalidateDomainCache, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import {
+  invalidateDomainQueries,
+  peekPortalQuery,
+  portalDomainKey,
+  SWR_STALE_WINDOW_MS,
+  swrPortalQuery,
+} from '~/lib/query-client'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import {
   availableStatusTargets,
@@ -416,7 +422,7 @@ async function runQuickTriage(
     })
     if (signal.aborted) return false
     if (result !== item.id) throw new Error('changed')
-    invalidateDomainCache('support:')
+    invalidateDomainQueries('support:')
     bulkMessage.value =
       action === 'assign'
         ? `„${item.title}“ wurde dir zugewiesen.`
@@ -533,7 +539,7 @@ async function confirmBulk() {
       }
     }
     if (signal.aborted) return
-    invalidateDomainCache('support:')
+    invalidateDomainQueries('support:')
     clearSelection()
     await load(resetToFirstPage ? [] : stack.value, true)
     if (done) {
@@ -561,20 +567,20 @@ async function load(cursors = stack.value, force = false) {
   const signal = AbortSignal.any([scopeCtrl.signal, props.ctx.signal, requestCtrl.signal])
   const { search, status } = applied.value
   const logicalKey = inboxLogicalKey(search, status, cursors)
-  const entryKey = scopedCacheKey(props.ctx.session.user.id, logicalKey)
+  const entryKey = portalDomainKey(props.ctx.session.user.id, logicalKey)
   error.value = undefined
   if (!force) {
-    const cached = peekCached<Inbox>(entryKey)
+    const cached = peekPortalQuery<Inbox>(entryKey, INBOX_TTL_MS + SWR_STALE_WINDOW_MS)
     if (cached) {
       data.value = cached
       stack.value = cursors
     }
   } else {
-    invalidateDomainCache('support:inbox:')
+    invalidateDomainQueries('support:inbox:')
   }
   busy.value = true
   try {
-    const result = await swrRead(
+    const result = await swrPortalQuery(
       entryKey,
       INBOX_TTL_MS,
       (sharedSignal) => inbox({ ...props.ctx, signal: sharedSignal }, search, status, cursors.at(-1) ?? null),

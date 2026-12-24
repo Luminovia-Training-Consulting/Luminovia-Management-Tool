@@ -3,7 +3,6 @@ import { useRuntimeConfig, useState } from '#imports'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { persistUiPreferencePatch } from '~/lib/account-settings'
 
 export type ThemeChoice = 'light' | 'dark' | 'system'
 
@@ -107,15 +106,17 @@ export function useTheme() {
 
   async function persist(value: ThemeChoice): Promise<boolean> {
     persistController?.abort()
-    if (!client || !authenticated.value || !session.value) return true
+    const activeSession = session.value
+    if (!client || !authenticated.value || !activeSession) return true
     const controller = new AbortController()
     persistController = controller
     const academy = capabilities.value?.academy ?? runtimeEdition === 'academy'
     try {
+      const { persistUiPreferencePatch } = await import('~/lib/account-settings')
       await persistUiPreferencePatch(
         {
           client,
-          session: session.value,
+          session: activeSession,
           permissions: permissions.value,
           signal: controller.signal,
           academy,

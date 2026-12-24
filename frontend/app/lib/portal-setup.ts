@@ -1,6 +1,5 @@
 import type { SupabaseClient, Session } from '@supabase/supabase-js'
 import type { InstallationCapabilities, PortalAccessInput } from '../../shared/generated/rust'
-import { z } from 'zod'
 
 export type { InstallationCapabilities, PortalAccessInput }
 export type PortalLink = { type: 'invite' | 'recovery' | 'pkce'; token: string } | { type: 'invalid' }
@@ -73,6 +72,7 @@ export async function savePortalEmail(
   key: string,
   value: string,
 ) {
+  const { z } = await import('zod')
   const email = z.email().max(254).parse(value.trim())
   if (email.toLowerCase() === expected.user.email?.toLowerCase()) throw new Error('invalid_email')
   const user = await updateAccount(client, expected, backend, key, { email })
@@ -104,6 +104,7 @@ async function updateAccount(
     signal: AbortSignal.timeout(15_000),
   })
   if (!response.ok) throw new Error('password' in change ? 'password_not_confirmed' : 'email_not_confirmed')
+  const { z } = await import('zod')
   const saved = z
     .object({ id: z.literal(expected.user.id), email: z.string().nullish(), new_email: z.string().nullish() })
     .parse(await response.json())

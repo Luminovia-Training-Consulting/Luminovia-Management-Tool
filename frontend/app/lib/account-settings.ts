@@ -6,7 +6,7 @@ import {
 import { applyDocumentLocale, writeStoredLocale } from './i18n'
 import { resolveCurrentSession, scopedRpc, type RequestContext } from './scoped-rpc'
 import { readProfileRoles } from './profile'
-import { cachedRead, invalidateQueryCache } from './query-cache'
+import { fetchPortalQuery, invalidatePortalQueries } from './query-client'
 import { uiPreferencesSchema, type UiPreferencesPatch } from '../../shared/settings/ui-preferences-schema'
 import { dashboardPreferencesSchema, type DashboardPreferences } from '../../shared/settings/personal-schema'
 import {
@@ -43,7 +43,7 @@ async function rpc(ctx: SettingsContext, name: string, args?: Record<string, unk
   return result
 }
 export async function readAppearance(ctx: SettingsContext) {
-  const result = await cachedRead(
+  const result = await fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key: 'account-settings:appearance:' + (ctx.academy ? 'academy' : 'portal'),
@@ -74,7 +74,7 @@ export async function saveAppearance(ctx: SettingsContext, values: Appearance) {
   const saved = (ctx.academy ? academyAppearanceSchema : uiPreferencesSchema).parse(response)
   if (saved.theme !== patch.theme || saved.language !== patch.language) throw new Error('changed')
   syncLanguage(saved.language)
-  invalidateQueryCache('account-settings:appearance:')
+  invalidatePortalQueries('account-settings:appearance:')
   return saved
 }
 export async function persistUiPreferencePatch(
@@ -98,7 +98,7 @@ export async function persistUiPreferencePatch(ctx: SettingsContext, patch: UiPr
   const response = await rpc(ctx, name, { p_patch: effectivePatch })
   const saved = (ctx.academy ? academyAppearanceSchema : uiPreferencesSchema).parse(response)
   if (effectivePatch.language !== undefined) syncLanguage(saved.language)
-  invalidateQueryCache('account-settings:appearance:')
+  invalidatePortalQueries('account-settings:appearance:')
   return saved
 }
 export async function saveName(ctx: SettingsContext, value: string) {
@@ -106,7 +106,7 @@ export async function saveName(ctx: SettingsContext, value: string) {
   if (!ctx.academy) throw new Error('denied')
   const name = z.string().trim().min(1).max(120).parse(value)
   const saved = z.literal(name).parse(await rpc(ctx, 'academy_save_display_name', { p_display_name: name }))
-  invalidateQueryCache('account-settings:appearance:')
+  invalidatePortalQueries('account-settings:appearance:')
   return saved
 }
 const preferences = {
@@ -134,7 +134,7 @@ export async function authenticatorAvailable(ctx: SettingsContext) {
     )
   )
     return false
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key: 'account-settings:authenticator:' + (ctx.academy ? 'academy' : 'portal'),
@@ -152,7 +152,7 @@ function preference<T extends Preference>(ctx: SettingsContext, key: T) {
 export async function readPreference<T extends Preference>(ctx: SettingsContext, key: T) {
   const schema = preference(ctx, key)
   const cacheKey = 'account-settings:pref:' + (ctx.academy ? 'academy:' : 'portal:') + key
-  return cachedRead(
+  return fetchPortalQuery(
     { userId: ctx.session.user.id, key: cacheKey, ttlMs: 30_000, signal: ctx.signal },
     async (signal) => schema.parse(await rpc({ ...ctx, signal }, key)) as z.infer<(typeof preferences)[T]>,
   )
@@ -168,7 +168,7 @@ export async function savePreference<T extends Preference>(
   const p_payload = 'channels' in fields ? fields.channels : fields
   const saved = schema.parse(await rpc(ctx, 'save_' + key, { p_payload, p_expected_version: version }))
   if (saved.version <= version) throw new Error('changed')
-  invalidateQueryCache('account-settings:pref:' + (ctx.academy ? 'academy:' : 'portal:') + key)
+  invalidatePortalQueries('account-settings:pref:' + (ctx.academy ? 'academy:' : 'portal:') + key)
   return saved as z.infer<(typeof preferences)[T]>
 }
 export type Policy = z.infer<typeof policy>

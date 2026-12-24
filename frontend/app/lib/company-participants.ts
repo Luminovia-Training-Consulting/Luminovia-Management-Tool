@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { companyAccess, type ActiveCompany, type CompanyContext } from './company-directory'
-import { cachedRead, invalidateQueryCache } from './query-cache'
+import { fetchPortalQuery, invalidatePortalQueries } from './query-client'
 import { scopedRpc } from './scoped-rpc'
 
 const id = z.uuid()
@@ -67,9 +67,9 @@ function assertParticipantAccess(ctx: CompanyContext, company: ActiveCompany) {
 }
 
 function invalidateCompanyParticipants(orgId: string) {
-  invalidateQueryCache(`company-participant-list:${orgId}`)
-  invalidateQueryCache(`company-participant-access:${orgId}`)
-  invalidateQueryCache(`company-class-dir:${orgId}`)
+  invalidatePortalQueries(`company-participant-list:${orgId}`)
+  invalidatePortalQueries(`company-participant-access:${orgId}`)
+  invalidatePortalQueries(`company-class-dir:${orgId}`)
 }
 
 export async function readParticipantAccess(
@@ -77,7 +77,7 @@ export async function readParticipantAccess(
   company: ActiveCompany,
 ): Promise<ParticipantAccess> {
   const orgId = assertParticipantAccess(ctx, company)
-  const access = await cachedRead(
+  const access = await fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key: `company-participant-access:${orgId}`,
@@ -101,7 +101,7 @@ export async function readManagedParticipants(
   // Run access and participants in parallel to eliminate the sequential waterfall while preserving denied semantics.
   const [accessResult, rowsResult] = await Promise.allSettled([
     readParticipantAccess(ctx, company),
-    cachedRead(
+    fetchPortalQuery(
       {
         userId: ctx.session.user.id,
         key: `company-participant-list:${orgId}`,
@@ -130,7 +130,7 @@ export async function readParticipantClasses(
 ): Promise<ParticipantClassOption[]> {
   if (company.archived_at || (!companyAccess(ctx.permissions) && !ctx.companySelfService)) return []
   const orgId = id.parse(company.id)
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key: `company-class-dir:${orgId}`,

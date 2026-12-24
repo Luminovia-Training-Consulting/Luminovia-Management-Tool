@@ -6,7 +6,7 @@ import type { AdminContext } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { money } from '~/lib/finance'
 import { getNumberFormatter } from '~/lib/format-cache'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import {
   trainingReport,
   assignees,
@@ -112,7 +112,7 @@ async function load(change?: (ctx: AdminContext) => Promise<unknown>) {
   try {
     if (change) {
       await change(ctx)
-      invalidateDomainCache('course-', 'dashboard')
+      invalidateDomainQueries('course-', 'dashboard')
     }
     if (ctx.signal.aborted) return
     selected.value = undefined

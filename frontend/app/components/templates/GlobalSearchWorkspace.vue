@@ -23,7 +23,7 @@ import {
   type Criteria,
   type SearchPage,
 } from '~/lib/portal-search'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidatePortalQueries } from '~/lib/query-client'
 import { accessDenied } from '~/lib/scoped-rpc'
 import { readStorageJson, removeStorage, writeStorageJson } from '~/lib/storage'
 import { toneAt, toneClass } from '~/lib/tones'
@@ -224,7 +224,7 @@ async function run(next = false, force = false) {
   error.value = undefined
   try {
     // Explicit submit/retry must hit the backend so access revocation is never masked by cached results.
-    if (force && userId) invalidateQueryCache('search:')
+    if (force && userId) invalidatePortalQueries('search:')
     const page = userId
       ? await cachedSearchPortal(userId, rpc, criteria, old?.cursor, mine.signal)
       : await searchPortal(rpc, criteria, old?.cursor)
@@ -236,7 +236,7 @@ async function run(next = false, force = false) {
     if (request.value !== rpc || mine.signal.aborted || seq !== runSeq) return
     result.value = undefined
     const denied = accessDenied(reason)
-    if (denied) invalidateQueryCache('search:')
+    if (denied) invalidatePortalQueries('search:')
     error.value = denied ? 'denied' : 'unavailable'
   } finally {
     if (request.value === rpc && !mine.signal.aborted && seq === runSeq) busy.value = false

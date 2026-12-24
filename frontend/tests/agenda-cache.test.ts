@@ -6,11 +6,9 @@ import AgendaResults from '../app/components/organisms/AgendaResults.vue'
 import { assignmentRows, type Appointment } from '../app/lib/agenda'
 import {
   AGENDA_FRESH_TTL_MS,
-  AGENDA_MAX_MONTHS,
   AGENDA_STALE_WINDOW_MS,
-  AGENDA_STORAGE_INDEX_KEY,
-  AGENDA_STORAGE_PREFIX,
   adjacentMonths,
+  agendaBucketQueryKey,
   agendaCacheStats,
   clearAgendaCache,
   invalidateAgendaCache,
@@ -21,13 +19,14 @@ import {
   sliceAppointmentsToRange,
   writeAgendaSource,
 } from '../app/lib/agenda-cache'
-import { clearQueryCache, invalidateDomainCache } from '../app/lib/query-cache'
+import { clearPortalQueries, invalidateDomainQueries } from '../app/lib/query-client'
 
-function createMemoryStorage(options?: { failAfter?: number; throwAlways?: boolean }): Storage & {
+const AGENDA_CACHE_STORAGE_PREFIX = 'luminovia:agenda-cache:'
+
+function createMemoryStorage(options?: { throwAlways?: boolean }): Storage & {
   dump: () => Map<string, string>
 } {
   const data = new Map<string, string>()
-  let writes = 0
   return {
     get length() {
       return data.size
@@ -48,10 +47,6 @@ function createMemoryStorage(options?: { failAfter?: number; throwAlways?: boole
       if (options?.throwAlways) {
         throw new DOMException('Quota exceeded', 'QuotaExceededError')
       }
-      if (options?.failAfter !== undefined && writes >= options.failAfter && !data.has(key)) {
-        throw new DOMException('Quota exceeded', 'QuotaExceededError')
-      }
-      writes++
       data.set(key, value)
     },
     dump() {
@@ -87,6 +82,7 @@ const zone = 'Europe/Berlin'
 
 describe('agenda-cache', () => {
   let sessionStore: ReturnType<typeof createMemoryStorage>
+  let localStore: ReturnType<typeof createMemoryStorage>
   let originalSessionStorage: PropertyDescriptor | undefined
   let originalLocalStorage: PropertyDescriptor | undefined
 
@@ -96,7 +92,8 @@ describe('agenda-cache', () => {
     originalSessionStorage = Object.getOwnPropertyDescriptor(window, 'sessionStorage')
     originalLocalStorage = Object.getOwnPropertyDescriptor(window, 'localStorage')
     sessionStore = createMemoryStorage()
-    setWindowStorage(sessionStore, createMemoryStorage())
+    localStore = createMemoryStorage()
+    setWindowStorage(sessionStore, localStore)
     clearAgendaCache()
   })
 
@@ -112,46 +109,37 @@ describe('agenda-cache', () => {
     vi.useRealTimers()
   })
 
-  it('evicts the least recently used month beyond 8 buckets from both memory and sessionStorage', () => {
-    for (let m = 1; m <= AGENDA_MAX_MONTHS; m++) {
+  it('stores agenda month buckets strictly in memory via structured QueryKeys with zero browser storage writes', () => {
+    for (let m = 1; m <= 9; m++) {
       const month = `2026-${String(m).padStart(2, '0')}`
       writeAgendaSource({ actor: actorA, scope: 'personal', zone, month, source: 'personal' }, [
         makeEvent(`e-${m}`, `${month}-10T09:00:00Z`, `${month}-10T10:00:00Z`),
       ])
     }
-    expect(agendaCacheStats()).toMatchObject({ months: 8, persisted: 8 })
-
-    // Promote 2026-01 to MRU so 2026-02 becomes the LRU bucket.
-    expect(
-      peekAgendaSource({ actor: actorA, scope: 'personal', zone, month: '2026-01', source: 'personal' })
-        .state,
-    ).toBe('fresh')
-
-    writeAgendaSource({ actor: actorA, scope: 'personal', zone, month: '2026-09', source: 'personal' }, [
-      makeEvent('e-9', '2026-09-10T09:00:00Z', '2026-09-10T10:00:00Z'),
+    expect(agendaCacheStats()).toEqual({ entries: 9, inflight: 0 })
+    expect(agendaBucketQueryKey(actorA, 'jobs.read', 'personal', '2026-01', 'personal', zone)).toEqual([
+      'portal',
+      actorA,
+      'jobs.read',
+      'agenda',
+      'personal',
+      '2026-01',
+      'personal',
+      zone,
     ])
-
-    expect(agendaCacheStats()).toMatchObject({ months: 8, persisted: 8 })
     expect(
       peekAgendaSource({ actor: actorA, scope: 'personal', zone, month: '2026-01', source: 'personal' })
         .state,
     ).toBe('fresh')
-    expect(
-      peekAgendaSource({ actor: actorA, scope: 'personal', zone, month: '2026-02', source: 'personal' })
-        .state,
-    ).toBe('miss')
     expect(
       peekAgendaSource({ actor: actorA, scope: 'personal', zone, month: '2026-09', source: 'personal' })
         .state,
     ).toBe('fresh')
-
-    const persistedIndex = JSON.parse(sessionStore.getItem(AGENDA_STORAGE_INDEX_KEY) ?? '[]') as Array<{
-      id: string
-      storageKey: string
-    }>
-    expect(persistedIndex).toHaveLength(8)
-    expect(persistedIndex.some((entry) => entry.id.endsWith('::2026-02'))).toBe(false)
-    expect(persistedIndex.some((entry) => entry.id.endsWith('::2026-09'))).toBe(true)
+    expect([...sessionStore.dump().keys()].filter((k) => k.startsWith(AGENDA_CACHE_STORAGE_PREFIX))).toEqual(
+      [],
+    )
+    expect(sessionStore.length).toBe(0)
+    expect(localStore.length).toBe(0)
   })
 
   it('transitions from miss to fresh to stale to expired miss and serves fresh reads without calling loader', async () => {
@@ -324,7 +312,7 @@ describe('agenda-cache', () => {
     ).toEqual([evB])
   })
 
-  it('clears L1 and L2 caches on clearQueryCache and agenda domain invalidation only', async () => {
+  it('clears in-memory cache on clearPortalQueries and agenda domain invalidation only', async () => {
     const key = {
       actor: actorA,
       scope: 'personal' as const,
@@ -335,15 +323,19 @@ describe('agenda-cache', () => {
     writeAgendaSource(key, [makeEvent('1', '2026-07-02T10:00:00Z', '2026-07-02T11:00:00Z')])
 
     // Unrelated domain invalidations leave agenda cache intact.
-    invalidateDomainCache('finance', 'dashboard')
+    invalidateDomainQueries('finance', 'dashboard')
     expect(peekAgendaSource(key).state).toBe('fresh')
 
-    // Agenda domain invalidation wipes both memory and sessionStorage.
-    invalidateDomainCache('agenda', 'dashboard')
+    // Agenda domain invalidation wipes cached entries with zero browser storage writes.
+    invalidateDomainQueries('agenda', 'dashboard')
     expect(peekAgendaSource(key).state).toBe('miss')
-    expect([...sessionStore.dump().keys()].filter((k) => k.startsWith(AGENDA_STORAGE_PREFIX))).toEqual([])
+    expect([...sessionStore.dump().keys()].filter((k) => k.startsWith(AGENDA_CACHE_STORAGE_PREFIX))).toEqual(
+      [],
+    )
+    expect(sessionStore.length).toBe(0)
+    expect(localStore.length).toBe(0)
 
-    // clearQueryCache wipes cached entries and aborts active inflight writes.
+    // clearPortalQueries wipes cached entries and aborts active inflight writes.
     writeAgendaSource(key, [makeEvent('2', '2026-07-03T10:00:00Z', '2026-07-03T11:00:00Z')])
     let seenSignal: AbortSignal | undefined
     let resolveFetch!: (rows: Appointment[]) => void
@@ -358,17 +350,26 @@ describe('agenda-cache', () => {
       },
     })
 
-    clearQueryCache()
+    clearPortalQueries()
     expect(seenSignal?.aborted).toBe(true)
     resolveFetch([makeEvent('stale', '2026-08-03T10:00:00Z', '2026-08-03T11:00:00Z')])
-    await inflight
+    const settledError = await inflight.catch((err: unknown) => err)
+    expect(settledError).toBeInstanceOf(Error)
+    expect(
+      (settledError as Error).name === 'AbortError' || (settledError as Error).message === 'CancelledError',
+    ).toBe(true)
 
     expect(peekAgendaSource(key).state).toBe('miss')
     expect(peekAgendaSource({ ...key, month: '2026-08' }).state).toBe('miss')
-    expect([...sessionStore.dump().keys()].filter((k) => k.startsWith(AGENDA_STORAGE_PREFIX))).toEqual([])
+    expect(agendaCacheStats()).toEqual({ entries: 0, inflight: 0 })
+    expect([...sessionStore.dump().keys()].filter((k) => k.startsWith(AGENDA_CACHE_STORAGE_PREFIX))).toEqual(
+      [],
+    )
+    expect(sessionStore.length).toBe(0)
+    expect(localStore.length).toBe(0)
   })
 
-  it('hydrates persisted buckets from sessionStorage after module reload and ignores corrupted entries', async () => {
+  it('never writes agenda buckets to sessionStorage or localStorage and stays in memory on QuotaExceededError', () => {
     const key = {
       actor: actorA,
       scope: 'courses' as const,
@@ -376,39 +377,28 @@ describe('agenda-cache', () => {
       month: '2026-07',
       source: 'courses' as const,
     }
-    const rows = [makeEvent('persisted-1', '2026-07-10T10:00:00Z', '2026-07-10T12:00:00Z', { run: actorB })]
+    const rows = [makeEvent('mem-1', '2026-07-10T10:00:00Z', '2026-07-10T12:00:00Z', { run: actorB })]
     writeAgendaSource(key, rows)
+    expect(peekAgendaSource(key)).toMatchObject({ state: 'fresh', rows })
+    expect(sessionStore.length).toBe(0)
+    expect(localStore.length).toBe(0)
 
-    // Inject a corrupted bucket key alongside the valid one.
-    sessionStore.setItem(`${AGENDA_STORAGE_PREFIX}b:corrupt`, '{not valid json')
-
-    vi.resetModules()
-    const reloaded = await import('../app/lib/agenda-cache')
-    expect(reloaded.peekAgendaSource(key)).toMatchObject({ state: 'fresh', rows })
-
-    // Corrupt index payload is safely discarded.
-    sessionStore.setItem(AGENDA_STORAGE_INDEX_KEY, '{broken')
-    vi.resetModules()
-    const reloaded2 = await import('../app/lib/agenda-cache')
-    expect(reloaded2.peekAgendaSource(key).state).toBe('miss')
-    expect(sessionStore.getItem(AGENDA_STORAGE_INDEX_KEY)).toBeNull()
-  })
-
-  it('keeps working in memory when sessionStorage throws QuotaExceededError', () => {
     sessionStore = createMemoryStorage({ throwAlways: true })
-    setWindowStorage(sessionStore, createMemoryStorage())
+    localStore = createMemoryStorage({ throwAlways: true })
+    setWindowStorage(sessionStore, localStore)
 
-    const key = {
+    const fallbackKey = {
       actor: actorA,
       scope: 'personal' as const,
       zone,
       month: '2026-07',
       source: 'personal' as const,
     }
-    const rows = [makeEvent('mem-only', '2026-07-12T08:00:00Z', '2026-07-12T09:00:00Z')]
-    expect(() => writeAgendaSource(key, rows)).not.toThrow()
-    expect(peekAgendaSource(key)).toMatchObject({ state: 'fresh', rows })
-    expect(agendaCacheStats().persisted).toBe(0)
+    const fallbackRows = [makeEvent('mem-only', '2026-07-12T08:00:00Z', '2026-07-12T09:00:00Z')]
+    expect(() => writeAgendaSource(fallbackKey, fallbackRows)).not.toThrow()
+    expect(peekAgendaSource(fallbackKey)).toMatchObject({ state: 'fresh', rows: fallbackRows })
+    expect(sessionStore.length).toBe(0)
+    expect(localStore.length).toBe(0)
   })
 
   it('computes covering months, adjacent months, and deduplicated range slices accurately', () => {

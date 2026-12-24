@@ -10,7 +10,7 @@ import { deliveryPageSchema, recordEvidence, states, type DeliverySession } from
 import { csvText } from '~/lib/finance-csv'
 import { saveBlob } from '~/lib/document-download'
 import { courseTime } from '~/lib/course-library'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidatePortalQueries } from '~/lib/query-client'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -50,7 +50,7 @@ const { value, status, reload, transfer, transferError, busy } = useCourseQuery(
     const page = await lessonPage(ctx, props.evidence, scope, filter.value.cursors.at(-1), props.run)
     return { scopes, scope, ...page }
   },
-  { cacheKey: 'lesson:directory' },
+  { cacheKey: 'course:lesson-directory' },
 )
 
 watch(
@@ -137,8 +137,8 @@ async function bulkConfirmEvidence() {
       bulkError.value = `${ok} bestätigt, ${failed} fehlgeschlagen.`
     }
     if (ok > 0) {
-      invalidateQueryCache('cq:')
-      invalidateQueryCache('course-')
+      invalidatePortalQueries('cq:')
+      invalidatePortalQueries('course-')
       reload()
     }
   } finally {

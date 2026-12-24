@@ -5,7 +5,7 @@ import type { AdminContext } from '~/lib/admin'
 import { courseStarts, setStart, type StartPlan } from '~/lib/control'
 import { checkLabels } from '~/lib/course-readiness'
 import { downloadCsv } from '~/lib/csv-export'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -80,7 +80,7 @@ async function load(save = false) {
   try {
     if (save && plan.value) {
       await setStart(ctx, plan.value, run.value, owner.value, backup.value)
-      invalidateDomainCache('course-', 'dashboard')
+      invalidateDomainQueries('course-', 'dashboard')
     }
     if (ctx.signal.aborted) return
     run.value = ''

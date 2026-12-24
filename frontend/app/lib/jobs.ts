@@ -3,7 +3,12 @@ import { sessionRequest } from './order-request'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { formatCurrencyDe, getDateTimeFormatter } from './format-cache'
-import { cachedRead, invalidateQueryCacheForUser, scopedCacheKey, swrRead } from './query-cache'
+import {
+  fetchPortalQuery,
+  invalidatePortalQueriesForUser,
+  portalDomainKey,
+  swrPortalQuery,
+} from './query-client'
 
 const id = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -204,9 +209,9 @@ export async function discoverJobs(
     return fetchPage(signal)
   }
   const logicalKey = `orders:job_discovery:${JSON.stringify(normalizedFilters)}`
-  if (options.force) invalidateQueryCacheForUser(session.user.id, logicalKey)
-  const result = await swrRead(
-    scopedCacheKey(session.user.id, logicalKey),
+  if (options.force) invalidatePortalQueriesForUser(session.user.id, logicalKey)
+  const result = await swrPortalQuery(
+    portalDomainKey(session.user.id, logicalKey),
     20_000,
     fetchPage,
     options.onBackgroundUpdate,
@@ -230,7 +235,7 @@ export async function readJob(
   force = false,
 ) {
   const jobKey = id.parse(selected)
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: session.user.id,
       key: `orders:job_detail:${jobKey}`,

@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { defaultDashboardPreferences, teachingDaySchema } from '../shared/settings/personal-schema'
-import { clearQueryCache } from '../app/lib/query-cache'
+import { clearPortalQueries } from '../app/lib/query-client'
 import {
   assignmentPreview,
   changePreparation,
@@ -14,7 +14,7 @@ import {
   readNextStep,
 } from '../app/lib/dashboard'
 afterEach(() => {
-  clearQueryCache()
+  clearPortalQueries()
 })
 const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
 const job = '1dfa270d-07b9-4bdb-92d8-68d940d7272b'

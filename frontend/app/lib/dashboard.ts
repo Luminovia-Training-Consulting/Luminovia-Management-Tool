@@ -16,7 +16,7 @@ import {
 } from '../../shared/settings/personal-schema'
 import { dashboardNextCoursePreparationSchema } from './course-readiness'
 import { financeCurrencies } from './finance'
-import { invalidateQueryCacheForUser, scopedCacheKey, swrRead } from './query-cache'
+import { invalidatePortalQueriesForUser, portalDomainKey, swrPortalQuery } from './query-client'
 import { type ScopedRpc } from './scoped-rpc'
 
 export type Dashboard = z.infer<typeof jobDashboardSchema>
@@ -96,11 +96,11 @@ export async function readDashboard(
     return result
   }
   if (!actor) return load()
-  const key = scopedCacheKey(
+  const key = portalDomainKey(
     actor,
     `dashboard:job_dashboard:${scope.teaching}:${scope.company}:${scope.manage}`,
   )
-  return swrRead(key, DASHBOARD_SWR_TTL_MS, load, onBackgroundUpdate)
+  return swrPortalQuery(key, DASHBOARD_SWR_TTL_MS, load, onBackgroundUpdate)
 }
 export async function readFinancialSummary(
   rpc: ScopedRpc,
@@ -108,8 +108,8 @@ export async function readFinancialSummary(
   onBackgroundUpdate?: (value: DashboardFinancialSummaryRow[]) => void,
 ): Promise<DashboardFinancialSummaryRow[]> {
   const validActor = z.uuid().parse(actor)
-  const key = scopedCacheKey(validActor, 'dashboard:financial_summary')
-  return swrRead(
+  const key = portalDomainKey(validActor, 'dashboard:financial_summary')
+  return swrPortalQuery(
     key,
     DASHBOARD_SWR_TTL_MS,
     async () => dashboardFinancialSummarySchema.parse(await rpc('dashboard_financial_summary', {})),
@@ -192,17 +192,17 @@ export function invalidateDashboardCache(
 ): void {
   if (!actor || !target) return
   if (target === 'summary') {
-    invalidateQueryCacheForUser(actor, 'sr:dashboard:summary:')
-    invalidateQueryCacheForUser(actor, 'dashboard:job_dashboard:')
+    invalidatePortalQueriesForUser(actor, 'sr:dashboard:summary:')
+    invalidatePortalQueriesForUser(actor, 'dashboard:job_dashboard:')
     return
   }
   if (target === 'fees') {
-    invalidateQueryCacheForUser(actor, 'sr:dashboard:fees:')
+    invalidatePortalQueriesForUser(actor, 'sr:dashboard:fees:')
     return
   }
   if (target === 'next') {
-    invalidateQueryCacheForUser(actor, 'sr:dashboard:next:')
+    invalidatePortalQueriesForUser(actor, 'sr:dashboard:next:')
     return
   }
-  invalidateQueryCacheForUser(actor, 'sr:dashboard:teaching-day:')
+  invalidatePortalQueriesForUser(actor, 'sr:dashboard:teaching-day:')
 }

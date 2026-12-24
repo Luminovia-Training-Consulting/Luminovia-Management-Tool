@@ -1,7 +1,7 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
-import { cachedRead } from './query-cache'
+import { fetchPortalQuery } from './query-client'
 
 export const deletableKinds = [
   'account',
@@ -231,7 +231,7 @@ export async function deletionRequest(
 }
 
 export async function deletionAccess(ctx: DeletionContext): Promise<DeletionAccess> {
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key: 'deletion:access',

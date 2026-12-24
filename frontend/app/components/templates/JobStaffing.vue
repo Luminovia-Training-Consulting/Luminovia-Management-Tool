@@ -26,7 +26,7 @@ import {
   type StaffAction,
 } from '~/lib/job-staffing'
 import type { JobDetail } from '~/lib/jobs'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 
 const props = defineProps<{ job: JobDetail }>()
 const emit = defineEmits<{ changed: [job: string] }>()
@@ -138,7 +138,7 @@ function submit() {
     },
     (status) => {
       if (status === 'confirmed') {
-        invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+        invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
         emit('changed', props.job.id)
       } else {
         reset()
@@ -189,7 +189,7 @@ function confirm() {
     ({ id, warning }) => {
       blockTone.value = 'info'
       blockNotice.value = warning
-      invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+      invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
       emit('changed', id)
     },
   )

@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ArrowUp, ArrowDown } from 'lucide-vue-next'
 import type { DashboardPreferences, WidgetId } from '../../../shared/settings/personal-schema'
 import { readPreference, savePreference, reorderLayout, type SettingsContext } from '~/lib/account-settings'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidatePortalQueries } from '~/lib/query-client'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
@@ -36,8 +36,8 @@ async function request(save = false) {
     if (ctx.signal.aborted) return
     draft.value = next
     if (save) {
-      invalidateQueryCache('dashboard:layout')
-      invalidateQueryCache('sr:dashboard:layout')
+      invalidatePortalQueries('dashboard:layout')
+      invalidatePortalQueries('sr:dashboard:layout')
       messageTone.value = 'success'
       message.value = 'Übersicht gespeichert.'
     }

@@ -35,7 +35,7 @@ import { financeError, type FinanceError } from '~/lib/finance'
 import { fetchReport, reportOrganisations, reportUntil } from '~/lib/finance-reports'
 import type { FinanceRequest, FinanceScope } from '~/lib/finance-routes'
 import type { AnalyticsCurrency } from '~/lib/finance-report-schema'
-import { scopedCacheKey, swrRead } from '~/lib/query-cache'
+import { portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Card from '~/components/ui/Card.vue'
@@ -88,8 +88,8 @@ async function getCachedAccess(
 ) {
   const userId = session.value?.user.id
   if (!userId) return request(key)
-  return swrRead(
-    scopedCacheKey(userId, `finance:${key}:${props.scope}`),
+  return swrPortalQuery(
+    portalDomainKey(userId, `finance:${key}:${props.scope}`),
     ACCESS_TTL_MS,
     () => request(key),
     undefined,
@@ -137,8 +137,8 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
       fetchReport(props.request, props.scope, props.learning, orgIds, filterSnapshot, next)
     const nextReport =
       !format && userId
-        ? await swrRead(
-            scopedCacheKey(
+        ? await swrPortalQuery(
+            portalDomainKey(
               userId,
               `finance:report:${props.scope}:${props.learning}:${JSON.stringify(filterSnapshot)}:${next}`,
             ),

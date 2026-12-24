@@ -8,7 +8,7 @@ import {
 import { courseSeriesClasses } from '../../shared/courses/course-series-schema'
 import { venueSchema } from '../../shared/courses/delivery-schema'
 import { courseRpc } from './course-request'
-import { cachedRead, invalidateQueryCache } from './query-cache'
+import { fetchPortalQuery, invalidatePortalQueries } from './query-client'
 import type { TemplateContext } from './template-library'
 
 export type Preset = OperationalPreset
@@ -16,7 +16,7 @@ export type Selection = z.infer<typeof operationalPresetSelection>
 export type Adoption = { selection: Selection; zone?: string; delivery?: 'online' | 'onsite'; times: boolean }
 export async function readPresets(ctx: TemplateContext, company: string) {
   const orgId = z.uuid().parse(company)
-  return cachedRead(
+  return fetchPortalQuery(
     { userId: ctx.session.user.id, key: 'presets:' + orgId, ttlMs: 30_000, signal: ctx.signal },
     async (signal) => {
       const rows = z
@@ -30,7 +30,7 @@ export async function readPresets(ctx: TemplateContext, company: string) {
 }
 export async function readClasses(ctx: TemplateContext, company: string) {
   const orgId = z.uuid().parse(company)
-  return cachedRead(
+  return fetchPortalQuery(
     { userId: ctx.session.user.id, key: 'classes:' + orgId, ttlMs: 30_000, signal: ctx.signal },
     async (signal) =>
       courseSeriesClasses.parse(
@@ -41,7 +41,7 @@ export async function readClasses(ctx: TemplateContext, company: string) {
 export async function presetVenues(ctx: TemplateContext, company: string) {
   const orgId = z.uuid().parse(company)
   // Keep under the 'venues:' prefix so venue writes invalidate it without colliding with readVenues' active-only list.
-  return cachedRead(
+  return fetchPortalQuery(
     { userId: ctx.session.user.id, key: 'venues:all:' + orgId, ttlMs: 30_000, signal: ctx.signal },
     async (signal) =>
       z
@@ -133,6 +133,6 @@ export async function writePreset(
     !!saved.archived_at !== payload.archived
   )
     throw new Error('receipt')
-  invalidateQueryCache('presets:' + orgId)
+  invalidatePortalQueries('presets:' + orgId)
   return saved
 }

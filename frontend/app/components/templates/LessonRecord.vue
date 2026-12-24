@@ -4,7 +4,7 @@ import { ref, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { lessonDetail, signLesson } from '~/lib/course-log'
 import { courseTime } from '~/lib/course-library'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidatePortalQueries } from '~/lib/query-client'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import Button from '~/components/ui/Button.vue'
@@ -41,8 +41,8 @@ function sign() {
   if (!preview.value) return
   void save(async (ctx, item) => {
     await signLesson(ctx, item, topic.value, description.value)
-    invalidateQueryCache('cq:')
-    invalidateQueryCache('course-')
+    invalidatePortalQueries('cq:')
+    invalidatePortalQueries('course-')
   }, 'Eintrag signiert.')
 }
 </script>

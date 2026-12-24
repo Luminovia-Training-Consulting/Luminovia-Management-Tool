@@ -30,7 +30,12 @@ import {
 } from '~/lib/entity-removal'
 import { deCollator, getNumberFormatter } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
-import { cachedRead, invalidateDomainCache } from '~/lib/query-cache'
+import {
+  fetchPortalQuery,
+  invalidateDomainQueries,
+  portalQueryClient,
+  portalQueryKey,
+} from '~/lib/query-client'
 import {
   BUSY_RETRY_DELAYS_MS,
   RPC_TIMEOUT_MS,
@@ -257,7 +262,7 @@ async function loadFacets(force = false) {
   const controller = new AbortController()
   facetsRequest = controller
   try {
-    const parsed = await cachedRead(
+    const parsed = await fetchPortalQuery(
       { userId: actor, key: 'course-facets', ttlMs: 45_000, force, signal: controller.signal },
       async (sharedSignal) => {
         const activeSession = session.value
@@ -297,8 +302,8 @@ async function loadReadiness(pageRows: CourseSummary[], force = false) {
   const batches = await Promise.all(
     chunks.map(async (chunk) => {
       try {
-        const key = 'course-readiness-batch:' + [...chunk].sort().join(',')
-        return await cachedRead(
+        const key = ['course-readiness-batch:', [...chunk].sort().join(',')] as const
+        return await fetchPortalQuery(
           { userId: actor, key, ttlMs: 30_000, force, signal },
           async (sharedSignal) => {
             const activeSession = session.value
@@ -356,9 +361,16 @@ async function load(append = false, force = false) {
     ...(selectedLecturerId.value ? { lecturer: selectedLecturerId.value } : {}),
     ...(debouncedSearch.value ? { search: debouncedSearch.value } : {}),
   }
-  const cacheKey = `course-list:${cursor?.created_at ?? ''}:${cursor?.id ?? ''}:${selectedCompanyId.value ?? ''}:${selectedLecturerId.value ?? ''}:${debouncedSearch.value}`
+  const cacheKey = [
+    'course-list:',
+    cursor?.created_at ?? '',
+    cursor?.id ?? '',
+    selectedCompanyId.value ?? '',
+    selectedLecturerId.value ?? '',
+    debouncedSearch.value,
+  ] as const
   try {
-    const data = await cachedRead(
+    const data = await fetchPortalQuery(
       { userId: actor, key: cacheKey, ttlMs: 25_000, force, signal },
       async (sharedSignal) => {
         const activeSession = session.value
@@ -452,7 +464,15 @@ watch(
     readinessRequest = undefined
     baseComplete.value = false
     serverFilterActive.value = false
-    invalidateDomainCache('course-list:', 'course-facets', 'course-readiness-batch:')
+    if (props.actor) {
+      for (const prefix of ['course-list:', 'course-facets', 'course-readiness-batch:'] as const) {
+        const queryKey = portalQueryKey(props.actor, '', prefix)
+        portalQueryClient.removeQueries({ queryKey, type: 'inactive' })
+        void portalQueryClient.invalidateQueries({ queryKey, refetchType: 'active' })
+      }
+    } else {
+      invalidateDomainQueries('course-list:', 'course-facets', 'course-readiness-batch:')
+    }
     void loadFacets(true)
     void load(false, true)
   },
@@ -649,7 +669,7 @@ async function executeBulkArchive() {
       await applyArchive(ctx, items, archive)
     }
     if (controller.signal.aborted) return
-    invalidateDomainCache(
+    invalidateDomainQueries(
       'course-list:',
       'course-facets',
       'course-readiness-batch:',
@@ -816,7 +836,7 @@ async function publishCourseRuns(targets: readonly CourseSummary[], publish: boo
       message: parts.join(' · ') + '.',
     }
     if (updated > 0) {
-      invalidateDomainCache(
+      invalidateDomainQueries(
         'course-list:',
         'course-facets',
         'course-readiness-batch:',
@@ -871,7 +891,7 @@ async function duplicateCourseRuns(targets: readonly CourseSummary[]) {
           : `${duplicated} dupliziert, ${failed} fehlgeschlagen.`,
     }
     if (duplicated > 0) {
-      invalidateDomainCache(
+      invalidateDomainQueries(
         'course-list:',
         'course-facets',
         'course-readiness-batch:',
@@ -1043,7 +1063,7 @@ async function executeBulkDelete() {
       bulkDeleteError.value = `${deletedCount} gelöscht, ${failedCount} fehlgeschlagen oder ausstehend. Der Dialog bleibt zur Prüfung geöffnet.`
     }
     if (deletedCount > 0) {
-      invalidateDomainCache(
+      invalidateDomainQueries(
         'course-list:',
         'course-facets',
         'course-readiness-batch:',

@@ -9,7 +9,7 @@ import type { BoardLecturer } from '~/lib/job-board'
 import { jobError, jobId, readJob, type JobDetail, type JobError } from '~/lib/jobs'
 import { inspectOrder, requestWithdrawal, withdrawalLabels } from '~/lib/order-inspector'
 import { sessionRequest } from '~/lib/order-request'
-import { cachedRead, invalidateDomainCache } from '~/lib/query-cache'
+import { fetchPortalQuery, invalidateDomainQueries } from '~/lib/query-client'
 import {
   assignmentHistory,
   orderDownload,
@@ -252,7 +252,7 @@ export function useOrdersWorkspace() {
       }
       try {
         if (view === 'all' && manages) {
-          const page = await cachedRead(
+          const page = await fetchPortalQuery(
             {
               userId: currentSession.user.id,
               key: `orders:all:${filterKey}`,
@@ -284,7 +284,7 @@ export function useOrdersWorkspace() {
           status.value = undefined
           return
         }
-        const result = await cachedRead(
+        const result = await fetchPortalQuery(
           {
             userId: currentSession.user.id,
             key: `orders:mine:${monthKey}`,
@@ -477,7 +477,7 @@ export function useOrdersWorkspace() {
         prior.key,
       )
       if (signal.aborted) return
-      invalidateDomainCache('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
+      invalidateDomainQueries('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
       receipt.value = 'Rückgabe · ' + withdrawalLabels[result.status]
       await router.replace({ query: { ...route.query, job: undefined } })
       refresh.value++

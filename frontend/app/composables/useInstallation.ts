@@ -4,7 +4,12 @@ import { usePortalAuth } from './usePortalAuth'
 import { usePortal } from './usePortal'
 import { readInstallation, type Installation } from '~/lib/installation'
 import { withReadRetry } from '~/lib/read-retry'
-import { courseFailure } from '~/lib/course-library'
+
+function installationFailure(error: unknown): 'denied' | 'unavailable' {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : null
+  return code === '42501' || code === 'PT403' || code === 'PT401' ? 'denied' : 'unavailable'
+}
+
 function installationState() {
   const client = usePortal()
   const { session, authenticated } = usePortalAuth()
@@ -49,7 +54,7 @@ function installationState() {
         } catch (error) {
           if (signal.aborted) return
           const failure =
-            error instanceof Error && error.message === 'denied' ? 'denied' : courseFailure(error)
+            error instanceof Error && error.message === 'denied' ? 'denied' : installationFailure(error)
           if (failure === 'denied') {
             capabilities.value = null
             state.value = 'denied'

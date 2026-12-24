@@ -14,7 +14,7 @@ import {
 } from '~/lib/finance-charts'
 import { csvText } from '~/lib/finance-csv'
 import type { FinanceRequest } from '~/lib/finance-routes'
-import { scopedCacheKey, swrRead } from '~/lib/query-cache'
+import { portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 import FinanceBarChart from '~/components/atoms/FinanceBarChart.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
@@ -62,8 +62,8 @@ async function load(force = false) {
   try {
     const result =
       props.userId && !force
-        ? await swrRead(
-            scopedCacheKey(props.userId, `finance:commission:${props.organisationId || 'all'}`),
+        ? await swrPortalQuery(
+            portalDomainKey(props.userId, `finance:commission:${props.organisationId || 'all'}`),
             60_000,
             fetchCommissionData,
             (fresh) => {

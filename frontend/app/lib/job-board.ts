@@ -10,7 +10,7 @@ import {
 } from '../../shared/wire/zod-primitives'
 import { readJob } from './jobs'
 import { sessionRequest } from './order-request'
-import { invalidateQueryCacheForUser, scopedCacheKey, swrRead } from './query-cache'
+import { invalidatePortalQueriesForUser, portalDomainKey, swrPortalQuery } from './query-client'
 
 export type BoardContext = {
   client: SupabaseClient
@@ -99,14 +99,14 @@ export async function readBoard(ctx: BoardContext, options: BoardReadOptions<Off
   await requireManager(ctx)
   const { client, session, signal } = ctx
   const logicalKey = 'orders:job_board:all'
-  if (options.force) invalidateQueryCacheForUser(session.user.id, logicalKey)
+  if (options.force) invalidatePortalQueriesForUser(session.user.id, logicalKey)
   const loader = async (reqSignal: AbortSignal) => {
     const rows = z.array(offer).parse(await sessionRequest(client, session, 'job_board', {}, reqSignal))
     if (new Set(rows.map((item) => item.id)).size !== rows.length) throw new Error('board_duplicate')
     return rows
   }
-  return swrRead(
-    scopedCacheKey(session.user.id, logicalKey),
+  return swrPortalQuery(
+    portalDomainKey(session.user.id, logicalKey),
     boardCacheTtlMs,
     loader,
     options.onBackgroundUpdate,
@@ -158,9 +158,9 @@ export async function readBoardPage(
     t: params.lecturer_id ?? '',
     i: params.include_lecturers ?? null,
   })}`
-  if (options.force) invalidateQueryCacheForUser(session.user.id, 'orders:job_board_page:')
-  return swrRead(
-    scopedCacheKey(session.user.id, logicalKey),
+  if (options.force) invalidatePortalQueriesForUser(session.user.id, 'orders:job_board_page:')
+  return swrPortalQuery(
+    portalDomainKey(session.user.id, logicalKey),
     boardCacheTtlMs,
     loader,
     options.onBackgroundUpdate,

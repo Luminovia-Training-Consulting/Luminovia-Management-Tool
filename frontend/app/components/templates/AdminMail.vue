@@ -8,7 +8,12 @@ import { adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
-import { invalidateQueryCacheForUser, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import {
+  invalidatePortalQueriesForUser,
+  peekPortalQuery,
+  portalDomainKey,
+  swrPortalQuery,
+} from '~/lib/query-client'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import {
   failures,
@@ -192,7 +197,7 @@ function applySnapshot(snapshot: MailSnapshot) {
 }
 
 function mailEntryKey() {
-  return scopedCacheKey(props.ctx.session.user.id, mailCacheLogicalKey)
+  return portalDomainKey(props.ctx.session.user.id, mailCacheLogicalKey)
 }
 
 async function fetchMailSnapshot(signal: AbortSignal): Promise<MailSnapshot> {
@@ -223,14 +228,14 @@ async function load(options?: { keepFeedback?: boolean; force?: boolean }) {
   }
   clearSelection()
   if (force) {
-    invalidateQueryCacheForUser(props.ctx.session.user.id, mailCacheLogicalKey)
+    invalidatePortalQueriesForUser(props.ctx.session.user.id, mailCacheLogicalKey)
   } else {
-    const cached = peekCached<MailSnapshot>(entryKey)
+    const cached = peekPortalQuery<MailSnapshot>(entryKey)
     if (cached) applySnapshot(cached)
   }
   busy.value = true
   try {
-    const snapshot = await swrRead(
+    const snapshot = await swrPortalQuery(
       entryKey,
       MAIL_CACHE_TTL_MS,
       (sharedSignal) => fetchMailSnapshot(sharedSignal),
@@ -283,7 +288,7 @@ async function queueConnectionTest(target: Protocol) {
         ? `${target.toUpperCase()}-Verbindungstest eingereiht (Ticket ${ticket.data}). Der Status wird unter „Letzter Test“ aktualisiert.`
         : `${target.toUpperCase()}-Verbindungstest wurde eingereiht. Der Status wird unter „Letzter Test“ aktualisiert.`,
     }
-    invalidateQueryCacheForUser(props.ctx.session.user.id, mailCacheLogicalKey)
+    invalidatePortalQueriesForUser(props.ctx.session.user.id, mailCacheLogicalKey)
     try {
       const updated = await mailConfig(props.ctx)
       if (!props.ctx.signal.aborted) config.value = updated

@@ -249,7 +249,7 @@ test('finance reconciliation, exports, incoming all filter and help/assistance h
   await expect(page.getByRole('heading', { name: 'Rechnung einreichen' })).toBeVisible()
 
   await page.goto('/assistance?topic=nonexistent-topic')
-  await expect(page.getByRole('heading', { name: 'Hilfe & Support' })).toBeVisible()
+  await expect(page.locator('#main-content').getByRole('heading', { name: 'Hilfe & Support' })).toBeVisible()
   await expect(page.getByText(/Diese Anleitung gibt es nicht/)).toBeVisible()
   expect(errors).toEqual([])
 })
@@ -420,6 +420,6 @@ test('developer API docs/swagger, LTI deep-link selection and legacy wiki redire
 
   await page.goto('/wiki?section=help')
   await expect(page).toHaveURL(/\/assistance(?:\?|$)/)
-  await expect(page.getByRole('heading', { name: 'Hilfe & Support' })).toBeVisible()
+  await expect(page.locator('#main-content').getByRole('heading', { name: 'Hilfe & Support' })).toBeVisible()
   expect(errors).toEqual([])
 })

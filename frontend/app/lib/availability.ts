@@ -1,7 +1,7 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { sessionRequest } from './order-request'
-import { cachedRead, invalidateQueryCache } from './query-cache'
+import { fetchPortalQuery, invalidatePortalQueries } from './query-client'
 
 export const availabilityKindSchema = z.enum(['available', 'unavailable'])
 export type AvailabilityKind = z.infer<typeof availabilityKindSchema>
@@ -86,7 +86,7 @@ export async function readMyAvailability(
   force = false,
 ): Promise<AvailabilityEntry[]> {
   validateWindow(fromIso, toIso, MAX_MY_WINDOW_MS)
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key: 'availability:mine:' + fromIso + ':' + toIso,
@@ -114,7 +114,7 @@ export async function readSharedAvailability(
   force = false,
 ): Promise<SharedAvailabilityEntry[]> {
   validateWindow(fromIso, toIso, MAX_SHARED_WINDOW_MS)
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key: 'availability:shared:' + fromIso + ':' + toIso,
@@ -164,7 +164,7 @@ export async function saveAvailability(ctx: AvailabilityContext, draft: Availabi
     { p_id, p_version, p_payload },
     ctx.signal,
   )
-  invalidateQueryCache(AVAILABILITY_CACHE_PREFIX)
+  invalidatePortalQueries(AVAILABILITY_CACHE_PREFIX)
   return z.uuid().parse(saved)
 }
 
@@ -182,7 +182,7 @@ export async function removeAvailability(
     { p_id, p_version },
     ctx.signal,
   )
-  invalidateQueryCache(AVAILABILITY_CACHE_PREFIX)
+  invalidatePortalQueries(AVAILABILITY_CACHE_PREFIX)
 }
 
 function roundOneDecimal(value: number): number {

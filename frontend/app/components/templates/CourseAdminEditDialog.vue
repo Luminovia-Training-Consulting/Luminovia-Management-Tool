@@ -13,7 +13,7 @@ import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import { readJob, type JobDetail } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
 import { readTopics, type ProfileTopic } from '~/lib/profile'
-import { cachedRead, invalidateDomainCache } from '~/lib/query-cache'
+import { fetchPortalQuery, invalidateDomainQueries } from '~/lib/query-client'
 import {
   BUSY_RETRY_DELAYS_MS,
   RPC_TIMEOUT_MS,
@@ -243,7 +243,7 @@ async function loadJobDetails(force = false) {
   try {
     const results = await Promise.allSettled(
       props.course.jobs.map((job) =>
-        cachedRead(
+        fetchPortalQuery(
           { userId: current.user.id, key: `course-job-detail:${job.id}`, ttlMs: 30_000, force, signal },
           (sharedSignal) => readJob(portal, current, job.id, sharedSignal),
         ),
@@ -288,7 +288,7 @@ async function loadMetadata() {
       .catch(() => {
         // Optional taxonomy fallback.
       }),
-    cachedRead(
+    fetchPortalQuery(
       { userId: current.user.id, key: 'admin-edit-companies', ttlMs: 45_000, signal },
       async (sharedSignal) => {
         const list: CompanyOption[] = []
@@ -520,7 +520,7 @@ function formatSlotsPayload(items: SlotDraft[]) {
 }
 
 function invalidateEditedCourse(jobId?: string) {
-  invalidateDomainCache(
+  invalidateDomainQueries(
     `course-detail:${props.course.id}`,
     'course-list:',
     'course-facets',

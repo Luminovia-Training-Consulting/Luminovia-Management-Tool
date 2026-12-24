@@ -26,7 +26,7 @@ import { coursePage, courseRequest, courseTime, courseTitle, type CourseSummary 
 import { downloadCsv } from '~/lib/csv-export'
 import { accentCardClass, featureAccent } from '~/lib/feature-accents'
 import { sessionRequest } from '~/lib/order-request'
-import { cachedRead } from '~/lib/query-cache'
+import { fetchPortalQuery } from '~/lib/query-client'
 import {
   deleteFilterPreset,
   loadFilterPresets,
@@ -156,7 +156,7 @@ watch(
     fallbackController = controller
     fallbackLoading.value = true
     try {
-      const data = await cachedRead(
+      const data = await fetchPortalQuery(
         {
           userId,
           key: `readiness:fallback-runs:${userId}`,

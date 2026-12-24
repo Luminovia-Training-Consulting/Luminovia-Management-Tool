@@ -118,7 +118,7 @@ import PermanentDeletionDialog from '../app/components/templates/PermanentDeleti
 import { companyInitials, type Company, type CompanyContext } from '../app/lib/company-directory'
 import { editFields } from '../app/lib/company-edits'
 import type { Person } from '../app/lib/people-directory'
-import { clearQueryCache } from '../app/lib/query-cache'
+import { clearPortalQueries } from '../app/lib/query-client'
 
 const session = {
   user: { id: '30000000-0000-4000-8000-000000000001' },
@@ -192,7 +192,7 @@ const routerLinkStub = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  clearQueryCache()
+  clearPortalQueries()
   mocks.routeQuery = reactive({})
   mocks.lmsEnabled = true
   mocks.sessionRef = ref(session)

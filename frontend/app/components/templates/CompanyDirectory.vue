@@ -30,7 +30,7 @@ import { useSelection } from '~/composables/useSelection'
 import type { Company } from '~/lib/company-directory'
 import { downloadCsv, downloadJson } from '~/lib/csv-export'
 import { deCollator } from '~/lib/format-cache'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidatePortalQueries } from '~/lib/query-client'
 
 const CompanyEdit = defineAsyncComponent(() => import('~/components/templates/CompanyEdit.vue'))
 const CompanyInspectorBody = defineAsyncComponent(
@@ -420,7 +420,7 @@ async function finishBulkDelete(finished: number) {
   deleteTotal.value = 0
   deleteDone.value = 0
   if (!finished) return
-  invalidateQueryCache('companies:')
+  invalidatePortalQueries('companies:')
   selected.value = undefined
   selection.clear()
   syncSelectionToComposable()

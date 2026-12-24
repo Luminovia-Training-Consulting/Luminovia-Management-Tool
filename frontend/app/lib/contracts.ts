@@ -19,7 +19,7 @@ import {
 } from './scoped-rpc'
 import { ensureProgress } from './profile'
 import { documentEndpoint } from './document-download'
-import { cachedRead, invalidateQueryCache } from './query-cache'
+import { fetchPortalQuery, invalidatePortalQueries } from './query-client'
 
 export type { ContractRecordsInput, RegisterExecutedContractInput }
 
@@ -137,7 +137,7 @@ export async function contractRecords(
 ): Promise<Contract[]> {
   if (all && !ctx.permissions.includes('contracts.manage')) throw new Error('denied')
   if (user && (!all || !uuid.safeParse(user).success)) throw new Error('denied')
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key: `contracts:records:${all ? 'all' : 'own'}:${user ?? 'all'}`,
@@ -278,7 +278,7 @@ export async function registerContract(
   const id = uuid.parse(
     await scopedRpc(ctx, 'register_executed_contract', { ...payload, p_client_id: uuid.parse(request) }),
   )
-  invalidateQueryCache('contracts:')
+  invalidatePortalQueries('contracts:')
   return id
 }
 export async function acknowledge(ctx: CompanyContext, row: Contract, request: string) {
@@ -289,7 +289,7 @@ export async function acknowledge(ctx: CompanyContext, row: Contract, request: s
     p_sha256: hash.parse(row.sha256),
     p_client_id: uuid.parse(request),
   })
-  invalidateQueryCache('contracts:')
+  invalidatePortalQueries('contracts:')
 }
 export async function setContractStatus(
   ctx: CompanyContext,
@@ -312,7 +312,7 @@ export async function setContractStatus(
     p_contract_id: row.id,
     p_status: row.status === 'active' ? 'expired' : 'active',
   })
-  invalidateQueryCache('contracts:')
+  invalidatePortalQueries('contracts:')
 }
 export async function authorizedPdf(ctx: CompanyContext, row: Contract) {
   if (!row.document_id || !row.document_version_id || !row.sha256) throw new Error('denied')

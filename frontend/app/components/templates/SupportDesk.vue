@@ -5,7 +5,7 @@ import { ref, computed, defineAsyncComponent, shallowRef, watch } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
-import { peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import { peekPortalQuery, portalDomainKey, SWR_STALE_WINDOW_MS, swrPortalQuery } from '~/lib/query-client'
 import {
   desk,
   inboxRaw,
@@ -79,23 +79,26 @@ watch(
       const scope = staff ? 'staff' : 'own'
       const reqCtx = { client, session: currentSession, permissions: permissions.value, signal }
       const deskLogicalKey = `support:desk:${scope}:${permsKey}`
-      const deskCacheKey = scopedCacheKey(userId, deskLogicalKey)
-      const cachedContext = peekCached<SupportContext>(deskCacheKey)
+      const deskCacheKey = portalDomainKey(userId, deskLogicalKey)
+      const cachedContext = peekPortalQuery<SupportContext>(deskCacheKey)
       if (cachedContext && (!staff || cachedContext.can_manage)) {
         rawDesk.value = { ...reqCtx, staff, context: cachedContext }
       }
       const filters = initialFilters()
       const inboxKey = `support:inbox:${scope}:${filters.search}:${filters.status}:`
-      const inboxCacheKey = scopedCacheKey(userId, inboxKey)
+      const inboxCacheKey = portalDomainKey(userId, inboxKey)
       const shouldPrefetchInbox = isInboxView.value
       if (shouldPrefetchInbox) {
-        const cachedPage = peekCached<SupportInboxPage>(inboxCacheKey)
+        const cachedPage = peekPortalQuery<SupportInboxPage>(
+          inboxCacheKey,
+          INBOX_TTL_MS + SWR_STALE_WINDOW_MS,
+        )
         if (cachedPage) {
           prefetchedInbox.value = cachedPage
           prefetchedKey.value = inboxKey
         }
       }
-      const deskPromise = swrRead(
+      const deskPromise = swrPortalQuery(
         deskCacheKey,
         DESK_TTL_MS,
         async (sharedSignal) => {
@@ -115,7 +118,7 @@ watch(
         signal,
       )
       const inboxPromise = shouldPrefetchInbox
-        ? swrRead(
+        ? swrPortalQuery(
             inboxCacheKey,
             INBOX_TTL_MS,
             (sharedSignal) =>

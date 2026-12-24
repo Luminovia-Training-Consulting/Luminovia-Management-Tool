@@ -18,7 +18,7 @@ import { useInstallation } from '~/composables/useInstallation'
 import { downloadCsv } from '~/lib/csv-export'
 import { readAppeals, reviewAppeal } from '~/lib/job-appeals'
 import { formatDateTimeDe } from '~/lib/format-cache'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 const { capabilities } = useInstallation()
 const pending = ref(true)
 const search = ref('')
@@ -92,7 +92,7 @@ function confirm() {
   void run(
     (rpc, current) => reviewAppeal(rpc, current, selection.value, approve, reason.value),
     () => {
-      invalidateDomainCache('orders:', 'agenda', 'dashboard', 'cq:')
+      invalidateDomainQueries('orders:', 'agenda', 'dashboard', 'cq:')
       retry.value++
     },
   )

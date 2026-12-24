@@ -6,12 +6,12 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { avatarVersion, readAvatar } from '~/lib/profile-avatar'
 import {
-  invalidateQueryCacheForUser,
-  onClearQueryCache,
-  peekCached,
-  scopedCacheKey,
-  swrRead,
-} from '~/lib/query-cache'
+  invalidatePortalQueriesForUser,
+  peekPortalQuery,
+  portalDomainKey,
+  registerPortalCacheClearHook,
+  swrPortalQuery,
+} from '~/lib/query-client'
 import { accessDenied } from '~/lib/scoped-rpc'
 
 const AVATAR_CACHE_PREFIX = 'profile-avatar'
@@ -68,7 +68,7 @@ function createProfileAvatarState() {
     if (!targetUserId) return
     epoch++
     abortInflight()
-    invalidateQueryCacheForUser(targetUserId, AVATAR_CACHE_PREFIX)
+    invalidatePortalQueriesForUser(targetUserId, AVATAR_CACHE_PREFIX)
     if (session.value?.user.id === targetUserId) {
       activeUserId = targetUserId
       versionId.value = nextVersionId
@@ -82,7 +82,7 @@ function createProfileAvatarState() {
     const targetUserId = userId ?? session.value?.user.id ?? activeUserId
     epoch++
     abortInflight()
-    if (targetUserId) invalidateQueryCacheForUser(targetUserId, AVATAR_CACHE_PREFIX)
+    if (targetUserId) invalidatePortalQueriesForUser(targetUserId, AVATAR_CACHE_PREFIX)
     if (!userId || session.value?.user.id === targetUserId) {
       clearDisplay()
     }
@@ -103,11 +103,11 @@ function createProfileAvatarState() {
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return
 
-    const cacheKey = scopedCacheKey(userId, AVATAR_CACHE_PREFIX)
+    const cacheKey = portalDomainKey(userId, AVATAR_CACHE_PREFIX)
     if (force) {
-      invalidateQueryCacheForUser(userId, AVATAR_CACHE_PREFIX)
+      invalidatePortalQueriesForUser(userId, AVATAR_CACHE_PREFIX)
     } else {
-      const cached = peekCached<CachedAvatar>(cacheKey)
+      const cached = peekPortalQuery<CachedAvatar>(cacheKey)
       if (cached && activeUserId !== userId) {
         apply(userId, cached.versionId, cached.blob)
       }
@@ -140,7 +140,7 @@ function createProfileAvatarState() {
     }
 
     try {
-      const result = await swrRead<CachedAvatar>(
+      const result = await swrPortalQuery<CachedAvatar>(
         cacheKey,
         AVATAR_TTL_MS,
         load,
@@ -155,7 +155,7 @@ function createProfileAvatarState() {
     } catch (reason) {
       if (controller.signal.aborted || currentEpoch !== epoch || session.value?.user.id !== userId) return
       if (accessDenied(reason)) {
-        invalidateQueryCacheForUser(userId, AVATAR_CACHE_PREFIX)
+        invalidatePortalQueriesForUser(userId, AVATAR_CACHE_PREFIX)
         clearDisplay()
       } else {
         error.value = true
@@ -168,7 +168,7 @@ function createProfileAvatarState() {
     }
   }
 
-  const unregisterClear = onClearQueryCache(reset)
+  const unregisterClear = registerPortalCacheClearHook(reset)
 
   watch(
     [authenticated, () => session.value?.user.id ?? '', () => capabilities.value?.academy],

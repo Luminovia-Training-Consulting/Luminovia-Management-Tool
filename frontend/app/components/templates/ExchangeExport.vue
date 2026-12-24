@@ -18,7 +18,7 @@ import {
 } from '~/lib/exchange-export'
 import { exchangeError, type ExchangeDiagnostic } from '~/lib/exchange-errors'
 import type { ExchangeContext } from '~/lib/course-exchange'
-import { cachedRead } from '~/lib/query-cache'
+import { fetchPortalQuery } from '~/lib/query-client'
 import { courseJsonExample } from '../../../shared/courses/course-json-package'
 import { assertCurrent } from '~/lib/portal-setup'
 
@@ -76,7 +76,7 @@ async function refresh(next = false, force = false) {
         : typeof cursor === 'string'
           ? cursor
           : `${cursor.created_at}:${cursor.id}`
-    const { options, next: nextCursor } = await cachedRead(
+    const { options, next: nextCursor } = await fetchPortalQuery(
       {
         userId: current.session.user.id,
         key: `exchange:choices:${kind.value}:${cursorKey}`,

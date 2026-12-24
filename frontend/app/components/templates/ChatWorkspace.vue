@@ -49,7 +49,12 @@ import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
 import { chatDirectory, executeChat } from '~/lib/chat-portal'
-import { invalidateQueryCacheForUser, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import {
+  invalidatePortalQueriesForUser,
+  peekPortalQuery,
+  portalDomainKey,
+  swrPortalQuery,
+} from '~/lib/query-client'
 
 const CHAT_DIRECTORY_CACHE_PREFIX = 'chat:directory'
 const CHAT_DIRECTORY_TTL_MS = 30_000
@@ -140,7 +145,7 @@ const deleteCtx = computed<DeletionContext | undefined>(() =>
   client && session.value ? { client, session: session.value, signal: deleteAbort.signal } : undefined,
 )
 function invalidateChatDirectoryCache() {
-  if (actor.value) invalidateQueryCacheForUser(actor.value, CHAT_DIRECTORY_CACHE_PREFIX)
+  if (actor.value) invalidatePortalQueriesForUser(actor.value, CHAT_DIRECTORY_CACHE_PREFIX)
 }
 provide('luminovia-chat-room-delete', {
   canDelete: canDeleteRooms,
@@ -621,7 +626,7 @@ async function refresh() {
     const owner = session.value
     if (!client || !owner || !actor.value) throw new Error('CHAT_UNAVAILABLE')
     const userId = actor.value
-    const cacheKey = scopedCacheKey(userId, CHAT_DIRECTORY_CACHE_PREFIX)
+    const cacheKey = portalDomainKey(userId, CHAT_DIRECTORY_CACHE_PREFIX)
     const applyDirectory = (result: CachedChatDirectory) => {
       pinsAvailable.value = result.pinsAvailable
       const previous = selected.value
@@ -632,12 +637,12 @@ async function refresh() {
         refreshVersion.value++
       }
     }
-    const cached = peekCached<CachedChatDirectory>(cacheKey)
+    const cached = peekPortalQuery<CachedChatDirectory>(cacheKey)
     if (cached) {
       applyDirectory(cached)
       directoryLoading.value = false
     }
-    const result = await swrRead(
+    const result = await swrPortalQuery(
       cacheKey,
       CHAT_DIRECTORY_TTL_MS,
       (bgSignal) => chatDirectory({ client, session: owner, signal: bgSignal }),

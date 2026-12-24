@@ -21,7 +21,7 @@ import {
   type ScheduleChange,
   type SlotDraft,
 } from '~/lib/course-planning'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 
 const props = defineProps<{ run: CourseDetail }>()
 const emit = defineEmits<{ close: []; saved: [ids: string[]] }>()
@@ -95,7 +95,7 @@ async function submit() {
     }
     busy.value = true
     await saveLinkedSchedule(ctx, state.value, review.value)
-    invalidateDomainCache(
+    invalidateDomainQueries(
       `course-detail:${state.value.run.id}`,
       'course-list:',
       'course-facets',

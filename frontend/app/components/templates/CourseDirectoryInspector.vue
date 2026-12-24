@@ -16,7 +16,7 @@ import {
   type PriceView,
 } from '~/lib/course-library'
 import { sessionRequest } from '~/lib/order-request'
-import { cachedRead, invalidateDomainCache } from '~/lib/query-cache'
+import { fetchPortalQuery, invalidateDomainQueries } from '~/lib/query-client'
 import type { RunPlan } from '~/lib/template-removal'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseInspectorActions from '~/components/organisms/CourseInspectorActions.vue'
@@ -88,7 +88,7 @@ function startCommissionAccess(actor: string):
   if (!portal || !currentSession || !props.manageOrders) return undefined
   const controller = new AbortController()
   accessRequest = controller
-  const promise = cachedRead(
+  const promise = fetchPortalQuery(
     { userId: actor, key: 'commission-access', ttlMs: 60_000, signal: controller.signal },
     async (sharedSignal) => {
       const activeSession = session.value
@@ -134,7 +134,7 @@ async function inspect(force = false) {
   const accessTask = startCommissionAccess(actor)
   try {
     const args = courseRequest(actor, requested, true)
-    const data = await cachedRead(
+    const data = await fetchPortalQuery(
       { userId: actor, key: `course-detail:${requested}`, ttlMs: 25_000, force, signal },
       (sharedSignal) => sessionRequest(portal, currentSession, 'course_library', args, sharedSignal),
     )
@@ -168,7 +168,7 @@ async function inspect(force = false) {
 }
 
 function reloadFresh() {
-  invalidateDomainCache(
+  invalidateDomainQueries(
     `course-detail:${props.selected}`,
     'course-list:',
     'course-facets',
@@ -185,7 +185,7 @@ function reloadFresh() {
 }
 
 function onAdminSaved() {
-  invalidateDomainCache(
+  invalidateDomainQueries(
     `course-detail:${props.selected}`,
     'course-list:',
     'course-facets',
@@ -226,7 +226,7 @@ async function togglePrice(job: string) {
   const { signal } = controller
   price.value = { job, state: 'loading', rows: [] }
   try {
-    const data = await cachedRead(
+    const data = await fetchPortalQuery(
       { userId: props.actor, key: `course-commission:${job}`, ttlMs: 30_000, signal },
       (sharedSignal) =>
         sessionRequest(portal, currentSession, 'job_commission_report', { p_job_id: job }, sharedSignal),

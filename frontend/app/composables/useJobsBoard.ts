@@ -6,7 +6,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { acceptOffer, claimConsent, claimMessages, inspectOffer, type ClaimCheck } from '~/lib/job-claim'
 import type { SavedJobView } from '~/lib/job-management'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import {
   defaultJobFilters,
   discoverJobs,
@@ -145,12 +145,12 @@ export function useJobsBoard() {
     refresh.value++
   }
   function staffingChanged(id: string) {
-    invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
+    invalidateDomainQueries('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
     if (id !== selected.value) select(id)
     reload()
   }
   function released() {
-    invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
+    invalidateDomainQueries('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
     notice.value = 'Krankmeldung erfasst. Die freigegebenen Termine stehen als Vertretung bereit.'
     reload()
   }
@@ -224,7 +224,7 @@ export function useJobsBoard() {
       agreed.value = false
       if (result === 'confirmed' || result === 'already_assigned') {
         attempt = undefined
-        invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
+        invalidateDomainQueries('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
         void load()
         refresh.value++
       } else review.value = { state: result === 'conflict' ? 'conflict' : 'closed' }

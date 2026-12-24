@@ -4,7 +4,7 @@ import { readBoard, readBoardPage, transition, type BoardContext } from '../app/
 import { loadJobDirectEditSnapshot, saveJobDirectEdit } from '../app/lib/job-direct-edit'
 import { searchReplacementCandidates } from '../app/lib/job-replacements'
 import { discoverJobs } from '../app/lib/jobs'
-import { clearQueryCache } from '../app/lib/query-cache'
+import { clearPortalQueries } from '../app/lib/query-client'
 import type { ScopedRpc } from '../app/lib/scoped-rpc'
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
@@ -42,9 +42,9 @@ function makeSessionClient(handler: (name: string, args: Record<string, unknown>
 }
 
 describe('O2-C jobs fixes', () => {
-  beforeEach(() => clearQueryCache())
+  beforeEach(() => clearPortalQueries())
   afterEach(() => {
-    clearQueryCache()
+    clearPortalQueries()
     vi.restoreAllMocks()
   })
 

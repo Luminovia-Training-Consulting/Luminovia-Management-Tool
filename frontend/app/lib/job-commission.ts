@@ -8,7 +8,7 @@ import type { ScopedRpc } from './scoped-rpc'
 import { readCommission } from './commission-report'
 import { readJobLifecycleRaw } from './job-staffing'
 import type { JobDetail } from './jobs'
-import { cachedRead, invalidateQueryCache } from './query-cache'
+import { fetchPortalQuery, invalidatePortalQueries } from './query-client'
 
 export type { SetJobCommissionDailyInput, SetJobCommissionFixedTotalInput, SetJobCommissionInput }
 import {
@@ -50,7 +50,7 @@ const lifecycle = z.object({
   claims: z.array(z.object({ status: z.string() })),
 })
 async function readCommissionAccess(rpc: ScopedRpc, actor: string) {
-  return cachedRead({ userId: actor, key: 'orders:commission_access', ttlMs: 60_000 }, async () =>
+  return fetchPortalQuery({ userId: actor, key: 'orders:commission_access', ttlMs: 60_000 }, async () =>
     accessSchema.parse(await rpc('commission_access', {})),
   )
 }
@@ -219,5 +219,5 @@ export async function savePrice(rpc: ScopedRpc, p: Pricing, draft: PriceDraft) {
       throw new Error('stale')
   }
   await rpc(quote.route, quote.args)
-  invalidateQueryCache(`orders:job_lifecycle:${p.job.id}`)
+  invalidatePortalQueries(`orders:job_lifecycle:${p.job.id}`)
 }

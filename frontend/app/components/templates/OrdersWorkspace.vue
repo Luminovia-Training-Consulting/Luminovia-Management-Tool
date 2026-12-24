@@ -74,7 +74,7 @@ import {
   type JobSubstitution,
 } from '~/lib/job-substitutions'
 import { sessionRequest } from '~/lib/order-request'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 
 const candidateListSchema = z.array(z.object({ id: z.uuid(), display_name: z.string() })).max(50)
 const respondResultSchema = z.object({ status: z.string(), claim_id: z.uuid().optional() })
@@ -204,14 +204,14 @@ function openDeleteOrder(id: string, title?: string) {
 }
 function onDirectEditSaved() {
   directEditTarget.value = undefined
-  invalidateDomainCache('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
+  invalidateDomainQueries('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
   refresh.value++
   retry.value++
 }
 function onOrderDeleted() {
   deleteTarget.value = undefined
   choose()
-  invalidateDomainCache('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
+  invalidateDomainQueries('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
   refresh.value++
   retry.value++
 }
@@ -478,7 +478,7 @@ watch(selected, () => {
 })
 
 function released() {
-  invalidateDomainCache('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
+  invalidateDomainQueries('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
   sickDayNotice.value = 'Krankmeldung erfasst. Die freigegebenen Termine stehen als Vertretung bereit.'
   refresh.value++
   retry.value++
@@ -683,7 +683,7 @@ async function respondSubstitution(
       substitutionError.value = label
     }
     if (result.status === 'confirmed') {
-      invalidateDomainCache('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
+      invalidateDomainQueries('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
       refresh.value++
       retry.value++
     }

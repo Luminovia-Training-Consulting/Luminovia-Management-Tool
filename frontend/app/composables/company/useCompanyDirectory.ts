@@ -21,7 +21,7 @@ import { deletionAccess } from '~/lib/entity-removal'
 import { companyPayload, freshFields } from '~/lib/company-edits'
 import { deCollator } from '~/lib/format-cache'
 import { readAccounts, type AccountStatusMeta } from '~/lib/people-directory'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidatePortalQueries } from '~/lib/query-client'
 import { scopedRpc } from '~/lib/scoped-rpc'
 
 function pager<T>() {
@@ -260,7 +260,7 @@ export function useCompanyDirectory() {
       }),
     )
     if (savedId !== company.id) throw new Error('changed')
-    invalidateQueryCache('companies:')
+    invalidatePortalQueries('companies:')
   }
 
   async function toggleCompanyBlock(company: Company) {
@@ -336,7 +336,7 @@ export function useCompanyDirectory() {
   }
 
   function refreshCompanies() {
-    invalidateQueryCache('companies:')
+    invalidatePortalQueries('companies:')
     companies.clear()
     return loadCompanies()
   }

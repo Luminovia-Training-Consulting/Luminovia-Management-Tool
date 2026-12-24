@@ -169,6 +169,7 @@ const { value, status, reload, save, busy, notice, warning } = useCourseQuery<Co
     }
     return { ownReviews, summaries }
   },
+  { cacheKey: 'course:lecturer-feedback' },
 )
 
 function submitOwnReview(row: OwnReview, change: ReviewChange) {

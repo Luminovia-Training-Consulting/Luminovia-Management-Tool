@@ -8,7 +8,7 @@ import {
   type JobMatchingRequirements,
 } from '~/lib/job-matching'
 import { readTopics } from '~/lib/profile'
-import { cachedRead } from '~/lib/query-cache'
+import { fetchPortalQuery } from '~/lib/query-client'
 import Button from '~/components/ui/Button.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
@@ -25,7 +25,7 @@ const { state, data, busy, error, retry, run } = useScopedAction(
   async (rpc, ctx) => {
     const [record, topics] = await Promise.all([
       matchingRequirements(rpc, props.job),
-      cachedRead(
+      fetchPortalQuery(
         {
           userId: ctx.session.user.id,
           key: 'taxonomy:job-topics',

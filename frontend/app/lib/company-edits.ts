@@ -9,7 +9,7 @@ import {
   type CompanyContact,
 } from './company-directory'
 import { scopedRpc } from './scoped-rpc'
-import { invalidateQueryCache } from './query-cache'
+import { invalidatePortalQueries } from './query-client'
 
 export type CompanyDraft = {
   name: string
@@ -146,6 +146,6 @@ export async function saveCompanyFields(
     }),
   )
   if (key && key !== saved) throw new Error('changed')
-  if (!isContact) invalidateQueryCache('companies:')
+  if (!isContact) invalidatePortalQueries('companies:')
   return saved
 }

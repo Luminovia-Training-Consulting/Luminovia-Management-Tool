@@ -3,6 +3,7 @@ import { watch } from 'vue'
 import { portalClient } from '~/lib/portal-client'
 import { readPortalLink } from '~/lib/portal-setup'
 import { createPortalAuth } from '~/lib/portal-auth'
+import { clearPortalQueries } from '~/lib/query-client'
 
 export default defineNuxtPlugin(() => {
   const config = useRuntimeConfig().public
@@ -36,6 +37,18 @@ export default defineNuxtPlugin(() => {
     { global: true },
   )
 
+  let lastUserId = auth.session.value?.user.id ?? ''
+  const stopCacheGuard = watch(
+    [auth.authenticated, () => auth.session.value?.user.id ?? ''],
+    ([allowed, userId]) => {
+      if (!allowed || (lastUserId && userId !== lastUserId)) {
+        clearPortalQueries()
+      }
+      lastUserId = allowed ? userId : ''
+    },
+    { flush: 'sync' },
+  )
+
   const stop = watch([auth.ready, auth.authenticated, auth.supportSession], ([ready, allowed, support]) => {
     const currentPath = router.currentRoute.value.path.replace(/\/$/, '') || '/'
     if (
@@ -64,6 +77,7 @@ export default defineNuxtPlugin(() => {
   document.addEventListener('visibilitychange', resume)
   if (import.meta.hot) {
     import.meta.hot.dispose(() => {
+      stopCacheGuard()
       stop()
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', resume)

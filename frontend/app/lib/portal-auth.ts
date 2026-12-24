@@ -9,7 +9,7 @@ import {
   assertCurrent,
 } from './portal-setup'
 import { synchronizePushActor } from '../../shared/settings/push-browser'
-import { clearQueryCache } from './query-cache'
+import { clearPortalQueries } from './query-client'
 
 const unavailable = 'Die Anmeldung ist gerade nicht verfügbar. Bitte versuche es erneut.'
 const transientWarning = 'Die Sitzung wird vorübergehend nicht neu bestätigt. Bitte prüfe deine Verbindung.'
@@ -72,7 +72,7 @@ export function createPortalAuth(
   let unsubscribe: (() => void) | undefined
 
   function clearAccess() {
-    clearQueryCache()
+    clearPortalQueries()
     session.value = null
     supportSession.value = null
     permissions.value = []
@@ -85,7 +85,7 @@ export function createPortalAuth(
   async function check(next: Session | null, refresh = false, yieldLock = false) {
     if (!client || disposed) return
     const version = ++revision
-    if (next?.user.id !== current?.user.id) clearQueryCache()
+    if (next?.user.id !== current?.user.id) clearPortalQueries()
     if (!next || next.user.id !== resetActor) resetActor = null
     current = next
     void synchronizePushActor(next?.user.id ?? null)

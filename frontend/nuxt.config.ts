@@ -88,36 +88,12 @@ export default defineNuxtConfig({
             minSize: 10000,
             groups: [
               { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/ },
-              { name: 'reka-ui', test: /node_modules[\\/]reka-ui[\\/]/ },
-              { name: 'lucide-vue-next', test: /node_modules[\\/]lucide-vue-next[\\/]/ },
+              { name: 'tanstack-query', test: /node_modules[\\/]@tanstack[\\/]/ },
               { name: 'zod', test: /node_modules[\\/]zod[\\/]/ },
               { name: 'zip-js', test: /node_modules[\\/]@zip\.js[\\/]/ },
               {
                 name: 'finance-charts',
                 test: /frontend[\\/]app[\\/]components[\\/]atoms[\\/]Finance(?:BarChart|Donut|LineChart)\.vue(?:$|\?)/,
-                includeDependenciesRecursively: false,
-              },
-              {
-                name: 'ui-primitives',
-                test: /frontend[\\/]app[\\/]components[\\/](?:ui|atoms)[\\/](?!Finance(?:BarChart|Donut|LineChart)\.vue(?:$|\?))/,
-                includeDependenciesRecursively: false,
-              },
-              {
-                name: 'shared-molecules',
-                test: /frontend[\\/]app[\\/]components[\\/]molecules[\\/]/,
-                minShareCount: 2,
-                includeDependenciesRecursively: false,
-              },
-              {
-                name: 'portal-lib',
-                test: /frontend[\\/]app[\\/]lib[\\/]/,
-                minShareCount: 2,
-                includeDependenciesRecursively: false,
-              },
-              {
-                name: 'shared-domain',
-                test: /frontend[\\/]shared[\\/]/,
-                minShareCount: 2,
                 includeDependenciesRecursively: false,
               },
               {

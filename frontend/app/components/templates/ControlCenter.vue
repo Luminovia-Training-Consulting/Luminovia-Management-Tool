@@ -19,7 +19,12 @@ import { getDateTimeFormatter } from '~/lib/format-cache'
 import { toneAt } from '~/lib/tones'
 import { exportForecast } from '~/lib/finance-forecast'
 import { invoiceDate, money } from '~/lib/finance'
-import { invalidateQueryCacheForUser, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import {
+  invalidatePortalQueriesForUser,
+  peekPortalQuery,
+  portalDomainKey,
+  swrPortalQuery,
+} from '~/lib/query-client'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -343,10 +348,10 @@ async function loadFinance(
 ) {
   if (!showFinanceSection.value) return
   const key = `${targetPeriod.from}:${targetPeriod.until}`
-  const cacheKey = scopedCacheKey(props.ctx.session.user.id, `control-center:finance:${key}`)
-  if (force) invalidateQueryCacheForUser(props.ctx.session.user.id, `control-center:finance:${key}`)
+  const cacheKey = portalDomainKey(props.ctx.session.user.id, `control-center:finance:${key}`)
+  if (force) invalidatePortalQueriesForUser(props.ctx.session.user.id, `control-center:finance:${key}`)
   else {
-    const cached = peekCached<Awaited<ReturnType<typeof confirmedFinance>>>(cacheKey)
+    const cached = peekPortalQuery<Awaited<ReturnType<typeof confirmedFinance>>>(cacheKey)
     if (cached) {
       finance.value = cached
       financePeriodKey.value = key
@@ -358,7 +363,7 @@ async function loadFinance(
   const combined = AbortSignal.any([current.signal, signal, props.ctx.signal])
   financeError.value = false
   try {
-    const nextFinance = await swrRead(
+    const nextFinance = await swrPortalQuery(
       cacheKey,
       CONTROL_SWR_TTL_MS,
       (reqSignal) =>
@@ -402,11 +407,11 @@ async function refresh(force = false) {
   const nextPeriod = { ...draft.value }
   period.value = nextPeriod
   const periodKey = `${nextPeriod.from}:${nextPeriod.until}`
-  const reportCacheKey = scopedCacheKey(props.ctx.session.user.id, `control-center:report:${periodKey}`)
+  const reportCacheKey = portalDomainKey(props.ctx.session.user.id, `control-center:report:${periodKey}`)
   if (force) {
-    invalidateQueryCacheForUser(props.ctx.session.user.id, `control-center:report:${periodKey}`)
+    invalidatePortalQueriesForUser(props.ctx.session.user.id, `control-center:report:${periodKey}`)
   } else {
-    const cached = peekCached<ControlCenter>(reportCacheKey)
+    const cached = peekPortalQuery<ControlCenter>(reportCacheKey)
     if (cached) {
       report.value = cached
       if (!hasSavedOnlyActive.value) {
@@ -435,7 +440,7 @@ async function refresh(force = false) {
     }
   }
   const tasks: Promise<unknown>[] = [
-    swrRead(
+    swrPortalQuery(
       reportCacheKey,
       CONTROL_SWR_TTL_MS,
       (reqSignal) => controlReport({ ...ctx, signal: AbortSignal.any([ctx.signal, reqSignal]) }, nextPeriod),

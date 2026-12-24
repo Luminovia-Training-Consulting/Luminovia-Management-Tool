@@ -15,7 +15,7 @@ import {
 } from '~/lib/support'
 import { acceptedFiles, uploadDocument } from '~/lib/document-upload'
 import { formatBytesDe } from '~/lib/format-cache'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -226,7 +226,7 @@ async function submit() {
       keys.set(signature, key)
       id = await createTicket({ ...props.ctx, signal }, draft.value, key)
       if (signal.aborted) return
-      invalidateDomainCache('support:')
+      invalidateDomainQueries('support:')
       createdId.value = id
       recoveredDraft.value = false
       clearStoredDraft(storageKey.value)

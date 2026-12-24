@@ -2,7 +2,14 @@ import { z } from 'zod'
 import { financeWorkspaceAccess } from './finance-routes'
 import { readProfile, readProfileRoles } from './profile'
 import { assertCurrent } from './portal-setup'
-import { onClearQueryCache } from './query-cache'
+import {
+  invalidatePortalQueries,
+  invalidatePortalQueriesForUser,
+  peekPortalQuery,
+  portalDomainKey,
+  portalQueryKey,
+  setPortalQueryData,
+} from './query-client'
 import { scopedRpc, type RequestContext } from './scoped-rpc'
 
 export type AdminContext = RequestContext & {
@@ -101,45 +108,34 @@ export const brandColorPresets = [
   { label: 'Schiefer', value: '#334155' },
 ] as const
 
-let cachedZoneEntry: { userId: string; zone: string; at: number } | undefined
-const cachedAdminEntries = new Map<
-  string,
-  { userId: string; roles: readonly string[]; zone: string; at: number }
->()
 const ZONE_CACHE_TTL_MS = 60_000
+const ADMIN_ZONE_KEY = portalQueryKey('', '', 'admin:zone')
 
-function adminCacheKey(userId: string, permissions: readonly string[]) {
-  return `${userId.length}:${userId}::${permissions.join(',')}`
+function adminContextKey(userId: string, permissions: readonly string[]) {
+  return portalDomainKey(userId, `admin:context:${permissions.join(',')}`)
 }
 
 export function clearCachedAdmin(userId?: string) {
   if (!userId) {
-    cachedZoneEntry = undefined
-    cachedAdminEntries.clear()
+    invalidatePortalQueries('admin:context:')
+    invalidatePortalQueries('admin:zone')
     return
   }
-  if (cachedZoneEntry?.userId === userId) cachedZoneEntry = undefined
-  for (const [key, entry] of cachedAdminEntries) {
-    if (entry.userId === userId) cachedAdminEntries.delete(key)
+  invalidatePortalQueriesForUser(userId, 'admin:context:')
+  const zoneEntry = peekPortalQuery<{ userId: string; zone: string }>(ADMIN_ZONE_KEY, -1)
+  if (zoneEntry?.userId === userId) {
+    invalidatePortalQueries('admin:zone')
   }
 }
-
-onClearQueryCache(() => {
-  clearCachedAdmin()
-})
 
 export function peekCachedAdmin(
   userId: string,
   permissions: readonly string[],
 ): { roles: readonly string[]; zone: string } | undefined {
-  const key = adminCacheKey(userId, permissions)
-  const entry = cachedAdminEntries.get(key)
-  if (!entry) return undefined
-  if (Date.now() - entry.at >= ZONE_CACHE_TTL_MS) {
-    cachedAdminEntries.delete(key)
-    return undefined
-  }
-  return { roles: entry.roles, zone: entry.zone }
+  return peekPortalQuery<{ roles: readonly string[]; zone: string }>(
+    adminContextKey(userId, permissions),
+    ZONE_CACHE_TTL_MS,
+  )
 }
 
 export function setCachedAdmin(
@@ -148,26 +144,22 @@ export function setCachedAdmin(
   roles: readonly string[],
   zone: string,
 ) {
-  const at = Date.now()
-  cachedZoneEntry = { userId, zone, at }
-  cachedAdminEntries.set(adminCacheKey(userId, permissions), { userId, roles, zone, at })
+  setPortalQueryData(ADMIN_ZONE_KEY, { userId, zone })
+  setPortalQueryData(adminContextKey(userId, permissions), { roles, zone })
 }
 
 export async function activeAdmin(ctx: RequestContext, cachedRoles?: readonly string[]) {
   await assertCurrent(ctx.client, ctx.session)
   const userId = ctx.session.user.id
-  const now = Date.now()
-  const zoneHit =
-    cachedZoneEntry && cachedZoneEntry.userId === userId && now - cachedZoneEntry.at < ZONE_CACHE_TTL_MS
-      ? cachedZoneEntry.zone
-      : undefined
+  const zoneEntry = peekPortalQuery<{ userId: string; zone: string }>(ADMIN_ZONE_KEY, ZONE_CACHE_TTL_MS)
+  const zoneHit = zoneEntry && zoneEntry.userId === userId ? zoneEntry.zone : undefined
   const [roles, profileZone] = await Promise.all([
     cachedRoles ? Promise.resolve(cachedRoles) : readProfileRoles(ctx.client, ctx.session, ctx.signal),
     zoneHit
       ? Promise.resolve(zoneHit)
       : readProfile(ctx.client, ctx.session, ctx.signal).then((profile) => {
           const resolved = profile.time_zone ?? 'Europe/Berlin'
-          cachedZoneEntry = { userId, zone: resolved, at: Date.now() }
+          setPortalQueryData(ADMIN_ZONE_KEY, { userId, zone: resolved })
           return resolved
         }),
   ])

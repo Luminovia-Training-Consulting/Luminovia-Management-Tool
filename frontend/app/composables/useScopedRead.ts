@@ -1,12 +1,15 @@
-import { ref, shallowRef, watch, type Ref } from 'vue'
+import { computed, ref, shallowRef, watch, type Ref } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
 import { usePortalAuth } from './usePortalAuth'
 import {
-  hashReader,
-  invalidateQueryCacheForUser,
-  peekCached,
-  scopedCacheKey,
-  swrRead,
-} from '~/lib/query-cache'
+  DEFAULT_QUERY_GC_MS,
+  SWR_STALE_WINDOW_MS,
+  peekPortalQuery,
+  portalQueryClient,
+  portalQueryKey,
+  removePortalQuery,
+  setPortalQueryData,
+} from '~/lib/query-client'
 import { withReadRetry } from '~/lib/read-retry'
 import { accessDenied, type ScopedRpc } from '~/lib/scoped-rpc'
 
@@ -15,8 +18,23 @@ export interface ScopedReadOptions {
   ttlMs?: number
 }
 
-// Keep data cached per (userId, key) across route transitions using SWR background refresh.
-// An older response cannot replace a new selection or leak across signed-in accounts.
+const readerIds = new WeakMap<object, number>()
+let nextReaderId = 1
+
+function resolveReaderId(fn: object, explicit?: string): string {
+  if (explicit) return explicit
+  let id = readerIds.get(fn)
+  if (!id) {
+    id = nextReaderId++
+    readerIds.set(fn, id)
+  }
+  return `fn-${id}`
+}
+
+/**
+ * Keep data cached per `(userId, permKey, key)` in `@tanstack/vue-query` across route transitions.
+ * Preserves writable `value` and `state` refs for callers that apply optimistic save updates or fail closed.
+ */
 export function useScopedRead<T>(
   request: Readonly<Ref<ScopedRpc | undefined>>,
   key: () => string,
@@ -25,72 +43,109 @@ export function useScopedRead<T>(
   options?: ScopedReadOptions,
 ) {
   const { session, permissions } = usePortalAuth()
-  const value = shallowRef<T>()
+  const internalValue = shallowRef<T>()
   const state = ref<'loading' | 'unavailable' | 'denied'>('loading')
   const refreshError = ref(false)
   const revision = ref(0)
-  const reload = () => revision.value++
-  const readerId = options?.cacheKey ?? hashReader(read)
+  const readerId = resolveReaderId(read, options?.cacheKey)
   const ttlMs = options?.ttlMs ?? (refreshMs > 0 ? Math.min(refreshMs, 30_000) : 30_000)
+  const gcTime = Math.max(ttlMs + SWR_STALE_WINDOW_MS, DEFAULT_QUERY_GC_MS)
+
+  const userId = computed(() => session.value?.user.id ?? '')
+  const permKey = computed(() => permissions.value.join(','))
+  const targetKey = computed(() => key())
+  const queryKey = computed(() =>
+    portalQueryKey(userId.value, permKey.value, `sr:${readerId}`, targetKey.value),
+  )
+  const enabled = computed(() => Boolean(request.value && userId.value && targetKey.value))
+
+  // Mount-time observer wired to the explicit singleton QueryClient so Vitest tests work without VueQueryPlugin.
+  const query = useQuery<T>(
+    {
+      queryKey,
+      enabled: false,
+      staleTime: ttlMs,
+      gcTime,
+      retry: false,
+      queryFn: ({ signal }) => {
+        const rpc = request.value
+        const target = targetKey.value
+        if (!rpc || !target) {
+          return Promise.reject(new DOMException('Unavailable', 'AbortError'))
+        }
+        return withReadRetry(() => read(rpc, target, signal), { signal })
+      },
+    },
+    portalQueryClient,
+  )
+
+  const value = computed<T | undefined>({
+    get: () => internalValue.value,
+    set: (next) => {
+      internalValue.value = next
+      if (userId.value && targetKey.value) {
+        if (next === undefined) removePortalQuery(queryKey.value)
+        else setPortalQueryData(queryKey.value, next)
+      }
+    },
+  })
+
+  const reload = () => revision.value++
   let previousUserId = ''
-  let previousLogicalKey = ''
+  let previousKeyText = ''
   let previousRevision = 0
   let previousRpc: ScopedRpc | undefined
 
   watch(
-    [request, key, () => session.value?.user.id ?? '', () => permissions.value.join(','), revision],
-    ([rpc, target, userId, permKey, currentRevision], _, cleanup) => {
-      const logicalKey = userId && target ? `sr:${readerId}:${permKey}:${target}` : ''
+    [request, targetKey, userId, permKey, revision],
+    ([rpc, target, uid, perm, currentRevision], _, cleanup) => {
+      const currentKey = portalQueryKey(uid, perm, `sr:${readerId}`, target)
+      const keyText = uid && target ? `${uid}:${perm}:${target}` : ''
       const rpcRefreshedOnSameEntry =
-        Boolean(logicalKey) &&
-        previousLogicalKey === logicalKey &&
-        previousRpc !== undefined &&
-        rpc !== previousRpc
+        Boolean(keyText) && previousKeyText === keyText && previousRpc !== undefined && rpc !== previousRpc
       previousRpc = rpc
       const explicitReload = currentRevision !== previousRevision || rpcRefreshedOnSameEntry
       previousRevision = currentRevision
-      const entryKey = logicalKey ? scopedCacheKey(userId, logicalKey) : ''
       refreshError.value = false
 
       const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
-      if (!rpc || !userId || !target) {
-        if (!rpc && isOffline && userId && target) {
-          if (previousUserId && previousUserId !== userId) {
-            value.value = undefined
-          } else if (value.value === undefined && entryKey) {
-            const cachedOffline = peekCached<T>(entryKey)
-            if (cachedOffline !== undefined) value.value = cachedOffline
+      if (!rpc || !uid || !target) {
+        if (!rpc && isOffline && uid && target) {
+          if (previousUserId && previousUserId !== uid) {
+            internalValue.value = undefined
+          } else if (internalValue.value === undefined) {
+            const cachedOffline = peekPortalQuery<T>(currentKey, ttlMs + SWR_STALE_WINDOW_MS)
+            if (cachedOffline !== undefined) internalValue.value = cachedOffline
           }
-          previousUserId = userId
-          previousLogicalKey = logicalKey
-          // Use 'unavailable' (the existing AsyncState error variant) when offline without cached data.
-          state.value = value.value === undefined ? 'unavailable' : 'loading'
+          previousUserId = uid
+          previousKeyText = keyText
+          state.value = internalValue.value === undefined ? 'unavailable' : 'loading'
           return
         }
-        value.value = undefined
+        internalValue.value = undefined
         state.value = rpc ? 'loading' : 'denied'
-        previousUserId = userId
-        previousLogicalKey = ''
+        previousUserId = uid
+        previousKeyText = ''
         return
       }
 
-      if (previousUserId && previousUserId !== userId) {
-        value.value = undefined
+      if (previousUserId && previousUserId !== uid) {
+        internalValue.value = undefined
       }
-      const sameEntry = previousUserId === userId && previousLogicalKey === logicalKey
-      previousUserId = userId
-      previousLogicalKey = logicalKey
+      const sameEntry = previousUserId === uid && previousKeyText === keyText
+      previousUserId = uid
+      previousKeyText = keyText
 
       if (explicitReload) {
-        invalidateQueryCacheForUser(userId, logicalKey)
+        removePortalQuery(currentKey)
       }
 
-      const cached = explicitReload ? undefined : peekCached<T>(entryKey)
+      const cached = explicitReload ? undefined : peekPortalQuery<T>(currentKey, ttlMs + SWR_STALE_WINDOW_MS)
       if (cached !== undefined) {
-        value.value = cached
+        internalValue.value = cached
         state.value = 'loading'
       } else if (!sameEntry || !explicitReload) {
-        value.value = undefined
+        internalValue.value = undefined
         state.value = 'loading'
       }
 
@@ -112,54 +167,46 @@ export function useScopedRead<T>(
         pending = true
         try {
           if (forceFresh) {
-            invalidateQueryCacheForUser(userId, logicalKey)
+            removePortalQuery(currentKey)
           }
-          const record = await swrRead(
-            entryKey,
-            ttlMs,
-            (sharedSignal) =>
-              new Promise<T>((resolve, reject) => {
-                if (sharedSignal.aborted) {
-                  reject(sharedSignal.reason ?? new DOMException('Aborted', 'AbortError'))
-                  return
-                }
-                const onAbort = () => reject(sharedSignal.reason ?? new DOMException('Aborted', 'AbortError'))
-                sharedSignal.addEventListener('abort', onAbort, { once: true })
-                withReadRetry(() => read(rpc, target, sharedSignal), { signal: sharedSignal }).then(
-                  (result) => {
-                    sharedSignal.removeEventListener('abort', onAbort)
-                    resolve(result)
-                  },
-                  (error) => {
-                    sharedSignal.removeEventListener('abort', onAbort)
-                    reject(error)
-                  },
-                )
-              }),
-            (fresh) => {
-              if (!active) return
-              value.value = fresh
-              state.value = 'loading'
-              refreshError.value = false
+          const existingState = portalQueryClient.getQueryState<T>(currentKey)
+          const age =
+            existingState && existingState.dataUpdatedAt > 0
+              ? Date.now() - existingState.dataUpdatedAt
+              : Infinity
+          if (!forceFresh && existingState?.data !== undefined && age < ttlMs) {
+            internalValue.value = existingState.data
+            state.value = 'loading'
+            refreshError.value = false
+            scheduleNext()
+            return
+          }
+          const record = await portalQueryClient.fetchQuery<T>({
+            queryKey: currentKey,
+            staleTime: forceFresh ? 0 : ttlMs,
+            gcTime,
+            retry: false,
+            queryFn: async ({ signal }) => {
+              const combined = AbortSignal.any([signal, controller.signal])
+              return withReadRetry(() => read(rpc, target, combined), { signal: combined })
             },
-            controller.signal,
-          )
-          if (!active) return
-          value.value = record
+          })
+          if (!active || controller.signal.aborted) return
+          internalValue.value = record
           state.value = 'loading'
           refreshError.value = false
           scheduleNext()
         } catch (error) {
           if (!active || controller.signal.aborted) return
           if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            refreshError.value = value.value !== undefined
-            state.value = value.value === undefined ? 'unavailable' : 'loading'
+            refreshError.value = internalValue.value !== undefined
+            state.value = internalValue.value === undefined ? 'unavailable' : 'loading'
           } else if (accessDenied(error)) {
-            invalidateQueryCacheForUser(userId, logicalKey)
-            value.value = undefined
+            removePortalQuery(currentKey)
+            internalValue.value = undefined
             refreshError.value = false
             state.value = 'denied'
-          } else if (value.value === undefined) {
+          } else if (internalValue.value === undefined) {
             state.value = 'unavailable'
           } else {
             refreshError.value = forceFresh
@@ -176,7 +223,12 @@ export function useScopedRead<T>(
       }
       function online() {
         if (timer) clearTimeout(timer)
-        if (state.value === 'unavailable' || value.value === undefined || refreshError.value || refreshMs) {
+        if (
+          state.value === 'unavailable' ||
+          internalValue.value === undefined ||
+          refreshError.value ||
+          refreshMs
+        ) {
           void load(false)
         }
       }
@@ -193,5 +245,17 @@ export function useScopedRead<T>(
     },
     { immediate: true, flush: 'sync' },
   )
+
+  // Keep reactive cache invalidations mirrored back when active observers refresh this entry.
+  watch(
+    query.data,
+    (next) => {
+      if (enabled.value && next !== undefined && next !== internalValue.value) {
+        internalValue.value = next
+      }
+    },
+    { flush: 'sync' },
+  )
+
   return { value, state, refreshError, reload }
 }

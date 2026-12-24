@@ -45,7 +45,7 @@ import {
 } from '~/lib/job-board'
 import { jobError, jobStatus, type JobError } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 
 const JobMoveInspector = defineAsyncComponent(() => import('~/components/organisms/JobMoveInspector.vue'))
 const JobWithdrawals = defineAsyncComponent(() => import('~/components/organisms/JobWithdrawals.vue'))
@@ -602,7 +602,7 @@ async function decide(row: WithdrawalCase, approve: boolean, reason: string) {
   try {
     await decideWithdrawal(ctx, row, approve, reason, decision.key)
     if (ctx.signal.aborted) return
-    invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+    invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     feedback.value = approve ? 'Rückgabe genehmigt.' : 'Rückgabe abgelehnt.'
     reload.value++
   } catch {
@@ -635,7 +635,7 @@ async function confirm() {
   try {
     await transition(ctx, selected)
     if (ctx.signal.aborted) return
-    invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+    invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     feedback.value = selected.offer.title + ' · ' + jobStatus[selected.target]
     reload.value++
   } catch (error) {
@@ -688,7 +688,7 @@ async function duplicateOffer(card: Offer) {
     const nextId = z.uuid().parse(receipt)
     if (nextId === card.id) throw new Error('duplicate_conflict')
     if (ctx.signal.aborted) return
-    invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+    invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     feedback.value = `${card.title} dupliziert.`
     reload.value++
   } catch {
@@ -709,7 +709,7 @@ function removeOffer(card: Offer) {
 function onSingleDeleted() {
   const label = deleteTarget.value?.title
   deleteTarget.value = undefined
-  invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+  invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
   feedback.value = label ? `„${label}“ wurde endgültig gelöscht.` : 'Auftrag endgültig gelöscht.'
   reload.value++
 }
@@ -720,7 +720,7 @@ function editOffer(card: Offer) {
 function onCardEdited() {
   const label = editTarget.value?.title
   editTarget.value = undefined
-  invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+  invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
   feedback.value = label ? `„${label}“ gespeichert.` : 'Auftrag gespeichert.'
   reload.value++
 }
@@ -795,7 +795,7 @@ async function executeBulkDuplicate() {
     if (ctx.signal.aborted) return
     selectedIds.value = new Set()
     if (duplicated > 0) {
-      invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+      invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     }
     if (failedCount === 0) {
       bulkNotice.value = {
@@ -940,7 +940,7 @@ async function executeBulkDeleteJobs() {
     if (ctx.signal.aborted) return
     bulkDeleteItems.value = next
     if (deleted > 0) {
-      invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+      invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     }
     if (failedCount === 0) {
       bulkDeleteOpen.value = false
@@ -1015,7 +1015,7 @@ async function executeBulkAction() {
       return
     }
     if (succeeded > 0) {
-      invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+      invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     }
     const targetLabel = jobStatus[target]
     if (failedCount === 0) {

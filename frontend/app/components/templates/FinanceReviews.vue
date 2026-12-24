@@ -22,7 +22,7 @@ import {
   type ReviewTab,
 } from '~/lib/finance-review'
 import type { WorksheetSummary } from '~/lib/finance-worksheet'
-import { invalidateDomainCache, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import { invalidateDomainQueries, portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 
 const props = withDefaults(defineProps<{ mode: FinanceMode; linked?: unknown; embedded?: boolean }>(), {
   embedded: false,
@@ -77,11 +77,11 @@ const { data, state, retry, busy, error, run } = useScopedAction(
   async (rpc, ctx) => {
     const activeTab = tab.value!
     const linked = props.linked
-    const cacheKey = scopedCacheKey(
+    const cacheKey = portalDomainKey(
       ctx.session.user.id,
       `finance:reviews:${activeTab}:${JSON.stringify(linked ?? null)}`,
     )
-    const queue = await swrRead(
+    const queue = await swrPortalQuery(
       cacheKey,
       30_000,
       () => financeReviews(ctx, rpc, activeTab, linked),
@@ -145,7 +145,7 @@ function onSubTabChange(value: string | undefined) {
   }
 }
 function refreshQueue() {
-  invalidateDomainCache('finance:reviews:')
+  invalidateDomainQueries('finance:reviews:')
   retry.value++
 }
 

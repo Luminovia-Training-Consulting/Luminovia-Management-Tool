@@ -10,12 +10,12 @@ import {
   shellMessages,
   writeStoredLocale,
 } from '../app/lib/i18n'
-import { clearQueryCache } from '../app/lib/query-cache'
+import { clearPortalQueries } from '../app/lib/query-client'
 
 const session = { user: { id: 'actor', email: 'actor@example.invalid' }, access_token: 'sample' } as Session
 
 afterEach(() => {
-  clearQueryCache()
+  clearPortalQueries()
   vi.unstubAllGlobals()
 })
 

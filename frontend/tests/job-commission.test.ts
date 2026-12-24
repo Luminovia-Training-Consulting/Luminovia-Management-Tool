@@ -84,14 +84,14 @@ it('prevents out-of-scope daily prices and invalid fixed totals', async () => {
   expect(priceQuote(p, { ...d, mode: 'fixed', share: '50' })?.regular?.lecturer).toBe(250)
 })
 it('loads accepted splits only for a single other lecturer, without requesting a private fallback policy', async () => {
-  const { clearQueryCache } = await import('../app/lib/query-cache')
-  clearQueryCache()
+  const { clearPortalQueries } = await import('../app/lib/query-client')
+  clearPortalQueries()
   const accepted = { ...row, claim_id: claim, lecturer_id: lecturer }
   const assigned = { ...job, confirmed_count: 1, status: 'filled' as const }
   const rpc = vi.fn().mockResolvedValueOnce({ can_manage_gross: true }).mockResolvedValueOnce([accepted])
   expect((await jobPricing(rpc, assigned, actor, true)).correction).toBe(claim)
   expect(rpc).toHaveBeenCalledTimes(2)
-  clearQueryCache()
+  clearPortalQueries()
   rpc.mockResolvedValueOnce({ can_manage_gross: true }).mockResolvedValueOnce([accepted])
   expect((await jobPricing(rpc, assigned, lecturer, true)).correction).toBeNull()
 })

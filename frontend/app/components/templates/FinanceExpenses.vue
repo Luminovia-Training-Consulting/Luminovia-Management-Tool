@@ -32,7 +32,7 @@ import { invoiceDate, type FinanceMode } from '~/lib/finance'
 import { financeGuard, runBounded } from '~/lib/finance-actions'
 import { downloadDatevCsv } from '~/lib/finance-csv'
 import { accountingCents } from '~/lib/finance-ledger-schema'
-import { invalidateDomainCache, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import { invalidateDomainQueries, portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 import {
   expenseActions,
   expenseCsv,
@@ -92,8 +92,8 @@ const { run, state, error, busy, data, retry } = useScopedAction(
     const mode = props.mode
     const actor = ctx.session.user.id
     const f = applied.value
-    const cacheKey = scopedCacheKey(actor, `finance:expenses:${mode}:${JSON.stringify(f)}`)
-    const report = await swrRead(
+    const cacheKey = portalDomainKey(actor, `finance:expenses:${mode}:${JSON.stringify(f)}`)
+    const report = await swrPortalQuery(
       cacheKey,
       30_000,
       async () => {
@@ -218,7 +218,7 @@ function apply() {
   if (!valid.value || busy.value) return
   saved.value = ''
   actionError.value = ''
-  invalidateDomainCache('finance:expenses:')
+  invalidateDomainQueries('finance:expenses:')
   if (JSON.stringify(applied.value) === JSON.stringify(form)) retry.value++
   else applied.value = { ...form }
 }

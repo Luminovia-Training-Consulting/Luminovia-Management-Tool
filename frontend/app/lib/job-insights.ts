@@ -1,7 +1,7 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { sessionRequest } from './order-request'
-import { cachedRead, invalidateQueryCache } from './query-cache'
+import { fetchPortalQuery, invalidatePortalQueries } from './query-client'
 
 const INSIGHTS_TTL_MS = 30_000
 const FAVOURITES_CACHE_PREFIX = 'favourites:'
@@ -66,7 +66,7 @@ const searchSchema = z
   .refine((value) => !value.includes('\0'), 'invalid_search')
 
 export function readRecommendedJobs(ctx: JobInsightsContext, force = false): Promise<RecommendedJob[]> {
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key: RECOMMENDED_JOBS_CACHE_KEY,
@@ -88,7 +88,7 @@ export function readMyFavourites(
 ): Promise<FavouritesPayload> {
   const normalizedSearch = searchSchema.parse(search)
   const key = FAVOURITES_CACHE_PREFIX + normalizedSearch.toLowerCase()
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key,
@@ -124,13 +124,13 @@ export async function toggleFavourite(
     },
     ctx.signal,
   )
-  invalidateQueryCache(FAVOURITES_CACHE_PREFIX)
-  invalidateQueryCache(RECOMMENDED_JOBS_CACHE_KEY)
+  invalidatePortalQueries(FAVOURITES_CACHE_PREFIX)
+  invalidatePortalQueries(RECOMMENDED_JOBS_CACHE_KEY)
   return z.boolean().parse(raw)
 }
 
 export function readMyWaitlist(ctx: JobInsightsContext, force = false): Promise<WaitlistEntry[]> {
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key: WAITLIST_CACHE_PREFIX,
@@ -157,6 +157,6 @@ export async function leaveJobWaitlist(ctx: JobInsightsContext, jobId: string): 
     },
     ctx.signal,
   )
-  invalidateQueryCache(WAITLIST_CACHE_PREFIX)
+  invalidatePortalQueries(WAITLIST_CACHE_PREFIX)
   return waitlistEntrySchema.parse(raw)
 }

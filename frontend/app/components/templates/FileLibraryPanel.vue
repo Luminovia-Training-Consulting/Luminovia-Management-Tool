@@ -33,7 +33,12 @@ import {
   type LibraryFile,
 } from '~/lib/files'
 import type { DocumentCursor } from '~/lib/profile'
-import { invalidateQueryCacheForUser, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import {
+  invalidatePortalQueriesForUser,
+  peekPortalQuery,
+  portalDomainKey,
+  swrPortalQuery,
+} from '~/lib/query-client'
 import type { RequestContext } from '~/lib/scoped-rpc'
 
 const FILES_CACHE_PREFIX = 'files:discovery'
@@ -390,7 +395,7 @@ async function runArchive(targets: LibraryFile[]) {
       for (const id of removedIds) remaining.delete(id)
       selection.value = remaining
       if (removedIds.size) {
-        invalidateQueryCacheForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
+        invalidatePortalQueriesForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
         emit('removed', [...removedIds], true)
       }
       if (done) {
@@ -503,7 +508,7 @@ async function confirmBulkLabels() {
             personal_version: patch.version,
           }
         })
-        invalidateQueryCacheForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
+        invalidatePortalQueriesForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
         emit('updated', patches)
       }
       if (done) message.value = `Ordner/Tags für ${done} Datei(en) gespeichert.`
@@ -609,7 +614,7 @@ async function confirmDropUpload() {
     if (!signal.aborted) {
       if (done) {
         const kindLabel = kinds[selectedKind] ?? selectedKind
-        invalidateQueryCacheForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
+        invalidatePortalQueriesForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
         message.value = folderName
           ? `${done} Datei(en) als ${kindLabel} in „${folderName}“ hochgeladen.`
           : `${done} Datei(en) als ${kindLabel} hochgeladen.`
@@ -663,7 +668,7 @@ function finishDeleteQueue(finished: number, skipped: number) {
   const summary = formatDeleteSummary(finished, skipped)
   if (summary) message.value = summary
   if (finished) {
-    invalidateQueryCacheForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
+    invalidatePortalQueriesForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
     localRevision.value++
   }
 }
@@ -708,27 +713,29 @@ function onDeleteDialogOpen(open: boolean) {
   const summary = formatDeleteSummary(finished, skipped)
   if (summary) message.value = summary
   if (finished) {
-    invalidateQueryCacheForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
+    invalidatePortalQueriesForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
     localRevision.value++
   }
 }
 
-function discoveryCacheKey(userId: string) {
-  return scopedCacheKey(userId, `${FILES_CACHE_PREFIX}:${JSON.stringify(filters.value)}`)
+function discoveryLogicalKey() {
+  return `${FILES_CACHE_PREFIX}:${JSON.stringify(filters.value)}`
 }
 
 async function load(append = false) {
   request?.abort()
   request = new AbortController()
   const signal = AbortSignal.any([props.ctx.signal, request.signal])
-  const cacheKey = discoveryCacheKey(props.ctx.session.user.id)
-  activeCacheKey = cacheKey
+  const logicalKey = discoveryLogicalKey()
+  const cacheKeyId = `${props.ctx.session.user.id}:${logicalKey}`
+  const cacheKey = portalDomainKey(props.ctx.session.user.id, logicalKey)
+  activeCacheKey = cacheKeyId
   error.value = undefined
   if (!append) {
     if (!rows.value.length) loading.value = true
     paginated = false
     try {
-      const page = await swrRead<CachedDiscoveryPage>(
+      const page = await swrPortalQuery<CachedDiscoveryPage>(
         cacheKey,
         FILES_TTL_MS,
         async (loaderSignal) => {
@@ -736,13 +743,13 @@ async function load(append = false) {
           return { items: result.items, next_cursor: result.next_cursor }
         },
         (fresh) => {
-          if (signal.aborted || activeCacheKey !== cacheKey || paginated) return
+          if (signal.aborted || activeCacheKey !== cacheKeyId || paginated) return
           rows.value = fresh.items
           more.value = fresh.next_cursor ?? undefined
         },
         signal,
       )
-      if (signal.aborted || activeCacheKey !== cacheKey) return
+      if (signal.aborted || activeCacheKey !== cacheKeyId) return
       rows.value = page.items
       more.value = page.next_cursor ?? undefined
     } catch (cause) {
@@ -757,7 +764,7 @@ async function load(append = false) {
   loading.value = true
   try {
     const page = await discoverFiles({ ...props.ctx, signal }, filters.value, more.value)
-    if (signal.aborted || activeCacheKey !== cacheKey) return
+    if (signal.aborted || activeCacheKey !== cacheKeyId) return
     paginated = true
     const known = new Set(rows.value.map((row) => row.id))
     rows.value = [...rows.value, ...page.items.filter((item) => !known.has(item.id))]
@@ -802,12 +809,14 @@ watch(
     clearSelection()
     error.value = undefined
     paginated = false
-    const cacheKey = discoveryCacheKey(context.session.user.id)
-    activeCacheKey = cacheKey
+    const logicalKey = discoveryLogicalKey()
+    const cacheKeyId = `${context.session.user.id}:${logicalKey}`
+    const cacheKey = portalDomainKey(context.session.user.id, logicalKey)
+    activeCacheKey = cacheKeyId
     if (forcedRefresh) {
-      invalidateQueryCacheForUser(context.session.user.id, FILES_CACHE_PREFIX)
+      invalidatePortalQueriesForUser(context.session.user.id, FILES_CACHE_PREFIX)
     }
-    const cached = forcedRefresh ? undefined : peekCached<CachedDiscoveryPage>(cacheKey)
+    const cached = forcedRefresh ? undefined : peekPortalQuery<CachedDiscoveryPage>(cacheKey)
     if (cached) {
       rows.value = cached.items
       more.value = cached.next_cursor ?? undefined

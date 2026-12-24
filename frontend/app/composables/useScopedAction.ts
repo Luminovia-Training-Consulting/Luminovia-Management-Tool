@@ -4,7 +4,7 @@ import { usePortalAuth } from './usePortalAuth'
 import type { ScopedRpc, RequestContext } from '~/lib/scoped-rpc'
 import { createScopedSessionRpc } from '~/lib/order-request'
 import { accessDenied } from '~/lib/scoped-rpc'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import { withReadRetry } from '~/lib/read-retry'
 import { retries } from '~/lib/request-key'
 export function useScopedAction<T>(
@@ -85,7 +85,7 @@ export function useScopedAction<T>(
       if (request === rpc) {
         key = retries()
         if (options?.invalidate?.length) {
-          invalidateDomainCache(...options.invalidate)
+          invalidateDomainQueries(...options.invalidate)
         }
         done(result)
       }

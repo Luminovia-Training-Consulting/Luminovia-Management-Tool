@@ -5,7 +5,7 @@ import { dateTime } from '../../../shared/courses/dates'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import {
   readTask,
   updateTask,
@@ -167,7 +167,7 @@ async function change(state: keyof typeof actions) {
   busy.value = true
   try {
     task.value = await updateTask(ctx, props.taskId, props.escalation, task.value, state)
-    invalidateDomainCache('dashboard', 'workbench')
+    invalidateDomainQueries('dashboard', 'workbench')
     notice.value = 'Status gespeichert.'
   } catch (e) {
     error.value = adminFailure(e)
@@ -213,7 +213,7 @@ async function bulkChange(state: keyof typeof actions) {
         }),
       }
     }
-    if (updated) invalidateDomainCache('dashboard', 'workbench')
+    if (updated) invalidateDomainQueries('dashboard', 'workbench')
     clearSelection()
     if (updated) {
       notice.value = `${updated} Aufgabe(n) aktualisiert${skipped ? ` (${skipped} übersprungen)` : ''}.`

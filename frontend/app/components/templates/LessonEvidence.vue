@@ -5,7 +5,7 @@ import Disclosure from '~/components/ui/Disclosure.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { states, outcomes, readEvidence, recordEvidence, type DeliveryAction } from '~/lib/session-delivery'
 import { courseTime } from '~/lib/course-library'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidatePortalQueries } from '~/lib/query-client'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 const LessonEvidenceEditor = defineAsyncComponent(
@@ -22,8 +22,8 @@ const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
 function change(action: DeliveryAction) {
   void save(async (ctx, data) => {
     await recordEvidence(ctx, data.item, action)
-    invalidateQueryCache('cq:')
-    invalidateQueryCache('course-')
+    invalidatePortalQueries('cq:')
+    invalidatePortalQueries('course-')
   })
 }
 function statusVariant(state: string) {

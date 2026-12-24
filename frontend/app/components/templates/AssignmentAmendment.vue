@@ -6,7 +6,7 @@ import { RouterLink } from 'vue-router'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidatePortalQueries } from '~/lib/query-client'
 import { requestKey, commandFailure } from '~/lib/review-command'
 import {
   fetchChange,
@@ -84,9 +84,9 @@ async function submit() {
         ? await decideChange(rpc, row, action.value, note.value, consent.value, requestId)
         : undefined
     if (rpc !== request.value || row !== editing.value || !id) return
-    invalidateQueryCache('sr:')
-    invalidateQueryCache('agenda')
-    invalidateQueryCache('course-')
+    invalidatePortalQueries('sr:')
+    invalidatePortalQueries('agenda')
+    invalidatePortalQueries('course-')
     if (id !== props.id) await router.replace('/changes/' + id)
     else {
       refresh()

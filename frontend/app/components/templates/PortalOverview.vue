@@ -38,7 +38,7 @@ import { formatCurrencyDe, getDateTimeFormatter } from '~/lib/format-cache'
 import { loadJobSubstitutions } from '~/lib/job-substitutions'
 import { hasAdminAccess } from '~/lib/navigation'
 import { readProfile } from '~/lib/profile'
-import { peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import { peekPortalQuery, portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 import { accessDenied } from '~/lib/scoped-rpc'
 import { toneAt, toneClass } from '~/lib/tones'
 import { cn } from '~/lib/utils'
@@ -115,15 +115,15 @@ watch(
   ([userId, metaName], _, cleanup) => {
     profileName.value = ''
     if (!userId || metaName || !client || !session.value) return
-    const key = scopedCacheKey(userId, 'dashboard:profile')
-    const cached = peekCached<string>(key)
+    const key = portalDomainKey(userId, 'dashboard:profile')
+    const cached = peekPortalQuery<string>(key)
     if (cached) profileName.value = cached
     let active = true
     cleanup(() => {
       active = false
     })
     const currentSession = session.value
-    void swrRead(
+    void swrPortalQuery(
       key,
       120_000,
       async (signal) => {

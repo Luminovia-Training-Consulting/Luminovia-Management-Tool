@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { uuid as identity } from '../../shared/wire/zod-primitives'
 import { deCollator, getDateTimeFormatter } from './format-cache'
 import { assertCurrent } from './portal-setup'
-import { cachedRead } from './query-cache'
+import { fetchPortalQuery } from './query-client'
 import { withReadRetry } from './read-retry'
 
 const profile = z.object({
@@ -160,7 +160,7 @@ async function collect<T>(
   }
 }
 export async function readProfileRoles(client: SupabaseClient, session: Session, signal: AbortSignal) {
-  return cachedRead(
+  return fetchPortalQuery(
     { userId: session.user.id, key: 'profile:roles', ttlMs: 60_000, signal },
     async (reqSignal) =>
       z
@@ -179,7 +179,7 @@ export async function readTopics(
   signal: AbortSignal,
   parents = false,
 ) {
-  return cachedRead(
+  return fetchPortalQuery(
     { userId: session.user.id, key: 'taxonomy:profile-topics:' + String(parents), ttlMs: 45_000, signal },
     (reqSignal) => collect(client, session, reqSignal, { p_lookup: 'topics', parents }, topic, (r) => r.id),
   )

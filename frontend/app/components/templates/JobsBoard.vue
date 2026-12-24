@@ -73,7 +73,7 @@ import {
 } from '~/lib/job-replacements'
 import { jobCustomer, jobMode, jobStatus, jobTime, type JobCard } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import { hasJobStaffRole, hasTeachingRole } from '../../../shared/auth/internal-capabilities'
 
@@ -211,7 +211,7 @@ function acceptReplacement(offer: ReplacementOffer) {
       const text = replacementClaimMessage(result.status)
       if (result.status === 'confirmed' || result.status === 'already_assigned') {
         replacementNotice.value = text
-        invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:')
+        invalidateDomainQueries('agenda', 'orders:', 'dashboard', 'cq:')
         reload()
       } else {
         replacementAlert.value = text
@@ -414,7 +414,7 @@ watch(
 function onJobEdited() {
   duplicateNotice.value = 'Auftrag gespeichert.'
   duplicateError.value = ''
-  invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
+  invalidateDomainQueries('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
   reload()
 }
 
@@ -455,7 +455,7 @@ async function confirmArchiveJob() {
     if (controller.signal.aborted) return
     archiveOpen.value = false
     duplicateNotice.value = 'Auftrag archiviert.'
-    invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
+    invalidateDomainQueries('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
     reload()
   } catch {
     if (!controller.signal.aborted) {
@@ -509,7 +509,7 @@ async function duplicateCurrentJob() {
     const nextId = z.uuid().parse(receipt)
     if (nextId === job.id) throw new Error('duplicate_conflict')
     if (controller.signal.aborted) return
-    invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
+    invalidateDomainQueries('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
     duplicateNotice.value = 'Auftrag dupliziert.'
     void load()
     select(nextId)
@@ -637,7 +637,7 @@ onScopeDispose(resetJobFiles)
 
 function onJobDeleted() {
   deletionOpen.value = false
-  invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
+  invalidateDomainQueries('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
   select()
   void load()
 }

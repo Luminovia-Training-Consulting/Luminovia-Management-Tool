@@ -25,7 +25,7 @@ import {
   type ExchangeMeetingDraft,
   type RowState,
 } from '~/lib/exchange-review'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import {
   applyCourseJsonBatch,
   createCourseJsonBatchPlan,
@@ -775,7 +775,7 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
                 : { status: 'imported', receipt: outcome.receipt, requestId },
             )
             if (outcome.status !== 'failed') {
-              invalidateDomainCache('course-', 'agenda', 'templates:', 'orders:', 'dashboard')
+              invalidateDomainQueries('course-', 'agenda', 'templates:', 'orders:', 'dashboard')
             }
           },
         },

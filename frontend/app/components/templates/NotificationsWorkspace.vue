@@ -13,7 +13,7 @@ import { saveBlob } from '~/lib/document-download'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import { notificationGroups, notificationZone, readNotifications, type Inbox } from '~/lib/notifications'
 import { readProfile } from '~/lib/profile'
-import { cachedRead } from '~/lib/query-cache'
+import { fetchPortalQuery } from '~/lib/query-client'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import NotificationToolbar from '~/components/organisms/NotificationToolbar.vue'
 import NotificationGroupList from '~/components/organisms/NotificationGroupList.vue'
@@ -507,7 +507,7 @@ async function load(append = false) {
       readNotifications(client, actor, signal, unreadOnly.value, previous),
       previous
         ? zone.value
-        : cachedRead(
+        : fetchPortalQuery(
             {
               userId: actor.user.id,
               key: 'notifications:tz',

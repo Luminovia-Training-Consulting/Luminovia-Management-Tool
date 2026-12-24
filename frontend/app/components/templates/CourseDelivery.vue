@@ -14,7 +14,7 @@ import { dateTimeRange } from '../../../shared/courses/dates'
 import { courseFailure, type CourseDetail, type CourseFailure } from '~/lib/course-library'
 import { mayPlan, type PlannerContext } from '~/lib/course-planning'
 import { sessionRequest } from '~/lib/order-request'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import {
   canEditDelivery,
   createVenue,
@@ -162,7 +162,7 @@ async function save() {
         throw new Error('unconfirmed')
     }
     scope.signal.throwIfAborted()
-    invalidateDomainCache(`course-detail:${props.course.id}`, 'course-list:', 'agenda')
+    invalidateDomainQueries(`course-detail:${props.course.id}`, 'course-list:', 'agenda')
     view.value = saved
     draft.value = undefined
     success.value = 'Durchführung gespeichert.'

@@ -21,7 +21,7 @@ import {
   type IntakeCursor,
 } from '~/lib/finance-ledger-schema'
 import type { FinanceRequest } from '~/lib/finance-routes'
-import { invalidateDomainCache, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import { invalidateDomainQueries, portalDomainKey, swrPortalQuery } from '~/lib/query-client'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -337,11 +337,11 @@ async function load(append = false, forceRefresh = false) {
       )
       return { denied: false as const, page }
     }
-    if (forceRefresh) invalidateDomainCache('finance:incoming:')
+    if (forceRefresh) invalidateDomainQueries('finance:incoming:')
     const result =
       !append && userId && !forceRefresh
-        ? await swrRead(
-            scopedCacheKey(userId, `finance:incoming:${activeStatus}`),
+        ? await swrPortalQuery(
+            portalDomainKey(userId, `finance:incoming:${activeStatus}`),
             30_000,
             fetchPage,
             (fresh) => {
@@ -417,7 +417,7 @@ async function decide(row: IntakeRow, action: IntakeDecision) {
   try {
     attempt = requestKey([row.id, row.version, action, reason.value.trim()], attempt)
     const updated = await reviewIntake(props.request, row, action, reason.value, confirmed.value, attempt.key)
-    invalidateDomainCache('finance:incoming:', 'finance:')
+    invalidateDomainQueries('finance:incoming:', 'finance:')
     rows.value =
       status.value === 'all'
         ? rows.value.map((item) => (item.id === row.id ? updated : item))
@@ -491,7 +491,7 @@ async function confirmBulk() {
     )
     if (denied) return
     if (resolved.size) {
-      invalidateDomainCache('finance:incoming:', 'finance:')
+      invalidateDomainQueries('finance:incoming:', 'finance:')
       rows.value =
         status.value === 'all'
           ? rows.value.map((item) => resolved.get(item.id) ?? item)

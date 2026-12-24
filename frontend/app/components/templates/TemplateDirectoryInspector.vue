@@ -4,7 +4,7 @@ import { computed, defineAsyncComponent, onScopeDispose, shallowRef, watch } fro
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { canManageTemplates, templatePlanningBudget } from '~/lib/course-planning'
-import { cachedRead } from '~/lib/query-cache'
+import { fetchPortalQuery } from '~/lib/query-client'
 const CoursePlanner = defineAsyncComponent(() => import('./CoursePlanner.vue'))
 const TemplateEditor = defineAsyncComponent(() => import('./TemplateEditor.vue'))
 import { templateName, type CourseTemplate } from '~/lib/template-library'
@@ -66,7 +66,7 @@ watch(
     budgetController = controller
     const currentSession = session.value
     try {
-      const result = await cachedRead(
+      const result = await fetchPortalQuery(
         {
           userId: currentSession.user.id,
           key: `templates:budget:${templateId}`,

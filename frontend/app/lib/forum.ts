@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { forumDocument, forumMessage, type ForumNode } from './forum-document'
-import { cachedRead, invalidateQueryCacheForUser } from './query-cache'
+import { fetchPortalQuery, invalidatePortalQueriesForUser } from './query-client'
 
 const FORUM_ACCESS_CACHE_KEY = 'forum:access'
 const FORUM_CATEGORIES_CACHE_KEY = 'forum:categories'
@@ -73,7 +73,7 @@ const denied = (): never => {
   throw Object.assign(new Error('forum_denied'), { status: 403 })
 }
 export function invalidateForumCategories(actor: string) {
-  invalidateQueryCacheForUser(actor, FORUM_CATEGORIES_CACHE_KEY)
+  invalidatePortalQueriesForUser(actor, FORUM_CATEGORIES_CACHE_KEY)
 }
 export async function readForum(
   request: ForumRequest,
@@ -89,7 +89,7 @@ export async function readForum(
   options?: { cache?: boolean; signal?: AbortSignal },
 ) {
   const accessRaw = options?.cache
-    ? await cachedRead(
+    ? await fetchPortalQuery(
         {
           userId: actor,
           key: FORUM_ACCESS_CACHE_KEY,
@@ -104,7 +104,7 @@ export async function readForum(
   const moderator = access.data.can_moderate_forum
   if (filter.reports && !moderator) return denied()
   const categoriesRaw = options?.cache
-    ? await cachedRead(
+    ? await fetchPortalQuery(
         {
           userId: actor,
           key: FORUM_CATEGORIES_CACHE_KEY,

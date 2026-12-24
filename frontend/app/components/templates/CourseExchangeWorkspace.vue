@@ -16,7 +16,7 @@ const CourseCatalogueExportDialog = defineAsyncComponent(
 import { exchangeAccess, type ExchangeContext } from '~/lib/course-exchange'
 import { exchangeError } from '~/lib/exchange-errors'
 import type { Access } from '~/lib/exchange-review'
-import { cachedRead } from '~/lib/query-cache'
+import { fetchPortalQuery } from '~/lib/query-client'
 
 const portal = usePortal()
 const { session, permissions } = usePortalAuth()
@@ -63,7 +63,7 @@ async function initialize(force = false) {
     return
   }
   try {
-    const result = await cachedRead(
+    const result = await fetchPortalQuery(
       {
         userId,
         key: `exchange:access:${userKey}`,

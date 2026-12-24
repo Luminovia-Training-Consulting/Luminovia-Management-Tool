@@ -22,7 +22,7 @@ const staleFrontendDist = join(frontendRoot, 'dist')
 const checkBudget = process.argv.includes('--budget')
 
 const maxSingleGzipBytes = 600 * 1024
-const maxTotalGzipBytes = 1500 * 1024
+const maxInitialEntryGzipBytes = 250 * 1024
 
 interface AssetSize {
   rel: string
@@ -182,27 +182,74 @@ externalizeRuntimeConfigAndCheckCsp(targetDir)
 
 console.log(`Synced ${relative(repoRoot, sourceDir)} -> ${relative(repoRoot, targetDir)}`)
 
+function collectInitialEntryAssets(rootDir: string): string[] {
+  const indexPath = join(rootDir, 'index.html')
+  const html = readFileSync(indexPath, 'utf8').replace(
+    /<template\b[^>]*data-nuxt-prefetch[^>]*>[\s\S]*?<\/template>/gi,
+    '',
+  )
+  const seen = new Set<string>()
+  const files: string[] = []
+  for (const match of html.matchAll(/<(?:script|link)\b([^>]*)>/gi)) {
+    const attrs = match[1] ?? ''
+    const rel = readAttr(attrs, 'rel')?.trim().toLowerCase() ?? ''
+    if (rel === 'prefetch' || rel === 'manifest' || rel === 'icon' || rel === 'apple-touch-icon') continue
+    const rawUrl = readAttr(attrs, 'src')?.trim() ?? readAttr(attrs, 'href')?.trim() ?? ''
+    if (!rawUrl || !rawUrl.startsWith('/') || rawUrl.startsWith('//')) continue
+    const cleanUrl = rawUrl.split(/[?#]/, 1)[0] ?? ''
+    if (!/\.(?:js|css)$/.test(cleanUrl) || seen.has(cleanUrl)) continue
+    seen.add(cleanUrl)
+    const fullPath = join(rootDir, cleanUrl.slice(1))
+    if (existsSync(fullPath) && statSync(fullPath).isFile()) {
+      files.push(fullPath)
+    }
+  }
+  return files
+}
+
 if (checkBudget) {
   const assetFiles = collectAssetFiles(join(targetDir, 'assets'))
+  const initialFiles = collectInitialEntryAssets(targetDir)
+  if (initialFiles.length === 0) {
+    throw new Error('Expected dist/index.html to reference at least one initial JS/CSS asset')
+  }
+
   let totalGzipBytes = 0
   const oversized: AssetSize[] = []
   const sizes: AssetSize[] = []
+  const gzipByRel = new Map<string, number>()
 
   for (const file of assetFiles) {
     const gzipBytes = gzipSync(readFileSync(file)).byteLength
     totalGzipBytes += gzipBytes
     const rel = relative(targetDir, file)
+    gzipByRel.set(rel, gzipBytes)
     sizes.push({ rel, gzipBytes })
     if (gzipBytes > maxSingleGzipBytes) {
       oversized.push({ rel, gzipBytes })
     }
   }
 
+  let initialEntryGzipBytes = 0
+  const initialSizes: AssetSize[] = []
+  for (const file of initialFiles) {
+    const rel = relative(targetDir, file)
+    const gzipBytes = gzipByRel.get(rel) ?? gzipSync(readFileSync(file)).byteLength
+    initialEntryGzipBytes += gzipBytes
+    initialSizes.push({ rel, gzipBytes })
+  }
+
   sizes.sort((a, b) => b.gzipBytes - a.gzipBytes)
+  initialSizes.sort((a, b) => b.gzipBytes - a.gzipBytes)
   const largest = sizes[0]
   console.log(
-    `Budget check: ${sizes.length} JS/CSS assets, total ${formatKiB(totalGzipBytes)} gzipped (limit ${formatKiB(maxTotalGzipBytes)}), largest ${largest ? `${largest.rel} (${formatKiB(largest.gzipBytes)})` : 'none'} (limit ${formatKiB(maxSingleGzipBytes)})`,
+    `Budget check: initial entry ${initialSizes.length} assets = ${formatKiB(initialEntryGzipBytes)} gzipped (limit ${formatKiB(maxInitialEntryGzipBytes)}), all chunks ${sizes.length} assets = ${formatKiB(totalGzipBytes)} gzipped (info), largest ${largest ? `${largest.rel} (${formatKiB(largest.gzipBytes)})` : 'none'} (limit ${formatKiB(maxSingleGzipBytes)})`,
   )
+  console.log('Top initial entry assets:')
+  for (const item of initialSizes.slice(0, 8)) {
+    console.log(`  - ${item.rel}: ${formatKiB(item.gzipBytes)} gzip`)
+  }
+  console.log('Top overall chunks:')
   for (const item of sizes.slice(0, 8)) {
     console.log(`  - ${item.rel}: ${formatKiB(item.gzipBytes)} gzip`)
   }
@@ -212,9 +259,9 @@ if (checkBudget) {
       `Single JS/CSS asset exceeds ${formatKiB(maxSingleGzipBytes)} gzipped: ${oversized.map((item) => `${item.rel} (${formatKiB(item.gzipBytes)})`).join(', ')}`,
     )
   }
-  if (totalGzipBytes > maxTotalGzipBytes) {
+  if (initialEntryGzipBytes > maxInitialEntryGzipBytes) {
     throw new Error(
-      `Total JS/CSS assets in dist/assets/ exceed ${formatKiB(maxTotalGzipBytes)} gzipped: ${formatKiB(totalGzipBytes)}`,
+      `Initial entry/shell assets referenced by dist/index.html exceed ${formatKiB(maxInitialEntryGzipBytes)} gzipped: ${formatKiB(initialEntryGzipBytes)}`,
     )
   }
 }

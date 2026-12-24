@@ -3,7 +3,7 @@ import { deCollator } from './format-cache'
 import type { PeopleContext } from './people-details'
 import { peopleAccess, type Person } from './people-directory'
 import { assertCurrent } from './portal-setup'
-import { invalidateQueryCache } from './query-cache'
+import { invalidatePortalQueries } from './query-client'
 import { withReadRetry } from './read-retry'
 import { scopedReadRpc, scopedRpc, type RequestContext } from './scoped-rpc'
 export const roleNames: Record<string, string> = {
@@ -250,7 +250,7 @@ export async function roleChange(ctx: PeopleContext, row: Person, draft: string[
       ...(companyId && { organisation_id: companyId }),
     })
   }
-  invalidateQueryCache('profile:roles')
+  invalidatePortalQueries('profile:roles')
 }
 export async function invitePerson(
   ctx: PeopleContext,

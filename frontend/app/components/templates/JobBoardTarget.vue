@@ -25,7 +25,7 @@ import { scopes, type LibraryFile } from '~/lib/files'
 import { boardTarget, decideWithdrawal, type WithdrawalCase } from '~/lib/job-board'
 import { jobId } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import { scopedRpc } from '~/lib/scoped-rpc'
 
 const JobStaffing = defineAsyncComponent(() => import('~/components/templates/JobStaffing.vue'))
@@ -360,14 +360,14 @@ function refreshDetail() {
   retry.value++
 }
 function changed(job: string) {
-  invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+  invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
   if (job !== id.value) void router.push({ path: '/job-board', query: { job } })
   else refreshDetail()
 }
 function onEdited() {
   saved.value = 'Auftrag gespeichert.'
   actionError.value = ''
-  invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+  invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
   refreshDetail()
 }
 async function duplicateCurrentJob() {
@@ -408,7 +408,7 @@ async function duplicateCurrentJob() {
     const nextId = z.uuid().parse(receipt)
     if (nextId === detail.id) throw new Error('duplicate_conflict')
     if (controller.signal.aborted) return
-    invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+    invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     void router.push({ path: '/job-board', query: { job: nextId } })
   } catch {
     if (!controller.signal.aborted) actionError.value = 'Auftrag konnte nicht dupliziert werden.'
@@ -453,7 +453,7 @@ async function confirmArchive() {
     if (controller.signal.aborted) return
     archiveOpen.value = false
     saved.value = 'Auftrag archiviert.'
-    invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+    invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     refreshDetail()
   } catch {
     if (!controller.signal.aborted) {
@@ -468,7 +468,7 @@ async function confirmArchive() {
 }
 function onDeleted() {
   deletionOpen.value = false
-  invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+  invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
   void router.push('/job-board')
 }
 function decide(item: WithdrawalCase, approve: boolean, reason: string) {
@@ -478,7 +478,7 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
       decideWithdrawal(current.ctx, item, approve, reason, key([item.id, approve, reason.trim()])),
     () => {
       saved.value = approve ? 'Rückgabe genehmigt.' : 'Rückgabe abgelehnt.'
-      invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+      invalidateDomainQueries('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
       refreshDetail()
     },
   )

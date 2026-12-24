@@ -2,7 +2,7 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { instant, nonNegativeInt, uuid as id } from '../../shared/wire/zod-primitives'
 import { sessionRequestRaw } from './order-request'
-import { cachedRead } from './query-cache'
+import { fetchPortalQuery } from './query-client'
 import { resolveCurrentSession } from './scoped-rpc'
 import {
   canManageSetup,
@@ -177,7 +177,7 @@ async function rpc<K extends CompanyRpcName>(
 export async function readCompanies(ctx: CompanyContext, after?: string, force = false) {
   if (!companyAccess(ctx.permissions)) throw new Error('denied')
   const cursor = after ? id.parse(after) : undefined
-  return cachedRead(
+  return fetchPortalQuery(
     {
       userId: ctx.session.user.id,
       key: 'companies:' + (cursor ?? ''),

@@ -12,7 +12,7 @@ import Card from '~/components/ui/Card.vue'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import { commandFailure, requestKey, shortInstant } from '~/lib/review-command'
 import {
   choices,
@@ -104,7 +104,7 @@ async function assignSelf() {
   try {
     await decideEnquiry(rpc, row, options, canPlan.value, input, key([row.id, row.version, input]))
     if (rpc !== request.value) return
-    invalidateDomainCache('enquiries:inbox')
+    invalidateDomainQueries('enquiries:inbox')
     refresh()
     notice.value = 'Anfrage dir zugewiesen.'
   } catch (error) {
@@ -173,7 +173,7 @@ async function submit() {
       key([row.id, row.version, input]),
     )
     if (rpc !== request.value || row !== editing.value) return
-    invalidateDomainCache('enquiries:inbox')
+    invalidateDomainQueries('enquiries:inbox')
     if (path) await router.push(path)
     else {
       refresh()

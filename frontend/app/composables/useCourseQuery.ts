@@ -1,21 +1,37 @@
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { useMutation, useQuery } from '@tanstack/vue-query'
 import { usePortal } from './usePortal'
 import { usePortalAuth } from './usePortalAuth'
 import type { TemplateContext } from '~/lib/template-library'
 import { courseFailure, type CourseFailure } from '~/lib/course-library'
 import {
-  hashReader,
-  invalidateQueryCacheForUser,
-  peekCached,
-  scopedCacheKey,
-  swrRead,
-} from '~/lib/query-cache'
+  DEFAULT_QUERY_GC_MS,
+  SWR_STALE_WINDOW_MS,
+  peekPortalQuery,
+  portalQueryClient,
+  portalQueryKey,
+  removePortalQuery,
+} from '~/lib/query-client'
 import { withReadRetry } from '~/lib/read-retry'
 
 const COURSE_QUERY_TTL_MS = 30_000
+const COURSE_QUERY_GC_MS = Math.max(COURSE_QUERY_TTL_MS + SWR_STALE_WINDOW_MS, DEFAULT_QUERY_GC_MS)
 
 export interface CourseQueryOptions {
   cacheKey?: string
+}
+
+const readerIds = new WeakMap<object, number>()
+let nextReaderId = 1
+
+function resolveReaderId(fn: object, explicit?: string): string {
+  if (explicit) return explicit
+  let id = readerIds.get(fn)
+  if (!id) {
+    id = nextReaderId++
+    readerIds.set(fn, id)
+  }
+  return `fn-${id}`
 }
 
 /** Invalidate pending reads and writes whenever the actor or selected resource changes. */
@@ -33,16 +49,66 @@ export function useCourseQuery<T>(
   const warning = ref('')
   const transferError = ref('')
   const notice = ref('')
-  const readerId = options?.cacheKey ?? hashReader(read)
+  const readerId = resolveReaderId(read, options?.cacheKey)
+  const userId = computed(() => session.value?.user.id ?? '')
+  const permKey = computed(() => permissions.value.join(','))
+  const targetKey = computed(() => key())
+  const queryKey = computed(() =>
+    portalQueryKey(userId.value, permKey.value, `cq:${readerId}`, targetKey.value),
+  )
+
+  // Bind observer to explicit singleton QueryClient so standalone Vitest tests run without VueQueryPlugin.
+  useQuery<T>(
+    {
+      queryKey,
+      enabled: false,
+      staleTime: COURSE_QUERY_TTL_MS,
+      gcTime: COURSE_QUERY_GC_MS,
+      retry: false,
+      queryFn: ({ signal }) => {
+        const latest = session.value
+        if (!client || !latest || latest.user.id !== userId.value) {
+          return Promise.reject(new Error('denied'))
+        }
+        return withReadRetry(() => read({ client, session: latest, signal }), { signal })
+      },
+    },
+    portalQueryClient,
+  )
+
+  const saveMutation = useMutation(
+    {
+      retry: false,
+      mutationFn: (payload: {
+        ctx: TemplateContext
+        record: T
+        write: (ctx: TemplateContext, record: T) => Promise<unknown>
+      }) => payload.write(payload.ctx, payload.record),
+    },
+    portalQueryClient,
+  )
+
+  const transferMutation = useMutation(
+    {
+      retry: false,
+      mutationFn: (payload: {
+        ctx: TemplateContext
+        record: T
+        operation: (ctx: TemplateContext, record: T) => Promise<unknown>
+      }) => payload.operation(payload.ctx, payload.record),
+    },
+    portalQueryClient,
+  )
+
   let current: TemplateContext | undefined
   let previousRetry = 0
   let previousUserId = ''
-  let previousLogicalKey = ''
+  let previousKeyText = ''
   let pendingLoad: Promise<void> = Promise.resolve()
 
   watch(
-    [key, () => session.value?.user.id ?? '', () => permissions.value.join(','), retry],
-    ([target, userId, permKey, currentRetry], [last, previousUser, auth], cleanup) => {
+    [targetKey, userId, permKey, retry],
+    ([target, uid, perm, currentRetry], [last, previousUser, auth], cleanup) => {
       const explicitReload = currentRetry !== previousRetry
       previousRetry = currentRetry
       const controller = new AbortController()
@@ -51,38 +117,40 @@ export function useCourseQuery<T>(
       busy.value = false
       warning.value = ''
       transferError.value = ''
-      if (last !== target || userId !== previousUser || permKey !== auth) notice.value = ''
+      if (last !== target || uid !== previousUser || perm !== auth) notice.value = ''
       status.value = 'loading'
       const actor = session.value
-      if (!client || !actor || !userId) {
+      if (!client || !actor || !uid) {
         value.value = undefined
         previousUserId = ''
-        previousLogicalKey = ''
+        previousKeyText = ''
         status.value = 'denied'
         pendingLoad = Promise.resolve()
         return
       }
       if (!target) {
         value.value = undefined
-        previousUserId = userId
-        previousLogicalKey = ''
+        previousUserId = uid
+        previousKeyText = ''
         status.value = 'empty'
         pendingLoad = Promise.resolve()
         return
       }
-      const logicalKey = `cq:${readerId}:${permKey}:${target}`
-      const entryKey = scopedCacheKey(userId, logicalKey)
-      const sameEntry = previousUserId === userId && previousLogicalKey === logicalKey
-      if (previousUserId && previousUserId !== userId) {
+      const currentKey = portalQueryKey(uid, perm, `cq:${readerId}`, target)
+      const keyText = `${uid}:${perm}:${target}`
+      const sameEntry = previousUserId === uid && previousKeyText === keyText
+      if (previousUserId && previousUserId !== uid) {
         value.value = undefined
       }
-      previousUserId = userId
-      previousLogicalKey = logicalKey
+      previousUserId = uid
+      previousKeyText = keyText
 
       if (explicitReload) {
-        invalidateQueryCacheForUser(userId, logicalKey)
+        removePortalQuery(currentKey)
       }
-      const cached = explicitReload ? undefined : peekCached<T>(entryKey)
+      const cached = explicitReload
+        ? undefined
+        : peekPortalQuery<T>(currentKey, COURSE_QUERY_TTL_MS + SWR_STALE_WINDOW_MS)
       if (cached !== undefined) {
         value.value = cached
       } else if (!sameEntry || !explicitReload) {
@@ -91,28 +159,26 @@ export function useCourseQuery<T>(
 
       const signal = controller.signal
       current = { client, session: actor, signal }
-      pendingLoad = swrRead(
-        entryKey,
-        COURSE_QUERY_TTL_MS,
-        (sharedSignal) =>
-          withReadRetry(
-            () => {
-              const latest = session.value
-              if (!latest || latest.user.id !== userId) {
-                return Promise.reject(new Error('denied'))
-              }
-              return read({ client, session: latest, signal: sharedSignal })
-            },
-            { signal: sharedSignal },
-          ),
-        (fresh) => {
-          if (!signal.aborted) {
-            value.value = fresh
-            status.value = fresh === undefined ? 'empty' : 'loading'
-          }
-        },
-        signal,
-      )
+      pendingLoad = portalQueryClient
+        .fetchQuery<T>({
+          queryKey: currentKey,
+          staleTime: explicitReload ? 0 : COURSE_QUERY_TTL_MS,
+          gcTime: COURSE_QUERY_GC_MS,
+          retry: false,
+          queryFn: async ({ signal: querySignal }) => {
+            const combined = AbortSignal.any([querySignal, signal])
+            return withReadRetry(
+              () => {
+                const latest = session.value
+                if (!latest || latest.user.id !== uid) {
+                  return Promise.reject(new Error('denied'))
+                }
+                return read({ client, session: latest, signal: combined })
+              },
+              { signal: combined },
+            )
+          },
+        })
         .then((result) => {
           if (!signal.aborted) {
             value.value = result
@@ -124,7 +190,7 @@ export function useCourseQuery<T>(
           const failure =
             error instanceof Error && error.message === 'denied' ? 'denied' : courseFailure(error)
           if (failure === 'denied') {
-            invalidateQueryCacheForUser(userId, logicalKey)
+            removePortalQuery(currentKey)
             value.value = undefined
             status.value = 'denied'
           } else if (value.value === undefined) {
@@ -157,7 +223,7 @@ export function useCourseQuery<T>(
     warning.value = ''
     notice.value = ''
     try {
-      await write(ctx, value.value)
+      await saveMutation.mutateAsync({ ctx, record: value.value, write })
       if (ctx.signal.aborted) return
       notice.value = message
       retry.value++
@@ -171,6 +237,7 @@ export function useCourseQuery<T>(
       if (!ctx.signal.aborted) busy.value = false
     }
   }
+
   async function transfer(
     operation: (ctx: TemplateContext, record: T) => Promise<unknown>,
     failure = 'Dateiübertragung fehlgeschlagen. Bitte prüfen und erneut versuchen.',
@@ -181,7 +248,7 @@ export function useCourseQuery<T>(
     warning.value = ''
     transferError.value = notice.value = ''
     try {
-      await operation(ctx, value.value)
+      await transferMutation.mutateAsync({ ctx, record: value.value, operation })
     } catch (error) {
       if (!ctx.signal.aborted)
         transferError.value = courseFailure(error) === 'denied' ? 'Keine Berechtigung.' : failure
@@ -189,6 +256,7 @@ export function useCourseQuery<T>(
       if (!ctx.signal.aborted) busy.value = false
     }
   }
+
   return {
     value,
     status,

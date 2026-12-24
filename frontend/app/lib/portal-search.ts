@@ -5,7 +5,7 @@ import {
   type searchKinds,
 } from '../../shared/search/unified-schema'
 import type { ScopedRpc } from './scoped-rpc'
-import { cachedRead } from './query-cache'
+import { fetchPortalQuery } from './query-client'
 
 export const categories = {
   courses: 'Kurse',
@@ -121,5 +121,5 @@ export function cachedSearchPortal(
 ): Promise<SearchPage> {
   if (!validSearch(criteria)) return Promise.reject(new Error('invalid_search'))
   const key = 'search:' + JSON.stringify([criteria.category, criteria.term.trim(), previous ?? null])
-  return cachedRead({ userId, key, ttlMs: 20_000, signal }, () => searchPortal(rpc, criteria, previous))
+  return fetchPortalQuery({ userId, key, ttlMs: 20_000, signal }, () => searchPortal(rpc, criteria, previous))
 }

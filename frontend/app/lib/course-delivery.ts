@@ -16,7 +16,7 @@ import type { CourseDetail } from './course-library'
 import { sessionRequestRaw } from './order-request'
 import { meetingHref } from './agenda-command'
 import { mayPlan, type PlannerContext } from './course-planning'
-import { cachedRead, invalidateQueryCache } from './query-cache'
+import { fetchPortalQuery, invalidatePortalQueries } from './query-client'
 
 export { modes, platforms }
 export type { CourseVenue, DeliveryConfig, DeliveryView }
@@ -113,7 +113,7 @@ export async function saveDelivery(ctx: PlannerContext, run: Run, view: Delivery
 export async function readVenues(ctx: PlannerContext, view: DeliveryView) {
   if (!canEditDelivery(view) || !view.organisation_id) throw new Error('denied')
   const orgId = uuid.parse(view.organisation_id)
-  return cachedRead(
+  return fetchPortalQuery(
     { userId: ctx.session.user.id, key: 'venues:' + orgId, ttlMs: 30_000, signal: ctx.signal },
     async (signal) => {
       const rows = z
@@ -160,7 +160,7 @@ export async function createVenue(ctx: PlannerContext, view: DeliveryView, draft
   })
   const id = uuid.safeParse(result).data
   if (!id) throw new Error('unconfirmed')
-  invalidateQueryCache('venues:')
+  invalidatePortalQueries('venues:')
   return id
 }
 export function deliveryError(error: unknown) {

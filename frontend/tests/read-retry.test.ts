@@ -14,12 +14,11 @@ import {
 import { scopedReadRpc } from '../app/lib/scoped-rpc'
 import { sessionReadRequest } from '../app/lib/order-request'
 import {
-  clearQueryCache,
-  hashReader,
-  invalidateDomainCache,
-  onClearQueryCache,
-  onInvalidateDomainCache,
-} from '../app/lib/query-cache'
+  clearPortalQueries,
+  invalidateDomainQueries,
+  registerPortalCacheClearHook,
+  registerPortalDomainInvalidationHook,
+} from '../app/lib/query-client'
 
 function makeSession(userId = 'u1', token = 'tok-1'): Session {
   return {
@@ -34,7 +33,7 @@ function makeSession(userId = 'u1', token = 'tok-1'): Session {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
-  clearQueryCache()
+  clearPortalQueries()
 })
 
 describe('read-retry', () => {
@@ -250,33 +249,23 @@ describe('read-retry', () => {
     expect(readRpc).toHaveBeenCalledTimes(2)
   })
 
-  it('invokes query-cache clear and domain invalidation hooks and hashes reader functions deterministically', () => {
+  it('invokes query-client clear and domain invalidation hooks', () => {
     const onClear = vi.fn()
     const onInvalidate = vi.fn()
-    const offClear = onClearQueryCache(onClear)
-    const offInvalidate = onInvalidateDomainCache(onInvalidate)
+    const offClear = registerPortalCacheClearHook(onClear)
+    const offInvalidate = registerPortalDomainInvalidationHook(onInvalidate)
 
-    invalidateDomainCache('agenda')
+    invalidateDomainQueries('agenda')
     expect(onInvalidate).toHaveBeenCalledWith(['agenda'])
 
-    clearQueryCache()
+    clearPortalQueries()
     expect(onClear).toHaveBeenCalledTimes(1)
 
     offClear()
     offInvalidate()
-    invalidateDomainCache('agenda')
-    clearQueryCache()
+    invalidateDomainQueries('agenda')
+    clearPortalQueries()
     expect(onInvalidate).toHaveBeenCalledTimes(1)
     expect(onClear).toHaveBeenCalledTimes(1)
-
-    function alpha() {
-      return 1
-    }
-    expect(hashReader(alpha)).toBe(hashReader(alpha))
-    expect(hashReader(alpha)).not.toBe(
-      hashReader(function beta() {
-        return 2
-      }),
-    )
   })
 })

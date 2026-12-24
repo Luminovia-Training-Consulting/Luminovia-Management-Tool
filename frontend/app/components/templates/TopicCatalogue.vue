@@ -18,7 +18,7 @@ import Textarea from '~/components/ui/Textarea.vue'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { deletionAccess } from '~/lib/entity-removal'
-import { invalidateDomainCache } from '~/lib/query-cache'
+import { invalidateDomainQueries } from '~/lib/query-client'
 import { readTopics } from '~/lib/profile'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import {
@@ -232,7 +232,7 @@ function finishDeleteQueue(finished: number) {
   deleting.value = undefined
   advancingDelete = false
   if (finished > 0) {
-    invalidateDomainCache('taxonomy:')
+    invalidateDomainQueries('taxonomy:')
     selectedIds.value = []
     lastSelectedId.value = ''
     notice.value = finished === 1 ? 'Thema endgültig gelöscht.' : `${finished} Themen endgültig gelöscht.`
@@ -266,7 +266,7 @@ function onTopicDeleted() {
     return
   }
   deleting.value = undefined
-  invalidateDomainCache('taxonomy:')
+  invalidateDomainQueries('taxonomy:')
   selectedIds.value = []
   lastSelectedId.value = ''
   notice.value = 'Thema endgültig gelöscht.'
@@ -503,7 +503,7 @@ async function runBulkArchive() {
         failed++
       }
     }
-    invalidateDomainCache('taxonomy:')
+    invalidateDomainQueries('taxonomy:')
     selectedIds.value = []
     lastSelectedId.value = ''
     notice.value = failed
@@ -580,7 +580,7 @@ async function submit() {
     else await saveTopic(props.ctx, selected.value, draft.value)
     open.value = false
     notice.value = 'Änderung gespeichert.'
-    invalidateDomainCache('taxonomy:')
+    invalidateDomainQueries('taxonomy:')
     retry.value++
   } catch (e) {
     warning.value = topicError(e)
