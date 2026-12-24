@@ -485,7 +485,8 @@ jobs:
       - name: Restore a fictional complete encrypted backup in isolation
         if: needs.scope.outputs.profile == 'full'
         shell: bash
-        run: cargo nextest run --config-file .config/nextest.toml --locked --manifest-path backend/Cargo.toml -p luminovia-ops --lib maintenance:: 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          cargo nextest run --config-file .config/nextest.toml --locked --manifest-path backend/Cargo.toml -p luminovia-ops --lib maintenance:: 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Complete isolated native selfhost verification
         if: needs.scope.outputs.profile == 'full'
         env:
