@@ -3,7 +3,6 @@
 //!
 //! Integration test files in `backend/tests/` declare:
 //! ```ignore
-//! #![cfg(feature = "finance-db")]
 //! pub mod qa;
 //! ```
 //!

@@ -183,6 +183,14 @@ fn repository_documentation_links_and_heading_fragments_resolve() {
     ] {
         walk_files(&root.join(rel), true, &mut all_files);
     }
+    for rel in [
+        "AGENTS.md",
+        "SECURITY.md",
+        "frontend/README.md",
+        "backend/tests/qa/README.md",
+    ] {
+        all_files.push(root.join(rel));
+    }
     let md_files: Vec<PathBuf> = all_files
         .into_iter()
         .filter(|p| p.extension().is_some_and(|e| e == "md"))

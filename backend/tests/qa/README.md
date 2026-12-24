@@ -8,8 +8,6 @@ Shared integration-test harness for Rust database and API integration tests unde
 - Every integration test file using `pub mod qa;` must start with:
 
 ```rust
-#![cfg(feature = "finance-db")]
-
 pub mod qa;
 ```
 

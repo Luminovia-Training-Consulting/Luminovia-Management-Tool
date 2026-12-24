@@ -12,8 +12,9 @@ This repository contains the **Luminovia Management Tool / Luminovia Portal**, a
 
 The platform runs on **100% Nuxt 4** (`frontend/`) and **100% Rust** (`backend/`) over **PostgreSQL/Supabase** (Auth, Storage, Realtime). The legacy React/Vite frontend (`src/`) and all Edge Functions/legacy backend Node and Python workers have been retired.
 
-- **Frontend (`frontend/`):** Nuxt `4.7.1`, Vue `3.5.48`, TypeScript `6.0.3` (`strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`), Tailwind CSS `4.3.5`, shadcn-vue (`shadcn-nuxt` `2.9.0`, `reka-ui` `2.12.0`), Zod `4.6.7`, and Luxon. Strict **Atomic Design** layers (`ui -> atoms -> molecules -> organisms -> templates -> pages`) are enforced by [conformance.ts](../frontend/scripts/conformance.ts) (`npm --prefix frontend run check`). Keep data fetching and routing hooks in `templates/` and `pages/`, and route backend calls through typed RPCs backed by generated `ts-rs` `12.0.1` contracts and the native Rust API (zero direct `.from("...")` table queries in `frontend/app/`). Production packaging uses `frontend/scripts/sync-dist.ts` (replacing the retired `sync-dist.mjs`). **Production runs 0 Node.js and 0 Deno** — production consists exclusively of compiled Rust binaries, Caddy, the static Nuxt 4 SPA, and Supabase; Node.js is strictly confined to Nuxt 4 / Vite / Vitest / Playwright / ESLint / Prettier dev and CI builds. Editor-specific `.vscode/` configuration has been removed from the repository.
-- **Backend (`backend/`):** Rust `1.100.1` workspace (locked builds, rustfmt, strict Clippy lints, and Cargo integration tests). Rust owns application orchestration, domain rules, calculations, integrations, workers, HTTP APIs, and operational/deployment tooling. Do not add Node.js, Deno, Python, or Edge Functions to the backend.
+- **Frontend (`frontend/`):** Latest stable Nuxt SPA (`ssr: false`), Vue, TypeScript (`strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`), Tailwind CSS v4, `@nuxt/ui` v4, Iconify (`@iconify-json/lucide`, bundled offline with `fallbackToApi: false`, zero external icon CDN requests), `@tanstack/vue-query` in-memory server-state cache (`clearPortalQueries()` on logout, token loss, or user switch), `@atlaskit/pragmatic-drag-and-drop`, `date-fns`, and Zod. There are **0 `shadcn-vue`, `reka-ui`, `lucide-vue-next`, `luxon`, or `frontend/app/components/ui/`** files remaining. Strict **Atomic Design** layers (`atoms -> molecules -> organisms -> templates -> pages`) are enforced by [conformance.ts](../frontend/scripts/conformance.ts) (`npm --prefix frontend run check`). Keep data fetching and routing hooks in `templates/` and `pages/`, and route backend calls through typed RPCs backed by generated `ts-rs` contracts and the native Rust API (zero direct `.from("...")` table queries in `frontend/app/`). Production packaging uses `frontend/scripts/sync-dist.ts` (replacing the retired `sync-dist.mjs`). **Production runs 0 Node.js and 0 Deno** — production consists exclusively of compiled Rust binaries, Caddy, the static Nuxt SPA, and Supabase; Node.js and **npm** (strictly retained, exact `package-lock.json` pins) are confined to Nuxt / Vite / Vitest / Playwright / `oxlint` / `oxfmt` dev and CI builds.
+- **Backend (`backend/`):** 10-crate Rust 2024 (latest stable) Cargo workspace (`backend/crates/luminovia-{domain,pdf,auth,storage-export,h5p,db,api,workers,ops}` plus root `luminovia-backend`), using `axum`, `tokio`, `sqlx`, `sea-query`, `ts-rs`, `rustls` (no `native-tls`), `jiff` (no `time` crate), `thiserror` v2 + RFC 9457 (`ApiError`), `utoipa` OpenAPI, and a `moka` session revocation cache in `luminovia-auth`. Zero `#[path = ...]` includes remain in `backend/`, and `finance-db` is dissolved into workspace crate boundaries (an empty compatibility feature alias remains for existing CLI/CI invocations). Background workers run as consolidated `luminovia-worker` subcommands (`--mail-relay`, `--mail-relay-health`, `--notices`, `--push`, `--webhook`, `--website-enquiry`) while keeping OS-user/group/systemd/`RuntimeDirectory` privilege separation and keeping `luminovia-removal-auth`, `luminovia-h5p`, and `luminovia-storage-export` separate. Queue wakeups use direct session-mode PostgreSQL `PgListener` (`LISTEN/NOTIFY` via transactional `emit_pg_notify`) plus a 30–60s safety sweep (default 45s) and a dedicated non-starving `wait_queue` IPC semaphore. Do not add Node.js, Deno, Python, or Edge Functions to the backend.
+- **Gateway:** `api-gw` inside `deploy/hostinger/selfhost/compose.yml` runs Caddy (`caddy:2-alpine`, `deploy/hostinger/selfhost/caddy/Caddyfile`, `mem_limit: 64m`, `nc -z` healthcheck, conditional `@ws_apikey` guard), replacing Envoy. Note that `deploy/academy/compose.override.yml`'s `api-ingress` remains a separate Envoy rate-limiting service.
 - **Database (`supabase/`):** PostgreSQL retains relational queries, aggregation, RLS, grants, constraints, locks, isolation, atomic invariants, and durable queue/outbox state. Released migrations remain **byte-identical** (`supabase/migration-history.gz`); add forward changes only through reviewed migrations in `supabase/migrations/`.
 - **Single authority:** Keep one authoritative implementation per business operation. Validate all external input, use explicit errors and strong domain types, and avoid unsafe Rust. Never run duplicate writers or duplicate external side effects.
 
@@ -21,19 +22,20 @@ The platform runs on **100% Nuxt 4** (`frontend/`) and **100% Rust** (`backend/`
 
 | Path | Responsibility and entry point |
 | --- | --- |
-| `frontend/app/pages/` | 69 thin Nuxt 4 route wrappers (internal portal and customer-managed Academy). |
-| `frontend/app/components/{ui,atoms,molecules,organisms,templates}/` | Atomic Design UI components (440 total: 24 `ui`, 11 `atoms`, 85 `molecules`, 136 `organisms`, 184 `templates`). |
-| `frontend/app/composables/`, `frontend/app/lib/` | Session/auth guards (`portal-auth.ts`), typed scoped RPC wrappers (`scoped-rpc.ts`, `course-exchange.ts`), and domain API clients. |
+| `frontend/app/pages/` | Thin Nuxt SPA route wrappers (internal portal and customer-managed Academy). |
+| `frontend/app/components/{atoms,molecules,organisms,templates}/` | Atomic Design UI components built on `@nuxt/ui` v4, Tailwind CSS v4, and offline Iconify `i-lucide-*` icons (zero `components/ui/` directory). |
+| `frontend/app/composables/`, `frontend/app/lib/`, `frontend/app/plugins/` | Session/auth guards (`portal-auth.ts`), in-memory `@tanstack/vue-query` server-state cache (`query-client.ts`, `vue-query.client.ts`, `usePortalQuery.ts`), typed scoped RPC wrappers (`scoped-rpc.ts`, `course-exchange.ts`), and domain API clients. |
 | `frontend/shared/` | Framework-independent Zod schemas and browser-only TypeScript helpers. |
 | `frontend/shared/generated/rust/` | Generated `ts-rs` TypeScript contracts from Rust (domain types plus `NativeRpcName`/`NativeRpcRequestMap`). Do not edit manually. |
-| `frontend/app/assets/main.css` | Central Tailwind CSS v4 semantic theme tokens and styling. |
-| `frontend/scripts/conformance.ts`, `frontend/scripts/sync-dist.ts` | Atomic Design, semantic color, raw-control, and layer-boundary enforcement plus TypeScript static distribution packaging. |
+| `frontend/app/assets/main.css`, `frontend/app/app.config.ts` | Central Tailwind CSS v4 semantic theme tokens (`@theme inline`) and `@nuxt/ui` v4 defaults. |
+| `frontend/scripts/conformance.ts`, `frontend/scripts/sync-dist.ts` | Atomic Design, semantic color, raw-control, banned-legacy-import, and layer-boundary enforcement plus TypeScript static distribution packaging and bundle-budget enforcement. |
 | `frontend/tests/`, `frontend/e2e/`, `frontend/e2e-academy/`, `frontend/e2e-live/` | Vitest unit tests (including `rust-bindings.test.ts`) and Playwright desktop/mobile browser journeys. |
-| `backend/src/bin/` | Rust HTTP API (`luminovia-api`), workers (`luminovia-worker`, `luminovia-notices`, `luminovia-push`, `luminovia-webhook`, `luminovia-website-enquiry`), maintenance/updater (`luminovia-maintenance`, `luminovia-updater`), Reader (`luminovia-reader`), ops (`luminovia-ops`), bindings generator (`luminovia-ts-bindings`, feature `ts-bindings`), and Academy (`luminovia-academy`). |
+| `backend/crates/` | Modular workspace crates: `luminovia-domain`, `luminovia-pdf`, `luminovia-auth`, `luminovia-storage-export` (`luminovia-storage-export` bin), `luminovia-h5p` (`luminovia-h5p` bin), `luminovia-db`, `luminovia-api`, `luminovia-workers`, and `luminovia-ops`. |
+| `backend/src/bin/` | Thin binary entrypoints: HTTP API (`luminovia-api`), consolidated workers (`luminovia-worker` with `--mail-relay`, `--mail-relay-health`, `--notices`, `--push`, `--webhook`, `--website-enquiry`), separate removal helper (`luminovia-removal-auth`), maintenance/updater (`luminovia-maintenance`, `luminovia-updater`), Reader (`luminovia-reader`), ops (`luminovia-ops`), CI/bindings tool (`luminovia-ci`, including `ts-bindings`), release checker (`luminovia-release-check`), and Academy (`luminovia-academy`). |
 | `backend/tests/` (`db`, `api`, `qa_smoke`, `ops_runtime_1`) | Rust PostgreSQL/Auth/REST/Storage/Realtime/policy integration suites (`PORTAL_TEST_MODE=1`). |
 | `portal` | Rust-backed local startup, preview, check, and isolated verification CLI. |
 | `supabase/migration-history.gz`, `supabase/migrations/` | Archived and forward SQL history, config (`supabase/config.toml`), and auth email templates (`supabase/templates/`). |
-| `deploy/hostinger/`, `deploy/academy/` | Self-host deployment, scanner, update packages, backups, recovery, and Academy runtime config. |
+| `deploy/hostinger/`, `deploy/academy/` | Self-host deployment (Caddy `api-gw` in `selfhost/compose.yml`), scanner, update packages, backups, recovery, and Academy runtime config (separate Envoy `api-ingress`). |
 | `deploy/hostinger/supabase/upstream/` | Provenance-bound upstream source; not an ordinary editing surface. |
 | `.github/` | CI/security, maintenance, Dependabot, PR/issue templates, and governance sources. |
 | `frontend/public/brand/` | Official brand assets and provenance. |
@@ -43,39 +45,41 @@ The platform runs on **100% Nuxt 4** (`frontend/`) and **100% Rust** (`backend/`
 
 See also repo-root [AGENTS.md](../AGENTS.md) and [Makefile](../Makefile). Run `make check` before finishing any task and ensure zero errors and zero warnings:
 
-1. `cargo fmt --manifest-path backend/Cargo.toml --all -- --check` and `cargo clippy --locked --manifest-path backend/Cargo.toml --all-targets --all-features -- -D warnings` (plus `migration-history` and `monitoring` crates) — fix ALL errors.
-2. `cargo test` (`--all-features --lib --bins --tests`, `data_access_inventory`, `native_routes`, `migration-history`) — all tests must pass.
-3. `npm run check:ts-bindings`, `npm --prefix frontend run check`, `npx nuxt typecheck` (with `strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`), `npm run lint`, `npm run format:check`, and `npm test` — zero unused variables or warnings.
-4. Never use `#[allow(dead_code)]`, `#[allow(unused)]`, `@ts-ignore`, `@ts-expect-error`, or `// eslint-disable` to bypass checks — delete the unused code instead.
+1. `cargo fmt --manifest-path backend/Cargo.toml --all -- --check` and `cargo clippy --locked --manifest-path backend/Cargo.toml --workspace --all-targets --all-features -- -D warnings` (plus `migration-history` and `monitoring` crates) — fix ALL errors.
+2. `cargo test` (`--workspace --all-features --lib --bins --tests`, `data_access_inventory`, `native_routes`, `migration-history`) — all tests must pass.
+3. `npm run check:ts-bindings`, `npm --prefix frontend run check`, `npx nuxt typecheck` (with `strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`), `npm run lint` (`oxlint . --max-warnings 0`), `npm run format:check` (`oxfmt --check`), and `npm test` — zero unused variables or warnings.
+   - Bundle budget (`npm run build:quality` / `frontend/scripts/sync-dist.ts --budget`): initial entry/shell `<= 250 KiB` gzip, per-chunk `<= 600 KiB` gzip, strict `script-src 'self'` CSP, externalized `window.__NUXT__`, and zero external icon CDN requests.
+4. Never use `#[allow(dead_code)]`, `#[allow(unused)]`, `@ts-ignore`, `@ts-expect-error`, `// eslint-disable`, or `// oxlint-disable` to bypass checks — delete the unused code instead.
 5. Every new Supabase migration MUST include `ALTER TABLE ... ENABLE ROW LEVEL SECURITY;` and explicit, least-privilege RLS policies (enforced offline by `supabase_migrations_enforce_rls_and_least_privilege_policies` and live by `api_surface::db_api_surface`).
 
-All three Rust manifests (`backend/Cargo.toml`, `scripts/revamp/migration-history/Cargo.toml`, and `deploy/hostinger/monitoring/Cargo.toml`) enforce strict lint tables: `[lints.rust]` sets `unsafe_code = "forbid"` and denies `dead_code`, `unused_variables`, `unused_imports`, and `unused_mut`; `[lints.clippy]` denies `all`, `unwrap_used`, `expect_used`, `dbg_macro`, `todo`, `unimplemented`, `await_holding_lock`, and `await_holding_refcell_ref`. Frontend linting runs `eslint . --max-warnings 0`, and `frontend/nuxt.config.ts` enables `strict`, `noUnusedLocals`, `noUnusedParameters`, and `noImplicitReturns` across app, shared, and node TypeScript configs.
+All Rust workspace manifests (`backend/Cargo.toml` workspace lints inherited by `backend/crates/*`, `scripts/revamp/migration-history/Cargo.toml`, and `deploy/hostinger/monitoring/Cargo.toml`) enforce strict lint tables: `[lints.rust]` sets `unsafe_code = "forbid"` and denies `dead_code`, `unused_variables`, `unused_imports`, and `unused_mut`; `[lints.clippy]` denies `all`, `unwrap_used`, `expect_used`, `dbg_macro`, `todo`, `unimplemented`, `await_holding_lock`, and `await_holding_refcell_ref`. Frontend linting runs `oxlint . --max-warnings 0`, formatting checks run `oxfmt --check`, and `frontend/nuxt.config.ts` enables `strict`, `noUnusedLocals`, `noUnusedParameters`, and `noImplicitReturns` across app, shared, and node TypeScript configs.
 
 ## Latest Stable Versions Policy
 
 Track the latest stable compatible releases across the stack instead of unreviewed prereleases:
 
+- **npm** is strictly retained across the repository (`package-lock.json` exact pins).
 - Root `package.json` keeps exact stable pins required by `daily-maintenance.yml` daily auto-promotion against npm `latest`.
-- `frontend/package.json` keeps exact pins synchronized with `frontend/package-lock.json` (checked by `backend/src/bin/ops/local_runtime/helpers.rs`); `.github/dependabot.yml` updates `/frontend` weekly as a grouped PR.
+- `frontend/package.json` keeps exact pins synchronized with `frontend/package-lock.json` (checked by `backend/crates/luminovia-ops/src/ops/local_runtime/helpers.rs`); `.github/dependabot.yml` updates `/frontend` weekly as a grouped PR.
 - `backend/Cargo.toml` (including the RustCrypto family) uses SemVer caret ranges with lockfiles verified in CI (`cargo ... --locked`).
-- `.github/dependabot.yml` groups RustCrypto crates (`aes`, `aes-gcm`, `cfb-mode`, `ed25519-dalek`, `hkdf`, `hmac`, `md-5`, `p256`, `rsa`, `sha1`, `sha2`) together so `digest`/`cipher` trait generations always advance in lockstep.
-- The Rust toolchain stays on the latest stable release verified in CI (`rust-version` across all three `Cargo.toml` manifests and `RUSTUP_TOOLCHAIN` in `Makefile` / workflows).
+- `.github/dependabot.yml` groups RustCrypto crates together so `digest`/`cipher` trait generations always advance in lockstep.
+- The Rust toolchain stays on the latest stable release verified in CI (`rust-version` across the workspace and standalone `Cargo.toml` manifests, and `RUSTUP_TOOLCHAIN` in `Makefile` / workflows).
 
 | Component | Version policy | Source of truth |
 | --- | --- | --- |
-| Rust | Latest stable (CI-verified) | `rust-version` in all three `Cargo.toml` manifests |
+| Rust | Latest stable (2024 edition, CI-verified) | `rust-version` in `backend/Cargo.toml`, `migration-history`, and `monitoring` |
 | Node.js | Latest LTS/stable (frontend tooling only) | `.node-version` |
 | Nuxt / Vue / Vue Router | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
-| Tailwind CSS / `@tailwindcss/vite` | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
-| shadcn-vue (`shadcn-nuxt`) / Reka UI | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
-| Lucide Vue Next / Zod | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
+| Tailwind CSS / `@tailwindcss/vite` / `@nuxt/ui` v4 | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
+| `@tanstack/vue-query` / `@atlaskit/pragmatic-drag-and-drop` | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
+| Iconify (`@iconify-json/lucide`) / `date-fns` / Zod | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
 | Vite / Vitest / Playwright | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
 | `@supabase/supabase-js` | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
-| TypeScript | Latest peer-compatible with `typescript-eslint` | `frontend/package.json` |
-| ESLint / Prettier / `typescript-eslint` / `globals` | Latest stable (`daily-maintenance.yml`) | Root `package.json` |
+| TypeScript | Latest stable | `frontend/package.json` |
+| `oxlint` / `oxfmt` / `openapi-typescript` | Latest stable (`daily-maintenance.yml`) | Root `package.json` |
 | Supabase CLI | Latest stable (`daily-maintenance.yml`) | Root `package.json` |
 | `ts-rs` | Latest stable (optional `ts-bindings` feature) | `backend/Cargo.toml` |
-| Rust crates (`zip`, `base64`, `tar`, `reqwest`, RustCrypto) | SemVer caret latest stable (`Cargo.lock` verified via `--locked`) | `backend/Cargo.toml`, `scripts/revamp/migration-history/Cargo.toml`, `deploy/hostinger/monitoring/Cargo.toml` (`redb` only backs the migration-history Storage drill's anonymous temp index, so its major can advance without an on-disk format migration) |
+| Rust crates (`axum`, `tokio`, `sqlx`, `sea-query`, `rustls`, `jiff`, `thiserror`, `utoipa`, `moka`, `zip`, `base64`, `reqwest`, RustCrypto) | SemVer caret latest stable (`Cargo.lock` verified via `--locked`) | `backend/Cargo.toml`, `scripts/revamp/migration-history/Cargo.toml`, `deploy/hostinger/monitoring/Cargo.toml` (`redb` only backs the migration-history Storage drill's anonymous temp index, so its major can advance without an on-disk format migration) |
 
 Check compatible peer families together during scheduled dependency updates; do not mix unrelated upgrades into feature PRs or run blanket `audit fix --force`.
 
@@ -84,7 +88,7 @@ Check compatible peer families together during scheduled dependency updates; do 
 Rust request/response structs are the single source of truth for typed native RPC contracts in `frontend/shared/generated/rust/` (exported domain types plus `NativeRpcName`/`NativeRpcRequestMap`).
 
 ```sh
-npm run generate:ts-bindings   # Regenerates and Prettier-formats frontend/shared/generated/rust/
+npm run generate:ts-bindings   # Runs luminovia-ci -- ts-bindings --write and formats frontend/shared/generated/rust/
 npm run check:ts-bindings      # Fails if generated contracts drift from Rust structs (enforced in CI)
 ```
 
@@ -99,7 +103,7 @@ We use stable `ts-rs` rather than pre-1.0 `specta`, and keep it feature-gated be
 - **Privacy:** Private calendars/availability notes, DMs, evidence, contracts, and invoices have no blanket administrator read bypass. Current permissions apply to file bytes, search results, realtime delivery, and retries.
 - **Files:** Use the private reservation/quarantine/validation model. Clean bytes belong to an exact version. Do not use public buckets, permanent download URLs, or offline caches of private responses.
 - **i18n and time:** New UI strings need German and English; authored content stays in its authored language. Store instants with their intended IANA time zone and test `Europe/Berlin` DST and `Australia/Brisbane`.
-- **Auth and sessions:** Preserve identity-scoped caches, Auth ordering protection, and cleanup on identity change. Dispose realtime channels, timers, and Blob URLs with their owner. Refreshing the same actor's token must not erase form drafts.
+- **Auth and sessions:** Preserve identity-scoped in-memory `@tanstack/vue-query` caches, Auth ordering protection, and cleanup (`clearPortalQueries()`) on logout, token loss, or user switch. Dispose realtime channels, timers, and Blob URLs with their owner. Refreshing the same actor's token must not erase form drafts.
 - **Visual design:** Preserve the seven brand colours, official logo, and provenance in `frontend/public/brand/`. Check DE/EN, light/dark, desktop/mobile, keyboard access, and visible loading/error/empty states.
 
 ## Comments are part of the source
@@ -112,7 +116,7 @@ We use stable `ts-rs` rather than pre-1.0 `specta`, and keep it feature-gated be
 
 ## Build and check
 
-See [Local setup](README.md#run-locally) and [Contribution checks](CONTRIBUTING.md#set-up-and-check). Use Rust `1.100.1` for `backend/` and `./portal`, and Node `26.15.1` (`.node-version`) with npm strictly for `frontend/` builds, conformance checks, Vitest, and Playwright.
+See [Local setup](README.md#run-locally) and [Contribution checks](CONTRIBUTING.md#set-up-and-check). Use the latest stable Rust toolchain for `backend/` and `./portal`, and Node from `.node-version` with npm strictly for `frontend/` builds, conformance checks, Vitest, and Playwright.
 
 ```sh
 npm ci && npm --prefix frontend ci
@@ -127,22 +131,23 @@ npm ci && npm --prefix frontend ci
 Frontend-only commands inside `frontend/`:
 
 ```sh
-npm run check                  # Atomic Design / Tailwind v4 / shadcn-vue conformance
+npm run check                  # Atomic Design / Tailwind CSS v4 / @nuxt/ui v4 conformance
 npm run typecheck              # Nuxt TypeScript checking (strict + unused checks)
 npm test                       # Vitest unit suites (or: npm test -- tests/example.test.ts)
 npm run build:prod             # Static production build (.output/public) + sync-dist.ts
+npm run build:quality          # Static build + bundle-budget / strict CSP check
 npm run e2e                    # Mocked Playwright desktop/mobile journeys
 ```
 
 Backend Rust and contract commands from the repository root:
 
 ```sh
-cargo fmt --all -- --check
-cargo clippy --locked --manifest-path backend/Cargo.toml --all-targets --all-features -- -D warnings
+cargo fmt --manifest-path backend/Cargo.toml --all -- --check
+cargo clippy --locked --manifest-path backend/Cargo.toml --workspace --all-targets --all-features -- -D warnings
 npm run check:ts-bindings
 npm run lint
 npm run format:check
-cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test ops_runtime_1 docs_and_policy
+cargo test --locked --manifest-path backend/Cargo.toml --test ops_runtime_1 docs_and_policy
 ```
 
 Local Rust builds can optionally enable `mold`/`lld` and `sccache` in the developer's personal `~/.cargo/config.toml` (do not commit them to a repo `.cargo/config.toml`, because CI runners and offline `packer.rs` builds do not preinstall those binaries). Production release binaries use `backend/Cargo.toml` `[profile.release]` (`opt-level = 3`, `lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`).

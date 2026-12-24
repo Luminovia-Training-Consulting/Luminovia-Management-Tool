@@ -1296,7 +1296,7 @@ Interface instructions are authored in German and English; real authored custome
 
 ## Implementation and operating boundary
 
-- `frontend/shared/help/catalog.ts` owns bilingual instructions for actual portal modules. Changes to live workflows should update that catalogue and tests together.
+- `frontend/shared/help/guide.ts` loads bilingual instructions from `/help-catalogs/*.json` for actual portal modules. Changes to live workflows should update those catalogues and tests together.
 - Public help contains authored documentation only.
 - Public routes expose no private records. Existing PostgreSQL, Storage, Auth, MFA and API policies are unchanged. No database migration, new dependency, service registration or hosting configuration is required.
 - Public help can be included in the existing PWA shell cache.
@@ -2083,7 +2083,7 @@ cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,cale
 
 The second command reads originals with system Poppler `pdftotext`, checks every PDF hash and curriculum mapping and compares the reviewed artifact. It does not change a PDF or database. `--write` explicitly rewrites the catalogue artifact only after a human-readable diff review. The disposable candidate runner uses `--sql` to emit one transaction of plain inserts and missing default links. The generator checks the reviewed identities and source pages locally. It leaves existing template text untouched. The historical label change is sealed in the migration archive and cannot be regenerated from a new curriculum. Changes to a course code or the primary source of a used template require a separate version review.
 
-Use `luminovia-ops --course-catalogue` (`backend/src/bin/ops/course_catalogue.rs`) with `backend/data/course-building-blocks.json` and `backend/data/course-catalogue-identities.json`. The original PDF files stay outside the repository. The running portal does not depend on their paths.
+Use `luminovia-ops --course-catalogue` (`backend/crates/luminovia-ops/src/ops/course_catalogue.rs`) with `backend/data/course-building-blocks.json` and `backend/data/course-catalogue-identities.json`. The original PDF files stay outside the repository. The running portal does not depend on their paths.
 
 Company-owned course templates are separate from the customer-neutral catalogue. Choose the company explicitly before editing a template. Use the authorised wiki API to link an existing article draft to that template. The server checks current membership and template ownership, including for accounts with multiple company memberships. A draft or a course run cannot use a foreign company's template through a saved reference. Global editorial access remains a separate capability.
 
@@ -3047,8 +3047,8 @@ History is immutable to browsers. Only privileged server-side cleanup can delete
 Focused executable checks:
 
 ```bash
-cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db qualifications
-cargo test --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-worker file_download
+cargo test --locked --manifest-path backend/Cargo.toml --test db qualifications
+cargo test --locked --manifest-path backend/Cargo.toml -p luminovia-workers --lib file_download
 npm --prefix frontend run test -- tests/people-details.test.ts tests/people-directory.test.ts
 ```
 
@@ -3120,7 +3120,7 @@ The editor explains centre crop/visibility, offers accessible file-picker/remova
 
 ## Executed evidence and acceptance
 
-Incremental checks passed: 10 real disposable PostgreSQL cases; native Rust worker PNG/gateway-boundary tests under `backend/src/bin/worker/` (replacing the former Deno tests); 8 Vitest cases (3 shell logout, 2 source-dimension and 3 Blob-lifecycle/offline cases); targeted ESLint and the complete current TypeScript check. Gateway units explicitly verify replacement/removal or membership revocation during Storage retrieval denies the old response. The PostgreSQL fixtures explicitly do not claim real bytes or Auth; separate actual
+Incremental checks passed: 10 real disposable PostgreSQL cases; native Rust worker PNG/gateway-boundary tests under `backend/crates/luminovia-workers/src/worker/` (replacing the former Deno tests); 8 Vitest cases (3 shell logout, 2 source-dimension and 3 Blob-lifecycle/offline cases); targeted ESLint and the complete current TypeScript check. Gateway units explicitly verify replacement/removal or membership revocation during Storage retrieval denies the old response. The PostgreSQL fixtures explicitly do not claim real bytes or Auth; separate actual
 API and browser suites cover those boundaries.
 
 The following integration suites passed in the canonical guarded `./portal test` project and cannot mutate normal development:
@@ -3693,7 +3693,7 @@ introduced.
 
 ## Server delivery
 
-The native Rust worker `luminovia-push` (`backend/src/bin/luminovia-push.rs`) replaces the former Node worker; it is finite, disabled by default, and produces standard AES128GCM encrypted requests and ES256 VAPID authentication natively in Rust (`backend/src/bin/push/`). VAPID private keys and service-role keys remain only in server-private configuration, never `VITE_` variables, bundles, database rows or repository files. The public application key is not a secret.
+The native Rust worker subcommand `luminovia-worker --push` (`backend/crates/luminovia-workers/src/push/`) replaces the former Node worker; it is finite, disabled by default, and produces standard AES128GCM encrypted requests and ES256 VAPID authentication natively in Rust. VAPID private keys and service-role keys remain only in server-private configuration, never `VITE_` variables, bundles, database rows or repository files. The public application key is not a secret.
 
 New notifications become eligible for dispatch only after their transaction commits and only to active current devices. Push uses the same category preferences as email, with first course publications following the job-updates preference independently of email consent. There is no replay of historical inbox records. Push inherits the account's IANA quiet-hour pair from delivery preferences, independently of email opt-in. `refresh_push_reminders` creates bounded15-minute session/contract reminders for active push-only
 accounts; a final shared task producer can extend this same hook.
@@ -3715,7 +3715,7 @@ Templates under `deploy/hostinger/notification-push/` are disabled and are not i
 - `PORTAL_PUSH_VAPID_SUBJECT=mailto:info@luminovia.org`.
 - Matching generated `PORTAL_PUSH_VAPID_PUBLIC_KEY` and `PORTAL_PUSH_VAPID_PRIVATE_KEY`.
 
-Generate a keypair privately with the pinned library and retain it in the approved recovery secret store; never print or commit the private key. Set the same public key through the Rust operator (legacy installations use the service-only `configure_web_push` RPC), verify private environment and installed `luminovia-push` binary path, then install/start the finite service/timer under the reviewed target's operational procedure. No-flags execution performs zero network calls; `--run` and literal enabled=true are both required. An activated server
+Generate a keypair privately with the pinned library and retain it in the approved recovery secret store; never print or commit the private key. Set the same public key through the Rust operator (legacy installations use the service-only `configure_web_push` RPC), verify private environment and installed `luminovia-worker` binary path (invoked as `luminovia-worker --push --run`), then install/start the finite service/timer under the reviewed target's operational procedure. No-flags execution performs zero network calls; `--run` and literal enabled=true are both required. An activated server
 does not grant browser permission or register devices automatically. A desktop and a mobile user must each explicitly consent in their supported browser/PWA.
 
 <a id="section-web-push-actual-checks-and-remaining-platform-evidence"></a>
@@ -3734,7 +3734,7 @@ native acceptance step when a permission-capable device is available. No claim o
 
 ## Immutable worker distribution
 
-Schema 5 releases replace the former Rolldown Node push bundle and Python mail worker with the native Rust `luminovia-push` (`backend/src/bin/luminovia-push.rs`) and `luminovia-notices` (`backend/src/bin/luminovia-notices.rs`) binaries. No Node runtime, `node_modules` or Python worker is required on the VPS; host activation needs the private environment, actual systemd installation and browser consent. (Historical license notices remain under `deploy/hostinger/notification-push/licenses/`.)
+Schema 5 releases replace the former Rolldown Node push bundle and Python mail worker with the consolidated native Rust `luminovia-worker` subcommands `--push` (`backend/crates/luminovia-workers/src/push/`) and `--notices` (`backend/crates/luminovia-workers/src/notices/`), preserving OS-user/group/systemd/`RuntimeDirectory` privilege separation (and keeping `luminovia-removal-auth`, `luminovia-h5p`, and `luminovia-storage-export` separate). No Node runtime, `node_modules` or Python worker is required on the VPS; host activation needs the private environment, actual systemd installation and browser consent. (Historical license notices remain under `deploy/hostinger/notification-push/licenses/`.)
 
 Fourteen package checks pass, including actual extracted Python/Node dry runs outside node_modules, all eight existing crypto/provider/service-worker contracts repeated against the extracted standalone bundle, exact source/lock/hash/license provenance, and negative wrong-lock/license/local-import/known-short-secret cases. Source/bundle provider checks now verify both Node DNS lookup callback forms (`all=true` and single address), temporary pre-write DNS/connect retry, and post-write uncertain
 acceptance. This is standards/transport-contract evidence, not a successful external desktop/mobile delivery claim.
@@ -3805,7 +3805,7 @@ The separate public Website uses a static Vite/React build on GitHub Pages. Its 
 
 Use the [Website relay instructions](https://github.com/Luminovia-Training-Consulting/Website/tree/main/integrations/portal-enquiry) to configure the public build, the intended relay route and the Portal intake. The tested source supports this integration with an exact confirmation receipt. Public activation requires a reviewed privacy notice and approved Website, challenge, relay and Portal configuration. The Portal's server token is stored outside the static build.
 
-The former Node rehearsal script (`scripts/website-enquiry-rehearsal.mjs`) has been removed; portal-side website enquiry checks now run via the native Rust worker (`backend/src/bin/luminovia-website-enquiry.rs`), `cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --lib website_enquiry_http`, `backend/tests/db/enquiries.rs` and `backend/tests/api/enquiries.rs` against a fresh isolated stack. The configured public Worker, Turnstile widget and production intake need their own activation and proof.
+The former Node rehearsal script (`scripts/website-enquiry-rehearsal.mjs`) has been removed; portal-side website enquiry checks now run via the native Rust worker subcommand `luminovia-worker --website-enquiry` (`backend/crates/luminovia-workers/src/website_enquiry_bin.rs`), `cargo test --locked --manifest-path backend/Cargo.toml -p luminovia-db --lib website_enquiry_http`, `backend/tests/db/enquiries.rs` and `backend/tests/api/enquiries.rs` against a fresh isolated stack. The configured public Worker, Turnstile widget and production intake need their own activation and proof.
 
 <a id="section-website-enquiries-intake-contract"></a>
 
@@ -4061,7 +4061,7 @@ The current Nuxt [job](../frontend/tests/jobs.test.ts), [claim](../frontend/test
 
 ```bash
 npm --prefix frontend test -- tests/jobs.test.ts tests/job-claim.test.ts tests/job-management.test.ts tests/job-commission.test.ts
-cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test ops_runtime_1 docs_and_policy
+cargo test --locked --manifest-path backend/Cargo.toml --test ops_runtime_1 docs_and_policy
 ```
 
 Run mutating [delegated-pricing SQL checks](../backend/tests/db/delegated_pricing.rs), [commission API checks](../backend/tests/api/commission.rs) and [Nuxt job browser journeys](../frontend/e2e/jobs.spec.ts) (replacing retired `tests/e2e/roles-pricing.spec.ts`) only through the owned isolated acceptance environment described in [LOCAL_DEVELOPMENT](CONTRIBUTING.md), normally `./portal test`. The SQL, actual Auth/REST/browser and native retained-data stages are distinct evidence. This documentation lists their entry

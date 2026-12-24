@@ -187,13 +187,13 @@ Use Compose 2.24.4 or newer for the optional `!override` maps and lists. First p
 
 Set the following in the private `runtime.env` for the native profile.
 
-- `ACADEMY_MAIL_BINARY_DIR` is the absolute path to the trusted directory containing the verified Linux executables `luminovia-worker` and `luminovia-notices`.
+- `ACADEMY_MAIL_BINARY_DIR` is the absolute path to the trusted directory containing the verified Linux `luminovia-worker` executable (invoked with `--mail-relay`, `--mail-relay-health`, and `--notices`).
 - `ACADEMY_MAIL_WORKER_UID` and `ACADEMY_MAIL_WORKER_GID` are the numeric non-root UID and socket group of the dedicated host worker. Set `ACADEMY_MAIL_SOCKET_DIR` to its absolute runtime directory (0750) containing `mail.sock` (0660). Ensure both containers can traverse the directory through that group.
 - `ACADEMY_MAIL_CREDENTIAL_DIR` is an absolute private directory outside the checkout, web root and data volumes. Provide regular single-link files owned by container UID 10001, mode 0600. Set `ipc.key` to the worker's 64 hexadecimal characters and `smtp-password` to the exact relay password from `MAIL_RELAY_PASSWORD`. Recreate both services when rotating files.
 
 The installer, browser installer, host preflight and health check select the native mail overlay automatically when all five settings are present in `runtime.env`. Partial profiles are rejected. Without these settings the compatibility profile still uses the base services. The health check verifies the image, executable, user and read-only mounts against the profile. A relay sharing the Auth network namespace must point to the Auth container in this project. Signed schema 5 reserves notification delivery for the host worker and rejects a separate notification-mail container.
 
-For manual operations, append `-f deploy/academy/compose.native-mail.yml` after the Academy override and before `"$@"` in the helper above for **every** operation on this installation. Review with `academy_compose --profile notification-mail config --quiet`. Drain and stop the old consumers first. Recreate both mail services together, retaining the notification opt-in and profile controls. Allow 270 seconds for shutdown when overriding the stop timeout. Never run two delivery stacks against one queue. The override replaces both mail service mounts and environment maps with the Rust `luminovia-worker --mail-relay` and `luminovia-notices` executables. Neither container receives a service-role key. The notification consumer uses authenticated worker IPC and the private SMTP relay.
+For manual operations, append `-f deploy/academy/compose.native-mail.yml` after the Academy override and before `"$@"` in the helper above for **every** operation on this installation. Review with `academy_compose --profile notification-mail config --quiet`. Drain and stop the old consumers first. Recreate both mail services together, retaining the notification opt-in and profile controls. Allow 270 seconds for shutdown when overriding the stop timeout. Never run two delivery stacks against one queue. The override replaces both mail service mounts and environment maps with the Rust `luminovia-worker --mail-relay` and `luminovia-worker --notices --run --watch-academy` commands. Neither container receives a service-role key. The notification consumer uses authenticated worker IPC and the private SMTP relay.
 
 ### Offline planning prerequisites
 
@@ -390,7 +390,7 @@ The two Compose profiles and the first-install command are covered by the dedica
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test ops_academy_a --test ops_academy_cli_b
 ```
 
-Repeat the browser and transport checks against the actual independently provisioned backend using the pinned Caddy and Envoy images from `compose.override.yml` before public activation (confirming signed browser files, deep links, PWA caching, the Realtime WebSocket handshake, the maintenance fence, the dedicated API surface and HTTP 429 with `Retry-After` once the test licence's per-minute API allowance is exhausted).
+Repeat the browser and transport checks against the actual independently provisioned backend using the pinned Caddy (`web` and base `api-gw`) and Envoy (`api-ingress`) images from `compose.override.yml` before public activation (confirming signed browser files, deep links, PWA caching, the Realtime WebSocket handshake, the maintenance fence, the dedicated API surface and HTTP 429 with `Retry-After` once the test licence's per-minute API allowance is exhausted). Note that `api-ingress` remains Envoy separately for per-instance rate limiting, while `api-gw` in `deploy/hostinger/selfhost/compose.yml` runs Caddy (`caddy:2-alpine`).
 
 The dedicated public API has one shared allowance per Envoy instance. The signed amount is the burst size and the bucket refills each minute. Requests for static files and private service-to-service calls stay outside this allowance. Review occupancy, storage and mail limits alongside ingress when [renewing a licence](#apply-a-renewed-licence-on-the-same-release) or planning an upgrade.
 
@@ -517,14 +517,14 @@ From the new checkout, run `academy-upgrade` and prepare the new licence using t
 
 ## Signed course webhooks
 
-For a provisioned Rust webhook worker, follow the [native relay guide](../hostinger/README.md#native-services-timers-and-workers). Use `luminovia-webhook --check-destination '<organisation-id>/course-sync'` with only the destination map for a TLS preflight and inspect the worker systemd unit environment for configuration validation. Use one delivery worker per queue.
+For a provisioned Rust webhook worker, follow the [native relay guide](../hostinger/README.md#native-services-timers-and-workers). Use `luminovia-worker --webhook --check-destination '<organisation-id>/course-sync'` with only the destination map for a TLS preflight and inspect the worker systemd unit environment for configuration validation. Use one delivery worker per queue.
 
 Open **Academy administration → Signed course webhooks** as a local administrator and select the organisation. Register a receiver alias such as `course-sync`. Copy the one-time signing key to the receiver's secret store. Subscriptions expire after 180 days. To rotate the key, revoke the subscription, then register it again and update the receiver. The delivery list shows attempts and outcomes without printing secrets. The organisation always comes from the current course and subscription.
 
 On the installation host, keep the [webhook worker environment](webhook-worker.env.example) in a root-owned file with mode 0600 outside the browser and source directories. Use the academy's own `api_base_url` and read the service-role key from its private runtime environment. Map only reviewed aliases for this installation to exact, public HTTPS receiver URLs with trusted certificates. A different company needs a different `<organisation-id>/<alias>` entry. Delivery is inactive until the operator starts the worker with a destination map.
 
 ```sh
-/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-webhook --check-destination '<organisation-id>/course-sync'
+/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-worker --webhook --check-destination '<organisation-id>/course-sync'
 ```
 
 The receiver check verifies the configured hostname and certificate over a pinned public address. It opens only a TLS connection and consumes no delivery. After it returns `tls_verified`, verify a signed request from an approved staging academy with fictional records before enabling normal delivery.
@@ -591,11 +591,11 @@ The mode-`0600` request JSON contains `version: 1`, `draft_request_id`, `licence
 1. **Local handover rehearsal (both editions, Docker + Chromium + `age`):**
 
    ```sh
-   cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- \
+   cargo run --quiet --locked --manifest-path backend/Cargo.toml --bin luminovia-ops -- \
      --academy-course-material-rehearsal --auth-mail --swagger
-   PORTAL_DB_CONTAINER=<owned-local-test-db> cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db academy_migrations
-   PORTAL_DB_CONTAINER=<owned-local-test-db> cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db academy_course_index academy_course_webhooks
-   cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-academy academy_operator::recovery::tests
+   PORTAL_DB_CONTAINER=<owned-local-test-db> cargo test --locked --manifest-path backend/Cargo.toml --test db academy_migrations
+   PORTAL_DB_CONTAINER=<owned-local-test-db> cargo test --locked --manifest-path backend/Cargo.toml --test db academy_course_index academy_course_webhooks
+   cargo test --locked --manifest-path backend/Cargo.toml -p luminovia-ops --lib academy_operator::recovery::tests
    ```
 
 2. **Host preflight:** run the staging plan with `--check-host` and retain the non-secret report before opening ingress.

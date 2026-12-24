@@ -170,6 +170,16 @@ jobs:
         id: dependencies
         run: npm ci && npm --prefix frontend ci
       - if: steps.apply.outputs.changed == 'true'
+        name: Read Playwright version for browser cache key
+        id: playwright-version
+        run: echo "version=$(node -p "require('./frontend/package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
+      - if: steps.apply.outputs.changed == 'true'
+        name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright-version.outputs.version }}
+      - if: steps.apply.outputs.changed == 'true'
         name: Install official backup encryption test dependency
         run: sudo apt-get update -qq && sudo apt-get install -y age
       - if: steps.apply.outputs.changed == 'true'
@@ -250,6 +260,16 @@ jobs:
       - if: steps.assemble.outputs.changed == 'true'
         run: npm ci && npm --prefix frontend ci
       - if: steps.assemble.outputs.changed == 'true'
+        name: Read Playwright version for browser cache key
+        id: playwright-version
+        run: echo "version=$(node -p "require('./frontend/package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
+      - if: steps.assemble.outputs.changed == 'true'
+        name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright-version.outputs.version }}
+      - if: steps.assemble.outputs.changed == 'true'
         name: Install official backup encryption test dependency
         run: sudo apt-get update -qq && sudo apt-get install -y age
       - if: steps.assemble.outputs.changed == 'true'
@@ -325,6 +345,16 @@ jobs:
             frontend/package-lock.json
       - if: steps.assemble.outputs.changed == 'true'
         run: npm ci && npm --prefix frontend ci
+      - if: steps.assemble.outputs.changed == 'true'
+        name: Read Playwright version for browser cache key
+        id: playwright-version
+        run: echo "version=$(node -p "require('./frontend/package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
+      - if: steps.assemble.outputs.changed == 'true'
+        name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright-version.outputs.version }}
       - if: steps.assemble.outputs.changed == 'true'
         name: Install official backup encryption test dependency
         run: sudo apt-get update -qq && sudo apt-get install -y age
