@@ -3,8 +3,8 @@
 
 use std::collections::HashSet;
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::QaError;
@@ -39,17 +39,18 @@ fn assert_err_code(res: Result<impl std::fmt::Debug, QaError>, code: &str) {
 }
 
 fn parse_timestamp_ms(raw: &str) -> Result<i128, QaError> {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
+    let ts = raw
+        .parse::<Timestamp>()
         .or_else(|_| {
             let normalized = if let Some(utc) = raw.strip_suffix("+00") {
                 format!("{}Z", utc.replace(' ', "T"))
             } else {
                 raw.replace(' ', "T")
             };
-            OffsetDateTime::parse(&normalized, &Rfc3339)
+            normalized.parse::<Timestamp>()
         })
         .map_err(|e| QaError::new(format!("invalid timestamp {raw:?}: {e}")))?;
-    Ok(dt.unix_timestamp_nanos() / 1_000_000)
+    Ok(ts.as_nanosecond() / 1_000_000)
 }
 
 #[tokio::test]

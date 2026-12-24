@@ -1,6 +1,5 @@
 import type { JsonValue } from '../../shared/generated/rust'
 import { z } from 'zod'
-import { DateTime } from 'luxon'
 import {
   assignmentChangeSchema,
   assignmentChangeCasePageSchema,
@@ -12,6 +11,8 @@ import {
   type AssignmentSnapshot,
 } from '../../shared/changes/schema'
 import { zonedInstantForScheduleEdit, validScheduleIntervals } from '../../shared/courses/dates'
+import { parseIsoOffsetEpochMs, validZone } from '../../shared/courses/instants'
+import { getDateTimeFormatter } from './format-cache'
 import type { ScopedRpc } from './scoped-rpc'
 import type { SlotDraft } from './course-planning'
 export type { AssignmentChange, ChangeCandidate, AssignmentChangeCaseCursor, AssignmentSnapshot }
@@ -256,8 +257,34 @@ export function createForm(row: Original) {
   const source = proposed(row)
   const edit = 'proposed' in row
   const mode = editingMode(row)
-  const local = (instant: string) =>
-    DateTime.fromISO(instant, { zone: source.time_zone }).toFormat("yyyy-MM-dd'T'HH:mm")
+  const local = (instant: string) => {
+    const ms =
+      parseIsoOffsetEpochMs(instant) ??
+      (/[zZ]|[+-]\d{2}:\d{2}$/.test(instant) ? Number.NaN : Date.parse(instant))
+    if (!Number.isFinite(ms) || !validZone(source.time_zone)) return ''
+    const parts = getDateTimeFormatter('en-US', {
+      timeZone: source.time_zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(ms)
+    let year = ''
+    let month = ''
+    let day = ''
+    let hour = ''
+    let minute = ''
+    for (const part of parts) {
+      if (part.type === 'year') year = part.value
+      else if (part.type === 'month') month = part.value
+      else if (part.type === 'day') day = part.value
+      else if (part.type === 'hour') hour = part.value
+      else if (part.type === 'minute') minute = part.value
+    }
+    return `${year}-${month}-${day}T${hour === '24' ? '00' : hour}:${minute}`
+  }
   const slots: SlotDraft[] = source.sessions.map((session, i) => ({
     original: { id: String(i), ...session },
     start: local(session.starts_at),

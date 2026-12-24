@@ -96,10 +96,9 @@ describe('finance chart math', () => {
   })
 })
 
-import { DateTime } from 'luxon'
 import { lecturerCurrencies, lecturerMonthValues, lecturerPeriod } from '../app/lib/finance-lecturer'
 describe('lecturer period and monthly series', () => {
-  const now = DateTime.fromISO('2026-05-17', { zone: 'UTC' })
+  const now = '2026-05-17'
   it('computes inclusive presets', () => {
     expect(lecturerPeriod('year', now)).toEqual({ from: '2026-01-01', through: '2026-12-31' })
     expect(lecturerPeriod('previousYear', now)).toEqual({ from: '2025-01-01', through: '2025-12-31' })

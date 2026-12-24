@@ -362,15 +362,8 @@ pub(crate) fn package_group(name: &str) -> &str {
     if matches!(name, "@playwright/test" | "playwright" | "playwright-core") {
         return "playwright";
     }
-    if matches!(
-        name,
-        "eslint"
-            | "@eslint/js"
-            | "typescript-eslint"
-            | "eslint-plugin-react-hooks"
-            | "eslint-plugin-react-refresh"
-    ) {
-        return "eslint";
+    if matches!(name, "oxlint" | "oxfmt") {
+        return "oxc";
     }
     name
 }

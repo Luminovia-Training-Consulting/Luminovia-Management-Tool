@@ -6,13 +6,13 @@
 //! values against Draft 2020-12 / OpenAPI 3.1 schemas in pure Rust without
 //! external schema-crate dependencies.
 
+use jiff::Timestamp;
 use luminovia_backend::hex::is_lower_hex;
 use luminovia_backend::identifiers::is_uuid_any_case;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::str::FromStr;
 use std::sync::OnceLock;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::api::SupabaseClient;
 use super::util::QaError;
@@ -614,7 +614,7 @@ fn validate_string(obj: &Map<String, Value>, s: &str, path: &str) -> Result<(), 
 fn matches_format(format: &str, s: &str) -> bool {
     match format {
         "uuid" => is_uuid_any_case(s),
-        "date-time" => OffsetDateTime::parse(s, &Rfc3339).is_ok(),
+        "date-time" => Timestamp::from_str(s).is_ok(),
         "date" => s.len() == 10 && jiff::civil::Date::from_str(s).is_ok(),
         "email" => {
             let Some((local, domain)) = s.split_once('@') else {

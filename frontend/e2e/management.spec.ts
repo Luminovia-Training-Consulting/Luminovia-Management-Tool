@@ -62,7 +62,7 @@ test('legacy organisation and contract pages honour the selected scope', async (
   })
   await signIn(page, ['organisations.manage', 'contracts.manage', 'contracts.read'])
   await page.goto('/admin/clients')
-  await page.getByRole('button', { name: /Beispiel GmbH/ }).click()
+  await page.getByRole('button', { name: /^Beispiel GmbH/ }).click()
   await page.getByRole('button', { name: 'Unternehmen bearbeiten' }).click()
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(company.name)
   await expect(page.locator('textarea')).toHaveValue('Notiz')

@@ -2,17 +2,15 @@ import { test, expect } from '@playwright/test'
 import { signIn } from './isolated-login'
 import { id, summary, change, candidate } from '../tests/fixtures/amendments'
 test('a change needs explicit approval, pins version and rechecks the case on conflict', async ({ page }) => {
-  let calls = 0
   let decisions = 0
   await page.route('**/rpc/assignment_change_cases_page', (route) =>
     route.fulfill({ json: { items: [summary], next_cursor: null } }),
   )
-  await page.route('**/rpc/assignment_changes', (route) => {
-    calls++
-    return route.fulfill({
-      json: [calls === 1 ? change : { ...change, version: 4, status: 'withdrawn', can_respond: false }],
-    })
-  })
+  await page.route('**/rpc/assignment_changes', (route) =>
+    route.fulfill({
+      json: [decisions === 0 ? change : { ...change, version: 4, status: 'withdrawn', can_respond: false }],
+    }),
+  )
   await page.route('**/rpc/assignment_change_action', (route) => {
     const body = route.request().postDataJSON()
     expect(body).toMatchObject({ p_id: id, p_expected_version: 3, p_action: 'accept', p_note: '' })

@@ -14,14 +14,22 @@ jobs:
     if: github.repository == 'Luminovia-Training-Consulting/Luminovia-Management-Tool' && github.ref == 'refs/heads/main' && vars.CMS_UPTIME_ORIGIN != ''
     runs-on: ubuntu-latest
     timeout-minutes: 4
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/monitor
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build Rust monitor
+      - name: Install Rust toolchain
         run: |
           rustup toolchain install 1.100.1 --profile minimal --no-self-update
-          cargo +1.100.1 build --locked --manifest-path deploy/hostinger/monitoring/Cargo.toml --target-dir "$RUNNER_TEMP/monitor"
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: deploy/hostinger/monitoring
+          cache-on-failure: false
+      - name: Build Rust monitor
+        run: cargo +1.100.1 build --locked --manifest-path deploy/hostinger/monitoring/Cargo.toml --target-dir "$RUNNER_TEMP/monitor"
       - name: Check public CMS ingress and Auth
         id: uptime
         env:

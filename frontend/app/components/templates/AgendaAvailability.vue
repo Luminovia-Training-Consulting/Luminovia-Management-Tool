@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { DateTime } from 'luxon'
 import { Download, Trash2, X } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import {
+  addCalendarDays,
+  parseCivilDate,
+  parseIsoOffsetEpochMs,
+  startOfLocalDayEpochMs,
+  validZone,
+  zonedWallClockToFirstEpochMs,
+} from '../../../shared/courses/instants'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
@@ -15,7 +22,7 @@ import {
   type SharedAvailabilityEntry,
 } from '~/lib/availability'
 import { downloadCsv } from '~/lib/csv-export'
-import { deCollator, formatDateTimeDe, getNumberFormatter } from '~/lib/format-cache'
+import { deCollator, formatDateTimeDe, getDateTimeFormatter, getNumberFormatter } from '~/lib/format-cache'
 import { accessDenied } from '~/lib/scoped-rpc'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -78,18 +85,88 @@ function formatHours(hours: number): string {
   return `${hourFormatter.format(hours)} Std.`
 }
 
+function isoDateInZone(value: Date, zone: string): string {
+  const safeZone = validZone(zone) ? zone : 'UTC'
+  const ms = value.getTime()
+  if (!Number.isFinite(ms)) return ''
+  const parts = getDateTimeFormatter('en-US', {
+    timeZone: safeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(ms)
+  let year = ''
+  let month = ''
+  let day = ''
+  for (const part of parts) {
+    if (part.type === 'year') year = part.value
+    else if (part.type === 'month') month = part.value
+    else if (part.type === 'day') day = part.value
+  }
+  return `${year}-${month}-${day}`
+}
+
 function isoToLocalInput(iso: string, zone: string): string {
-  const dt = DateTime.fromISO(iso, { zone: zone || 'UTC' })
-  return dt.isValid ? dt.toFormat("yyyy-MM-dd'T'HH:mm") : ''
+  const safeZone = zone || 'UTC'
+  if (!validZone(safeZone)) return ''
+  const trimmed = iso.trim()
+  const ms =
+    parseIsoOffsetEpochMs(trimmed) ??
+    (/[zZ]|[+-]\d{2}:\d{2}$/.test(trimmed) ? Number.NaN : Date.parse(trimmed))
+  if (!Number.isFinite(ms)) return ''
+  const parts = getDateTimeFormatter('en-US', {
+    timeZone: safeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(ms)
+  let year = ''
+  let month = ''
+  let day = ''
+  let hour = ''
+  let minute = ''
+  for (const part of parts) {
+    if (part.type === 'year') year = part.value
+    else if (part.type === 'month') month = part.value
+    else if (part.type === 'day') day = part.value
+    else if (part.type === 'hour') hour = part.value
+    else if (part.type === 'minute') minute = part.value
+  }
+  return `${year}-${month}-${day}T${hour === '24' ? '00' : hour}:${minute}`
+}
+
+function localInputToIso(value: string, zone: string): { iso: string; ms: number } | null {
+  const trimmed = value.trim()
+  if (!trimmed || !validZone(zone)) return null
+  const offsetMs = parseIsoOffsetEpochMs(trimmed)
+  if (offsetMs !== null) return { iso: new Date(offsetMs).toISOString(), ms: offsetMs }
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(trimmed)
+  if (!match) return null
+  const ms = zonedWallClockToFirstEpochMs(
+    {
+      year: Number(match[1]),
+      month: Number(match[2]),
+      day: Number(match[3]),
+      hour: Number(match[4]),
+      minute: Number(match[5]),
+      second: match[6] ? Number(match[6]) : 0,
+    },
+    zone,
+  )
+  if (ms === null) return null
+  const totalMs = ms + (match[7] ? Number(match[7].padEnd(3, '0')) : 0)
+  return { iso: new Date(totalMs).toISOString(), ms: totalMs }
 }
 
 function defaultStartEnd(base: Date, zone: string): { starts_at: string; ends_at: string } {
-  const safeZone = zone || 'UTC'
-  const candidate = DateTime.fromJSDate(base, { zone: safeZone })
-  const day = candidate.isValid ? candidate : DateTime.now().setZone(safeZone)
+  const safeZone = validZone(zone) ? zone : 'UTC'
+  const date = isoDateInZone(Number.isFinite(base.getTime()) ? base : new Date(), safeZone)
   return {
-    starts_at: day.set({ hour: 9, minute: 0, second: 0, millisecond: 0 }).toFormat("yyyy-MM-dd'T'HH:mm"),
-    ends_at: day.set({ hour: 17, minute: 0, second: 0, millisecond: 0 }).toFormat("yyyy-MM-dd'T'HH:mm"),
+    starts_at: `${date}T09:00`,
+    ends_at: `${date}T17:00`,
   }
 }
 
@@ -501,15 +578,15 @@ async function submitEntry() {
     myError.value = 'Bitte melde dich erneut an.'
     return
   }
-  const startDt = DateTime.fromISO(form.starts_at, { zone: form.time_zone })
-  const endDt = DateTime.fromISO(form.ends_at, { zone: form.time_zone })
-  if (!startDt.isValid || !endDt.isValid) {
+  const startDt = localInputToIso(form.starts_at, form.time_zone)
+  const endDt = localInputToIso(form.ends_at, form.time_zone)
+  if (!startDt || !endDt) {
     myError.value = 'Bitte gib gültige Start- und Endzeiten sowie eine gültige Zeitzone an.'
     return
   }
-  const startsIso = startDt.toISO()
-  const endsIso = endDt.toISO()
-  if (!startsIso || !endsIso || endDt.toMillis() <= startDt.toMillis()) {
+  const startsIso = startDt.iso
+  const endsIso = endDt.iso
+  if (endDt.ms <= startDt.ms) {
     myError.value = 'Die Endzeit muss nach der Startzeit liegen.'
     return
   }
@@ -630,15 +707,21 @@ function resetTeamFilters() {
 }
 let teamController: AbortController | null = null
 
-const teamFromDate = ref(DateTime.fromJSDate(props.from, { zone: props.zone || 'UTC' }).toISODate() ?? '')
-const teamToDate = ref(DateTime.fromJSDate(props.to, { zone: props.zone || 'UTC' }).toISODate() ?? '')
+const teamFromDate = ref(isoDateInZone(props.from, props.zone || 'UTC'))
+const teamToDate = ref(isoDateInZone(props.to, props.zone || 'UTC'))
 const teamStart = computed(() => {
-  const dt = DateTime.fromISO(teamFromDate.value, { zone: props.zone || 'UTC' }).startOf('day')
-  return dt.isValid ? dt.toJSDate() : props.from
+  const safeZone = props.zone || 'UTC'
+  const ms = startOfLocalDayEpochMs(teamFromDate.value, safeZone)
+  return ms !== null ? new Date(ms) : props.from
 })
 const teamRawEnd = computed(() => {
-  const dt = DateTime.fromISO(teamToDate.value, { zone: props.zone || 'UTC' }).endOf('day')
-  return dt.isValid ? dt.toJSDate() : props.to
+  const safeZone = props.zone || 'UTC'
+  const parsed = parseCivilDate(teamToDate.value)
+  if (!parsed) return props.to
+  const nextMs = startOfLocalDayEpochMs(addCalendarDays(teamToDate.value, 1), safeZone)
+  if (nextMs !== null) return new Date(nextMs - 1)
+  const fallbackMs = zonedWallClockToFirstEpochMs({ ...parsed, hour: 23, minute: 59, second: 59 }, safeZone)
+  return fallbackMs !== null ? new Date(fallbackMs + 999) : props.to
 })
 const teamRangeInvalid = computed(() => teamRawEnd.value.getTime() <= teamStart.value.getTime())
 const teamWindowClamped = computed(
@@ -743,8 +826,8 @@ watch(
     const prevUser = oldValue?.[2]
     const propChanged = !oldValue || fromMs !== oldValue[0] || toMs !== oldValue[1]
     if (propChanged) {
-      teamFromDate.value = DateTime.fromJSDate(props.from, { zone: props.zone || 'UTC' }).toISODate() ?? ''
-      teamToDate.value = DateTime.fromJSDate(props.to, { zone: props.zone || 'UTC' }).toISODate() ?? ''
+      teamFromDate.value = isoDateInZone(props.from, props.zone || 'UTC')
+      teamToDate.value = isoDateInZone(props.to, props.zone || 'UTC')
     }
     if (prevUser !== undefined && nextUser !== prevUser) {
       resetForm()

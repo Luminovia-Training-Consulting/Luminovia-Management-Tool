@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { DateTime } from 'luxon'
 import { dateTime, zonedInstant } from '../../shared/courses/dates'
+import { addCalendarDays, validZone } from '../../shared/courses/instants'
 import { controlSchema, type ControlCenter } from '../../shared/operations/finance-schema'
 import { courseStartInput, courseStartResponse } from '../../shared/operations/course-start-schema'
 import {
@@ -10,6 +10,7 @@ import {
   type TrainingIssue,
 } from '../../shared/operations/training-control-schema'
 import { requireAdminRoute, type AdminContext } from './admin'
+import { getDateTimeFormatter } from './format-cache'
 import { assertCurrent } from './portal-setup'
 import { scopedRpc } from './scoped-rpc'
 import { financeForecast, validForecast } from './finance-forecast'
@@ -21,8 +22,23 @@ export type Staff = z.infer<typeof trainingEscalationAssignees>
 export type Filters = { organisation: string; topic: string }
 export type Escalation = { assignee: string; reason: string; deadline: string }
 export function defaultPeriod(zone: string): Period {
-  const today = DateTime.now().setZone(zone)
-  return { from: today.minus({ days: 30 }).toISODate()!, until: today.plus({ days: 60 }).toISODate()! }
+  const safeZone = validZone(zone) ? zone : 'UTC'
+  const parts = getDateTimeFormatter('en-US', {
+    timeZone: safeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(Date.now())
+  let year = ''
+  let month = ''
+  let day = ''
+  for (const part of parts) {
+    if (part.type === 'year') year = part.value
+    else if (part.type === 'month') month = part.value
+    else if (part.type === 'day') day = part.value
+  }
+  const today = `${year}-${month}-${day}`
+  return { from: addCalendarDays(today, -30), until: addCalendarDays(today, 60) }
 }
 export function validPeriod(period: Period) {
   return (

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { DateTime } from 'luxon'
+import { getISODay } from 'date-fns'
+import { parseCivilDate } from '../../../shared/courses/instants'
 import { dayKey, type Appointment } from '~/lib/agenda'
 import { tone, tones, type Palette } from '~/lib/agenda-display'
 import Button from '~/components/ui/Button.vue'
@@ -14,7 +15,10 @@ const props = defineProps<{
 defineEmits<{ select: [day: string]; open: [item: Appointment, day: string] }>()
 const weekdays = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 const today = dayKey(new Date())
-const offset = computed(() => DateTime.fromISO(props.days[0]!, { zone: 'UTC' }).weekday - 1)
+const offset = computed(() => {
+  const parsed = props.days[0] ? parseCivilDate(props.days[0]) : null
+  return parsed ? getISODay(new Date(parsed.year, parsed.month - 1, parsed.day, 12)) - 1 : 0
+})
 const trailing = computed(() => (7 - ((offset.value + props.days.length) % 7)) % 7)
 const cells = computed(() =>
   props.days.map((key, index) => {

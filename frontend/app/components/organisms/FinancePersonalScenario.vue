@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { DateTime } from 'luxon'
 import { computed, reactive, ref } from 'vue'
 import { Table2 } from 'lucide-vue-next'
+import { validZone } from '../../../shared/courses/instants'
 import { money } from '~/lib/finance'
 import { personalIncomeScenario, type ChartSeries } from '~/lib/finance-charts'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import type { AnalyticsCurrency, AnalyticsReport } from '~/lib/finance-report-schema'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import FinanceLineChart from '~/components/atoms/FinanceLineChart.vue'
@@ -29,7 +30,25 @@ const raw = computed({
   },
 })
 
-const today = computed(() => DateTime.now().setZone(props.report.time_zone).toISODate() ?? '')
+const today = computed(() => {
+  const zone = props.report.time_zone
+  if (!validZone(zone)) return ''
+  const parts = getDateTimeFormatter('en-US', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(Date.now())
+  let year = ''
+  let month = ''
+  let day = ''
+  for (const part of parts) {
+    if (part.type === 'year') year = part.value
+    else if (part.type === 'month') month = part.value
+    else if (part.type === 'day') day = part.value
+  }
+  return `${year}-${month}-${day}`
+})
 
 const scenario = computed(() =>
   personalIncomeScenario({

@@ -1,8 +1,8 @@
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection, Row, postgres::PgConnectOptions};
 use std::io::Read;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 mod access;
 mod access_dao;
 mod administrator;
@@ -194,8 +194,7 @@ pub(super) fn offline_request(renewal: bool, bytes: &[u8]) -> Result<Value> {
     }
     let req: Request = serde_json::from_slice(bytes)?;
     require(renewal == req.previous_envelope.is_some())?;
-    let observed =
-        OffsetDateTime::from_unix_timestamp_nanos(i128::from(req.observed_ms) * 1_000_000)?;
+    let observed = Timestamp::from_millisecond(req.observed_ms)?;
     let (t, raw, previous) = verify::signed(&Command {
         action: if renewal { "renew_check" } else { "status" }.into(),
         installation_id: req.installation_id,

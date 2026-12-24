@@ -1,7 +1,7 @@
 //! Native request contract for the financial forecast.
 use crate::forecast_inputs::{PgDate, finance_forecast_period};
+use jiff::civil::Date;
 use serde::Deserialize;
-use time::Date;
 
 #[derive(Clone, Copy, Default, PartialEq, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -58,19 +58,23 @@ pub struct Forecast {
 }
 
 fn date(value: &str) -> Option<PgDate> {
-    if value.len() != 10
+    let bytes = value.as_bytes();
+    if bytes.len() != 10
         || value.starts_with("0000")
-        || value.as_bytes()[4] != b'-'
-        || value.as_bytes()[7] != b'-'
+        || !bytes.iter().enumerate().all(|(i, b)| match i {
+            4 | 7 => *b == b'-',
+            _ => b.is_ascii_digit(),
+        })
     {
         return None;
     }
-    let parsed = Date::parse(
-        value,
-        &time::format_description::well_known::Iso8601::DEFAULT,
+    let parsed = Date::new(
+        value[..4].parse().ok()?,
+        value[5..7].parse().ok()?,
+        value[8..].parse().ok()?,
     )
     .ok()?;
-    PgDate::from_binary_days(parsed.to_julian_day() - 2_451_545).ok()
+    PgDate::from_binary_days((parsed - Date::constant(2000, 1, 1)).get_days()).ok()
 }
 
 impl Forecast {

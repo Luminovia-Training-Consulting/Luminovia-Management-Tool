@@ -16,12 +16,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use hmac::{Hmac, KeyInit, Mac};
+use jiff::Timestamp;
 use luminovia_backend::hex::is_lower_hex;
 use luminovia_backend::identifiers::is_uuid_lower;
 use serde_json::{Value, json};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -342,10 +342,10 @@ impl InboxState {
         let retained: Value = serde_json::from_str(previous)?;
         let retained_occ = retained["occurred_at"].as_str().unwrap_or_default();
         if retained_occ != occurred_at {
-            let t1 = OffsetDateTime::parse(occurred_at, &Rfc3339).ok();
-            let t2 = OffsetDateTime::parse(retained_occ, &Rfc3339).ok();
+            let t1 = occurred_at.parse::<Timestamp>().ok();
+            let t2 = retained_occ.parse::<Timestamp>().ok();
             match (t1, t2) {
-                (Some(a), Some(b)) if a.unix_timestamp_nanos() == b.unix_timestamp_nanos() => {}
+                (Some(a), Some(b)) if a.as_nanosecond() == b.as_nanosecond() => {}
                 _ => return Ok(false),
             }
         }
@@ -422,7 +422,7 @@ fn verify_company_course_webhook(
     }
     let event_type = obj.get("type").and_then(Value::as_str)?;
     let occurred_at = obj.get("occurred_at").and_then(Value::as_str)?;
-    if OffsetDateTime::parse(occurred_at, &Rfc3339).is_err() {
+    if occurred_at.parse::<Timestamp>().is_err() {
         return None;
     }
     let is_accounting = matches!(

@@ -410,10 +410,10 @@ async function download(item: SupportTicket['attachments'][number]) {
                       ? 'info'
                       : 'default'
             "
-            >{{ states[current.status] }}</Badge><Badge variant="secondary">{{
-            priorities[current.priority]
-          }}</Badge
-          ><Badge variant="outline">{{ categories[current.category] }}</Badge>
+            >{{ states[current.status] }}</Badge
+          ><Badge variant="secondary">{{ priorities[current.priority] }}</Badge><Badge variant="outline">{{
+            categories[current.category]
+          }}</Badge>
         </div>
         <div class="flex flex-wrap items-center gap-1">
           <Button variant="ghost" size="sm" shape="pill" @click="copyText('id')">

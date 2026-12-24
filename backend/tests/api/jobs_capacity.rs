@@ -6,11 +6,10 @@ use crate::qa::api::{TestActor, checked, with_api_fixture};
 use crate::qa::db::q;
 use crate::qa::require_portal_test_mode;
 use crate::qa::util::{QaError, random_uuid};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 use tokio::task::JoinSet;
 
 fn json_f64(value: &Value) -> f64 {
@@ -21,9 +20,10 @@ fn json_f64(value: &Value) -> f64 {
 }
 
 fn parse_rfc3339_ms(raw: &str) -> Result<i64, QaError> {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
+    let ts = raw
+        .parse::<Timestamp>()
         .map_err(|err| QaError::new(format!("Invalid RFC3339 timestamp {raw:?}: {err}")))?;
-    Ok((dt.unix_timestamp_nanos() / 1_000_000) as i64)
+    Ok(ts.as_millisecond())
 }
 
 fn has_commission_leak_key(obj: &Value) -> bool {

@@ -6,9 +6,11 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { GuideModule, HelpCatalogue } from '../shared/help/guide'
 
-const catalog = JSON.parse(readFileSync(resolve('public/help/catalog.json'), 'utf8')) as HelpCatalogue
+const catalog = JSON.parse(
+  readFileSync(resolve('public/help-catalogs/catalog.json'), 'utf8'),
+) as HelpCatalogue
 const lmsHelpGuides = JSON.parse(
-  readFileSync(resolve('public/help/lms-catalog.json'), 'utf8'),
+  readFileSync(resolve('public/help-catalogs/lms-catalog.json'), 'utf8'),
 ) as GuideModule[]
 
 const lmsIds = new Set(lmsHelpGuides.map((item) => item.id))

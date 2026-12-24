@@ -31,6 +31,54 @@ pub(super) fn plan(
     Some(json!({"handoff_sha256": handoff_sha256, "licence_sha256": licence_sha256}))
 }
 
+/// Parse a strict RFC 3339 instant (no annotations, omitted seconds, non-`±HH:MM` offsets, `>= 24h` offsets, or `:60`).
+fn parse_rfc3339(s: &str) -> Option<jiff::Timestamp> {
+    let b = s.as_bytes();
+    if b.len() < 20
+        || !b[..4].iter().all(u8::is_ascii_digit)
+        || b[4] != b'-'
+        || !b[5..7].iter().all(u8::is_ascii_digit)
+        || b[7] != b'-'
+        || !b[8..10].iter().all(u8::is_ascii_digit)
+        || !matches!(b[10], b'T' | b't' | b' ')
+        || !b[11..13].iter().all(u8::is_ascii_digit)
+        || b[13] != b':'
+        || !b[14..16].iter().all(u8::is_ascii_digit)
+        || b[16] != b':'
+        || !b[17..19].iter().all(u8::is_ascii_digit)
+        || b[17] >= b'6'
+    {
+        return None;
+    }
+    let mut i = 19;
+    if b.get(i) == Some(&b'.') {
+        i += 1;
+        let frac_start = i;
+        while b.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == frac_start {
+            return None;
+        }
+    }
+    let offset_ok = match &b[i..] {
+        [b'Z' | b'z'] => true,
+        [b'+' | b'-', h1, h2, b':', m1, m2] => {
+            h1.is_ascii_digit()
+                && h2.is_ascii_digit()
+                && m1.is_ascii_digit()
+                && m2.is_ascii_digit()
+                && (*h1 - b'0') * 10 + (*h2 - b'0') < 24
+                && (*m1 - b'0') * 10 + (*m2 - b'0') < 60
+        }
+        _ => false,
+    };
+    if !offset_ok {
+        return None;
+    }
+    s.parse::<jiff::Timestamp>().ok()
+}
+
 /// Validate a recorded fulfilment against its approved draft and licence action.
 pub(super) fn valid(draft: &Value, receipt: &Value, licence: &Value) -> bool {
     let Some(request) = receipt.get("request") else {
@@ -45,9 +93,8 @@ pub(super) fn valid(draft: &Value, receipt: &Value, licence: &Value) -> bool {
         } else {
             s
         };
-        let t =
-            time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).ok()?;
-        Some(t.unix_timestamp_nanos().div_euclid(1_000_000))
+        let t = parse_rfc3339(s)?;
+        Some(t.as_nanosecond().div_euclid(1_000_000))
     };
     let Some(confirmed) = millis(&receipt["confirmed_at"]) else {
         return false;

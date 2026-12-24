@@ -484,8 +484,7 @@ onUnmounted(() => {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-display text-lg font-semibold tabular-nums">
             Vorgänge ({{ filteredLog.length }}
-            <template v-if="filteredLog.length !== state.items.length"> / {{ state.items.length }}</template
-            >)
+            <template v-if="filteredLog.length !== state.items.length"> / {{ state.items.length }}</template>)
           </h3>
           <div class="flex flex-wrap gap-2">
             <ExportButton format="csv" :disabled="!filteredLog.length" @click="exportLogCsv">

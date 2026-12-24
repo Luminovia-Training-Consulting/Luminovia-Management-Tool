@@ -3,9 +3,9 @@
 
 use std::fs;
 
+use jiff::Timestamp;
 use luminovia_backend::hex::is_lower_hex;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::QaError;
@@ -36,12 +36,14 @@ fn parse_session_instants(sessions: &[Value]) -> Result<Vec<[i128; 2]>, QaError>
             let ends = s["ends_at"]
                 .as_str()
                 .ok_or_else(|| QaError::new("missing ends_at"))?;
-            let s_ts = OffsetDateTime::parse(starts, &Rfc3339)
+            let s_ts = starts
+                .parse::<Timestamp>()
                 .map_err(|e| QaError::new(format!("invalid starts_at {starts}: {e}")))?
-                .unix_timestamp_nanos();
-            let e_ts = OffsetDateTime::parse(ends, &Rfc3339)
+                .as_nanosecond();
+            let e_ts = ends
+                .parse::<Timestamp>()
                 .map_err(|e| QaError::new(format!("invalid ends_at {ends}: {e}")))?
-                .unix_timestamp_nanos();
+                .as_nanosecond();
             Ok([s_ts, e_ts])
         })
         .collect()

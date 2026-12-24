@@ -33,7 +33,8 @@ export type Registration = Scope & {
   password?: string
 }
 export type Creation =
-  { kind: 'account'; data: Registration } | { kind: 'organisation'; name: string; zone: string }
+  | { kind: 'account'; data: Registration }
+  | { kind: 'organisation'; name: string; zone: string }
 export async function readAcademyAdmin(ctx: TemplateContext, flags: Installation | null) {
   if (!flags?.academy) throw new Error('denied')
   const raw = await courseRpc(ctx, 'academy_administration')

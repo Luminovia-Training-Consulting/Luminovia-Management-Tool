@@ -1,5 +1,12 @@
-import { DateTime } from 'luxon'
 import { z } from 'zod'
+import {
+  addCalendarDays,
+  diffCalendarDays,
+  parseCivilDate,
+  startOfLocalDayEpochMs,
+  validZone,
+} from '../../shared/courses/instants'
+import { getDateTimeFormatter } from './format-cache'
 import { ensureProgress, type DocumentCursor } from './profile'
 import { requireAdminRoute, type AdminContext } from './admin'
 import { scopedRpc } from './scoped-rpc'
@@ -35,36 +42,51 @@ const exported = z.object({
 })
 export type AuditPage = z.infer<typeof page>
 export type AuditBadgeVariant =
-  'default' | 'secondary' | 'outline' | 'neutral' | 'success' | 'warning' | 'info' | 'danger'
+  | 'default'
+  | 'secondary'
+  | 'outline'
+  | 'neutral'
+  | 'success'
+  | 'warning'
+  | 'info'
+  | 'danger'
 
 export function initialFilter(zone: string) {
-  const now = DateTime.now().setZone(zone)
-  const today = now.isValid ? now : DateTime.utc()
+  const safeZone = validZone(zone) ? zone : 'UTC'
+  const parts = getDateTimeFormatter('en-US', {
+    timeZone: safeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(Date.now())
+  let year = ''
+  let month = ''
+  let day = ''
+  for (const part of parts) {
+    if (part.type === 'year') year = part.value
+    else if (part.type === 'month') month = part.value
+    else if (part.type === 'day') day = part.value
+  }
+  const today = `${year}-${month}-${day}`
   return {
-    from: today.minus({ days: 30 }).toISODate()!,
-    to: today.toISODate()!,
-    zone: today.zoneName!,
+    from: addCalendarDays(today, -30),
+    to: today,
+    zone: safeZone,
     action: '',
     search: '',
   }
 }
 export function auditRange(draft: ReturnType<typeof initialFilter>) {
   const { zone } = draft
-  const start = DateTime.fromISO(draft.from, { zone }).startOf('day')
-  const last = DateTime.fromISO(draft.to, { zone }).startOf('day')
-  const end = last.plus({ days: 1 }).startOf('day')
-  if (
-    !start.isValid ||
-    !end.isValid ||
-    start.toISODate() !== draft.from ||
-    last.toISODate() !== draft.to ||
-    end <= start ||
-    end.diff(start, 'days').days > 93
-  )
+  if (!validZone(zone) || !parseCivilDate(draft.from) || !parseCivilDate(draft.to)) throw new Error('range')
+  const startMs = startOfLocalDayEpochMs(draft.from, zone)
+  const endIso = addCalendarDays(draft.to, 1)
+  const endMs = startOfLocalDayEpochMs(endIso, zone)
+  if (startMs === null || endMs === null || endMs <= startMs || diffCalendarDays(draft.from, endIso) > 93)
     throw new Error('range')
   return {
-    p_from: start.toUTC().toISO()!,
-    p_to: end.toUTC().toISO()!,
+    p_from: new Date(startMs).toISOString(),
+    p_to: new Date(endMs).toISOString(),
     p_search: z.string().trim().max(160).parse(draft.search),
     p_action: draft.action,
   }

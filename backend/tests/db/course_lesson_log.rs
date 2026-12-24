@@ -6,19 +6,19 @@ use crate::qa::{
     db::{TestDatabase, q, with_default_test_database},
     util::random_uuid,
 };
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-fn parse_timestamp(raw: &str) -> OffsetDateTime {
-    OffsetDateTime::parse(raw, &Rfc3339)
+fn parse_timestamp(raw: &str) -> Timestamp {
+    raw.parse::<Timestamp>()
         .or_else(|_| {
             let normalized = if let Some(utc) = raw.strip_suffix("+00") {
                 format!("{}Z", utc.replace(' ', "T"))
             } else {
                 raw.replace(' ', "T")
             };
-            OffsetDateTime::parse(&normalized, &Rfc3339)
+            normalized.parse::<Timestamp>()
         })
         .unwrap_or_else(|err| panic!("invalid timestamp {raw:?}: {err}"))
 }

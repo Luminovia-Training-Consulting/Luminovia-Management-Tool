@@ -73,6 +73,16 @@ jobs:
             frontend/package-lock.json
       - if: steps.gate.outputs.publish == 'true'
         run: npm ci && npm --prefix frontend ci
+      - name: Install Rust toolchain
+        if: steps.gate.outputs.publish == 'true'
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - if: steps.gate.outputs.publish == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend
+          cache-on-failure: false
       - name: Typecheck and build the current main release
         if: steps.gate.outputs.publish == 'true'
         env:
@@ -85,6 +95,11 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.CMS_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CMS_SUPABASE_PUBLISHABLE_KEY }}
         run: bash scripts/build-cms-candidate.sh
+      - name: Install git-cliff for release notes
+        if: steps.gate.outputs.publish == 'true'
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: git-cliff
       - name: Publish immutable release for still-current main
         if: steps.gate.outputs.publish == 'true'
         env:

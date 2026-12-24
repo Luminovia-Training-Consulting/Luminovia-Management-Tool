@@ -1,8 +1,9 @@
 //! Ported from `scripts/training-course-reuse-db-tests.mjs`.
 //! Native course reuse must stay atomic, tenant-scoped and free of live access data.
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::QaError;
@@ -10,18 +11,19 @@ use crate::qa::db::{TestDatabase, q, with_default_test_database};
 use crate::qa::util::random_uuid;
 
 fn to_utc_iso_string(raw: &str) -> Result<String, QaError> {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
-        .map_err(|e| QaError::new(format!("parse RFC3339 timestamp '{raw}': {e}")))?
-        .to_offset(UtcOffset::UTC);
+    let ts = raw
+        .parse::<Timestamp>()
+        .map_err(|e| QaError::new(format!("parse RFC3339 timestamp '{raw}': {e}")))?;
+    let dt = TimeZone::UTC.to_datetime(ts);
     Ok(format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
         dt.year(),
-        u8::from(dt.month()),
+        dt.month(),
         dt.day(),
         dt.hour(),
         dt.minute(),
         dt.second(),
-        dt.millisecond()
+        dt.subsec_nanosecond() / 1_000_000
     ))
 }
 

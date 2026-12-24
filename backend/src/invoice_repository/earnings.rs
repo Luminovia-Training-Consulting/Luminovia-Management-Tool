@@ -2,14 +2,15 @@
 mod dao;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_INVOICES, MAX_PAYMENTS, ReadError, invoice_cents,
-    parse_uuid_bytes, records::instant,
+    parse_uuid_bytes,
+    records::{instant, parse_rfc3339},
 };
 use crate::dashboard::money;
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::{Row, postgres::PgRow};
 use std::collections::HashMap;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -114,7 +115,7 @@ pub(super) async fn read(
     claim: Option<String>,
     output: Output,
 ) -> Result<Vec<u8>, ReadError> {
-    let now = OffsetDateTime::from_unix_timestamp_nanos(
+    let now = Timestamp::from_nanosecond(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|_| ReadError::Unavailable)?
@@ -217,7 +218,7 @@ impl Schedule {
         review: Option<&str>,
         invoice: Option<&str>,
         special: bool,
-        now: OffsetDateTime,
+        now: Timestamp,
     ) -> &'static str {
         match (review, invoice) {
             (Some("cancelled"), _) if !special => "review",
@@ -225,7 +226,7 @@ impl Schedule {
             (_, Some(_)) => "invoiced",
             (Some(_), _) => "review",
             _ if self.last.as_deref().is_some_and(|s| {
-                s == "-infinity" || OffsetDateTime::parse(s, &Rfc3339).is_ok_and(|end| end <= now)
+                s == "-infinity" || parse_rfc3339(s).is_some_and(|end| end <= now)
             }) =>
             {
                 "completed"
@@ -247,7 +248,7 @@ fn render(
     slots: Vec<Slot>,
     plan: Vec<String>,
     mode: Output,
-    now: OffsetDateTime,
+    now: Timestamp,
 ) -> Result<Vec<u8>, ReadError> {
     let mut schedules = HashMap::<String, Schedule>::new();
     for id in plan {
@@ -355,9 +356,15 @@ mod tests {
             .unwrap();
         assert_eq!(s.first.as_deref(), Some("2027-01-01T08:00:00+00:00"));
         assert_eq!(s.reason(false), None);
-        let end = OffsetDateTime::parse(s.last.as_deref().unwrap(), &Rfc3339).unwrap();
+        let end = parse_rfc3339(s.last.as_deref().unwrap()).unwrap();
         assert_eq!(
-            s.stage(None, None, false, end - time::Duration::MICROSECOND),
+            s.stage(
+                None,
+                None,
+                false,
+                end.checked_sub(jiff::SignedDuration::from_micros(1))
+                    .unwrap(),
+            ),
             "expected"
         );
         assert_eq!(s.stage(None, None, false, end), "completed");
@@ -368,7 +375,7 @@ mod tests {
     #[test]
     fn ordinary_cancellation_requires_review_even_after_payment() {
         let s = Schedule::default();
-        let now = OffsetDateTime::UNIX_EPOCH;
+        let now = Timestamp::UNIX_EPOCH;
         assert_eq!(
             s.stage(Some("cancelled"), Some("paid"), false, now),
             "review"

@@ -54,9 +54,7 @@ const zones = computed(() =>
         v-if="profile.luminovia_user_id"
         class="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground"
       >
-        <span
-          >Benutzer-ID <code>{{ profile.luminovia_user_id }}</code></span
-        >
+        <span>Benutzer-ID <code>{{ profile.luminovia_user_id }}</code></span>
         <Button
           type="button"
           variant="ghost"

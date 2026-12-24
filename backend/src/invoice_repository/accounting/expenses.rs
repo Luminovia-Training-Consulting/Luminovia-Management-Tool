@@ -85,7 +85,7 @@ pub(super) async fn report(db: &mut PgConnection, p: Filters) -> Result<Value> {
     let start = day(&p.p_from).ok_or(BAD)?;
     let end = day(&p.p_through).ok_or(BAD)?;
     if start > end
-        || (end - start).whole_days() >= 366
+        || i64::from((end - start).get_days()) >= 366
         || p.p_currency.as_deref().is_some_and(|s| !currency(s))
         || p.p_state.as_deref().is_some_and(|s| {
             !matches!(

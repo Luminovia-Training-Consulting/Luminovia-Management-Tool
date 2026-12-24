@@ -494,3 +494,71 @@ fn upload_release_not_found_does_not_retry_if_asset_was_already_committed() {
     assert_eq!(f.state()["uploadAttempts"], json!(1));
     assert_eq!(f.state()["writes"], json!(["create", "cms-release.json"]));
 }
+
+#[test]
+fn marker_is_preserved_and_optional_git_cliff_notes_append_below_it() {
+    if !host_has_shell_tools() {
+        eprintln!("SKIP cms_release_reconciliation: requires bash, jq, and sha256sum.");
+        return;
+    }
+    let write_script = |dir: &Path, body: &str| -> PathBuf {
+        let path = dir.join("git-cliff");
+        fs::write(&path, body).expect("write fake git-cliff");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).expect("chmod git-cliff");
+        }
+        path
+    };
+    let root = repo_root();
+    let commit = git_head(&root);
+    let marker = format!("<!-- luminovia-cms-release-v1:{commit} -->");
+
+    let tampered = Fixture::new(json!({
+        "releases": [make_draft(&commit, json!({ "body": format!("{marker}tampered") }))],
+    }));
+    assert_ne!(tampered.run(None).status.code(), Some(0));
+    assert_eq!(tampered.state()["writes"], json!([]));
+
+    let with_notes = Fixture::new(json!({ "interruptAfter": "cms-release.json" }));
+    write_script(
+        with_notes.dir.path(),
+        "#!/usr/bin/env bash\nprintf '## [2026.12.24] - 2026-12-24\\n\\n- feat: sample release note\\n'\n",
+    );
+    assert_eq!(with_notes.run(None).status.code(), Some(12));
+    let body = with_notes.state()["releases"][0]["body"]
+        .as_str()
+        .expect("release body string")
+        .to_owned();
+    assert!(body.starts_with(&format!("{marker}\n\n")), "body: {body:?}");
+    assert!(
+        body.contains("## [2026.12.24] - 2026-12-24"),
+        "body: {body:?}"
+    );
+    assert!(
+        body.contains("- feat: sample release note"),
+        "body: {body:?}"
+    );
+
+    write_script(with_notes.dir.path(), "#!/usr/bin/env bash\nexit 1\n");
+    let retry = with_notes.run(None);
+    assert_eq!(
+        retry.status.code(),
+        Some(0),
+        "retry stderr: {}",
+        String::from_utf8_lossy(&retry.stderr)
+    );
+    assert_eq!(with_notes.state()["releases"][0]["draft"], json!(false));
+
+    let fallback = Fixture::new(json!({}));
+    write_script(fallback.dir.path(), "#!/usr/bin/env bash\nexit 1\n");
+    let out = fallback.run(None);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "fallback stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(fallback.state()["releases"][0]["body"], json!(marker));
+}

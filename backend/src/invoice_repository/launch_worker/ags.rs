@@ -51,9 +51,7 @@ fn ags_timestamp(s: &str) -> Result<jiff::Timestamp> {
     {
         return Err(BAD);
     }
-    let at = time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)
-        .map_err(|_| BAD)?;
-    jiff::Timestamp::from_nanosecond(at.unix_timestamp_nanos()).map_err(|_| BAD)
+    crate::invoice_repository::records::parse_rfc3339(s).ok_or(BAD)
 }
 
 fn optional_date(v: &Value, k: &str) -> Result<Option<jiff::Timestamp>> {

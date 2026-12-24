@@ -109,24 +109,49 @@ async fn links(db: &mut PgConnection, v: &Value, old: Links) -> Result<Links> {
     {
         topics::scope(db).await?;
     }
+    let mut checks: [Vec<String>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    let mut parse_err = None;
     for (i, column) in RELATED.iter().enumerate() {
         if partial && v.get(*column).is_none() {
             continue;
         }
         if partial && v[*column] == "" {
-            return Err(BAD);
+            parse_err = Some(BAD);
+            break;
         }
-        next[i] = optional(&v[*column])?;
-        // A hidden link cannot be cleared by a legacy replacement or overwritten by a partial edit.
-        for key in old[i]
-            .iter()
-            .filter(|_| old[i] != next[i])
-            .chain(next[i].iter())
-        {
-            if !dao::visible_link(db, i, key).await? {
+        match optional(&v[*column]) {
+            Ok(value) => {
+                next[i] = value;
+                // A hidden link cannot be cleared by a legacy replacement or overwritten by a partial edit.
+                for key in old[i]
+                    .iter()
+                    .filter(|_| old[i] != next[i])
+                    .chain(next[i].iter())
+                {
+                    checks[i].push(key.clone());
+                }
+            }
+            Err(err) => {
+                parse_err = Some(err);
+                break;
+            }
+        }
+    }
+    let check_refs: [&[String]; 3] = [&checks[0], &checks[1], &checks[2]];
+    if check_refs.iter().any(|keys| !keys.is_empty()) {
+        let visible = dao::visible_links(db, check_refs).await?;
+        for (i, keys) in check_refs.iter().enumerate() {
+            if keys.iter().any(|key| {
+                !visible
+                    .iter()
+                    .any(|(kind, link_id)| *kind == i as i32 && link_id == key)
+            }) {
                 return Err(DENIED);
             }
         }
+    }
+    if let Some(err) = parse_err {
+        return Err(err);
     }
     Ok(next)
 }

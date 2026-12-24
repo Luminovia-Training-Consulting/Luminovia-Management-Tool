@@ -1,4 +1,4 @@
-use super::contract::state;
+use super::contract::{parse_rfc3339, state};
 use super::*;
 
 pub(super) async fn pin(db: &mut PgConnection, t: &Terms) -> Result<()> {
@@ -7,26 +7,21 @@ pub(super) async fn pin(db: &mut PgConnection, t: &Terms) -> Result<()> {
     licence_dao::pin(db, t).await
 }
 
-pub(super) fn instant(value: &str) -> Result<OffsetDateTime> {
+pub(super) fn instant(value: &str) -> Result<Timestamp> {
     let utc = value.strip_suffix("+00").ok_or("time")?;
-    Ok(OffsetDateTime::parse(
-        &format!("{}Z", utc.replace(' ', "T")),
-        &Rfc3339,
-    )?)
+    parse_rfc3339(&format!("{}Z", utc.replace(' ', "T"))).ok_or_else(|| "time".into())
 }
 // Sample the operator clock after lock acquisition. Do not cache the time
 // across awaits: admission must still be valid after a contended write.
-pub(super) fn now() -> Result<OffsetDateTime> {
-    Ok(OffsetDateTime::from_unix_timestamp_nanos(
-        jiff::Timestamp::now().as_nanosecond(),
-    )?)
+pub(super) fn now() -> Result<Timestamp> {
+    Ok(Timestamp::now())
 }
 
-pub(super) fn signed_state(t: &Terms, observed: OffsetDateTime) -> Result<&'static str> {
+pub(super) fn signed_state(t: &Terms, observed: Timestamp) -> Result<&'static str> {
     state(
-        OffsetDateTime::parse(&t.starts_at, &Rfc3339)?,
-        OffsetDateTime::parse(&t.expires_at, &Rfc3339)?,
-        OffsetDateTime::parse(&t.grace_until, &Rfc3339)?,
+        parse_rfc3339(&t.starts_at).ok_or("time")?,
+        parse_rfc3339(&t.expires_at).ok_or("time")?,
+        parse_rfc3339(&t.grace_until).ok_or("time")?,
         observed,
     )
 }
@@ -39,9 +34,9 @@ pub(super) fn active(t: &Terms) -> Result<()> {
 // different signed envelope can name the same release after renewal.
 // Check the persisted timestamps against the stored envelope's terms.
 pub(super) fn stored_state(row: &sqlx::postgres::PgRow, stored: &Value) -> Result<&'static str> {
-    let read = |key: &str| -> Result<OffsetDateTime> {
+    let read = |key: &str| -> Result<Timestamp> {
         let saved = instant(row.try_get(key)?)?;
-        let expected = OffsetDateTime::parse(stored[key].as_str().ok_or("licence")?, &Rfc3339)?;
+        let expected = parse_rfc3339(stored[key].as_str().ok_or("licence")?).ok_or("time")?;
         require(saved == expected)?;
         Ok(saved)
     };
@@ -77,9 +72,7 @@ pub(super) async fn apply(
         if let Some(expected) = previous {
             require(old == serde_json::from_str::<Value>(expected)?)?;
         }
-        require(
-            instant(row.try_get("issued_at")?)? < OffsetDateTime::parse(&t.issued_at, &Rfc3339)?,
-        )?;
+        require(instant(row.try_get("issued_at")?)? < parse_rfc3339(&t.issued_at).ok_or("time")?)?;
         Some(old)
     } else {
         require(previous.is_none())?;

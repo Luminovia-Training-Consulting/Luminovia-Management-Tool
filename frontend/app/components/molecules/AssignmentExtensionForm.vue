@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { DateTime } from 'luxon'
 import { zonedInstantForScheduleEdit } from '../../../shared/courses/dates'
-import type { Task } from '~/lib/course-assignments'
+import { localDatetimeInput, type Task } from '~/lib/course-assignments'
 import type { CourseWorkspace } from '~/lib/course-workspace'
 import { courseTime } from '~/lib/course-library'
 import Input from '~/components/ui/Input.vue'
@@ -31,8 +30,7 @@ const people = computed(() =>
 )
 const selectedExtension = computed(() => props.task.extensions.find((e) => e.user_id === target.value))
 
-const local = (instant?: string | null) =>
-  instant ? DateTime.fromISO(instant, { zone: props.zone }).toFormat("yyyy-MM-dd'T'HH:mm") : ''
+const local = (instant?: string | null) => (instant ? localDatetimeInput(instant, props.zone) : '')
 
 const personName = (userId: string) => props.roster.find((p) => p.user_id === userId)?.name ?? userId
 

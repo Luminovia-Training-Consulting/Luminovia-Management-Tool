@@ -83,7 +83,7 @@ test('mixed roles keep company exports and learning separate from staff intake d
   await page.getByRole('button', { name: 'Auswählen', exact: true }).click()
   await expect(page.getByText('2026-03 · 3 Zusagen')).toBeVisible()
   expect(exports).toEqual([])
-  await page.getByRole('button', { name: /^Exportieren/ }).click()
+  await page.getByRole('button', { name: 'Exportieren (1)', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('menuitem', { name: 'Als CSV exportieren' }).click()
   expect((await download).suggestedFilename()).toBe('luminovia-accounting-' + version + '.csv')

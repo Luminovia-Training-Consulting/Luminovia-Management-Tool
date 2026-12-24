@@ -19,6 +19,23 @@ const COMMAND: &[&str] = &[
     "-c",
     "config_file=/etc/postgresql/postgresql.conf",
     "-c",
+    "log_min_messages=warning",
+    "-c",
+    "shared_buffers=1GB",
+    "-c",
+    "effective_cache_size=3GB",
+    "-c",
+    "work_mem=8MB",
+    "-c",
+    "maintenance_work_mem=256MB",
+    "-c",
+    "max_connections=100",
+];
+const LEGACY_COMMAND: &[&str] = &[
+    "postgres",
+    "-c",
+    "config_file=/etc/postgresql/postgresql.conf",
+    "-c",
     "log_min_messages=fatal",
     "-c",
     "shared_buffers=128MB",
@@ -88,6 +105,17 @@ fn project(projection: &str) -> io::Result<String> {
 
 fn validate(meta: &Metadata, expanded: bool) -> io::Result<()> {
     let setting = format!("unix_socket_directories={}", socket_directories(expanded));
+    let matches_command = [COMMAND, LEGACY_COMMAND].into_iter().any(|base| {
+        meta.command
+            .iter()
+            .map(String::as_str)
+            .eq(base.iter().copied().chain(
+                expanded
+                    .then_some(["-c", setting.as_str()])
+                    .into_iter()
+                    .flatten(),
+            ))
+    });
     if meta.identity.pid <= 1
         || meta.identity.id.len() != 64
         || !meta
@@ -99,16 +127,7 @@ fn validate(meta: &Metadata, expanded: bool) -> io::Result<()> {
         || meta.health != "healthy"
         || meta.project != "luminovia-supabase"
         || meta.service != "db"
-        || meta
-            .command
-            .iter()
-            .map(String::as_str)
-            .ne(COMMAND.iter().copied().chain(
-                expanded
-                    .then_some(["-c", setting.as_str()])
-                    .into_iter()
-                    .flatten(),
-            ))
+        || !matches_command
     {
         return Err(invalid());
     }
@@ -199,7 +218,7 @@ fn parse_socket_identity(stat: &str) -> io::Result<(u64, u64)> {
 mod tests {
     use super::*;
 
-    fn metadata(expanded: bool) -> Metadata {
+    fn metadata_with(command: &[&str], expanded: bool) -> Metadata {
         let setting = format!("unix_socket_directories={}", socket_directories(expanded));
         Metadata {
             identity: Identity {
@@ -207,7 +226,7 @@ mod tests {
                 pid: 123,
             },
             image: IMAGE.into(),
-            command: COMMAND
+            command: command
                 .iter()
                 .copied()
                 .chain(
@@ -225,25 +244,34 @@ mod tests {
         }
     }
 
+    fn metadata(expanded: bool) -> Metadata {
+        metadata_with(COMMAND, expanded)
+    }
+
     #[test]
     fn exact_command_and_socket_mount_depend_on_phase() {
-        let mut closed = metadata(false);
-        assert!(validate(&closed, false).is_ok());
-        assert!(validate(&closed, true).is_err());
-        closed.command.push("-c".into());
-        assert!(validate(&closed, false).is_err());
+        for command in [COMMAND, LEGACY_COMMAND] {
+            let mut closed = metadata_with(command, false);
+            assert!(validate(&closed, false).is_ok());
+            assert!(validate(&closed, true).is_err());
+            closed.command.push("-c".into());
+            assert!(validate(&closed, false).is_err());
 
-        let mut expanded = metadata(true);
-        assert!(validate(&expanded, true).is_err());
-        expanded.mounts.push(Mount {
-            kind: "bind".into(),
-            source: SOURCE.into(),
-            destination: EXTRA.into(),
-            writable: true,
-        });
-        assert!(validate(&expanded, true).is_ok());
-        expanded.mounts[0].destination = INTERNAL.into();
-        assert!(validate(&expanded, true).is_err());
+            let mut expanded = metadata_with(command, true);
+            assert!(validate(&expanded, true).is_err());
+            expanded.mounts.push(Mount {
+                kind: "bind".into(),
+                source: SOURCE.into(),
+                destination: EXTRA.into(),
+                writable: true,
+            });
+            assert!(validate(&expanded, true).is_ok());
+            expanded.mounts[0].destination = INTERNAL.into();
+            assert!(validate(&expanded, true).is_err());
+        }
+        let mut mixed = metadata(false);
+        mixed.command[6] = "shared_buffers=128MB".into();
+        assert!(validate(&mixed, false).is_err());
     }
 
     #[test]

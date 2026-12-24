@@ -15,6 +15,7 @@ impl InvoiceRepository {
         self.deletion = Some(
             PgPoolOptions::new()
                 .max_connections(1)
+                .min_connections(0)
                 .acquire_timeout(Duration::from_secs(2))
                 .idle_timeout(Some(Duration::from_secs(60)))
                 .max_lifetime(Some(Duration::from_secs(900)))
@@ -38,10 +39,18 @@ impl InvoiceRepository {
             _ => return Err(DENIED),
         };
         let pool = self.deletion.as_ref().ok_or(ReadError::Unavailable)?;
+        // Keep actor/MFA/edition authorization on the authenticated reader pool:
+        // the deletion login is enforced to have rolbypassrls, no role memberships,
+        // row_security=off, and no SELECT grants on reader_identity/portal_sign_in.
         self.scoped(session, false, path).await?.commit().await?;
-        let mut tx = dao::begin(pool, setup).await?;
+        let statement_timeout = if path == "/rpc/platform_json_plan" {
+            "15s"
+        } else {
+            "5s"
+        };
         let claims = json!({"sub":session.actor.to_string(),"role":"authenticated","aal":session.assurance,"session_id":session.session_id});
-        crate::invoice_repository::session_dao::request(&mut tx, claims.to_string(), path).await?;
-        Ok(tx)
+        dao::begin(pool, setup, statement_timeout, claims.to_string(), path)
+            .await
+            .map_err(Into::into)
     }
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DateTime } from 'luxon'
+import { addDays, addMonths, format, startOfMonth, subDays, subMonths } from 'date-fns'
 import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { Clock, History, Plus } from 'lucide-vue-next'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
@@ -132,23 +132,24 @@ const summaryMinutes = computed(() => {
 })
 
 function applyPeriodPreset(preset: 'this_month' | 'last_month' | 'last_30' | 'last_90') {
-  const local = DateTime.local().startOf('day')
+  const now = new Date()
+  const local = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12)
   if (preset === 'this_month') {
-    const start = local.startOf('month')
-    period.from = start.toISODate()!
-    period.until = start.plus({ months: 1 }).toISODate()!
+    const start = startOfMonth(local)
+    period.from = format(start, 'yyyy-MM-dd')
+    period.until = format(addMonths(start, 1), 'yyyy-MM-dd')
   } else if (preset === 'last_month') {
-    const until = local.startOf('month')
-    period.from = until.minus({ months: 1 }).toISODate()!
-    period.until = until.toISODate()!
+    const until = startOfMonth(local)
+    period.from = format(subMonths(until, 1), 'yyyy-MM-dd')
+    period.until = format(until, 'yyyy-MM-dd')
   } else if (preset === 'last_30') {
-    const until = local.plus({ days: 1 })
-    period.from = until.minus({ days: 30 }).toISODate()!
-    period.until = until.toISODate()!
+    const until = addDays(local, 1)
+    period.from = format(subDays(until, 30), 'yyyy-MM-dd')
+    period.until = format(until, 'yyyy-MM-dd')
   } else {
-    const until = local.plus({ days: 1 })
-    period.from = until.minus({ days: 90 }).toISODate()!
-    period.until = until.toISODate()!
+    const until = addDays(local, 1)
+    period.from = format(subDays(until, 90), 'yyyy-MM-dd')
+    period.until = format(until, 'yyyy-MM-dd')
   }
   void load()
 }

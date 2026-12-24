@@ -1,0 +1,71 @@
+# cargo-deny configuration (compatible with cargo-deny 0.22+).
+# Shared across all three standalone Rust manifests:
+#   - backend/Cargo.toml
+#   - scripts/revamp/migration-history/Cargo.toml
+#   - deploy/hostinger/monitoring/Cargo.toml
+#
+# Run locally with:
+#   cargo deny --manifest-path backend/Cargo.toml --all-features --locked --config deny.toml check
+#   cargo deny --manifest-path scripts/revamp/migration-history/Cargo.toml --all-features --locked --config deny.toml check
+#   cargo deny --manifest-path deploy/hostinger/monitoring/Cargo.toml --all-features --locked --config deny.toml check
+
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+unmaintained = "workspace"
+unsound = "workspace"
+# Shared across 3 manifests; only backend/ currently depends on rsa.
+unused-ignored-advisory = "allow"
+ignore = [
+  # Temporary exception for the Marvin Attack timing side-channel on rsa 0.10.0
+  # (no upstream RustCrypto patch is published yet). Directly used under
+  # backend/ feature `finance-db` by backend/src/bin/worker/lti_sign.rs,
+  # backend/src/bin/ops/lti_browser_check.rs, and
+  # backend/src/invoice_repository/launch_worker.rs.
+  # Tracked for removal in Wave 2 via migration to optional aws-lc-rs.
+  { id = "RUSTSEC-2023-0071", reason = "Temporary ignore pending Wave 2 replacement of rsa 0.10.0 with optional aws-lc-rs (no upstream patch available)." },
+  # Informational unmaintained advisory: rustybuzz 0.20.1 is pulled transitively
+  # by krilla 0.8.2 (latest published release; no harfrust-backed release yet).
+  { id = "RUSTSEC-2026-0206", reason = "Temporary ignore for unmaintained rustybuzz 0.20.1 required by latest krilla 0.8.2 (PDF generation); revisit when krilla migrates to harfrust." },
+]
+
+[licenses]
+confidence-threshold = 0.8
+# Shared across 3 manifests with distinct dependency graphs.
+unused-allowed-license = "allow"
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",
+  "OpenSSL",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "Unlicense",
+  "Zlib",
+]
+
+[licenses.private]
+# Repository crates declare `publish = false` and are proprietary/private.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

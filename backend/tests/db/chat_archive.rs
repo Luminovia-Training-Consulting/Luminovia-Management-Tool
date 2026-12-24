@@ -1,8 +1,8 @@
 //! Replay the real chat archive functions in one isolated PostgreSQL installation.
 //! Ported from `scripts/chat-archive-db-tests.mjs`.
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::db::{TestDatabase, TestDatabaseOptions, q};
@@ -402,9 +402,11 @@ async fn db_chat_archive() {
             let created_at_str = file_messages[1]["created_at"]
                 .as_str()
                 .ok_or("missing created_at")?;
-            let edited_at = OffsetDateTime::parse(edited_at_str, &Rfc3339)
+            let edited_at = edited_at_str
+                .parse::<Timestamp>()
                 .map_err(|e| qa::QaError::new(format!("parse edited_at: {e}")))?;
-            let created_at = OffsetDateTime::parse(created_at_str, &Rfc3339)
+            let created_at = created_at_str
+                .parse::<Timestamp>()
                 .map_err(|e| qa::QaError::new(format!("parse created_at: {e}")))?;
             assert!(edited_at > created_at);
 

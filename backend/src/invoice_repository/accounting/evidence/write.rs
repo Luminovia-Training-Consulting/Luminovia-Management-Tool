@@ -4,7 +4,6 @@ use super::*;
 #[path = "write/dao.rs"]
 mod dao;
 use jiff::{Timestamp, tz::TimeZone};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 const STALE: ReadError = ReadError::Conflict;
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -84,13 +83,18 @@ fn time_value(v: &Value, k: &str) -> Result<Option<Timestamp>> {
     match v.get(k) {
         Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => {
-            let t = OffsetDateTime::parse(s, &Rfc3339).map_err(|_| BAD)?;
-            if !(1..=9999).contains(&t.year()) {
+            let t = crate::invoice_repository::records::parse_rfc3339(s).ok_or(BAD)?;
+            if s.starts_with("0000") {
                 return Err(BAD);
             }
-            Timestamp::from_microsecond((t.unix_timestamp_nanos().div_euclid(1000)) as i64)
-                .map(Some)
-                .map_err(|_| BAD)
+            Timestamp::from_microsecond(
+                t.as_nanosecond()
+                    .div_euclid(1000)
+                    .try_into()
+                    .map_err(|_| BAD)?,
+            )
+            .map(Some)
+            .map_err(|_| BAD)
         }
         _ => Err(BAD),
     }

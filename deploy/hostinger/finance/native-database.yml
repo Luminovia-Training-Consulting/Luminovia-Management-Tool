@@ -2,20 +2,25 @@
 # Compose replaces command lists. Keep these options aligned with selfhost/compose.yml.
 services:
   db:
+    mem_limit: 3g
+    shm_size: 512m
+    cpu_shares: 1536
     command:
       - postgres
       - -c
       - config_file=/etc/postgresql/postgresql.conf
       - -c
-      - log_min_messages=fatal
+      - log_min_messages=warning
       - -c
-      - shared_buffers=128MB
+      - shared_buffers=1GB
       - -c
-      - work_mem=4MB
+      - effective_cache_size=3GB
       - -c
-      - maintenance_work_mem=64MB
+      - work_mem=8MB
       - -c
-      - max_connections=60
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=100
       - -c
       - unix_socket_directories=/var/run/postgresql,/run/luminovia-postgres
     volumes:

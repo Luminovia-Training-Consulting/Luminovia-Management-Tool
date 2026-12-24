@@ -9,7 +9,15 @@ const props = withDefaults(
     label?: string
     copiedLabel?: string
     variant?:
-      'default' | 'secondary' | 'ghost' | 'outline' | 'destructive' | 'link' | 'tinted' | 'accent' | 'brand'
+      | 'default'
+      | 'secondary'
+      | 'ghost'
+      | 'outline'
+      | 'destructive'
+      | 'link'
+      | 'tinted'
+      | 'accent'
+      | 'brand'
     size?: 'default' | 'sm' | 'icon' | 'icon-sm' | 'lg'
     shape?: 'default' | 'pill' | 'square'
     iconOnly?: boolean

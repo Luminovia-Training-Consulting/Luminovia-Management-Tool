@@ -35,7 +35,7 @@ pub(super) async fn provision(
             && handover.email.is_ascii()
             && handover.email.bytes().all(|b| b.is_ascii_graphic()),
     )?;
-    let created = OffsetDateTime::parse(&handover.created_at, &Rfc3339)?;
+    let created = contract::parse_rfc3339(&handover.created_at).ok_or("time")?;
     // Only GoTrue-owned columns. Never read passwords, factors or user metadata.
     let row = profile_dao::handover(db, terms, id).await?;
     let pinned = licence::instant(row.try_get("pinned_at")?)?;

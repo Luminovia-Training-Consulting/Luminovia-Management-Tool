@@ -2,12 +2,13 @@
 //! flags are never supplied by a client or taken from a saved draft.
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, arguments, no_arguments,
-    parse_uuid_bytes, period::bounded, records::instant,
+    parse_uuid_bytes,
+    period::bounded,
+    records::{instant, parse_rfc3339},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 mod dao;
 pub(super) use dao::task;
 #[derive(Deserialize)]
@@ -75,8 +76,8 @@ impl WorkRequest {
                 }
                 match (&args.p_before_at, &args.p_before_id) {
                     (Some(at), Some(id)) => {
-                        let cursor = OffsetDateTime::parse(at, &Rfc3339).ok()?;
-                        if cursor.nanosecond() % 1000 != 0 || cursor.year() < 1 {
+                        let cursor = parse_rfc3339(at)?;
+                        if cursor.subsec_nanosecond() % 1000 != 0 || at.starts_with("0000") {
                             return None;
                         }
                         parse_uuid_bytes(id).ok()?;

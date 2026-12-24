@@ -3,7 +3,7 @@ import { ref, shallowRef, computed, defineAsyncComponent, onMounted, onUnmounted
 import { useRoute, useRouter } from '#app'
 import { CalendarClock, Download } from 'lucide-vue-next'
 import { z } from 'zod'
-import { DateTime } from 'luxon'
+import { addMonths, format, parseISO } from 'date-fns'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import {
   invalidateDomainCache,
@@ -237,6 +237,8 @@ function toolsChanged() {
   refresh.value++
 }
 const message = ref<string>()
+const loadWarning = ref('')
+const loadWarningCanRetry = ref(false)
 const selected = shallowRef<Appointment>()
 const meeting = computed(() => meetingHref(selected.value?.personal?.meeting ?? ''))
 const items = shallowRef<Appointment[]>([])
@@ -264,10 +266,48 @@ const monthRows = computed(() => monthlyAppointments(days.value, zone.value, vis
 const weekRows = computed(() =>
   monthly.value ? undefined : monthlyAppointments(weekDays.value, zone.value, visible.value),
 )
+function isoDayInZone(iso: string, timeZone: string): string {
+  const instant = parseISO(iso)
+  if (Number.isNaN(instant.getTime())) return ''
+  if (timeZone) {
+    try {
+      const parts = getDateTimeFormatter('en-US', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        calendar: 'gregory',
+        numberingSystem: 'latn',
+      }).formatToParts(instant)
+      const year = parts.find((part) => part.type === 'year')?.value
+      const monthPart = parts.find((part) => part.type === 'month')?.value
+      const dayPart = parts.find((part) => part.type === 'day')?.value
+      if (year && monthPart && dayPart) {
+        return `${year.padStart(4, '0')}-${monthPart}-${dayPart}`
+      }
+    } catch {
+      // Fall back to local calendar day if the provided time zone is unsupported.
+    }
+  }
+  return dayKey(instant)
+}
+function shiftIsoDayByMonths(isoDay: string, offset: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay)
+  if (!match) {
+    const parsed = parseISO(isoDay)
+    if (Number.isNaN(parsed.getTime())) return isoDay
+    parsed.setHours(12, 0, 0, 0)
+    return format(addMonths(parsed, offset), 'yyyy-MM-dd')
+  }
+  const anchor = new Date(0)
+  // Anchor at local noon before setting the date so midnight DST transitions never shift the day.
+  anchor.setHours(12, 0, 0, 0)
+  anchor.setFullYear(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  return format(addMonths(anchor, offset), 'yyyy-MM-dd')
+}
 function open(item: Appointment, clickedDay?: string) {
   selected.value = item
-  const fallbackKey =
-    DateTime.fromISO(item.start, { zone: zone.value }).toISODate() ?? dayKey(new Date(item.start))
+  const fallbackKey = isoDayInZone(item.start, zone.value) || dayKey(new Date(item.start))
   const key = clickedDay && calendarDate(clickedDay) ? clickedDay : fallbackKey
   if (monthly.value && key !== activeDay.value && calendarDate(key)) navigate(key)
 }
@@ -413,7 +453,7 @@ const label = computed(() =>
 )
 function move(n: number) {
   if (monthly.value && n) {
-    navigate(DateTime.fromISO(day.value, { zone: 'UTC' }).plus({ months: n }).toISODate()!)
+    navigate(shiftIsoDayByMonths(day.value, n))
     return
   }
   navigate(dayKey(n ? localDay(first.value, 7 * n) : new Date()))
@@ -526,12 +566,18 @@ function scheduleAdjacentPrefetch(
     cancelIdlePrefetch = () => window.clearTimeout(timer)
   }
 }
+function formatSourceList(sources: Iterable<AgendaSourceName>): string {
+  const labels = [...sources].map((source) => sourceLabels[source])
+  if (labels.length <= 1) return labels[0] ?? 'Termine'
+  if (labels.length === 2) return `${labels[0]} und ${labels[1]}`
+  return `${labels.slice(0, -1).join(', ')} und ${labels.at(-1)}`
+}
 function prefetchStep(offset: number) {
   if (props.compact || !authenticated.value || !session.value?.user.id || !client || !offset) return
   const actor = session.value.user.id
   const scope: AgendaScope = shared.value ? 'courses' : 'personal'
   const targets = monthly.value
-    ? [DateTime.fromISO(day.value, { zone: 'UTC' }).plus({ months: offset }).toISODate()!.slice(0, 7)]
+    ? [shiftIsoDayByMonths(day.value, offset).slice(0, 7)]
     : monthsForDayRange(
         dayKey(localDay(first.value, 7 * offset)),
         dayKey(localDay(first.value, 7 * offset + 6)),
@@ -553,6 +599,8 @@ watch(
       items.value.length > 0
     lastRefresh = currentRefresh
     message.value = undefined
+    loadWarning.value = ''
+    loadWarningCanRetry.value = false
     clearIdlePrefetch()
     if (!actor || !client) {
       items.value = []
@@ -582,17 +630,24 @@ watch(
     const missingPairs: PairTask[] = []
     const stalePairs: PairTask[] = []
     const liveRows = new Map<string, Appointment[]>()
+    const fallbackRows = new Map<string, Appointment[]>()
 
     for (const targetMonth of months) {
       const bounds = monthWindowBounds(targetMonth, currentZone)
       for (const source of sources) {
         const key = `${targetMonth}:${source}`
-        const cached = force
-          ? { state: 'miss' as const, rows: [] }
-          : peekAgendaSource({ actor, scope, zone: currentZone, month: targetMonth, source })
+        const cached = peekAgendaSource(
+          { actor, scope, zone: currentZone, month: targetMonth, source },
+          undefined,
+          undefined,
+          !force,
+        )
         const task: PairTask = { key, month: targetMonth, source, bounds, stale: cached.state === 'stale' }
         allPairs.push(task)
-        if (cached.state === 'miss') {
+        if (cached.state !== 'miss') {
+          fallbackRows.set(key, cached.rows)
+        }
+        if (force || cached.state === 'miss') {
           missingPairs.push(task)
         } else {
           liveRows.set(key, cached.rows)
@@ -601,6 +656,7 @@ watch(
       }
     }
 
+    const freshPairCount = allPairs.length - missingPairs.length - stalePairs.length
     const cachedVisible = sliceAppointmentsToRange([...liveRows.values()].flat(), from, to)
     if (!isRefreshOnly) {
       selected.value = undefined
@@ -621,6 +677,8 @@ watch(
 
     const toFetch = force ? allPairs : [...missingPairs, ...stalePairs]
     const failedSources = new Set<AgendaSourceName>()
+    const failedDeniedSources = new Set<AgendaSourceName>()
+    const failedTransientSources = new Set<AgendaSourceName>()
     const failures: unknown[] = []
 
     const results = await Promise.allSettled(
@@ -646,38 +704,64 @@ watch(
     )
     if (signal.aborted) return
 
+    let fulfilledCount = 0
     for (let i = 0; i < results.length; i++) {
       const result = results[i]!
-      if (result.status === 'rejected') {
-        const task = toFetch[i]!
-        failures.push(result.reason)
-        failedSources.add(task.source)
-        if (accessDenied(result.reason)) {
-          liveRows.delete(task.key)
+      const task = toFetch[i]!
+      if (result.status === 'fulfilled') {
+        fulfilledCount++
+        continue
+      }
+      failures.push(result.reason)
+      failedSources.add(task.source)
+      if (accessDenied(result.reason)) {
+        failedDeniedSources.add(task.source)
+        liveRows.delete(task.key)
+      } else {
+        failedTransientSources.add(task.source)
+        const cachedFallback = fallbackRows.get(task.key)
+        if (cachedFallback && !liveRows.has(task.key)) {
+          liveRows.set(task.key, cachedFallback)
         }
       }
     }
 
     const allDenied = failures.length > 0 && failures.every((reason) => accessDenied(reason))
     if (force || isRefreshOnly || isStaleComplete) {
-      if (failures.length < results.length || allDenied || isStaleComplete) {
+      if (
+        failures.length < results.length ||
+        failedDeniedSources.size > 0 ||
+        isStaleComplete ||
+        (!items.value.length && liveRows.size > 0)
+      ) {
         items.value = sliceAppointmentsToRange([...liveRows.values()].flat(), from, to)
       }
-      if (allDenied && !items.value.length) selected.value = undefined
-    } else if (allDenied && !items.value.length) {
-      selected.value = undefined
+    } else {
+      items.value = sliceAppointmentsToRange([...liveRows.values()].flat(), from, to)
     }
+    if (allDenied && !items.value.length) selected.value = undefined
 
     hydrating.value = false
     if (failures.length) {
-      status.value = allDenied ? 'denied' : 'unavailable'
-      if (failedSources.size === 1) {
-        const [failedSource] = failedSources
-        const label = sourceLabels[failedSource!]
-        message.value =
-          status.value === 'denied'
-            ? 'Kein Zugriff auf ' + label + '.'
-            : label + ' konnten nicht geladen werden.'
+      const hasDataOrSuccess = fulfilledCount > 0 || freshPairCount > 0 || items.value.length > 0
+      const failedLabel = formatSourceList(failedSources)
+      const transientLabel = formatSourceList(failedTransientSources)
+      const deniedLabel = formatSourceList(failedDeniedSources)
+      if (hasDataOrSuccess) {
+        status.value = undefined
+        loadWarningCanRetry.value = failedTransientSources.size > 0
+        if (failedDeniedSources.size && failedTransientSources.size) {
+          loadWarning.value = `${transientLabel} konnten nicht geladen werden. Kein Zugriff auf ${deniedLabel}. Vorhandene Termine bleiben sichtbar.`
+        } else if (allDenied) {
+          loadWarning.value = `Kein Zugriff auf ${deniedLabel}. Vorhandene Termine bleiben sichtbar.`
+        } else {
+          loadWarning.value = `${transientLabel} konnten nicht geladen werden. Vorhandene Termine bleiben sichtbar.`
+        }
+      } else {
+        status.value = allDenied ? 'denied' : 'unavailable'
+        message.value = allDenied
+          ? `Kein Zugriff auf ${failedLabel}.`
+          : `${failedLabel} konnten nicht geladen werden.`
       }
     } else {
       status.value = items.value.length ? undefined : 'empty'
@@ -752,6 +836,8 @@ watch(
         :status="status"
         :hydrating="hydrating"
         :message="message"
+        :warning="loadWarning"
+        :warning-can-retry="loadWarningCanRetry"
         :monthly="monthly"
         :compact="props.compact"
         :hide-list="dayPanelOpen"

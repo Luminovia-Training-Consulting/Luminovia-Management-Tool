@@ -52,9 +52,7 @@ function onUpdateOpen(value: boolean) {
         :class="cn('h-auto w-full justify-start gap-3 rounded-xl px-4 py-3.5 text-left', props.triggerClass)"
       >
         <slot name="icon" />
-        <span class="min-w-0 flex-1 wrap-anywhere"
-          ><slot name="summary">{{ props.label }}</slot></span
-        >
+        <span class="min-w-0 flex-1 wrap-anywhere"><slot name="summary">{{ props.label }}</slot></span>
         <ChevronDown
           class="shrink-0 text-muted-foreground motion-safe:transition-transform duration-200"
           :class="{ 'rotate-180': localOpen }"

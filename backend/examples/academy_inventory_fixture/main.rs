@@ -10,7 +10,6 @@ pub(crate) mod plan;
 mod quota {
     use serde_json::{Value, json};
     use std::collections::HashMap;
-    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
     /// Parse the anonymous quota fact stream emitted by the historical inventory plan.
     pub(super) fn read<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Option<Value> {
@@ -54,7 +53,7 @@ mod quota {
                 None if fields[5].is_null() => false,
                 None => fields[5].as_bool()?,
                 Some(requested) => {
-                    let timestamp = |v: &Value| OffsetDateTime::parse(v.as_str()?, &Rfc3339).ok();
+                    let timestamp = |v: &Value| super::contract::parse_rfc3339(v.as_str()?);
                     let requested = timestamp(requested)?;
                     if fields[5].is_null() {
                         if email {
@@ -123,7 +122,6 @@ mod snapshot {
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::Read;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -157,7 +155,7 @@ pub(crate) fn read() -> Option<Value> {
     {
         return None;
     }
-    let instant = |key: &str| OffsetDateTime::parse(row.get(key)?.as_str()?, &Rfc3339).ok();
+    let instant = |key: &str| contract::parse_rfc3339(row.get(key)?.as_str()?);
     let state = contract::state(
         instant("licence_starts_at")?,
         instant("licence_expires_at")?,

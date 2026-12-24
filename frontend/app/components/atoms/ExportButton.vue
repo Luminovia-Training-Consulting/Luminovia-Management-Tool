@@ -27,7 +27,15 @@ const props = withDefaults(
   defineProps<{
     format?: ExportFormat
     variant?:
-      'default' | 'secondary' | 'ghost' | 'outline' | 'destructive' | 'link' | 'tinted' | 'accent' | 'brand'
+      | 'default'
+      | 'secondary'
+      | 'ghost'
+      | 'outline'
+      | 'destructive'
+      | 'link'
+      | 'tinted'
+      | 'accent'
+      | 'brand'
     size?: 'default' | 'sm' | 'icon' | 'lg'
     shape?: 'default' | 'pill' | 'square'
     disabled?: boolean

@@ -716,10 +716,11 @@ pub(super) fn validate_rendered_images(
         if declared.contains_key(REMOVAL_AUTH_SERVICE) {
             return Err(ComposeError::new("native_only_configuration_mismatch"));
         }
-        let gw_image = declared
-            .get("api-gw")
+        let runtime_image = declared
+            .get(MAIL_RELAY_SERVICE)
+            .or_else(|| declared.get("api-gw"))
             .ok_or_else(|| ComposeError::new("native_only_configuration_mismatch"))?;
-        expected.insert(REMOVAL_AUTH_SERVICE.to_owned(), gw_image.clone());
+        expected.insert(REMOVAL_AUTH_SERVICE.to_owned(), runtime_image.clone());
     }
     if candidate != &expected {
         return Err(ComposeError::new("runtime_image_manifest_mismatch"));
@@ -1856,6 +1857,29 @@ mod tests {
                 false,
                 vec!["api-gw".to_owned(), "removal-auth".to_owned()]
             )
+        );
+
+        let relay_img = format!("gcr.io/distroless/cc-debian13:nonroot@sha256:{h2}");
+        let mut relay_declared = updated_declared.clone();
+        relay_declared.insert("mail-relay".to_owned(), relay_img.clone());
+        let mut relay_candidate = relay_declared.clone();
+        relay_candidate.insert("removal-auth".to_owned(), relay_img.clone());
+        assert_eq!(
+            validate_rendered_images(
+                &relay_declared,
+                &relay_candidate,
+                &relay_candidate,
+                false,
+                true
+            )
+            .unwrap(),
+            (false, false, vec![])
+        );
+        let mut wrong_removal = relay_candidate;
+        wrong_removal.insert("removal-auth".to_owned(), gw1);
+        assert_eq!(
+            validate_rendered_images(&relay_declared, &wrong_removal, &installed, true, true),
+            Err(ComposeError::new("runtime_image_manifest_mismatch"))
         );
     }
 

@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::academy::{
@@ -24,10 +24,10 @@ fn assert_rejects_with(res: Result<impl std::fmt::Debug, QaError>, pattern: &str
 }
 
 fn to_iso_millis(raw: &str) -> Result<String, QaError> {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
+    let ts = raw
+        .parse::<Timestamp>()
         .map_err(|e| QaError::new(format!("invalid RFC3339 timestamp '{raw}': {e}")))?;
-    let ms = (dt.unix_timestamp_nanos() / 1_000_000) as i64;
-    format_utc_millis(ms)
+    format_utc_millis(ts.as_millisecond())
 }
 
 async fn rpc_call(

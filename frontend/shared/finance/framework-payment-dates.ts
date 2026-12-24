@@ -1,12 +1,23 @@
 /** Calculate receipt dates only when the reviewer has confirmed the framework applies. */
-import { DateTime } from 'luxon'
+
+function utcCalendarDate(year: number, month: number, day: number) {
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  return date
+}
 
 function calendarDeadline(base: string, days: number) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(base) || base.startsWith('0000')) return null
+  const [year, month, day] = base.split('-').map(Number) as [number, number, number]
+  const due = utcCalendarDate(year, month, day)
+  if (due.getUTCFullYear() !== year || due.getUTCMonth() !== month - 1 || due.getUTCDate() !== day)
+    return null
   // The inputs are dates in the agreed zone, so the calendar calculation is
   // independent of machine zone, clock changes, weekends and time of receipt.
-  const due = DateTime.fromISO(base, { zone: 'UTC' }).plus({ days })
-  return due.isValid && due.year <= 9999 ? due.toISODate() : null
+  due.setUTCDate(due.getUTCDate() + days)
+  const dueYear = due.getUTCFullYear()
+  if (dueYear < 1 || dueYear > 9999) return null
+  return `${String(dueYear).padStart(4, '0')}-${String(due.getUTCMonth() + 1).padStart(2, '0')}-${String(due.getUTCDate()).padStart(2, '0')}`
 }
 
 export function frameworkPaymentDates(

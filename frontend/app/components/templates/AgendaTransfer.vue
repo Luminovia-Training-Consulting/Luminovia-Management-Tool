@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { Download } from 'lucide-vue-next'
+import { addMonths, endOfMonth, format, startOfMonth } from 'date-fns'
 import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
-import { DateTime } from 'luxon'
+import { parseCivilDate, validZone } from '../../../shared/courses/instants'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -20,9 +22,10 @@ const props = defineProps<{ day: string; zone: string }>()
 const emit = defineEmits<{ changed: [] }>()
 const client = usePortal()
 const { session } = usePortalAuth()
-const first = DateTime.fromISO(props.day, { zone: 'UTC' }).startOf('month')
-const from = ref(first.toISODate()!)
-const to = ref(first.endOf('month').toISODate()!)
+const initial = parseCivilDate(props.day)
+const first = initial ? new Date(initial.year, initial.month - 1, 1, 12) : startOfMonth(new Date())
+const from = ref(format(first, 'yyyy-MM-dd'))
+const to = ref(format(endOfMonth(first), 'yyyy-MM-dd'))
 const personal = ref(false)
 const preview = shallowRef<CalendarPreview>()
 const previewSearch = ref('')
@@ -44,12 +47,21 @@ const rangeInvalidMessage = computed(() => {
 })
 
 function setMonthPreset(offsetMonths: number) {
-  const target = DateTime.now()
-    .setZone(props.zone || 'UTC')
-    .startOf('month')
-    .plus({ months: offsetMonths })
-  from.value = target.toISODate()!
-  to.value = target.endOf('month').toISODate()!
+  const safeZone = validZone(props.zone) ? props.zone : 'UTC'
+  const parts = getDateTimeFormatter('en-US', {
+    timeZone: safeZone,
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(Date.now())
+  let year = 0
+  let month = 0
+  for (const part of parts) {
+    if (part.type === 'year') year = Number(part.value)
+    else if (part.type === 'month') month = Number(part.value)
+  }
+  const target = addMonths(new Date(year, month - 1, 1, 12), offsetMonths)
+  from.value = format(target, 'yyyy-MM-dd')
+  to.value = format(endOfMonth(target), 'yyyy-MM-dd')
   error.value = ''
 }
 

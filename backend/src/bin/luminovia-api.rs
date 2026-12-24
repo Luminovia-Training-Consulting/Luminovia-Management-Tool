@@ -14,30 +14,50 @@ mod storage;
 
 use std::{
     error::Error as _,
+    fmt::Write as _,
     future::Future,
-    net::SocketAddr,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    num::NonZeroU32,
     process::ExitCode,
-    sync::atomic::{AtomicU64, Ordering},
-    time::Duration,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
 };
 
 use axum::{
     Extension, Json, Router,
     body::{Body, HttpBody, to_bytes},
-    extract::Request,
-    http::{HeaderValue, StatusCode, header},
+    extract::{ConnectInfo, Request, State},
+    http::{Extensions, HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{any, get},
 };
+use governor::{
+    DefaultKeyedRateLimiter, Quota,
+    clock::{Clock as _, DefaultClock},
+};
 use http_body_util::LengthLimitError;
 use luminovia_backend::ErrorBody;
 use tokio::{net::TcpListener, time::timeout};
+use tower_http::{
+    compression::{CompressionLayer, CompressionLevel, Predicate},
+    request_id::{
+        MakeRequestId, PropagateRequestIdLayer, RequestId as TowerRequestId, SetRequestIdLayer,
+    },
+    timeout::TimeoutLayer,
+};
 
 const BODY_LIMIT: usize = 16 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(feature = "finance-db")]
 const IMPORT_TIMEOUT: Duration = Duration::from_secs(40);
+#[cfg(feature = "finance-db")]
+const OUTER_TIMEOUT: Duration = Duration::from_secs(42);
+#[cfg(not(feature = "finance-db"))]
+const OUTER_TIMEOUT: Duration = Duration::from_secs(12);
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(8);
 
 // IDs correlate responses within this process. They can repeat across restarts
@@ -46,6 +66,30 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy)]
 struct RequestId(u64);
+
+#[derive(Clone, Copy, Default)]
+struct SequentialRequestId;
+
+impl MakeRequestId for SequentialRequestId {
+    fn make_request_id<B>(&mut self, _request: &axum::http::Request<B>) -> Option<TowerRequestId> {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        Some(TowerRequestId::new(HeaderValue::from(id)))
+    }
+}
+
+fn request_id_from_extensions(extensions: &Extensions) -> RequestId {
+    extensions
+        .get::<TowerRequestId>()
+        .and_then(|id| id.header_value().to_str().ok())
+        .and_then(|raw| raw.parse::<u64>().ok())
+        .map(RequestId)
+        .unwrap_or_else(|| RequestId(NEXT_ID.fetch_add(1, Ordering::Relaxed)))
+}
+
+async fn strip_client_request_id(mut request: Request, next: Next) -> Response {
+    request.headers_mut().remove("x-request-id");
+    next.run(request).await
+}
 
 /// Serialize only the public code and server-generated correlation ID.
 fn api_error(status: StatusCode, code: &'static str, id: RequestId) -> Response {
@@ -332,23 +376,50 @@ fn import_deadline_is_exact_and_inside_the_proxy_window() {
     );
 }
 
-#[cfg(feature = "finance-db")]
 const GZIP_MIN_BYTES: u64 = 1024;
-#[cfg(feature = "finance-db")]
-const GZIP_BLOCKING_THRESHOLD: usize = 16_384;
-#[cfg(feature = "finance-db")]
 const MAX_GZIP_BODY: usize = 16 * 1024 * 1024;
 
-#[cfg(feature = "finance-db")]
-fn gzip_compress(input: &[u8]) -> Option<Vec<u8>> {
-    use std::io::Write as _;
-    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-    encoder.write_all(input).ok()?;
-    encoder.finish().ok()
+#[derive(Clone, Copy, Debug)]
+struct CompressionMeta {
+    breach_sensitive: bool,
+    is_head: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct SafeGzipPredicate;
+
+impl Predicate for SafeGzipPredicate {
+    fn should_compress<B>(&self, response: &axum::http::Response<B>) -> bool
+    where
+        B: HttpBody,
+    {
+        let status = response.status();
+        if status.is_informational()
+            || matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED)
+            || response.headers().contains_key(header::CONTENT_ENCODING)
+            || response.headers().contains_key(header::CONTENT_RANGE)
+            || !is_compressible_content_type(response.headers())
+        {
+            return false;
+        }
+        if response
+            .extensions()
+            .get::<CompressionMeta>()
+            .is_some_and(|meta| meta.breach_sensitive || meta.is_head)
+        {
+            return false;
+        }
+        // Exclude streaming responses (unknown upper bound) and bodies outside
+        // the safe gzip window.
+        response
+            .body()
+            .size_hint()
+            .upper()
+            .is_some_and(|n| (GZIP_MIN_BYTES..=MAX_GZIP_BODY as u64).contains(&n))
+    }
 }
 
 /// Parse an RFC 9110 quality value (`0`, `1`, `0.xxx`, `1.000`).
-#[cfg(feature = "finance-db")]
 fn parse_qvalue(input: &str) -> Option<f32> {
     if input == "0" || input == "1" {
         return input.parse().ok();
@@ -370,7 +441,6 @@ fn parse_qvalue(input: &str) -> Option<f32> {
 /// Parse an RFC 9110 `Accept-Encoding` header set for `gzip` support.
 /// Explicit `gzip`/`x-gzip` entries take precedence over `*`; a zero quality
 /// value (`q=0`) rejects compression even when `*` is present.
-#[cfg(feature = "finance-db")]
 fn accepts_gzip<'a>(values: impl IntoIterator<Item = &'a HeaderValue>) -> bool {
     let mut explicit: Option<f32> = None;
     let mut wildcard: Option<f32> = None;
@@ -441,7 +511,6 @@ fn accepts_gzip<'a>(values: impl IntoIterator<Item = &'a HeaderValue>) -> bool {
     }
 }
 
-#[cfg(feature = "finance-db")]
 fn is_breach_sensitive_path(path: &str) -> bool {
     const PREFIXES: &[&str] = &[
         "/functions/v1/human-login",
@@ -456,8 +525,7 @@ fn is_breach_sensitive_path(path: &str) -> bool {
     })
 }
 
-#[cfg(feature = "finance-db")]
-fn is_compressible_content_type(headers: &axum::http::HeaderMap) -> bool {
+fn is_compressible_content_type(headers: &HeaderMap) -> bool {
     let Some(value) = headers.get(header::CONTENT_TYPE) else {
         return false;
     };
@@ -475,8 +543,7 @@ fn is_compressible_content_type(headers: &axum::http::HeaderMap) -> bool {
         || media_type.starts_with("text/")
 }
 
-#[cfg(feature = "finance-db")]
-fn append_vary_accept_encoding(headers: &mut axum::http::HeaderMap) {
+fn append_vary_accept_encoding(headers: &mut HeaderMap) {
     let mut existing = Vec::new();
     for value in headers.get_all(header::VARY) {
         let Ok(raw) = value.to_str() else {
@@ -495,72 +562,561 @@ fn append_vary_accept_encoding(headers: &mut axum::http::HeaderMap) {
     }
 }
 
-#[cfg(feature = "finance-db")]
-async fn maybe_gzip_response(
-    response: Response,
-    method: &axum::http::Method,
-    path: &str,
-    client_accepts_gzip: bool,
-) -> Response {
-    let status = response.status();
-    if status.is_informational()
-        || matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED)
-        || response.headers().contains_key(header::CONTENT_ENCODING)
-        || is_breach_sensitive_path(path)
-        || !is_compressible_content_type(response.headers())
-    {
-        return response;
-    }
-
-    let (mut parts, body) = response.into_parts();
-    append_vary_accept_encoding(&mut parts.headers);
-
-    if !client_accepts_gzip
-        || *method == axum::http::Method::HEAD
-        || !body
-            .size_hint()
-            .upper()
-            .is_some_and(|n| n >= GZIP_MIN_BYTES && n <= MAX_GZIP_BODY as u64)
-    {
-        return Response::from_parts(parts, body);
-    }
-
-    let raw = match to_bytes(body, MAX_GZIP_BODY).await {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            return Response::builder()
-                .status(StatusCode::INTERNAL_SERVER_ERROR)
-                .body(Body::empty())
-                .unwrap_or_else(|_| Response::new(Body::empty()));
-        }
-    };
-    if (raw.len() as u64) < GZIP_MIN_BYTES {
-        return Response::from_parts(parts, Body::from(raw));
-    }
-
-    let compressed = if raw.len() >= GZIP_BLOCKING_THRESHOLD {
-        let input = raw.clone();
-        match tokio::task::spawn_blocking(move || gzip_compress(&input)).await {
-            Ok(Some(bytes)) => bytes,
-            _ => return Response::from_parts(parts, Body::from(raw)),
-        }
+/// Normalize `Accept-Encoding` before `CompressionLayer` runs so rejected
+/// encodings (`*;q=0`, `gzip;q=0, *;q=1`, malformed q-values), `HEAD`, and
+/// BREACH-sensitive paths always fall back to HTTP 200 identity instead of
+/// `tower-http`'s 406 Not Acceptable, and ensure `Vary: Accept-Encoding` is set
+/// on eligible uncompressed responses.
+async fn compression_guard(mut request: Request, next: Next) -> Response {
+    let accepts = accepts_gzip(request.headers().get_all(header::ACCEPT_ENCODING));
+    let is_head = *request.method() == axum::http::Method::HEAD;
+    let breach_sensitive = is_breach_sensitive_path(request.uri().path());
+    let normalized = if accepts && !is_head && !breach_sensitive {
+        HeaderValue::from_static("gzip")
     } else {
-        let Some(bytes) = gzip_compress(&raw) else {
-            return Response::from_parts(parts, Body::from(raw));
-        };
-        bytes
+        HeaderValue::from_static("identity")
     };
-    if compressed.len() >= raw.len() {
-        return Response::from_parts(parts, Body::from(raw));
+    request
+        .headers_mut()
+        .insert(header::ACCEPT_ENCODING, normalized);
+    request.extensions_mut().insert(CompressionMeta {
+        breach_sensitive,
+        is_head,
+    });
+    let mut response = next.run(request).await;
+    let status = response.status();
+    if !status.is_informational()
+        && !matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED)
+        && !response.headers().contains_key(header::CONTENT_ENCODING)
+        && !response.headers().contains_key(header::CONTENT_RANGE)
+        && !breach_sensitive
+        && is_compressible_content_type(response.headers())
+    {
+        append_vary_accept_encoding(response.headers_mut());
+    }
+    response
+}
+
+const DEFAULT_LOGIN_PER_MIN: u32 = 120;
+const DEFAULT_ENQUIRY_PER_MIN: u32 = 60;
+const DEFAULT_INVITE_PER_MIN: u32 = 120;
+const DEFAULT_PUBLIC_RPC_PER_MIN: u32 = 600;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RateLimitBucket {
+    Login,
+    Enquiry,
+    Invite,
+    PublicRpc,
+}
+
+fn env_flag(name: &str, default: bool) -> bool {
+    match std::env::var(name) {
+        Ok(val) => match val.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" | "yes" | "on" => true,
+            "0" | "false" | "no" | "off" => false,
+            _ => default,
+        },
+        Err(_) => default,
+    }
+}
+
+fn parse_rate_limit_env(name: &str, default: u32) -> NonZeroU32 {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .and_then(NonZeroU32::new)
+        .or_else(|| NonZeroU32::new(default))
+        .unwrap_or(NonZeroU32::MIN)
+}
+
+fn parse_optional_burst_env(name: &str) -> Option<NonZeroU32> {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .and_then(NonZeroU32::new)
+}
+
+fn build_quota(per_min: NonZeroU32, burst: Option<NonZeroU32>) -> Quota {
+    let quota = Quota::per_minute(per_min);
+    match burst {
+        Some(max_burst) => quota.allow_burst(max_burst),
+        None => quota,
+    }
+}
+
+struct RateLimiters {
+    enabled: bool,
+    trust_proxy: bool,
+    login: DefaultKeyedRateLimiter<IpAddr>,
+    enquiry: DefaultKeyedRateLimiter<IpAddr>,
+    invite: DefaultKeyedRateLimiter<IpAddr>,
+    public_rpc: DefaultKeyedRateLimiter<IpAddr>,
+    checks: AtomicU64,
+}
+
+impl RateLimiters {
+    fn from_env() -> Self {
+        let login = build_quota(
+            parse_rate_limit_env("PORTAL_RATE_LIMIT_LOGIN_PER_MIN", DEFAULT_LOGIN_PER_MIN),
+            parse_optional_burst_env("PORTAL_RATE_LIMIT_LOGIN_BURST"),
+        );
+        let enquiry = build_quota(
+            parse_rate_limit_env("PORTAL_RATE_LIMIT_ENQUIRY_PER_MIN", DEFAULT_ENQUIRY_PER_MIN),
+            parse_optional_burst_env("PORTAL_RATE_LIMIT_ENQUIRY_BURST"),
+        );
+        let invite = build_quota(
+            parse_rate_limit_env("PORTAL_RATE_LIMIT_INVITE_PER_MIN", DEFAULT_INVITE_PER_MIN),
+            parse_optional_burst_env("PORTAL_RATE_LIMIT_INVITE_BURST"),
+        );
+        let public_rpc = build_quota(
+            parse_rate_limit_env(
+                "PORTAL_RATE_LIMIT_PUBLIC_RPC_PER_MIN",
+                DEFAULT_PUBLIC_RPC_PER_MIN,
+            ),
+            parse_optional_burst_env("PORTAL_RATE_LIMIT_PUBLIC_RPC_BURST"),
+        );
+        Self {
+            enabled: env_flag("PORTAL_RATE_LIMIT_ENABLED", true),
+            trust_proxy: env_flag("PORTAL_RATE_LIMIT_TRUST_PROXY", false),
+            login: DefaultKeyedRateLimiter::keyed(login),
+            enquiry: DefaultKeyedRateLimiter::keyed(enquiry),
+            invite: DefaultKeyedRateLimiter::keyed(invite),
+            public_rpc: DefaultKeyedRateLimiter::keyed(public_rpc),
+            checks: AtomicU64::new(0),
+        }
     }
 
-    parts
-        .headers
-        .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
-    parts
-        .headers
-        .insert(header::CONTENT_LENGTH, HeaderValue::from(compressed.len()));
-    Response::from_parts(parts, Body::from(compressed))
+    #[cfg(test)]
+    fn with_quotas(
+        login: Quota,
+        enquiry: Quota,
+        invite: Quota,
+        public_rpc: Quota,
+        trust_proxy: bool,
+    ) -> Self {
+        Self {
+            enabled: true,
+            trust_proxy,
+            login: DefaultKeyedRateLimiter::keyed(login),
+            enquiry: DefaultKeyedRateLimiter::keyed(enquiry),
+            invite: DefaultKeyedRateLimiter::keyed(invite),
+            public_rpc: DefaultKeyedRateLimiter::keyed(public_rpc),
+            checks: AtomicU64::new(0),
+        }
+    }
+
+    fn limiter(&self, bucket: RateLimitBucket) -> &DefaultKeyedRateLimiter<IpAddr> {
+        match bucket {
+            RateLimitBucket::Login => &self.login,
+            RateLimitBucket::Enquiry => &self.enquiry,
+            RateLimitBucket::Invite => &self.invite,
+            RateLimitBucket::PublicRpc => &self.public_rpc,
+        }
+    }
+
+    fn check(&self, bucket: RateLimitBucket, key: IpAddr) -> Result<(), u64> {
+        if !self.enabled {
+            return Ok(());
+        }
+        let checks = self.checks.fetch_add(1, Ordering::Relaxed);
+        if checks > 0 && checks & 0xfff == 0 {
+            self.login.retain_recent();
+            self.login.shrink_to_fit();
+            self.enquiry.retain_recent();
+            self.enquiry.shrink_to_fit();
+            self.invite.retain_recent();
+            self.invite.shrink_to_fit();
+            self.public_rpc.retain_recent();
+            self.public_rpc.shrink_to_fit();
+        }
+        match self.limiter(bucket).check_key(&key) {
+            Ok(()) => Ok(()),
+            Err(not_until) => {
+                let wait = not_until.wait_time_from(DefaultClock::default().now());
+                let secs = wait
+                    .as_secs()
+                    .saturating_add(u64::from(wait.subsec_nanos() > 0))
+                    .max(1);
+                Err(secs)
+            }
+        }
+    }
+}
+
+fn path_matches_prefix(path: &str, prefix: &str) -> bool {
+    path == prefix
+        || path
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+fn classify_rate_limit(path: &str) -> Option<RateLimitBucket> {
+    if path_matches_prefix(path, "/functions/v1/human-login")
+        || path_matches_prefix(path, "/functions/v1/accounts/v1/sessions")
+    {
+        return Some(RateLimitBucket::Login);
+    }
+    if path_matches_prefix(path, "/functions/v1/website-enquiry") {
+        return Some(RateLimitBucket::Enquiry);
+    }
+    if path == "/functions/v1/invite"
+        || path.starts_with("/functions/v1/invite/")
+        || path.starts_with("/functions/v1/invite-")
+        || matches!(
+            path,
+            "/rest/v1/rpc/reserve_invitation"
+                | "/rest/v1/rpc/reserve_account_invitation"
+                | "/rest/v1/rpc/reserve_academy_account"
+                | "/rest/v1/rpc/reserve_company_participant_invitation"
+                | "/rest/v1/rpc/reserve_class_participant_invitation"
+                | "/rest/v1/rpc/reserve_invitation_delivery_retry"
+                | "/rest/v1/rpc/academy_reserve_invitation_delivery_retry"
+                | "/rest/v1/rpc/reserve_account_creation"
+                | "/rest/v1/rpc/reserve_participant_account_creation"
+        )
+    {
+        return Some(RateLimitBucket::Invite);
+    }
+    if matches!(
+        path,
+        "/rest/v1/rpc/academy_public_brand_links"
+            | "/rest/v1/rpc/academy_public_branding"
+            | "/rest/v1/rpc/academy_public_logo"
+            | "/rest/v1/rpc/academy_pwa_icon"
+            | "/rest/v1/rpc/academy_pwa_manifest"
+            | "/rest/v1/rpc/read_academy_pwa_icon"
+            | "/rest/v1/rpc/installation_capabilities"
+            | "/functions/v1/files"
+            | "/functions/v1/accounts/openapi.json"
+            | "/functions/v1/calendar-feed"
+    ) || path.starts_with("/functions/v1/portal-api/public/")
+    {
+        return Some(RateLimitBucket::PublicRpc);
+    }
+    None
+}
+
+fn parse_single_ip_header(headers: &HeaderMap, name: &str) -> Option<IpAddr> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?;
+    if values.next().is_some() {
+        return None;
+    }
+    value.to_str().ok()?.trim().parse::<IpAddr>().ok()
+}
+
+fn parse_rightmost_forwarded_for(headers: &HeaderMap) -> Option<IpAddr> {
+    headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .rev()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|raw| raw.split(',').rev())
+        .find_map(|entry| entry.trim().parse::<IpAddr>().ok())
+}
+
+fn extract_client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> IpAddr {
+    let peer_ip = peer.map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |addr| {
+        addr.ip().to_canonical()
+    });
+    if trust_proxy
+        && peer.is_some_and(|addr| addr.ip().to_canonical().is_loopback())
+        && let Some(ip) = parse_single_ip_header(headers, "cf-connecting-ip")
+            .or_else(|| parse_single_ip_header(headers, "x-real-ip"))
+            .or_else(|| parse_rightmost_forwarded_for(headers))
+    {
+        return ip.to_canonical();
+    }
+    peer_ip
+}
+
+async fn rate_limit_middleware(
+    State((limiters, metrics)): State<(Arc<RateLimiters>, Arc<Metrics>)>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let Some(bucket) = classify_rate_limit(request.uri().path()) else {
+        return next.run(request).await;
+    };
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0);
+    let client_ip = extract_client_ip(request.headers(), peer, limiters.trust_proxy);
+    match limiters.check(bucket, client_ip) {
+        Ok(()) => next.run(request).await,
+        Err(retry_after_secs) => {
+            metrics.record_rate_limit_rejection(bucket);
+            let id = request_id_from_extensions(request.extensions());
+            let mut response = api_error(StatusCode::TOO_MANY_REQUESTS, "rate_limited", id);
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(retry_after_secs));
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+    }
+}
+
+const LATENCY_BUCKETS_US: [u64; 11] = [
+    5_000, 10_000, 25_000, 50_000, 100_000, 300_000, 500_000, 1_000_000, 2_500_000, 5_000_000,
+    10_000_000,
+];
+const LATENCY_BUCKET_LABELS: [&str; 11] = [
+    "0.005", "0.01", "0.025", "0.05", "0.1", "0.3", "0.5", "1", "2.5", "5", "10",
+];
+
+#[derive(Default)]
+struct Metrics {
+    status_2xx: AtomicU64,
+    status_3xx: AtomicU64,
+    status_4xx: AtomicU64,
+    status_5xx: AtomicU64,
+    status_other: AtomicU64,
+    in_flight: AtomicU64,
+    slow_requests_total: AtomicU64,
+    latency_buckets: [AtomicU64; 12],
+    latency_sum_us: AtomicU64,
+    latency_count: AtomicU64,
+    rate_limit_login: AtomicU64,
+    rate_limit_enquiry: AtomicU64,
+    rate_limit_invite: AtomicU64,
+    rate_limit_public_rpc: AtomicU64,
+    #[cfg(feature = "finance-db")]
+    pool_repository: std::sync::OnceLock<luminovia_backend::invoice_repository::InvoiceRepository>,
+}
+
+impl Metrics {
+    #[cfg(feature = "finance-db")]
+    fn attach_repository(
+        &self,
+        repository: luminovia_backend::invoice_repository::InvoiceRepository,
+    ) {
+        let _ = self.pool_repository.set(repository);
+    }
+
+    fn pool_metrics_snapshot(&self) -> Option<(u32, u32, u64)> {
+        #[cfg(feature = "finance-db")]
+        {
+            self.pool_repository.get().map(|repository| {
+                let stats = repository.pool_stats().reader;
+                let idle = u32::try_from(stats.num_idle).unwrap_or(u32::MAX);
+                (stats.size, idle, 0)
+            })
+        }
+        #[cfg(not(feature = "finance-db"))]
+        {
+            None
+        }
+    }
+
+    fn record_response(&self, status: StatusCode, elapsed: Duration) {
+        match status.as_u16() {
+            200..=299 => self.status_2xx.fetch_add(1, Ordering::Relaxed),
+            300..=399 => self.status_3xx.fetch_add(1, Ordering::Relaxed),
+            400..=499 => self.status_4xx.fetch_add(1, Ordering::Relaxed),
+            500..=599 => self.status_5xx.fetch_add(1, Ordering::Relaxed),
+            _ => self.status_other.fetch_add(1, Ordering::Relaxed),
+        };
+        let elapsed_us = u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX);
+        if elapsed_us >= api_log::SLOW_REQUEST_MS.saturating_mul(1000) {
+            self.slow_requests_total.fetch_add(1, Ordering::Relaxed);
+        }
+        self.latency_sum_us.fetch_add(elapsed_us, Ordering::Relaxed);
+        self.latency_count.fetch_add(1, Ordering::Relaxed);
+        let idx = LATENCY_BUCKETS_US
+            .iter()
+            .position(|&bound_us| elapsed_us <= bound_us)
+            .unwrap_or(LATENCY_BUCKETS_US.len());
+        self.latency_buckets[idx].fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn record_rate_limit_rejection(&self, bucket: RateLimitBucket) {
+        let counter = match bucket {
+            RateLimitBucket::Login => &self.rate_limit_login,
+            RateLimitBucket::Enquiry => &self.rate_limit_enquiry,
+            RateLimitBucket::Invite => &self.rate_limit_invite,
+            RateLimitBucket::PublicRpc => &self.rate_limit_public_rpc,
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn render_prometheus(&self, pool: Option<(u32, u32, u64)>) -> String {
+        let mut out = String::with_capacity(1536);
+        let _ = writeln!(
+            out,
+            "# HELP luminovia_http_requests_total Total completed HTTP requests by status class."
+        );
+        let _ = writeln!(out, "# TYPE luminovia_http_requests_total counter");
+        for (class, counter) in [
+            ("2xx", &self.status_2xx),
+            ("3xx", &self.status_3xx),
+            ("4xx", &self.status_4xx),
+            ("5xx", &self.status_5xx),
+            ("other", &self.status_other),
+        ] {
+            let _ = writeln!(
+                out,
+                "luminovia_http_requests_total{{status_class=\"{class}\"}} {}",
+                counter.load(Ordering::Relaxed)
+            );
+        }
+        let _ = writeln!(
+            out,
+            "# HELP luminovia_http_requests_in_flight Current in-flight HTTP requests."
+        );
+        let _ = writeln!(out, "# TYPE luminovia_http_requests_in_flight gauge");
+        let _ = writeln!(
+            out,
+            "luminovia_http_requests_in_flight {}",
+            self.in_flight.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(
+            out,
+            "# HELP luminovia_http_slow_requests_total HTTP requests taking at least {}ms.",
+            api_log::SLOW_REQUEST_MS
+        );
+        let _ = writeln!(out, "# TYPE luminovia_http_slow_requests_total counter");
+        let _ = writeln!(
+            out,
+            "luminovia_http_slow_requests_total {}",
+            self.slow_requests_total.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(
+            out,
+            "# HELP luminovia_http_request_duration_seconds HTTP request duration histogram."
+        );
+        let _ = writeln!(
+            out,
+            "# TYPE luminovia_http_request_duration_seconds histogram"
+        );
+        let mut cumulative: u64 = 0;
+        for (idx, label) in LATENCY_BUCKET_LABELS.iter().enumerate() {
+            cumulative =
+                cumulative.saturating_add(self.latency_buckets[idx].load(Ordering::Relaxed));
+            let _ = writeln!(
+                out,
+                "luminovia_http_request_duration_seconds_bucket{{le=\"{label}\"}} {cumulative}"
+            );
+        }
+        cumulative = cumulative
+            .saturating_add(self.latency_buckets[LATENCY_BUCKETS_US.len()].load(Ordering::Relaxed));
+        let _ = writeln!(
+            out,
+            "luminovia_http_request_duration_seconds_bucket{{le=\"+Inf\"}} {cumulative}"
+        );
+        let sum_secs = self.latency_sum_us.load(Ordering::Relaxed) as f64 / 1_000_000.0;
+        let _ = writeln!(
+            out,
+            "luminovia_http_request_duration_seconds_sum {sum_secs:.6}"
+        );
+        let _ = writeln!(
+            out,
+            "luminovia_http_request_duration_seconds_count {}",
+            self.latency_count.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(
+            out,
+            "# HELP luminovia_http_rate_limit_rejections_total Requests rejected with HTTP 429 by bucket."
+        );
+        let _ = writeln!(
+            out,
+            "# TYPE luminovia_http_rate_limit_rejections_total counter"
+        );
+        for (bucket, counter) in [
+            ("login", &self.rate_limit_login),
+            ("enquiry", &self.rate_limit_enquiry),
+            ("invite", &self.rate_limit_invite),
+            ("public_rpc", &self.rate_limit_public_rpc),
+        ] {
+            let _ = writeln!(
+                out,
+                "luminovia_http_rate_limit_rejections_total{{bucket=\"{bucket}\"}} {}",
+                counter.load(Ordering::Relaxed)
+            );
+        }
+        if let Some((size, idle, wait_ms)) = pool {
+            let _ = writeln!(
+                out,
+                "# HELP luminovia_db_pool_size Total connections currently held by the primary DB pool."
+            );
+            let _ = writeln!(out, "# TYPE luminovia_db_pool_size gauge");
+            let _ = writeln!(out, "luminovia_db_pool_size {size}");
+            let _ = writeln!(
+                out,
+                "# HELP luminovia_db_pool_idle Idle connections currently available in the primary DB pool."
+            );
+            let _ = writeln!(out, "# TYPE luminovia_db_pool_idle gauge");
+            let _ = writeln!(out, "luminovia_db_pool_idle {idle}");
+            let _ = writeln!(
+                out,
+                "# HELP luminovia_db_pool_acquire_wait_ms Observed DB pool acquire wait time in milliseconds."
+            );
+            let _ = writeln!(out, "# TYPE luminovia_db_pool_acquire_wait_ms gauge");
+            let _ = writeln!(out, "luminovia_db_pool_acquire_wait_ms {wait_ms}");
+        }
+        out
+    }
+}
+
+struct InFlightGuard(Arc<Metrics>);
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.0.in_flight.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+async fn metrics_middleware(
+    State(metrics): State<Arc<Metrics>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    metrics.in_flight.fetch_add(1, Ordering::Relaxed);
+    let _guard = InFlightGuard(Arc::clone(&metrics));
+    let start = Instant::now();
+    let response = next.run(request).await;
+    metrics.record_response(response.status(), start.elapsed());
+    response
+}
+
+fn has_proxy_forwarding_headers(headers: &HeaderMap) -> bool {
+    [
+        "x-forwarded-for",
+        "forwarded",
+        "x-real-ip",
+        "cf-connecting-ip",
+    ]
+    .iter()
+    .any(|name| headers.contains_key(*name))
+}
+
+async fn metrics_handler(State(metrics): State<Arc<Metrics>>, request: Request) -> Response {
+    let id = request
+        .extensions()
+        .get::<RequestId>()
+        .copied()
+        .unwrap_or_else(|| request_id_from_extensions(request.extensions()));
+    let is_loopback = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|info| info.0.ip().to_canonical().is_loopback());
+    if !is_loopback || has_proxy_forwarding_headers(request.headers()) {
+        return api_error(StatusCode::FORBIDDEN, "forbidden", id);
+    }
+    let body = metrics.render_prometheus(metrics.pool_metrics_snapshot());
+    let mut response = (StatusCode::OK, body).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"),
+    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 /// Apply correlation and the deadline to every request admitted by the router.
@@ -570,16 +1126,9 @@ async fn transport(mut request: Request, next: Next) -> Response {
         .extensions()
         .get::<axum::extract::MatchedPath>()
         .cloned();
-    let id = RequestId(NEXT_ID.fetch_add(1, Ordering::Relaxed));
-    request.headers_mut().remove("x-request-id");
+    let compression_meta = request.extensions().get::<CompressionMeta>().copied();
+    let id = request_id_from_extensions(request.extensions());
     request.extensions_mut().insert(id);
-
-    #[cfg(feature = "finance-db")]
-    let (method, path, client_accepts_gzip) = (
-        request.method().clone(),
-        request.uri().path().to_owned(),
-        accepts_gzip(request.headers().get_all(header::ACCEPT_ENCODING)),
-    );
 
     let budget = request_budget(request.uri().path(), request.method());
     let mut response = match timeout(budget, bounded_request(request, next, id)).await {
@@ -593,9 +1142,8 @@ async fn transport(mut request: Request, next: Next) -> Response {
         .headers_mut()
         .entry(header::CACHE_CONTROL)
         .or_insert(HeaderValue::from_static("no-store"));
-    #[cfg(feature = "finance-db")]
-    {
-        response = maybe_gzip_response(response, &method, &path, client_accepts_gzip).await;
+    if let Some(meta) = compression_meta {
+        response.extensions_mut().insert(meta);
     }
     if let Some(route) = route {
         response.extensions_mut().insert(route);
@@ -603,15 +1151,70 @@ async fn transport(mut request: Request, next: Next) -> Response {
     response
 }
 
-/// Place the Tower-backed Axum middleware around the route and both fallbacks.
-fn router(application: Router) -> Router {
+/// Assemble the core router, transport deadline, safe gzip compression, and
+/// both structured fallbacks.
+fn core_router(application: Router, metrics: Arc<Metrics>) -> Router {
+    let metrics_router = Router::new()
+        .route("/metrics", get(metrics_handler).head(metrics_handler))
+        .with_state(metrics);
     Router::new()
         .route("/health/live", get(live).head(live))
         .route("/functions/v1/human-recovery", any(email_recovery_required))
+        .merge(metrics_router)
         .merge(application)
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn(transport))
+        .layer(
+            CompressionLayer::new()
+                .no_deflate()
+                .no_br()
+                .no_zstd()
+                .gzip(true)
+                .quality(CompressionLevel::Fastest)
+                .compress_when(SafeGzipPredicate),
+        )
+        .layer(middleware::from_fn(compression_guard))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            OUTER_TIMEOUT,
+        ))
+}
+
+/// Wrap the router (and optional portal ingress) with rate limiting,
+/// server-owned request IDs, and Prometheus request metrics.
+fn edge_layers(app: Router, metrics: Arc<Metrics>, rate_limiters: Arc<RateLimiters>) -> Router {
+    app.layer(middleware::from_fn_with_state(
+        (rate_limiters, Arc::clone(&metrics)),
+        rate_limit_middleware,
+    ))
+    .layer(PropagateRequestIdLayer::x_request_id())
+    .layer(SetRequestIdLayer::x_request_id(SequentialRequestId))
+    .layer(middleware::from_fn(strip_client_request_id))
+    .layer(middleware::from_fn_with_state(metrics, metrics_middleware))
+}
+
+#[cfg(test)]
+fn router_with_state(
+    application: Router,
+    metrics: Arc<Metrics>,
+    rate_limiters: Arc<RateLimiters>,
+) -> Router {
+    edge_layers(
+        core_router(application, Arc::clone(&metrics)),
+        metrics,
+        rate_limiters,
+    )
+}
+
+/// Place the Tower-backed Axum middleware around the route and both fallbacks.
+#[cfg(test)]
+fn router(application: Router) -> Router {
+    router_with_state(
+        application,
+        Arc::new(Metrics::default()),
+        Arc::new(RateLimiters::from_env()),
+    )
 }
 
 /// Operator configuration requires a numeric loopback socket and nonzero port.
@@ -651,75 +1254,29 @@ fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
     }
 }
 
-/// Own the serving future through shutdown. Start the drain budget only after
-/// the stop signal. On expiry, returning from main drops the dedicated runtime
-/// and its remaining asynchronous connection tasks.
-#[cfg(feature = "finance-db")]
+/// Own the serving future through shutdown via `axum::serve`, setting
+/// `TCP_NODELAY` on every accepted socket and publishing peer `ConnectInfo`.
+/// Start the drain budget only after the stop signal.
 async fn serve(
     listener: TcpListener,
     app: Router,
     stop: impl Future<Output = ()>,
 ) -> Result<(), &'static str> {
-    let (trigger, shutdown) = tokio::sync::watch::channel(false);
-    let mut tasks = tokio::task::JoinSet::new();
-    tokio::pin!(stop);
+    use axum::serve::ListenerExt as _;
 
-    loop {
-        tokio::select! {
-            biased;
-            _ = &mut stop => break,
-            Some(_) = tasks.join_next(), if !tasks.is_empty() => {},
-            accepted = listener.accept() => {
-                let (stream, _) = accepted.map_err(|_| "HTTP server failed")?;
-                let _ = stream.set_nodelay(true);
-                let mut rx = shutdown.clone();
-                let service = hyper_util::service::TowerToHyperService::new(app.clone());
-                tasks.spawn(async move {
-                    let conn = hyper::server::conn::http1::Builder::new()
-                        .keep_alive(true)
-                        .timer(hyper_util::rt::TokioTimer::new())
-                        .header_read_timeout(Duration::from_secs(10))
-                        .serve_connection(hyper_util::rt::TokioIo::new(stream), service);
-                    tokio::pin!(conn);
-                    tokio::select! {
-                        biased;
-                        _ = rx.changed() => {
-                            conn.as_mut().graceful_shutdown();
-                            let _ = conn.await;
-                        }
-                        _ = &mut conn => {}
-                    }
-                });
-            }
-        }
-    }
-
-    drop(listener);
-    let _ = trigger.send(true);
-    timeout(DRAIN_TIMEOUT, async move {
-        while tasks.join_next().await.is_some() {}
-    })
-    .await
-    .map_err(|_| "HTTP shutdown exceeded the drain deadline")?;
-    Ok(())
-}
-
-/// Own the serving future through shutdown. Start the drain budget only after
-/// the stop signal. On expiry, returning from main drops the dedicated runtime
-/// and its remaining asynchronous connection tasks.
-#[cfg(not(feature = "finance-db"))]
-async fn serve(
-    listener: TcpListener,
-    app: Router,
-    stop: impl Future<Output = ()>,
-) -> Result<(), &'static str> {
+    let listener = listener.tap_io(|stream| {
+        let _ = stream.set_nodelay(true);
+    });
     let (trigger, shutdown) = tokio::sync::oneshot::channel::<()>();
     let server = async move {
-        axum::serve(listener, app)
-            .with_graceful_shutdown(async {
-                let _ = shutdown.await;
-            })
-            .await
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async {
+            let _ = shutdown.await;
+        })
+        .await
     };
     tokio::pin!(server);
 
@@ -739,6 +1296,7 @@ async fn serve(
 /// Validate configuration and start the listener. All diagnostics are fixed
 /// strings so configuration values and internal errors stay out of logs.
 async fn run() -> Result<(), &'static str> {
+    api_log::init_tracing();
     let bind = std::env::var("LUMINOVIA_API_BIND")
         .map_err(|_| "Set LUMINOVIA_API_BIND to an explicit loopback socket address")?;
     let address = parse_bind(&bind)?;
@@ -758,13 +1316,18 @@ async fn run() -> Result<(), &'static str> {
     let listener = TcpListener::bind(address)
         .await
         .map_err(|_| "Could not bind the HTTP listener")?;
-    let app = router(application);
+    let metrics = Arc::new(Metrics::default());
+    #[cfg(feature = "finance-db")]
+    if let Some(ref repo) = repository {
+        metrics.attach_repository(repo.clone());
+    }
+    let rate_limiters = Arc::new(RateLimiters::from_env());
+    let app = core_router(application, Arc::clone(&metrics));
     #[cfg(feature = "finance-db")]
     let app = finance::portal::configured(app, repository)?;
-    let (app, drained) = api_log::attach(app)?;
-    let result = serve(listener, app, signal).await;
-    let _ = drained.recv_timeout(Duration::from_millis(500));
-    result
+    let app = edge_layers(app, metrics, rate_limiters);
+    let app = api_log::attach(app);
+    serve(listener, app, signal).await
 }
 
 /// Report startup or drain failure through the process exit status.
@@ -1094,6 +1657,26 @@ mod tests {
             signal.await.expect("test sends a shutdown signal");
         }));
 
+        fn decode_chunked(mut input: &[u8]) -> Vec<u8> {
+            let mut out = Vec::new();
+            loop {
+                let line_end = input
+                    .windows(2)
+                    .position(|w| w == b"\r\n")
+                    .expect("chunk size CRLF");
+                let size_str = std::str::from_utf8(&input[..line_end]).unwrap();
+                let size_hex = size_str.split(';').next().unwrap().trim();
+                let size = usize::from_str_radix(size_hex, 16).unwrap();
+                input = &input[line_end + 2..];
+                if size == 0 {
+                    break;
+                }
+                out.extend_from_slice(&input[..size]);
+                input = &input[size + 2..];
+            }
+            out
+        }
+
         async fn exchange_bytes(address: SocketAddr, request: &[u8]) -> (String, Vec<u8>) {
             timeout(Duration::from_secs(10), async {
                 let mut socket = TcpStream::connect(address).await.unwrap();
@@ -1105,7 +1688,14 @@ mod tests {
                     .position(|w| w == b"\r\n\r\n")
                     .expect("header terminator");
                 let headers = String::from_utf8(response[..split].to_vec()).unwrap();
-                let body = response[split + 4..].to_vec();
+                let raw_body = &response[split + 4..];
+                let body = if optional_header(&headers, "transfer-encoding")
+                    .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"))
+                {
+                    decode_chunked(raw_body)
+                } else {
+                    raw_body.to_vec()
+                };
                 (headers, body)
             })
             .await
@@ -1117,6 +1707,15 @@ mod tests {
                 .lines()
                 .filter_map(|line| line.split_once(':'))
                 .find_map(|(key, value)| key.eq_ignore_ascii_case(name).then(|| value.trim()))
+        }
+
+        fn has_vary_accept_encoding(headers: &str) -> bool {
+            headers
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .filter(|(key, _)| key.eq_ignore_ascii_case("vary"))
+                .flat_map(|(_, value)| value.split(','))
+                .any(|token| token.trim().eq_ignore_ascii_case("accept-encoding"))
         }
 
         // (a) >1 KiB JSON with Accept-Encoding: gzip compresses cleanly.
@@ -1131,15 +1730,16 @@ mod tests {
                 Some("gzip"),
                 "{encoding}"
             );
-            assert_eq!(
-                optional_header(&headers, "vary"),
-                Some("Accept-Encoding"),
-                "{encoding}"
-            );
+            assert!(has_vary_accept_encoding(&headers), "{encoding}: {headers}");
             assert_eq!(
                 optional_header(&headers, "content-length"),
-                Some(body.len().to_string().as_str()),
+                None,
                 "{encoding}"
+            );
+            assert!(
+                optional_header(&headers, "transfer-encoding")
+                    .is_some_and(|v| v.to_ascii_lowercase().contains("chunked")),
+                "{encoding}: {headers}"
             );
             let mut decoded = Vec::new();
             flate2::read::GzDecoder::new(body.as_slice())
@@ -1157,7 +1757,7 @@ mod tests {
         .await;
         assert!(headers.starts_with("HTTP/1.1 200 "));
         assert_eq!(optional_header(&headers, "content-encoding"), None);
-        assert_eq!(optional_header(&headers, "vary"), Some("Accept-Encoding"));
+        assert!(has_vary_accept_encoding(&headers), "{headers}");
         assert_eq!(body, serde_json::to_vec(&json!({ "ok": true })).unwrap());
 
         for encoding in [
@@ -1177,11 +1777,7 @@ mod tests {
                 None,
                 "{encoding}"
             );
-            assert_eq!(
-                optional_header(&headers, "vary"),
-                Some("Accept-Encoding"),
-                "{encoding}"
-            );
+            assert!(has_vary_accept_encoding(&headers), "{encoding}: {headers}");
             assert_eq!(body, large_bytes, "{encoding}");
         }
 
@@ -1193,7 +1789,7 @@ mod tests {
         .await;
         assert!(headers.starts_with("HTTP/1.1 200 "));
         assert_eq!(optional_header(&headers, "content-encoding"), None);
-        assert_eq!(optional_header(&headers, "vary"), Some("Accept-Encoding"));
+        assert!(has_vary_accept_encoding(&headers), "{headers}");
         assert!(body.is_empty());
 
         // (d) Sensitive auth/recovery endpoints stay uncompressed (BREACH mitigation).
@@ -1213,7 +1809,7 @@ mod tests {
         .await;
         assert!(headers.starts_with("HTTP/1.1 410 "));
         assert_eq!(optional_header(&headers, "content-encoding"), None);
-        assert_eq!(optional_header(&headers, "vary"), Some("Accept-Encoding"));
+        assert!(has_vary_accept_encoding(&headers), "{headers}");
         assert_eq!(body, br#"{"error":"email_recovery_required"}"#);
 
         let (headers, body) = exchange_bytes(
@@ -1246,7 +1842,7 @@ mod tests {
         assert_eq!(body.len(), 2048);
 
         // Verify Vary deduplication and preservation, plus q-value edge cases.
-        let mut vary_headers = axum::http::HeaderMap::new();
+        let mut vary_headers = HeaderMap::new();
         vary_headers.insert(header::VARY, HeaderValue::from_static("Origin"));
         append_vary_accept_encoding(&mut vary_headers);
         assert_eq!(
@@ -1271,36 +1867,290 @@ mod tests {
         server.await.unwrap().unwrap();
     }
 
-    #[cfg(feature = "finance-db")]
-    #[tokio::test]
-    async fn gzip_offloads_payloads_at_or_above_blocking_threshold() {
-        use std::io::Read as _;
-
-        let raw = serde_json::to_vec(&serde_json::json!({
-            "items": vec!["luminovia-blocking-threshold-entry"; 600]
-        }))
-        .unwrap();
-        assert!(raw.len() >= GZIP_BLOCKING_THRESHOLD);
-
-        let response = Response::builder()
+    #[test]
+    fn safe_gzip_predicate_excludes_streaming_head_breach_and_oversized_responses() {
+        let predicate = SafeGzipPredicate;
+        let ok_body = vec![b'a'; GZIP_MIN_BYTES as usize];
+        let eligible = Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(raw.clone()))
+            .body(Body::from(ok_body.clone()))
             .unwrap();
-        let compressed =
-            maybe_gzip_response(response, &axum::http::Method::GET, "/api/huge", true).await;
-        assert_eq!(
-            compressed.headers().get(header::CONTENT_ENCODING),
-            Some(&HeaderValue::from_static("gzip"))
+        assert!(predicate.should_compress(&eligible));
+
+        let too_small = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(vec![b'a'; GZIP_MIN_BYTES as usize - 1]))
+            .unwrap();
+        assert!(!predicate.should_compress(&too_small));
+
+        let too_large = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(vec![b'a'; MAX_GZIP_BODY + 1]))
+            .unwrap();
+        assert!(!predicate.should_compress(&too_large));
+
+        struct UnboundedBody;
+        impl axum::body::HttpBody for UnboundedBody {
+            type Data = axum::body::Bytes;
+            type Error = std::convert::Infallible;
+            fn poll_frame(
+                self: std::pin::Pin<&mut Self>,
+                _cx: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>>
+            {
+                std::task::Poll::Ready(None)
+            }
+            fn size_hint(&self) -> http_body::SizeHint {
+                http_body::SizeHint::default()
+            }
+        }
+        let streaming = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::new(UnboundedBody))
+            .unwrap();
+        assert!(!predicate.should_compress(&streaming));
+
+        let mut breach = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(ok_body.clone()))
+            .unwrap();
+        breach.extensions_mut().insert(CompressionMeta {
+            breach_sensitive: true,
+            is_head: false,
+        });
+        assert!(!predicate.should_compress(&breach));
+
+        let mut head = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(ok_body.clone()))
+            .unwrap();
+        head.extensions_mut().insert(CompressionMeta {
+            breach_sensitive: false,
+            is_head: true,
+        });
+        assert!(!predicate.should_compress(&head));
+
+        for (status, content_type, extra_header) in [
+            (StatusCode::NO_CONTENT, "application/json", None),
+            (StatusCode::NOT_MODIFIED, "application/json", None),
+            (StatusCode::OK, "application/octet-stream", None),
+            (
+                StatusCode::OK,
+                "application/json",
+                Some((header::CONTENT_ENCODING, "br")),
+            ),
+            (
+                StatusCode::PARTIAL_CONTENT,
+                "application/json",
+                Some((header::CONTENT_RANGE, "bytes 0-1023/2048")),
+            ),
+        ] {
+            let mut builder = Response::builder()
+                .status(status)
+                .header(header::CONTENT_TYPE, content_type);
+            if let Some((name, value)) = extra_header {
+                builder = builder.header(name, value);
+            }
+            let response = builder.body(Body::from(ok_body.clone())).unwrap();
+            assert!(!predicate.should_compress(&response));
+        }
+    }
+
+    #[tokio::test]
+    async fn rate_limiter_enforces_quota_and_sets_retry_after_on_sensitive_routes() {
+        use axum::routing::post;
+
+        let one = Quota::per_minute(NonZeroU32::MIN);
+        let metrics = Arc::new(Metrics::default());
+        let limiters = Arc::new(RateLimiters::with_quotas(one, one, one, one, false));
+        let app = router_with_state(
+            Router::new()
+                .route("/functions/v1/human-login", post(|| async { "ok" }))
+                .route("/functions/v1/website-enquiry", post(|| async { "ok" }))
+                .route("/functions/v1/invite-lecturer", post(|| async { "ok" }))
+                .route(
+                    "/rest/v1/rpc/academy_public_branding",
+                    get(|| async { "ok" }),
+                ),
+            Arc::clone(&metrics),
+            limiters,
         );
-        let body = to_bytes(compressed.into_body(), MAX_GZIP_BODY)
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, signal) = oneshot::channel();
+        let server = tokio::spawn(serve(listener, app, async {
+            signal.await.expect("test sends a shutdown signal");
+        }));
+
+        for (method, path) in [
+            ("POST", "/functions/v1/human-login"),
+            ("POST", "/functions/v1/website-enquiry"),
+            ("POST", "/functions/v1/invite-lecturer"),
+            ("GET", "/rest/v1/rpc/academy_public_branding"),
+        ] {
+            let req = format!(
+                "{method} {path} HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let first = exchange(address, req.as_bytes()).await;
+            assert!(first.starts_with("HTTP/1.1 200 "), "{path}: {first}");
+
+            let spoofed = format!(
+                "{method} {path} HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let second = exchange(address, spoofed.as_bytes()).await;
+            let (headers, body) = second.split_once("\r\n\r\n").unwrap();
+            assert!(headers.starts_with("HTTP/1.1 429 "), "{path}: {headers}");
+            let retry_after = header_value(headers, "retry-after").parse::<u64>().unwrap();
+            assert!(retry_after >= 1, "{path}: {headers}");
+            assert_eq!(header_value(headers, "cache-control"), "no-store");
+            assert!(body.contains("\"code\":\"rate_limited\""), "{body}");
+        }
+
+        // Health checks remain exempt from rate limits.
+        let live_resp = exchange(
+            address,
+            b"GET /health/live HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(live_resp.starts_with("HTTP/1.1 200 "), "{live_resp}");
+
+        let rendered = metrics.render_prometheus(None);
+        assert!(
+            rendered.contains("luminovia_http_rate_limit_rejections_total{bucket=\"login\"} 1")
+        );
+        assert!(
+            rendered.contains("luminovia_http_rate_limit_rejections_total{bucket=\"enquiry\"} 1")
+        );
+        assert!(
+            rendered.contains("luminovia_http_rate_limit_rejections_total{bucket=\"invite\"} 1")
+        );
+        assert!(
+            rendered
+                .contains("luminovia_http_rate_limit_rejections_total{bucket=\"public_rpc\"} 1")
+        );
+
+        let mut proxy_headers = HeaderMap::new();
+        proxy_headers.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("198.51.100.1, 203.0.113.7"),
+        );
+        let loopback = Some(SocketAddr::from(([127, 0, 0, 1], 40000)));
+        let remote = Some(SocketAddr::from(([198, 51, 100, 9], 40000)));
+        assert_eq!(
+            extract_client_ip(&proxy_headers, loopback, false),
+            IpAddr::from([127, 0, 0, 1])
+        );
+        assert_eq!(
+            extract_client_ip(&proxy_headers, remote, true),
+            IpAddr::from([198, 51, 100, 9])
+        );
+        assert_eq!(
+            extract_client_ip(&proxy_headers, loopback, true),
+            IpAddr::from([203, 0, 113, 7])
+        );
+        proxy_headers.insert("cf-connecting-ip", HeaderValue::from_static("not-an-ip"));
+        assert_eq!(
+            extract_client_ip(&proxy_headers, loopback, true),
+            IpAddr::from([203, 0, 113, 7])
+        );
+        proxy_headers.insert("cf-connecting-ip", HeaderValue::from_static("192.0.2.55"));
+        assert_eq!(
+            extract_client_ip(&proxy_headers, loopback, true),
+            IpAddr::from([192, 0, 2, 55])
+        );
+
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn metrics_endpoint_is_loopback_only_and_exports_prometheus_text() {
+        use tower::ServiceExt as _;
+
+        let metrics = Arc::new(Metrics::default());
+        let app = router_with_state(
+            Router::new(),
+            Arc::clone(&metrics),
+            Arc::new(RateLimiters::from_env()),
+        );
+
+        // Missing ConnectInfo fails closed with 403.
+        let missing = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/metrics")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
-        assert!(body.len() < raw.len());
-        let mut decoded = Vec::new();
-        flate2::read::GzDecoder::new(body.as_ref())
-            .read_to_end(&mut decoded)
+        assert_eq!(missing.status(), StatusCode::FORBIDDEN);
+
+        // Non-loopback peer fails closed with 403.
+        let mut remote_req = Request::builder()
+            .uri("/metrics")
+            .body(Body::empty())
             .unwrap();
-        assert_eq!(decoded, raw);
+        remote_req
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([203, 0, 113, 9], 12345))));
+        let remote = app.clone().oneshot(remote_req).await.unwrap();
+        assert_eq!(remote.status(), StatusCode::FORBIDDEN);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, signal) = oneshot::channel();
+        let server = tokio::spawn(serve(listener, app, async {
+            signal.await.expect("test sends a shutdown signal");
+        }));
+
+        // Proxied request arriving from loopback still fails closed.
+        let proxied = exchange(
+            address,
+            b"GET /metrics HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.9\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(proxied.starts_with("HTTP/1.1 403 "), "{proxied}");
+
+        // Generate one completed 2xx request first.
+        let live_resp = exchange(
+            address,
+            b"GET /health/live HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(live_resp.starts_with("HTTP/1.1 200 "));
+
+        let response = exchange(
+            address,
+            b"GET /metrics HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("HTTP/1.1 200 "), "{headers}");
+        assert_eq!(
+            header_value(headers, "content-type"),
+            "text/plain; version=0.0.4; charset=utf-8"
+        );
+        assert_eq!(header_value(headers, "cache-control"), "no-store");
+        assert!(body.contains("luminovia_http_requests_total{status_class=\"2xx\"}"));
+        assert!(body.contains("luminovia_http_request_duration_seconds_bucket{le=\"0.3\"}"));
+        assert!(body.contains("luminovia_http_request_duration_seconds_bucket{le=\"+Inf\"}"));
+        assert!(body.contains("luminovia_http_slow_requests_total"));
+        assert!(body.contains("luminovia_http_rate_limit_rejections_total{bucket=\"login\"}"));
+
+        let with_pool = metrics.render_prometheus(Some((16, 12, 4)));
+        assert!(with_pool.contains("luminovia_db_pool_size 16"));
+        assert!(with_pool.contains("luminovia_db_pool_idle 12"));
+        assert!(with_pool.contains("luminovia_db_pool_acquire_wait_ms 4"));
+
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
     }
 }

@@ -1,5 +1,11 @@
 export type GuideArea =
-  'access' | 'courses' | 'communication' | 'finance' | 'administration' | 'integrations' | 'portal'
+  | 'access'
+  | 'courses'
+  | 'communication'
+  | 'finance'
+  | 'administration'
+  | 'integrations'
+  | 'portal'
 
 /** Bilingual authored content for a known portal destination. */
 export type GuideModule = {
@@ -48,10 +54,10 @@ export function fetchHelpJson<T>(url: string): Promise<T> {
 
 export function loadHelpCatalogue(edition: 'internal' | 'academy'): Promise<HelpCatalogue> {
   return fetchHelpJson<HelpCatalogue>(
-    edition === 'internal' ? '/help/catalog.json' : '/help/academy-catalog.json',
+    edition === 'internal' ? '/help-catalogs/catalog.json' : '/help-catalogs/academy-catalog.json',
   )
 }
 
 export function loadLmsHelpGuides(): Promise<GuideModule[]> {
-  return fetchHelpJson<GuideModule[]>('/help/lms-catalog.json')
+  return fetchHelpJson<GuideModule[]>('/help-catalogs/lms-catalog.json')
 }

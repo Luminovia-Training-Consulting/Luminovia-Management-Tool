@@ -1,14 +1,16 @@
 //! Signed legacy Edge calls. No delivery credentials or service routes.
 use super::{
-    InvoiceRepository, InvoiceSession, ReadError, arguments, canonical::canonical,
-    invitations_admin::InvitationsAdminRequest, period::stamp, records::instant,
+    InvoiceRepository, InvoiceSession, ReadError, arguments,
+    canonical::canonical,
+    invitations_admin::InvitationsAdminRequest,
+    period::stamp,
+    records::{instant, parse_rfc3339},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::HashMap;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 pub(super) mod dao;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
@@ -112,14 +114,15 @@ async fn passport(db: &mut PgConnection, p: Passport) -> Result<Value> {
         .await?
         .ok_or(ReadError::Denied)?;
     let observed = jiff::Timestamp::now();
-    let issued = OffsetDateTime::parse(&p.p_as_of, &Rfc3339).map_err(|_| BAD)?;
-    let age = i128::from(observed.as_microsecond()) * 1000 - issued.unix_timestamp_nanos();
-    if !(-30_000_000_000..=300_000_000_000).contains(&age) || issued.nanosecond() % 1000 != 0 {
+    let issued = parse_rfc3339(&p.p_as_of).ok_or(BAD)?;
+    let age = i128::from(observed.as_microsecond()) * 1000 - issued.as_nanosecond();
+    if !(-30_000_000_000..=300_000_000_000).contains(&age) || issued.subsec_nanosecond() % 1000 != 0
+    {
         return Err(BAD);
     }
     let issued_at = super::period::utc(
         jiff::Timestamp::from_microsecond(
-            (issued.unix_timestamp_nanos() / 1000)
+            (issued.as_nanosecond() / 1000)
                 .try_into()
                 .map_err(|_| BAD)?,
         )

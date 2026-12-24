@@ -82,9 +82,7 @@ function changeCompany(value?: string) {
       </label>
       <label class="grid gap-1.5"
         >Abstand in Wochen
-        <Select v-model="weeks"
-          ><option v-for="n in 52" :key="n" :value="String(n)">{{ n }}</option></Select
-        >
+        <Select v-model="weeks"><option v-for="n in 52" :key="n" :value="String(n)">{{ n }}</option></Select>
       </label>
       <p class="text-xs text-muted-foreground">
         Lege die Termine der ersten Durchführung fest. Die weiteren Durchführungen übernehmen diese

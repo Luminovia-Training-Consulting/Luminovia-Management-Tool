@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::db::{TestDatabase, q};
@@ -1139,21 +1139,20 @@ async fn db_course_submissions() {
         );
         let learner_window = ctx.state(&learner, &run).await?;
         assert_eq!(learner_window["rows"], json!([]));
-        let learner_ends_at = OffsetDateTime::parse(
-            learner_window["learner_ends_at"]
-                .as_str()
-                .ok_or_else(|| QaError::new("learner_ends_at missing"))?,
-            &Rfc3339,
-        )
-        .map_err(|e| QaError::new(format!("parse learner_ends_at: {e}")))?;
-        let window_ends_at = OffsetDateTime::parse(
-            learner_window["ends_at"]
-                .as_str()
-                .ok_or_else(|| QaError::new("ends_at missing"))?,
-            &Rfc3339,
-        )
-        .map_err(|e| QaError::new(format!("parse ends_at: {e}")))?;
-        assert_eq!((learner_ends_at - window_ends_at).whole_milliseconds(), 600_000);
+        let learner_ends_at = learner_window["learner_ends_at"]
+            .as_str()
+            .ok_or_else(|| QaError::new("learner_ends_at missing"))?
+            .parse::<Timestamp>()
+            .map_err(|e| QaError::new(format!("parse learner_ends_at: {e}")))?;
+        let window_ends_at = learner_window["ends_at"]
+            .as_str()
+            .ok_or_else(|| QaError::new("ends_at missing"))?
+            .parse::<Timestamp>()
+            .map_err(|e| QaError::new(format!("parse ends_at: {e}")))?;
+        assert_eq!(
+            learner_ends_at.duration_since(window_ends_at).as_millis(),
+            600_000
+        );
         let peer_window = ctx.state(&peer, &run).await?;
         assert_eq!(peer_window["learner_ends_at"], peer_window["ends_at"]);
 

@@ -601,9 +601,7 @@ async fn check_maintenance_and_promotion(
 async fn check_public_chunks(client: &CaddyClient<'_>, release: &str) -> Result<(), String> {
     for (path, expected) in [
         ("/assets/fictional-a1b2c3.js", "shared asset"),
-        ("/workbox-a1b2c3.js", "shared worker"),
         ("/assets/current-d4e5f6.js", release),
-        ("/workbox-d4e5f6.js", release),
     ] {
         let response = client.send(path, "GET", &[], None).await?;
         if response.status != 200
@@ -616,7 +614,6 @@ async fn check_public_chunks(client: &CaddyClient<'_>, release: &str) -> Result<
     }
     for path in [
         "/assets/missing-old-chunk.js",
-        "/workbox-missing.js",
         "/assets/private/probe.js",
         "/assets/.env.local",
     ] {
@@ -771,7 +768,7 @@ async fn run_live_checks(
     passed += 1;
     println!("PASS SPA deep links fall back to an uncached shell");
 
-    for path in ["/sw.js", "/manifest.webmanifest"] {
+    for path in ["/sw.js", "/push-sw.js", "/manifest.webmanifest"] {
         let r = client.send(path, "GET", &[], None).await?;
         if r.status != 200
             || r.headers.get("cache-control").map(String::as_str)
@@ -912,11 +909,12 @@ async fn run_impl() -> Result<usize, String> {
         "<!doctype html><title>Fictional portal shell</title>",
     )?;
     write_fixture_file(dir, "site/assets/fictional-a1b2c3.js", "shared asset")?;
-    write_fixture_file(dir, "site/workbox-a1b2c3.js", "shared worker")?;
     for release in ["first", "second"] {
-        for path in ["assets/current-d4e5f6.js", "workbox-d4e5f6.js"] {
-            write_fixture_file(dir, &format!("site/releases/{release}/{path}"), release)?;
-        }
+        write_fixture_file(
+            dir,
+            &format!("site/releases/{release}/assets/current-d4e5f6.js"),
+            release,
+        )?;
         for path in ["assets/private/probe.js", "assets/.env.local"] {
             write_fixture_file(
                 dir,
@@ -925,14 +923,21 @@ async fn run_impl() -> Result<usize, String> {
             )?;
         }
     }
-    // The second release also contains the old names. Shared copies must win.
-    for path in ["assets/fictional-a1b2c3.js", "workbox-a1b2c3.js"] {
-        write_fixture_file(dir, &format!("site/releases/second/{path}"), "shadow")?;
-    }
+    // The second release also contains the old name. Shared copy must win.
+    write_fixture_file(
+        dir,
+        "site/releases/second/assets/fictional-a1b2c3.js",
+        "shadow",
+    )?;
     write_fixture_file(
         dir,
         "site/releases/first/sw.js",
         "// fictional service worker",
+    )?;
+    write_fixture_file(
+        dir,
+        "site/releases/first/push-sw.js",
+        "// fictional push service worker",
     )?;
     write_fixture_file(
         dir,

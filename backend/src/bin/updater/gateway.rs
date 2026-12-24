@@ -1422,13 +1422,14 @@ fn verify_removal_accounts_rendered(
     let gid = profile
         .removal_gid
         .ok_or("native_account_removal_review_required")?;
-    let api_gw_image = services
-        .get("api-gw")
+    let expected_image = services
+        .get("mail-relay")
+        .or_else(|| services.get("api-gw"))
         .and_then(|s| s.get("image"))
         .and_then(Value::as_str);
     require_acc(
-        api_gw_image.is_some()
-            && bridge.get("image").and_then(Value::as_str) == api_gw_image
+        expected_image.is_some()
+            && bridge.get("image").and_then(Value::as_str) == expected_image
             && bridge.get("network_mode").and_then(Value::as_str) == Some("service:auth")
             && bridge.get("user").and_then(Value::as_str) == Some(&format!("10002:{gid}"))
             && bridge.get("read_only").and_then(Value::as_bool) == Some(true)

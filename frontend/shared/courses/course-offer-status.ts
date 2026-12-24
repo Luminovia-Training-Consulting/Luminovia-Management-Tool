@@ -16,7 +16,12 @@ export interface CourseOffer {
 }
 
 export type CourseOfferGroup =
-  'noOffer' | 'draftOffer' | 'openOffer' | 'filledOffer' | 'closedOffer' | 'archivedRun'
+  | 'noOffer'
+  | 'draftOffer'
+  | 'openOffer'
+  | 'filledOffer'
+  | 'closedOffer'
+  | 'archivedRun'
 
 /** An internal draft can already have an assigned lecturer without being visible in discovery. */
 export function hasConfirmedAssignment({ status, job_claims, own_claim }: CourseOffer) {

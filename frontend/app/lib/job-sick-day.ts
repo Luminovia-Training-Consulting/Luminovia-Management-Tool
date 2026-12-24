@@ -1,18 +1,45 @@
-import { DateTime } from 'luxon'
 import { z } from 'zod'
+import { parseIsoOffsetEpochMs, validZone } from '../../shared/courses/instants'
+import { getDateTimeFormatter } from './format-cache'
 import type { ScopedRpc } from './scoped-rpc'
 import type { Allocation } from './orders'
 import type { Retry } from './job-management'
 export function teachingDays(assignment: Allocation, zone: string, now = Date.now()) {
   const days = new Map<string, { date: string; label: string; session: string }>()
+  if (!validZone(zone)) return []
+  const dateFmt = getDateTimeFormatter('en-US', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  })
+  const labelFmt = getDateTimeFormatter('de', {
+    timeZone: zone,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
   for (const slot of assignment.assignment_sessions) {
-    if (slot.claim_id !== assignment.id || slot.released_at || Date.parse(slot.starts_at) <= now) continue
-    const dateTime = DateTime.fromISO(slot.starts_at, { zone })
-    const date = dateTime.toISODate()
+    if (slot.claim_id !== assignment.id || slot.released_at) continue
+    const ms =
+      parseIsoOffsetEpochMs(slot.starts_at) ??
+      (/[zZ]|[+-]\d{2}:\d{2}$/.test(slot.starts_at) ? Number.NaN : Date.parse(slot.starts_at))
+    if (!Number.isFinite(ms) || ms <= now) continue
+    const parts = dateFmt.formatToParts(ms)
+    let year = ''
+    let month = ''
+    let day = ''
+    for (const part of parts) {
+      if (part.type === 'year') year = part.value
+      else if (part.type === 'month') month = part.value
+      else if (part.type === 'day') day = part.value
+    }
+    const date = `${year}-${month}-${day}`
     if (date && !days.has(date))
       days.set(date, {
         date,
-        label: dateTime.setLocale('de').toLocaleString(DateTime.DATE_HUGE),
+        label: labelFmt.format(ms),
         session: slot.id,
       })
   }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { DateTime } from 'luxon'
+import { getISODay } from 'date-fns'
+import { parseCivilDate } from '../../../shared/courses/instants'
 import { dayKey, type Appointment } from '~/lib/agenda'
 import { tone, tones, type Palette } from '~/lib/agenda-display'
 import { getDateTimeFormatter } from '~/lib/format-cache'
@@ -52,14 +53,19 @@ function dayLink(key: string) {
   return { path: '/calendar', query: merged }
 }
 const time = computed(() => getDateTimeFormatter('de-DE', { timeStyle: 'short', timeZone: props.zone }))
+const weekdayFmt = getDateTimeFormatter('de', { weekday: 'short', timeZone: 'UTC' })
 const columns = computed(() =>
   props.days.map((key) => {
-    const date = DateTime.fromISO(key, { zone: 'UTC' }).setLocale('de')
+    const parsed = parseCivilDate(key)
+    const weekday = parsed
+      ? weekdayFmt.format(new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day)))
+      : ''
+    const isoDay = parsed ? getISODay(new Date(parsed.year, parsed.month - 1, parsed.day, 12)) : 0
     return {
       key,
-      weekday: date.toFormat('ccc'),
-      number: date.day,
-      weekend: date.weekday >= 6,
+      weekday,
+      number: parsed?.day ?? 0,
+      weekend: isoDay >= 6,
       items: (props.rows.get(key) ?? []).map((item) => ({ item, tone: tones[tone(item, props.palette)] })),
     }
   }),

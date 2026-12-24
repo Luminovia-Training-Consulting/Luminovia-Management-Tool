@@ -3,6 +3,7 @@ import {
   SWR_STALE_WINDOW_MS,
   cachedRead,
   clearQueryCache,
+  hashReader,
   invalidateQueryCache,
   invalidateQueryCacheForUser,
   peekCached,
@@ -318,5 +319,34 @@ describe('query-cache', () => {
     for (let i = 0; i < 6; i++) await Promise.resolve()
     expect(onUpdate).not.toHaveBeenCalled()
     expect(peekCached(u2Key)).toBeUndefined()
+  })
+
+  it('computes deterministic FNV-1a hashes via shared hashReader', () => {
+    function readAlpha() {
+      return 'alpha'
+    }
+    function readBeta() {
+      return 'alpha'
+    }
+    function expectedFnv1a(fn: (...args: never[]) => unknown): string {
+      const source = `${fn.name}:${Function.prototype.toString.call(fn)}`
+      let hash = 0x811c9dc5
+      for (let i = 0; i < source.length; i++) {
+        hash ^= source.charCodeAt(i)
+        hash = Math.imul(hash, 0x01000193)
+      }
+      return (hash >>> 0).toString(16)
+    }
+
+    const alphaHash = hashReader(readAlpha)
+    expect(alphaHash).toMatch(/^[0-9a-f]+$/)
+    expect(alphaHash).toBe(hashReader(readAlpha))
+    expect(alphaHash).toBe(expectedFnv1a(readAlpha))
+    expect(alphaHash).not.toBe(hashReader(readBeta))
+
+    const anonA = () => 1
+    const anonB = () => 2
+    expect(hashReader(anonA)).toBe(expectedFnv1a(anonA))
+    expect(hashReader(anonA)).not.toBe(hashReader(anonB))
   })
 })

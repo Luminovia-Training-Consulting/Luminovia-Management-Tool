@@ -175,18 +175,36 @@ upload_asset() {
   done
 }
 
+generate_release_notes() {
+  local calver notes
+  if ! command -v git-cliff >/dev/null 2>&1; then
+    return 0
+  fi
+  calver="$(date -u +%Y.%m.%d)"
+  notes="$(git-cliff --offline --no-exec --unreleased --strip all --tag "$calver" 2>/dev/null | sed -n '1,400p' || true)"
+  if [[ -n "${notes//[[:space:]]/}" ]]; then
+    printf '%s' "$notes"
+  fi
+}
+
 if [[ "$release" == null ]]; then
   # GitHub must create the tag itself at publication. Do not adopt a tag from
   # a different actor or a cancelled/manual publication.
   require_absent_tag
   verify_release
+  release_body="$marker"
+  release_notes="$(generate_release_notes)"
+  if [[ -n "$release_notes" ]]; then
+    release_body="$(printf '%s\n\n%s' "$marker" "$release_notes")"
+  fi
   release="$(gh api --method POST "$api/releases" -f tag_name="$tag" \
     -f target_commitish="$TARGET_SHA" -F draft=true -F prerelease=true \
-    -f name="$title" -f body="$marker")"
+    -f name="$title" -f body="$release_body")"
 fi
 
 release_id="$(jq -er --arg tag "$tag" --arg sha "$TARGET_SHA" --arg title "$title" --arg marker "$marker" '
-  select(.tag_name == $tag and .target_commitish == $sha and .name == $title and .body == $marker
+  select(.tag_name == $tag and .target_commitish == $sha and .name == $title
+    and (.body == $marker or ((.body | type) == "string" and (.body | startswith($marker + "\n"))))
     and .draft == true and .prerelease == true) | .id | select(type == "number" and . > 0)
 ' <<< "$release")" || fail 'Existing CMS draft does not match this workflow and commit.'
 check_assets "$release" "$manifest_hash" "$archive_hash" 0 || fail 'Existing CMS draft has conflicting or incomplete assets.'

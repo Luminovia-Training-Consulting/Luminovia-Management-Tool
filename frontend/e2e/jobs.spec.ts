@@ -87,6 +87,9 @@ test('lecturer reviews the offer, confirms once and opens the accepted terms, at
           items: [],
           claims: [{ claim_id: claim, starts_at, can_withdraw: true, requires_approval: true }],
         })
+      case 'job_substitutions':
+        expect(request.postDataJSON()).toEqual({ p_job_id: null })
+        return reply([])
       case 'claim_job':
         claims.push(request.postDataJSON())
         return reply({ status: 'confirmed', claim_id: claim })

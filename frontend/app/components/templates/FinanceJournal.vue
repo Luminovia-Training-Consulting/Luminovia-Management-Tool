@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
+import { endOfMonth, format, startOfMonth, startOfYear, subDays, subMonths } from 'date-fns'
 import { computed, ref, reactive, watch } from 'vue'
-import { DateTime } from 'luxon'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { readJournal, journalDownload } from '~/lib/finance-journal'
 import {
@@ -33,10 +33,14 @@ const labels = {
   lecturer_repayment: 'Honorarrückzahlung',
   expense_reimbursement: 'Auslagenerstattung',
 }
+function utcTodayAnchor(): Date {
+  const current = new Date()
+  return new Date(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate(), 12)
+}
 const open = ref(false),
   limit = ref(20),
-  now = DateTime.utc()
-const period = reactive({ p_from: now.startOf('month').toISODate()!, p_to: now.toISODate()! })
+  now = utcTodayAnchor()
+const period = reactive({ p_from: format(startOfMonth(now), 'yyyy-MM-dd'), p_to: format(now, 'yyyy-MM-dd') })
 const filter = reactive<SettlementJournalFilter>({ kind: '', currency: '', posting: '' })
 const valid = computed(() => settlementJournalPeriodSchema.safeParse(period).success)
 const { run, state, retry, error, busy, data } = useScopedAction(
@@ -69,20 +73,20 @@ function onExportSelect(format: FinanceExportOption) {
   else if (format === 'json') execute('json')
 }
 function applyPreset(preset: 'this_month' | 'last_month' | 'last_90' | 'this_year') {
-  const today = DateTime.utc().startOf('day')
+  const today = utcTodayAnchor()
   if (preset === 'this_month') {
-    period.p_from = today.startOf('month').toISODate()!
-    period.p_to = today.toISODate()!
+    period.p_from = format(startOfMonth(today), 'yyyy-MM-dd')
+    period.p_to = format(today, 'yyyy-MM-dd')
   } else if (preset === 'last_month') {
-    const prev = today.minus({ months: 1 })
-    period.p_from = prev.startOf('month').toISODate()!
-    period.p_to = prev.endOf('month').toISODate()!
+    const prev = subMonths(startOfMonth(today), 1)
+    period.p_from = format(prev, 'yyyy-MM-dd')
+    period.p_to = format(endOfMonth(prev), 'yyyy-MM-dd')
   } else if (preset === 'last_90') {
-    period.p_from = today.minus({ days: 89 }).toISODate()!
-    period.p_to = today.toISODate()!
+    period.p_from = format(subDays(today, 89), 'yyyy-MM-dd')
+    period.p_to = format(today, 'yyyy-MM-dd')
   } else {
-    period.p_from = today.startOf('year').toISODate()!
-    period.p_to = today.toISODate()!
+    period.p_from = format(startOfYear(today), 'yyyy-MM-dd')
+    period.p_to = format(today, 'yyyy-MM-dd')
   }
 }
 function close() {

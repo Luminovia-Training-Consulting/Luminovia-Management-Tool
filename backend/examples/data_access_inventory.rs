@@ -1220,6 +1220,7 @@ mod tests {
                             | r#""pg_catalog.to_regclass""#
                             | r#""strpos""#
                             | r#""pg_catalog.btrim""#
+                            | r#""pg_catalog.bool_or""#
                             | r#""transaction_timestamp""#
                             | r#""unnest""#
                             | r#""nullif""#

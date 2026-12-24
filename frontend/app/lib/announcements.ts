@@ -1,6 +1,7 @@
-import { DateTime } from 'luxon'
 import { z } from 'zod'
 import { dateTime, resolveScheduleWindow } from '../../shared/courses/dates'
+import { addCalendarDays, parseIsoOffsetEpochMs, validZone } from '../../shared/courses/instants'
+import { getDateTimeFormatter } from './format-cache'
 import {
   adminAnnouncementPageSchema,
   adminAnnouncementSchema,
@@ -119,9 +120,39 @@ export async function noticeDetail(request: NoticeRequest, allowed: boolean, row
 }
 export function formDefaults(source?: Revision): AnnouncementForm {
   const zone = source?.time_zone ?? 'Europe/Berlin'
-  const fmt = "yyyy-MM-dd'T'HH:mm"
-  const now = DateTime.now().setZone(zone)
-  const local = (iso: string) => DateTime.fromISO(iso).setZone(zone).toFormat(fmt)
+  const local = (value: string | number) => {
+    const ms =
+      typeof value === 'number'
+        ? value
+        : (parseIsoOffsetEpochMs(value) ??
+          (/[zZ]|[+-]\d{2}:\d{2}$/.test(value) ? Number.NaN : Date.parse(value)))
+    if (!Number.isFinite(ms) || !validZone(zone)) return ''
+    const parts = getDateTimeFormatter('en-US', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(ms)
+    let year = ''
+    let month = ''
+    let day = ''
+    let hour = ''
+    let minute = ''
+    for (const part of parts) {
+      if (part.type === 'year') year = part.value
+      else if (part.type === 'month') month = part.value
+      else if (part.type === 'day') day = part.value
+      else if (part.type === 'hour') hour = part.value
+      else if (part.type === 'minute') minute = part.value
+    }
+    return `${year}-${month}-${day}T${hour === '24' ? '00' : hour}:${minute}`
+  }
+  const nowMs = Date.now()
+  const nowLocal = local(nowMs)
+  const [nowDate = '', nowTime = ''] = nowLocal.split('T')
   return {
     title_de: source?.title_de ?? '',
     title_en: source?.title_en ?? '',
@@ -130,8 +161,8 @@ export function formDefaults(source?: Revision): AnnouncementForm {
     important: source?.important ?? false,
     audience_roles: source?.audience_roles.filter((role) => role !== 'owner') ?? [],
     time_zone: zone,
-    starts_at: source ? local(source.starts_at) : now.minus({ minutes: 1 }).toFormat(fmt),
-    ends_at: source ? local(source.ends_at) : now.plus({ days: 7 }).toFormat(fmt),
+    starts_at: source ? local(source.starts_at) : local(nowMs - 60_000),
+    ends_at: source ? local(source.ends_at) : nowDate ? `${addCalendarDays(nowDate, 7)}T${nowTime}` : '',
   }
 }
 export type NoticeChange =

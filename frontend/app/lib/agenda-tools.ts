@@ -1,6 +1,11 @@
-import { DateTime } from 'luxon'
 import { z } from 'zod'
 import { resolveScheduleWindow, validZone, firstLocalInstant } from '../../shared/courses/dates'
+import {
+  addCalendarDays,
+  diffCalendarDays,
+  parseCivilDate,
+  parseIsoOffsetEpochMs,
+} from '../../shared/courses/instants'
 import {
   globalEventSchema,
   globalEventsPageSchema,
@@ -22,15 +27,22 @@ import {
 } from '../../shared/calendar/schema'
 import { calendarFile } from '../../shared/calendar/ical'
 import { courseRpc } from './course-request'
+import { getDateTimeFormatter } from './format-cache'
 import type { TemplateContext } from './template-library'
 
 export function agendaRange(from: string, through: string, zone: string) {
-  const first = DateTime.fromISO(z.iso.date().parse(from), { zone: 'UTC' })
-  const until = DateTime.fromISO(z.iso.date().parse(through), { zone: 'UTC' }).plus({ days: 1 })
-  if (!validZone(zone) || until <= first || until.diff(first, 'days').days > 732)
+  const validFrom = z.iso.date().parse(from)
+  const validThrough = z.iso.date().parse(through)
+  const parsedFrom = parseCivilDate(validFrom)
+  const untilIso = addCalendarDays(validThrough, 1)
+  const parsedUntil = parseCivilDate(untilIso)
+  const days = diffCalendarDays(validFrom, untilIso)
+  if (!validZone(zone) || !parsedFrom || !parsedUntil || days <= 0 || days > 732)
     throw new Error('invalid_window')
-  const local = (date: DateTime) => firstLocalInstant(date.setZone(zone, { keepLocalTime: true })).toJSDate()
-  return { start: local(first), end: local(until) }
+  const start = firstLocalInstant({ ...parsedFrom, hour: 0, minute: 0, second: 0 }, zone)
+  const end = firstLocalInstant({ ...parsedUntil, hour: 0, minute: 0, second: 0 }, zone)
+  if (!start || !end) throw new Error('invalid_window')
+  return { start, end }
 }
 export async function exportCalendar(
   ctx: TemplateContext,
@@ -173,13 +185,39 @@ export async function managedEvents(
   return page
 }
 export function eventForm(day: string, zone: string, row?: GlobalEvent) {
-  const time = (stamp: string) =>
-    DateTime.fromISO(stamp, { zone: row?.time_zone ?? zone }).toFormat("yyyy-MM-dd'T'HH:mm")
+  const timeZone = row?.time_zone ?? zone
+  const time = (stamp: string) => {
+    const ms =
+      parseIsoOffsetEpochMs(stamp) ?? (/[zZ]|[+-]\d{2}:\d{2}$/.test(stamp) ? Number.NaN : Date.parse(stamp))
+    if (!Number.isFinite(ms) || !validZone(timeZone)) return ''
+    const parts = getDateTimeFormatter('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(ms)
+    let year = ''
+    let month = ''
+    let dayPart = ''
+    let hour = ''
+    let minute = ''
+    for (const part of parts) {
+      if (part.type === 'year') year = part.value
+      else if (part.type === 'month') month = part.value
+      else if (part.type === 'day') dayPart = part.value
+      else if (part.type === 'hour') hour = part.value
+      else if (part.type === 'minute') minute = part.value
+    }
+    return `${year}-${month}-${dayPart}T${hour === '24' ? '00' : hour}:${minute}`
+  }
   return {
     title: row?.title ?? '',
     description: row?.description ?? '',
     link_url: row?.link_url ?? '',
-    time_zone: row?.time_zone ?? zone,
+    time_zone: timeZone,
     starts_at: row ? time(row.starts_at) : day + 'T09:00',
     ends_at: row ? time(row.ends_at) : day + 'T10:00',
   }

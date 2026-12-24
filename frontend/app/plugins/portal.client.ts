@@ -23,10 +23,11 @@ export default defineNuxtPlugin(() => {
   addRouteMiddleware(
     'portal-access',
     async (to) => {
-      if (to.path === '/help') return
+      const toPath = to.path.replace(/\/$/, '') || '/'
+      if (toPath === '/help') return
       await started
-      if (to.path === '/support/access' && auth.supportSession.value) return
-      if (to.path === '/login') {
+      if (toPath === '/support/access' && auth.supportSession.value) return
+      if (toPath === '/login') {
         if (auth.authenticated.value) return navigateTo('/', { replace: true })
         return
       }
@@ -36,12 +37,13 @@ export default defineNuxtPlugin(() => {
   )
 
   const stop = watch([auth.ready, auth.authenticated, auth.supportSession], ([ready, allowed, support]) => {
+    const currentPath = router.currentRoute.value.path.replace(/\/$/, '') || '/'
     if (
       ready &&
       !allowed &&
-      !(support && router.currentRoute.value.path === '/support/access') &&
+      !(support && currentPath === '/support/access') &&
       router.currentRoute.value.matched.length &&
-      !['/login', '/help'].includes(router.currentRoute.value.path)
+      !['/login', '/help'].includes(currentPath)
     ) {
       void router.replace('/login')
     }

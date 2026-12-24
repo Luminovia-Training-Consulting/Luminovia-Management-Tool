@@ -1,5 +1,8 @@
+// @vitest-environment happy-dom
+import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import AgendaResults from '../app/components/organisms/AgendaResults.vue'
 import { assignmentRows, type Appointment } from '../app/lib/agenda'
 import {
   AGENDA_FRESH_TTL_MS,
@@ -73,26 +76,38 @@ function makeEvent(
   }
 }
 
+function setWindowStorage(session: Storage, local: Storage): void {
+  Object.defineProperty(window, 'sessionStorage', { value: session, configurable: true })
+  Object.defineProperty(window, 'localStorage', { value: local, configurable: true })
+}
+
 const actorA = '86027c97-4536-4518-878d-37aaf37a3c30'
 const actorB = 'f0b22d52-44fb-4385-8e06-da7510b78647'
 const zone = 'Europe/Berlin'
 
 describe('agenda-cache', () => {
   let sessionStore: ReturnType<typeof createMemoryStorage>
+  let originalSessionStorage: PropertyDescriptor | undefined
+  let originalLocalStorage: PropertyDescriptor | undefined
 
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-07-15T10:00:00.000Z'))
+    originalSessionStorage = Object.getOwnPropertyDescriptor(window, 'sessionStorage')
+    originalLocalStorage = Object.getOwnPropertyDescriptor(window, 'localStorage')
     sessionStore = createMemoryStorage()
-    vi.stubGlobal('window', {
-      sessionStorage: sessionStore,
-      localStorage: createMemoryStorage(),
-    })
+    setWindowStorage(sessionStore, createMemoryStorage())
     clearAgendaCache()
   })
 
   afterEach(() => {
     clearAgendaCache()
+    if (originalSessionStorage) {
+      Object.defineProperty(window, 'sessionStorage', originalSessionStorage)
+    }
+    if (originalLocalStorage) {
+      Object.defineProperty(window, 'localStorage', originalLocalStorage)
+    }
     vi.unstubAllGlobals()
     vi.useRealTimers()
   })
@@ -381,10 +396,7 @@ describe('agenda-cache', () => {
 
   it('keeps working in memory when sessionStorage throws QuotaExceededError', () => {
     sessionStore = createMemoryStorage({ throwAlways: true })
-    vi.stubGlobal('window', {
-      sessionStorage: sessionStore,
-      localStorage: createMemoryStorage(),
-    })
+    setWindowStorage(sessionStore, createMemoryStorage())
 
     const key = {
       actor: actorA,
@@ -456,5 +468,155 @@ describe('agenda-cache', () => {
       context: 'Muster GmbH',
       customer: true,
     })
+  })
+
+  it('retains succeeded and cached sources when a sibling source fails transiently or is denied', async () => {
+    const coursesKey = {
+      actor: actorA,
+      scope: 'courses' as const,
+      zone,
+      month: '2026-07',
+      source: 'courses' as const,
+    }
+    const eventsKey = {
+      actor: actorA,
+      scope: 'courses' as const,
+      zone,
+      month: '2026-07',
+      source: 'events' as const,
+    }
+    const initialCourse = makeEvent('c-1', '2026-07-08T09:00:00Z', '2026-07-08T10:00:00Z', { run: actorB })
+    const updatedCourse = makeEvent('c-2', '2026-07-09T09:00:00Z', '2026-07-09T10:00:00Z', { run: actorB })
+    const cachedEvent = makeEvent('e-1', '2026-07-10T09:00:00Z', '2026-07-10T10:00:00Z', { published: true })
+    writeAgendaSource(coursesKey, [initialCourse])
+    writeAgendaSource(eventsKey, [cachedEvent])
+
+    const transientBatch = await Promise.allSettled([
+      loadAgendaSource({ ...coursesKey, force: true, loader: async () => [updatedCourse] }),
+      loadAgendaSource({
+        ...eventsKey,
+        force: true,
+        loader: async () => {
+          throw Object.assign(new Error('unavailable'), { status: 503 })
+        },
+      }),
+    ])
+    expect(transientBatch[0]?.status).toBe('fulfilled')
+    expect(transientBatch[1]?.status).toBe('rejected')
+    expect(peekAgendaSource(coursesKey)).toMatchObject({ state: 'fresh', rows: [updatedCourse] })
+    expect(peekAgendaSource(eventsKey).rows).toEqual([cachedEvent])
+
+    const deniedBatch = await Promise.allSettled([
+      loadAgendaSource({ ...coursesKey, force: true, loader: async () => [updatedCourse] }),
+      loadAgendaSource({
+        ...eventsKey,
+        force: true,
+        loader: async () => {
+          throw Object.assign(new Error('denied'), { code: '42501', status: 403 })
+        },
+      }),
+    ])
+    expect(deniedBatch[0]?.status).toBe('fulfilled')
+    expect(deniedBatch[1]?.status).toBe('rejected')
+    expect(peekAgendaSource(coursesKey)).toMatchObject({ state: 'fresh', rows: [updatedCourse] })
+    expect(peekAgendaSource(eventsKey).state).toBe('miss')
+  })
+})
+
+describe('AgendaResults partial-failure resilience', () => {
+  const courseItem = makeEvent('c-visible', '2026-07-08T09:00:00Z', '2026-07-08T10:00:00Z', {
+    title: 'TypeScript Kurs',
+    run: actorB,
+  })
+  const stubs = {
+    AgendaMonth: {
+      template: '<div data-testid="month-stub">month</div>',
+    },
+    AgendaWeek: {
+      template: '<div data-testid="week-stub">week</div>',
+    },
+    AgendaList: {
+      props: ['items'],
+      template:
+        '<ul data-testid="list-stub"><li v-for="entry in items" :key="entry.id">{{ entry.title }}</li></ul>',
+    },
+  }
+  const baseProps = {
+    monthly: true,
+    day: '2026-07-08',
+    days: ['2026-07-08'],
+    zone,
+    monthRows: new Map<string, Appointment[]>([['2026-07-08', [courseItem]]]),
+    items: [courseItem],
+    display: [courseItem],
+  }
+
+  it('keeps visible appointments and shows an inline retryable warning banner on partial failure', async () => {
+    const wrapper = mount(AgendaResults, {
+      props: {
+        ...baseProps,
+        warning: 'Veranstaltungen konnten nicht geladen werden. Vorhandene Termine bleiben sichtbar.',
+        warningCanRetry: true,
+      },
+      global: { stubs },
+    })
+
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toContain('Veranstaltungen konnten nicht geladen werden.')
+    expect(wrapper.find('[data-testid="month-stub"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="list-stub"]').text()).toContain('TypeScript Kurs')
+    expect(wrapper.text()).not.toContain('Der Dienst ist nicht erreichbar')
+
+    await alert.get('button').trigger('click')
+    expect(wrapper.emitted('retry')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('hides the retry button in the inline warning banner when failure is access-denied only', () => {
+    const wrapper = mount(AgendaResults, {
+      props: {
+        ...baseProps,
+        warning: 'Kein Zugriff auf Veranstaltungen. Vorhandene Termine bleiben sichtbar.',
+        warningCanRetry: false,
+      },
+      global: { stubs },
+    })
+
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toContain('Kein Zugriff auf Veranstaltungen.')
+    expect(alert.find('button').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="list-stub"]').text()).toContain('TypeScript Kurs')
+    wrapper.unmount()
+  })
+
+  it('suppresses the empty-day message while a partial warning is active and keeps full unavailable fallback', async () => {
+    const partialEmpty = mount(AgendaResults, {
+      props: {
+        ...baseProps,
+        display: [],
+        warning: 'Aufträge konnten nicht geladen werden. Vorhandene Termine bleiben sichtbar.',
+        warningCanRetry: true,
+      },
+      global: { stubs },
+    })
+    expect(partialEmpty.text()).not.toContain('Keine passenden Termine')
+    partialEmpty.unmount()
+
+    const fullFailure = mount(AgendaResults, {
+      props: {
+        ...baseProps,
+        status: 'unavailable',
+        message: 'Kurstermine konnten nicht geladen werden.',
+        monthRows: new Map<string, Appointment[]>(),
+        items: [],
+        display: [],
+      },
+      global: { stubs },
+    })
+    expect(fullFailure.find('[role="alert"]').exists()).toBe(false)
+    expect(fullFailure.text()).toContain('Kurstermine konnten nicht geladen werden.')
+    await fullFailure.get('button').trigger('click')
+    expect(fullFailure.emitted('retry')).toHaveLength(1)
+    fullFailure.unmount()
   })
 })

@@ -158,10 +158,8 @@ impl InvoiceRepository {
 }
 
 fn local_day(date: jiff::civil::Date) -> Result<i64, ReadError> {
-    let month = time::Month::try_from(date.month() as u8).map_err(|_| ReadError::Invalid)?;
-    let day = time::Date::from_calendar_date(i32::from(date.year()), month, date.day() as u8)
-        .map_err(|_| ReadError::Invalid)?;
-    Ok(i64::from(day.to_julian_day()))
+    const J2000: i64 = 2_451_545;
+    Ok(J2000 + i64::from((date - jiff::civil::Date::constant(2000, 1, 1)).get_days()))
 }
 fn session(zone: &TimeZone, start: &str, end: &str) -> Result<Session, ReadError> {
     let parse = |s: &str| {

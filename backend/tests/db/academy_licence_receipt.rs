@@ -1,8 +1,8 @@
 //! Ported from `scripts/academy-licence-receipt-db-tests.mjs`.
 //! Administrative licence receipts use the same accounting as the dedicated allocator.
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::QaError;
@@ -21,9 +21,10 @@ fn date_offset(now: i64, days: f64) -> Result<String, QaError> {
 }
 
 fn parse_iso_ms(raw: &str) -> Result<i64, QaError> {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
+    let ts = raw
+        .parse::<Timestamp>()
         .map_err(|err| QaError::new(format!("Invalid RFC3339 timestamp '{raw}': {err}")))?;
-    Ok((dt.unix_timestamp_nanos() / 1_000_000) as i64)
+    Ok(ts.as_millisecond())
 }
 
 async fn as_rpc(

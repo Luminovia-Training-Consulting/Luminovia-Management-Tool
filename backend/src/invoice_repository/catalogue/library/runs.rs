@@ -59,8 +59,7 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
         return Err(BAD);
     }
     if let Some(at) = &q.before_at {
-        time::OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339)
-            .map_err(|_| BAD)?;
+        crate::invoice_repository::records::parse_rfc3339(at).ok_or(BAD)?;
     }
     let actor = id(&q.actor)?;
     let run = q.run.as_deref().map(id).transpose()?;

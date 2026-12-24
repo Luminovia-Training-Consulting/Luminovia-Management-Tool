@@ -683,7 +683,8 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
           />
         </template>
         <Card accent="blue" surface="tile" class="min-w-0 p-4">
-          <Agenda compact :default-scope="agendaDefaultScope" />
+          <Agenda v-if="scope" compact :default-scope="agendaDefaultScope" />
+          <Skeleton v-else class="h-48 w-full rounded-xl" />
         </Card>
       </div>
       <AssignmentPreview

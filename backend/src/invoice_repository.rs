@@ -834,14 +834,39 @@ fn no_arguments(body: &[u8]) -> Option<()> {
     arguments::<Empty>(body).map(|_| ())
 }
 
+/// Snapshot of a single SQLx PostgreSQL pool's live capacity and usage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PoolStats {
+    pub size: u32,
+    pub num_idle: usize,
+    pub max_connections: u32,
+}
+
+impl PoolStats {
+    fn from_pool(pool: &PgPool) -> Self {
+        Self {
+            size: pool.size(),
+            num_idle: pool.num_idle(),
+            max_connections: pool.options().get_max_connections(),
+        }
+    }
+}
+
+/// Snapshot of all configured pools owned by an [`InvoiceRepository`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RepositoryPoolStats {
+    pub reader: PoolStats,
+    pub writer: Option<PoolStats>,
+    pub chat_keys: Option<PoolStats>,
+    pub xapi_key: Option<PoolStats>,
+    pub deletion: Option<PoolStats>,
+}
+
 mod session_dao;
 impl InvoiceRepository {
     /// Use a dedicated NOINHERIT login whose only membership is authenticated.
     /// Reject privileged or unrelated roles on every new physical connection.
     pub async fn connect(options: PgConnectOptions, connections: u32) -> Result<Self, ReadError> {
-        if !(1..=20).contains(&connections) {
-            return Err(ReadError::Invalid);
-        }
         let min_connections = if cfg!(test) {
             0
         } else if connections >= 4 {
@@ -851,6 +876,25 @@ impl InvoiceRepository {
         } else {
             0
         };
+        Self::connect_with_min(options, connections, min_connections).await
+    }
+
+    /// Use a dedicated NOINHERIT command login with no idle baseline connections.
+    pub async fn connect_writer(
+        options: PgConnectOptions,
+        connections: u32,
+    ) -> Result<Self, ReadError> {
+        Self::connect_with_min(options, connections, 0).await
+    }
+
+    async fn connect_with_min(
+        options: PgConnectOptions,
+        connections: u32,
+        min_connections: u32,
+    ) -> Result<Self, ReadError> {
+        if !(1..=20).contains(&connections) {
+            return Err(ReadError::Invalid);
+        }
         let pool = PgPoolOptions::new()
             .max_connections(connections)
             .min_connections(min_connections)
@@ -882,6 +926,17 @@ impl InvoiceRepository {
     pub fn with_commands(mut self, commands: Self) -> Self {
         self.writer = Some(commands.reader);
         self
+    }
+
+    /// Return live size, idle count, and maximum capacity for every configured pool.
+    pub fn pool_stats(&self) -> RepositoryPoolStats {
+        RepositoryPoolStats {
+            reader: PoolStats::from_pool(&self.reader),
+            writer: self.writer.as_ref().map(PoolStats::from_pool),
+            chat_keys: self.chat_keys.as_ref().map(PoolStats::from_pool),
+            xapi_key: self.xapi_key.as_ref().map(PoolStats::from_pool),
+            deletion: self.deletion.as_ref().map(PoolStats::from_pool),
+        }
     }
 
     async fn scoped(

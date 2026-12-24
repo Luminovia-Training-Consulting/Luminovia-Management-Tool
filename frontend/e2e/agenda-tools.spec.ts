@@ -4,7 +4,6 @@ import { actor, signIn } from './isolated-login'
 test('calendar options separate publication, invitations, scoped feeds and a reviewed ICS import', async ({
   page,
 }) => {
-  page.setDefaultTimeout(10000)
   let saved = false,
     published = false,
     invited = false,

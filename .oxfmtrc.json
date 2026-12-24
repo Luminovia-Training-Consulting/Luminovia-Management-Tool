@@ -1,0 +1,36 @@
+{
+  "semi": false,
+  "singleQuote": true,
+  "printWidth": 110,
+  "trailingComma": "all",
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    "dist",
+    "backend/target",
+    "upstream",
+    "frontend/.theme",
+    "frontend/.nuxt",
+    "frontend/.nuxt-*",
+    "frontend/.output",
+    "frontend/dist",
+    "frontend/node_modules",
+    "frontend/test-results",
+    "frontend/playwright-report",
+    "deploy/lms-content/h5p/dist",
+    "coverage",
+    ".local",
+    "node_modules",
+    "deploy/hostinger/supabase/upstream",
+    "playwright-report",
+    "test-results"
+  ],
+  "overrides": [
+    {
+      "files": [".github/**/*.{yml,yaml}"],
+      "options": {
+        "singleQuote": false,
+        "printWidth": 80
+      }
+    }
+  ]
+}

@@ -47,6 +47,7 @@ services:
       - caddy_config:/config
     networks: [ backend ]
     mem_limit: 128m
+    cpu_shares: 1024
     pids_limit: 100
     security_opt: [ "no-new-privileges:true" ]
     logging:

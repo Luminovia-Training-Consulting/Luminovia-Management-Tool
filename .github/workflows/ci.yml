@@ -38,13 +38,19 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend
+          cache-on-failure: false
       - name: Classify the exact merge result conservatively
         id: scope
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update
-          cargo +1.100.1 run --locked --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- change-scope
+        run: cargo +1.100.1 run --locked --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- change-scope
   quality:
     # Independent diagnostics remain visible when another gate fails.
     name: ${{ matrix.name }}
@@ -70,7 +76,7 @@ jobs:
           - name: Lint
             command: npm run lint
           - name: Formatting
-            command: npm run format:check && npx prettier --check .github
+            command: npm run format:check && npx oxfmt --check .github
           - name: Code quality
             command: npm run check:integrity
     steps:
@@ -85,14 +91,22 @@ jobs:
             package-lock.json
             frontend/package-lock.json
       - run: npm ci --prefer-offline && npm --prefix frontend ci --prefer-offline
+      - name: Install Rust toolchain
+        if: matrix.name == 'Code quality'
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - if: matrix.name == 'Code quality'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend
+          cache-on-failure: false
       - name: Verify read-only source metadata access
         if: matrix.name == 'Code quality'
         env:
           GH_TOKEN: ${{ github.token }}
           CARGO_PROFILE_DEV_DEBUG: "0"
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update
-          cargo +1.100.1 run --locked --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-auto-merge --probe-source "$GITHUB_RUN_ID"
+        run: cargo +1.100.1 run --locked --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-auto-merge --probe-source "$GITHUB_RUN_ID"
       - name: Run ${{ matrix.name }}
         # Public, fictional build values; PRs need no repository configuration.
         env:
@@ -171,8 +185,20 @@ jobs:
       - name: Prepare native migration tooling
         run: |
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy --no-self-update
-          cargo +1.100.1 build --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
           echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            backend
+            scripts/revamp/migration-history
+          cache-on-failure: false
+      - name: Build native migration planner
+        run: cargo +1.100.1 build --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
+      - name: Install cargo-nextest
+        if: needs.scope.outputs.profile == 'full'
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-nextest
       - name: Check Rust formatting and lints
         if: needs.scope.outputs.profile == 'full'
         working-directory: backend
@@ -193,11 +219,12 @@ jobs:
           CARGO_INCREMENTAL: "0"
           CARGO_BUILD_JOBS: "2"
         run: |
-          cargo test --locked --features finance-db,calendar-api --no-fail-fast
-          cargo test --locked --no-default-features --features storage-export --bin luminovia-storage-export
-          cargo test --locked --features h5p-runtime --bin luminovia-h5p
-          cargo test --locked --features revamp-tools --bin luminovia-release-check
-          cargo test --locked --manifest-path ../scripts/revamp/migration-history/Cargo.toml
+          cargo nextest run --config-file ../.config/nextest.toml --locked --features finance-db,calendar-api --no-fail-fast
+          cargo test --doc --locked --features finance-db,calendar-api
+          cargo nextest run --config-file ../.config/nextest.toml --locked --no-default-features --features storage-export --bin luminovia-storage-export
+          cargo nextest run --config-file ../.config/nextest.toml --locked --features h5p-runtime --bin luminovia-h5p
+          cargo nextest run --config-file ../.config/nextest.toml --locked --features revamp-tools --bin luminovia-release-check
+          cargo nextest run --locked --manifest-path ../scripts/revamp/migration-history/Cargo.toml
       - name: PR runtime, Edge and dependency checks
         if: needs.scope.outputs.profile != 'full'
         env:
@@ -272,6 +299,17 @@ jobs:
             frontend/package-lock.json
       - if: needs.scope.outputs.profile == 'full'
         run: npm ci --prefer-offline && npm --prefix frontend ci --prefer-offline
+      - name: Read Playwright version for browser cache key
+        id: playwright-version
+        if: needs.scope.outputs.profile == 'full'
+        run: echo "version=$(node -p "require('./frontend/package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        if: needs.scope.outputs.profile == 'full'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright-version.outputs.version }}
       - name: Install native browser libraries
         if: needs.scope.outputs.profile == 'full'
         timeout-minutes: 30
@@ -287,12 +325,24 @@ jobs:
             fi
           done
           exit 1
-      - name: Cache locked dependencies for the offline migration planner
+      - name: Install Playwright Chromium browser on cache miss
+        if: needs.scope.outputs.profile == 'full' && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npm --prefix frontend exec -- playwright install chromium
+      - name: Install Rust toolchain
         if: needs.scope.outputs.profile == 'full'
         run: |
           rustup toolchain install 1.100.1 --profile minimal --no-self-update
-          cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
           echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - if: needs.scope.outputs.profile == 'full'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            backend
+            scripts/revamp/migration-history
+          cache-on-failure: false
+      - name: Cache locked dependencies for the offline migration planner
+        if: needs.scope.outputs.profile == 'full'
+        run: cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
       - name: Complete isolated browser acceptance
         id: browser
         if: needs.scope.outputs.profile == 'full'
@@ -376,12 +426,26 @@ jobs:
             frontend/package-lock.json
       - if: needs.scope.outputs.profile != 'docs'
         run: npm ci --prefer-offline && npm --prefix frontend ci --prefer-offline
-      - name: Cache locked dependencies for the offline migration planner
+      - name: Install Rust toolchain
         if: needs.scope.outputs.profile != 'docs'
         run: |
           rustup toolchain install 1.100.1 --profile minimal --no-self-update
-          cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
           echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - if: needs.scope.outputs.profile != 'docs'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            backend
+            scripts/revamp/migration-history
+          cache-on-failure: false
+      - name: Cache locked dependencies for the offline migration planner
+        if: needs.scope.outputs.profile != 'docs'
+        run: cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
+      - name: Install cargo-nextest
+        if: needs.scope.outputs.profile == 'full'
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-nextest
       - name: Install official age tools for the encrypted recovery drill
         if: needs.scope.outputs.profile == 'full'
         run: sudo apt-get update -qq && sudo apt-get install -y age
@@ -422,7 +486,7 @@ jobs:
       - name: Restore a fictional complete encrypted backup in isolation
         if: needs.scope.outputs.profile == 'full'
         shell: bash
-        run: cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance | tee -a "$GITHUB_STEP_SUMMARY"
+        run: cargo nextest run --config-file .config/nextest.toml --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Complete isolated native selfhost verification
         if: needs.scope.outputs.profile == 'full'
         env:
@@ -535,6 +599,14 @@ jobs:
             package-lock.json
             frontend/package-lock.json
       - run: npm ci --prefer-offline && npm --prefix frontend ci --prefer-offline
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend
+          cache-on-failure: false
       - name: Build public frontend and verified release package
         env:
           PORTAL_RUST_PACKAGE: ${{ vars.PORTAL_RUST_PACKAGE || '1' }}
@@ -548,6 +620,10 @@ jobs:
           NUXT_PUBLIC_SUPABASE_URL: ${{ vars.CMS_SUPABASE_URL }}
           NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CMS_SUPABASE_PUBLISHABLE_KEY }}
         run: bash scripts/build-cms-candidate.sh --already-typechecked
+      - name: Install git-cliff for release notes
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: git-cliff
       - name: Publish immutable update after verification
         env:
           GH_TOKEN: ${{ github.token }}

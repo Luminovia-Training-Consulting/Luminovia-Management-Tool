@@ -276,14 +276,20 @@ impl Worker {
 
     pub(super) async fn call(&self, installation: &str, name: &str, body: &[u8]) -> Reply {
         let request = request(name, body)?;
-        let session =
-            account_auth::authenticate(&self.client, &self.endpoint, &self.key, request.actor)
-                .await
-                .map_err(|status| match status {
-                    StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => ACCESS,
-                    StatusCode::TOO_MANY_REQUESTS => "PT429",
-                    _ => STORAGE,
-                })?;
+        let (session, _) = account_auth::authenticate(
+            &self.client,
+            &self.endpoint,
+            &self.key,
+            request.actor,
+            false,
+            true,
+        )
+        .await
+        .map_err(|status| match status {
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => ACCESS,
+            StatusCode::TOO_MANY_REQUESTS => "PT429",
+            _ => STORAGE,
+        })?;
         if let Some(path) = removal::account_read_path(name) {
             // Use only the authenticated reader. The executor's elevated
             // connection and its credentials are never used for discovery.

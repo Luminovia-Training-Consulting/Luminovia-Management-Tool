@@ -1,6 +1,6 @@
 //! Shared signed term validation and licence window rules.
+use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub(super) fn require(ok: bool) -> Result<()> {
     if !ok {
@@ -30,7 +30,55 @@ pub(super) struct Limits {
     pub(super) api_requests_per_minute: i64,
 }
 
-fn moment(s: &str) -> Result<OffsetDateTime> {
+/// Parse a strict RFC 3339 instant (no annotations, omitted seconds, non-`±HH:MM` offsets, `>= 24h` offsets, or `:60`).
+pub(super) fn parse_rfc3339(s: &str) -> Option<Timestamp> {
+    let b = s.as_bytes();
+    if b.len() < 20
+        || !b[..4].iter().all(u8::is_ascii_digit)
+        || b[4] != b'-'
+        || !b[5..7].iter().all(u8::is_ascii_digit)
+        || b[7] != b'-'
+        || !b[8..10].iter().all(u8::is_ascii_digit)
+        || !matches!(b[10], b'T' | b't' | b' ')
+        || !b[11..13].iter().all(u8::is_ascii_digit)
+        || b[13] != b':'
+        || !b[14..16].iter().all(u8::is_ascii_digit)
+        || b[16] != b':'
+        || !b[17..19].iter().all(u8::is_ascii_digit)
+        || b[17] >= b'6'
+    {
+        return None;
+    }
+    let mut i = 19;
+    if b.get(i) == Some(&b'.') {
+        i += 1;
+        let frac_start = i;
+        while b.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == frac_start {
+            return None;
+        }
+    }
+    let offset_ok = match &b[i..] {
+        [b'Z' | b'z'] => true,
+        [b'+' | b'-', h1, h2, b':', m1, m2] => {
+            h1.is_ascii_digit()
+                && h2.is_ascii_digit()
+                && m1.is_ascii_digit()
+                && m2.is_ascii_digit()
+                && (*h1 - b'0') * 10 + (*h2 - b'0') < 24
+                && (*m1 - b'0') * 10 + (*m2 - b'0') < 60
+        }
+        _ => false,
+    };
+    if !offset_ok {
+        return None;
+    }
+    s.parse::<Timestamp>().ok()
+}
+
+fn moment(s: &str) -> Result<Timestamp> {
     let bytes = s.as_bytes();
     require(
         bytes.len() == 24
@@ -47,7 +95,7 @@ fn moment(s: &str) -> Result<OffsetDateTime> {
             && bytes[23] == b'Z'
             && !s.starts_with("0000"),
     )?;
-    Ok(OffsetDateTime::parse(s, &Rfc3339)?)
+    Ok(s.parse::<Timestamp>()?)
 }
 pub(super) fn validate_terms(t: &Terms) -> Result<[i64; 3]> {
     let id = t
@@ -81,15 +129,15 @@ pub(super) fn validate_terms(t: &Terms) -> Result<[i64; 3]> {
         issued <= starts
             && starts < expires
             && expires <= grace
-            && grace - expires <= time::Duration::days(30),
+            && grace.duration_since(expires) <= SignedDuration::from_hours(30 * 24),
     )?;
-    Ok([starts, expires, grace].map(|date| (date.unix_timestamp_nanos() / 1_000_000) as i64))
+    Ok([starts, expires, grace].map(|date| (date.as_nanosecond() / 1_000_000) as i64))
 }
 pub(super) fn state(
-    starts: OffsetDateTime,
-    expires: OffsetDateTime,
-    until: OffsetDateTime,
-    observed: OffsetDateTime,
+    starts: Timestamp,
+    expires: Timestamp,
+    until: Timestamp,
+    observed: Timestamp,
 ) -> Result<&'static str> {
     require(starts < expires && expires <= until)?;
     Ok(if observed < starts {

@@ -3339,19 +3339,6 @@ fn verify_checkout(source_root: &Path, commit: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn is_workbox_asset_name(name: &str) -> bool {
-    let Some(stem) = name
-        .strip_prefix("workbox-")
-        .and_then(|s| s.strip_suffix(".js"))
-    else {
-        return false;
-    };
-    !stem.is_empty()
-        && stem
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
 /// Check the generated Vite entry against this release, before the shared
 /// asset cache can hide a missing chunk. The lookup takes archive paths.
 pub(super) fn validate_index_assets(
@@ -3402,11 +3389,8 @@ pub(super) fn validate_index_assets(
             }
             let url = url.trim_ascii();
             let path = url.split_once(['?', '#']).map_or(url, |(path, _)| path);
-            if !path.starts_with("/assets/") && !path.starts_with("/workbox-") {
+            if !path.starts_with("/assets/") {
                 continue;
-            }
-            if path.starts_with("/workbox-") && !is_workbox_asset_name(&path[1..]) {
-                return Err("Invalid Workbox reference in site/index.html.".into());
             }
             let member = format!("site{path}");
             safe_path_profile(&member, true)?;
@@ -5168,7 +5152,6 @@ mod tests {
             <link rel="modulepreload"
                   href="/assets/chunks/lib.js#part">
             <link href=/assets/app.css?v=1 rel=stylesheet>
-            <script src="/workbox-A_b-1.js#ready"></script>
             <img data-src="/assets/lazy.svg" src="https://example.com/assets/external.svg">
             <script>const text = '<link href="/assets/not-a-tag.css">'</script>
             <link href="/manifest.webmanifest">"#;
@@ -5184,7 +5167,6 @@ mod tests {
                 "site/assets/app.js",
                 "site/assets/chunks/lib.js",
                 "site/assets/app.css",
-                "site/workbox-A_b-1.js"
             ]
         );
     }
@@ -5194,7 +5176,6 @@ mod tests {
         for html in [
             r#"<script src="/assets/missing.js?version=1"></script>"#,
             r#"<link href='/assets/missing.css#style'>"#,
-            r#"<script src="/workbox-missing.js"></script>"#,
         ] {
             let error = validate_index_assets(html.as_bytes(), |_| false).unwrap_err();
             assert!(error.contains("Missing asset"));
@@ -5202,7 +5183,6 @@ mod tests {
         }
         for html in [
             r#"<script src="/assets/../index.html"></script>"#,
-            r#"<link href="/workbox-bad/name.js">"#,
             r#"<link href="/assets/unterminated.css>"#,
         ] {
             assert!(validate_index_assets(html.as_bytes(), |_| true).is_err());

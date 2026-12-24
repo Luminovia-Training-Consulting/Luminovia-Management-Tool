@@ -165,7 +165,8 @@ async function save() {
     <div class="flex flex-wrap gap-2">
       <Button type="submit" shape="pill" :disabled="busy">{{
         review ? 'Änderung bestätigen' : 'Einstellungen prüfen'
-      }}</Button><Button
+      }}</Button
+      ><Button
         variant="outline"
         shape="pill"
         :disabled="busy"

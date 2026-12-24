@@ -1,0 +1,68 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "oxc"],
+  "ignorePatterns": [
+    "dist",
+    "backend/target",
+    "upstream",
+    "frontend/.theme",
+    "frontend/.nuxt",
+    "frontend/.nuxt-*",
+    "frontend/.output",
+    "frontend/dist",
+    "frontend/node_modules",
+    "frontend/test-results",
+    "frontend/playwright-report",
+    "deploy/lms-content/h5p/dist",
+    "coverage",
+    ".local",
+    "node_modules",
+    "deploy/hostinger/supabase/upstream",
+    "playwright-report",
+    "test-results"
+  ],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "eslint/no-empty": "error",
+    "eslint/no-redeclare": "error",
+    "eslint/no-var": "error",
+    "eslint/prefer-const": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-require-imports": "error"
+  },
+  "overrides": [
+    {
+      "files": ["frontend/scripts/**/*.ts"],
+      "env": {
+        "node": true
+      }
+    },
+    {
+      "files": ["frontend/public/push-sw.js", "frontend/public/sw.js"],
+      "env": {
+        "serviceworker": true
+      }
+    },
+    {
+      "files": ["*.{js,ts}"],
+      "env": {
+        "node": true
+      }
+    },
+    {
+      "files": ["deploy/lms-content/h5p/{content-policy,launch}.mjs"],
+      "env": {
+        "browser": true
+      }
+    },
+    {
+      "files": ["deploy/lms-content/h5p/virtual-files.js"],
+      "env": {
+        "serviceworker": true
+      }
+    }
+  ]
+}

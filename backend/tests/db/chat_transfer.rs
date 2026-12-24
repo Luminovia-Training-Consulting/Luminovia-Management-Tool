@@ -4,18 +4,18 @@
 use crate::qa::QaError;
 use crate::qa::db::{TestDatabase, TestDatabaseOptions, q, with_test_database};
 use crate::qa::util::random_uuid;
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-fn parse_ts(raw: &str) -> Result<OffsetDateTime, QaError> {
-    OffsetDateTime::parse(raw, &Rfc3339)
+fn parse_ts(raw: &str) -> Result<Timestamp, QaError> {
+    raw.parse::<Timestamp>()
         .or_else(|_| {
             let normalized = if let Some(utc) = raw.strip_suffix("+00") {
                 format!("{}Z", utc.replace(' ', "T"))
             } else {
                 raw.replace(' ', "T")
             };
-            OffsetDateTime::parse(&normalized, &Rfc3339)
+            normalized.parse::<Timestamp>()
         })
         .map_err(|err| QaError::new(format!("Invalid timestamp '{raw}': {err}")))
 }

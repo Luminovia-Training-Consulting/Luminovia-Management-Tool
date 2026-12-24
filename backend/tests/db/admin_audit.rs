@@ -4,23 +4,23 @@
 use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa::QaError;
 use crate::qa::contracts::rpc_response;
 use crate::qa::db::{q, with_default_test_database};
 use crate::qa::util::random_uuid;
 
-fn parse_pg_timestamptz(raw: &str) -> Result<OffsetDateTime, QaError> {
-    OffsetDateTime::parse(raw, &Rfc3339)
+fn parse_pg_timestamptz(raw: &str) -> Result<Timestamp, QaError> {
+    raw.parse::<Timestamp>()
         .or_else(|_| {
             let normalized = if let Some(utc) = raw.strip_suffix("+00") {
                 format!("{}Z", utc.replace(' ', "T"))
             } else {
                 raw.replace(' ', "T")
             };
-            OffsetDateTime::parse(&normalized, &Rfc3339)
+            normalized.parse::<Timestamp>()
         })
         .map_err(|err| QaError::new(format!("Failed to parse timestamp '{raw}': {err}")))
 }
@@ -361,7 +361,7 @@ async fn db_admin_audit() {
             let result = read(&users["admin"], "", "aal1").await?;
             let from_dt = parse_pg_timestamptz(result["from"].as_str().expect("from"))?;
             let to_dt = parse_pg_timestamptz(result["to"].as_str().expect("to"))?;
-            assert_eq!((to_dt - from_dt).whole_milliseconds(), 30 * 86_400_000);
+            assert_eq!(to_dt.duration_since(from_dt).as_millis(), 30 * 86_400_000);
             db.sql(&format!(
                 "insert into public.audit_events(actor_id, action, created_at)\n                 values ({}, 'taxonomy.created', now() - interval '31 days')",
                 q(&users["admin"])

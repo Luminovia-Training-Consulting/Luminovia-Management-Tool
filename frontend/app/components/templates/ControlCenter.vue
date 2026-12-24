@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { DateTime } from 'luxon'
+import { addDays, addMonths, addQuarters, format, startOfMonth, startOfQuarter } from 'date-fns'
+import { validZone } from '../../../shared/courses/instants'
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Download, FileJson, Printer } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
@@ -159,17 +160,32 @@ const periodPresets: readonly { id: PeriodPresetId; label: string }[] = [
   { id: 'this-quarter', label: 'Dieses Quartal' },
 ]
 function presetRange(id: PeriodPresetId) {
-  const now = DateTime.now().setZone(props.ctx.zone)
+  const safeZone = validZone(props.ctx.zone) ? props.ctx.zone : 'UTC'
+  const parts = getDateTimeFormatter('en-US', {
+    timeZone: safeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(Date.now())
+  let year = 0
+  let month = 0
+  let day = 0
+  for (const part of parts) {
+    if (part.type === 'year') year = Number(part.value)
+    else if (part.type === 'month') month = Number(part.value)
+    else if (part.type === 'day') day = Number(part.value)
+  }
+  const now = new Date(year, month - 1, day, 12)
   switch (id) {
     case 'this-month': {
-      const start = now.startOf('month')
-      return { from: start.toISODate()!, until: start.plus({ months: 1 }).toISODate()! }
+      const start = startOfMonth(now)
+      return { from: format(start, 'yyyy-MM-dd'), until: format(addMonths(start, 1), 'yyyy-MM-dd') }
     }
     case 'next-30-days':
-      return { from: now.toISODate()!, until: now.plus({ days: 30 }).toISODate()! }
+      return { from: format(now, 'yyyy-MM-dd'), until: format(addDays(now, 30), 'yyyy-MM-dd') }
     case 'this-quarter': {
-      const start = now.startOf('quarter')
-      return { from: start.toISODate()!, until: start.plus({ quarters: 1 }).toISODate()! }
+      const start = startOfQuarter(now)
+      return { from: format(start, 'yyyy-MM-dd'), until: format(addQuarters(start, 1), 'yyyy-MM-dd') }
     }
   }
 }

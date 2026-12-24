@@ -546,7 +546,6 @@ mod pdf;
 mod scanner_receipt {
     use serde::Deserialize;
     use serde_json::Value;
-    use time::{Date, Month};
 
     const MAX_AGE_SECONDS: i64 = 14 * 24 * 60 * 60;
     const MAX_FUTURE_SECONDS: i64 = 24 * 60 * 60;
@@ -639,35 +638,32 @@ mod scanner_receipt {
                 return None;
             }
         }
-        let month = match &value[4..7] {
-            "Jan" => Month::January,
-            "Feb" => Month::February,
-            "Mar" => Month::March,
-            "Apr" => Month::April,
-            "May" => Month::May,
-            "Jun" => Month::June,
-            "Jul" => Month::July,
-            "Aug" => Month::August,
-            "Sep" => Month::September,
-            "Oct" => Month::October,
-            "Nov" => Month::November,
-            "Dec" => Month::December,
+        let month: i8 = match &value[4..7] {
+            "Jan" => 1,
+            "Feb" => 2,
+            "Mar" => 3,
+            "Apr" => 4,
+            "May" => 5,
+            "Jun" => 6,
+            "Jul" => 7,
+            "Aug" => 8,
+            "Sep" => 9,
+            "Oct" => 10,
+            "Nov" => 11,
+            "Dec" => 12,
             _ => return None,
         };
-        let date = Date::from_calendar_date(
+        let dt = jiff::civil::DateTime::new(
             value[20..24].parse().ok()?,
             month,
             value[8..10].trim_start().parse().ok()?,
+            value[11..13].parse().ok()?,
+            value[14..16].parse().ok()?,
+            value[17..19].parse().ok()?,
+            0,
         )
         .ok()?;
-        let time = date
-            .with_hms(
-                value[11..13].parse().ok()?,
-                value[14..16].parse().ok()?,
-                value[17..19].parse().ok()?,
-            )
-            .ok()?;
-        Some(time.assume_utc().unix_timestamp())
+        Some(jiff::tz::Offset::UTC.to_timestamp(dt).ok()?.as_second())
     }
 
     #[cfg(test)]

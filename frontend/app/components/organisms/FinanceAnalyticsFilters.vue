@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { DateTime } from 'luxon'
+import {
+  differenceInCalendarDays,
+  endOfYear,
+  format,
+  startOfMonth,
+  startOfYear,
+  subDays,
+  subMonths,
+} from 'date-fns'
 import { computed, ref } from 'vue'
 import { analyticsPresets, staffAnalyticsPresets, type AnalyticsPreset } from '../../../shared/finance/period'
 import { financeCurrencies } from '~/lib/finance'
@@ -73,22 +81,23 @@ const presetOptions = computed(() =>
 )
 
 function applyQuickPeriod(period: QuickPeriod) {
-  const now = DateTime.now()
+  const today = new Date()
+  const now = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12)
   if (period === 'currentYear') {
     emit('updateFilter', {
-      from: now.startOf('year').toISODate() ?? '',
-      through: now.endOf('year').toISODate() ?? '',
+      from: format(startOfYear(now), 'yyyy-MM-dd'),
+      through: format(endOfYear(now), 'yyyy-MM-dd'),
     })
     emit('submit')
     return
   }
   const monthCount = period === '3m' ? 3 : period === '6m' ? 6 : 24
-  let from = now.startOf('month').minus({ months: monthCount - 1 })
+  let from = subMonths(startOfMonth(now), monthCount - 1)
   // Keep inclusive window strictly below the API's 731-day cap.
-  if (now.diff(from, 'days').days >= 730) from = now.minus({ days: 730 })
+  if (differenceInCalendarDays(now, from) >= 730) from = subDays(now, 730)
   emit('updateFilter', {
-    from: from.toISODate() ?? '',
-    through: now.toISODate() ?? '',
+    from: format(from, 'yyyy-MM-dd'),
+    through: format(now, 'yyyy-MM-dd'),
   })
   emit('submit')
 }

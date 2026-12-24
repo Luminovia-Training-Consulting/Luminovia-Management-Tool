@@ -1,0 +1,25 @@
+# cargo-nextest repository configuration.
+# When invoking against backend/Cargo.toml from the repo root, pass:
+#   cargo nextest run --config-file .config/nextest.toml --locked --manifest-path backend/Cargo.toml --all-features
+
+[test-groups]
+# Serialize DB, API, subprocess, and operational integration tests that share
+# PostgreSQL schemas, advisory locks, Docker containers, or host/runtime state.
+serial-integration = { max-threads = 1 }
+
+[profile.default]
+test-threads = "num-cpus"
+# Never mask flaky tests with automatic retries.
+retries = 0
+# Warn after 60s and terminate after 240s (allows 120s migration timeouts to finish or report).
+slow-timeout = { period = "60s", terminate-after = 4 }
+leak-timeout = "500ms"
+status-level = "pass"
+final-status-level = "slow"
+failure-output = "immediate-final"
+
+# Pure offline integration targets (`framework_dates`, `platform_daily`) and
+# non-DB unit tests remain parallel under the default global thread pool.
+[[profile.default.overrides]]
+filter = 'test(db::) | (kind(=test) & binary(/^(api|cms_release_reconciliation|db|db_rpc|delivery_ownership|finance_process|ops_academy_a|ops_academy_cli_b|ops_local_runtime|ops_runtime_1|qa_smoke|xapi_delivery)$/))'
+test-group = "serial-integration"

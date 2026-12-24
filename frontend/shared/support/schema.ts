@@ -101,4 +101,12 @@ export type SupportTicket = z.infer<typeof supportTicketDetailSchema>
 export type Cursor = z.infer<typeof supportPageSchema>['next_cursor']
 export type SupportContext = z.infer<typeof supportContextSchema>
 export type SupportAction =
-  'reply' | 'internal_note' | 'status' | 'assign' | 'priority' | 'reopen' | 'links' | 'attach' | 'delete'
+  | 'reply'
+  | 'internal_note'
+  | 'status'
+  | 'assign'
+  | 'priority'
+  | 'reopen'
+  | 'links'
+  | 'attach'
+  | 'delete'

@@ -1,6 +1,6 @@
 /** Review only: calculate lecturer-side amounts using confirmed assignment evidence. */
-import { DateTime } from 'luxon'
 import { validZone } from '../courses/dates.ts'
+import { parseIsoOffsetEpochMs, startOfLocalDayEpochMs } from '../courses/instants.ts'
 
 const minimumNoticeMs = 168 * 60 * 60 * 1000
 export const maximumSettlementUnits = 60
@@ -37,17 +37,47 @@ function cents(value: string): number | null {
 }
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/
+const isoDateFormatters = new Map<string, Intl.DateTimeFormat>()
+const maxIsoDateFormatters = 32
+
+function isoDateInZone(epochMs: number, zone: string): string | null {
+  let formatter = isoDateFormatters.get(zone)
+  if (!formatter) {
+    try {
+      formatter = new Intl.DateTimeFormat('en-US', {
+        timeZone: zone,
+        calendar: 'iso8601',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      })
+    } catch {
+      return null
+    }
+    if (isoDateFormatters.size >= maxIsoDateFormatters) {
+      isoDateFormatters.delete(isoDateFormatters.keys().next().value!)
+    }
+    isoDateFormatters.set(zone, formatter)
+  }
+  let year = ''
+  let month = ''
+  let day = ''
+  for (const part of formatter.formatToParts(epochMs)) {
+    if (part.type === 'year') year = part.value.padStart(4, '0')
+    else if (part.type === 'month') month = part.value
+    else if (part.type === 'day') day = part.value
+  }
+  return year && month && day ? `${year}-${month}-${day}` : null
+}
 
 /** Require explicit offsets for elapsed notice time, including a repeated DST hour. */
-function instant(value: string): DateTime | null {
+function instant(value: string): number | null {
+  const trimmed = value.trim()
   if (
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(
-      value.trim(),
-    )
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(trimmed)
   )
     return null
-  const time = DateTime.fromISO(value.trim(), { setZone: true })
-  return time.isValid ? time : null
+  return parseIsoOffsetEpochMs(trimmed)
 }
 
 type SettlementError =
@@ -91,14 +121,9 @@ function calculateUnit(unit: SettlementUnit, zone: string) {
   if (unit.reason === 'timely' || unit.reason === 'shortNotice') {
     const start = instant(unit.scheduled)
     const notice = instant(unit.receivedNotice)
-    if (
-      !start ||
-      !notice ||
-      notice.toMillis() > start.toMillis() ||
-      start.setZone(zone).toISODate() !== unit.day
-    )
+    if (start === null || notice === null || notice > start || isoDateInZone(start, zone) !== unit.day)
       return { error: 'noticeInvalid' } as const
-    const timely = start.toMillis() - notice.toMillis() >= minimumNoticeMs
+    const timely = start - notice >= minimumNoticeMs
     if (timely !== (unit.reason === 'timely')) return { error: 'noticeMismatch' } as const
     if (timely) entitlement = 0
   } else if (unit.reason === 'customer' || unit.reason === 'customerNonTeaching') {
@@ -128,7 +153,8 @@ export function calculateInvoiceSettlement(units: SettlementUnit[], zone: string
   let creditedCents = 0
   for (const [index, unit] of units.entries()) {
     const row = index + 1
-    if (!datePattern.test(unit.day) || DateTime.fromISO(unit.day, { zone }).toISODate() !== unit.day)
+    const dayStart = datePattern.test(unit.day) ? startOfLocalDayEpochMs(unit.day, zone) : null
+    if (dayStart === null || isoDateInZone(dayStart, zone) !== unit.day)
       return { ok: false, error: 'dayInvalid', row }
     const reference = unit.assessmentReference.trim().toLowerCase()
     const identity = unit.kind === 'assessment' ? `assessment:${reference}` : `${unit.kind}:${unit.day}`

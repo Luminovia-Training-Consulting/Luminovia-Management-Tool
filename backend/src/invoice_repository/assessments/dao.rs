@@ -1,11 +1,12 @@
 //! Scope and review operations stay on the caller's authenticated transaction.
-use super::{BAD, LIMIT, PgConnection, Result};
+use super::{BAD, CONFLICT, INVALID, LIMIT, PgConnection, Result};
 use crate::invoice_repository::{
     builder::{statement, text, uuid, uuid_set},
     ordered_rows,
 };
 use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, Order, Query};
-use sqlx::postgres::PgRow;
+use sqlx::{Row, postgres::PgRow};
+use std::collections::{BTreeSet, HashMap};
 fn actor() -> Expr {
     Func::cust("auth.uid").into()
 }
@@ -206,4 +207,153 @@ pub(super) async fn review(db: &mut PgConnection, exam: i32, target: &str) -> Re
             .and_where(Expr::col("revision").eq(revision)),
     );
     Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)
+}
+
+pub(super) type ReviewHead = (i32, String, String, bool);
+
+pub(super) struct PendingReview {
+    pub(super) learner_id: String,
+    pub(super) revision: i32,
+    pub(super) points: String,
+    pub(super) feedback: String,
+}
+
+pub(super) async fn filter_locked_ids(
+    db: &mut PgConnection,
+    view: &'static str,
+    col: &'static str,
+    exam: Option<i32>,
+    ids: &[String],
+) -> Result<Vec<String>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut q = Query::select();
+    q.expr_as(text(col), "key")
+        .from_as(("private", view), "v")
+        .and_where(uuid_set(col, ids))
+        .order_by(("v", col), Order::Asc)
+        .lock(LockType::Share);
+    if let Some(exam_revision) = exam {
+        q.and_where(Expr::col("exam_revision").eq(exam_revision));
+    }
+    let (sql, args) = statement(&q);
+    let rows: Vec<String> = sqlx::query_scalar_with(sql, args).fetch_all(db).await?;
+    let mut seen = BTreeSet::new();
+    Ok(rows
+        .into_iter()
+        .filter(|key| seen.insert(key.clone()))
+        .collect())
+}
+
+pub(super) async fn review_heads(
+    db: &mut PgConnection,
+    exam: i32,
+    users: &[String],
+) -> Result<HashMap<String, ReviewHead>> {
+    let mut result = HashMap::new();
+    if users.is_empty() {
+        return Ok(result);
+    }
+    let (sql, args) = statement(
+        Query::select()
+            .expr(text("learner_id"))
+            .column("revision")
+            .from_as(("private", "assess_text_review"), "r")
+            .and_where(Expr::col("exam_revision").eq(exam))
+            .and_where(uuid_set("learner_id", users))
+            .order_by(("r", "learner_id"), Order::Asc)
+            .order_by(("r", "revision"), Order::Desc)
+            .lock(LockType::Update),
+    );
+    let versions = ordered_rows::first(&mut *db, sqlx::query_with(sql, args)).await?;
+    if versions.is_empty() {
+        return Ok(result);
+    }
+    let mut ids = Vec::with_capacity(versions.len());
+    let mut heads = Vec::with_capacity(versions.len());
+    for row in versions {
+        ids.push(row.try_get::<String, _>(0)?);
+        heads.push(row.try_get::<i32, _>(1)?);
+    }
+    let expected_len = ids.len();
+    let keys = Query::select()
+        .expr_as(
+            Func::cust("unnest").arg(Expr::val(ids).cast_as("text[]").cast_as("uuid[]")),
+            "learner_id",
+        )
+        .expr_as(
+            Func::cust("unnest").arg(Expr::val(heads).cast_as("integer[]")),
+            "revision",
+        )
+        .take();
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(Expr::col(("r", "learner_id")).cast_as("text"), "learner_id")
+            .column(("r", "revision"))
+            .expr_as(Expr::col(("r", "points")).cast_as("text"), "points")
+            .column(("r", "feedback"))
+            .expr(Expr::col(("r", "released_at")).is_not_null())
+            .from_as(("private", "assess_text_review"), "r")
+            .join_subquery(
+                JoinType::InnerJoin,
+                keys,
+                "k",
+                Expr::col(("r", "learner_id"))
+                    .equals(("k", "learner_id"))
+                    .and(Expr::col(("r", "revision")).equals(("k", "revision"))),
+            )
+            .and_where(Expr::col(("r", "exam_revision")).eq(exam)),
+    );
+    let rows: Vec<(String, i32, String, String, bool)> =
+        sqlx::query_as_with(sql, args).fetch_all(db).await?;
+    for (learner_id, revision, points, feedback, released) in rows {
+        if result
+            .insert(learner_id, (revision, points, feedback, released))
+            .is_some()
+        {
+            return Err(INVALID);
+        }
+    }
+    if result.len() != expected_len {
+        return Err(CONFLICT);
+    }
+    Ok(result)
+}
+
+pub(super) async fn insert_reviews(
+    db: &mut PgConnection,
+    run: &str,
+    exam_revision: i32,
+    inserts: Vec<PendingReview>,
+) -> Result<()> {
+    if inserts.is_empty() {
+        return Ok(());
+    }
+    let (sql, args) = statement(
+        Query::insert()
+            .into_table(("private", "assess_text_review"))
+            .columns([
+                "run_id",
+                "exam_revision",
+                "learner_id",
+                "revision",
+                "points",
+                "feedback",
+                "assessed_by",
+            ])
+            .values_from_panic(inserts.into_iter().map(|item| {
+                [
+                    uuid(run),
+                    Expr::val(exam_revision),
+                    uuid(&item.learner_id),
+                    Expr::val(item.revision),
+                    Expr::val(item.points).cast_as("text").cast_as("jsonb"),
+                    Expr::val(item.feedback),
+                    actor(),
+                ]
+            })),
+    );
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
 }

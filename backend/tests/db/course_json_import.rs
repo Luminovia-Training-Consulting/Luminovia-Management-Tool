@@ -2,9 +2,9 @@
 //!
 //! Ported from `scripts/course-json-import-db-tests.mjs`.
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::qa;
@@ -15,10 +15,10 @@ use crate::qa::takeover::takeover_lecturer_fixtures;
 use crate::qa::util::{random_uuid, sha256_hex};
 
 fn to_utc_iso_millis(raw: &str) -> Result<String, QaError> {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
+    let ts = raw
+        .parse::<Timestamp>()
         .map_err(|e| QaError::new(format!("Invalid RFC3339 timestamp '{raw}': {e}")))?;
-    let ms = (dt.unix_timestamp_nanos() / 1_000_000) as i64;
-    format_utc_millis(ms)
+    format_utc_millis(ts.as_millisecond())
 }
 
 async fn rpc(

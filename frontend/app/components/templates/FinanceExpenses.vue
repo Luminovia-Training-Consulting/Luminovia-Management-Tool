@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
-import { DateTime } from 'luxon'
+import {
+  endOfMonth,
+  endOfQuarter,
+  endOfYear,
+  format,
+  startOfMonth,
+  startOfQuarter,
+  startOfYear,
+  subMonths,
+} from 'date-fns'
 import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
 import { Plus, Wallet } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -51,12 +60,28 @@ const saved = ref('')
 const actionError = ref('')
 
 const period = (unit: 'month' | 'last_month' | 'quarter' | 'year') => {
-  const now = DateTime.local()
+  const today = new Date()
+  const now = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12)
   if (unit === 'last_month') {
-    const prev = now.minus({ months: 1 })
-    return { p_from: prev.startOf('month').toISODate()!, p_through: prev.endOf('month').toISODate()! }
+    const prev = subMonths(startOfMonth(now), 1)
+    return { p_from: format(prev, 'yyyy-MM-dd'), p_through: format(endOfMonth(prev), 'yyyy-MM-dd') }
   }
-  return { p_from: now.startOf(unit).toISODate()!, p_through: now.endOf(unit).toISODate()! }
+  if (unit === 'month') {
+    return {
+      p_from: format(startOfMonth(now), 'yyyy-MM-dd'),
+      p_through: format(endOfMonth(now), 'yyyy-MM-dd'),
+    }
+  }
+  if (unit === 'quarter') {
+    return {
+      p_from: format(startOfQuarter(now), 'yyyy-MM-dd'),
+      p_through: format(endOfQuarter(now), 'yyyy-MM-dd'),
+    }
+  }
+  return {
+    p_from: format(startOfYear(now), 'yyyy-MM-dd'),
+    p_through: format(endOfYear(now), 'yyyy-MM-dd'),
+  }
 }
 const form = reactive<ExpenseFilters>({ ...period('year'), ...filters() })
 const applied = shallowRef({ ...form })

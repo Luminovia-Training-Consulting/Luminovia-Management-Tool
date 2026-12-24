@@ -16,13 +16,13 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, post};
 use hmac::{Hmac, KeyInit, Mac};
+use jiff::Timestamp;
 use luminovia_backend::hex::is_lower_hex;
 use luminovia_backend::identifiers::is_uuid_lower;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
@@ -132,7 +132,7 @@ fn verify_company_course_webhook(
     }
     let event_type = obj.get("type").and_then(Value::as_str)?;
     let occurred_at = obj.get("occurred_at").and_then(Value::as_str)?;
-    OffsetDateTime::parse(occurred_at, &Rfc3339).ok()?;
+    occurred_at.parse::<Timestamp>().ok()?;
     let resource = if event_type.starts_with("course.") {
         obj.get("course_id").and_then(Value::as_str)
     } else if is_accounting_type(event_type) {
@@ -208,11 +208,12 @@ impl DurableInbox {
             if retained["occurred_at"].as_str() != Some(occurred_at) {
                 let t1 = retained["occurred_at"]
                     .as_str()
-                    .and_then(|s| OffsetDateTime::parse(s, &Rfc3339).ok())
-                    .map(OffsetDateTime::unix_timestamp_nanos);
-                let t2 = OffsetDateTime::parse(occurred_at, &Rfc3339)
+                    .and_then(|s| s.parse::<Timestamp>().ok())
+                    .map(Timestamp::as_nanosecond);
+                let t2 = occurred_at
+                    .parse::<Timestamp>()
                     .ok()
-                    .map(OffsetDateTime::unix_timestamp_nanos);
+                    .map(Timestamp::as_nanosecond);
                 if t1.is_none() || t1 != t2 {
                     return Ok(false);
                 }

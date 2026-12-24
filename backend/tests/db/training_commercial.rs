@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use jiff::Timestamp;
 use serde_json::{Map, Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::QaError;
@@ -129,17 +129,18 @@ fn has_four_subsec_digits(s: &str) -> bool {
 }
 
 fn parse_iso_millis(raw: &str) -> Option<i128> {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
+    let ts = raw
+        .parse::<Timestamp>()
         .or_else(|_| {
             let normalized = if let Some(utc) = raw.strip_suffix("+00") {
                 format!("{}Z", utc.replace(' ', "T"))
             } else {
                 raw.replace(' ', "T")
             };
-            OffsetDateTime::parse(&normalized, &Rfc3339)
+            normalized.parse::<Timestamp>()
         })
         .ok()?;
-    Some(dt.unix_timestamp_nanos() / 1_000_000)
+    Some(ts.as_nanosecond() / 1_000_000)
 }
 
 fn is_uuid_lower_or_any(s: &str) -> bool {

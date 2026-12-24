@@ -81,13 +81,16 @@ test('private appointment, course detail and calendar round trip', async ({ page
       }
       case 'calendar_course_runs': {
         const body = req.postDataJSON() as { p_from?: string; p_to?: string } | null
-        const mid =
-          body?.p_from && body?.p_to
-            ? new Date((Date.parse(body.p_from) + Date.parse(body.p_to)) / 2).toISOString()
-            : ''
+        const from = body?.p_from ? Date.parse(body.p_from) : Number.NaN
+        const to = body?.p_to ? Date.parse(body.p_to) : Number.NaN
+        const hasRange = Number.isFinite(from) && Number.isFinite(to)
+        const mid = hasRange ? new Date((from + to) / 2).toISOString() : ''
         if (mid.startsWith('2030-07')) monthReads++
+        const overlaps = hasRange && Date.parse(slot.starts_at) < to && Date.parse(slot.ends_at) > from
         return reply({
-          items: [{ ...course, course_templates: content, lecturers: [{ display_name: 'Beispielperson' }] }],
+          items: overlaps
+            ? [{ ...course, course_templates: content, lecturers: [{ display_name: 'Beispielperson' }] }]
+            : [],
           next_after: null,
         })
       }
@@ -182,6 +185,8 @@ test('private appointment, course detail and calendar round trip', async ({ page
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(writes).toEqual(['create', 'update', 'delete'])
   await click('Kurse & Veranstaltungen')
+  await expect(page).toHaveURL(/scope=courses/)
+  await page.getByLabel('Startdatum auswählen').fill('2030-07-08')
   await page.getByRole('link', { name: /Planungsseminar/ }).click()
   await expect(page.getByRole('tabpanel', { name: 'Übersicht' }).getByText('Kapitel 1')).toBeVisible()
   expect(details).toBe(1)
@@ -204,8 +209,8 @@ test('private appointment, course detail and calendar round trip', async ({ page
   )
   lms = false
   await page.getByRole('tab', { name: 'Materialien' }).click()
-  await expect(page.getByText(/LMS ist für diese Installation deaktiviert/)).toBeVisible()
-  expect(materialReads).toBe(3)
+  await expect(page.getByText(/LMS ist für (diese Installation|diesen Kurs) deaktiviert/)).toBeVisible()
+  expect(materialReads).toBe(4)
   await page.getByRole('tab', { name: /Termine/ }).click()
   await page.getByRole('link', { name: /Im Kalender anzeigen/ }).click()
   await expect(page).toHaveURL(/\/calendar(?:$|\?)/)

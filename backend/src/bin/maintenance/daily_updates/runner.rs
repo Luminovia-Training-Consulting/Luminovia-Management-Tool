@@ -1617,6 +1617,7 @@ services:
             package_group("@dnd-kit/dom"),
             package_group("@dnd-kit/react")
         );
+        assert_eq!(package_group("oxlint"), package_group("oxfmt"));
     }
 
     #[tokio::test]

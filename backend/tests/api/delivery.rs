@@ -1,8 +1,8 @@
 //! Ported from `scripts/delivery-api-check.mjs`.
 //! Actual Auth/password-only authentication/REST delivery, independent review and customer isolation.
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::QaError;
@@ -10,11 +10,11 @@ use crate::qa::api::{TestActor, checked, with_api_fixture};
 use crate::qa::db::q;
 use crate::qa::util::random_uuid;
 
-fn parse_rfc3339(val: &Value, label: &str) -> Result<OffsetDateTime, QaError> {
+fn parse_rfc3339(val: &Value, label: &str) -> Result<Timestamp, QaError> {
     let s = val
         .as_str()
         .ok_or_else(|| QaError::new(format!("{label}: expected timestamp string, got {val}")))?;
-    OffsetDateTime::parse(s, &Rfc3339)
+    s.parse::<Timestamp>()
         .map_err(|err| QaError::new(format!("{label}: invalid RFC3339 {s:?}: {err}")))
 }
 

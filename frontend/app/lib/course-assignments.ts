@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { DateTime } from 'luxon'
 import type { JsonValue } from '../../shared/generated/rust'
 import {
   assignmentDefinition,
@@ -14,8 +13,10 @@ import {
   type CourseAssignmentsProjection,
 } from '../../shared/courses/course-assignment-schema'
 import { zonedInstantForScheduleEdit } from '../../shared/courses/dates'
+import { parseIsoOffsetEpochMs, validZone } from '../../shared/courses/instants'
 import { courseRpc } from './course-request'
 import { uploadDocument } from './document-upload'
+import { getDateTimeFormatter } from './format-cache'
 import type { TemplateContext } from './template-library'
 import type { CourseWorkspace, WorkspaceContext } from './course-workspace'
 
@@ -26,11 +27,40 @@ export type ReviewImportRow = z.infer<typeof assignmentReviewImport>['rows'][num
 
 export const criterion = blankCriterion
 
+export function localDatetimeInput(instant: string, zone: string): string {
+  const ms =
+    parseIsoOffsetEpochMs(instant) ??
+    (/[zZ]|[+-]\d{2}:\d{2}$/.test(instant) ? Number.NaN : Date.parse(instant))
+  if (!Number.isFinite(ms) || !validZone(zone)) return ''
+  const parts = getDateTimeFormatter('en-US', {
+    timeZone: zone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(ms)
+  let year = ''
+  let month = ''
+  let day = ''
+  let hour = ''
+  let minute = ''
+  for (const part of parts) {
+    if (part.type === 'year') year = part.value
+    else if (part.type === 'month') month = part.value
+    else if (part.type === 'day') day = part.value
+    else if (part.type === 'hour') hour = part.value
+    else if (part.type === 'minute') minute = part.value
+  }
+  return `${year}-${month}-${day}T${hour === '24' ? '00' : hour}:${minute}`
+}
+
 export function taskFields(zone: string, task?: Task) {
   return {
     title: task?.title ?? '',
     instructions: task?.instructions ?? '',
-    due_at: task ? DateTime.fromISO(task.due_at, { zone }).toFormat("yyyy-MM-dd'T'HH:mm") : '',
+    due_at: task ? localDatetimeInput(task.due_at, zone) : '',
     max_attempts: String(task?.max_attempts ?? 1),
     rubric: task ? structuredClone(task.rubric) : [criterion()],
   }

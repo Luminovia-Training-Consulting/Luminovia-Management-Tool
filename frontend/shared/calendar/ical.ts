@@ -1,5 +1,5 @@
-import { DateTime } from 'luxon'
 import { z } from 'zod'
+import { parseIsoOffsetEpochMs } from '../courses/instants'
 import { calendarExportSchema } from './schema'
 import type { GlobalEvent } from './publications-schema'
 
@@ -42,9 +42,20 @@ function fold(line: string) {
 }
 
 function instant(value: string) {
-  const date = DateTime.fromISO(value, { setZone: true }).toUTC()
-  if (!date.isValid) throw new Error('Invalid calendar instant')
-  return date.toFormat("yyyyMMdd'T'HHmmss'Z'")
+  const millis = parseIsoOffsetEpochMs(value)
+  if (millis === null) throw new Error('Invalid calendar instant')
+  const date = new Date(millis)
+  const year = date.getUTCFullYear()
+  if (!Number.isFinite(date.getTime()) || year < 0 || year > 9999) {
+    throw new Error('Invalid calendar instant')
+  }
+  const y = String(year).padStart(4, '0')
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const d = String(date.getUTCDate()).padStart(2, '0')
+  const hh = String(date.getUTCHours()).padStart(2, '0')
+  const mm = String(date.getUTCMinutes()).padStart(2, '0')
+  const ss = String(date.getUTCSeconds()).padStart(2, '0')
+  return `${y}${m}${d}T${hh}${mm}${ss}Z`
 }
 
 function formatCalendar(events: CalendarEntry[], name: string, generatedAt: string, shortName: string) {

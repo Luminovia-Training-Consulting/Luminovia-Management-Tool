@@ -25,11 +25,12 @@ pub(super) async fn with_expenses(db: &mut PgConnection, p: Range) -> Result<Val
 async fn collect(db: &mut PgConnection, p: Range, expenses: bool) -> Result<Value> {
     let first = day(&p.p_from).ok_or(BAD)?;
     let last = day(&p.p_to).ok_or(BAD)?;
-    if first > last || (last - first).whole_days() >= 366 {
+    if first > last || i64::from((last - first).get_days()) >= 366 {
         return Err(BAD);
     }
     let until = last
-        .next_day()
+        .tomorrow()
+        .ok()
         .map(|d| d.to_string())
         .unwrap_or_else(|| "10000-01-01".into());
     let (finance, gross) = super::dao::permissions(db).await?;

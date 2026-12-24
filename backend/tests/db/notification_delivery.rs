@@ -3,8 +3,8 @@
 
 use std::collections::HashSet;
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::task::JoinSet;
 
 use crate::qa::QaError;
@@ -19,9 +19,10 @@ fn sql_jsonb(value: &Value) -> String {
 }
 
 fn parse_timestamp_ms(raw: &str) -> Result<i64, QaError> {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
+    let ts = raw
+        .parse::<Timestamp>()
         .map_err(|e| QaError::new(format!("Invalid timestamp {raw:?}: {e}")))?;
-    Ok((dt.unix_timestamp_nanos() / 1_000_000) as i64)
+    Ok(ts.as_millisecond())
 }
 
 async fn user_rpc(

@@ -6,7 +6,7 @@ use super::{
         canonical::canonical,
         period::{bounded, midnight, stamp, utc},
         pricing::{money, quote::Offer},
-        records::cents,
+        records::{cents, parse_rfc3339},
         training::{delivery_view::summaries, receipts::fingerprint},
     },
     views::Filters,
@@ -897,8 +897,7 @@ pub(super) async fn board_page(db: &mut PgConnection, p: BoardPage) -> Result<Va
         return Err(BAD);
     }
     if let Some(at) = &p.p_before_at {
-        time::OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339)
-            .map_err(|_| BAD)?;
+        parse_rfc3339(at).ok_or(BAD)?;
     }
     let before_id = p.p_before_id.as_deref().map(id).transpose()?;
     let status = p

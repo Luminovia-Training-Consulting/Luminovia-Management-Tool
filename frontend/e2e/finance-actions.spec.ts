@@ -254,7 +254,7 @@ test('versioned board changes and isolated PDF submission, approval and payment'
       p_client_id: expect.any(String),
     },
   ])
-  await page.getByRole('button', { name: 'Verwaltung', exact: true }).click()
+  await page.getByRole('main').getByRole('button', { name: 'Verwaltung', exact: true }).click()
   await page.getByRole('button', { name: 'Rechnung prüfen' }).click()
   await page.getByRole('combobox', { name: 'Entscheidung' }).selectOption('approved')
   await page.getByLabel('Prüfnotiz').fill('Beleg geprüft')

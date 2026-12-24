@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { DateTime } from 'luxon'
 import {
   assignmentTeamInput,
   rubricIsOrdered,
   type CourseAssignmentTeam,
 } from '../../../shared/courses/course-assignment-schema'
 import { zonedInstantForScheduleEdit } from '../../../shared/courses/dates'
-import type { Task, Change } from '~/lib/course-assignments'
+import { localDatetimeInput, type Task, type Change } from '~/lib/course-assignments'
 import type { CourseWorkspace } from '~/lib/course-workspace'
 import Input from '~/components/ui/Input.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
@@ -40,8 +39,7 @@ const attempts = ref('')
 const customRubric = ref(false)
 const rubric = ref<Task['rubric']>([])
 
-const local = (instant?: string | null) =>
-  instant ? DateTime.fromISO(instant, { zone: props.zone }).toFormat("yyyy-MM-dd'T'HH:mm") : ''
+const local = (instant?: string | null) => (instant ? localDatetimeInput(instant, props.zone) : '')
 
 const memberChoices = computed(() =>
   props.roster.filter((p) => p.status === 'enrolled' || members.value.includes(p.user_id)),

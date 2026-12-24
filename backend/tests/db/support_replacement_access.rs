@@ -365,12 +365,10 @@ async fn db_support_replacement_access() {
     }
 
     let epoch_2048_01_01 = {
-        let dt = time::OffsetDateTime::parse(
-            "2048-01-01T00:00:00Z",
-            &time::format_description::well_known::Rfc3339,
-        )
-        .expect("2048-01-01 UTC");
-        (dt.unix_timestamp_nanos() / 1_000_000) as i64
+        let ts = "2048-01-01T00:00:00Z"
+            .parse::<jiff::Timestamp>()
+            .unwrap_or_else(|e| panic!("2048-01-01 UTC: {e}"));
+        ts.as_millisecond()
     };
 
     for (mode, commit) in modes {

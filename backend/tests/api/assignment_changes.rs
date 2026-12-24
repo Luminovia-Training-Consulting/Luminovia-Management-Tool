@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::academy::format_utc_millis;
@@ -24,12 +24,14 @@ fn move_sessions(rows: &[Value], days: i64) -> Result<Value, QaError> {
         let ends_str = row["ends_at"]
             .as_str()
             .ok_or_else(|| QaError::new("schedule row missing ends_at"))?;
-        let starts_dt = OffsetDateTime::parse(starts_str, &Rfc3339)
+        let starts_dt = starts_str
+            .parse::<Timestamp>()
             .map_err(|err| QaError::new(format!("invalid starts_at {starts_str}: {err}")))?;
-        let ends_dt = OffsetDateTime::parse(ends_str, &Rfc3339)
+        let ends_dt = ends_str
+            .parse::<Timestamp>()
             .map_err(|err| QaError::new(format!("invalid ends_at {ends_str}: {err}")))?;
-        let starts_ms = (starts_dt.unix_timestamp_nanos() / 1_000_000) as i64 + shift_ms;
-        let ends_ms = (ends_dt.unix_timestamp_nanos() / 1_000_000) as i64 + shift_ms;
+        let starts_ms = starts_dt.as_millisecond() + shift_ms;
+        let ends_ms = ends_dt.as_millisecond() + shift_ms;
         moved.push(json!({
             "starts_at": format_utc_millis(starts_ms)?,
             "ends_at": format_utc_millis(ends_ms)?,

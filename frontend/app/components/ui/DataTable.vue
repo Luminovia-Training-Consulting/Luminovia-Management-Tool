@@ -24,9 +24,7 @@ const props = defineProps<{
       "
     >
       <caption v-if="props.caption" class="sr-only">
-        {{
-          props.caption
-        }}
+        {{ props.caption }}
       </caption>
       <slot />
     </table>

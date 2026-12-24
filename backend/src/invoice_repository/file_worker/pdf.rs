@@ -427,13 +427,13 @@ mod metadata {
             }
             None => "2000-01-01T00:00:00Z".parse::<jiff::Timestamp>().ok()?,
         };
-        let utc = time::OffsetDateTime::from_unix_timestamp(instant.as_second()).ok()?;
+        let utc = jiff::tz::TimeZone::UTC.to_datetime(instant);
         let date = DateTime::new(utc.year().try_into().ok()?)
             .month(utc.month() as u8)
-            .day(utc.day())
-            .hour(utc.hour())
-            .minute(utc.minute())
-            .second(utc.second())
+            .day(utc.day() as u8)
+            .hour(utc.hour() as u8)
+            .minute(utc.minute() as u8)
+            .second(utc.second() as u8)
             .utc_offset_hour(0);
         let brand = brand.map(str::trim).filter(|value| !value.is_empty());
         let organization = brand

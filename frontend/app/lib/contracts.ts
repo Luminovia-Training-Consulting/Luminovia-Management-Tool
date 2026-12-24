@@ -18,6 +18,7 @@ import {
   sleepAbortable,
 } from './scoped-rpc'
 import { ensureProgress } from './profile'
+import { documentEndpoint } from './document-download'
 import { cachedRead, invalidateQueryCache } from './query-cache'
 
 export type { ContractRecordsInput, RegisterExecutedContractInput }
@@ -335,7 +336,6 @@ export async function readContractPdf(
   config: { supabaseUrl: string; supabasePublishableKey: string },
   row: Contract,
 ): Promise<Blob> {
-  const { documentEndpoint } = await import('./document-download')
   const auth = await authorizedPdf(ctx, row)
   const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(120_000)])
   const active = (await resolveCurrentSession(ctx.client, ctx.session)).session

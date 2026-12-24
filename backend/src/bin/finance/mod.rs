@@ -42,6 +42,16 @@ mod direct {
             .map_err(|_| "Could not initialize invoice database reader")
     }
 
+    pub(super) async fn connect_writer(
+        config: [Option<OsString>; 4],
+        connections: u32,
+    ) -> Result<InvoiceRepository, &'static str> {
+        let options = crate::storage::options(config, "Invalid invoice database configuration")?;
+        InvoiceRepository::connect_writer(options, connections)
+            .await
+            .map_err(|_| "Could not initialize invoice database writer")
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -100,7 +110,16 @@ mod repository {
             &self,
             authorization: HeaderValue,
         ) -> Result<luminovia_backend::invoice_repository::InvoiceSession, StatusCode> {
-            account_auth::authenticate(&self.client, &self.endpoint, &self.key, authorization).await
+            account_auth::authenticate(
+                &self.client,
+                &self.endpoint,
+                &self.key,
+                authorization,
+                false,
+                false,
+            )
+            .await
+            .map(|(session, _)| session)
         }
 
         pub(super) async fn session_with_email(
@@ -113,11 +132,13 @@ mod repository {
             ),
             StatusCode,
         > {
-            account_auth::session::authenticate_with_email(
+            account_auth::authenticate(
                 &self.client,
                 &self.endpoint,
                 &self.key,
                 authorization,
+                true,
+                true,
             )
             .await
         }
@@ -329,7 +350,7 @@ pub(super) async fn configured_routes(
     if !enabled {
         return Err("Invoice database requires finance authentication");
     }
-    let mut repository = direct::connect(config.clone(), 16).await?;
+    let mut repository = direct::connect(config.clone(), 8).await?;
     if let [Some(login), Some(secret)] = xapi {
         let [socket, db, _, _] = config.clone();
         let options = crate::storage::options(
@@ -368,8 +389,9 @@ pub(super) async fn configured_routes(
     }
     if let [Some(login), Some(secret)] = command {
         let [socket, db, _, _] = config;
-        repository = repository
-            .with_commands(direct::connect([socket, db, Some(login), Some(secret)], 8).await?);
+        repository = repository.with_commands(
+            direct::connect_writer([socket, db, Some(login), Some(secret)], 4).await?,
+        );
     }
     Ok((
         router.layer(Extension(repository.clone())),

@@ -1,5 +1,6 @@
-import { DateTime } from 'luxon'
+import { getDaysInMonth } from 'date-fns'
 import type { z } from 'zod'
+import { addCalendarDays, parseCivilDate } from '../../shared/courses/instants'
 import { calendarColorsSchema, calendarSwatches } from '../../shared/calendar/schema'
 import type { Appointment } from './agenda'
 import { courseRpc } from './course-request'
@@ -108,9 +109,10 @@ export async function saveColors(ctx: TemplateContext, draft: Palette) {
   return saved
 }
 export function monthDays(month: string) {
-  const first = DateTime.fromISO(month + '-01', { zone: 'UTC' })
-  if (!first.isValid) throw new Error('invalid_month')
-  return Array.from({ length: first.daysInMonth }, (_, i) => first.plus({ days: i }).toISODate()!)
+  const first = parseCivilDate(month + '-01')
+  if (!first) throw new Error('invalid_month')
+  const count = getDaysInMonth(new Date(first.year, first.month - 1, 15))
+  return Array.from({ length: count }, (_, i) => addCalendarDays(`${month}-01`, i))
 }
 export function monthlyAppointments(days: string[], zone: string, rows: Appointment[]) {
   const result = new Map(days.map((day) => [day, [] as Appointment[]]))

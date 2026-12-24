@@ -1,7 +1,7 @@
 //! Ported from `scripts/academy-first-administrator-db-tests.mjs`.
 //! Exercises the offline signed first-admin flow and its durable one-time receipt.
 
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use jiff::Timestamp;
 
 use crate::qa::{
     self, QaError,
@@ -25,17 +25,18 @@ fn bootstrap(installation: &str, release: &str, administrator: &str) -> String {
 }
 
 fn parse_iso_ms(raw: &str) -> Result<i64, QaError> {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
+    let ts = raw
+        .parse::<Timestamp>()
         .or_else(|_| {
             let normalized = if let Some(utc) = raw.strip_suffix("+00") {
                 format!("{}Z", utc.replace(' ', "T"))
             } else {
                 raw.replace(' ', "T")
             };
-            OffsetDateTime::parse(&normalized, &Rfc3339)
+            normalized.parse::<Timestamp>()
         })
         .map_err(|err| QaError::new(format!("Invalid timestamp '{raw}': {err}")))?;
-    Ok((dt.unix_timestamp_nanos() / 1_000_000) as i64)
+    Ok(ts.as_millisecond())
 }
 
 async fn run_edition(edition: &str) -> Result<(), QaError> {

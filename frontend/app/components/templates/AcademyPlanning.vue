@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { DateTime } from 'luxon'
+import { parseIsoOffsetEpochMs, validZone } from '../../../shared/courses/instants'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
@@ -55,8 +56,33 @@ watch(
     if (item?.kind === 'publication') capacity.value = String(item.current?.capacity ?? '')
     if (item?.kind === 'schedule' && item.current) {
       const schedule = item.current
-      const clock = (iso: string) =>
-        DateTime.fromISO(iso, { zone: schedule.time_zone }).toFormat("yyyy-MM-dd'T'HH:mm")
+      const clock = (iso: string) => {
+        const ms =
+          parseIsoOffsetEpochMs(iso) ?? (/[zZ]|[+-]\d{2}:\d{2}$/.test(iso) ? Number.NaN : Date.parse(iso))
+        if (!Number.isFinite(ms) || !validZone(schedule.time_zone)) return ''
+        const parts = getDateTimeFormatter('en-US', {
+          timeZone: schedule.time_zone,
+          hourCycle: 'h23',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        }).formatToParts(ms)
+        let year = ''
+        let month = ''
+        let day = ''
+        let hour = ''
+        let minute = ''
+        for (const part of parts) {
+          if (part.type === 'year') year = part.value
+          else if (part.type === 'month') month = part.value
+          else if (part.type === 'day') day = part.value
+          else if (part.type === 'hour') hour = part.value
+          else if (part.type === 'minute') minute = part.value
+        }
+        return `${year}-${month}-${day}T${hour === '24' ? '00' : hour}:${minute}`
+      }
       edit.value = {
         zone: schedule.time_zone,
         venue: schedule.venue,

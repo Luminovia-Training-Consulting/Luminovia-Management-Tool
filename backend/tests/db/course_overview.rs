@@ -1,8 +1,8 @@
 //! Ported from `scripts/course-overview-db-tests.mjs`.
 //! Exercises the own-course dashboard projection against two fictional companies.
 
+use jiff::Timestamp;
 use serde_json::Value;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa::{
     self, QaError,
@@ -35,7 +35,8 @@ async fn switch_premium(
 
 fn parse_timestamp_ms(raw: &str) -> Result<i64, QaError> {
     let trimmed = raw.trim();
-    let dt = OffsetDateTime::parse(trimmed, &Rfc3339)
+    let ts = trimmed
+        .parse::<Timestamp>()
         .or_else(|_| {
             let mut normalized = trimmed.replace(' ', "T");
             if let Some(utc) = normalized.strip_suffix("+00") {
@@ -49,10 +50,10 @@ fn parse_timestamp_ms(raw: &str) -> Result<i64, QaError> {
                     normalized.push_str(":00");
                 }
             }
-            OffsetDateTime::parse(&normalized, &Rfc3339)
+            normalized.parse::<Timestamp>()
         })
         .map_err(|err| QaError::new(format!("Invalid timestamp '{trimmed}': {err}")))?;
-    Ok((dt.unix_timestamp_nanos() / 1_000_000) as i64)
+    Ok(ts.as_millisecond())
 }
 
 fn row_ids(value: &Value) -> Vec<&str> {

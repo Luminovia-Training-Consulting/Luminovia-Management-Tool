@@ -116,11 +116,11 @@ mod removal_auth {
         use http_body_util::{BodyExt, Full, Limited};
         use hyper::client::conn::http1;
         use hyper_util::rt::TokioIo;
+        use jiff::Timestamp;
         use luminovia_backend::identifiers::UserId;
         use luminovia_backend::removal_identity::fingerprint;
         use serde::Deserialize;
         use std::{net::Ipv4Addr, time::Duration};
-        use time::{OffsetDateTime, format_description::well_known::Rfc3339};
         use tokio::{net::TcpStream, task::JoinSet, time::timeout};
 
         #[derive(Deserialize)]
@@ -167,13 +167,60 @@ mod removal_auth {
             }
         }
 
+        /// Parse a strict RFC 3339 instant (no annotations, omitted seconds, non-`±HH:MM` offsets, `>= 24h` offsets, or `:60`).
+        fn parse_rfc3339(s: &str) -> Option<Timestamp> {
+            let b = s.as_bytes();
+            if b.len() < 20
+                || !b[..4].iter().all(u8::is_ascii_digit)
+                || b[4] != b'-'
+                || !b[5..7].iter().all(u8::is_ascii_digit)
+                || b[7] != b'-'
+                || !b[8..10].iter().all(u8::is_ascii_digit)
+                || !matches!(b[10], b'T' | b't' | b' ')
+                || !b[11..13].iter().all(u8::is_ascii_digit)
+                || b[13] != b':'
+                || !b[14..16].iter().all(u8::is_ascii_digit)
+                || b[16] != b':'
+                || !b[17..19].iter().all(u8::is_ascii_digit)
+                || b[17] >= b'6'
+            {
+                return None;
+            }
+            let mut i = 19;
+            if b.get(i) == Some(&b'.') {
+                i += 1;
+                let frac_start = i;
+                while b.get(i).is_some_and(u8::is_ascii_digit) {
+                    i += 1;
+                }
+                if i == frac_start {
+                    return None;
+                }
+            }
+            let offset_ok = match &b[i..] {
+                [b'Z' | b'z'] => true,
+                [b'+' | b'-', h1, h2, b':', m1, m2] => {
+                    h1.is_ascii_digit()
+                        && h2.is_ascii_digit()
+                        && m1.is_ascii_digit()
+                        && m2.is_ascii_digit()
+                        && (*h1 - b'0') * 10 + (*h2 - b'0') < 24
+                        && (*m1 - b'0') * 10 + (*m2 - b'0') < 60
+                }
+                _ => false,
+            };
+            if !offset_ok {
+                return None;
+            }
+            s.parse::<Timestamp>().ok()
+        }
+
         /// PostgreSQL stores timestamps at microsecond precision. Compare exact
         /// integer epoch microseconds to the digest included in the reviewed plan.
         fn verify_user(body: &[u8], target: UserId, expected: &str) -> Result<Outcome> {
             let user: User<'_> = serde_json::from_slice(body).map_err(|_| denied())?;
-            let timestamp =
-                OffsetDateTime::parse(user.created_at, &Rfc3339).map_err(|_| denied())?;
-            let nanos = timestamp.unix_timestamp_nanos();
+            let timestamp = parse_rfc3339(user.created_at).ok_or_else(denied)?;
+            let nanos = timestamp.as_nanosecond();
             if user.id != target.to_string() || nanos % 1000 != 0 {
                 return Err(denied());
             }

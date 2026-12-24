@@ -165,7 +165,8 @@ export type CourseJsonBatchAttempt = Readonly<
 >
 
 export type CourseJsonBatchOutcome<T> =
-  (BatchFile & { status: 'imported'; receipt: T }) | (BatchFile & { status: 'failed'; error: unknown })
+  | (BatchFile & { status: 'imported'; receipt: T })
+  | (BatchFile & { status: 'failed'; error: unknown })
 
 /** Hash the validated package and normalize empty optional sections. Filenames are labels only. */
 function normalizedCourseJson({

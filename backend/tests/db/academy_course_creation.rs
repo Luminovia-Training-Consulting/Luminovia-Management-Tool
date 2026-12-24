@@ -4,8 +4,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::academy::{
@@ -58,9 +58,10 @@ fn validate_response(path: &str, data: &Value) -> Result<(), QaError> {
 }
 
 fn parse_ms(raw: &str) -> i64 {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
+    let ts = raw
+        .parse::<Timestamp>()
         .unwrap_or_else(|e| panic!("invalid RFC3339 timestamp '{raw}': {e}"));
-    (dt.unix_timestamp_nanos() / 1_000_000) as i64
+    ts.as_millisecond()
 }
 
 fn merge_json(base: &Value, changes: &Value) -> Value {

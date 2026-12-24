@@ -5,11 +5,11 @@ mod dao;
 pub(crate) mod history {
     //! Filter and rank an authorized snapshot before serializing a page.
     use super::dao::Invoice;
-    use super::{Activity, Page, ReadError, cents, instant, parse_uuid_bytes};
+    use super::{Activity, Page, ReadError, cents, instant, parse_rfc3339, parse_uuid_bytes};
+    use jiff::civil::Date;
     use serde::Deserialize;
     use serde_json::{Value, json};
     use std::{cmp::Reverse, collections::HashMap};
-    use time::{Date, OffsetDateTime, format_description::well_known::Rfc3339};
 
     const FIRST: &str = "0001-01-01";
     pub(in crate::invoice_repository) fn day(s: &str) -> Option<Date> {
@@ -21,9 +21,9 @@ pub(crate) mod history {
         {
             return None;
         }
-        let date = Date::from_calendar_date(
+        let date = Date::new(
             s[..4].parse().ok()?,
-            s[5..7].parse::<u8>().ok()?.try_into().ok()?,
+            s[5..7].parse().ok()?,
             s[8..].parse().ok()?,
         )
         .ok()?;
@@ -77,9 +77,9 @@ pub(crate) mod history {
             "infinity" => Some(i128::MAX),
             "-infinity" => Some(i128::MIN),
             _ => {
-                let time = OffsetDateTime::parse(s, &Rfc3339).ok()?;
-                (time.year() > 0 && time.nanosecond() % 1000 == 0)
-                    .then_some(time.unix_timestamp_nanos() / 1000)
+                let time = parse_rfc3339(s)?;
+                (!s.starts_with("0000") && time.subsec_nanosecond() % 1000 == 0)
+                    .then_some(time.as_nanosecond() / 1000)
             }
         }
     }
@@ -254,9 +254,11 @@ pub(crate) mod history {
         };
         if due < today {
             0
-        } else if (due - today).whole_days() <= 7 {
+        } else if (due - today).get_days() <= 7 {
             1
-        } else if due > issued && (today - issued).whole_days() * 2 >= (due - issued).whole_days() {
+        } else if due > issued
+            && i64::from((today - issued).get_days()) * 2 >= i64::from((due - issued).get_days())
+        {
             2
         } else {
             3
@@ -379,7 +381,6 @@ use serde::Deserialize;
 use serde_json::json;
 
 use std::collections::HashMap;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 pub use timeline::PaymentRequest;
 
 #[derive(Deserialize)]
@@ -441,8 +442,8 @@ impl RecordRequest {
             (Some(at), Some(id)) if page.p_page_limit.is_some() => {
                 parse_uuid_bytes(id).ok()?;
                 if !matches!(at.as_str(), "infinity" | "-infinity") {
-                    let date = OffsetDateTime::parse(at, &Rfc3339).ok()?;
-                    if date.year() < 1 || date.nanosecond() % 1000 != 0 {
+                    let date = parse_rfc3339(at)?;
+                    if at.starts_with("0000") || date.subsec_nanosecond() % 1000 != 0 {
                         return None;
                     }
                 }
@@ -464,13 +465,68 @@ struct Activity {
     cents: i64,
     last: Option<String>,
 }
+/// Parse a strict RFC 3339 timestamp with an explicit UTC offset (`Z`/`z` or `±HH:MM`).
+/// Rejects RFC 9557 annotations, omitted seconds or offsets, basic ISO forms,
+/// comma fractions, hour 24, and leap second 60 before delegating to `jiff`.
+pub(in crate::invoice_repository) fn parse_rfc3339(s: &str) -> Option<jiff::Timestamp> {
+    let b = s.as_bytes();
+    if b.len() < 20
+        || !b[..4].iter().all(u8::is_ascii_digit)
+        || b[4] != b'-'
+        || !b[5..7].iter().all(u8::is_ascii_digit)
+        || b[7] != b'-'
+        || !b[8..10].iter().all(u8::is_ascii_digit)
+        || !matches!(b[10], b'T' | b't' | b' ')
+        || !b[11..13].iter().all(u8::is_ascii_digit)
+        || b[13] != b':'
+        || !b[14..16].iter().all(u8::is_ascii_digit)
+        || b[16] != b':'
+        || !b[17..19].iter().all(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    let hour = (b[11] - b'0') * 10 + (b[12] - b'0');
+    let minute = (b[14] - b'0') * 10 + (b[15] - b'0');
+    let second = (b[17] - b'0') * 10 + (b[18] - b'0');
+    if hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let mut pos = 19;
+    if b.get(pos) == Some(&b'.') {
+        pos += 1;
+        let frac_start = pos;
+        while b.get(pos).is_some_and(u8::is_ascii_digit) {
+            pos += 1;
+        }
+        if pos == frac_start {
+            return None;
+        }
+    }
+    match &b[pos..] {
+        [b'Z' | b'z'] => {}
+        [b'+' | b'-', h1, h2, b':', m1, m2]
+            if h1.is_ascii_digit()
+                && h2.is_ascii_digit()
+                && m1.is_ascii_digit()
+                && m2.is_ascii_digit() =>
+        {
+            let oh = (h1 - b'0') * 10 + (h2 - b'0');
+            let om = (m1 - b'0') * 10 + (m2 - b'0');
+            if oh > 23 || om > 59 {
+                return None;
+            }
+        }
+        _ => return None,
+    }
+    s.parse::<jiff::Timestamp>().ok()
+}
 pub(super) fn instant(value: &str) -> Result<String, ReadError> {
     if matches!(value, "infinity" | "-infinity") {
         return Ok(value.into());
     }
     let utc = value.strip_suffix("+00").ok_or(ReadError::Invalid)?;
     let formatted = format!("{}+00:00", utc.replace(' ', "T"));
-    OffsetDateTime::parse(&formatted, &Rfc3339).map_err(|_| ReadError::Invalid)?;
+    parse_rfc3339(&formatted).ok_or(ReadError::Invalid)?;
     Ok(formatted)
 }
 pub(super) fn cents(value: &str) -> Result<i64, ReadError> {

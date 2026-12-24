@@ -2,15 +2,13 @@
 //! visibility. Keep key material out of user sessions and clear it per request.
 use super::{InvoiceRepository, ReadError};
 
+use moka::future::Cache;
 use sqlx::{
     PgConnection, PgPool, Row,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
-use tokio::sync::{Mutex, OnceCell};
+use std::{sync::Arc, time::Duration};
+use tokio::sync::OnceCell;
 use zeroize::ZeroizeOnDrop;
 mod envelope {
     //! Versioned envelope compatible with the existing text, S2K and SEIPDv1
@@ -706,35 +704,32 @@ struct Key {
     retry: String,
 }
 pub(super) struct KeyCache {
-    entry: Mutex<Option<(Instant, Arc<Vec<Key>>)>>,
+    // Store keys behind Arc so cache hits clone only the pointer and Key::drop
+    // zeroizes key material once the cache and all in-flight scopes release it.
+    cache: Cache<(), Arc<Vec<Key>>>,
 }
 impl KeyCache {
     pub(super) fn new() -> Self {
+        Self::with_ttl(KEY_CACHE_TTL)
+    }
+    fn with_ttl(ttl: Duration) -> Self {
         Self {
-            entry: Mutex::new(None),
+            cache: Cache::builder().max_capacity(1).time_to_live(ttl).build(),
         }
     }
     pub(super) async fn clear(&self) {
-        *self.entry.lock().await = None;
+        self.cache.invalidate(&()).await;
+        self.cache.run_pending_tasks().await;
     }
-    async fn load_with<F, Fut>(&self, now: Instant, fetch: F) -> Result<Arc<Vec<Key>>>
+    async fn load_with<F, Fut>(&self, fetch: F) -> Result<Arc<Vec<Key>>>
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<Vec<Key>>>,
     {
-        let mut guard = self.entry.lock().await;
-        if let Some((loaded_at, cached)) = guard.as_ref()
-            && now
-                .checked_duration_since(*loaded_at)
-                .is_some_and(|age| age < KEY_CACHE_TTL)
-        {
-            return Ok(Arc::clone(cached));
-        }
-        // Drop stale key material before reloading so it is zeroized once in-flight refs finish.
-        *guard = None;
-        let keys = Arc::new(fetch().await?);
-        *guard = Some((now, Arc::clone(&keys)));
-        Ok(keys)
+        self.cache
+            .try_get_with((), async move { fetch().await.map(Arc::new) })
+            .await
+            .map_err(|err| *err)
     }
 }
 struct Scope {
@@ -759,6 +754,7 @@ impl InvoiceRepository {
     pub async fn with_chat_keys(mut self, options: PgConnectOptions) -> Result<Self> {
         let pool = PgPoolOptions::new()
             .max_connections(1)
+            .min_connections(0)
             .acquire_timeout(Duration::from_secs(2))
             .idle_timeout(Some(Duration::from_secs(60)))
             .max_lifetime(Some(Duration::from_secs(900)))
@@ -816,11 +812,7 @@ async fn keys() -> Result<Arc<Vec<Key>>> {
         .map_err(|_| UNAVAILABLE)?;
     let pool = pool.ok_or(UNAVAILABLE)?;
     let keys = match cache {
-        Some(cache) => {
-            cache
-                .load_with(Instant::now(), || fetch_keys(&pool))
-                .await?
-        }
+        Some(cache) => cache.load_with(|| fetch_keys(&pool)).await?,
         None => Arc::new(fetch_keys(&pool).await?),
     };
     SCOPE
@@ -964,24 +956,23 @@ mod tests {
 
     #[tokio::test]
     async fn key_cache_reuses_keys_within_ttl_and_reloads_after_expiry_or_clear() {
-        let cache = KeyCache::new();
-        let start = Instant::now();
+        let ttl = Duration::from_millis(200);
+        let cache = KeyCache::with_ttl(ttl);
         let first = cache
-            .load_with(start, || async { Ok(vec![sample_key(1)]) })
+            .load_with(|| async { Ok(vec![sample_key(1)]) })
             .await
             .unwrap();
         assert_eq!(first[0].version, 1);
 
         let hit = cache
-            .load_with(start + Duration::from_secs(29), || async {
-                panic!("cache should serve fresh keys without refetching")
-            })
+            .load_with(|| async { panic!("cache should serve fresh keys without refetching") })
             .await
             .unwrap();
         assert!(Arc::ptr_eq(&first, &hit));
 
+        tokio::time::sleep(ttl + Duration::from_millis(50)).await;
         let reloaded = cache
-            .load_with(start + KEY_CACHE_TTL, || async { Ok(vec![sample_key(2)]) })
+            .load_with(|| async { Ok(vec![sample_key(2)]) })
             .await
             .unwrap();
         assert_eq!(reloaded[0].version, 2);
@@ -989,9 +980,59 @@ mod tests {
 
         cache.clear().await;
         let after_clear = cache
-            .load_with(start + KEY_CACHE_TTL, || async { Ok(vec![sample_key(3)]) })
+            .load_with(|| async { Ok(vec![sample_key(3)]) })
             .await
             .unwrap();
         assert_eq!(after_clear[0].version, 3);
+        assert!(!Arc::ptr_eq(&reloaded, &after_clear));
+    }
+
+    #[tokio::test]
+    async fn key_cache_coalesces_concurrent_loads_and_does_not_cache_errors() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::sync::Notify;
+
+        let cache = Arc::new(KeyCache::new());
+        let err = cache.load_with(|| async { Err(UNAVAILABLE) }).await.err();
+        assert_eq!(err, Some(UNAVAILABLE));
+
+        let loads = Arc::new(AtomicUsize::new(0));
+        let started = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+
+        let c1 = Arc::clone(&cache);
+        let l1 = Arc::clone(&loads);
+        let s1 = Arc::clone(&started);
+        let r1 = Arc::clone(&release);
+        let first = tokio::spawn(async move {
+            c1.load_with(|| async move {
+                l1.fetch_add(1, Ordering::SeqCst);
+                s1.notify_one();
+                r1.notified().await;
+                Ok(vec![sample_key(4)])
+            })
+            .await
+        });
+
+        started.notified().await;
+
+        let c2 = Arc::clone(&cache);
+        let l2 = Arc::clone(&loads);
+        let second = tokio::spawn(async move {
+            c2.load_with(|| async move {
+                l2.fetch_add(1, Ordering::SeqCst);
+                Ok(vec![sample_key(5)])
+            })
+            .await
+        });
+
+        tokio::task::yield_now().await;
+        release.notify_one();
+
+        let first_keys = first.await.unwrap().unwrap();
+        let second_keys = second.await.unwrap().unwrap();
+        assert_eq!(loads.load(Ordering::SeqCst), 1);
+        assert_eq!(first_keys[0].version, 4);
+        assert!(Arc::ptr_eq(&first_keys, &second_keys));
     }
 }

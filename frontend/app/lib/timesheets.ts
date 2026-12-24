@@ -1,7 +1,14 @@
-import { DateTime } from 'luxon'
+import { addMonths, format, startOfMonth } from 'date-fns'
 import { z } from 'zod'
+import {
+  diffCalendarDays,
+  parseCivilDate,
+  parseIsoOffsetEpochMs,
+  validZone,
+  zonedWallClockToFirstEpochMs,
+} from '../../shared/courses/instants'
 import { downloadCsv } from './csv-export'
-import { formatDateTimeDe, getNumberFormatter } from './format-cache'
+import { formatDateTimeDe, getDateTimeFormatter, getNumberFormatter } from './format-cache'
 import { accessDenied, scopedRpc, type RequestContext } from './scoped-rpc'
 
 export const timesheetStates = ['draft', 'submitted', 'approved', 'rejected'] as const
@@ -93,11 +100,8 @@ export const timesheetPeriodSchema = z
   })
   .refine(
     (value) => {
-      const start = DateTime.fromISO(value.from, { zone: 'UTC' })
-      const end = DateTime.fromISO(value.until, { zone: 'UTC' })
-      if (!start.isValid || !end.isValid) return false
-      if (start.toISODate() !== value.from || end.toISODate() !== value.until) return false
-      const days = end.diff(start, 'days').days
+      if (!parseCivilDate(value.from) || !parseCivilDate(value.until)) return false
+      const days = diffCalendarDays(value.from, value.until)
       return days >= 1 && days <= 93
     },
     { message: 'period_invalid' },
@@ -152,10 +156,9 @@ export const timesheetManageInputSchema = z
 export type TimesheetManageInput = z.infer<typeof timesheetManageInputSchema>
 
 export function defaultTimesheetPeriod(now = new Date()): { from: string; until: string } {
-  const local = DateTime.fromJSDate(now)
-  const start = local.startOf('month')
-  const until = start.plus({ months: 1 })
-  return { from: start.toISODate()!, until: until.toISODate()! }
+  const start = startOfMonth(now)
+  const until = addMonths(start, 1)
+  return { from: format(start, 'yyyy-MM-dd'), until: format(until, 'yyyy-MM-dd') }
 }
 
 export function isValidTimesheetPeriod(from: string, until: string): boolean {
@@ -163,17 +166,60 @@ export function isValidTimesheetPeriod(from: string, until: string): boolean {
 }
 
 export function toLocalDatetimeInput(iso: string, timeZone: string): string {
-  const parsed = DateTime.fromISO(iso, { setZone: true }).setZone(timeZone || 'UTC')
-  if (!parsed.isValid) return ''
-  return parsed.toFormat("yyyy-MM-dd'T'HH:mm")
+  const safeZone = timeZone || 'UTC'
+  if (!validZone(safeZone)) return ''
+  const trimmed = iso.trim()
+  const ms =
+    parseIsoOffsetEpochMs(trimmed) ??
+    (/[zZ]|[+-]\d{2}:\d{2}$/.test(trimmed) ? Number.NaN : Date.parse(trimmed))
+  if (!Number.isFinite(ms)) return ''
+  const parts = getDateTimeFormatter('en-US', {
+    timeZone: safeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(ms)
+  let year = ''
+  let month = ''
+  let day = ''
+  let hour = ''
+  let minute = ''
+  for (const part of parts) {
+    if (part.type === 'year') year = part.value
+    else if (part.type === 'month') month = part.value
+    else if (part.type === 'day') day = part.value
+    else if (part.type === 'hour') hour = part.value
+    else if (part.type === 'minute') minute = part.value
+  }
+  return `${year}-${month}-${day}T${hour === '24' ? '00' : hour}:${minute}`
 }
 
 export function fromLocalDatetimeInput(localValue: string, timeZone: string): string | null {
   const trimmed = localValue.trim()
   if (!trimmed) return null
-  const parsed = DateTime.fromISO(trimmed, { zone: timeZone || 'UTC' })
-  if (!parsed.isValid) return null
-  return parsed.toUTC().toISO({ suppressMilliseconds: false })
+  const safeZone = timeZone || 'UTC'
+  if (!validZone(safeZone)) return null
+  const offsetMs = parseIsoOffsetEpochMs(trimmed)
+  if (offsetMs !== null) return new Date(offsetMs).toISOString()
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(trimmed)
+  if (!match) return null
+  const ms = zonedWallClockToFirstEpochMs(
+    {
+      year: Number(match[1]),
+      month: Number(match[2]),
+      day: Number(match[3]),
+      hour: Number(match[4]),
+      minute: Number(match[5]),
+      second: match[6] ? Number(match[6]) : 0,
+    },
+    safeZone,
+  )
+  if (ms === null) return null
+  const fracMs = match[7] ? Number(match[7].padEnd(3, '0')) : 0
+  return new Date(ms + fracMs).toISOString()
 }
 
 export function formatTimesheetMinutes(minutes: number): string {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { DateTime } from 'luxon'
+import { format, startOfMonth } from 'date-fns'
 import { financeGuard } from '~/lib/finance-actions'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { saveBlob } from '~/lib/document-download'
@@ -12,9 +12,9 @@ import Alert from '~/components/ui/Alert.vue'
 import Input from '~/components/ui/Input.vue'
 import Card from '~/components/ui/Card.vue'
 const props = defineProps<{ mode: FinanceMode }>()
-const now = DateTime.local(),
-  p_from = ref(now.startOf('month').toISODate()!),
-  p_through = ref(now.toISODate()!),
+const now = new Date(),
+  p_from = ref(format(startOfMonth(now), 'yyyy-MM-dd')),
+  p_through = ref(format(now, 'yyyy-MM-dd')),
   status = ref('')
 const period = computed(() =>
   assignmentPeriod.safeParse({ p_from: p_from.value, p_through: p_through.value }),

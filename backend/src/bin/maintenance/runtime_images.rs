@@ -81,11 +81,12 @@ fn plan(facts: Facts) -> Result<(bool, bool, Vec<String>), &'static str> {
         if declared.contains_key("removal-auth") {
             return Err("runtime_image_manifest_mismatch");
         }
-        let gateway = declared
-            .get("api-gw")
+        let runtime = declared
+            .get("mail-relay")
+            .or_else(|| declared.get("api-gw"))
             .cloned()
             .ok_or("runtime_image_manifest_mismatch")?;
-        declared.insert("removal-auth".to_owned(), gateway);
+        declared.insert("removal-auth".to_owned(), runtime);
     }
     if candidate.contains_key("clamav") {
         return Err("retired_runtime_service");

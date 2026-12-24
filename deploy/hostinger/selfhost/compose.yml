@@ -92,18 +92,23 @@ services:
       - -c
       - config_file=/etc/postgresql/postgresql.conf
       - -c
-      - log_min_messages=fatal
+      - log_min_messages=warning
       - -c
-      - shared_buffers=128MB
+      - shared_buffers=1GB
       - -c
-      - work_mem=4MB
+      - effective_cache_size=3GB
       - -c
-      - maintenance_work_mem=64MB
+      - work_mem=8MB
       - -c
-      - max_connections=60
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=100
     networks:
       - backend
-    # Allow PostgreSQL to use host memory during concurrent projection reads.
+    # Bound PostgreSQL for KVM-2 (2 vCPU, 8 GB RAM) with headroom for projection reads.
+    mem_limit: 3g
+    shm_size: 512m
+    cpu_shares: 1536
     pids_limit: 256
     logging:
       driver: json-file
@@ -173,8 +178,8 @@ services:
       GOTRUE_MFA_WEB_AUTHN_ENROLL_ENABLED: "false"
       GOTRUE_MFA_WEB_AUTHN_VERIFY_ENABLED: "false"
       GOTRUE_JWT_KEYS: ${JWT_KEYS:?Set JWT_KEYS}
-      GOTRUE_DB_MAX_POOL_SIZE: "5"
-      GOTRUE_DB_MAX_IDLE_POOL_SIZE: "2"
+      GOTRUE_DB_MAX_POOL_SIZE: "12"
+      GOTRUE_DB_MAX_IDLE_POOL_SIZE: "4"
       GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED: "true"
       GOTRUE_SESSIONS_SINGLE_PER_USER: "false"
       GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: "true"
@@ -196,7 +201,8 @@ services:
       GOTRUE_MAILER_SUBJECTS_MFA_FACTOR_UNENROLLED_NOTIFICATION: "Authenticator removed / Authenticator entfernt"
     networks:
       - backend
-    mem_limit: 128m
+    mem_limit: 256m
+    cpu_shares: 512
     pids_limit: 256
     logging:
       driver: json-file
@@ -240,6 +246,7 @@ services:
     networks:
       - backend
     mem_limit: 128m
+    cpu_shares: 512
     pids_limit: 256
     logging:
       driver: json-file
@@ -292,6 +299,7 @@ services:
         aliases:
           - realtime-dev.supabase-realtime
     mem_limit: 256m
+    cpu_shares: 512
     pids_limit: 256
     logging:
       driver: json-file
@@ -347,6 +355,7 @@ services:
     networks:
       - backend
     mem_limit: 256m
+    cpu_shares: 512
     pids_limit: 256
     logging:
       driver: json-file
@@ -401,6 +410,7 @@ services:
       - /bin/sh
       - /docker-entrypoint.sh
     mem_limit: 128m
+    cpu_shares: 512
     pids_limit: 256
     logging:
       driver: json-file
@@ -435,6 +445,7 @@ services:
       start_period: 30s
       start_interval: 5s
     mem_limit: 64m
+    cpu_shares: 128
     pids_limit: 64
     security_opt:
       - no-new-privileges:true

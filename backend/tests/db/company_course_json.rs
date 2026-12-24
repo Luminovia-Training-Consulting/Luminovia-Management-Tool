@@ -1,8 +1,8 @@
 //! Ported from `scripts/company-course-json-db-tests.mjs`.
 //! Exercise company JSON and spreadsheet intake and native draft boundaries on isolated PostgreSQL.
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa::QaError;
 use crate::qa::academy::format_utc_millis;
@@ -12,10 +12,10 @@ use crate::qa::takeover::takeover_company_fixture;
 use crate::qa::util::random_uuid;
 
 fn to_utc_iso_millis(raw: &str) -> Result<String, QaError> {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
+    let ts = raw
+        .parse::<Timestamp>()
         .map_err(|e| QaError::new(format!("Invalid RFC3339 timestamp '{raw}': {e}")))?;
-    let ms = (dt.unix_timestamp_nanos() / 1_000_000) as i64;
-    format_utc_millis(ms)
+    format_utc_millis(ts.as_millisecond())
 }
 
 async fn rpc(db: &TestDatabase, who: &str, name: &str, args: &str) -> Result<Value, QaError> {

@@ -44,6 +44,8 @@ test('read scoped queues, inspect taxonomy and follow up on a task without a wri
             related_courses: [],
           },
         ])
+      case 'work_tasks':
+        return reply({ can_manage: true, items: [], assignees: [], templates: [] })
       case 'course_closeout_followups':
         return reply({
           items: [
@@ -91,6 +93,7 @@ test('read scoped queues, inspect taxonomy and follow up on a task without a wri
   await page.getByText('JSON-Import und Export', { exact: true }).click()
   await expect(page.getByRole('button', { name: 'JSON 1–1' })).toBeVisible()
   await page.goto('/workbench')
+  await page.getByRole('tab', { name: 'Kursabschluss' }).click()
   await page.getByRole('link', { name: /Nachweise prüfen/ }).click()
   await expect(page.getByRole('heading', { name: 'Nachweise prüfen' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Als erledigt markieren' })).toHaveCount(0)

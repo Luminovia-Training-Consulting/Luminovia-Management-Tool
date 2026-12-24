@@ -132,6 +132,31 @@ fn database_options_and_memory_health_diagnostics() {
             "max_connections=120".to_owned(),
         ]
     );
+    let kvm2_cmd = vec![
+        "postgres".to_owned(),
+        "-c".to_owned(),
+        "log_min_messages=warning".to_owned(),
+        "-c".to_owned(),
+        "shared_buffers=1GB".to_owned(),
+        "-c".to_owned(),
+        "effective_cache_size=3GB".to_owned(),
+        "-c".to_owned(),
+        "max_connections=100".to_owned(),
+    ];
+    assert_eq!(
+        candidate_database_command(Some(&kvm2_cmd)).unwrap(),
+        vec![
+            "postgres".to_owned(),
+            "-c".to_owned(),
+            "log_min_messages=log".to_owned(),
+            "-c".to_owned(),
+            "shared_buffers=256MB".to_owned(),
+            "-c".to_owned(),
+            "effective_cache_size=1GB".to_owned(),
+            "-c".to_owned(),
+            "max_connections=120".to_owned(),
+        ]
+    );
     let high_conn_cmd = vec![
         "postgres".to_owned(),
         "-c".to_owned(),
@@ -156,6 +181,16 @@ fn database_options_and_memory_health_diagnostics() {
         Some(1536 * 1024 * 1024)
     );
     assert_eq!(large_updated["pids_limit"].as_u64(), Some(2048));
+    let kvm2_db = json!({
+        "mem_limit": 3u64 * 1024 * 1024 * 1024,
+        "shm_size": 512u64 * 1024 * 1024,
+        "command": kvm2_cmd
+    });
+    let kvm2_updated = candidate_database_options(&kvm2_db);
+    assert_eq!(kvm2_updated["mem_limit"].as_u64(), Some(1536 * 1024 * 1024));
+    assert_eq!(kvm2_updated["shm_size"].as_u64(), Some(256 * 1024 * 1024));
+    assert_eq!(kvm2_updated["command"][4], "shared_buffers=256MB");
+    assert_eq!(kvm2_updated["command"][6], "effective_cache_size=1GB");
 
     let mem_diag = candidate_database_memory_diagnostics(
         &json!({ "HostConfig": { "Memory": 402_653_184 }, "State": { "OOMKilled": false } }),

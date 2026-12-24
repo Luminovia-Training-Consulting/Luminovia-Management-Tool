@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { DateTime } from 'luxon'
 import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { financeError, money, type FinanceError } from '~/lib/finance'
 import { formatDateDe } from '~/lib/format-cache'
@@ -134,10 +133,7 @@ function abortActive() {
 }
 onScopeDispose(abortActive)
 function applyPreset(preset: LecturerPreset) {
-  Object.assign(
-    period,
-    lecturerPeriod(preset, DateTime.now().setZone(visible.value?.report.time_zone ?? 'UTC')),
-  )
+  Object.assign(period, lecturerPeriod(preset, new Date(), visible.value?.report.time_zone ?? 'UTC'))
   if (valid.value) void load()
 }
 function exportVisible(format: 'csv' | 'json') {

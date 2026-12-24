@@ -2,8 +2,10 @@
 //!
 //! Ported from `scripts/staff-assignment-direct-edit-db-tests.mjs`.
 
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Map, Value, json};
-use time::{Date, Duration, Month, OffsetDateTime, Time};
 
 use crate::qa;
 use crate::qa::QaError;
@@ -40,11 +42,12 @@ fn assert_json_eq(actual: &Value, expected: &Value) {
     );
 }
 
-fn format_utc_iso_millis(dt: OffsetDateTime) -> String {
+fn format_utc_iso_millis(ts: Timestamp) -> String {
+    let dt = TimeZone::UTC.to_datetime(ts);
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.000Z",
         dt.year(),
-        u8::from(dt.month()),
+        dt.month(),
         dt.day(),
         dt.hour(),
         dt.minute(),
@@ -53,10 +56,18 @@ fn format_utc_iso_millis(dt: OffsetDateTime) -> String {
 }
 
 fn interval(day: u8, offset_hours: i64) -> Result<Value, QaError> {
-    let date = Date::from_calendar_date(2041, Month::January, day)
-        .map_err(|e| QaError::new(format!("invalid date: {e}")))?;
-    let start = OffsetDateTime::new_utc(date, Time::MIDNIGHT) + Duration::hours(9 + offset_hours);
-    let end = start + Duration::hours(1);
+    let day_i8 = i8::try_from(day).map_err(|e| QaError::new(format!("invalid day: {e}")))?;
+    let date =
+        Date::new(2041, 1, day_i8).map_err(|e| QaError::new(format!("invalid date: {e}")))?;
+    let midnight = TimeZone::UTC
+        .to_timestamp(date.at(0, 0, 0, 0))
+        .map_err(|e| QaError::new(format!("invalid timestamp: {e}")))?;
+    let start = midnight
+        .checked_add(SignedDuration::from_hours(9 + offset_hours))
+        .map_err(|e| QaError::new(format!("invalid start timestamp: {e}")))?;
+    let end = start
+        .checked_add(SignedDuration::from_hours(1))
+        .map_err(|e| QaError::new(format!("invalid end timestamp: {e}")))?;
     Ok(json!({
         "starts_at": format_utc_iso_millis(start),
         "ends_at": format_utc_iso_millis(end),

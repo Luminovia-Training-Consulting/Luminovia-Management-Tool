@@ -46,9 +46,7 @@ watch(
     <Alert v-if="notice" tone="info">{{ notice }}</Alert>
     <template v-if="review">
       <template v-if="review.evidence">
-        <p class="wrap-anywhere">
-          Freigegeben <strong>{{ review.evidence.name }}</strong>
-        </p>
+        <p class="wrap-anywhere">Freigegeben <strong>{{ review.evidence.name }}</strong></p>
         <p class="text-xs text-muted-foreground">
           Das Zurückziehen beendet den Zugriff auf den Beleg. Bestätigungen und angenommene Aufträge bleiben
           bestehen.

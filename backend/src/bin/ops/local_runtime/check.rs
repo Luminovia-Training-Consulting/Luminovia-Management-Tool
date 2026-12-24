@@ -65,7 +65,7 @@ pub fn local_check_steps() -> Vec<CheckStep> {
             file: npx,
             args: vec![
                 "--no-install".to_owned(),
-                "prettier".to_owned(),
+                "oxfmt".to_owned(),
                 "--check".to_owned(),
                 ".github".to_owned(),
             ],

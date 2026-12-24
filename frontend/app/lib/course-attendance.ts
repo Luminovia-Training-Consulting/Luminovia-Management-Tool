@@ -129,7 +129,8 @@ export const academyAttendanceRegisterSchema = attendanceRegisterSchema.extend({
 export type AttendanceStatus = z.infer<typeof status>
 export type AttendanceRow = z.infer<typeof attendanceRowSchema>
 export type AttendanceRegister =
-  z.infer<typeof attendanceRegisterSchema> | z.infer<typeof academyAttendanceRegisterSchema>
+  | z.infer<typeof attendanceRegisterSchema>
+  | z.infer<typeof academyAttendanceRegisterSchema>
 import type { TemplateContext } from './template-library'
 import type { CourseWorkspace } from './course-workspace'
 import { courseRpc } from './course-request'

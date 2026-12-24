@@ -52,9 +52,8 @@ watch(
       <slot />
       <ul v-if="items.length" class="divide-y divide-hairline/80">
         <li v-for="(item, index) in items.slice(0, count)" :key="index" class="grid gap-1 py-2 wrap-anywhere">
-          <NuxtLink v-if="item.to" :to="item.to" class="underline">{{ item.title }}</NuxtLink><span v-else>{{
-            item.title
-          }}</span>
+          <NuxtLink v-if="item.to" :to="item.to" class="underline">{{ item.title }}</NuxtLink
+          ><span v-else>{{ item.title }}</span>
           <span v-if="item.detail" class="text-muted-foreground">{{ item.detail }}</span>
         </li>
       </ul>

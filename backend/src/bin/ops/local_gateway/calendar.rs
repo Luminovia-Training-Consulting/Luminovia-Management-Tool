@@ -7,11 +7,11 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header},
 };
 use hyper::body::Incoming;
+use jiff::Timestamp;
 use luminovia_backend::calendar_feed::{Event, EventKind, Snapshot as RenderSnapshot, render};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::time::{Instant, timeout_at};
 use zeroize::Zeroizing;
 
@@ -188,15 +188,56 @@ fn normalize_utc(mut raw: String) -> Option<String> {
     Some(raw)
 }
 
-fn parse_nanos(raw: &str) -> Option<i128> {
-    if raw.as_bytes().get(17..19) == Some(b"60") {
+/// Parse a strict RFC 3339 instant (no annotations, omitted seconds, non-`±HH:MM` offsets, `>= 24h` offsets, or `:60`).
+fn parse_rfc3339(s: &str) -> Option<Timestamp> {
+    let b = s.as_bytes();
+    if b.len() < 20
+        || !b[..4].iter().all(u8::is_ascii_digit)
+        || b[4] != b'-'
+        || !b[5..7].iter().all(u8::is_ascii_digit)
+        || b[7] != b'-'
+        || !b[8..10].iter().all(u8::is_ascii_digit)
+        || !matches!(b[10], b'T' | b't' | b' ')
+        || !b[11..13].iter().all(u8::is_ascii_digit)
+        || b[13] != b':'
+        || !b[14..16].iter().all(u8::is_ascii_digit)
+        || b[16] != b':'
+        || !b[17..19].iter().all(u8::is_ascii_digit)
+        || b[17] >= b'6'
+    {
         return None;
     }
-    Some(
-        OffsetDateTime::parse(raw, &Rfc3339)
-            .ok()?
-            .unix_timestamp_nanos(),
-    )
+    let mut i = 19;
+    if b.get(i) == Some(&b'.') {
+        i += 1;
+        let frac_start = i;
+        while b.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == frac_start {
+            return None;
+        }
+    }
+    let offset_ok = match &b[i..] {
+        [b'Z' | b'z'] => true,
+        [b'+' | b'-', h1, h2, b':', m1, m2] => {
+            h1.is_ascii_digit()
+                && h2.is_ascii_digit()
+                && m1.is_ascii_digit()
+                && m2.is_ascii_digit()
+                && (*h1 - b'0') * 10 + (*h2 - b'0') < 24
+                && (*m1 - b'0') * 10 + (*m2 - b'0') < 60
+        }
+        _ => false,
+    };
+    if !offset_ok {
+        return None;
+    }
+    s.parse::<Timestamp>().ok()
+}
+
+fn parse_nanos(raw: &str) -> Option<i128> {
+    Some(parse_rfc3339(raw)?.as_nanosecond())
 }
 
 fn parse_token(query: Option<&str>) -> Option<String> {

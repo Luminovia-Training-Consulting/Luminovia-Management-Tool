@@ -67,6 +67,8 @@ pub(crate) fn check_database_mounts(text: &str, native: bool) -> io::Result<()> 
                     | "command"
                     | "networks"
                     | "mem_limit"
+                    | "shm_size"
+                    | "cpu_shares"
                     | "pids_limit"
                     | "logging"
                     | "security_opt"

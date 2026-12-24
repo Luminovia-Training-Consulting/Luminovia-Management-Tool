@@ -3,8 +3,8 @@
 
 use std::collections::HashSet;
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa::QaError;
 use crate::qa::academy::{format_utc_millis, now_ms};
@@ -14,9 +14,10 @@ use crate::qa::require_portal_test_mode;
 use crate::qa::util::random_uuid;
 
 fn parse_timestamp_ms(raw: &str) -> Result<i64, QaError> {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
+    let ts = raw
+        .parse::<Timestamp>()
         .map_err(|e| QaError::new(format!("Invalid timestamp {raw:?}: {e}")))?;
-    Ok((dt.unix_timestamp_nanos() / 1_000_000) as i64)
+    Ok(ts.as_millisecond())
 }
 
 async fn rpc(

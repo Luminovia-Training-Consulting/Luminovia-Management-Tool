@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use jiff::Timestamp;
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::task::JoinSet;
 
 use crate::qa::QaError;
@@ -648,12 +648,16 @@ async fn db_jobs_lifecycle() {
                 );
                 assert_eq!(renewed["read_at"], Value::Null);
 
-                let renewed_at =
-                    OffsetDateTime::parse(renewed["created_at"].as_str().unwrap(), &Rfc3339)
-                        .map_err(|e| QaError::new(format!("parse renewed created_at: {e}")))?;
-                let first_at =
-                    OffsetDateTime::parse(first["created_at"].as_str().unwrap(), &Rfc3339)
-                        .map_err(|e| QaError::new(format!("parse first created_at: {e}")))?;
+                let renewed_at = renewed["created_at"]
+                    .as_str()
+                    .unwrap()
+                    .parse::<Timestamp>()
+                    .map_err(|e| QaError::new(format!("parse renewed created_at: {e}")))?;
+                let first_at = first["created_at"]
+                    .as_str()
+                    .unwrap()
+                    .parse::<Timestamp>()
+                    .map_err(|e| QaError::new(format!("parse first created_at: {e}")))?;
                 assert!(renewed_at > first_at);
 
                 assert_eq!(

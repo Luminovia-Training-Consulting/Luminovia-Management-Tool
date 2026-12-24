@@ -4298,8 +4298,23 @@ fn sum_plain_tree_bytes(dir: &Path, symlink_err: &'static str) -> OrchestratorRe
     Ok(total)
 }
 
+/// Retained for legacy shared-asset classification of older release/Academy archives;
+/// new portal builds emit `/sw.js` and `/push-sw.js`.
+fn is_workbox_asset_name(name: &str) -> bool {
+    let Some(stem) = name
+        .strip_prefix("workbox-")
+        .and_then(|s| s.strip_suffix(".js"))
+    else {
+        return false;
+    };
+    !stem.is_empty()
+        && stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
 fn shared_asset(rel: &str) -> bool {
-    rel.starts_with("assets/") || packer::is_workbox_asset_name(rel)
+    rel.starts_with("assets/") || is_workbox_asset_name(rel)
 }
 
 fn verify_public_file(

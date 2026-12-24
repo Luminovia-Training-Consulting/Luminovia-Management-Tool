@@ -6,7 +6,14 @@ import EmptyState from '~/components/ui/EmptyState.vue'
 import Skeleton from '~/components/ui/Skeleton.vue'
 
 export type AsyncStateVariant =
-  'spinner' | 'rows' | 'cards' | 'table' | 'grid' | 'kanban' | 'detail' | 'inline'
+  | 'spinner'
+  | 'rows'
+  | 'cards'
+  | 'table'
+  | 'grid'
+  | 'kanban'
+  | 'detail'
+  | 'inline'
 
 const states = {
   loading: ['Wird geladen', LoaderCircle],

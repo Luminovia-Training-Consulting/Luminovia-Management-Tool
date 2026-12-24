@@ -62,3 +62,44 @@ jobs:
           fail-on-severity: low
           fail-on-scopes: runtime, development, unknown
           comment-summary-in-pr: never
+  cargo-deny:
+    name: Cargo dependency policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            backend
+            scripts/revamp/migration-history
+            deploy/hostinger/monitoring
+          cache-targets: false
+      - name: Check backend dependencies (cargo-deny)
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          rust-version: "1.100.1"
+          log-level: warn
+          manifest-path: backend/Cargo.toml
+          command: check
+          arguments: --all-features --locked --config deny.toml
+      - name: Check migration-history dependencies (cargo-deny)
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          rust-version: "1.100.1"
+          log-level: warn
+          manifest-path: scripts/revamp/migration-history/Cargo.toml
+          command: check
+          arguments: --all-features --locked --config deny.toml
+      - name: Check monitoring dependencies (cargo-deny)
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          rust-version: "1.100.1"
+          log-level: warn
+          manifest-path: deploy/hostinger/monitoring/Cargo.toml
+          command: check
+          arguments: --all-features --locked --config deny.toml

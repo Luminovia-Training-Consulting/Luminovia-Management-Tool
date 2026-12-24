@@ -1,5 +1,5 @@
 //! Course library. Fetch child records once per bounded parent page.
-use super::super::records::instant;
+use super::super::records::{instant, parse_rfc3339};
 use super::*;
 pub(crate) mod runs;
 mod wire_read_dao;
@@ -112,8 +112,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
                 return Err(BAD);
             }
             if let Some(at) = &before_at {
-                time::OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339)
-                    .map_err(|_| BAD)?;
+                parse_rfc3339(at).ok_or(BAD)?;
             }
             let template = id(&template)?;
             let before_id = before_id.as_deref().map(id).transpose()?;

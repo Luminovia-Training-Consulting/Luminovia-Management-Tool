@@ -1,0 +1,63 @@
+# git-cliff configuration for Luminovia Management Tool
+# Versioning scheme: CalVer (YYYY.MM.patch)
+# Documentation: https://git-cliff.org/docs/configuration
+
+[changelog]
+header = """
+# Changelog
+
+All notable changes to the Luminovia Management Tool are documented in this file.
+Releases follow Calendar Versioning (`YYYY.MM.patch`).
+
+"""
+body = """
+{% if version -%}
+    ## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else -%}
+    ## [Unreleased]
+{% endif -%}
+{% for group, commits in commits | group_by(attribute="group") %}
+    ### {{ group | striptags | trim | upper_first }}
+    {% for commit in commits %}
+        - {% if commit.scope %}**({{ commit.scope }})** {% endif %}{% if commit.breaking %}[**breaking**] {% endif %}{{ commit.message | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/commit/{{ commit.id }}))
+    {%- endfor %}
+{% endfor %}\n
+"""
+footer = ""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+split_commits = false
+protect_breaking_commits = true
+filter_commits = true
+
+commit_parsers = [
+  # Skip low-signal / noise commits unless marked as breaking changes.
+  { message = '^WIP\b', skip = true },
+  { message = '^prepush\b', skip = true },
+  { message = '^Merge ', skip = true },
+  { message = '^chore\(release\):', skip = true },
+  { message = '^style(\(.+\))?!?:', skip = true },
+  { message = '^test(\(.+\))?!?:', skip = true },
+
+  # Group Conventional Commits cleanly (first match wins).
+  { message = '^security(\(.+\))?!?:', group = "<!-- 0 -->Security" },
+  { message = '^(fix|chore|refactor|ci)\(security\)!?:', group = "<!-- 0 -->Security" },
+  { message = '^feat(\(.+\))?!?:', group = "<!-- 1 -->Features" },
+  { message = '^fix(\(.+\))?!?:', group = "<!-- 2 -->Bug Fixes" },
+  { message = '^perf(\(.+\))?!?:', group = "<!-- 3 -->Performance" },
+  { message = '^refactor(\(.+\))?!?:', group = "<!-- 4 -->Refactoring" },
+  { message = '^docs(\(.+\))?!?:', group = "<!-- 5 -->Documentation" },
+  { message = '^ci(\(.+\))?!?:', group = "<!-- 6 -->CI" },
+  { message = '^chore(\(.+\))?!?:', group = "<!-- 7 -->Chore" },
+  { message = '^revert(\(.+\))?!?:', group = "<!-- 8 -->Reverts" },
+]
+
+# Match CalVer release tags (YYYY.MM.patch, with optional leading "v").
+tag_pattern = '^v?[0-9]{4}\.(0[1-9]|1[0-2])\.[0-9]+$'
+skip_tags = ""
+ignore_tags = ""
+topo_order = false
+sort_commits = "oldest"

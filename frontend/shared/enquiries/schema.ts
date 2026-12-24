@@ -68,7 +68,13 @@ export type Enquiry = z.infer<typeof enquiryDetailSchema>
 export type EnquiryContext = z.infer<typeof enquiryContextSchema>
 export type Cursor = z.infer<typeof enquiryPageSchema>['next_cursor']
 export type EnquiryAction =
-  'status' | 'assign' | 'link_customer' | 'create_customer' | 'convert' | 'unlink_course' | 'note'
+  | 'status'
+  | 'assign'
+  | 'link_customer'
+  | 'create_customer'
+  | 'convert'
+  | 'unlink_course'
+  | 'note'
 
 /** Offer meaningful next choices; PostgreSQL independently enforces the lifecycle. */
 export function nextEnquiryStatuses(status: Enquiry['status']) {

@@ -31,12 +31,20 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend
+          cache-on-failure: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check exact main and open pull requests with the read token
         id: work
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update
           has_work="$(cargo +1.100.1 run --quiet --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-auto-merge --has-work)"
           case "$has_work" in true|false) ;; *) exit 1 ;; esac
           printf 'has_work=%s\n' "$has_work" >> "$GITHUB_OUTPUT"
@@ -52,6 +60,7 @@ jobs:
     steps:
       # Privileged workflow: execute only trusted default-branch code. Never
       # restore PR artifacts/caches, install packages, or check out a PR revision.
+      # GitHub Actions scopes caches to main here; PR branches cannot write to it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
@@ -86,11 +95,20 @@ jobs:
         env:
           APP_SLUG: ${{ steps.promotion.outputs.app-slug }}
         run: test "$APP_SLUG" = "luminovia-portal-maintenance"
+      - name: Install Rust toolchain
+        if: steps.app.outputs.configured == 'true'
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - if: steps.app.outputs.configured == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend
+          cache-on-failure: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Merge only completely verified current pull requests
         if: steps.app.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PROMOTION_TOKEN: ${{ steps.promotion.outputs.token }}
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update
-          cargo +1.100.1 run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-auto-merge --apply
+        run: cargo +1.100.1 run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-auto-merge --apply

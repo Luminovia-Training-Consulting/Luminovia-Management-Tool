@@ -278,7 +278,7 @@ pub(super) async fn run_system_prechecks(
             &program_name("npx"),
             &[
                 "--no-install".into(),
-                "prettier".into(),
+                "oxfmt".into(),
                 "--check".into(),
                 ".github".into(),
             ],

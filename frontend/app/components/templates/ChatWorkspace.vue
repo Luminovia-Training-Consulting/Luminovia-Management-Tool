@@ -333,6 +333,7 @@ async function changed(room?: string, leave = false) {
   } else if (leave) {
     select()
   }
+  invalidateChatDirectoryCache()
   await refresh()
   if (room && origin === selectedId.value && rooms.value.some((item) => item.id === room)) select(room)
 }
@@ -347,6 +348,7 @@ function select(room?: string, message?: string) {
   void router.replace({ query })
 }
 function contactStarted(room: string) {
+  invalidateChatDirectoryCache()
   select(room)
   void refresh()
 }
@@ -392,6 +394,7 @@ async function removeMany(ids: string[]) {
       ids.includes(item.id) && !failed.includes(item.id) ? { ...item, personal_deleted: true } : item,
     )
     if (failed.length) notice.value = failed.length + ' Chat(s) konnten nicht entfernt werden.'
+    invalidateChatDirectoryCache()
     void refresh()
   } catch {
     notice.value = 'Chats konnten nicht entfernt werden.'
@@ -440,6 +443,7 @@ async function archiveMany(ids: string[], targetArchived: boolean) {
         ? failed + ' Chat(s) konnten nicht archiviert werden.'
         : failed + ' Chat(s) konnten nicht aus dem Archiv geholt werden.'
     }
+    invalidateChatDirectoryCache()
     void refresh()
   } finally {
     if (!signal.aborted) removing.value = false
@@ -482,6 +486,7 @@ async function markReadMany(ids: string[]) {
       )
     }
     if (failed) notice.value = failed + ' Chat(s) konnten nicht als gelesen markiert werden.'
+    invalidateChatDirectoryCache()
     void refresh()
   } finally {
     if (!signal.aborted) removing.value = false
@@ -516,6 +521,7 @@ async function markUnreadMany(ids: string[]) {
       )
     }
     if (failed) notice.value = failed + ' Chat(s) konnten nicht als ungelesen markiert werden.'
+    invalidateChatDirectoryCache()
     void refresh()
   } finally {
     if (!signal.aborted) removing.value = false
@@ -554,6 +560,7 @@ async function pinMany(ids: string[], targetPinned: boolean) {
         ? failed + ' Chat(s) konnten nicht angepinnt werden.'
         : failed + ' Chat(s) konnten nicht gelöst werden.'
     }
+    invalidateChatDirectoryCache()
     void refresh()
   } finally {
     if (!signal.aborted) removing.value = false
@@ -596,6 +603,7 @@ async function muteMany(ids: string[], targetMuted: boolean) {
         ? failed + ' Chat(s) konnten nicht stummgeschaltet werden.'
         : failed + ' Stummschaltung für ' + failed + ' Chat(s) konnte nicht aufgehoben werden.'
     }
+    invalidateChatDirectoryCache()
     void refresh()
   } finally {
     if (!signal.aborted) removing.value = false

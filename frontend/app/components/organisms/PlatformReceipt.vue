@@ -39,9 +39,7 @@ async function copyValue(key: string, value: string) {
       >
     </header>
     <div class="flex flex-wrap items-center gap-1.5 text-xs break-all text-muted-foreground">
-      <span
-        >Import-ID <code>{{ request }}</code></span
-      >
+      <span>Import-ID <code>{{ request }}</code></span>
       <Button
         type="button"
         size="icon-sm"
@@ -64,8 +62,7 @@ async function copyValue(key: string, value: string) {
           <span class="font-medium">{{ index + 1 }}. {{ labels.get(row.kind) ?? row.kind }}</span
           ><Badge :variant="row.action === 'delete' ? 'destructive' : 'outline'">{{
             actionLabels[row.action]
-          }}</Badge
-          ><code class="break-all text-muted-foreground">{{ row.key }}</code>
+          }}</Badge><code class="break-all text-muted-foreground">{{ row.key }}</code>
         </div>
         <div
           v-if="row.id"

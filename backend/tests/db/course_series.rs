@@ -4,11 +4,10 @@
 
 use std::str::FromStr;
 
-use jiff::Span;
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
+use jiff::{Span, Timestamp};
 use serde_json::{Value, json};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::QaError;
@@ -24,17 +23,18 @@ const EDITIONS: &[&str] = &["internal", "customer-self-hosted", "customer-manage
 const ZONE: &str = "Europe/Berlin";
 
 fn parse_ms(raw: &str) -> Result<i64, QaError> {
-    let dt = OffsetDateTime::parse(raw, &Rfc3339)
+    let ts = raw
+        .parse::<Timestamp>()
         .or_else(|_| {
             let normalized = if let Some(utc) = raw.strip_suffix("+00") {
                 format!("{}Z", utc.replace(' ', "T"))
             } else {
                 raw.replace(' ', "T")
             };
-            OffsetDateTime::parse(&normalized, &Rfc3339)
+            normalized.parse::<Timestamp>()
         })
         .map_err(|err| QaError::new(format!("Invalid timestamp '{raw}': {err}")))?;
-    Ok((dt.unix_timestamp_nanos() / 1_000_000) as i64)
+    Ok(ts.as_millisecond())
 }
 
 fn zone_instant_iso(day: Date, hh_mm: &str, tz: &TimeZone) -> Result<String, QaError> {

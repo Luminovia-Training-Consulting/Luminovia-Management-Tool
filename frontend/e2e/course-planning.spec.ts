@@ -209,7 +209,8 @@ test('template → conflicting preview → reviewed series → interrupted delet
     'href',
     'https://example.invalid/session',
   )
-  await click('Durchführung löschen')
+  await click('Aktionen')
+  await page.getByRole('menuitem', { name: 'Durchführung löschen', exact: true }).click()
   await click('Löschumfang bestätigen')
   await expect(button('Jetzt endgültig löschen')).toBeDisabled()
   await page.getByLabel('Zur Bestätigung DELETE eingeben').fill('DELETE')

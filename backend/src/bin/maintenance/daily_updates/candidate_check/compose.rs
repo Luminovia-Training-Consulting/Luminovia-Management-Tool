@@ -25,6 +25,18 @@ pub(super) fn is_candidate_project_name(project: &str) -> bool {
         .is_some_and(|hex| is_lower_hex(hex, 24))
 }
 
+fn parse_positive_u64(value: Option<&Value>) -> Option<u64> {
+    match value {
+        Some(Value::Number(n)) => n.as_u64(),
+        Some(Value::String(s))
+            if !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            s.parse::<u64>().ok()
+        }
+        _ => None,
+    }
+}
+
 /// Adjust only the in-memory Compose command for the owned verification database.
 pub(crate) fn candidate_database_command(command: Option<&[String]>) -> Option<Vec<String>> {
     let cmd = command?;
@@ -35,17 +47,26 @@ pub(crate) fn candidate_database_command(command: Option<&[String]>) -> Option<V
         cmd.iter()
             .enumerate()
             .map(|(index, argument)| {
-                if argument == "log_min_messages=fatal" && index > 0 && cmd[index - 1] == "-c" {
-                    "log_min_messages=log".to_owned()
-                } else if let Some(val) = argument.strip_prefix("max_connections=")
-                    && index > 0
-                    && cmd[index - 1] == "-c"
-                    && val.parse::<u32>().ok().is_some_and(|n| n < 120)
-                {
-                    "max_connections=120".to_owned()
-                } else {
-                    argument.clone()
+                if index > 0 && cmd[index - 1] == "-c" {
+                    if matches!(
+                        argument.as_str(),
+                        "log_min_messages=fatal" | "log_min_messages=warning"
+                    ) {
+                        return "log_min_messages=log".to_owned();
+                    }
+                    if argument == "shared_buffers=1GB" {
+                        return "shared_buffers=256MB".to_owned();
+                    }
+                    if argument == "effective_cache_size=3GB" {
+                        return "effective_cache_size=1GB".to_owned();
+                    }
+                    if let Some(val) = argument.strip_prefix("max_connections=")
+                        && val.parse::<u32>().ok().is_some_and(|n| n < 120)
+                    {
+                        return "max_connections=120".to_owned();
+                    }
                 }
+                argument.clone()
             })
             .collect(),
     )
@@ -65,33 +86,23 @@ pub(crate) fn candidate_database_options(database: &Value) -> Value {
             obj.insert("command".to_owned(), json!(updated));
         }
     }
-    let bytes: Option<u64> = match database.get("mem_limit") {
-        Some(Value::Number(n)) => n.as_u64(),
-        Some(Value::String(s))
-            if !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit()) =>
-        {
-            s.parse::<u64>().ok()
-        }
-        _ => None,
-    };
     let candidate_minimum = 1024u64.pow(3);
-    if let Some(b) = bytes
-        && b > 0
-        && b < candidate_minimum
-    {
-        obj.insert("mem_limit".to_owned(), json!(candidate_minimum));
-    }
-    let pids: Option<u64> = match database.get("pids_limit") {
-        Some(Value::Number(n)) => n.as_u64(),
-        Some(Value::String(s))
-            if !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit()) =>
-        {
-            s.parse::<u64>().ok()
+    let candidate_maximum = 1536u64 * 1024 * 1024;
+    if let Some(b) = parse_positive_u64(database.get("mem_limit")) {
+        if b > 0 && b < candidate_minimum {
+            obj.insert("mem_limit".to_owned(), json!(candidate_minimum));
+        } else if b > candidate_maximum {
+            obj.insert("mem_limit".to_owned(), json!(candidate_maximum));
         }
-        _ => None,
-    };
+    }
+    let shm_maximum = 256u64 * 1024 * 1024;
+    if let Some(shm) = parse_positive_u64(database.get("shm_size"))
+        && shm > shm_maximum
+    {
+        obj.insert("shm_size".to_owned(), json!(shm_maximum));
+    }
     let pids_minimum = 1024u64;
-    if let Some(limit) = pids
+    if let Some(limit) = parse_positive_u64(database.get("pids_limit"))
         && limit > 0
         && limit < pids_minimum
     {

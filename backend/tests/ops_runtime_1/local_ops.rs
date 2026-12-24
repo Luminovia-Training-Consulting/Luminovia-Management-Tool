@@ -268,7 +268,7 @@ fn runtime_safety_sql_lex_and_loopback_http_readiness_work_fail_closed() {
         "typecheck",
         "lint",
         "format:check",
-        "prettier",
+        "oxfmt",
         "check:integrity",
         "test:coverage",
         "build:quality",

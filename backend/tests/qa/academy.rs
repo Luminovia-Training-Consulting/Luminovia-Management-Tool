@@ -11,12 +11,12 @@ use ed25519_dalek::{
         spki::der::pem::LineEnding,
     },
 };
+use jiff::{SignedDuration, Timestamp};
 use luminovia_backend::hex::is_lower_hex;
 use luminovia_backend::identifiers::is_uuid_lower;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use time::{Duration as TimeDuration, OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::db::{TestDatabase, quote_sql};
 use super::util::{QaError, migration_map, sha256_hex};
@@ -125,7 +125,7 @@ pub fn verifying_key_from_pem(pem: &str) -> Result<VerifyingKey, QaError> {
     VerifyingKey::from_public_key_pem(pem).map_err(|_| QaError::new("academy_licence_key"))
 }
 
-fn parse_canonical_utc_moment(s: &str) -> Result<OffsetDateTime, QaError> {
+fn parse_canonical_utc_moment(s: &str) -> Result<Timestamp, QaError> {
     let bytes = s.as_bytes();
     let valid = bytes.len() == 24
         && [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 21, 22]
@@ -143,14 +143,15 @@ fn parse_canonical_utc_moment(s: &str) -> Result<OffsetDateTime, QaError> {
     if !valid {
         return Err(QaError::new("academy_licence_terms"));
     }
-    OffsetDateTime::parse(s, &Rfc3339).map_err(|_| QaError::new("academy_licence_terms"))
+    s.parse::<Timestamp>()
+        .map_err(|_| QaError::new("academy_licence_terms"))
 }
 
 fn licence_window_state(
-    starts: OffsetDateTime,
-    expires: OffsetDateTime,
-    grace: OffsetDateTime,
-    observed: OffsetDateTime,
+    starts: Timestamp,
+    expires: Timestamp,
+    grace: Timestamp,
+    observed: Timestamp,
 ) -> Result<&'static str, QaError> {
     if !(starts < expires && expires <= grace) {
         return Err(QaError::new("academy_licence_terms"));
@@ -198,11 +199,11 @@ pub fn validate_academy_licence_terms(terms: &AcademyTerms) -> Result<[i64; 3], 
     if !(issued <= starts
         && starts < expires
         && expires <= grace
-        && grace - expires <= TimeDuration::days(30))
+        && grace.duration_since(expires) <= SignedDuration::from_hours(30 * 24))
     {
         return Err(QaError::new("academy_licence_terms"));
     }
-    let to_ms = |dt: OffsetDateTime| (dt.unix_timestamp_nanos() / 1_000_000) as i64;
+    let to_ms = |ts: Timestamp| ts.as_millisecond();
     Ok([to_ms(starts), to_ms(expires), to_ms(grace)])
 }
 
@@ -344,8 +345,8 @@ pub fn verify_academy_licence(
     validate_expected(expected)?;
     let terms = decode_and_verify_envelope(envelope, public_key, expected)?;
     let ms = observed_ms.unwrap_or_else(current_epoch_ms);
-    let observed = OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000)
-        .map_err(|_| QaError::new("academy_licence_binding"))?;
+    let observed =
+        Timestamp::from_millisecond(ms).map_err(|_| QaError::new("academy_licence_binding"))?;
     let starts = parse_canonical_utc_moment(&terms.starts_at)?;
     let expires = parse_canonical_utc_moment(&terms.expires_at)?;
     let grace = parse_canonical_utc_moment(&terms.grace_until)?;
@@ -520,15 +521,15 @@ pub fn clean_receipt(
     Ok(())
 }
 
-fn parse_pg_timestamptz(raw: &str) -> Result<OffsetDateTime, QaError> {
-    OffsetDateTime::parse(raw, &Rfc3339)
+fn parse_pg_timestamptz(raw: &str) -> Result<Timestamp, QaError> {
+    raw.parse::<Timestamp>()
         .or_else(|_| {
             let normalized = if let Some(utc) = raw.strip_suffix("+00") {
                 format!("{}Z", utc.replace(' ', "T"))
             } else {
                 raw.replace(' ', "T")
             };
-            OffsetDateTime::parse(&normalized, &Rfc3339)
+            normalized.parse::<Timestamp>()
         })
         .map_err(|_| QaError::new("academy_status_target_mismatch"))
 }

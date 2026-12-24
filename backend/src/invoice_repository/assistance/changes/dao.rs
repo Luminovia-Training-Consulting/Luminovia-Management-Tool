@@ -1,7 +1,7 @@
 //! SeaQuery persistence for support request idempotency.
 use crate::invoice_repository::builder::SelectFromChecked as _;
-use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{DeleteStatement, Expr, ExprTrait, Func, Query};
+use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
+use sea_query::{CommonTableExpression, DeleteStatement, Expr, ExprTrait, Func, Query, WithQuery};
 use sqlx::PgConnection;
 pub(super) async fn prior(
     db: &mut PgConnection,
@@ -205,22 +205,38 @@ pub(super) async fn rate_cutoff(
     sqlx::query_scalar_with(sql, args).fetch_optional(db).await
 }
 
-pub(super) async fn visible_link(
+fn visible_links_query(keys: [&[String]; 3]) -> Option<sea_query::SelectStatement> {
+    use sea_query::UnionType;
+    const TABLES: [&str; 3] = ["assist_courses", "assist_claims", "assist_organisations"];
+    let mut query: Option<sea_query::SelectStatement> = None;
+    for (kind, (table, ids)) in TABLES.iter().zip(keys).enumerate() {
+        if ids.is_empty() {
+            continue;
+        }
+        let branch = Query::select()
+            .expr_as(Expr::Constant((kind as i32).into()), "kind")
+            .expr_as(text("id"), "id")
+            .from(("private", *table))
+            .and_where(uuid_set("id", ids))
+            .take();
+        if let Some(combined) = query.as_mut() {
+            combined.union(UnionType::All, branch);
+        } else {
+            query = Some(branch);
+        }
+    }
+    query
+}
+
+pub(super) async fn visible_links(
     db: &mut PgConnection,
-    kind: usize,
-    key: &str,
-) -> Result<bool, sqlx::Error> {
-    let table = ["assist_courses", "assist_claims", "assist_organisations"][kind];
-    let (sql, args) = statement(
-        Query::select()
-            .column("id")
-            .from(("private", table))
-            .and_where(Expr::col("id").eq(uuid(key))),
-    );
-    Ok(sqlx::query_with(sql, args)
-        .fetch_optional(db)
-        .await?
-        .is_some())
+    keys: [&[String]; 3],
+) -> Result<Vec<(i32, String)>, sqlx::Error> {
+    let Some(query) = visible_links_query(keys) else {
+        return Ok(Vec::new());
+    };
+    let (sql, args) = statement(&query);
+    sqlx::query_as_with(sql, args).fetch_all(db).await
 }
 
 pub(super) async fn notify(
@@ -322,30 +338,49 @@ pub(super) fn delete_query(
     query
 }
 
+fn delete_ticket_query(key: &str, version: i32) -> WithQuery {
+    let mut query = WithQuery::new();
+    for (name, view, column) in [
+        (
+            "deleted_notifications",
+            "assist_delete_notifications",
+            "resource_id",
+        ),
+        (
+            "deleted_attachments",
+            "assist_delete_attachments",
+            "ticket_id",
+        ),
+        ("deleted_events", "assist_delete_events", "ticket_id"),
+        ("deleted_messages", "assist_delete_messages", "ticket_id"),
+        ("deleted_requests", "assist_delete_requests", "ticket_id"),
+    ] {
+        let mut cte = CommonTableExpression::new();
+        cte.table_name(name)
+            .query(delete_query(view, column, key, None));
+        query.cte(cte);
+    }
+    let mut ticket = delete_query("assist_delete_ticket", "id", key, Some(version));
+    ticket.returning_col("id");
+    let mut deleted_ticket = CommonTableExpression::new();
+    deleted_ticket.table_name("deleted_ticket").query(ticket);
+    query.cte(deleted_ticket).query(
+        Query::select()
+            .expr(Expr::Constant(1_i32.into()))
+            .from("deleted_ticket")
+            .take(),
+    );
+    query
+}
+
 pub(super) async fn delete_ticket(
     db: &mut PgConnection,
     key: &str,
     version: i32,
 ) -> Result<bool, sqlx::Error> {
-    for (view, column) in [
-        ("assist_delete_notifications", "resource_id"),
-        ("assist_delete_attachments", "ticket_id"),
-        ("assist_delete_events", "ticket_id"),
-        ("assist_delete_messages", "ticket_id"),
-        ("assist_delete_requests", "ticket_id"),
-    ] {
-        let (sql, args) = statement(&delete_query(view, column, key, None));
-        sqlx::query_with(sql, args).execute(&mut *db).await?;
-    }
-    let (sql, args) = statement(&delete_query(
-        "assist_delete_ticket",
-        "id",
-        key,
-        Some(version),
-    ));
-    let deleted = sqlx::query_with(sql, args)
-        .execute(&mut *db)
+    let (sql, args) = statement(&delete_ticket_query(key, version));
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
         .await?
-        .rows_affected();
-    Ok(deleted == 1)
+        .is_some())
 }

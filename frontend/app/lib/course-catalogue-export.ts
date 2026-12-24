@@ -37,7 +37,13 @@ export type { CourseJsonExportInput }
 export type CourseCatalogueExportRole = 'management' | 'company' | 'lecturer' | 'mixed'
 
 export type CourseCatalogueStatusFilter =
-  'all' | 'allWithArchived' | 'draft' | 'published' | 'openOffer' | 'filledOffer' | 'archived'
+  | 'all'
+  | 'allWithArchived'
+  | 'draft'
+  | 'published'
+  | 'openOffer'
+  | 'filledOffer'
+  | 'archived'
 
 export type CourseCatalogueExportFilters = {
   selectionMode: 'filtered' | 'manual'

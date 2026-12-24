@@ -1,5 +1,18 @@
-import type { DateTime } from 'luxon'
+import {
+  endOfMonth,
+  endOfQuarter,
+  endOfYear,
+  format,
+  startOfMonth,
+  startOfQuarter,
+  startOfYear,
+  subDays,
+  subMonths,
+  subYears,
+} from 'date-fns'
 import { z } from 'zod'
+import { parseCivilDate, validZone } from '../../shared/courses/instants'
+import { getDateTimeFormatter } from './format-cache'
 import type { FinanceRequest } from './finance-routes'
 import { reportUntil } from './finance-reports'
 import {
@@ -76,17 +89,53 @@ export const lecturerPresetLabels: Record<LecturerPreset, string> = {
   quarter: 'Dieses Quartal',
   previousMonth: 'Letzter Monat',
 }
+function localAnchorFromEpoch(ms: number, zone: string): Date {
+  const parts = getDateTimeFormatter('en-US', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(ms)
+  let year = 0
+  let month = 0
+  let day = 0
+  for (const part of parts) {
+    if (part.type === 'year') year = Number(part.value)
+    else if (part.type === 'month') month = Number(part.value)
+    else if (part.type === 'day') day = Number(part.value)
+  }
+  return new Date(year, month - 1, day, 12)
+}
+
 /** Inclusive date ranges for the quick period buttons. */
-export function lecturerPeriod(preset: LecturerPreset, now: DateTime): Period {
-  const ranges = {
-    year: [now.startOf('year'), now.endOf('year')],
-    previousYear: [now.startOf('year').minus({ years: 1 }), now.startOf('year').minus({ days: 1 })],
-    rolling: [now.startOf('month').minus({ months: 11 }), now.endOf('month')],
-    quarter: [now.startOf('quarter'), now.endOf('quarter')],
-    previousMonth: [now.startOf('month').minus({ months: 1 }), now.startOf('month').minus({ days: 1 })],
-  } as const
+export function lecturerPeriod(preset: LecturerPreset, now: string | Date, zone = 'UTC'): Period {
+  const safeZone = validZone(zone) ? zone : 'UTC'
+  let anchor: Date
+  if (typeof now === 'string') {
+    const civil = parseCivilDate(now)
+    if (civil) {
+      anchor = new Date(civil.year, civil.month - 1, civil.day, 12)
+    } else {
+      const ms = Date.parse(now)
+      if (!Number.isFinite(ms)) return { from: '', through: '' }
+      anchor = localAnchorFromEpoch(ms, safeZone)
+    }
+  } else {
+    const ms = now.getTime()
+    if (!Number.isFinite(ms)) return { from: '', through: '' }
+    anchor = localAnchorFromEpoch(ms, safeZone)
+  }
+  const monthStart = startOfMonth(anchor)
+  const yearStart = startOfYear(anchor)
+  const ranges: Record<LecturerPreset, readonly [Date, Date]> = {
+    year: [yearStart, endOfYear(anchor)],
+    previousYear: [subYears(yearStart, 1), subDays(yearStart, 1)],
+    rolling: [subMonths(monthStart, 11), endOfMonth(anchor)],
+    quarter: [startOfQuarter(anchor), endOfQuarter(anchor)],
+    previousMonth: [subMonths(monthStart, 1), subDays(monthStart, 1)],
+  }
   const [from, through] = ranges[preset]
-  return { from: from.toISODate() ?? '', through: through.toISODate() ?? '' }
+  return { from: format(from, 'yyyy-MM-dd'), through: format(through, 'yyyy-MM-dd') }
 }
 
 type LecturerMonth = { month: string; currencies: readonly { currency: string; [key: string]: unknown }[] }

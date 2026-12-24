@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { DateTime } from 'luxon'
 import {
   computed,
   defineAsyncComponent,
@@ -100,7 +99,7 @@ async function getCachedAccess(
 
 function applyPreset(preset: AnalyticsPreset) {
   const zone = report.value?.analytics?.time_zone ?? report.value?.learning?.time_zone ?? 'UTC'
-  Object.assign(filter, analyticsPreset(preset, DateTime.now().setZone(zone)))
+  Object.assign(filter, analyticsPreset(preset, new Date(), zone))
   void load()
 }
 

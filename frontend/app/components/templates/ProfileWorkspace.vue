@@ -727,9 +727,7 @@ watch(tabItems, (items) => {
               </time>
             </div>
             <p class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground break-all">
-              <span
-                >SHA-256: <code>{{ passportData.hash }}</code></span
-              >
+              <span>SHA-256: <code>{{ passportData.hash }}</code></span>
               <Button
                 type="button"
                 variant="ghost"

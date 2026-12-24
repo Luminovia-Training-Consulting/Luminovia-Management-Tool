@@ -3,8 +3,8 @@
 
 use std::collections::BTreeSet;
 
+use jiff::Timestamp;
 use serde_json::Value;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::qa;
 use crate::qa::QaError;
@@ -254,20 +254,16 @@ async fn db_chat_mentions() {
         let mut updated = notice(&message, &target).await?[0].clone();
         assert_eq!(updated["id"], before["id"]);
         assert_eq!(updated["read_at"], Value::Null);
-        let updated_ts = OffsetDateTime::parse(
-            updated["created_at"]
-                .as_str()
-                .ok_or_else(|| QaError::new("missing updated created_at"))?,
-            &Rfc3339,
-        )
-        .map_err(|e| QaError::new(format!("invalid created_at: {e}")))?;
-        let before_ts = OffsetDateTime::parse(
-            before["created_at"]
-                .as_str()
-                .ok_or_else(|| QaError::new("missing before created_at"))?,
-            &Rfc3339,
-        )
-        .map_err(|e| QaError::new(format!("invalid before created_at: {e}")))?;
+        let updated_ts = updated["created_at"]
+            .as_str()
+            .ok_or_else(|| QaError::new("missing updated created_at"))?
+            .parse::<Timestamp>()
+            .map_err(|e| QaError::new(format!("invalid created_at: {e}")))?;
+        let before_ts = before["created_at"]
+            .as_str()
+            .ok_or_else(|| QaError::new("missing before created_at"))?
+            .parse::<Timestamp>()
+            .map_err(|e| QaError::new(format!("invalid before created_at: {e}")))?;
         assert!(updated_ts > before_ts);
 
         db.sql(&format!(

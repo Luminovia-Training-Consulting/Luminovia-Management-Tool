@@ -56,6 +56,10 @@ for (const company of [false, true])
             ...defaultDashboardPreferences,
             hidden_widgets: hidden ? ['teaching_day', 'followups'] : [],
           })
+        if (path === 'save_dashboard_preferences') {
+          const body = route.request().postDataJSON()
+          return reply({ ...body.p_payload, version: (body.p_expected_version ?? 0) + 1 })
+        }
         if (path === 'session_directory' && route.request().postDataJSON().user === actor)
           return reply(company ? ['client'] : ['lecturer', 'management'])
         if (path === 'job_dashboard')
@@ -107,6 +111,20 @@ for (const company of [false, true])
           version++
           return reply({ ...preparation, materials_ready: true, version })
         }
+        if (!company && (path === 'my_availability' || path === 'job_substitutions')) return reply([])
+        if (company && path === 'calendar_course_runs')
+          return reply({
+            items: [
+              {
+                id: run,
+                course_templates: { title: 'Unternehmensschulung' },
+                course_sessions: [dates],
+              },
+            ],
+            next_after: null,
+          })
+        if (company && path === 'global_calendar_events')
+          return reply({ items: [], has_more: false, next_cursor: null })
         if (path === 'personal_calendar_window')
           return reply({
             items:
@@ -123,16 +141,19 @@ for (const company of [false, true])
       await expect(summary).toContainText('77')
       await expect(summary).toContainText('23')
       await expect(page.getByText('Im Blick behalten')).toBeVisible()
-      await expect(page.getByText('Kursplanung abstimmen')).toBeVisible()
+      await expect(page.getByText(company ? 'Unternehmensschulung' : 'Kursplanung abstimmen')).toBeVisible()
       await expect(summary).toContainText(company ? 'Besetzte Aufträge' : 'Bestätigte Einsätze')
       const month = page.getByRole('button', { name: 'Mein Monat · Stunden und Honorare' })
       if (company) {
         expect(calls).not.toContain('analytics_access')
         await expect(month).toHaveCount(0)
         await expect(page.getByText('Unterricht heute')).toHaveCount(0)
+        await expect(page.getByText('Kursplanung abstimmen')).toHaveCount(0)
         await expect(page.getByText(/netto pro Auftrag/)).toHaveCount(0)
         expect(calls).not.toContain('teaching_day')
         expect(calls).not.toContain('dashboard_next_course_preparation')
+        expect(calls).not.toContain('my_availability')
+        expect(calls).not.toContain('job_substitutions')
       } else {
         await expect(page.getByText(/netto pro Auftrag/)).toContainText('2.150,00')
         await expect(page.getByText('Nächster Schritt · Hinweise')).toHaveAttribute(
@@ -172,6 +193,9 @@ for (const company of [false, true])
       const before = calls.filter((s) => s === 'teaching_day').length
       await page.getByRole('link', { name: 'Ansicht anpassen' }).click()
       await page.waitForURL(/\/settings/)
+      await page.getByRole('tab', { name: 'Darstellung', exact: true }).click()
+      await page.getByRole('button', { name: 'Übersicht speichern' }).click()
+      await expect(page.getByText('Übersicht gespeichert.')).toBeVisible()
       await page.goBack()
       await expect(page.getByRole('region', { name: 'Kennzahlen' })).toContainText('77')
       await expect(page.getByText('Im Blick behalten')).toHaveCount(0)

@@ -77,12 +77,27 @@ pub(super) enum Mode {
 pub(super) async fn begin(
     pool: &PgPool,
     mode: Mode,
+    statement_timeout: &'static str,
+    claims: impl AsRef<str>,
+    path: &'static str,
 ) -> Result<Transaction<'static, Postgres>, Error> {
     let profile = match mode {
         Mode::Preview => TxProfile::Preview,
         Mode::Confirm => TxProfile::Fresh,
     };
     let mut tx = profile.pool(pool).await?;
-    local_context!(&mut *tx,"search_path"=>@fixed:"","statement_timeout"=>@fixed:"5s","lock_timeout"=>@fixed:"2s","row_security"=>@fixed:"off","DateStyle"=>@fixed:"ISO, YMD").await?;
+    local_context!(
+        &mut *tx,
+        "search_path" => @fixed:"",
+        "statement_timeout" => @fixed:statement_timeout,
+        "lock_timeout" => @fixed:"2s",
+        "row_security" => @fixed:"off",
+        "DateStyle" => @fixed:"ISO, YMD",
+        "TimeZone" => @fixed:"UTC",
+        "request.jwt.claims" => @fixed:claims,
+        "request.path" => @fixed:path,
+        "request.method" => @fixed:"POST"
+    )
+    .await?;
     Ok(tx)
 }

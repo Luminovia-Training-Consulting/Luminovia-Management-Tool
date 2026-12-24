@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DateTime } from 'luxon'
+import { endOfMonth, format, startOfMonth, startOfYear, subDays, subMonths } from 'date-fns'
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { Check, Copy, RefreshCw, Search } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -79,20 +79,21 @@ function formatSignedCents(cents: bigint): string {
 }
 
 function applyPreset(preset: 'this_month' | 'last_month' | 'last_90' | 'this_year') {
-  const today = DateTime.local().startOf('day')
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12)
   if (preset === 'this_month') {
-    from.value = today.startOf('month').toISODate()!
-    to.value = today.toISODate()!
+    from.value = format(startOfMonth(today), 'yyyy-MM-dd')
+    to.value = format(today, 'yyyy-MM-dd')
   } else if (preset === 'last_month') {
-    const prev = today.minus({ months: 1 })
-    from.value = prev.startOf('month').toISODate()!
-    to.value = prev.endOf('month').toISODate()!
+    const prev = subMonths(startOfMonth(today), 1)
+    from.value = format(prev, 'yyyy-MM-dd')
+    to.value = format(endOfMonth(prev), 'yyyy-MM-dd')
   } else if (preset === 'last_90') {
-    from.value = today.minus({ days: 89 }).toISODate()!
-    to.value = today.toISODate()!
+    from.value = format(subDays(today, 89), 'yyyy-MM-dd')
+    to.value = format(today, 'yyyy-MM-dd')
   } else {
-    from.value = today.startOf('year').toISODate()!
-    to.value = today.toISODate()!
+    from.value = format(startOfYear(today), 'yyyy-MM-dd')
+    to.value = format(today, 'yyyy-MM-dd')
   }
   emit('load')
 }

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
-import { DateTime } from 'luxon'
+import { validZone } from '../../../shared/courses/instants'
 import { forecastPeriod, type ForecastWindow } from '../../../shared/finance/period'
 import { validForecast, financeForecast, exportForecast } from '~/lib/finance-forecast'
 import type { FinanceRequest } from '~/lib/finance-routes'
 import { financeError, money, type FinanceError } from '~/lib/finance'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -32,8 +33,13 @@ const windows = {
   nextYear: 'Nächstes Jahr',
   year: 'Jahr wählen',
 }
-const now = DateTime.now().setZone(props.zone),
-  year = ref(String(now.year))
+const now = new Date()
+const year = ref(
+  getDateTimeFormatter('en-US', {
+    timeZone: validZone(props.zone) ? props.zone : 'UTC',
+    year: 'numeric',
+  }).format(now),
+)
 const selected = ref<ForecastWindow | 'report'>(validForecast(props.from, props.until) ? 'report' : '90')
 const percentage = ref('0')
 const options = computed(() =>
@@ -41,7 +47,7 @@ const options = computed(() =>
     ? { from: props.from, until: props.until }
     : selected.value === 'year' && !/^\d{4}$/.test(year.value)
       ? null
-      : forecastPeriod(selected.value, Number(year.value), now),
+      : forecastPeriod(selected.value, Number(year.value), now, props.zone),
 )
 const valid = computed(
   () =>
