@@ -52,6 +52,10 @@ updates:
     groups:
       frontend-latest:
         patterns: ["*"]
+    ignore:
+      # vue-tsc@3.4.4 resolves typescript/lib/tsc, which TypeScript 7 removes from package exports.
+      - dependency-name: "typescript"
+        versions: [">= 7.0.0"]
   - package-ecosystem: npm
     directory: /deploy/lms-content/h5p
     schedule:

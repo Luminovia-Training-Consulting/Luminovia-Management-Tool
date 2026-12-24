@@ -222,7 +222,7 @@ jobs:
           cargo test --doc --locked --workspace
           cargo nextest run --config-file ../.config/nextest.toml --locked -p luminovia-storage-export --bin luminovia-storage-export
           cargo nextest run --config-file ../.config/nextest.toml --locked -p luminovia-h5p --bin luminovia-h5p
-          cargo nextest run --config-file ../.config/nextest.toml --locked --bin luminovia-release-check
+          cargo nextest run --config-file ../.config/nextest.toml --locked -p luminovia-ops --lib release_check::
           cargo nextest run --locked --manifest-path ../scripts/revamp/migration-history/Cargo.toml
       - name: PR runtime, Edge and dependency checks
         if: needs.scope.outputs.profile != 'full'
@@ -239,7 +239,7 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: "0"
           CARGO_INCREMENTAL: "0"
           CARGO_BUILD_JOBS: "2"
-        run: "cargo test --locked --features finance-db,calendar-api --bin luminovia-academy -- --ignored academy_export::host::tests::"
+        run: "cargo nextest run --config-file ../.config/nextest.toml --locked -p luminovia-ops --lib --run-ignored only academy_export::host::tests::"
       - name: Complete isolated local verification
         id: application
         if: needs.scope.outputs.profile == 'full'
@@ -485,7 +485,7 @@ jobs:
       - name: Restore a fictional complete encrypted backup in isolation
         if: needs.scope.outputs.profile == 'full'
         shell: bash
-        run: cargo nextest run --config-file .config/nextest.toml --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+        run: cargo nextest run --config-file .config/nextest.toml --locked --manifest-path backend/Cargo.toml -p luminovia-ops --lib maintenance:: 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Complete isolated native selfhost verification
         if: needs.scope.outputs.profile == 'full'
         env:
