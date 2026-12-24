@@ -148,8 +148,13 @@ fn exercise(name: &str, server: &Env) -> Result<(), &'static str> {
         .get("ANON_KEY")
         .map(String::as_str)
         .ok_or("Missing ANON_KEY for boundary probe.")?;
+    let service_role_key = server
+        .get("SERVICE_ROLE_KEY")
+        .map(String::as_str)
+        .ok_or("Missing SERVICE_ROLE_KEY for boundary probe.")?;
     for (method, path, apikey, wait, expected) in [
-        ("GET", "/auth/v1/admin/users", "", false, 404),
+        ("GET", "/auth/v1/admin/users", "", false, 401),
+        ("GET", "/auth/v1/admin/users", service_role_key, true, 502),
         ("GET", "/rest/v1/profiles", "", false, 401),
         ("GET", "/rest/v1/", anon_key, false, 403),
         ("GET", "/realtime/v1/websocket", "", false, 401),
@@ -233,7 +238,7 @@ pub(super) fn check(
     cleanup(name)?;
     tested?;
     println!(
-        "PASS: {} actual isolated Caddy function routes + 7 boundary assertions; accounts subpaths accepted, lookalikes/internal/unknown workers denied.",
+        "PASS: {} actual isolated Caddy function routes + 8 boundary assertions; accounts subpaths accepted, lookalikes/internal/unknown workers denied.",
         CASES.len()
     );
     Ok(())

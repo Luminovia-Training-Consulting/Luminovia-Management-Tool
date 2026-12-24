@@ -5,16 +5,17 @@ Requisite=luminovia-worker@mail.service
 ConditionPathExists=/etc/luminovia/push/delivery.approved
 
 [Service]
-Type=oneshot
-TimeoutStartSec=270
-TimeoutStopSec=270
+Type=exec
 User=luminovia-push
 Group=luminovia-mail
 Environment=PORTAL_PUSH_ENABLED=false
 EnvironmentFile=-/etc/luminovia/push/delivery.env
 Environment=LUMINOVIA_MAIL_WORKER_KEY_FILE=/etc/luminovia/push/mail-worker.key
 Environment=LUMINOVIA_PUSH_VAPID_PRIVATE_KEY_FILE=/etc/luminovia/push/vapid-private
-ExecStart=/opt/luminovia-portal/finance/luminovia-worker --push --run
+ExecStart=/opt/luminovia-portal/finance/luminovia-worker --push --run --watch
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=65
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -33,3 +34,6 @@ MemoryDenyWriteExecute=yes
 MemoryMax=256M
 TasksMax=16
 LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

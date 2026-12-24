@@ -170,7 +170,7 @@ inventory() {
         record FAIL 'PostgreSQL socket missing'
     fi
     unit luminovia-db-proxy.service "$included" socket-target
-    for name in notices push; do timer "$name" required; done
+    for name in notices push; do unit "luminovia-$name.service" optional service; done
     for name in maintenance alerts publication auth-events deployment-monitor update; do
         timer "$name" optional
     done

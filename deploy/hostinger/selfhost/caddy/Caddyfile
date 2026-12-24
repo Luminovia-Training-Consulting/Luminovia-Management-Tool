@@ -355,15 +355,6 @@
 			}
 		}
 
-		# Explicitly deny Auth admin endpoints
-		handle /auth/v1/admin {
-			respond 404
-		}
-
-		handle /auth/v1/admin/* {
-			respond 404
-		}
-
 		# Protected routes: require valid apikey; translate opaque sb_* keys when configured
 		@protected {
 			path /auth/v1/* /rest/v1/ /rest/v1/* /realtime/v1/websocket

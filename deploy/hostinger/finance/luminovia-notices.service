@@ -5,16 +5,17 @@ Requisite=luminovia-worker@mail.service
 ConditionPathExists=/etc/luminovia/notices/mail.approved
 
 [Service]
-Type=oneshot
-TimeoutStartSec=270
-TimeoutStopSec=270
+Type=exec
 User=luminovia-notices
 Group=luminovia-mail
 Environment=PORTAL_NOTIFICATION_MAIL_ENABLED=false
 EnvironmentFile=-/etc/luminovia/notices/notices.env
 Environment=LUMINOVIA_MAIL_WORKER_KEY_FILE=/etc/luminovia/notices/mail-worker.key
 Environment=LUMINOVIA_NOTIFICATION_SMTP_PASSWORD_FILE=/etc/luminovia/notices/smtp-password
-ExecStart=/opt/luminovia-portal/finance/luminovia-worker --notices --run
+ExecStart=/opt/luminovia-portal/finance/luminovia-worker --notices --run --watch
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=65
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -33,3 +34,6 @@ MemoryDenyWriteExecute=yes
 MemoryMax=256M
 TasksMax=16
 LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
