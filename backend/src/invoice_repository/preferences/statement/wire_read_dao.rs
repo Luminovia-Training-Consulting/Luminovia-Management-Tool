@@ -1,7 +1,7 @@
 //! Typed projections for statement reservations, payments and time entries.
 use crate::invoice_repository::{
     ReadError,
-    builder::{statement, text, uuid_set},
+    builder::{auth_uid, statement, text, uuid_set},
     period::bounded,
 };
 use sea_query::{Condition, Expr, ExprTrait, Func, Query, SelectStatement};
@@ -90,7 +90,7 @@ fn minutes_query(keys: &[String], all: bool, limit: u64) -> SelectStatement {
         .cond_where(
             Condition::any()
                 .add(Expr::val(all))
-                .add(Expr::col("lecturer_id").eq(Func::cust("auth.uid"))),
+                .add(Expr::col("lecturer_id").eq(auth_uid())),
         )
         .limit(limit);
     query
@@ -144,7 +144,7 @@ fn invoices_query(keys: &[String], by_claim: bool, limit: u64) -> SelectStatemen
 fn scope(all: bool) -> Condition {
     Condition::any()
         .add(Expr::val(all))
-        .add(Expr::col("lecturer_id").eq(Func::cust("auth.uid")))
+        .add(Expr::col("lecturer_id").eq(auth_uid()))
 }
 
 pub(super) async fn sessions(
@@ -167,7 +167,7 @@ pub(super) async fn sessions(
         .and_where(Expr::col(("x", "superseded")).is_null())
         .and_where(Expr::col(("x", "starts_at")).gte(at(from)))
         .and_where(Expr::col(("x", "starts_at")).lt(at(until)))
-        .and_where(Expr::val(all).or(Expr::col(("c", "lecturer_id")).eq(Func::cust("auth.uid"))))
+        .and_where(Expr::val(all).or(Expr::col(("c", "lecturer_id")).eq(auth_uid())))
         .take();
     rows(
         db,
@@ -299,7 +299,7 @@ mod tests {
         assert!(sql.0.contains("$1"));
         assert!(sql.0.contains("$2"));
         assert!(!sql.0.contains("untrusted-value"));
-        assert!(sql.0.contains("auth.uid()"));
+        assert!(sql.0.contains("(SELECT auth.uid())"));
         assert!(!sql.0.contains("\"auth.uid\""));
     }
 }

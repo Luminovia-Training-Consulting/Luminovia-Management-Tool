@@ -229,6 +229,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::any,
 };
+use luminovia_backend::problem::ApiError;
 use repository::DashboardRepository;
 
 // Limit simultaneously buffered snapshots per router, including CPU work
@@ -445,11 +446,9 @@ fn bearer(headers: &HeaderMap) -> Option<HeaderValue> {
     Some(value)
 }
 
-fn rpc_failure(status: StatusCode, code: &str, message: &str) -> Response {
-    (
-        status,
-        axum::Json(serde_json::json!({"code":code,"message":message,"details":null,"hint":null})),
-    )
+fn rpc_failure(status: StatusCode, code: &str, message: &str, id: RequestId) -> Response {
+    ApiError::rpc(status, code, message)
+        .with_request_id(id.0)
         .into_response()
 }
 fn no_content(path: &str) -> bool {
@@ -476,24 +475,52 @@ fn operation_failure(
     let name = path.strip_prefix("/rest/v1/rpc/").unwrap_or("");
     let status = DashboardRepository::status(error);
     let (code, message) = match (error, name) {
-        (E::AcademyCourseUnpublished, _) => return (status, axum::Json(serde_json::json!({"code":"PT409","message":"Publish the course before enrolling participants","details":"academy_course_unpublished","hint":null}))).into_response(),
-        (E::AcademyCourseCapacityReached, _) => return (status, axum::Json(serde_json::json!({"code":"PT409","message":"Course capacity reached","details":"academy_course_capacity_reached","hint":null}))).into_response(),
-        (E::AcademySeatLimit, _) => return (status, axum::Json(serde_json::json!({"code":"PT409","message":"Academy seat limit reached","details":"academy_seat_limit","hint":null}))).into_response(),
-        (E::Conflict, "platform_json_plan") => ("PT409","Plan changed. Reload before saving."),
-        (E::BadRequest, "platform_json_plan" | "own_qualification_passport") => ("22023","Invalid request"),
-        (E::TooLarge, "course_xapi_statements" | "own_qualification_passport") => ("54000","Request exceeds the allowed size"),
+        (E::AcademyCourseUnpublished, _) => {
+            return ApiError::rpc(
+                status,
+                "PT409",
+                "Publish the course before enrolling participants",
+            )
+            .with_details("academy_course_unpublished")
+            .with_request_id(id.0)
+            .into_response();
+        }
+        (E::AcademyCourseCapacityReached, _) => {
+            return ApiError::rpc(status, "PT409", "Course capacity reached")
+                .with_details("academy_course_capacity_reached")
+                .with_request_id(id.0)
+                .into_response();
+        }
+        (E::AcademySeatLimit, _) => {
+            return ApiError::rpc(status, "PT409", "Academy seat limit reached")
+                .with_details("academy_seat_limit")
+                .with_request_id(id.0)
+                .into_response();
+        }
+        (E::Conflict, "platform_json_plan") => ("PT409", "Plan changed. Reload before saving."),
+        (E::BadRequest, "platform_json_plan" | "own_qualification_passport") => {
+            ("22023", "Invalid request")
+        }
+        (E::TooLarge, "course_xapi_statements" | "own_qualification_passport") => {
+            ("54000", "Request exceeds the allowed size")
+        }
         (E::TooLarge, "accounting_settlement_journal" | "accounting_settlement_with_expenses") => {
             return rpc_failure(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "PT413",
                 "Request exceeds the allowed size",
+                id,
             );
         }
-        (E::TooLarge, "course_assignment_action" | "course_peer_feedback_action" | "unified_search") => {
+        (
+            E::TooLarge,
+            "course_assignment_action" | "course_peer_feedback_action" | "unified_search",
+        ) => {
             return rpc_failure(
                 StatusCode::BAD_REQUEST,
                 "54000",
                 "Request exceeds the allowed size",
+                id,
             );
         }
         (E::InvoiceReviewRequired, _) => ("22023", "invoice_review_required"),
@@ -504,13 +531,22 @@ fn operation_failure(
         (E::PasswordSetup, _) => ("PT428", "Personal password setup required"),
         (E::AuthenticatorRequired, _) => ("PT412", "Authenticator verification required"),
         (E::Denied, _) => ("42501", "Access denied"),
-        (E::Conflict, "reserve_academy_account" | "academy_reserve_invitation_delivery_retry") =>
-            ("PT409","Account reservation changed"),
-        (E::Conflict, "reserve_account_creation" | "reserve_company_participant_invitation" |
-         "reserve_class_participant_invitation" | "reserve_participant_account_creation" |
-         "reserve_invitation" | "reserve_account_invitation" | "reserve_invitation_delivery_retry") =>
-            ("40001","Account reservation changed"),
-        (E::RateLimited, "add_resource_comment" | "reserve_account_creation") => ("54000", "Request rate limit reached"),
+        (E::Conflict, "reserve_academy_account" | "academy_reserve_invitation_delivery_retry") => {
+            ("PT409", "Account reservation changed")
+        }
+        (
+            E::Conflict,
+            "reserve_account_creation"
+            | "reserve_company_participant_invitation"
+            | "reserve_class_participant_invitation"
+            | "reserve_participant_account_creation"
+            | "reserve_invitation"
+            | "reserve_account_invitation"
+            | "reserve_invitation_delivery_retry",
+        ) => ("40001", "Account reservation changed"),
+        (E::RateLimited, "add_resource_comment" | "reserve_account_creation") => {
+            ("54000", "Request rate limit reached")
+        }
         (E::RateLimited, _) => ("PT429", "Request limit reached"),
         (
             E::Conflict,
@@ -563,13 +599,14 @@ fn operation_failure(
                 StatusCode::BAD_REQUEST,
                 "22023",
                 "emergency_financial_review_required",
+                id,
             );
         }
         (E::Conflict, _) => return api_error(status, "revision_conflict", id),
         (E::BadRequest, _) => return api_error(status, "invalid_arguments", id),
         _ => return api_error(status, "finance_unavailable", id),
     };
-    rpc_failure(status, code, message)
+    rpc_failure(status, code, message, id)
 }
 // These three endpoints share the finance error contract. Their wire
 // formats differ, but all requests go through the same authenticated reader.
@@ -974,15 +1011,14 @@ fn import_failure(
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "import_unavailable", id);
         }
     };
-    let mut response = (
-        status,
-        axum::Json(
-            // PostgREST clients retain hint but may drop custom fields and headers.
-            serde_json::json!({"code":code,"message":message,"details":details,
-                "hint":format!("request_id={}", id.0)}),
-        ),
-    )
-        .into_response();
+    let mut problem = ApiError::rpc(status, code, message)
+        // PostgREST clients retain hint but may drop custom fields and headers.
+        .with_hint(format!("request_id={}", id.0))
+        .with_request_id(id.0);
+    if let Some(details) = details {
+        problem = problem.with_details(details);
+    }
+    let mut response = problem.into_response();
     response
         .extensions_mut()
         .insert(crate::api_log::ImportResult { code, step });
@@ -1016,9 +1052,7 @@ fn editor_failure(
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "course_unavailable", id);
         }
     };
-    (
-        status,
-        axum::Json(serde_json::json!({"code":code,"message":message,"details":null,"hint":null})),
-    )
+    ApiError::rpc(status, code, message)
+        .with_request_id(id.0)
         .into_response()
 }

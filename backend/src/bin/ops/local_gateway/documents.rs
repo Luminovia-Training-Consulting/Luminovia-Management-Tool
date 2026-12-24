@@ -5,7 +5,7 @@
 
 use super::{
     GatewayState, bearer_token, cors_headers, empty_response, error_response,
-    invalid_transport_headers, is_json_content_type, is_uuid, json_response, secure_headers,
+    invalid_transport_headers, is_json_content_type, is_uuid, secure_headers,
 };
 use axum::{
     body::Body,
@@ -103,9 +103,9 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
             *resp.headers_mut() = headers;
             resp
         }
-        Err(Failure(status, error)) => json_response(
+        Err(Failure(status, error)) => error_response(
             StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
-            &json!({ "error": error }),
+            error,
             cors,
         ),
     }

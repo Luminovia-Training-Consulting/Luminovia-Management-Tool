@@ -413,7 +413,8 @@ mod outbound {
     async fn cmd<S: AsyncReadExt + AsyncWriteExt + Unpin>(s: &mut S, c: &[u8]) -> Outcome<u16> {
         timeout(Duration::from_secs(8), async {
             s.write_all(c).await?;
-            s.write_all(b"\r\n").await
+            s.write_all(b"\r\n").await?;
+            s.flush().await
         })
         .await
         .map_err(|_| Failure::Timeout)?
@@ -428,10 +429,10 @@ mod outbound {
         login: bool,
     }
     async fn hello<S: AsyncReadExt + AsyncWriteExt + Unpin>(s: &mut S) -> Outcome<Capabilities> {
-        timeout(
-            Duration::from_secs(8),
-            s.write_all(b"EHLO luminovia.internal\r\n"),
-        )
+        timeout(Duration::from_secs(8), async {
+            s.write_all(b"EHLO luminovia.internal\r\n").await?;
+            s.flush().await
+        })
         .await
         .map_err(|_| Failure::Timeout)?
         .map_err(|_| Failure::Connect)?;
@@ -622,6 +623,7 @@ mod outbound {
         }
         data.extend_from_slice(b".\r\n");
         s.write_all(&data).await.map_err(|_| Failure::Uncertain)?;
+        s.flush().await.map_err(|_| Failure::Uncertain)?;
         match reply(s).await.map_err(|_| Failure::Uncertain)? {
             250 => Ok(()),
             code @ 400..=599 => Err(Failure::Rejected(code)),

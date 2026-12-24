@@ -20,10 +20,7 @@ export type ForecastRequest = {
   p_pipeline_probability?: number
 }
 
-export type InvoiceSnapshotEntry = {
-  id: string
-  amount: string
-}
+export type InvoiceSnapshotEntry = { id: string; amount: string }
 
 export type InvoiceSnapshotLastEntry = { id: string }
 
@@ -63,10 +60,7 @@ export type UploadPolicyError = 'FileSize' | 'UnsupportedType'
 
 export type UploadWritesClosed = null
 
-export type PlatformSplitBudget = {
-  rate: number
-  total: number
-}
+export type PlatformSplitBudget = { rate: number; total: number }
 
 export type PlatformSplit = {
   lecturer: PlatformSplitBudget
@@ -76,21 +70,16 @@ export type PlatformSplit = {
 
 export type PlatformRateUnit = 'fixed_total' | 'per_day' | 'per_hour' | 'per_teaching_unit'
 
-export type PlatformSplitSchedule = {
-  teaching_days: number
-  elapsed_micros: number
-}
+export type PlatformSplitSchedule = { teaching_days: number; elapsed_micros: number }
 
 export type TeachingPriceMode = 'PerDay' | 'PerHour' | 'PerTeachingUnit'
 
-export type TeachingBreakWindow = {
-  start_micros: number
-  end_micros: number
-}
+export type TeachingBreakWindow = { start_micros: number; end_micros: number }
 
 export type TeachingSession = {
   start_micros: number
   end_micros: number
+
   first_day: number
   last_day: number
 }
@@ -99,9 +88,12 @@ export type TeachingPriceInput = {
   mode: TeachingPriceMode
   rate_cents: number
   sessions: Array<TeachingSession>
+
   units_hundredths: number | null
   max_units_hundredths: number | null
+
   pause_minutes: number | null
+
   breaks: Array<Array<TeachingBreakWindow>> | null
 }
 
@@ -115,9 +107,13 @@ export type TeachingPriceError = 'InvalidInput' | 'Overflow'
 
 export type FrameworkPaymentDates = {
   valid_order: boolean
+
   interim: string | null
+
   final_date: string | null
+
   customer: string | null
+
   short_notice: string | null
 }
 
@@ -167,15 +163,28 @@ export type QualificationPassport = {
 
 export type QualificationPassportError = 'InvalidDocumentFacts'
 
-export type ErrorBody = {
-  code: string
-  request_id: number
+export type ErrorBody = { code: string; request_id: number }
+
+export type ProblemDetails = {
+  type: string
+
+  title: string
+
+  status: number
+
+  detail: string
+
+  instance: string | null
+  error: string | null
+  code: string | null
+  message: string | null
+  details: string | null
+  hint: string | null
+  request_id: number | null
+  document_id: string | null
 }
 
-export type WebsiteEnquiryReceiptBody = {
-  received: boolean
-  receipt: string
-}
+export type WebsiteEnquiryReceiptBody = { received: boolean; receipt: string }
 
 export type AnalyticsScope = 'personal' | 'company' | 'staff'
 

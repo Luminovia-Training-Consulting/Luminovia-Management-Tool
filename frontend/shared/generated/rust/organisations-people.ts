@@ -17,11 +17,7 @@ export type SaveCompanyDispatchClassInput = {
   p_meeting_url?: string | null
 }
 
-export type CompanyDispatchContactPayload = {
-  name: string
-  email?: string
-  phone?: string
-}
+export type CompanyDispatchContactPayload = { name: string; email?: string; phone?: string }
 
 export type SaveCompanyDispatchSettingsInput = {
   p_organisation_id: string
@@ -31,10 +27,7 @@ export type SaveCompanyDispatchSettingsInput = {
 
 export type TakeoverTargetKind = 'lecturer' | 'organisation'
 
-export type TakeoverExemptionInput = {
-  p_id: string
-  p_kind: TakeoverTargetKind
-}
+export type TakeoverExemptionInput = { p_id: string; p_kind: TakeoverTargetKind }
 
 export type SetTakeoverExemptionInput = {
   p_id: string
@@ -43,38 +36,15 @@ export type SetTakeoverExemptionInput = {
   p_expected: boolean
 }
 
-export type SetUserActiveInput = {
-  p_user_id: string
-  p_active: boolean
-}
+export type SetUserActiveInput = { p_user_id: string; p_active: boolean }
 
 export type OrganisationDirectoryInput =
-  | {
-      p_lookup: 'companies'
-      after?: string | null
-      active: boolean
-    }
-  | {
-      p_lookup: 'zone'
-      company: string
-    }
-  | {
-      p_lookup: 'contacts'
-      company: string
-      after?: string | null
-    }
-  | {
-      p_lookup: 'notes'
-      company: string
-    }
-  | {
-      p_lookup: 'memberships'
-      user: string
-    }
-  | {
-      p_lookup: 'intake'
-      user: string
-    }
+  | { p_lookup: 'companies'; after?: string | null; active: boolean }
+  | { p_lookup: 'zone'; company: string }
+  | { p_lookup: 'contacts'; company: string; after?: string | null }
+  | { p_lookup: 'notes'; company: string }
+  | { p_lookup: 'memberships'; user: string }
+  | { p_lookup: 'intake'; user: string }
 
 export type EnquiryDetailInput = { p_enquiry_id: string }
 
@@ -111,28 +81,13 @@ export type TaxonomyCatalogueInput = {
   p_include_archived?: boolean
 }
 
-export type SaveTaxonomyTopicInput = {
-  p_id?: string | null
-  p_payload: JsonValue
-  p_version?: number
-}
+export type SaveTaxonomyTopicInput = { p_id?: string | null; p_payload: JsonValue; p_version?: number }
 
-export type SetTaxonomyTopicArchivedInput = {
-  p_id: string
-  p_archived: boolean
-  p_version: number
-}
+export type SetTaxonomyTopicArchivedInput = { p_id: string; p_archived: boolean; p_version: number }
 
-export type SetLecturerExpertiseInput = {
-  p_user_id: string
-  p_topic_id: string
-  p_selected: boolean
-}
+export type SetLecturerExpertiseInput = { p_user_id: string; p_topic_id: string; p_selected: boolean }
 
-export type SaveOwnExpertiseInput = {
-  p_topic_id: string
-  p_selected: boolean
-}
+export type SaveOwnExpertiseInput = { p_topic_id: string; p_selected: boolean }
 
 export type OwnQualificationCertificatesInput = {
   p_search?: string
@@ -141,10 +96,7 @@ export type OwnQualificationCertificatesInput = {
   p_limit?: number
 }
 
-export type QualificationReviewInput = {
-  p_user_id: string
-  p_topic_id: string
-}
+export type QualificationReviewInput = { p_user_id: string; p_topic_id: string }
 
 export type QualificationHistoryInput = {
   p_user_id: string
@@ -154,11 +106,7 @@ export type QualificationHistoryInput = {
   p_limit?: number
 }
 
-export type OwnQualificationPassportInput = {
-  p_locale: string
-  p_as_of: string
-  p_render_lines?: boolean
-}
+export type OwnQualificationPassportInput = { p_locale: string; p_as_of: string; p_render_lines?: boolean }
 
 export type SaveQualificationEvidenceInput = {
   p_topic_id: string
@@ -179,15 +127,9 @@ export type AttestQualificationInput = {
 
 export type OrganisationsEmptyInput = Record<symbol, never>
 
-export type CreateAccountOrganisationInput = {
-  p_request_id: string | null
-  p_name: string | null
-}
+export type CreateAccountOrganisationInput = { p_request_id: string | null; p_name: string | null }
 
-export type SetPlatformLmsEnabledInput = {
-  p_enabled: boolean | null
-  p_expected_version: number | null
-}
+export type SetPlatformLmsEnabledInput = { p_enabled: boolean | null; p_expected_version: number | null }
 
 export type PeopleDirectoryInput = {
   p_search: string | null
@@ -221,31 +163,13 @@ export type ManagedProfileDetailsPayload = {
   labels: Array<string>
 }
 
-export type SaveManagedProfileDetailsInput = {
-  p_user_id: string
-  p_payload: ManagedProfileDetailsPayload
-}
+export type SaveManagedProfileDetailsInput = { p_user_id: string; p_payload: ManagedProfileDetailsPayload }
 
 export type SessionDirectoryInput =
-  | {
-      p_lookup: 'roles'
-      user: string
-    }
-  | {
-      p_lookup: 'profile'
-      user: string
-      details: boolean
-    }
-  | {
-      p_lookup: 'expertise'
-      user: string
-      after: string | null
-    }
-  | {
-      p_lookup: 'topics'
-      after: string | null
-      parents: boolean
-    }
+  | { p_lookup: 'roles'; user: string }
+  | { p_lookup: 'profile'; user: string; details: boolean }
+  | { p_lookup: 'expertise'; user: string; after: string | null }
+  | { p_lookup: 'topics'; after: string | null; parents: boolean }
 
 export type ParticipantsEmptyInput = Record<symbol, never>
 
@@ -337,15 +261,9 @@ export type AcademySetMemberRoleInput = {
   p_expected_revision: string | null
 }
 
-export type SaveProfileTopicPreferencesInput = {
-  p_expected_version: number
-  p_visible: boolean
-}
+export type SaveProfileTopicPreferencesInput = { p_expected_version: number; p_visible: boolean }
 
-export type SaveOrganisationInput = {
-  p_id: string | null
-  p_payload: JsonValue
-}
+export type SaveOrganisationInput = { p_id: string | null; p_payload: JsonValue }
 
 export type SaveOrganisationContactInput = {
   p_id: string | null
@@ -364,18 +282,11 @@ export type SaveKnowledgeCategoryInput = {
 
 export type ManagedProfileInput = { p_user_id: string }
 
-export type SaveManagedProfileInput = {
-  p_user_id: string
-  p_payload: JsonValue
-  p_expected: JsonValue
-}
+export type SaveManagedProfileInput = { p_user_id: string; p_payload: JsonValue; p_expected: JsonValue }
 
 export type SaveUiPreferencesInput = { p_patch: JsonValue }
 
-export type CatalogueSettingsEditInput = {
-  p_expected_version: number
-  p_payload: JsonValue
-}
+export type CatalogueSettingsEditInput = { p_expected_version: number; p_payload: JsonValue }
 
 export type AccountApiAccessInput = { p_user_id: string }
 
@@ -392,29 +303,15 @@ export type IssueAccountApiTokenInput = {
   p_label: string
 }
 
-export type RevokeAccountApiTokenInput = {
-  p_user_id: string
-  p_token_id: string
-}
+export type RevokeAccountApiTokenInput = { p_user_id: string; p_token_id: string }
 
 export type PersonRatingInput = { p_person_id: string }
 
-export type SavePersonRatingInput = {
-  p_person_id: string
-  p_stars: number
-  p_comment: string | null
-}
+export type SavePersonRatingInput = { p_person_id: string; p_stars: number; p_comment: string | null }
 
-export type SaveWelcomeProgressInput = {
-  p_step: string
-  p_status: string
-  p_expected_version: number
-}
+export type SaveWelcomeProgressInput = { p_step: string; p_status: string; p_expected_version: number }
 
-export type SetAccountRolesInput = {
-  p_user_id: string
-  p_roles: Array<string>
-}
+export type SetAccountRolesInput = { p_user_id: string; p_roles: Array<string> }
 
 export type SetAccountRolesWithOrganisationInput = {
   p_user_id: string

@@ -1,5 +1,5 @@
 //! Read projections for calendar invitations on the caller's connection.
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::{auth_uid, statement, text, uuid};
 use sea_query::{Expr, ExprTrait, JoinType, Order, Query, SelectStatement};
 use sqlx::PgConnection;
 
@@ -209,7 +209,7 @@ pub(super) async fn invites(
                 .equals(("r", "event_id"))
                 .and(Expr::col(("e", "version")).equals(("r", "event_version"))),
         )
-        .and_where(Expr::col(("r", "recipient_id")).eq(sea_query::Func::cust("auth.uid")))
+        .and_where(Expr::col(("r", "recipient_id")).eq(auth_uid()))
         .and_where(Expr::col(("r", "withdrawn")).eq(false))
         .and_where(Expr::col(("e", "ends_at")).gt(time(now)))
         .order_by(("e", "starts_at"), Order::Asc)

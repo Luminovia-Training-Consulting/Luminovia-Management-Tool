@@ -1,4 +1,4 @@
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::{auth_uid, statement, text, uuid};
 use sea_query::{Condition, Expr, ExprTrait, Func, Order, Query, extension::postgres::PgExpr};
 use sqlx::{PgConnection, postgres::PgRow};
 
@@ -44,7 +44,7 @@ pub(super) async fn rate(
                     "updated_at",
                     Expr::val(at).cast_as("text").cast_as("timestamptz"),
                 )
-                .and_where(Expr::col("author_id").eq(Func::cust("auth.uid")))
+                .and_where(Expr::col("author_id").eq(auth_uid()))
                 .and_where(Expr::col("person_id").eq(uuid(person))),
         )
     } else {

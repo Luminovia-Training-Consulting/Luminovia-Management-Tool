@@ -44,12 +44,11 @@ fn escape_cell(value: &str) -> String {
 }
 
 fn account_operations() -> Result<Vec<AccountRoute>, String> {
-    let raw = include_str!("../../contracts/accounts.json");
-    let doc: Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    let doc = luminovia_backend::accounts_openapi::document_value();
     let paths = doc
         .get("paths")
         .and_then(Value::as_object)
-        .ok_or_else(|| "accounts.json missing paths object".to_owned())?;
+        .ok_or_else(|| "accounts_openapi missing paths object".to_owned())?;
     let mut routes = Vec::new();
     for (path, methods) in paths {
         let Some(map) = methods.as_object() else {

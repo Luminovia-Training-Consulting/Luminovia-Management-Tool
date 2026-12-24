@@ -52,6 +52,25 @@ fn is_plain_text_content_type(ct: &str) -> bool {
     lower == "text/plain" || lower.starts_with("text/plain;")
 }
 
+fn assert_problem(headers: &HeaderMap, body: &Value, expected_status: u16, expected_error: &str) {
+    assert_eq!(
+        header_str(headers, "content-type"),
+        "application/problem+json"
+    );
+    assert_eq!(body["error"], expected_error);
+    assert_eq!(body["status"], expected_status);
+    assert!(
+        body["detail"].as_str().is_some_and(|d| !d.is_empty()),
+        "expected non-empty RFC 9457 detail in {body}"
+    );
+    assert!(
+        body["type"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("urn:luminovia:problem:")),
+        "expected RFC 9457 problem type in {body}"
+    );
+}
+
 async fn set_premium(
     admin: &TestActor,
     organisation: &str,
@@ -959,7 +978,7 @@ async fn api_course_workspace() {
         );
         untrusted_headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         let untrusted_body = serde_json::to_vec(&json!({ "kind": "resource", "id": resource }))?;
-        let (origin_denial_status, _, origin_denial_bytes) = learner
+        let (origin_denial_status, origin_denial_headers, origin_denial_bytes) = learner
             .client
             .request_raw(
                 Method::POST,
@@ -975,9 +994,14 @@ async fn api_course_workspace() {
             origin_denial_status,
             &origin_denial_json,
         )?;
-        assert_eq!(origin_denial_json, json!({ "error": "origin_not_allowed" }));
+        assert_problem(
+            &origin_denial_headers,
+            &origin_denial_json,
+            403,
+            "origin_not_allowed",
+        );
 
-        let (client_denial_status, _, client_denial_bytes) =
+        let (client_denial_status, client_denial_headers, client_denial_bytes) =
             download(&client, &origin, "resource", &resource, json!({})).await?;
         assert_eq!(client_denial_status, 403);
         let client_denial_json: Value = serde_json::from_slice(&client_denial_bytes)?;
@@ -986,9 +1010,11 @@ async fn api_course_workspace() {
             client_denial_status,
             &client_denial_json,
         )?;
-        assert_eq!(
-            client_denial_json,
-            json!({ "error": "document_unavailable" })
+        assert_problem(
+            &client_denial_headers,
+            &client_denial_json,
+            403,
+            "document_unavailable",
         );
 
         assert_eq!(

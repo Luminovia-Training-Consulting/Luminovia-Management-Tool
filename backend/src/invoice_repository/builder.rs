@@ -49,6 +49,19 @@ pub fn uuid_set(column: &'static str, keys: &[impl AsRef<str>]) -> Expr {
     ))
 }
 
+/// Scalar subquery `(SELECT auth.uid())` so PostgreSQL evaluates it once as an InitPlan per query.
+pub fn auth_uid() -> Expr {
+    Expr::SubQuery(
+        None,
+        Box::new(
+            sea_query::Query::select()
+                .expr(sea_query::Func::cust("auth.uid"))
+                .take()
+                .into(),
+        ),
+    )
+}
+
 pub trait SelectFromChecked {
     /// Attach a statically matched `SELECT` projection to an `INSERT` builder.
     /// Every call site pairs a fixed column slice with a fixed `SELECT` list,

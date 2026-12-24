@@ -611,6 +611,7 @@ fn parse_error_body(status: u16, bytes: &[u8]) -> ApiErrorBody {
             .get("message")
             .or_else(|| val.get("msg"))
             .or_else(|| val.get("error_description"))
+            .or_else(|| val.get("detail"))
             .or_else(|| val.get("error"))
             .and_then(Value::as_str)
             .map(str::to_owned)
@@ -1598,19 +1599,42 @@ impl WsConnection {
 
         let tcp = TcpStream::connect((host.as_str(), port)).await?;
         let mut stream: Box<dyn AsyncStream> = if is_tls {
-            let mut tls_builder = tokio_native_tls::native_tls::TlsConnector::builder();
-            if let Some(cert_path) = std::env::var_os("SSL_CERT_FILE").filter(|s| !s.is_empty()) {
-                let pem = std::fs::read(std::path::Path::new(&cert_path))?;
-                let cert = tokio_native_tls::native_tls::Certificate::from_pem(&pem)
-                    .map_err(|e| QaError::new(format!("Invalid SSL_CERT_FILE PEM: {e}")))?;
-                tls_builder.add_root_certificate(cert);
-            }
-            let connector = tls_builder
-                .build()
+            use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
+            use rustls_platform_verifier::BuilderVerifierExt;
+            let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+            let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
+                .with_safe_default_protocol_versions()
                 .map_err(|e| QaError::new(format!("TLS init failed: {e}")))?;
-            let connector = tokio_native_tls::TlsConnector::from(connector);
+            let config = if let Some(cert_path) =
+                std::env::var_os("SSL_CERT_FILE").filter(|s| !s.is_empty())
+            {
+                let pem = std::fs::read(std::path::Path::new(&cert_path))?;
+                let extra_certs = <CertificateDer<'static> as PemObject>::pem_slice_iter(&pem)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| QaError::new(format!("Invalid SSL_CERT_FILE PEM: {e}")))?;
+                if extra_certs.is_empty() {
+                    return Err(QaError::new(
+                        "Invalid SSL_CERT_FILE PEM: no certificates found",
+                    ));
+                }
+                let verifier =
+                    rustls_platform_verifier::Verifier::new_with_extra_roots(extra_certs, provider)
+                        .map_err(|e| QaError::new(format!("TLS init failed: {e}")))?;
+                builder
+                    .dangerous()
+                    .with_custom_certificate_verifier(Arc::new(verifier))
+                    .with_no_client_auth()
+            } else {
+                builder
+                    .with_platform_verifier()
+                    .map_err(|e| QaError::new(format!("TLS init failed: {e}")))?
+                    .with_no_client_auth()
+            };
+            let server_name = ServerName::try_from(host)
+                .map_err(|e| QaError::new(format!("Invalid TLS server name: {e}")))?;
+            let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
             let tls = connector
-                .connect(&host, tcp)
+                .connect(server_name, tcp)
                 .await
                 .map_err(|e| QaError::new(format!("TLS connect failed: {e}")))?;
             Box::new(tls)

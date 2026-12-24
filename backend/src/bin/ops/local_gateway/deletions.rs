@@ -3,8 +3,8 @@
 //! permit-based deletion orchestration against the upstream stack.
 
 use super::{
-    GatewayState, bearer_token, cors_headers, empty_response, invalid_transport_headers,
-    is_json_content_type, is_uuid, json_response, secure_headers,
+    GatewayState, bearer_token, cors_headers, empty_response, error_response,
+    invalid_transport_headers, is_json_content_type, is_uuid, json_response, secure_headers,
 };
 use axum::{
     body::Body,
@@ -22,26 +22,18 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
     let uri = request.uri().clone();
     let method = request.method().clone();
     if invalid_transport_headers(request.headers()) || uri.path().contains('%') {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            &json!({"error": "invalid_request"}),
-            HeaderMap::new(),
-        );
+        return error_response(StatusCode::BAD_REQUEST, "invalid_request", HeaderMap::new());
     }
     let Some(path) = uri.path().strip_prefix(PREFIX).map(str::to_owned) else {
-        return json_response(
-            StatusCode::NOT_FOUND,
-            &json!({"error": "not_found"}),
-            HeaderMap::new(),
-        );
+        return error_response(StatusCode::NOT_FOUND, "not_found", HeaderMap::new());
     };
     let mut headers = match state.check_origin(request.headers(), false) {
         Ok(Some(origin)) => cors_headers(&origin, "GET, POST, DELETE, OPTIONS", None),
         Ok(None) => HeaderMap::new(),
         Err(()) => {
-            return json_response(
+            return error_response(
                 StatusCode::FORBIDDEN,
-                &json!({"error": "origin_not_allowed"}),
+                "origin_not_allowed",
                 HeaderMap::new(),
             );
         }
@@ -56,75 +48,51 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         .filter(|v| !v.starts_with("lvp_"))
         .map(str::to_owned)
     else {
-        return json_response(
-            StatusCode::UNAUTHORIZED,
-            &json!({"error": "authentication_required"}),
-            headers,
-        );
+        return error_response(StatusCode::UNAUTHORIZED, "authentication_required", headers);
     };
 
     match state.caller_rpc(&bearer, "account_me", &json!({})).await {
         Ok((200..=299, val)) if val.is_object() => {}
         Ok((401 | 403, _)) | Err(401 | 403) | Ok(_) => {
-            return json_response(
-                StatusCode::UNAUTHORIZED,
-                &json!({"error": "authentication_required"}),
-                headers,
-            );
+            return error_response(StatusCode::UNAUTHORIZED, "authentication_required", headers);
         }
         Err(_) => {
-            return json_response(
+            return error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
-                &json!({"error": "service_unavailable"}),
+                "service_unavailable",
                 headers,
             );
         }
     }
 
     if !valid_path(&path) {
-        return json_response(
-            StatusCode::NOT_FOUND,
-            &json!({"error": "not_found"}),
-            headers,
-        );
+        return error_response(StatusCode::NOT_FOUND, "not_found", headers);
     }
     if !matches!(method, Method::GET | Method::POST | Method::DELETE) {
         headers.insert(
             header::ALLOW,
             HeaderValue::from_static("GET, POST, DELETE, OPTIONS"),
         );
-        return json_response(
+        return error_response(
             StatusCode::METHOD_NOT_ALLOWED,
-            &json!({"error": "method_not_allowed"}),
+            "method_not_allowed",
             headers,
         );
     }
 
     let input = if matches!(method, Method::POST | Method::DELETE) {
         if !is_json_content_type(request.headers()) {
-            return json_response(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                &json!({"error": "json_required"}),
-                headers,
-            );
+            return error_response(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json_required", headers);
         }
         match Limited::new(request.into_body(), MAX_BODY).collect().await {
             Ok(c) => match serde_json::from_slice::<Value>(&c.to_bytes()) {
                 Ok(v) if v.is_object() => v,
                 _ => {
-                    return json_response(
-                        StatusCode::BAD_REQUEST,
-                        &json!({"error": "invalid_request"}),
-                        headers,
-                    );
+                    return error_response(StatusCode::BAD_REQUEST, "invalid_request", headers);
                 }
             },
             Err(_) => {
-                return json_response(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    &json!({"error": "request_too_large"}),
-                    headers,
-                );
+                return error_response(StatusCode::PAYLOAD_TOO_LARGE, "request_too_large", headers);
             }
         }
     } else {
@@ -134,11 +102,13 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
     let query = uri.query().unwrap_or_default();
     let (status, body) =
         route_deletion(&state, &bearer, method.as_str(), &path, query, &input).await;
-    json_response(
-        StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-        &body,
-        headers,
-    )
+    let status_code = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    if !status_code.is_success()
+        && let Some(err) = body.get("error").and_then(Value::as_str)
+    {
+        return error_response(status_code, err, headers);
+    }
+    json_response(status_code, &body, headers)
 }
 
 fn valid_path(path: &str) -> bool {

@@ -39,11 +39,20 @@ pub(super) async fn connect(host: &str, port: u16) -> Outcome<TcpStream> {
 pub(super) async fn secure(
     host: &str,
     stream: TcpStream,
-) -> Outcome<tokio_native_tls::TlsStream<TcpStream>> {
-    let connector = native_tls::TlsConnector::new().map_err(|_| Failure::Tls)?;
+) -> Outcome<tokio_rustls::client::TlsStream<TcpStream>> {
+    use rustls_platform_verifier::BuilderVerifierExt;
+    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|_| Failure::Tls)?
+        .with_platform_verifier()
+        .map_err(|_| Failure::Tls)?
+        .with_no_client_auth();
+    let server_name =
+        rustls::pki_types::ServerName::try_from(host.to_owned()).map_err(|_| Failure::Tls)?;
     timeout(
         Duration::from_secs(12),
-        tokio_native_tls::TlsConnector::from(connector).connect(host, stream),
+        tokio_rustls::TlsConnector::from(std::sync::Arc::new(config)).connect(server_name, stream),
     )
     .await
     .map_err(|_| Failure::Timeout)?

@@ -111,7 +111,23 @@ fn check_response(
         &body,
     )?;
     if let Some(code) = expected_code {
-        assert_eq!(body, json!({ "error": code }));
+        assert_eq!(
+            header_str(response, "content-type"),
+            Some("application/problem+json"),
+            "{contract_method} {contract_path}"
+        );
+        assert_eq!(body["error"], code);
+        assert_eq!(body["status"], expected_status);
+        assert!(
+            body["detail"].as_str().is_some_and(|d| !d.is_empty()),
+            "expected non-empty RFC 9457 detail in {body}"
+        );
+        assert!(
+            body["type"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("urn:luminovia:problem:")),
+            "expected RFC 9457 problem type in {body}"
+        );
     }
     Ok(body)
 }

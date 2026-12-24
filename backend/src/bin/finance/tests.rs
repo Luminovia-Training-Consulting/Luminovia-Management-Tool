@@ -26,12 +26,30 @@ async fn short_panel_bursts_wait_without_exceeding_active_capacity() {
 async fn busy_error_sets_retry_after_header() {
     let response = busy_error("finance_busy", RequestId(42));
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        luminovia_backend::problem::PROBLEM_JSON
+    );
     assert_eq!(response.headers()[header::RETRY_AFTER], "1");
+    assert_eq!(response.headers()["x-request-id"], "42");
     let bytes = axum::body::to_bytes(response.into_body(), 1024)
         .await
         .unwrap();
     let body: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(body, json!({"code": "finance_busy", "request_id": 42}));
+    assert_eq!(
+        body,
+        json!({
+            "type": "urn:luminovia:problem:finance-busy",
+            "title": "Service Unavailable",
+            "status": 503,
+            "detail": "finance_busy",
+            "instance": "urn:luminovia:request:42",
+            "error": "finance_busy",
+            "code": "finance_busy",
+            "message": "finance_busy",
+            "request_id": 42
+        })
+    );
 }
 
 #[tokio::test]
@@ -41,6 +59,11 @@ async fn import_denial_links_the_visible_step_to_the_server_log() {
         RequestId(731),
     );
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        luminovia_backend::problem::PROBLEM_JSON
+    );
+    assert_eq!(response.headers()["x-request-id"], "731");
     let event = response
         .extensions()
         .get::<crate::api_log::ImportResult>()
@@ -50,9 +73,17 @@ async fn import_denial_links_the_visible_step_to_the_server_log() {
         .await
         .unwrap();
     let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["type"], "urn:luminovia:problem:42501");
+    assert_eq!(body["title"], "Forbidden");
+    assert_eq!(body["status"], 403);
+    assert_eq!(body["detail"], "Insufficient privileges");
+    assert_eq!(body["instance"], "urn:luminovia:request:731");
+    assert_eq!(body["error"], "Insufficient privileges");
+    assert_eq!(body["message"], "Insufficient privileges");
     assert_eq!(body["hint"], "request_id=731");
     assert_eq!(body["details"], "course_json_material");
     assert_eq!(body["code"], "42501");
+    assert_eq!(body["request_id"], 731);
 }
 
 // Bind both sides to ephemeral loopback ports. Dropping each test runtime
@@ -244,6 +275,10 @@ async fn maps_coursework_and_finance_size_and_conflict_contracts() {
 
     async fn decode(resp: Response) -> (StatusCode, Value) {
         let status = resp.status();
+        assert_eq!(
+            resp.headers()[header::CONTENT_TYPE],
+            luminovia_backend::problem::PROBLEM_JSON
+        );
         let bytes = axum::body::to_bytes(resp.into_body(), 2048).await.unwrap();
         (status, serde_json::from_slice(&bytes).unwrap())
     }
@@ -259,7 +294,12 @@ async fn maps_coursework_and_finance_size_and_conflict_contracts() {
         ))
         .await;
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{name}");
+        assert_eq!(body["status"], 413, "{name}");
+        assert_eq!(body["type"], "urn:luminovia:problem:pt413", "{name}");
         assert_eq!(body["code"], "PT413", "{name}");
+        assert_eq!(body["detail"], "Request exceeds the allowed size", "{name}");
+        assert_eq!(body["request_id"], 1, "{name}");
+        assert_eq!(body["instance"], "urn:luminovia:request:1", "{name}");
     }
 
     for name in [
@@ -274,7 +314,12 @@ async fn maps_coursework_and_finance_size_and_conflict_contracts() {
         ))
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{name}");
+        assert_eq!(body["status"], 400, "{name}");
+        assert_eq!(body["type"], "urn:luminovia:problem:54000", "{name}");
         assert_eq!(body["code"], "54000", "{name}");
+        assert_eq!(body["detail"], "Request exceeds the allowed size", "{name}");
+        assert_eq!(body["request_id"], 2, "{name}");
+        assert_eq!(body["instance"], "urn:luminovia:request:2", "{name}");
     }
 
     for name in [
@@ -314,6 +359,14 @@ async fn maps_coursework_and_finance_size_and_conflict_contracts() {
         ))
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{name}");
+        assert_eq!(body["status"], 409, "{name}");
+        assert_eq!(body["type"], "urn:luminovia:problem:pt409", "{name}");
         assert_eq!(body["code"], "PT409", "{name}");
+        assert_eq!(
+            body["detail"], "Record changed. Reload before saving.",
+            "{name}"
+        );
+        assert_eq!(body["request_id"], 3, "{name}");
+        assert_eq!(body["instance"], "urn:luminovia:request:3", "{name}");
     }
 }

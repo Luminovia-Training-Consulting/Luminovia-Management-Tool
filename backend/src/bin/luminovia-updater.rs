@@ -179,14 +179,14 @@ mod github {
             url_policy: UrlPolicy,
         ) -> Result<Self, UpdaterError> {
             let api_client = Client::builder()
-                .use_native_tls()
+                .tls_backend_rustls()
                 .no_proxy()
                 .redirect(Policy::none())
                 .timeout(api_timeout)
                 .build()
                 .map_err(|_| UpdaterError::new("github_request_failed"))?;
             let download_client = Client::builder()
-                .use_native_tls()
+                .tls_backend_rustls()
                 .no_proxy()
                 .redirect(Policy::none())
                 .timeout(download_timeout)

@@ -178,7 +178,7 @@ impl ReqwestGitHubClient {
             )));
         }
         let client = Client::builder()
-            .use_native_tls()
+            .tls_backend_rustls()
             .no_proxy()
             .redirect(Policy::none())
             .https_only(true)

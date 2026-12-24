@@ -1,5 +1,5 @@
 use super::super::{PgConnection, Result};
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::{auth_uid, statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Func, Order, Query};
 
 pub(super) async fn inbox(
@@ -27,7 +27,7 @@ pub(super) async fn owner(db: &mut PgConnection, room: &str) -> Result<()> {
             .from(("private", "topics_rooms"))
             .and_where(Expr::col("id").eq(uuid(room)))
             .and_where(Expr::col("kind").eq("topic"))
-            .and_where(Expr::col("owner_id").eq(Func::cust("auth.uid"))),
+            .and_where(Expr::col("owner_id").eq(auth_uid())),
     );
     sqlx::query_with(sql, args)
         .fetch_optional(db)
@@ -99,7 +99,7 @@ pub(super) async fn full(db: &mut PgConnection, room: &str, peer: &str) -> Resul
             .column("id")
             .from(("private", "topics_write_invite"))
             .and_where(Expr::col("room_id").eq(uuid(room)))
-            .and_where(Expr::col("inviter_id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("inviter_id").eq(auth_uid()))
             .and_where(Expr::col("invitee_id").ne(uuid(peer)))
             .and_where(Expr::col("status").eq("pending"))
             .limit(1)
@@ -119,7 +119,7 @@ pub(super) async fn prior(
     let (sql, args) = statement(
         Query::select()
             .expr(text("id"))
-            .expr(Expr::col("inviter_id").eq(Func::cust("auth.uid")))
+            .expr(Expr::col("inviter_id").eq(auth_uid()))
             .column("status")
             .from(("private", "topics_write_invite"))
             .and_where(Expr::col("room_id").eq(uuid(room)))

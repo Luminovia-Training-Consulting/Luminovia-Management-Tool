@@ -13,9 +13,13 @@ export interface WorkTaskItem {
   due_at: string | null
   time_zone: string
   assignee_id: string
+  assignee_name: string | null
   display_name?: string | null
+  source_room_id: string | null
   room_id?: string | null
   source_message_id?: string | null
+  creator_id?: string | null
+  created_at?: string | null
   version: number
   kind?: string | null
   course_run_id?: string | null
@@ -45,6 +49,8 @@ function parseTask(raw: unknown): WorkTaskItem | null {
   const r = raw as Record<string, unknown>
   const id = asString(r.id)
   if (!id) return null
+  const assigneeName = asNullableString(r.assignee_name) ?? asNullableString(r.display_name)
+  const sourceRoomId = asNullableString(r.source_room_id) ?? asNullableString(r.room_id)
   return {
     id,
     title: asString(r.title, 'Ohne Titel'),
@@ -54,9 +60,13 @@ function parseTask(raw: unknown): WorkTaskItem | null {
     due_at: asNullableString(r.due_at),
     time_zone: asString(r.time_zone, 'Europe/Berlin'),
     assignee_id: asString(r.assignee_id),
-    display_name: asNullableString(r.display_name),
-    room_id: asNullableString(r.room_id),
+    assignee_name: assigneeName,
+    display_name: assigneeName,
+    source_room_id: sourceRoomId,
+    room_id: sourceRoomId,
     source_message_id: asNullableString(r.source_message_id),
+    creator_id: asNullableString(r.creator_id),
+    created_at: asNullableString(r.created_at),
     version: typeof r.version === 'number' && Number.isFinite(r.version) ? r.version : 1,
     kind: asNullableString(r.kind),
     course_run_id: asNullableString(r.course_run_id),
@@ -74,11 +84,12 @@ export async function listWorkTasks(
     limit?: number
   } = {},
 ): Promise<WorkTasksPage> {
-  const payload = await rpc('work_tasks', {
+  const limit = Math.min(Math.max(options.limit ?? 30, 1), 100)
+  const payload: unknown = await rpc('work_tasks', {
     p_state: options.state ?? undefined,
     p_before_at: options.beforeAt ?? null,
     p_before_id: options.beforeId ?? null,
-    p_limit: Math.min(Math.max(options.limit ?? 30, 1), 100),
+    p_limit: limit,
   })
   if (typeof payload !== 'object' || payload === null) return { items: [], next: null }
   const obj = payload as Record<string, unknown>
@@ -94,11 +105,20 @@ export async function listWorkTasks(
   } else if (typeof obj.next_before_at === 'string' && typeof obj.next_before_id === 'string') {
     next = { before_at: obj.next_before_at, before_id: obj.next_before_id }
   }
+  if (!next && list.length >= limit) {
+    const last = list[list.length - 1]
+    if (typeof last === 'object' && last !== null) {
+      const lastRecord = last as Record<string, unknown>
+      const before_at = asString(lastRecord.created_at)
+      const before_id = asString(lastRecord.id)
+      if (before_at && before_id) next = { before_at, before_id }
+    }
+  }
   return { items, next }
 }
 
 export async function readWorkTaskDetail(rpc: ScopedRpc, id: string): Promise<WorkTaskItem | null> {
-  const payload = await rpc('work_task_detail', { p_id: id })
+  const payload: unknown = await rpc('work_task_detail', { p_id: id })
   return parseTask(payload)
 }
 
@@ -120,7 +140,7 @@ export async function saveWorkTask(
     }
   },
 ): Promise<WorkTaskItem | null> {
-  const result = await rpc('save_work_task', {
+  const result: unknown = await rpc('save_work_task', {
     p_id: input.id,
     p_expected_version: input.expectedVersion,
     p_client_id: input.clientId ?? null,
@@ -143,7 +163,7 @@ export async function bulkUpdateWorkTaskState(
   items: readonly { id: string; version: number }[],
   state: WorkTaskState,
 ): Promise<number> {
-  const result = await rpc('bulk_work_task_state', {
+  const result: unknown = await rpc('bulk_work_task_state', {
     p_items: items.map((item) => ({ id: item.id, version: item.version })),
     p_state: state,
   })

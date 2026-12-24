@@ -20,7 +20,6 @@ use super::util::QaError;
 const PORTAL_OPENAPI_JSON: &str = include_str!("../../src/contracts/portal-openapi.generated.json");
 const ACADEMY_OPENAPI_JSON: &str =
     include_str!("../../src/contracts/academy-openapi.generated.json");
-const ACCOUNTS_OPENAPI_JSON: &str = include_str!("../../src/contracts/accounts.json");
 const ZOD_SCHEMAS_JSON: &str = include_str!("../../src/contracts/zod-schemas.generated.json");
 
 static PORTAL_VALIDATOR: OnceLock<ContractValidator> = OnceLock::new();
@@ -52,12 +51,10 @@ impl ContractValidator {
         })
     }
 
-    /// Returns the shared Account API OpenAPI validator (`accounts.json`).
+    /// Returns the shared Account API OpenAPI validator (`accounts_openapi::document_value()`).
     pub fn accounts() -> &'static Self {
-        ACCOUNTS_VALIDATOR.get_or_init(|| {
-            let doc: Value = serde_json::from_str(ACCOUNTS_OPENAPI_JSON)
-                .expect("embedded accounts.json must parse");
-            Self { doc }
+        ACCOUNTS_VALIDATOR.get_or_init(|| Self {
+            doc: luminovia_backend::accounts_openapi::document_value(),
         })
     }
 
@@ -127,11 +124,14 @@ impl ContractValidator {
     ) -> Result<&Value, QaError> {
         self.response_entry(path, method, status)?
             .get("content")
-            .and_then(|c| c.get("application/json"))
+            .and_then(|c| {
+                c.get("application/problem+json")
+                    .or_else(|| c.get("application/json"))
+            })
             .and_then(|j| j.get("schema"))
             .ok_or_else(|| {
                 QaError::new(format!(
-                    "Missing application/json schema for {method} {path} status {status}"
+                    "Missing application/problem+json or application/json schema for {method} {path} status {status}"
                 ))
             })
     }
@@ -236,7 +236,7 @@ pub fn portal_json_response(path: &str, status: u16, payload: &Value) -> Result<
     ContractValidator::portal().validate_path_response(path, "post", status, payload)
 }
 
-/// Validates an Account API response against `accounts.json`, mirroring
+/// Validates an Account API response against `accounts_openapi.rs`, mirroring
 /// `accountResponse` in `scripts/testing/openapi-contract.mjs`.
 pub fn account_response(
     path: &str,

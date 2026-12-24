@@ -1,5 +1,11 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { executeScopedRpc, type NativeRpcArgs, type NativeRpcName, type ScopedRpc } from './scoped-rpc'
+import {
+  executeScopedRpc,
+  type NativeRpcArgs,
+  type NativeRpcName,
+  type NativeRpcResult,
+  type ScopedRpc,
+} from './scoped-rpc'
 
 export type SessionRpcArgs<R extends string> = [R] extends [NativeRpcName]
   ? NativeRpcArgs<R>
@@ -38,14 +44,14 @@ export function createScopedSessionRpc(
   return asScopedRpc((name, args) => sessionRequestRaw(client, session, name, args ?? {}, signal))
 }
 
-export function sessionRequest<R extends string>(
+export function sessionRequest<R extends string, T = NativeRpcResult<R>>(
   client: SupabaseClient,
   session: Session,
   name: R,
   args: SessionRpcArgs<R>,
   signal: AbortSignal,
   rowId?: string,
-): Promise<unknown>
+): Promise<T>
 export function sessionRequest(
   client: SupabaseClient,
   session: Session,
@@ -57,14 +63,14 @@ export function sessionRequest(
   return sessionRequestRaw(client, session, name, args, signal, rowId)
 }
 
-export function sessionReadRequest<R extends string>(
+export function sessionReadRequest<R extends string, T = NativeRpcResult<R>>(
   client: SupabaseClient,
   session: Session,
   name: R,
   args: SessionRpcArgs<R>,
   signal: AbortSignal,
   rowId?: string,
-): Promise<unknown>
+): Promise<T>
 export function sessionReadRequest(
   client: SupabaseClient,
   session: Session,

@@ -46,47 +46,55 @@ pub(in super::super) async fn page(db: &mut PgConnection, p: Page) -> Result<Val
     }
     let after = p.p_after_at.as_deref().map(moment).transpose()?.map(utc);
     let cursor = p.p_after_id.as_deref().map(key).transpose()?;
-    let rows = dao::page(
-        db,
-        &p.p_kind,
-        &key(&p.p_actor)?,
-        from,
-        to,
-        after.zip(cursor),
-    )
-    .await?;
-    let mut items = Vec::with_capacity(rows.len());
-    for r in rows.iter().take(250) {
-        let mut item = json!({"id":text(r,"id")?,"starts_at":instant(text(r,"starts_at")?)?,"ends_at":instant(text(r,"ends_at")?)?});
-        match p.p_kind {
-            Kind::Personal => {
-                for field in [
-                    "title",
-                    "user_id",
-                    "description",
-                    "meeting_url",
-                    "time_zone",
-                    "recurrence_series_id",
-                ] {
-                    item[field] = json!(r.try_get::<Option<&str>, _>(field)?);
-                }
-                item["edit_version"] = json!(r.try_get::<i32, _>("edit_version")?);
-            }
-            Kind::Assignments => {
-                let organisation_id = r.try_get::<Option<&str>, _>("organisation_id")?;
-                let organisation_name = r
-                    .try_get::<Option<&str>, _>("organisation_name")?
-                    .or(r.try_get::<Option<&str>, _>("customer_name_fallback")?);
-                item["job_claims"] = json!({
-                    "job_id": text(r, "job_id")?,
-                    "title": r.try_get::<Option<&str>, _>("job_title")?,
-                    "course_run_id": r.try_get::<Option<&str>, _>("course_run_id")?,
-                    "organisation_id": organisation_id,
-                    "organisation_name": organisation_name,
-                });
-            }
+    let actor = key(&p.p_actor)?;
+    let (items, has_more) = match p.p_kind {
+        Kind::Personal => {
+            let rows = dao::personal_page(db, &actor, from, to, after.zip(cursor)).await?;
+            let has_more = rows.len() > 250;
+            let items = rows
+                .into_iter()
+                .take(250)
+                .map(|r| {
+                    Ok(json!({
+                        "id": r.id,
+                        "starts_at": instant(&r.starts_at)?,
+                        "ends_at": instant(&r.ends_at)?,
+                        "title": r.title,
+                        "user_id": r.user_id,
+                        "description": r.description,
+                        "meeting_url": r.meeting_url,
+                        "time_zone": r.time_zone,
+                        "recurrence_series_id": r.recurrence_series_id,
+                        "edit_version": r.edit_version,
+                    }))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            (items, has_more)
         }
-        items.push(item);
-    }
-    Ok(json!({"items":items,"has_more":rows.len()>250}))
+        Kind::Assignments => {
+            let rows = dao::assignment_page(db, &actor, from, to, after.zip(cursor)).await?;
+            let has_more = rows.len() > 250;
+            let items = rows
+                .into_iter()
+                .take(250)
+                .map(|r| {
+                    let organisation_name = r.organisation_name.or(r.customer_name_fallback);
+                    Ok(json!({
+                        "id": r.id,
+                        "starts_at": instant(&r.starts_at)?,
+                        "ends_at": instant(&r.ends_at)?,
+                        "job_claims": {
+                            "job_id": r.job_id,
+                            "title": r.job_title,
+                            "course_run_id": r.course_run_id,
+                            "organisation_id": r.organisation_id,
+                            "organisation_name": organisation_name,
+                        },
+                    }))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            (items, has_more)
+        }
+    };
+    Ok(json!({"items":items,"has_more":has_more}))
 }

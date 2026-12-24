@@ -18,10 +18,17 @@ mod assertion {
     //! Verify signed tool assertions against the active deployment key. Only the
     //! untrusted issuer and deployment are used for the scoped key lookup.
     use super::*;
+    use aws_lc_rs::signature::{
+        ParsedPublicKey, RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents,
+    };
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-    use rsa::{BoxedUint, Pkcs1v15Sign, PublicKey, traits::PublicKeyParts};
 
     const DEPLOYMENT: &str = "https://purl.imsglobal.org/spec/lti/claim/deployment_id";
+
+    pub(super) struct Verifier {
+        key: ParsedPublicKey,
+        modulus_len: usize,
+    }
 
     fn decode(part: &str) -> Result<Vec<u8>> {
         URL_SAFE_NO_PAD.decode(part).map_err(|_| BAD)
@@ -71,7 +78,7 @@ mod assertion {
         Ok(expiry)
     }
 
-    pub(super) fn public_key(key: &Value, kid: &str) -> Result<PublicKey> {
+    pub(super) fn public_key(key: &Value, kid: &str) -> Result<Verifier> {
         if key["kty"] != "RSA"
             || key["kid"] != kid
             || key.get("alg").is_some_and(|a| a != "RS256")
@@ -86,27 +93,40 @@ mod assertion {
         }
         let modulus = decode(field(&key["n"], 683)?)?;
         let exponent = decode(field(&key["e"], 8)?)?;
-        let integer = |bytes: &[u8]| {
-            if bytes.is_empty() || bytes[0] == 0 {
-                return Err(DENIED);
-            }
-            BoxedUint::from_be_slice(bytes, (bytes.len() * 8) as u32).map_err(|_| DENIED)
+        let Some(&first_n) = modulus.first() else {
+            return Err(DENIED);
         };
-        PublicKey::new_with_size_limits(integer(&modulus)?, integer(&exponent)?, 2048..=4096)
-            .map_err(|_| DENIED)
-    }
-
-    fn verify_signature(key: &PublicKey, signed: &[u8], signature: &[u8]) -> Result<()> {
-        use rsa::sha2::{Digest, Sha256};
-        if signature.len() != key.size() {
+        let Some(&first_e) = exponent.first() else {
+            return Err(DENIED);
+        };
+        if first_n == 0 || first_e == 0 {
             return Err(DENIED);
         }
-        key.verify(
-            Pkcs1v15Sign::new::<Sha256>(),
-            &Sha256::digest(signed),
-            signature,
-        )
-        .map_err(|_| DENIED)
+        let n_bits = modulus
+            .len()
+            .checked_mul(8)
+            .and_then(|bits| bits.checked_sub(first_n.leading_zeros() as usize))
+            .ok_or(DENIED)?;
+        if !(2048..=4096).contains(&n_bits) {
+            return Err(DENIED);
+        }
+        let parsed = RsaPublicKeyComponents {
+            n: modulus.as_slice(),
+            e: exponent.as_slice(),
+        }
+        .to_parsed_public_key(&RSA_PKCS1_2048_8192_SHA256)
+        .map_err(|_| DENIED)?;
+        Ok(Verifier {
+            key: parsed,
+            modulus_len: modulus.len(),
+        })
+    }
+
+    fn verify_signature(key: &Verifier, signed: &[u8], signature: &[u8]) -> Result<()> {
+        if signature.len() != key.modulus_len {
+            return Err(DENIED);
+        }
+        key.key.verify_sig(signed, signature).map_err(|_| DENIED)
     }
 
     pub(super) async fn verify(

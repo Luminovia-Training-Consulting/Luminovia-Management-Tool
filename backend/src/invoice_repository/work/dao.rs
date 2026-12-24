@@ -1,12 +1,90 @@
 //! Task and draft visibility is determined by the session-scoped views.
 //! Never project an editable payload for a list or a completed offer.
-use super::{Actor, Drafts, MAX_PAYMENTS, Page, PgConnection, PgRow, ReadError};
+use super::{Actor, Drafts, MAX_PAYMENTS, Page, PgConnection, ReadError};
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{
     Expr, ExprTrait, JoinType, Order, Query, SelectStatement, extension::postgres::PgExpr,
 };
 type Result<T> = std::result::Result<T, ReadError>;
 const LIMIT: u64 = MAX_PAYMENTS as u64 + 1;
+
+#[derive(sqlx::FromRow)]
+pub(in crate::invoice_repository) struct TaskRow {
+    pub(super) id: String,
+    pub(super) title: String,
+    pub(super) description: String,
+    pub(super) scope: String,
+    pub(super) state: String,
+    pub(super) due_at: Option<String>,
+    pub(super) time_zone: String,
+    pub(super) version: i32,
+    pub(super) creator_id: String,
+    pub(super) assignee_id: String,
+    pub(super) display_name: String,
+    pub(super) source_message_id: Option<String>,
+    pub(super) room_id: Option<String>,
+    pub(super) created_at: Option<String>,
+    pub(super) updated_at: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct TemplateRow {
+    pub(super) id: String,
+    pub(super) title: String,
+    pub(super) shared: bool,
+    pub(super) version: i32,
+    pub(super) archived: bool,
+    pub(super) items: String,
+    pub(super) creator_id: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct CloseoutDetailRow {
+    run_id: String,
+    title: String,
+    due_at: Option<String>,
+    time_zone: String,
+    state: String,
+    version: i32,
+    creator_id: String,
+    assignee_id: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct EscalationDetailRow {
+    run_id: String,
+    title: String,
+    description: String,
+    due_at: Option<String>,
+    time_zone: String,
+    state: String,
+    version: i32,
+    creator_id: String,
+    assignee_id: String,
+}
+
+pub(super) struct DetailRow {
+    pub(super) run_id: String,
+    pub(super) title: String,
+    pub(super) description: Option<String>,
+    pub(super) due_at: Option<String>,
+    pub(super) time_zone: String,
+    pub(super) state: String,
+    pub(super) version: i32,
+    pub(super) creator_id: String,
+    pub(super) assignee_id: String,
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct DraftRow {
+    pub(super) id: String,
+    pub(super) revision: i32,
+    pub(super) state: String,
+    pub(super) updated_at: String,
+    pub(super) job_id: Option<String>,
+    pub(super) title: Option<String>,
+    pub(super) payload: Option<String>,
+}
 
 pub(super) async fn actor(db: &mut PgConnection) -> Result<Actor> {
     let (sql, args) = statement(
@@ -68,9 +146,11 @@ fn visible() -> SelectStatement {
 pub(in crate::invoice_repository) async fn task(
     db: &mut PgConnection,
     key: &str,
-) -> Result<Option<PgRow>> {
-    let (sql, args) = statement(visible().and_where(Expr::col("id").eq(uuid(key))));
-    Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
+) -> Result<Option<TaskRow>> {
+    let (sql, args) = statement(visible().and_where(Expr::col("id").eq(uuid(key))).limit(1));
+    Ok(sqlx::query_as_with::<_, TaskRow, _>(sql, args)
+        .fetch_optional(db)
+        .await?)
 }
 fn task_page(page: Page) -> SelectStatement {
     let mut q = visible();
@@ -89,11 +169,13 @@ fn task_page(page: Page) -> SelectStatement {
         .limit(page.p_limit as u64)
         .take()
 }
-pub(super) async fn tasks(db: &mut PgConnection, page: Page) -> Result<Vec<PgRow>> {
+pub(super) async fn tasks(db: &mut PgConnection, page: Page) -> Result<Vec<TaskRow>> {
     let (sql, args) = statement(&task_page(page));
-    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+    Ok(sqlx::query_as_with::<_, TaskRow, _>(sql, args)
+        .fetch_all(db)
+        .await?)
 }
-pub(super) async fn templates(db: &mut PgConnection) -> Result<Vec<PgRow>> {
+pub(super) async fn templates(db: &mut PgConnection) -> Result<Vec<TemplateRow>> {
     let (sql, args) = statement(
         Query::select()
             .expr_as(text("id"), "id")
@@ -105,7 +187,9 @@ pub(super) async fn templates(db: &mut PgConnection) -> Result<Vec<PgRow>> {
             .order_by(("work_templates", "id"), Order::Asc)
             .limit(LIMIT),
     );
-    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+    Ok(sqlx::query_as_with::<_, TemplateRow, _>(sql, args)
+        .fetch_all(db)
+        .await?)
 }
 fn related(key: &str, closeout: bool) -> SelectStatement {
     let mut q = Query::select();
@@ -130,14 +214,44 @@ fn related(key: &str, closeout: bool) -> SelectStatement {
             Expr::col(("t", "id")).equals(("v", "id")),
         )
         .and_where(Expr::col(("t", "id")).eq(uuid(key)))
+        .limit(1)
         .take()
 }
-pub(super) async fn detail(db: &mut PgConnection, id: &str, closeout: bool) -> Result<PgRow> {
+pub(super) async fn detail(db: &mut PgConnection, id: &str, closeout: bool) -> Result<DetailRow> {
     let (sql, args) = statement(&related(id, closeout));
-    sqlx::query_with(sql, args)
-        .fetch_optional(db)
-        .await?
-        .ok_or(ReadError::Denied)
+    if closeout {
+        let row = sqlx::query_as_with::<_, CloseoutDetailRow, _>(sql, args)
+            .fetch_optional(db)
+            .await?
+            .ok_or(ReadError::Denied)?;
+        Ok(DetailRow {
+            run_id: row.run_id,
+            title: row.title,
+            description: None,
+            due_at: row.due_at,
+            time_zone: row.time_zone,
+            state: row.state,
+            version: row.version,
+            creator_id: row.creator_id,
+            assignee_id: row.assignee_id,
+        })
+    } else {
+        let row = sqlx::query_as_with::<_, EscalationDetailRow, _>(sql, args)
+            .fetch_optional(db)
+            .await?
+            .ok_or(ReadError::Denied)?;
+        Ok(DetailRow {
+            run_id: row.run_id,
+            title: row.title,
+            description: Some(row.description),
+            due_at: row.due_at,
+            time_zone: row.time_zone,
+            state: row.state,
+            version: row.version,
+            creator_id: row.creator_id,
+            assignee_id: row.assignee_id,
+        })
+    }
 }
 pub(super) async fn presets(
     db: &mut PgConnection,
@@ -191,9 +305,11 @@ fn draft_page(args: Drafts) -> SelectStatement {
     }
     q.and_where(Expr::col("state").is_not_null()).take()
 }
-pub(super) async fn drafts(db: &mut PgConnection, args: Drafts) -> Result<Vec<PgRow>> {
+pub(super) async fn drafts(db: &mut PgConnection, args: Drafts) -> Result<Vec<DraftRow>> {
     let (sql, values) = statement(&draft_page(args));
-    Ok(sqlx::query_with(sql, values).fetch_all(db).await?)
+    Ok(sqlx::query_as_with::<_, DraftRow, _>(sql, values)
+        .fetch_all(db)
+        .await?)
 }
 
 #[cfg(test)]
@@ -202,8 +318,12 @@ mod tests {
     #[test]
     fn visibility_projections_are_specific_to_the_requested_operation() {
         let key = "private-key";
-        assert!(!statement(&related(key, true)).0.0.contains("description"));
-        assert!(statement(&related(key, false)).0.0.contains("description"));
+        let closeout = statement(&related(key, true)).0.0;
+        let escalation = statement(&related(key, false)).0.0;
+        assert!(!closeout.contains("description"));
+        assert!(escalation.contains("description"));
+        assert!(closeout.contains("LIMIT"));
+        assert!(escalation.contains("LIMIT"));
         let query = |draft| {
             statement(&draft_page(Drafts {
                 p_course_run_id: None,

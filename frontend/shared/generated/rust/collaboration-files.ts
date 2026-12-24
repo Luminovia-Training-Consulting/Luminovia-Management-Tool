@@ -14,16 +14,9 @@ export type DocumentDiscoveryInput = {
   p_limit?: number
 }
 
-export type RenameDocumentInput = {
-  p_id: string
-  p_name: string | null
-  p_delete: boolean | null
-}
+export type RenameDocumentInput = { p_id: string; p_name: string | null; p_delete: boolean | null }
 
-export type DocumentOrganisationLabels = {
-  tags: Array<string>
-  folder: string
-}
+export type DocumentOrganisationLabels = { tags: Array<string>; folder: string }
 
 export type SaveDocumentOrganisationInput = {
   p_document_id: string
@@ -40,53 +33,18 @@ export type DocumentIndexInput =
       before_at: string | null
       before_id: string | null
     }
-  | {
-      p_lookup: 'documents'
-      ids: Array<string>
-    }
-  | {
-      p_lookup: 'versions'
-      document: string
-      version: string | null
-      before: number | null
-    }
-  | {
-      p_lookup: 'pdfs'
-      ids: Array<string>
-    }
-  | {
-      p_lookup: 'job_pdf'
-      job: string
-      sha256: string
-    }
-  | {
-      p_lookup: 'own_pdf'
-      owner: string
-      sha256: string
-      bytes: number
-    }
-  | {
-      p_lookup: 'retry'
-      owner: string
-      client: string
-      scope: string
-    }
+  | { p_lookup: 'documents'; ids: Array<string> }
+  | { p_lookup: 'versions'; document: string; version: string | null; before: number | null }
+  | { p_lookup: 'pdfs'; ids: Array<string> }
+  | { p_lookup: 'job_pdf'; job: string; sha256: string }
+  | { p_lookup: 'own_pdf'; owner: string; sha256: string; bytes: number }
+  | { p_lookup: 'retry'; owner: string; client: string; scope: string }
 
-export type DocumentDownloadEnvelope = {
-  request: JsonValue
-  facts: JsonValue
-}
+export type DocumentDownloadEnvelope = { request: JsonValue; facts: JsonValue }
 
-export type DeletionPreviewInput = {
-  p_kind: string
-  p_id: string
-}
+export type DeletionPreviewInput = { p_kind: string; p_id: string }
 
-export type DeletionConfirmInput = {
-  p_plan_id: string
-  p_request_id: string
-  p_confirmation: string
-}
+export type DeletionConfirmInput = { p_plan_id: string; p_request_id: string; p_confirmation: string }
 
 export type PreviewCourseDeletionsInput = { p_ids: Array<string> }
 
@@ -106,10 +64,7 @@ export type ChatHistoryEmptyInput = Record<symbol, never>
 
 export type ChatHistoryRoomInput = { p_room_id: string }
 
-export type ChatHistoryContextInput = {
-  p_room_id: string
-  p_message_id: string
-}
+export type ChatHistoryContextInput = { p_room_id: string; p_message_id: string }
 
 export type ChatHistoryPageInput = {
   p_room_id: string
@@ -145,15 +100,9 @@ export type CreateChatGroupInput = {
   p_job_id: string | null
 }
 
-export type CreateInvitationOnlyTopicInput = {
-  p_title: string
-  p_invitee_ids: Array<string>
-}
+export type CreateInvitationOnlyTopicInput = { p_title: string; p_invitee_ids: Array<string> }
 
-export type RespondTopicInvitationInput = {
-  p_id: string
-  p_accept: boolean
-}
+export type RespondTopicInvitationInput = { p_id: string; p_accept: boolean }
 
 export type ForumThreadIdInput = { p_thread_id: string }
 
@@ -167,22 +116,11 @@ export type ForumThreadsListInput = {
 
 export type ForumKeyInput = { p_id: string }
 
-export type ForumQuoteInput = {
-  p_thread_id: string
-  p_post_id: string
-}
+export type ForumQuoteInput = { p_thread_id: string; p_post_id: string }
 
-export type CreateForumThreadInput = {
-  p_category_id: string
-  p_title: string
-  p_content: JsonValue
-}
+export type CreateForumThreadInput = { p_category_id: string; p_title: string; p_content: JsonValue }
 
-export type AddForumPostInput = {
-  p_thread_id: string
-  p_content: JsonValue
-  p_client_id: string
-}
+export type AddForumPostInput = { p_thread_id: string; p_content: JsonValue; p_client_id: string }
 
 export type CourseChatProtectionInput = { p_run_id: string | null }
 
@@ -205,12 +143,7 @@ export type AdminAuditEventsInput = {
   p_limit?: number
 }
 
-export type ExportAdminAuditEventsInput = {
-  p_from: string
-  p_to: string
-  p_action: string
-  p_search: string
-}
+export type ExportAdminAuditEventsInput = { p_from: string; p_to: string; p_action: string; p_search: string }
 
 export type ClearAdministrationActivityInput = { p_confirm: boolean }
 
@@ -236,10 +169,7 @@ export type InvoiceSeriesOptionsInput = { p_claim_id: string }
 
 export type InvoiceSeriesRecordsInput = { p_all: boolean }
 
-export type InvoiceSeriesCorrectionsInput = {
-  p_all: boolean
-  p_claim_id: string | null
-}
+export type InvoiceSeriesCorrectionsInput = { p_all: boolean; p_claim_id: string | null }
 
 export type ApproveInvoiceExceptionInput = {
   p_request_id: string
@@ -249,10 +179,7 @@ export type ApproveInvoiceExceptionInput = {
   p_note: string
 }
 
-export type RevokeInvoiceExceptionInput = {
-  p_exception_id: string
-  p_note: string
-}
+export type RevokeInvoiceExceptionInput = { p_exception_id: string; p_note: string }
 
 export type CalendarCommandScope = 'personal' | 'availability' | 'global'
 
@@ -270,15 +197,9 @@ export type CalendarCommandPackage = {
   operations: Array<CalendarCommandOperation>
 }
 
-export type ApplyJsonCalendarCommandsInput = {
-  p_request_id: string
-  p_payload: CalendarCommandPackage
-}
+export type ApplyJsonCalendarCommandsInput = { p_request_id: string; p_payload: CalendarCommandPackage }
 
-export type PushSubscriptionKeys = {
-  p256dh: string
-  auth: string
-}
+export type PushSubscriptionKeys = { p256dh: string; auth: string }
 
 export type PushSubscriptionPayload = {
   endpoint: string
@@ -294,10 +215,7 @@ export type RegisterPushDeviceInput = {
 
 export type RemovePushDeviceInput = { p_device_id: string }
 
-export type AvailabilityWindowInput = {
-  p_from: string
-  p_to: string
-}
+export type AvailabilityWindowInput = { p_from: string; p_to: string }
 
 export type LecturerAvailabilityEntry = {
   kind: string
@@ -314,10 +232,7 @@ export type SaveLecturerAvailabilityInput = {
   p_version?: number
 }
 
-export type RemoveLecturerAvailabilityInput = {
-  p_id: string
-  p_version: number
-}
+export type RemoveLecturerAvailabilityInput = { p_id: string; p_version: number }
 
 export type UnifiedSearchInput = {
   p_query: string
@@ -397,11 +312,7 @@ export type ReplyCalendarInvitationInput = {
   p_expected_revision: number
 }
 
-export type ExportMyCalendarInput = {
-  p_from: string
-  p_until: string
-  p_include_private?: boolean
-}
+export type ExportMyCalendarInput = { p_from: string; p_until: string; p_include_private?: boolean }
 
 export type GlobalCalendarEventsInput = {
   p_from: string
@@ -421,10 +332,7 @@ export type ManageGlobalEventInput = {
   p_payload?: JsonValue
 }
 
-export type PersonalCalendarEventOccurrence = {
-  starts_at: string
-  ends_at: string
-}
+export type PersonalCalendarEventOccurrence = { starts_at: string; ends_at: string }
 
 export type CreateMyPersonalEventSeriesInput = {
   p_request_id: string
@@ -452,6 +360,7 @@ export type CalendarCourseRunsInput = {
   p_from: string
   p_to: string
   p_after_id?: string
+  p_include_events?: boolean
 }
 
 export type AssignmentCalendarMetadataInput = { p_job_ids: Array<string> }
@@ -465,10 +374,7 @@ export type SaveCalendarSubscriptionInput = {
   p_client_id: string
 }
 
-export type RevokeCalendarSubscriptionInput = {
-  p_id: string
-  p_expected_version: number
-}
+export type RevokeCalendarSubscriptionInput = { p_id: string; p_expected_version: number }
 
 export type PersonalCalendarWindowKind = 'personal' | 'assignments'
 
@@ -500,22 +406,13 @@ export type ProposeInvoiceSeriesCorrectionInput = {
   p_client_id: string
 }
 
-export type RevokeInvoiceSeriesEntryInput = {
-  p_approval_id: string
-  p_note: string
-}
+export type RevokeInvoiceSeriesEntryInput = { p_approval_id: string; p_note: string }
 
-export type WithdrawInvoiceSeriesCorrectionInput = {
-  p_correction_id: string
-  p_note: string
-}
+export type WithdrawInvoiceSeriesCorrectionInput = { p_correction_id: string; p_note: string }
 
 export type AcknowledgeInvoiceSeriesCorrectionInput = { p_correction_id: string }
 
-export type DisputeInvoiceSeriesCorrectionInput = {
-  p_correction_id: string
-  p_note: string
-}
+export type DisputeInvoiceSeriesCorrectionInput = { p_correction_id: string; p_note: string }
 
 export type RecordInvoiceSeriesRepaymentInput = {
   p_correction_id: string
@@ -525,10 +422,7 @@ export type RecordInvoiceSeriesRepaymentInput = {
   p_client_id: string
 }
 
-export type VoidInvoiceSeriesRepaymentInput = {
-  p_repayment_id: string
-  p_note: string
-}
+export type VoidInvoiceSeriesRepaymentInput = { p_repayment_id: string; p_note: string }
 
 export type AttachCourseSessionEvidenceInput = {
   p_run_id: string
@@ -542,10 +436,7 @@ export type SaveCourseTeachingOutlineInput = {
   p_expected_revision: number
 }
 
-export type SetChatPersonalArchiveInput = {
-  p_room_id: string
-  p_archived: boolean
-}
+export type SetChatPersonalArchiveInput = { p_room_id: string; p_archived: boolean }
 
 export type CreateDmInput = { p_user_id: string }
 
@@ -556,18 +447,11 @@ export type UpdateChatGroupSettingsInput = {
   p_expected_version: number
 }
 
-export type ReactToMessageInput = {
-  p_message_id: string
-  p_emoji: string
-  p_remove?: boolean
-}
+export type ReactToMessageInput = { p_message_id: string; p_emoji: string; p_remove?: boolean }
 
 export type HideChatMessageInput = { p_message_id: string }
 
-export type SetChatPinInput = {
-  p_room_id: string
-  p_pinned: boolean
-}
+export type SetChatPinInput = { p_room_id: string; p_pinned: boolean }
 
 export type ChatPinMoveDirection = 'up' | 'down'
 
@@ -577,11 +461,7 @@ export type MoveChatPinInput = {
   p_expected_order: Array<string>
 }
 
-export type MarkChatReadInput = {
-  p_room_id: string
-  p_message_id: string | null
-  p_muted: boolean | null
-}
+export type MarkChatReadInput = { p_room_id: string; p_message_id: string | null; p_muted: boolean | null }
 
 export type SendMessageWithMentionsInput = {
   p_room_id: string | null
@@ -610,40 +490,19 @@ export type EditMessageWithMentionsInput = {
 
 export type DeleteMessageInput = { p_message_id: string | null }
 
-export type SetChatTopicMessagePinInput = {
-  p_message_id: string
-  p_pinned: boolean
-}
+export type SetChatTopicMessagePinInput = { p_message_id: string; p_pinned: boolean }
 
-export type SetTopicInvitationOnlyInput = {
-  p_room_id: string
-  p_expected: boolean
-  p_enabled: boolean
-}
+export type SetTopicInvitationOnlyInput = { p_room_id: string; p_expected: boolean; p_enabled: boolean }
 
-export type TransferTopicGroupOwnerInput = {
-  p_room_id: string
-  p_new_owner_id: string
-}
+export type TransferTopicGroupOwnerInput = { p_room_id: string; p_new_owner_id: string }
 
-export type InviteTopicMemberInput = {
-  p_room_id: string
-  p_invitee_id: string
-}
+export type InviteTopicMemberInput = { p_room_id: string; p_invitee_id: string }
 
 export type RevokeTopicInvitationInput = { p_id: string }
 
-export type ManageChatMemberInput = {
-  p_room_id: string
-  p_user_id: string
-  p_remove: boolean
-}
+export type ManageChatMemberInput = { p_room_id: string; p_user_id: string; p_remove: boolean }
 
-export type ResolveParticipantChatOriginInput = {
-  p_room: string
-  p_user: string
-  p_independent: boolean
-}
+export type ResolveParticipantChatOriginInput = { p_room: string; p_user: string; p_independent: boolean }
 
 export type EditForumPostInput = {
   p_post_id: string
@@ -667,34 +526,19 @@ export type ModerateForumThreadInput = {
   p_archived: boolean | null
 }
 
-export type AcceptForumAnswerInput = {
-  p_thread_id: string
-  p_post_id: string | null
-}
+export type AcceptForumAnswerInput = { p_thread_id: string; p_post_id: string | null }
 
-export type SubscribeForumThreadInput = {
-  p_thread_id: string
-  p_subscribed: boolean | null
-}
+export type SubscribeForumThreadInput = { p_thread_id: string; p_subscribed: boolean | null }
 
-export type ReportForumPostInput = {
-  p_post_id: string
-  p_reason: string
-}
+export type ReportForumPostInput = { p_post_id: string; p_reason: string }
 
-export type ResolveForumReportInput = {
-  p_report_id: string
-  p_resolved: boolean | null
-}
+export type ResolveForumReportInput = { p_report_id: string; p_resolved: boolean | null }
 
 export type WikiPageInput = { p_id: string }
 
 export type ArchivesRoomInput = { p_room_id: string }
 
-export type DeleteChatArchiveInput = {
-  p_room_id: string
-  p_archive_id: string
-}
+export type DeleteChatArchiveInput = { p_room_id: string; p_archive_id: string }
 
 export type ReadChatArchiveInput = {
   p_room_id: string
@@ -718,15 +562,9 @@ export type WikiPagesListInput = {
 
 export type WikiAttachmentsInput = { p_page_id: string }
 
-export type WikiCourseTemplatesInput = {
-  p_page_id: string
-  p_organisation_id?: string | null
-}
+export type WikiCourseTemplatesInput = { p_page_id: string; p_organisation_id?: string | null }
 
-export type WikiCourseTemplateChoicesInput = {
-  p_page_id: string
-  p_organisation_id: string | null
-}
+export type WikiCourseTemplateChoicesInput = { p_page_id: string; p_organisation_id: string | null }
 
 export type SaveWikiPageInput = {
   p_id: string | null

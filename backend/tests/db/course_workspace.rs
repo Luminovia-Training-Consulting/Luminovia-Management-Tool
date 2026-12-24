@@ -1,11 +1,10 @@
 #![cfg(feature = "finance-db")]
 
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use rsa::{
-    PrivateKey,
-    rand_core::{TryCryptoRng, TryRng},
-    traits::PublicKeyParts,
+use aws_lc_rs::{
+    rsa::{KeyPair, KeySize},
+    signature::KeyPair as _,
 };
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::str::FromStr;
@@ -17,37 +16,12 @@ use crate::qa::contracts::{ContractValidator, assert_zod_schema};
 use crate::qa::db::{TestDatabase, q, with_default_test_database};
 use crate::qa::util::random_uuid;
 
-struct OsTryRng;
-
-impl TryRng for OsTryRng {
-    type Error = getrandom::Error;
-
-    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
-        let mut buf = [0_u8; 4];
-        getrandom::fill(&mut buf)?;
-        Ok(u32::from_le_bytes(buf))
-    }
-
-    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
-        let mut buf = [0_u8; 8];
-        getrandom::fill(&mut buf)?;
-        Ok(u64::from_le_bytes(buf))
-    }
-
-    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Self::Error> {
-        getrandom::fill(dest)
-    }
-}
-
-impl TryCryptoRng for OsTryRng {}
-
 fn generate_rsa_jwk(kid: &str) -> Result<Value, QaError> {
-    let mut rng = OsTryRng;
-    let priv_key = PrivateKey::new(&mut rng, 2048)
+    let key_pair = KeyPair::generate(KeySize::Rsa2048)
         .map_err(|err| QaError::new(format!("RSA key generation failed: {err}")))?;
-    let pub_key = priv_key.to_public_key();
-    let n = URL_SAFE_NO_PAD.encode(pub_key.n_bytes());
-    let e = URL_SAFE_NO_PAD.encode(pub_key.e_bytes());
+    let pub_key = key_pair.public_key();
+    let n = URL_SAFE_NO_PAD.encode(pub_key.modulus().big_endian_without_leading_zero());
+    let e = URL_SAFE_NO_PAD.encode(pub_key.exponent().big_endian_without_leading_zero());
     Ok(json!({
         "kty": "RSA",
         "n": n,

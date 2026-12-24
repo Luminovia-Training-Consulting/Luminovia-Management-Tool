@@ -13,6 +13,7 @@ use super::{
 use axum::{
     body::Body,
     http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header},
+    response::IntoResponse,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use http_body_util::{BodyExt, Limited};
@@ -20,6 +21,7 @@ use hyper::body::Incoming;
 use luminovia_backend::{
     file_verification::FILE_VALIDATION_RECEIPT,
     invoice_repository::file_worker,
+    problem::ApiError,
     upload_lease::{UploadLeaseDependencies, UploadLeaseError, UploadWrites, with_upload_lease},
     upload_policy::{Detection, MAX_FILE_SIZE, canonical_sha256, validate_file},
 };
@@ -141,9 +143,9 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         .await
         {
             Ok(data) => json_response(StatusCode::OK, &data, cors),
-            Err((code, msg)) => json_response(
+            Err((code, msg)) => error_response(
                 StatusCode::from_u16(code).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
-                &json!({"error": msg}),
+                msg,
                 cors,
             ),
         };
@@ -169,17 +171,20 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         {
             Ok(doc) => json_response(StatusCode::OK, &json!({"document": doc}), cors),
             Err((status, reason)) => {
-                let mut out = json!({"error": reason});
-                if matches!(reason, "scan_rejected" | "scanner_unavailable")
-                    && let Some(id) = document
-                {
-                    out["document_id"] = id;
-                }
-                json_response(
+                let mut headers = cors;
+                secure_headers(&mut headers, None);
+                let document_id = if matches!(reason, "scan_rejected" | "scanner_unavailable") {
+                    document.as_ref().and_then(Value::as_str)
+                } else {
+                    None
+                };
+                ApiError::from_slug(
                     StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
-                    &out,
-                    cors,
+                    reason,
                 )
+                .with_document_id(document_id)
+                .with_headers(headers)
+                .into_response()
             }
         };
     }
@@ -263,9 +268,9 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
             *resp.headers_mut() = headers;
             resp
         }
-        Err((status, message)) => json_response(
+        Err((status, message)) => error_response(
             StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-            &json!({"error": message}),
+            message,
             cors,
         ),
     }

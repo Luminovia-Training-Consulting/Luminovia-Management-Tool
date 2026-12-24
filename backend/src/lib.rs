@@ -1,6 +1,12 @@
 //! Application rules and typed data access for the native portal.
 //! Optional transports use separate scoped logins for reads and commands.
 
+#[cfg(feature = "openapi")]
+pub mod accounts_openapi;
+
+#[cfg(feature = "http-server")]
+pub mod problem;
+
 #[cfg(feature = "http-server")]
 /// Fixed public error fields shared by the API router and its middleware.
 #[derive(serde::Serialize)]

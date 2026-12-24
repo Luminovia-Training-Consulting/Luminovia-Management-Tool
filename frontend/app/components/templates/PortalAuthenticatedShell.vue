@@ -27,13 +27,18 @@ import { readStorage, readStorageJson, writeStorage, writeStorageJson } from '~/
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AppShell from '~/components/organisms/AppShell.vue'
 
-const AnnouncementBanners = defineAsyncComponent(
-  () => import('~/components/templates/AnnouncementBanners.vue'),
-)
-const NotificationBellPopover = defineAsyncComponent(
-  () => import('~/components/organisms/NotificationBellPopover.vue'),
-)
-const UserAccountMenu = defineAsyncComponent(() => import('~/components/molecules/UserAccountMenu.vue'))
+const AnnouncementBanners = defineAsyncComponent({
+  loader: () => import('~/components/templates/AnnouncementBanners.vue'),
+  suspensible: false,
+})
+const NotificationBellPopover = defineAsyncComponent({
+  loader: () => import('~/components/organisms/NotificationBellPopover.vue'),
+  suspensible: false,
+})
+const UserAccountMenu = defineAsyncComponent({
+  loader: () => import('~/components/molecules/UserAccountMenu.vue'),
+  suspensible: false,
+})
 
 const SIDEBAR_STORAGE_KEY = 'luminovia.sidebar-collapsed'
 const RECENT_ROUTES_PREFIX = 'luminovia.recent-routes:'

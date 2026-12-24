@@ -64,7 +64,7 @@ pub(super) async fn lock_avatar(db: &mut PgConnection) -> Result<Option<String>,
         Query::select()
             .expr(builder::text("document_version_id"))
             .from(("private", "account_write_avatar"))
-            .and_where(Expr::col("user_id").eq(sea_query::Func::cust("auth.uid")))
+            .and_where(Expr::col("user_id").eq(builder::auth_uid()))
             .lock(sea_query::LockType::Update),
     );
     sqlx::query_scalar_with(sql, args).fetch_optional(db).await
@@ -92,7 +92,7 @@ pub(super) async fn clear_avatar(db: &mut PgConnection) -> Result<Option<PgRow>,
     let (sql, args) = builder::statement(
         Query::delete()
             .from_table(("private", "account_write_avatar"))
-            .and_where(Expr::col("user_id").eq(sea_query::Func::cust("auth.uid")))
+            .and_where(Expr::col("user_id").eq(builder::auth_uid()))
             .returning_col("user_id"),
     );
     sqlx::query_with(sql, args).fetch_optional(db).await

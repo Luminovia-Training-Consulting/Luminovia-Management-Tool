@@ -219,13 +219,13 @@ mod response {
         http::{StatusCode, header},
         response::{IntoResponse, Response},
     };
-    use serde_json::json;
+    use luminovia_backend::problem::{ApiError, PROBLEM_JSON};
 
     const ERROR_LIMIT: usize = 16 * 1024;
 
     /// Translate the existing session-scoped finance response to the portal alias
     /// contract, dropping upstream headers and all provider diagnostic text.
-    pub(super) async fn translate(response: Response) -> Response {
+    pub(super) async fn translate(response: Response, request_id: u64) -> Response {
         let status = response.status();
         if status == StatusCode::NO_CONTENT {
             return (
@@ -240,9 +240,13 @@ mod response {
             .get(header::CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.split(';').next())
-            .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"));
+            .map(str::trim)
+            .is_some_and(|value| {
+                value.eq_ignore_ascii_case("application/json")
+                    || value.eq_ignore_ascii_case(PROBLEM_JSON)
+            });
         if !content_type {
-            return failure(StatusCode::BAD_GATEWAY, None);
+            return failure(StatusCode::BAD_GATEWAY, None, request_id);
         }
         if status.is_success() {
             return (
@@ -253,7 +257,7 @@ mod response {
                 .into_response();
         }
         if status == StatusCode::UNAUTHORIZED {
-            return failure(status, Some("authentication_required"));
+            return failure(status, Some("authentication_required"), request_id);
         }
         // A large or malformed diagnostic must not turn a denial into a retryable 502.
         let code = to_bytes(response.into_body(), ERROR_LIMIT)
@@ -268,28 +272,15 @@ mod response {
             } else {
                 status
             };
-        let body = match code {
-            Some(code) => json!({"code":code}),
-            None => json!({"error":"request_rejected"}),
-        };
-        (
-            status,
-            [(header::CONTENT_TYPE, "application/json")],
-            axum::Json(body),
-        )
+        let slug = code.as_deref().unwrap_or("request_rejected");
+        ApiError::from_slug(status, slug)
+            .with_request_id(request_id)
             .into_response()
     }
 
-    fn failure(status: StatusCode, code: Option<&str>) -> Response {
-        let body = code.map_or_else(
-            || json!({"error":"upstream_unavailable"}),
-            |code| json!({"error":code}),
-        );
-        (
-            status,
-            [(header::CONTENT_TYPE, "application/json")],
-            axum::Json(body),
-        )
+    fn failure(status: StatusCode, code: Option<&str>, request_id: u64) -> Response {
+        ApiError::from_slug(status, code.unwrap_or("upstream_unavailable"))
+            .with_request_id(request_id)
             .into_response()
     }
 
@@ -306,57 +297,84 @@ mod response {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use serde_json::json;
 
         #[tokio::test]
         async fn errors_keep_status_without_provider_details_or_headers() {
             let oversized = json!({"code":"42501", "details":"x".repeat(ERROR_LIMIT)}).to_string();
-            for (status, data, expected, envelope) in [
+            for (content_type, status, data, expected, expected_slug, expected_type) in [
                 (
+                    "application/json; charset=utf-8",
                     403,
                     oversized.as_str(),
                     403,
-                    json!({"error":"request_rejected"}),
+                    "request_rejected",
+                    "urn:luminovia:problem:request-rejected",
                 ),
-                (403, "invalid", 403, json!({"error":"request_rejected"})),
                 (
+                    PROBLEM_JSON,
+                    403,
+                    "invalid",
+                    403,
+                    "request_rejected",
+                    "urn:luminovia:problem:request-rejected",
+                ),
+                (
+                    "application/json; charset=utf-8",
                     400,
                     r#"{"code":"private"}"#,
                     400,
-                    json!({"error":"request_rejected"}),
+                    "request_rejected",
+                    "urn:luminovia:problem:request-rejected",
                 ),
                 (
+                    PROBLEM_JSON,
                     500,
                     r#"{"code":"40001","hint":"private"}"#,
                     409,
-                    json!({"code":"40001"}),
+                    "40001",
+                    "urn:luminovia:problem:40001",
                 ),
                 (
+                    "application/problem+json; charset=utf-8",
                     400,
                     r#"{"code":"PGRST100","details":"private"}"#,
                     400,
-                    json!({"code":"PGRST100"}),
+                    "PGRST100",
+                    "urn:luminovia:problem:pgrst100",
                 ),
                 (
+                    "application/json; charset=utf-8",
                     401,
                     r#"{"code":"42501"}"#,
                     401,
-                    json!({"error":"authentication_required"}),
+                    "authentication_required",
+                    "urn:luminovia:problem:authentication-required",
                 ),
             ] {
                 let upstream = Response::builder()
                     .status(status)
-                    .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+                    .header(header::CONTENT_TYPE, content_type)
                     .header(header::SET_COOKIE, "private")
                     .body(Body::from(data.to_owned()))
                     .unwrap();
-                let result = translate(upstream).await;
+                let result = translate(upstream, 77).await;
                 assert_eq!(result.status().as_u16(), expected);
+                assert_eq!(result.headers()[header::CONTENT_TYPE], PROBLEM_JSON);
+                assert_eq!(result.headers()["x-request-id"], "77");
                 assert!(!result.headers().contains_key(header::SET_COOKIE));
-                let bytes = to_bytes(result.into_body(), 128).await.unwrap();
-                assert_eq!(
-                    serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
-                    envelope
-                );
+                let bytes = to_bytes(result.into_body(), 1024).await.unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(body["status"], expected);
+                assert_eq!(body["type"], expected_type);
+                assert_eq!(body["detail"], expected_slug);
+                assert_eq!(body["error"], expected_slug);
+                assert_eq!(body["code"], expected_slug);
+                assert_eq!(body["message"], expected_slug);
+                assert_eq!(body["request_id"], 77);
+                assert_eq!(body["instance"], "urn:luminovia:request:77");
+                assert!(body.get("details").is_none());
+                assert!(body.get("hint").is_none());
             }
         }
     }
@@ -365,10 +383,11 @@ mod token {
     use axum::{
         body::Body,
         http::{HeaderValue, StatusCode, header},
-        response::Response,
+        response::{IntoResponse, Response},
     };
     use luminovia_backend::invoice_repository::InvoiceRepository;
-    use serde_json::{Value, json};
+    use luminovia_backend::problem::ApiError;
+    use serde_json::Value;
     use sha2::{Digest, Sha256};
 
     pub(super) fn credential(value: &HeaderValue) -> Option<(String, String)> {
@@ -393,37 +412,40 @@ mod token {
         credential: (String, String),
         operation: String,
         fields: Value,
+        request_id: u64,
     ) -> Response {
         if !matches!(
             operation.as_str(),
             "token_planning_targets" | "token_planning_plan"
         ) {
-            return error(StatusCode::BAD_REQUEST, "invalid_request");
+            return error(StatusCode::BAD_REQUEST, "invalid_request", request_id);
         }
         let Ok(payload) = repository
             .execute_portal_token(&tenant, credential, operation, fields)
             .await
         else {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "service_unavailable",
+                request_id,
+            );
         };
         let Some(object) = payload.as_object() else {
-            return error(StatusCode::BAD_GATEWAY, "upstream_unavailable");
+            return error(StatusCode::BAD_GATEWAY, "upstream_unavailable", request_id);
         };
         if let Some(code) = object.get("error") {
             let Some(code) = code
                 .as_str()
                 .filter(|code| super::response::valid_code(code))
             else {
-                return error(StatusCode::BAD_GATEWAY, "upstream_unavailable");
+                return error(StatusCode::BAD_GATEWAY, "upstream_unavailable", request_id);
             };
             let status = error_status(code);
-            let mut response = json_response(status, json!({"code":code}));
+            let mut err = ApiError::from_slug(status, code).with_request_id(request_id);
             if status == StatusCode::TOO_MANY_REQUESTS {
-                response
-                    .headers_mut()
-                    .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
+                err = err.with_header(header::RETRY_AFTER, HeaderValue::from_static("60"));
             }
-            return response;
+            return err.into_response();
         }
         json_response(StatusCode::OK, payload)
     }
@@ -446,8 +468,10 @@ mod token {
         }
     }
 
-    fn error(status: StatusCode, code: &'static str) -> Response {
-        json_response(status, json!({"error":code}))
+    fn error(status: StatusCode, code: &'static str, request_id: u64) -> Response {
+        ApiError::from_slug(status, code)
+            .with_request_id(request_id)
+            .into_response()
     }
 
     fn json_response(status: StatusCode, value: Value) -> Response {
@@ -461,6 +485,7 @@ mod token {
     }
 }
 use luminovia_backend::invoice_repository::InvoiceRepository;
+use luminovia_backend::problem::ApiError;
 use std::sync::Arc;
 struct Gateway {
     allowed: HeaderValue,
@@ -472,7 +497,7 @@ struct Gateway {
 const ACCOUNTS_OPENAPI: &str = "/functions/v1/accounts/openapi.json";
 
 use axum::{
-    Json, Router,
+    Router,
     body::Body,
     extract::{Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
@@ -526,6 +551,7 @@ async fn ingress(State(gateway): State<Arc<Gateway>>, request: Request, next: Ne
     {
         return next.run(request).await;
     }
+    let request_id = crate::request_id_or_next(request.extensions());
     let mut headers = HeaderMap::new();
     headers.insert(
         header::CACHE_CONTROL,
@@ -540,14 +566,13 @@ async fn ingress(State(gateway): State<Arc<Gateway>>, request: Request, next: Ne
         HeaderValue::from_static("nosniff"),
     );
     headers.insert(header::VARY, HeaderValue::from_static("Origin"));
-    let mut result = match dispatch(request, next, gateway, &mut headers).await {
+    let mut result = match dispatch(request, next, gateway, &mut headers, request_id).await {
         Ok(response) => response,
-        Err((status, error)) => (status, Json(serde_json::json!({"error":error}))).into_response(),
+        Err((status, error)) => ApiError::from_slug(status, error)
+            .with_request_id(request_id)
+            .into_response(),
     };
-    headers.insert(
-        "x-request-id",
-        HeaderValue::from(crate::NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)),
-    );
+    headers.insert("x-request-id", HeaderValue::from(request_id));
     result.headers_mut().extend(headers);
     result
 }
@@ -557,6 +582,7 @@ async fn dispatch(
     next: Next,
     gateway: Arc<Gateway>,
     headers: &mut HeaderMap,
+    request_id: u64,
 ) -> Result<Response, Failure> {
     let mut origins = request.headers().get_all(header::ORIGIN).iter();
     let origin = origins.next();
@@ -579,7 +605,7 @@ async fn dispatch(
         return openapi::dispatch(request, gateway, next, headers).await;
     }
     if uri.path().starts_with(accounts::PREFIX) {
-        return accounts::dispatch(request, next, headers).await;
+        return accounts::dispatch(request, next, headers, request_id).await;
     }
     let Some(route) = decision::resolve(
         uri.path(),
@@ -631,6 +657,7 @@ async fn dispatch(
                     credential,
                     operation,
                     fields,
+                    request_id,
                 ),
             )
             .await
@@ -642,7 +669,7 @@ async fn dispatch(
     }
     drop(fields);
     let response = forward(next, operation, auth, body, read).await?;
-    Ok(response::translate(response).await)
+    Ok(response::translate(response, request_id).await)
 }
 
 // Both alias families use the same bearer authentication and scoped RPC router.

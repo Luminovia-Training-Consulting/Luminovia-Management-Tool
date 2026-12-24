@@ -194,6 +194,19 @@ fn parse_metadata_rows(rows: &[Value]) -> HashMap<String, (String, Vec<Value>)> 
     out
 }
 
+fn strip_include_events(bytes: Vec<u8>) -> Vec<u8> {
+    let Ok(mut payload) = serde_json::from_slice::<Value>(&bytes) else {
+        return bytes;
+    };
+    let Some(obj) = payload.as_object_mut() else {
+        return bytes;
+    };
+    if obj.remove("p_include_events").is_none() {
+        return bytes;
+    }
+    serde_json::to_vec(&payload).unwrap_or(bytes)
+}
+
 pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Response<Body> {
     let method = request.method().clone();
     if method != Method::POST && method != Method::GET {
@@ -206,7 +219,7 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
             .collect()
             .await
         {
-            Ok(collected) => Some(collected.to_bytes().to_vec()),
+            Ok(collected) => Some(strip_include_events(collected.to_bytes().to_vec())),
             Err(_) => {
                 return error_response(
                     StatusCode::PAYLOAD_TOO_LARGE,

@@ -29,12 +29,13 @@ pub(crate) struct Page {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     search: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    include_readiness: bool,
 }
 
-fn time(row: &PgRow, key: &str) -> Result<Option<String>> {
-    row.try_get::<Option<&str>, _>(key)?
-        .map(instant)
-        .transpose()
+fn time(value: Option<&str>) -> Result<Option<String>> {
+    value.map(instant).transpose()
 }
 fn append(target: &mut Value, key: &str, value: Value) -> Result<()> {
     target[key].as_array_mut().ok_or(INVALID)?.push(value);
@@ -95,21 +96,25 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     let mut items = Vec::with_capacity(rows.len());
     let mut index = HashMap::new();
     for r in rows {
-        let key = text(&r, "id")?;
-        index.insert(key.to_owned(), items.len());
-        let mut row = json!({"id":key,"published":flag(&r,"published")?,"own_lecturers_only":flag(&r,"own_lecturers_only")?,
- "archived_at":time(&r,"archived_at")?,"created_at":instant(text(&r,"created_at")?)?,"course_sessions":[],"jobs":[],"topics":[]});
-        for field in [
-            "template_id",
-            "organisation_id",
-            "time_zone",
-            "delivery_type",
-            "venue",
-            "teaching_language",
-            "creation_origin",
-        ] {
-            row[field] = json!(r.try_get::<Option<&str>, _>(field)?);
-        }
+        let key = r.id;
+        index.insert(key.clone(), items.len());
+        let row = json!({
+            "id": key,
+            "published": r.published,
+            "own_lecturers_only": r.own_lecturers_only,
+            "archived_at": time(r.archived_at.as_deref())?,
+            "created_at": instant(&r.created_at)?,
+            "course_sessions": [],
+            "jobs": [],
+            "topics": [],
+            "template_id": r.template_id,
+            "organisation_id": r.organisation_id,
+            "time_zone": r.time_zone,
+            "delivery_type": r.delivery_type,
+            "venue": r.venue,
+            "teaching_language": r.teaching_language,
+            "creation_origin": r.creation_origin,
+        });
         items.push(row);
     }
     let ids = index.keys().cloned().collect::<Vec<_>>();
@@ -118,21 +123,22 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
         return Err(ReadError::TooLarge);
     }
     for slot in slots {
-        let pos = *index.get(text(&slot, "course_run_id")?).ok_or(INVALID)?;
+        let pos = *index.get(&slot.course_run_id).ok_or(INVALID)?;
         append(
             &mut items[pos],
             "course_sessions",
-            json!({"id":text(&slot,"id")?,"starts_at":instant(text(&slot,"starts_at")?)?,"ends_at":instant(text(&slot,"ends_at")?)?}),
+            json!({
+                "id": slot.id,
+                "starts_at": instant(&slot.starts_at)?,
+                "ends_at": instant(&slot.ends_at)?,
+            }),
         )?;
     }
     let offers = wire_read_dao::offers(db, &ids, q.internal, q.own).await?;
     if offers.len() > 2000 {
         return Err(ReadError::TooLarge);
     }
-    let keys = offers
-        .iter()
-        .map(|j| text(j, "id"))
-        .collect::<Result<Vec<_>>>()?;
+    let keys = offers.iter().map(|j| j.id.as_str()).collect::<Vec<_>>();
     let mut starts = if keys.is_empty() {
         HashMap::new()
     } else {
@@ -159,23 +165,29 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
             claims.entry(text(&r,"job_id")?.to_owned()).or_default().push(json!({"lecturer_id":text(&r,"lecturer_id")?,"profiles":profile,"status":"confirmed"}));
         }
     }
-    for j in offers {
-        let pos = *index.get(text(&j, "course_run_id")?).ok_or(INVALID)?;
-        let key = text(&j, "id")?;
+    for j in &offers {
+        let pos = *index.get(&j.course_run_id).ok_or(INVALID)?;
+        let key = j.id.as_str();
         let first = starts
             .remove(key)
             .map(utc)
             .into_iter()
             .map(|at| json!({"starts_at":at}))
             .collect::<Vec<_>>();
-        let mut row = json!({"id":key,"title":text(&j,"title")?,"status":text(&j,"status")?,
- "company_internal":flag(&j,"company_internal")?,"claim_deadline":time(&j,"claim_deadline")?,"first_session":first});
+        let mut row = json!({
+            "id": key,
+            "title": &j.title,
+            "status": &j.status,
+            "company_internal": j.company_internal,
+            "claim_deadline": time(j.claim_deadline.as_deref())?,
+            "first_session": first,
+        });
         if q.assignments {
-            row["capacity"] = json!(j.try_get::<i32, _>("capacity")?);
+            row["capacity"] = json!(j.capacity);
             row["job_claims"] = Value::Array(claims.remove(key).unwrap_or_default());
         } else if q.own {
-            row["own_claim"] = if flag(&j, "mine")? {
-                json!([{"lecturer_id":actor}])
+            row["own_claim"] = if j.mine {
+                json!([{"lecturer_id": actor}])
             } else {
                 json!([])
             };
@@ -184,6 +196,30 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     }
     if q.metadata {
         metadata(db, &mut items, q.run.is_some()).await?;
+    }
+    if q.include_readiness {
+        let active_ids = items
+            .iter()
+            .filter(|item| item["archived_at"].is_null())
+            .filter_map(|item| item["id"].as_str().map(str::to_owned))
+            .collect::<Vec<_>>();
+        let mut readiness = if active_ids.is_empty() {
+            HashMap::new()
+        } else {
+            crate::invoice_repository::training::overview::card_progress_map(
+                db,
+                &active_ids,
+                jiff::Timestamp::now(),
+            )
+            .await?
+        };
+        for item in &mut items {
+            let value = item["id"]
+                .as_str()
+                .and_then(|key| readiness.remove(key))
+                .unwrap_or(Value::Null);
+            item["readiness"] = value;
+        }
     }
     Ok(Value::Array(items))
 }
@@ -204,7 +240,7 @@ async fn metadata(db: &mut PgConnection, items: &mut [Value], full: bool) -> Res
         {
             companies.insert(
                 text(&company, "id")?.to_owned(),
-                json!({"name":text(&company,"name")?,"archived_at":time(&company,"archived_at")?}),
+                json!({"name":text(&company,"name")?,"archived_at":time(company.try_get::<Option<&str>, _>("archived_at")?)?}),
             );
         }
     }
@@ -216,38 +252,27 @@ async fn metadata(db: &mut PgConnection, items: &mut [Value], full: bool) -> Res
     keys.dedup();
     let mut templates = HashMap::new();
     if !keys.is_empty() {
-        for row in wire_read_dao::templates(db, &keys, full).await? {
-            let key = text(&row, "id")?;
+        let rows = wire_read_dao::templates(db, &keys, full).await?;
+        if rows.len() > 50 {
+            return Err(ReadError::TooLarge);
+        }
+        for row in rows {
+            let key = row.id;
             let mut item = json!({
-                "id": key,
-                "exam_required": flag(&row, "exam_required")?,
-                "archived_at": time(&row, "archived_at")?,
+                "id": &key,
+                "exam_required": row.exam_required,
+                "archived_at": time(row.archived_at.as_deref())?,
+                "title": row.title,
+                "description": row.description,
+                "owner_organisation_id": row.owner_organisation_id,
+                "building_block_id": row.building_block_id,
+                "building_block_source_id": row.building_block_source_id,
             });
-            let fields = if full {
-                [
-                    "title",
-                    "description",
-                    "syllabus",
-                    "prerequisites",
-                    "owner_organisation_id",
-                    "building_block_id",
-                    "building_block_source_id",
-                ]
-                .as_slice()
-            } else {
-                [
-                    "title",
-                    "description",
-                    "owner_organisation_id",
-                    "building_block_id",
-                    "building_block_source_id",
-                ]
-                .as_slice()
-            };
-            for k in fields {
-                item[k] = json!(row.try_get::<Option<&str>, _>(k)?);
+            if full {
+                item["syllabus"] = json!(row.syllabus);
+                item["prerequisites"] = json!(row.prerequisites);
             }
-            templates.insert(key.to_owned(), item);
+            templates.insert(key, item);
         }
     }
     let mut topics_by_template = HashMap::<String, Vec<Value>>::new();
@@ -257,16 +282,8 @@ async fn metadata(db: &mut PgConnection, items: &mut [Value], full: bool) -> Res
             return Err(ReadError::TooLarge);
         }
         for row in rows {
-            let template_id = text(&row, "template_id")?;
-            let kind = text(&row, "kind")?;
-            let label_de = row
-                .try_get::<Option<&str>, _>("label_de")?
-                .unwrap_or_default()
-                .trim();
-            let label_en = row
-                .try_get::<Option<&str>, _>("label_en")?
-                .unwrap_or_default()
-                .trim();
+            let label_de = row.label_de.as_deref().unwrap_or_default().trim();
+            let label_en = row.label_en.as_deref().unwrap_or_default().trim();
             let name = if !label_de.is_empty() {
                 label_de
             } else {
@@ -274,9 +291,9 @@ async fn metadata(db: &mut PgConnection, items: &mut [Value], full: bool) -> Res
             };
             if !name.is_empty() {
                 topics_by_template
-                    .entry(template_id.to_owned())
+                    .entry(row.template_id)
                     .or_default()
-                    .push(json!({"id": format!("{kind}:{name}"), "name": name}));
+                    .push(json!({"id": format!("{}:{name}", row.kind), "name": name}));
             }
         }
     }

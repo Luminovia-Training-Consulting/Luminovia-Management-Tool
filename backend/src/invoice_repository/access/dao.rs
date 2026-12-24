@@ -3,7 +3,7 @@
 use super::PgConnection;
 use crate::invoice_repository::{
     MAX_PAYMENTS,
-    builder::{statement, text, uuid},
+    builder::{auth_uid, statement, text, uuid},
 };
 use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
 use sqlx::{Error, postgres::PgRow};
@@ -15,7 +15,7 @@ fn actor(q: &mut SelectStatement, id: &str) {
             .eq("authenticated"),
     )
     .and_where(Expr::col(("a", "id")).eq(uuid(id)))
-    .and_where(Expr::col(("a", "id")).eq(Func::cust("auth.uid")));
+    .and_where(Expr::col(("a", "id")).eq(auth_uid()));
 }
 
 pub(super) async fn support(db: &mut PgConnection, id: &str) -> Result<bool, Error> {

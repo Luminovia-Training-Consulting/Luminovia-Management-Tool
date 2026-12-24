@@ -79,6 +79,9 @@ pub(crate) fn resource(base: &Url, path: &'static str) -> Url {
 #[cfg(feature = "finance-db")]
 pub(crate) mod session {
     use super::*;
+    use aws_lc_rs::signature::{
+        ParsedPublicKey, RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents,
+    };
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use ed25519_dalek::{Signature as Ed25519Signature, VerifyingKey as Ed25519VerifyingKey};
     use luminovia_backend::{
@@ -91,7 +94,6 @@ pub(crate) mod session {
         signature::hazmat::PrehashVerifier,
     };
     use reqwest::{StatusCode, header::AUTHORIZATION};
-    use rsa::{BoxedUint, Pkcs1v15Sign, PublicKey as RsaPublicKey, traits::PublicKeyParts};
     use serde_json::{Map, Value};
     use sha2::{Digest, Sha256};
     use std::{
@@ -212,7 +214,7 @@ pub(crate) mod session {
     enum JwkMaterial {
         Es256(P256VerifyingKey),
         Ed25519(Ed25519VerifyingKey),
-        Rs256(Box<RsaPublicKey>),
+        Rs256(ParsedPublicKey),
     }
 
     impl JwkMaterial {
@@ -244,14 +246,7 @@ pub(crate) mod session {
                     let sig = Ed25519Signature::from_bytes(&raw);
                     key.verify_strict(signing_input, &sig).is_ok()
                 }
-                Self::Rs256(key) => {
-                    if signature.len() != key.size() {
-                        return false;
-                    }
-                    let digest = Sha256::digest(signing_input);
-                    key.verify(Pkcs1v15Sign::new::<Sha256>(), &digest, signature)
-                        .is_ok()
-                }
+                Self::Rs256(key) => key.verify_sig(signing_input, signature).is_ok(),
             }
         }
     }
@@ -505,12 +500,20 @@ pub(crate) mod session {
                 if modulus[0] == 0 || exponent[0] == 0 {
                     return None;
                 }
-                let n_bits = u32::try_from(modulus.len().saturating_mul(8)).ok()?;
-                let e_bits = u32::try_from(exponent.len().saturating_mul(8)).ok()?;
-                let n_uint = BoxedUint::from_be_slice(&modulus, n_bits).ok()?;
-                let e_uint = BoxedUint::from_be_slice(&exponent, e_bits).ok()?;
-                let key = RsaPublicKey::new_with_size_limits(n_uint, e_uint, 2048..=4096).ok()?;
-                JwkMaterial::Rs256(Box::new(key))
+                let n_bits = modulus
+                    .len()
+                    .checked_mul(8)?
+                    .checked_sub(modulus[0].leading_zeros() as usize)?;
+                if !(2048..=4096).contains(&n_bits) {
+                    return None;
+                }
+                let key = RsaPublicKeyComponents {
+                    n: modulus.as_slice(),
+                    e: exponent.as_slice(),
+                }
+                .to_parsed_public_key(&RSA_PKCS1_2048_8192_SHA256)
+                .ok()?;
+                JwkMaterial::Rs256(key)
             }
             _ => return None,
         };
@@ -948,9 +951,13 @@ pub(crate) mod session {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use aws_lc_rs::{
+            rand::SystemRandom,
+            rsa::{KeyPair as RsaKeyPair, KeySize as RsaKeySize},
+            signature::{KeyPair as _, RSA_PKCS1_SHA256},
+        };
         use ed25519_dalek::{Signer as _, SigningKey as Ed25519SigningKey};
         use p256::ecdsa::{SigningKey as P256SigningKey, signature::hazmat::PrehashSigner};
-        use rsa::{Generate, PrivateKey as RsaPrivateKey};
         use serde_json::json;
         use std::sync::{
             RwLock,
@@ -1070,16 +1077,19 @@ pub(crate) mod session {
             (signing, jwk)
         }
 
-        fn rsa_fixture(kid: &str) -> (RsaPrivateKey, Value) {
-            let signing = RsaPrivateKey::try_generate().unwrap();
+        fn rsa_fixture(kid: &str) -> (RsaKeyPair, Value) {
+            let signing = RsaKeyPair::generate(RsaKeySize::Rsa2048).unwrap();
+            let public_key = signing.public_key();
+            let n = URL_SAFE_NO_PAD.encode(public_key.modulus().big_endian_without_leading_zero());
+            let e = URL_SAFE_NO_PAD.encode(public_key.exponent().big_endian_without_leading_zero());
             let jwk = json!({
                 "kty": "RSA",
                 "alg": "RS256",
                 "use": "sig",
                 "key_ops": ["verify"],
                 "kid": kid,
-                "n": URL_SAFE_NO_PAD.encode(signing.n_bytes()),
-                "e": URL_SAFE_NO_PAD.encode(signing.e_bytes()),
+                "n": n,
+                "e": e,
             });
             (signing, jwk)
         }
@@ -1340,8 +1350,14 @@ pub(crate) mod session {
                 json!({"alg":"RS256","typ":"JWT","kid":"rsa-1"}),
                 make_payload(issuer.as_str(), json!({})),
             );
-            let rsa_sig = rsa_key
-                .pkcs1v15_sign::<Sha256>(rsa_input.as_bytes())
+            let mut rsa_sig = vec![0u8; rsa_key.public_modulus_len()];
+            rsa_key
+                .sign(
+                    &RSA_PKCS1_SHA256,
+                    &SystemRandom::new(),
+                    rsa_input.as_bytes(),
+                    &mut rsa_sig,
+                )
                 .unwrap();
             let (rsa_session, _) = authenticate_with_email_inner(
                 &caches,

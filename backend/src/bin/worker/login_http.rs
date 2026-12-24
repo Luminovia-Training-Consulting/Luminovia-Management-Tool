@@ -68,36 +68,32 @@ async fn respond(
     );
     let method = request.method().clone();
     if origin_present && allowed_origin.is_none() {
-        return json_response(
-            StatusCode::FORBIDDEN,
-            json!({"error":FAILURE}),
-            response_headers,
-        );
+        return http_common::secure_error(StatusCode::FORBIDDEN, FAILURE, Some(response_headers));
     }
     if method == Method::OPTIONS {
         return http_common::body_response(StatusCode::NO_CONTENT, Body::empty(), response_headers);
     }
     if method != Method::POST {
-        return json_response(
+        return http_common::secure_error(
             StatusCode::METHOD_NOT_ALLOWED,
-            json!({"error":"method_not_allowed"}),
-            response_headers,
+            "method_not_allowed",
+            Some(response_headers),
         );
     }
     if !is_json_content_type(headers) {
-        return json_response(
+        return http_common::secure_error(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            json!({"error":"json_required"}),
-            response_headers,
+            "json_required",
+            Some(response_headers),
         );
     }
     let bytes = match Limited::new(request.into_body(), MAX_BODY).collect().await {
         Ok(body) => body.to_bytes(),
         Err(_) => {
-            return json_response(
+            return http_common::secure_error(
                 StatusCode::BAD_REQUEST,
-                json!({"error":"invalid_request"}),
-                response_headers,
+                "invalid_request",
+                Some(response_headers),
             );
         }
     };
@@ -112,10 +108,10 @@ async fn respond(
         password,
     }) = serde_json::from_slice::<Credentials>(&bytes)
     else {
-        return json_response(
+        return http_common::secure_error(
             StatusCode::BAD_REQUEST,
-            json!({"error":"invalid_request"}),
-            response_headers,
+            "invalid_request",
+            Some(response_headers),
         );
     };
     let password = zeroize::Zeroizing::new(password);
@@ -126,74 +122,74 @@ async fn respond(
             .chars()
             .any(|character| matches!(character as u32, 0..=0x1f | 0x7f))
     {
-        return json_response(
+        return http_common::secure_error(
             StatusCode::BAD_REQUEST,
-            json!({"error":"invalid_request"}),
-            response_headers,
+            "invalid_request",
+            Some(response_headers),
         );
     }
     let Some(attempt) = LoginAttempt::prepare(&identifier) else {
-        return json_response(
+        return http_common::secure_error(
             StatusCode::UNAUTHORIZED,
-            json!({"error":FAILURE}),
-            response_headers,
+            FAILURE,
+            Some(response_headers),
         );
     };
     let reserved = match reserve(attempt).await {
         Ok(value) => value,
         Err(_) => {
-            return json_response(
+            return http_common::secure_error(
                 StatusCode::SERVICE_UNAVAILABLE,
-                json!({"error":"login_unavailable"}),
-                response_headers,
+                "login_unavailable",
+                Some(response_headers),
             );
         }
     };
     match reserved.get("status").and_then(Value::as_str) {
         Some("rate_limited") => {
-            return json_response(
+            return http_common::secure_error(
                 StatusCode::TOO_MANY_REQUESTS,
-                json!({"error":"rate_limited"}),
-                response_headers,
+                "rate_limited",
+                Some(response_headers),
             );
         }
         Some("ok") => {}
         _ => {
-            return json_response(
+            return http_common::secure_error(
                 StatusCode::UNAUTHORIZED,
-                json!({"error":FAILURE}),
-                response_headers,
+                FAILURE,
+                Some(response_headers),
             );
         }
     }
     let Some(email) = reserved.get("identifier").and_then(Value::as_str) else {
-        return json_response(
+        return http_common::secure_error(
             StatusCode::SERVICE_UNAVAILABLE,
-            json!({"error":"login_unavailable"}),
-            response_headers,
+            "login_unavailable",
+            Some(response_headers),
         );
     };
     let session = match sign_in(email, &password).await {
         Ok(session) => session,
         Err(429) => {
-            return json_response(
+            return http_common::secure_error(
                 StatusCode::TOO_MANY_REQUESTS,
-                json!({"error":"rate_limited"}),
-                response_headers,
+                "rate_limited",
+                Some(response_headers),
             );
         }
         Err(401) => {
-            return json_response(
+            return http_common::secure_error(
                 StatusCode::UNAUTHORIZED,
-                json!({"error":FAILURE}),
-                response_headers,
+                FAILURE,
+                Some(response_headers),
             );
         }
         Err(_) => {
-            return json_response(
+            return http_common::secure_error(
                 StatusCode::SERVICE_UNAVAILABLE,
-                json!({"error":"login_unavailable"}),
-                response_headers,
+                "login_unavailable",
+                Some(response_headers),
             );
         }
     };
@@ -203,28 +199,28 @@ async fn respond(
         .parse::<luminovia_backend::identifiers::UserId>()
         .is_err()
     {
-        return json_response(
+        return http_common::secure_error(
             StatusCode::UNAUTHORIZED,
-            json!({"error":FAILURE}),
-            response_headers,
+            FAILURE,
+            Some(response_headers),
         );
     }
     let is_active = match active(session.user_id).await {
         Ok(Value::Bool(active)) => active,
         Err(_) => {
-            return json_response(
+            return http_common::secure_error(
                 StatusCode::SERVICE_UNAVAILABLE,
-                json!({"error":"login_unavailable"}),
-                response_headers,
+                "login_unavailable",
+                Some(response_headers),
             );
         }
         _ => false,
     };
     if !is_active {
-        return json_response(
+        return http_common::secure_error(
             StatusCode::UNAUTHORIZED,
-            json!({"error":FAILURE}),
-            response_headers,
+            FAILURE,
+            Some(response_headers),
         );
     }
     json_response(
@@ -247,6 +243,7 @@ fn json_response(status: StatusCode, value: Value, headers: HeaderMap) -> Respon
 mod tests {
     use super::super::login_auth::Session;
     use super::*;
+    use luminovia_backend::problem::PROBLEM_JSON;
     const PORTAL: &str = "https://portal.example.invalid";
     const USER: &str = "e9c513d0-482c-45cb-aadf-a1185dd42fea";
 
@@ -257,10 +254,29 @@ mod tests {
             .body(body.into())
             .unwrap()
     }
+    fn expected_problem(status: u16, slug: &str) -> Value {
+        json!({
+            "type": format!("urn:luminovia:problem:{}", slug.replace('_', "-")),
+            "title": StatusCode::from_u16(status).unwrap().canonical_reason().unwrap(),
+            "status": status,
+            "detail": slug,
+            "error": slug,
+            "code": slug,
+            "message": slug,
+        })
+    }
     async fn result(response: Response<Body>, status: u16) -> Value {
         assert_eq!(response.status(), status);
         assert_eq!(response.headers()["cache-control"], "no-store, private");
         assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            if status >= 400 {
+                PROBLEM_JSON
+            } else {
+                "application/json"
+            }
+        );
         serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap()
     }
     #[tokio::test]
@@ -303,9 +319,14 @@ mod tests {
                         .contains_key("access-control-allow-origin")
                 );
             }
+            let expected = if status == 403 || status == 401 {
+                FAILURE
+            } else {
+                "invalid_request"
+            };
             assert_eq!(
                 result(response, status).await,
-                json!({"error":if status==403 || status==401 {FAILURE} else {"invalid_request"}})
+                expected_problem(status, expected)
             );
         }
     }
@@ -325,7 +346,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
         assert_eq!(
             result(response, 405).await,
-            json!({"error":"method_not_allowed"})
+            expected_problem(405, "method_not_allowed")
         );
 
         let mut request = post(r#"{"identifier":"x","password":"x"}"#);
@@ -343,7 +364,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
         assert_eq!(
             result(response, 415).await,
-            json!({"error":"json_required"})
+            expected_problem(415, "json_required")
         );
 
         let mut options = Request::options("/functions/v1/human-login")
@@ -427,7 +448,7 @@ mod tests {
                     json!({"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"bearer"})
                 );
             } else {
-                assert_eq!(body, json!({"error":error}));
+                assert_eq!(body, expected_problem(status, error));
             }
         }
     }

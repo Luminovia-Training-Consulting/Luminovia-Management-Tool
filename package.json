@@ -22,12 +22,12 @@
     "test:db": "bash scripts/db-test.sh",
     "db:pack": "cargo run --quiet --locked --manifest-path scripts/revamp/migration-history/Cargo.toml -- zip supabase/migrations .local",
     "format:check": "oxfmt --check frontend/app frontend/shared frontend/scripts frontend/tests frontend/e2e frontend/e2e-academy frontend/e2e-live",
-    "generate:ts-bindings": "cargo run --quiet --locked --manifest-path backend/Cargo.toml --features ts-bindings --bin luminovia-ts-bindings -- --write && npx --no-install oxfmt --write frontend/shared/generated/rust",
+    "generate:ts-bindings": "cargo run --quiet --locked --manifest-path backend/Cargo.toml --features ts-bindings --bin luminovia-ts-bindings -- --write",
     "check:ts-bindings": "cargo run --quiet --locked --manifest-path backend/Cargo.toml --features ts-bindings --bin luminovia-ts-bindings -- --check",
     "check:integrity": "npm --prefix frontend run check"
   },
-  "dependencies": {},
   "devDependencies": {
+    "openapi-typescript": "7.13.0",
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",
     "supabase": "3.7.0"

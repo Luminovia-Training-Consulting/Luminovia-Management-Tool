@@ -15,10 +15,7 @@ export type SupportInboxInput = {
 
 export type SupportTicketKeyInput = { p_ticket_id: string }
 
-export type CreateSupportTicketInput = {
-  p_request_id: string
-  p_payload: JsonValue
-}
+export type CreateSupportTicketInput = { p_request_id: string; p_payload: JsonValue }
 
 export type UpdateSupportTicketInput = {
   p_request_id: string

@@ -224,7 +224,11 @@ export async function deletionRequest(
     headers: { Authorization: 'Bearer ' + session.access_token },
   })
   signal.throwIfAborted()
-  if (error) throw options?.mapError ? options.mapError(error) : error
+  if (error) {
+    if (options?.mapError) throw options.mapError(error)
+    await attachProblemDetails(error)
+    throw error
+  }
   await assertCurrent(client, session)
   signal.throwIfAborted()
   return data
@@ -293,13 +297,78 @@ export async function resumeEntityDeletion(
   return parseDeletionReceipt(validKind, data, current.id, current.operation_id)
 }
 
+function problemStringField(error: unknown, key: 'code' | 'detail' | 'error' | 'type'): string {
+  if (typeof error !== 'object' || error === null || !(key in error)) return ''
+  const value = (error as Record<string, unknown>)[key]
+  return typeof value === 'string' ? value : ''
+}
+
+function problemStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null) return undefined
+  const record = error as { status?: unknown; context?: { status?: unknown } | null }
+  if (typeof record.context?.status === 'number' && Number.isFinite(record.context.status)) {
+    return record.context.status
+  }
+  if (typeof record.status === 'number' && Number.isFinite(record.status)) {
+    return record.status
+  }
+  return undefined
+}
+
+async function attachProblemDetails(error: unknown): Promise<void> {
+  if (typeof error !== 'object' || error === null || !Object.isExtensible(error)) return
+  const response = 'context' in error && error.context instanceof Response ? error.context : undefined
+  if (!response) return
+  const bodyJson = await response
+    .clone()
+    .json()
+    .catch(() => null)
+  const problem = bodyJson && typeof bodyJson === 'object' ? (bodyJson as Record<string, unknown>) : undefined
+  const target = error as Record<string, unknown>
+  const status =
+    typeof problem?.status === 'number' && Number.isFinite(problem.status) ? problem.status : response.status
+  if (target.status === undefined) target.status = status
+  for (const key of ['detail', 'error', 'code', 'type'] as const) {
+    if (typeof problem?.[key] === 'string' && target[key] === undefined) {
+      target[key] = problem[key]
+    }
+  }
+}
+
 export function deletionFailure(error: unknown): 'session' | 'denied' | 'changed' | 'unavailable' {
-  const code = error instanceof Error ? error.message : ''
-  const status = (error as { context?: { status?: number } } | null)?.context?.status
-  if (status === 401 || code === 'session_changed') return 'session'
-  if (status === 403 || code === 'denied' || (error as { code?: string } | null)?.code === '42501') {
+  const message = error instanceof Error ? error.message : ''
+  const code = problemStringField(error, 'code')
+  const detail = problemStringField(error, 'detail')
+  const errText = problemStringField(error, 'error')
+  const status = problemStatus(error)
+  if (
+    status === 401 ||
+    message === 'session_changed' ||
+    code === 'session_changed' ||
+    detail === 'session_changed' ||
+    errText === 'session_changed'
+  ) {
+    return 'session'
+  }
+  if (
+    status === 403 ||
+    message === 'denied' ||
+    code === 'denied' ||
+    code === '42501' ||
+    detail === 'denied' ||
+    errText === 'denied'
+  ) {
     return 'denied'
   }
-  if (status === 409 || status === 400 || code === 'review_expired') return 'changed'
+  if (
+    status === 409 ||
+    status === 400 ||
+    message === 'review_expired' ||
+    code === 'review_expired' ||
+    detail === 'review_expired' ||
+    errText === 'review_expired'
+  ) {
+    return 'changed'
+  }
   return 'unavailable'
 }

@@ -25,18 +25,9 @@ export type CourseJsonExistingCandidate = {
 
 export type CourseJsonBatchExistingInput = { p_items: Array<CourseJsonExistingCandidate> }
 
-export type CourseJsonMaterial = {
-  version_id: string
-  sha256: string
-  audience: string
-  category: string
-}
+export type CourseJsonMaterial = { version_id: string; sha256: string; audience: string; category: string }
 
-export type CourseJsonDeliveryOverride = {
-  starts_at: string
-  ends_at: string
-  config: JsonValue
-}
+export type CourseJsonDeliveryOverride = { starts_at: string; ends_at: string; config: JsonValue }
 
 export type CourseJsonDelivery = {
   defaults: JsonValue
@@ -44,22 +35,11 @@ export type CourseJsonDelivery = {
   overrides?: Array<CourseJsonDeliveryOverride>
 }
 
-export type CourseJsonTopic = {
-  kind: string
-  label_de: string
-  label_en: string
-}
+export type CourseJsonTopic = { kind: string; label_de: string; label_en: string }
 
-export type CourseJsonBudget = {
-  currency: string
-  amount: number
-  rate_unit?: string | null
-}
+export type CourseJsonBudget = { currency: string; amount: number; rate_unit?: string | null }
 
-export type CourseJsonAssignee = {
-  display_name: string
-  account_id?: string | null
-}
+export type CourseJsonAssignee = { display_name: string; account_id?: string | null }
 
 export type CourseJsonCourse = {
   title: string

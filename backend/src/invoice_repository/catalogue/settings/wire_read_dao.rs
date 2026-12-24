@@ -1,6 +1,6 @@
 //! Settings writes use the caller's transaction and authenticated user.
 //! The initial insert is idempotent and updates retain their version predicates.
-use crate::invoice_repository::builder::statement;
+use crate::invoice_repository::builder::{auth_uid, statement};
 use sea_query::{Expr, ExprTrait, Func, OnConflict, Query, UpdateStatement};
 use sqlx::PgConnection;
 
@@ -36,7 +36,7 @@ fn finish(query: &mut UpdateStatement, updated_at: String) {
             "updated_at",
             Expr::val(updated_at).cast_as("text").cast_as("timestamptz"),
         )
-        .and_where(Expr::col("user_id").eq(Func::cust("auth.uid")))
+        .and_where(Expr::col("user_id").eq(auth_uid()))
         .returning_col("version");
 }
 

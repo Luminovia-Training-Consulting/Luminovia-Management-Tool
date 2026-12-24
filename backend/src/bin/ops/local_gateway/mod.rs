@@ -22,12 +22,14 @@ mod reader_bridge;
 use axum::{
     body::Body,
     http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header},
+    response::IntoResponse,
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
+use luminovia_backend::problem::ApiError;
 use reqwest::{Client, Url};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -588,8 +590,11 @@ pub fn empty_response(status: StatusCode, mut headers: HeaderMap) -> Response<Bo
     resp
 }
 
-pub fn error_response(status: StatusCode, code: &str, headers: HeaderMap) -> Response<Body> {
-    json_response(status, &json!({ "error": code }), headers)
+pub fn error_response(status: StatusCode, code: &str, mut headers: HeaderMap) -> Response<Body> {
+    secure_headers(&mut headers, None);
+    ApiError::from_slug(status, code)
+        .with_headers(headers)
+        .into_response()
 }
 
 async fn dispatch_request(state: Arc<GatewayState>, request: Request<Incoming>) -> Response<Body> {
@@ -720,13 +725,8 @@ async fn handle_local_reset(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    let unavailable = |headers: HeaderMap| {
-        json_response(
-            StatusCode::FORBIDDEN,
-            &json!({"error": "unavailable"}),
-            headers,
-        )
-    };
+    let unavailable =
+        |headers: HeaderMap| error_response(StatusCode::FORBIDDEN, "unavailable", headers);
     let Some(supervisor) = state.local_reset_supervisor.as_deref() else {
         return unavailable(headers);
     };
@@ -789,20 +789,12 @@ async fn handle_local_reset(
         .and_then(admin_reset::extract_bearer_token)
         .map(str::to_owned)
     else {
-        return json_response(
-            StatusCode::UNAUTHORIZED,
-            &json!({"error": "denied"}),
-            headers,
-        );
+        return error_response(StatusCode::UNAUTHORIZED, "denied", headers);
     };
     if local_ops::read_local_reset_receipt(&checkout, &config.id).as_deref() == Some("running")
         || state.local_reset_starting.swap(true, Ordering::AcqRel)
     {
-        return json_response(
-            StatusCode::CONFLICT,
-            &json!({"error": "in_progress"}),
-            headers,
-        );
+        return error_response(StatusCode::CONFLICT, "in_progress", headers);
     }
     struct StartingGuard {
         flag: Arc<std::sync::atomic::AtomicBool>,
@@ -823,19 +815,11 @@ async fn handle_local_reset(
     let raw = match Limited::new(request.into_body(), 4096).collect().await {
         Ok(c) => c.to_bytes(),
         Err(_) => {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                &json!({"error": "invalid_confirmation"}),
-                headers,
-            );
+            return error_response(StatusCode::BAD_REQUEST, "invalid_confirmation", headers);
         }
     };
     let Some(body) = admin_reset::parse_reset_body(&raw) else {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            &json!({"error": "invalid_confirmation"}),
-            headers,
-        );
+        return error_response(StatusCode::BAD_REQUEST, "invalid_confirmation", headers);
     };
     match admin_reset::authorize_reset_live(
         state.upstream.as_str().trim_end_matches('/'),
@@ -847,14 +831,10 @@ async fn handle_local_reset(
     {
         Ok(true) => {}
         Ok(false) => {
-            return json_response(StatusCode::FORBIDDEN, &json!({"error": "denied"}), headers);
+            return error_response(StatusCode::FORBIDDEN, "denied", headers);
         }
         Err(_) => {
-            return json_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &json!({"error": "unavailable"}),
-                headers,
-            );
+            return error_response(StatusCode::SERVICE_UNAVAILABLE, "unavailable", headers);
         }
     }
     if !owns_instance(&config.id)
@@ -864,26 +844,14 @@ async fn handle_local_reset(
             .as_deref()
             != Some(config.id.as_str())
     {
-        return json_response(
-            StatusCode::CONFLICT,
-            &json!({"error": "unavailable"}),
-            headers,
-        );
+        return error_response(StatusCode::CONFLICT, "unavailable", headers);
     }
 
     let Ok(exe) = std::env::current_exe() else {
-        return json_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            &json!({"error": "unavailable"}),
-            headers,
-        );
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "unavailable", headers);
     };
     let Ok(receipt_id) = luminovia_backend::identifiers::random_uuid_v4() else {
-        return json_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            &json!({"error": "unavailable"}),
-            headers,
-        );
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "unavailable", headers);
     };
     let mut cmd = tokio::process::Command::new(exe);
     cmd.args(["--admin-local-reset", "worker", &config.id, &receipt_id])
@@ -898,11 +866,7 @@ async fn handle_local_reset(
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(_) => {
-            return json_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &json!({"error": "unavailable"}),
-                headers,
-            );
+            return error_response(StatusCode::SERVICE_UNAVAILABLE, "unavailable", headers);
         }
     };
     guard.keep = true;

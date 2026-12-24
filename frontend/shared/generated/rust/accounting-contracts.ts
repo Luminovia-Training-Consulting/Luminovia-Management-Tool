@@ -46,10 +46,7 @@ export type AccountingCustomerClaimsPageInput = {
 
 export type AccountingExportInput = { p_id: string }
 
-export type AccountingSettlementWithExpensesInput = {
-  p_from: string
-  p_to: string
-}
+export type AccountingSettlementWithExpensesInput = { p_from: string; p_to: string }
 
 export type LecturerExpenseReportInput = {
   p_staff: boolean
@@ -88,23 +85,13 @@ export type ReviewOrganisationContractInput = {
   p_valid_until: string | null
 }
 
-export type CompanyMonthlySpendingWindowInput = {
-  p_organisation_id: string | null
-  p_as_of: string
-}
+export type CompanyMonthlySpendingWindowInput = { p_organisation_id: string | null; p_as_of: string }
 
 export type ContractRecordsInput = { p_all?: boolean }
 
-export type AcknowledgeContractInput = {
-  p_contract_id: string
-  p_sha256: string
-  p_client_id: string
-}
+export type AcknowledgeContractInput = { p_contract_id: string; p_sha256: string; p_client_id: string }
 
-export type SetContractStatusInput = {
-  p_contract_id: string
-  p_status: string
-}
+export type SetContractStatusInput = { p_contract_id: string; p_status: string }
 
 export type CompanyLecturerRosterInput = { p_organisation_id: string }
 
@@ -112,16 +99,9 @@ export type CompanyLecturerDecisionsInput = { p_job_id: string }
 
 export type CompanyRejectedLecturersInput = { p_job: string }
 
-export type SetCompanyLecturerInput = {
-  p_organisation_id: string
-  p_lecturer_id: string
-  p_remove: boolean
-}
+export type SetCompanyLecturerInput = { p_organisation_id: string; p_lecturer_id: string; p_remove: boolean }
 
-export type CompanyLecturerBlocksInput = {
-  p_organisation_id: string
-  p_search?: string
-}
+export type CompanyLecturerBlocksInput = { p_organisation_id: string; p_search?: string }
 
 export type SetCompanyLecturerBlockInput = {
   p_organisation_id: string
@@ -130,20 +110,11 @@ export type SetCompanyLecturerBlockInput = {
   p_expected_version: number
 }
 
-export type RequestInvoiceReviewInput = {
-  p_claim_id: string
-  p_request_id: string
-}
+export type RequestInvoiceReviewInput = { p_claim_id: string; p_request_id: string }
 
-export type ResolveInvoiceReviewRequestInput = {
-  p_request_id: string
-  p_note: string
-}
+export type ResolveInvoiceReviewRequestInput = { p_request_id: string; p_note: string }
 
-export type ContractRegistrationCandidatesInput = {
-  p_user_id: string
-  p_version_id: string | null
-}
+export type ContractRegistrationCandidatesInput = { p_user_id: string; p_version_id: string | null }
 
 export type RegisterExecutedContractInput = {
   p_user_id: string
@@ -162,27 +133,17 @@ export type CompanyLecturerFeedbackInput = {
   p_after: string | null
 }
 
-export type ModerateCourseReviewInput = {
-  p_review_id: string
-  p_hidden: boolean
-  p_reason: string
-}
+export type ModerateCourseReviewInput = { p_review_id: string; p_hidden: boolean; p_reason: string }
 
 export type JobCommissionReportInput = { p_job_id: string }
 
 export type CommissionReportSnapshotInput = { p_organisation_id: string | null }
 
-export type FinanceEarningsSnapshotInput = {
-  p_all: boolean | null
-  p_claim_id: string | null
-}
+export type FinanceEarningsSnapshotInput = { p_all: boolean | null; p_claim_id: string | null }
 
 export type FinanceEarningsInput = { p_all: boolean | null }
 
-export type InvoiceRecordInput = {
-  p_invoice_id: string
-  p_all: boolean | null
-}
+export type InvoiceRecordInput = { p_invoice_id: string; p_all: boolean | null }
 
 export type InvoiceRecordsInput = {
   p_all: boolean | null
@@ -193,19 +154,9 @@ export type InvoiceRecordsInput = {
 
 export type InvoicePaymentsInput = { p_invoice_id: string }
 
-export type InvoiceHistoryFilters = {
-  search: string
-  status: string
-  currency: string
-  label: string
-}
+export type InvoiceHistoryFilters = { search: string; status: string; currency: string; label: string }
 
-export type InvoiceHistoryCursor = {
-  rank: number
-  due: string
-  created_at: string
-  id: string
-}
+export type InvoiceHistoryCursor = { rank: number; due: string; created_at: string; id: string }
 
 export type InvoiceHistoryInput = {
   p_all?: boolean
@@ -219,21 +170,11 @@ export type AccountingSettlementInput = { p_invoice_id: string }
 
 export type AssignmentFinanceReconciliationInput = { p_claim_id: string }
 
-export type AssignmentFinanceExportInput = {
-  p_from: string
-  p_through: string
-}
+export type AssignmentFinanceExportInput = { p_from: string; p_through: string }
 
-export type SetInvoiceLabelsInput = {
-  p_invoice_id: string
-  p_labels: Array<string>
-}
+export type SetInvoiceLabelsInput = { p_invoice_id: string; p_labels: Array<string> }
 
-export type ReviewInvoiceInput = {
-  p_invoice_id: string
-  p_status: string
-  p_note: string
-}
+export type ReviewInvoiceInput = { p_invoice_id: string; p_status: string; p_note: string }
 
 export type RecordInvoicePaymentInput = {
   p_invoice_id: string
@@ -243,10 +184,7 @@ export type RecordInvoicePaymentInput = {
   p_client_id: string
 }
 
-export type VoidInvoicePaymentInput = {
-  p_payment_id: string
-  p_reason: string
-}
+export type VoidInvoicePaymentInput = { p_payment_id: string; p_reason: string }
 
 export type SubmitInvoiceInput = {
   p_client_id: string
@@ -267,19 +205,11 @@ export type StaffLecturerFinancePeriodInput = {
   p_after_claim_id: string | null
 }
 
-export type TimesheetsInput = {
-  p_from: string
-  p_until: string
-  p_all?: boolean
-}
+export type TimesheetsInput = { p_from: string; p_until: string; p_all?: boolean }
 
 export type MyFavouritesInput = { p_search?: string }
 
-export type SetFavouriteInput = {
-  p_kind: string
-  p_id: string
-  p_enabled: boolean
-}
+export type SetFavouriteInput = { p_kind: string; p_id: string; p_enabled: boolean }
 
 export type TimesheetHistoryInput = { p_id: string }
 
@@ -348,10 +278,7 @@ export type CompanyInvoiceIntakesInput =
       p_before_submitted_at: string | null
       p_before_id: string | null
     }
-  | {
-      p_organisation_id: string | null
-      p_status: string | null
-    }
+  | { p_organisation_id: string | null; p_status: string | null }
 
 export type ReviewCompanyInvoiceIntakeInput = {
   p_intake_id: string
@@ -405,10 +332,7 @@ export type ReverseCustomerInvoiceRefundInput = {
   p_request_id: string
 }
 
-export type RegisterCustomerInvoiceInput = {
-  p_payload: JsonValue
-  p_request_id: string
-}
+export type RegisterCustomerInvoiceInput = { p_payload: JsonValue; p_request_id: string }
 
 export type RegisterCustomerCreditNoteInput = {
   p_invoice_id: string
@@ -432,10 +356,7 @@ export type SubmitInvoiceSeriesEntryInput = {
   p_approval_id: string
 }
 
-export type ExpenseReceiptDownloadInput = {
-  p_expense_id: string
-  p_version_id: string
-}
+export type ExpenseReceiptDownloadInput = { p_expense_id: string; p_version_id: string }
 
 export type QueueMailConnectionTestInput = { p_protocol: string }
 
@@ -449,24 +370,15 @@ export type SubmitCourseReviewInput = {
   p_version?: number
 }
 
-export type DeleteCourseReviewInput = {
-  p_review_id: string
-  p_version: number
-}
+export type DeleteCourseReviewInput = { p_review_id: string; p_version: number }
 
-export type OrganisationContractDownloadInput = {
-  p_organisation_id: string
-  p_document_id: string
-}
+export type OrganisationContractDownloadInput = { p_organisation_id: string; p_document_id: string }
 
 export type CompanyMonthlyAcceptedSpendingInput = { p_organisation_id?: string | null }
 
 export type AssignmentChangesForViewInput = { p_history?: boolean | null }
 
-export type ClientRequestsInput = {
-  p_organisation_id?: string | null
-  p_request_id?: string | null
-}
+export type ClientRequestsInput = { p_organisation_id?: string | null; p_request_id?: string | null }
 
 export type CompanyInvoiceIntakeCandidatesInput = { p_organisation_id: string }
 

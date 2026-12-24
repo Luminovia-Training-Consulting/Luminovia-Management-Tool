@@ -73,7 +73,6 @@ const MIGRATION_HEADER: &str = "luminovia-migrations-v1\nversion\tfilename\tsize
 const MAX_MIGRATION_MANIFEST: usize = 2 * 1024 * 1024;
 const MAX_BOOTSTRAP_SCRIPT_BYTES: u64 = 64 * 1024;
 
-const CONTRACTS_ACCOUNTS_JSON: &str = include_str!("../../contracts/accounts.json");
 const CONTRACTS_PORTAL_JSON: &str = include_str!("../../contracts/portal.json");
 
 #[derive(Debug, Clone, Default)]
@@ -840,7 +839,7 @@ fn extract_json_field_raw(raw: &str, target_key: &str) -> Result<Option<String>,
 fn compatibility_contracts() -> Result<BTreeMap<&'static str, String>, String> {
     let header =
         "// Generated from backend/src/contracts by luminovia-ops --validate-portal-registry.\n";
-    let accounts_min = minify_json_slice(CONTRACTS_ACCOUNTS_JSON.trim())?;
+    let accounts_min = luminovia_backend::accounts_openapi::document_json();
     let methods = extract_json_field_raw(CONTRACTS_PORTAL_JSON, "portalHttpMethods")?
         .ok_or_else(|| "Missing portalHttpMethods.".to_owned())?;
     let put_targets = extract_json_field_raw(CONTRACTS_PORTAL_JSON, "portalHttpPutTargets")?

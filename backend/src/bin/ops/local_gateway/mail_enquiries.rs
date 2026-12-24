@@ -1,8 +1,8 @@
 //! Native local handlers for `/functions/v1/mail-admin` and `/functions/v1/website-enquiries`.
 
 use super::{
-    GatewayState, bearer_token, cors_headers, empty_response, is_json_content_type, json_response,
-    secure_headers,
+    GatewayState, bearer_token, cors_headers, empty_response, error_response, is_json_content_type,
+    json_response, secure_headers,
 };
 use axum::{
     body::Body,
@@ -23,9 +23,9 @@ pub async fn handle_mail_admin(
         Ok(Some(origin)) => cors_headers(&origin, "GET, POST, OPTIONS", None),
         Ok(None) => HeaderMap::new(),
         Err(()) => {
-            return json_response(
+            return error_response(
                 StatusCode::FORBIDDEN,
-                &json!({"error": "origin_not_allowed"}),
+                "origin_not_allowed",
                 HeaderMap::new(),
             );
         }
@@ -41,18 +41,14 @@ pub async fn handle_mail_admin(
             header::ALLOW,
             HeaderValue::from_static("GET, POST, OPTIONS"),
         );
-        return json_response(
+        return error_response(
             StatusCode::METHOD_NOT_ALLOWED,
-            &json!({"error": "method_not_allowed"}),
+            "method_not_allowed",
             headers,
         );
     }
     let Some(bearer) = bearer_token(request.headers()).map(str::to_owned) else {
-        return json_response(
-            StatusCode::UNAUTHORIZED,
-            &json!({"error": "authentication_required"}),
-            headers,
-        );
+        return error_response(StatusCode::UNAUTHORIZED, "authentication_required", headers);
     };
 
     if method == Method::GET {
@@ -62,23 +58,19 @@ pub async fn handle_mail_admin(
         {
             Ok((200..=299, _)) => {}
             Ok((401, _)) | Err(401) => {
-                return json_response(
+                return error_response(
                     StatusCode::UNAUTHORIZED,
-                    &json!({"error": "authentication_required"}),
+                    "authentication_required",
                     headers,
                 );
             }
             Ok((403, _)) | Err(403) => {
-                return json_response(
-                    StatusCode::FORBIDDEN,
-                    &json!({"error": "permission_denied"}),
-                    headers,
-                );
+                return error_response(StatusCode::FORBIDDEN, "permission_denied", headers);
             }
             _ => {
-                return json_response(
+                return error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    &json!({"error": "test_unavailable"}),
+                    "test_unavailable",
                     headers,
                 );
             }
@@ -94,25 +86,13 @@ pub async fn handle_mail_admin(
     }
 
     if !is_json_content_type(request.headers()) {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            &json!({"error": "invalid_request"}),
-            headers,
-        );
+        return error_response(StatusCode::BAD_REQUEST, "invalid_request", headers);
     }
     let Ok(collected) = Limited::new(request.into_body(), 2048).collect().await else {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            &json!({"error": "invalid_request"}),
-            headers,
-        );
+        return error_response(StatusCode::BAD_REQUEST, "invalid_request", headers);
     };
     let Some(check) = MailCheck::parse(&collected.to_bytes()) else {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            &json!({"error": "invalid_request"}),
-            headers,
-        );
+        return error_response(StatusCode::BAD_REQUEST, "invalid_request", headers);
     };
     let protocol = match check {
         MailCheck::Imap => "imap",
@@ -126,26 +106,16 @@ pub async fn handle_mail_admin(
         )
         .await
     {
-        Ok((200..=299, _)) => json_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            &json!({"error": "test_unavailable"}),
-            headers,
-        ),
-        Ok((401, _)) | Err(401) => json_response(
-            StatusCode::UNAUTHORIZED,
-            &json!({"error": "authentication_required"}),
-            headers,
-        ),
-        Ok((403, _)) | Err(403) => json_response(
-            StatusCode::FORBIDDEN,
-            &json!({"error": "permission_denied"}),
-            headers,
-        ),
-        _ => json_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            &json!({"error": "test_unavailable"}),
-            headers,
-        ),
+        Ok((200..=299, _)) => {
+            error_response(StatusCode::SERVICE_UNAVAILABLE, "test_unavailable", headers)
+        }
+        Ok((401, _)) | Err(401) => {
+            error_response(StatusCode::UNAUTHORIZED, "authentication_required", headers)
+        }
+        Ok((403, _)) | Err(403) => {
+            error_response(StatusCode::FORBIDDEN, "permission_denied", headers)
+        }
+        _ => error_response(StatusCode::SERVICE_UNAVAILABLE, "test_unavailable", headers),
     }
 }
 
@@ -154,9 +124,9 @@ pub async fn handle_website_enquiries(
     request: Request<Incoming>,
 ) -> Response<Body> {
     let Some(config) = state.enquiry_config.clone() else {
-        return json_response(
+        return error_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            &json!({"error": "integration_unavailable"}),
+            "integration_unavailable",
             HeaderMap::new(),
         );
     };

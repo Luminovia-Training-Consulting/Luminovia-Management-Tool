@@ -271,6 +271,26 @@ export async function readPeople(
   return rows
 }
 
+async function attachProblemDetails(error: unknown): Promise<void> {
+  if (typeof error !== 'object' || error === null || !Object.isExtensible(error)) return
+  const response = 'context' in error && error.context instanceof Response ? error.context : undefined
+  if (!response) return
+  const bodyJson = await response
+    .clone()
+    .json()
+    .catch(() => null)
+  const problem = bodyJson && typeof bodyJson === 'object' ? (bodyJson as Record<string, unknown>) : undefined
+  const target = error as Record<string, unknown>
+  const status =
+    typeof problem?.status === 'number' && Number.isFinite(problem.status) ? problem.status : response.status
+  if (target.status === undefined) target.status = status
+  for (const key of ['detail', 'error', 'code', 'type'] as const) {
+    if (typeof problem?.[key] === 'string' && target[key] === undefined) {
+      target[key] = problem[key]
+    }
+  }
+}
+
 /** Parse visible directory fields including email and confirmation metadata for account management. */
 export async function readAccounts(
   client: SupabaseClient,
@@ -297,7 +317,10 @@ export async function readAccounts(
         },
       )
       signal.throwIfAborted()
-      if (error) throw error
+      if (error) {
+        await attachProblemDetails(error)
+        throw error
+      }
       return data
     },
     { signal },
@@ -343,7 +366,10 @@ export async function readAllAccounts(
           },
         )
         signal.throwIfAborted()
-        if (error) throw error
+        if (error) {
+          await attachProblemDetails(error)
+          throw error
+        }
         return data
       },
       { signal },

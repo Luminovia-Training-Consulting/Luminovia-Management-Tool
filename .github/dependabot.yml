@@ -99,7 +99,6 @@ updates:
           - "md-5"
           - "p256"
           - "pbkdf2"
-          - "rsa"
           - "sha1"
           - "sha2"
       rust-compatible:

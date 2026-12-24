@@ -42,6 +42,24 @@ export interface Appointment {
   topics?: string[]
 }
 
+const events = z.object({
+  items: z
+    .array(
+      slot.extend({
+        title: z.string(),
+        description: z.string(),
+        updated_at: instant,
+        published: z.literal(true),
+        archived_at: z.null(),
+        time_zone: z.string().optional(),
+        link_url: z.string().optional(),
+        version: z.int().optional(),
+      }),
+    )
+    .max(100),
+  has_more: z.boolean(),
+  next_cursor: z.object({ at: instant, id: z.uuid() }).nullable(),
+})
 const courses = z.object({
   items: z
     .array(
@@ -65,25 +83,20 @@ const courses = z.object({
     )
     .max(250),
   next_after: z.uuid().nullable(),
+  events: events.nullish(),
 })
-const events = z.object({
-  items: z
-    .array(
-      slot.extend({
-        title: z.string(),
-        description: z.string(),
-        updated_at: instant,
-        published: z.literal(true),
-        archived_at: z.null(),
-        time_zone: z.string().optional(),
-        link_url: z.string().optional(),
-        version: z.int().optional(),
-      }),
-    )
-    .max(100),
-  has_more: z.boolean(),
-  next_cursor: z.object({ at: instant, id: z.uuid() }).nullable(),
-})
+export type CourseCalendarPage = z.infer<typeof courses>
+export type EventCalendarPage = z.infer<typeof events>
+
+export interface CourseRowsOptions {
+  includeEvents?: boolean
+  firstPage?: Promise<CourseCalendarPage>
+}
+
+export interface EventRowsOptions {
+  bundledFirstPage?: Promise<CourseCalendarPage>
+}
+
 const metadata = z
   .array(
     z.object({
@@ -128,23 +141,123 @@ function request(
   )
 }
 
-export async function courseRows(client: SupabaseClient, from: Date, to: Date, signal: AbortSignal) {
+export async function fetchCalendarFirstPage(
+  client: SupabaseClient,
+  from: Date,
+  to: Date,
+  signal: AbortSignal,
+): Promise<CourseCalendarPage> {
+  const data = await request(
+    client,
+    'calendar_course_runs',
+    {
+      p_from: from.toISOString(),
+      p_to: to.toISOString(),
+      p_include_events: true,
+    },
+    signal,
+  )
+  return courses.parse(data)
+}
+
+function attachSharedSignal(
+  entry: { controller: AbortController; consumers: Set<AbortSignal>; promise: Promise<CourseCalendarPage> },
+  signal: AbortSignal,
+): Promise<CourseCalendarPage> {
+  entry.consumers.add(signal)
+  return new Promise<CourseCalendarPage>((resolve, reject) => {
+    const onAbort = () => {
+      entry.consumers.delete(signal)
+      if (entry.consumers.size === 0) {
+        entry.controller.abort(signal.reason)
+      }
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    entry.promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        entry.consumers.delete(signal)
+        resolve(value)
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort)
+        entry.consumers.delete(signal)
+        reject(error)
+      },
+    )
+  })
+}
+
+export function createCalendarBundleLoader(client: SupabaseClient) {
+  const inflight = new Map<
+    string,
+    {
+      controller: AbortController
+      consumers: Set<AbortSignal>
+      promise: Promise<CourseCalendarPage>
+    }
+  >()
+  function windowKey(from: Date, to: Date): string {
+    return `${from.toISOString()}|${to.toISOString()}`
+  }
+  return {
+    loadFirstPage(from: Date, to: Date, signal: AbortSignal): Promise<CourseCalendarPage> {
+      signal.throwIfAborted()
+      const key = windowKey(from, to)
+      let entry = inflight.get(key)
+      if (!entry) {
+        const controller = new AbortController()
+        const consumers = new Set<AbortSignal>()
+        const promise = fetchCalendarFirstPage(client, from, to, controller.signal).finally(() => {
+          if (inflight.get(key)?.promise === promise) {
+            inflight.delete(key)
+          }
+        })
+        entry = { controller, consumers, promise }
+        inflight.set(key, entry)
+      }
+      return attachSharedSignal(entry, signal)
+    },
+    getInflight(from: Date, to: Date, signal: AbortSignal): Promise<CourseCalendarPage> | undefined {
+      const entry = inflight.get(windowKey(from, to))
+      if (!entry) return undefined
+      signal.throwIfAborted()
+      return attachSharedSignal(entry, signal)
+    },
+  }
+}
+
+export async function courseRows(
+  client: SupabaseClient,
+  from: Date,
+  to: Date,
+  signal: AbortSignal,
+  options?: CourseRowsOptions,
+) {
   const result: Appointment[] = []
   const seen = new Set<string>()
   let after: string | undefined
+  let isFirstPage = true
   while (true) {
-    const page = courses.parse(
-      await request(
-        client,
-        'calendar_course_runs',
-        {
-          p_from: from.toISOString(),
-          p_to: to.toISOString(),
-          p_after_id: after,
-        },
-        signal,
-      ),
-    )
+    const page =
+      isFirstPage && options?.firstPage
+        ? await options.firstPage
+        : courses.parse(
+            await request(
+              client,
+              'calendar_course_runs',
+              {
+                p_from: from.toISOString(),
+                p_to: to.toISOString(),
+                p_after_id: after,
+                ...(isFirstPage && options?.includeEvents ? { p_include_events: true } : {}),
+              },
+              signal,
+            ),
+          )
+    signal.throwIfAborted()
+    isFirstPage = false
     for (const run of page.items) {
       if (seen.has(run.id)) throw new Error('Duplicate calendar run')
       seen.add(run.id)
@@ -177,10 +290,53 @@ export async function courseRows(client: SupabaseClient, from: Date, to: Date, s
   }
 }
 
-export async function eventRows(client: SupabaseClient, from: Date, to: Date, signal: AbortSignal) {
+function appendEventPage(page: EventCalendarPage, seen: Set<string>, result: Appointment[]): void {
+  for (const event of page.items) {
+    if (seen.has(event.id)) throw new Error('Duplicate calendar publication')
+    seen.add(event.id)
+    result.push({
+      id: event.id,
+      title: event.title,
+      description: event.description,
+      start: event.starts_at,
+      end: event.ends_at,
+      published: true,
+      event: globalEventSchema.safeParse(event).data,
+    })
+  }
+}
+
+export async function eventRows(
+  client: SupabaseClient,
+  from: Date,
+  to: Date,
+  signal: AbortSignal,
+  options?: EventRowsOptions,
+) {
   const result: Appointment[] = []
   const seen = new Set<string>()
   let before: { at: string; id: string } | null = null
+  if (options?.bundledFirstPage) {
+    let bundled: EventCalendarPage | undefined
+    try {
+      const firstCoursePage = await options.bundledFirstPage
+      signal.throwIfAborted()
+      if ('events' in firstCoursePage && firstCoursePage.events != null) {
+        bundled = firstCoursePage.events
+      }
+    } catch {
+      signal.throwIfAborted()
+      // Fall back to standalone global_calendar_events when the bundled read fails.
+    }
+    if (bundled) {
+      appendEventPage(bundled, seen, result)
+      if (!bundled.has_more) return result
+      const last = bundled.items.at(-1)
+      before = bundled.next_cursor
+      if (!before || before.id !== last?.id || before.at !== last.updated_at)
+        throw new Error('Invalid publication cursor')
+    }
+  }
   while (true) {
     const page = events.parse(
       await request(
@@ -198,19 +354,7 @@ export async function eventRows(client: SupabaseClient, from: Date, to: Date, si
         signal,
       ),
     )
-    for (const event of page.items) {
-      if (seen.has(event.id)) throw new Error('Duplicate calendar publication')
-      seen.add(event.id)
-      result.push({
-        id: event.id,
-        title: event.title,
-        description: event.description,
-        start: event.starts_at,
-        end: event.ends_at,
-        published: true,
-        event: globalEventSchema.safeParse(event).data,
-      })
-    }
+    appendEventPage(page, seen, result)
     if (!page.has_more) return result
     const last = page.items.at(-1)
     before = page.next_cursor

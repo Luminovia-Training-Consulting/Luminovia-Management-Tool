@@ -1,8 +1,8 @@
 //! Closed single-column projections. Each function fixes the relation,
 //! column, predicate, lock mode and ordering together. Only UUID values
 //! enter from callers. Multi-row locks can drain rows without collecting them.
-use super::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Order, Query, SelectStatement};
+use super::builder::{auth_uid, statement, uuid};
+use sea_query::{Expr, ExprTrait, LockType, Order, Query, SelectStatement};
 use sqlx::{
     Error, PgConnection,
     postgres::{PgQueryResult, PgRow},
@@ -162,7 +162,7 @@ sources! {
     class_vote_claim(id) => class_vote_claim.id where id = (uuid(id)) lock Share;
     class_vote_slots(id) => class_vote_slots.id where claim_id = (uuid(id)) order id lock Share;
     class_write_contacts(id) => class_write_contacts.id where id = (uuid(id)) lock Share;
-    comment_teaching_staff => comment_teaching_staff.id where lecturer_id = (Func::cust("auth.uid"));
+    comment_teaching_staff => comment_teaching_staff.id where lecturer_id = (auth_uid());
     comment_teaching_write_actor => comment_teaching_write_actor.id lock Share;
     consent_profiles => consent_profiles.id order id lock Share;
     correct_readiness => correct_readiness.course_run_id;
@@ -314,9 +314,9 @@ sources! {
     path_lock_org => path_lock_org.id lock Share;
     path_lock_placement => path_lock_placement.user_id lock Share;
     path_lock_platform => path_lock_platform.singleton lock Share;
-    path_lock_profile_on_id_by_id_actor_share => path_lock_profile.id where id = (Func::cust("auth.uid")) lock Share;
+    path_lock_profile_on_id_by_id_actor_share => path_lock_profile.id where id = (auth_uid()) lock Share;
     path_lock_profile_on_id_sorted_share => path_lock_profile.id order id lock Share;
-    path_lock_role => path_lock_role.user_id where user_id = (Func::cust("auth.uid")) order role lock Share;
+    path_lock_role => path_lock_role.user_id where user_id = (auth_uid()) order role lock Share;
     path_skill_claims => path_skill_claims.id lock Share;
     path_skill_course => path_skill_course.id lock NoKeyUpdate;
     path_skill_enrol => path_skill_enrol.user_id lock Share;
@@ -404,7 +404,7 @@ sources! {
     settings_profile => settings_profile.id lock Update;
     sick_course => sick_course.id lock NoKeyUpdate;
     skill_write_profiles_on_id_by_id_share(id) => skill_write_profiles.id where id = (uuid(id)) lock Share;
-    skill_write_profiles_on_id_by_id_actor_share => skill_write_profiles.id where id = (Func::cust("auth.uid")) lock Share;
+    skill_write_profiles_on_id_by_id_actor_share => skill_write_profiles.id where id = (auth_uid()) lock Share;
     staff_mail_installation => staff_mail_installation.singleton lock Share;
     staff_mail_profile => staff_mail_profile.id lock Share;
     staff_mail_roles => staff_mail_roles.role order role lock Share;

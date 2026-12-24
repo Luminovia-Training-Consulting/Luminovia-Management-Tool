@@ -28,6 +28,7 @@ pub mod rehearsal_stack {
     use jiff::{SignedDuration, Timestamp};
     use luminovia_backend::hex::is_lower_hex;
     use luminovia_backend::identifiers::random_uuid_v4;
+    use luminovia_backend::problem::PROBLEM_JSON;
     use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, ORIGIN};
     use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
     use serde_json::{Value, json};
@@ -328,9 +329,9 @@ pub mod rehearsal_stack {
             .and_then(|v| v.to_str().ok())
             .unwrap_or("")
             .to_owned();
-        if !ctype.contains("application/json") {
+        if !ctype.contains("application/json") && !ctype.contains(PROBLEM_JSON) {
             return Err(CliError::new(format!(
-                "Expected application/json, got {ctype:?}"
+                "Expected application/json or {PROBLEM_JSON}, got {ctype:?}"
             )));
         }
         let val: Value = resp

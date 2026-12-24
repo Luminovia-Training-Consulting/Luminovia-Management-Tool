@@ -119,6 +119,32 @@ pub(super) async fn manager(db: &mut PgConnection) -> Result<()> {
     }
     Ok(())
 }
+async fn list_window(db: &mut PgConnection, args: wire_read_dao::ListArgs) -> Result<Value> {
+    let (rows, more) = wire_read_dao::list(db, args).await?;
+    let items = rows.iter().map(page_item).collect::<Result<Vec<_>>>()?;
+    let cursor = if more {
+        let last = items.last().ok_or(INVALID)?;
+        json!({"at":last["updated_at"],"id":last["id"]})
+    } else {
+        Value::Null
+    };
+    Ok(json!({"items":items,"has_more":more,"next_cursor":cursor}))
+}
+pub(super) async fn published(db: &mut PgConnection, from: String, to: String) -> Result<Value> {
+    list_window(
+        db,
+        wire_read_dao::ListArgs {
+            from,
+            to,
+            manage: false,
+            search: String::new(),
+            before: None,
+            id: None,
+            limit: 100,
+        },
+    )
+    .await
+}
 pub(in super::super) async fn list(db: &mut PgConnection, p: Page) -> Result<Value> {
     if p.p_manage {
         manager(db).await?
@@ -133,7 +159,7 @@ pub(in super::super) async fn list(db: &mut PgConnection, p: Page) -> Result<Val
     let before = p.p_before_at.as_deref().map(moment).transpose()?.map(utc);
     let search = crate::invoice_repository::text_case::Case::term(db, &p.p_search).await?;
     let id = p.p_before_id.as_deref().map(key).transpose()?;
-    let (rows, more) = wire_read_dao::list(
+    list_window(
         db,
         wire_read_dao::ListArgs {
             from,
@@ -145,15 +171,7 @@ pub(in super::super) async fn list(db: &mut PgConnection, p: Page) -> Result<Val
             limit: p.p_limit,
         },
     )
-    .await?;
-    let items = rows.iter().map(page_item).collect::<Result<Vec<_>>>()?;
-    let cursor = if more {
-        let last = items.last().ok_or(INVALID)?;
-        json!({"at":last["updated_at"],"id":last["id"]})
-    } else {
-        Value::Null
-    };
-    Ok(json!({"items":items,"has_more":more,"next_cursor":cursor}))
+    .await
 }
 pub(super) async fn lock(db: &mut PgConnection, id: &str) -> Result<PgRow> {
     crate::invoice_repository::projection_dao::planner_write_global_for_id(id)

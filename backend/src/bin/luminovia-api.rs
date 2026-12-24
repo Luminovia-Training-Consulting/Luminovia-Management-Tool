@@ -27,7 +27,7 @@ use std::{
 };
 
 use axum::{
-    Extension, Json, Router,
+    Extension, Router,
     body::{Body, HttpBody, to_bytes},
     extract::{ConnectInfo, Request, State},
     http::{Extensions, HeaderMap, HeaderValue, StatusCode, header},
@@ -40,7 +40,7 @@ use governor::{
     clock::{Clock as _, DefaultClock},
 };
 use http_body_util::LengthLimitError;
-use luminovia_backend::ErrorBody;
+use luminovia_backend::problem::{ApiError, PROBLEM_JSON};
 use tokio::{net::TcpListener, time::timeout};
 use tower_http::{
     compression::{CompressionLayer, CompressionLevel, Predicate},
@@ -78,6 +78,9 @@ impl MakeRequestId for SequentialRequestId {
 }
 
 fn request_id_from_extensions(extensions: &Extensions) -> RequestId {
+    if let Some(&id) = extensions.get::<RequestId>() {
+        return id;
+    }
     extensions
         .get::<TowerRequestId>()
         .and_then(|id| id.header_value().to_str().ok())
@@ -86,20 +89,20 @@ fn request_id_from_extensions(extensions: &Extensions) -> RequestId {
         .unwrap_or_else(|| RequestId(NEXT_ID.fetch_add(1, Ordering::Relaxed)))
 }
 
+#[cfg(feature = "finance-db")]
+fn request_id_or_next(extensions: &Extensions) -> u64 {
+    request_id_from_extensions(extensions).0
+}
+
 async fn strip_client_request_id(mut request: Request, next: Next) -> Response {
     request.headers_mut().remove("x-request-id");
     next.run(request).await
 }
 
-/// Serialize only the public code and server-generated correlation ID.
+/// Serialize an RFC 9457 Problem Details error with the server-generated correlation ID.
 fn api_error(status: StatusCode, code: &'static str, id: RequestId) -> Response {
-    (
-        status,
-        Json(ErrorBody {
-            code,
-            request_id: id.0,
-        }),
-    )
+    ApiError::from_slug(status, code)
+        .with_request_id(id.0)
         .into_response()
 }
 
@@ -118,17 +121,11 @@ async fn method_not_allowed(Extension(id): Extension<RequestId>) -> Response {
 }
 
 /// Keep the retired recovery alias inert while directing callers to native email Auth.
-async fn email_recovery_required() -> Response {
-    let mut response =
-        (StatusCode::GONE, "{\"error\":\"email_recovery_required\"}").into_response();
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/json"),
-    );
-    response
-        .headers_mut()
-        .insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
-    response
+async fn email_recovery_required(Extension(id): Extension<RequestId>) -> Response {
+    ApiError::from_slug(StatusCode::GONE, "email_recovery_required")
+        .with_request_id(id.0)
+        .with_header(header::VARY, HeaderValue::from_static("Accept-Encoding"))
+        .into_response()
 }
 
 /// Confirm that the process can receive and answer a local request.
@@ -539,6 +536,7 @@ fn is_compressible_content_type(headers: &HeaderMap) -> bool {
         .trim()
         .to_ascii_lowercase();
     media_type == "application/json"
+        || media_type == PROBLEM_JSON
         || media_type == "image/svg+xml"
         || media_type.starts_with("text/")
 }
@@ -1436,8 +1434,20 @@ mod tests {
             .parse::<u64>()
             .unwrap();
         assert_ne!(live_id, error_id);
-        assert!(body.contains("\"code\":\"method_not_allowed\""));
-        assert!(body.contains(&format!("\"request_id\":{error_id}")));
+        assert_eq!(header_value(headers, "content-type"), PROBLEM_JSON);
+        let problem: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(problem["type"], "urn:luminovia:problem:method-not-allowed");
+        assert_eq!(problem["title"], "Method Not Allowed");
+        assert_eq!(problem["status"], 405);
+        assert_eq!(problem["detail"], "method_not_allowed");
+        assert_eq!(problem["error"], "method_not_allowed");
+        assert_eq!(problem["code"], "method_not_allowed");
+        assert_eq!(problem["message"], "method_not_allowed");
+        assert_eq!(problem["request_id"], error_id);
+        assert_eq!(
+            problem["instance"],
+            format!("urn:luminovia:request:{error_id}")
+        );
 
         stop.send(()).unwrap();
         timeout(Duration::from_secs(10), server)
@@ -1447,7 +1457,7 @@ mod tests {
             .expect("server failed to drain");
     }
 
-    /// The retired alias ignores request bodies, preserves JSON/no-store headers,
+    /// The retired alias ignores request bodies, preserves Problem Details/no-store headers,
     /// and applies to all methods at one exact path. Similar paths do not alias it.
     #[tokio::test]
     async fn retired_email_recovery_alias_is_inert() {
@@ -1466,9 +1476,27 @@ mod tests {
             let (headers, body) = response.split_once("\r\n\r\n").unwrap();
             assert!(headers.starts_with("HTTP/1.1 410 "), "{headers}");
             assert_eq!(header_value(headers, "cache-control"), "no-store");
-            assert_eq!(header_value(headers, "content-type"), "application/json");
+            assert_eq!(header_value(headers, "content-type"), PROBLEM_JSON);
             assert_eq!(header_value(headers, "vary"), "Accept-Encoding");
-            assert_eq!(body, r#"{"error":"email_recovery_required"}"#);
+            let req_id = header_value(headers, "x-request-id")
+                .parse::<u64>()
+                .unwrap();
+            let problem: serde_json::Value = serde_json::from_str(body).unwrap();
+            assert_eq!(
+                problem["type"],
+                "urn:luminovia:problem:email-recovery-required"
+            );
+            assert_eq!(problem["title"], "Gone");
+            assert_eq!(problem["status"], 410);
+            assert_eq!(problem["detail"], "email_recovery_required");
+            assert_eq!(problem["error"], "email_recovery_required");
+            assert_eq!(problem["code"], "email_recovery_required");
+            assert_eq!(problem["message"], "email_recovery_required");
+            assert_eq!(problem["request_id"], req_id);
+            assert_eq!(
+                problem["instance"],
+                format!("urn:luminovia:request:{req_id}")
+            );
             assert!(!response.contains("private@example.invalid"));
             assert!(!response.contains("private request body"));
         }
@@ -1480,7 +1508,7 @@ mod tests {
         .await;
         let (headers, body) = head_response.split_once("\r\n\r\n").unwrap();
         assert!(headers.starts_with("HTTP/1.1 410 "), "{headers}");
-        assert_eq!(header_value(headers, "content-type"), "application/json");
+        assert_eq!(header_value(headers, "content-type"), PROBLEM_JSON);
         assert!(body.is_empty());
 
         let oversized = exchange(
@@ -1488,8 +1516,14 @@ mod tests {
             b"POST /functions/v1/human-recovery HTTP/1.1\r\nHost: localhost\r\nContent-Length: 16777216\r\nConnection: close\r\n\r\n",
         )
         .await;
-        assert!(oversized.starts_with("HTTP/1.1 410 "), "{oversized}");
-        assert!(oversized.ends_with(r#"{"error":"email_recovery_required"}"#));
+        let (headers, body) = oversized.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("HTTP/1.1 410 "), "{oversized}");
+        assert_eq!(header_value(headers, "content-type"), PROBLEM_JSON);
+        let problem: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(problem["status"], 410);
+        assert_eq!(problem["detail"], "email_recovery_required");
+        assert_eq!(problem["error"], "email_recovery_required");
+        assert_eq!(problem["code"], "email_recovery_required");
 
         for path in [
             "/functions/v1/human-recovery/",
@@ -1590,7 +1624,7 @@ mod tests {
     #[cfg(feature = "finance-db")]
     #[tokio::test]
     async fn gzip_response_compression_respects_negotiation_size_type_and_breach_paths() {
-        use axum::routing::post;
+        use axum::{Json, routing::post};
         use serde_json::json;
         use std::io::Read as _;
 
@@ -1808,9 +1842,21 @@ mod tests {
         )
         .await;
         assert!(headers.starts_with("HTTP/1.1 410 "));
+        assert_eq!(
+            optional_header(&headers, "content-type"),
+            Some(PROBLEM_JSON)
+        );
         assert_eq!(optional_header(&headers, "content-encoding"), None);
         assert!(has_vary_accept_encoding(&headers), "{headers}");
-        assert_eq!(body, br#"{"error":"email_recovery_required"}"#);
+        let problem: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(problem["status"], 410);
+        assert_eq!(
+            problem["type"],
+            "urn:luminovia:problem:email-recovery-required"
+        );
+        assert_eq!(problem["detail"], "email_recovery_required");
+        assert_eq!(problem["error"], "email_recovery_required");
+        assert_eq!(problem["code"], "email_recovery_required");
 
         let (headers, body) = exchange_bytes(
             address,
@@ -1877,6 +1923,13 @@ mod tests {
             .body(Body::from(ok_body.clone()))
             .unwrap();
         assert!(predicate.should_compress(&eligible));
+
+        let eligible_problem = Response::builder()
+            .status(StatusCode::BAD_REQUEST)
+            .header(header::CONTENT_TYPE, PROBLEM_JSON)
+            .body(Body::from(ok_body.clone()))
+            .unwrap();
+        assert!(predicate.should_compress(&eligible_problem));
 
         let too_small = Response::builder()
             .status(StatusCode::OK)
@@ -2009,7 +2062,22 @@ mod tests {
             let retry_after = header_value(headers, "retry-after").parse::<u64>().unwrap();
             assert!(retry_after >= 1, "{path}: {headers}");
             assert_eq!(header_value(headers, "cache-control"), "no-store");
-            assert!(body.contains("\"code\":\"rate_limited\""), "{body}");
+            assert_eq!(header_value(headers, "content-type"), PROBLEM_JSON);
+            let req_id = header_value(headers, "x-request-id")
+                .parse::<u64>()
+                .unwrap();
+            let problem: serde_json::Value = serde_json::from_str(body).unwrap();
+            assert_eq!(problem["type"], "urn:luminovia:problem:rate-limited");
+            assert_eq!(problem["title"], "Too Many Requests");
+            assert_eq!(problem["status"], 429);
+            assert_eq!(problem["detail"], "rate_limited");
+            assert_eq!(problem["error"], "rate_limited");
+            assert_eq!(problem["code"], "rate_limited");
+            assert_eq!(problem["request_id"], req_id);
+            assert_eq!(
+                problem["instance"],
+                format!("urn:luminovia:request:{req_id}")
+            );
         }
 
         // Health checks remain exempt from rate limits.

@@ -142,25 +142,45 @@ async function account(
   const { data, error } = method === 'GET' ? await withReadRetry(invoke, { signal }) : await invoke()
   signal.throwIfAborted()
   if (error) {
-    if (path === 'invitations' && error.context instanceof Response) {
-      const receipt = invitation.safeParse(await error.context.clone().json())
+    const response =
+      typeof error === 'object' && error !== null && 'context' in error && error.context instanceof Response
+        ? error.context
+        : undefined
+    const bodyJson = response
+      ? await response
+          .clone()
+          .json()
+          .catch(() => null)
+      : null
+    if (path === 'invitations' && response) {
+      const receipt = invitation.safeParse(bodyJson)
       if (
         receipt.success &&
         ['failed', 'throttled', 'idempotency_conflict', 'in_progress'].includes(receipt.data.status)
       )
         return receipt.data
     }
-    if (path === 'users' && error.context instanceof Response) {
-      const statusCode = error.context.status
-      const bodyJson = await error.context
-        .clone()
-        .json()
-        .catch(() => null)
+    if (path === 'users' && response) {
       const receipt = directUserResult.safeParse(bodyJson)
       if (receipt.success && ['in_progress', 'failed', 'throttled'].includes(receipt.data.status))
         return receipt.data
-      if (statusCode === 429) return { status: 'throttled' as const }
-      if (statusCode === 502) return { status: 'failed' as const }
+      if (response.status === 429) return { status: 'throttled' as const }
+      if (response.status === 502) return { status: 'failed' as const }
+    }
+    if (typeof error === 'object' && error !== null && Object.isExtensible(error)) {
+      const problem =
+        bodyJson && typeof bodyJson === 'object' ? (bodyJson as Record<string, unknown>) : undefined
+      const status =
+        typeof problem?.status === 'number' && Number.isFinite(problem.status)
+          ? problem.status
+          : response?.status
+      const target = error as Record<string, unknown>
+      if (status !== undefined && target.status === undefined) target.status = status
+      for (const key of ['detail', 'error', 'code', 'type'] as const) {
+        if (typeof problem?.[key] === 'string' && target[key] === undefined) {
+          target[key] = problem[key]
+        }
+      }
     }
     throw error
   }

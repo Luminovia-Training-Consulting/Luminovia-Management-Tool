@@ -1,5 +1,5 @@
 use super::{DENIED, PgConnection, PgRow, Result};
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::{auth_uid, statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, Order, Query};
 pub(super) async fn edition(db: &mut PgConnection) -> Result<String> {
     let (s, a) = statement(
@@ -70,7 +70,7 @@ pub(super) fn history<'a>(
     } else {
         Expr::col(("a", "team_id"))
             .is_null()
-            .and(Expr::col(("a", "user_id")).eq(Func::cust("auth.uid")))
+            .and(Expr::col(("a", "user_id")).eq(auth_uid()))
     };
     let (s, a) = statement(
         Query::select()
@@ -124,7 +124,7 @@ pub(super) async fn attempts(db: &mut PgConnection, offset: i32) -> Result<Vec<P
         .and_where(
             Expr::col("active")
                 .or(Expr::col("team_id").is_not_null())
-                .or(Expr::col("user_id").eq(Func::cust("auth.uid"))),
+                .or(Expr::col("user_id").eq(auth_uid())),
         )
         .order_by(("a", "attempt_no"), Order::Desc)
         .order_by(("a", "id"), Order::Asc)

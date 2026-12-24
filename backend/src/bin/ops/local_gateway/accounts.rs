@@ -8,19 +8,25 @@ use super::{
 use axum::{
     body::Body,
     http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header},
+    response::IntoResponse,
 };
 use http_body_util::{BodyExt, Limited};
 use hyper::body::Incoming;
-use luminovia_backend::invoice_repository::identity_worker::role_command;
+use luminovia_backend::{
+    accounts_openapi, invoice_repository::identity_worker::role_command, problem::ApiError,
+};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-const OPENAPI_DOCUMENT: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/src/contracts/accounts.json"
-));
 const MAX_BODY: usize = 16 * 1024;
 const MAX_QUERY: usize = 16 * 1024;
+
+fn problem_response(status: StatusCode, slug: &str, mut headers: HeaderMap) -> Response<Body> {
+    secure_headers(&mut headers, None);
+    ApiError::from_slug(status, slug)
+        .with_headers(headers)
+        .into_response()
+}
 
 pub async fn handle_openapi(
     state: Arc<GatewayState>,
@@ -30,9 +36,9 @@ pub async fn handle_openapi(
         Ok(Some(origin)) => cors_headers(&origin, "GET, OPTIONS", Some("Allow, X-Request-Id")),
         Ok(None) => HeaderMap::new(),
         Err(()) => {
-            return json_response(
+            return problem_response(
                 StatusCode::FORBIDDEN,
-                &json!({"error": "origin_not_allowed"}),
+                "origin_not_allowed",
                 HeaderMap::new(),
             );
         }
@@ -44,9 +50,9 @@ pub async fn handle_openapi(
         Method::GET => {}
         _ => {
             headers.insert(header::ALLOW, HeaderValue::from_static("GET, OPTIONS"));
-            return json_response(
+            return problem_response(
                 StatusCode::METHOD_NOT_ALLOWED,
-                &json!({"error": "method_not_allowed"}),
+                "method_not_allowed",
                 headers,
             );
         }
@@ -56,44 +62,32 @@ pub async fn handle_openapi(
         .filter(|v| !v.starts_with("lvp_"))
         .map(str::to_owned)
     else {
-        return json_response(
-            StatusCode::UNAUTHORIZED,
-            &json!({"error": "authentication_required"}),
-            headers,
-        );
+        return problem_response(StatusCode::UNAUTHORIZED, "authentication_required", headers);
     };
 
     match state.caller_rpc(&bearer, "account_me", &json!({})).await {
         Ok((200..=299, _)) => {}
         Ok((401 | 403, _)) | Err(401 | 403) => {
-            return json_response(
-                StatusCode::UNAUTHORIZED,
-                &json!({"error": "authentication_required"}),
-                headers,
-            );
+            return problem_response(StatusCode::UNAUTHORIZED, "authentication_required", headers);
         }
         _ => {
-            return json_response(
+            return problem_response(
                 StatusCode::SERVICE_UNAVAILABLE,
-                &json!({"error": "service_unavailable"}),
+                "service_unavailable",
                 headers,
             );
         }
     }
 
     if !state.is_internal_installation().await {
-        return json_response(
-            StatusCode::NOT_FOUND,
-            &json!({"error": "not_found"}),
-            headers,
-        );
+        return problem_response(StatusCode::NOT_FOUND, "not_found", headers);
     }
 
     headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json; charset=utf-8"),
     );
-    let mut resp = Response::new(Body::from(OPENAPI_DOCUMENT));
+    let mut resp = Response::new(Body::from(accounts_openapi::document_json()));
     *resp.status_mut() = StatusCode::OK;
     *resp.headers_mut() = headers;
     resp
@@ -108,9 +102,9 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         ),
         Ok(None) => HeaderMap::new(),
         Err(()) => {
-            return json_response(
+            return problem_response(
                 StatusCode::FORBIDDEN,
-                &json!({"error": "origin_not_allowed"}),
+                "origin_not_allowed",
                 HeaderMap::new(),
             );
         }
@@ -126,11 +120,7 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         .filter(|v| !v.starts_with("lvp_"))
         .map(str::to_owned)
     else {
-        return json_response(
-            StatusCode::UNAUTHORIZED,
-            &json!({"error": "authentication_required"}),
-            headers,
-        );
+        return problem_response(StatusCode::UNAUTHORIZED, "authentication_required", headers);
     };
 
     let path = request.uri().path().to_owned();
@@ -139,18 +129,14 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
     let needs_body = method == Method::PATCH || (method == Method::PUT && path.ends_with("/roles"));
     let payload = if needs_body {
         if !is_json_content_type(request.headers()) {
-            return json_response(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                &json!({"error": "json_required"}),
-                headers,
-            );
+            return problem_response(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json_required", headers);
         }
         let bytes = match Limited::new(request.into_body(), MAX_BODY).collect().await {
             Ok(b) => b.to_bytes(),
             Err(_) => {
-                return json_response(
+                return problem_response(
                     StatusCode::PAYLOAD_TOO_LARGE,
-                    &json!({"error": "request_too_large"}),
+                    "request_too_large",
                     headers,
                 );
             }
@@ -158,11 +144,7 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         match serde_json::from_slice::<Value>(&bytes) {
             Ok(v) if v.is_object() => v,
             _ => {
-                return json_response(
-                    StatusCode::BAD_REQUEST,
-                    &json!({"error": "invalid_request"}),
-                    headers,
-                );
+                return problem_response(StatusCode::BAD_REQUEST, "invalid_request", headers);
             }
         }
     } else {
@@ -172,30 +154,22 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
     let (operation, args) = match project(&path, method.as_str(), query.as_deref(), payload) {
         Ok(pair) => pair,
         Err((status, err)) => {
-            return json_response(status, &json!({ "error": err }), headers);
+            return problem_response(status, err, headers);
         }
     };
 
     let Ok(body) = serde_json::to_vec(&args) else {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            &json!({"error": "invalid_request"}),
-            headers,
-        );
+        return problem_response(StatusCode::BAD_REQUEST, "invalid_request", headers);
     };
     match state.authenticate(&bearer).await {
         Ok(Some(_)) => {}
         Ok(None) => {
-            return json_response(
-                StatusCode::UNAUTHORIZED,
-                &json!({"error": "authentication_required"}),
-                headers,
-            );
+            return problem_response(StatusCode::UNAUTHORIZED, "authentication_required", headers);
         }
         Err(()) => {
-            return json_response(
+            return problem_response(
                 StatusCode::SERVICE_UNAVAILABLE,
-                &json!({"error": "service_unavailable"}),
+                "service_unavailable",
                 headers,
             );
         }
@@ -204,9 +178,9 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
     let (status, _, bytes) = match state.caller_rpc_raw(&bearer, operation, body.into()).await {
         Ok(r) => r,
         Err(_) => {
-            return json_response(
+            return problem_response(
                 StatusCode::SERVICE_UNAVAILABLE,
-                &json!({"error": "service_unavailable"}),
+                "service_unavailable",
                 headers,
             );
         }
@@ -226,11 +200,7 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         return resp;
     }
     if status == 401 {
-        return json_response(
-            StatusCode::UNAUTHORIZED,
-            &json!({"error": "authentication_required"}),
-            headers,
-        );
+        return problem_response(StatusCode::UNAUTHORIZED, "authentication_required", headers);
     }
 
     let code = serde_json::from_slice::<Value>(&bytes)
@@ -239,11 +209,7 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
     if operation == "set_account_roles_checked"
         && matches!(code.as_deref(), Some("PT409" | "revision_conflict"))
     {
-        return json_response(
-            StatusCode::CONFLICT,
-            &json!({"error": "account_access_conflict"}),
-            headers,
-        );
+        return problem_response(StatusCode::CONFLICT, "account_access_conflict", headers);
     }
     let (out_status, err) = match code.as_deref() {
         Some("PT412" | "PT428") => (StatusCode::UNAUTHORIZED, "authentication_required"),
@@ -253,7 +219,7 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         }
         _ => (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"),
     };
-    json_response(out_status, &json!({ "error": err }), headers)
+    problem_response(out_status, err, headers)
 }
 
 fn project(

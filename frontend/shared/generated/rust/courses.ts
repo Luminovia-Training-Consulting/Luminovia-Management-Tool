@@ -14,44 +14,18 @@ export type CourseLibraryRunsPage = {
   internal: boolean
   lecturer?: string
   search?: string
+  include_readiness?: boolean
 }
 
 export type CourseLibraryInput =
   | ({ p_lookup: 'runs' } & CourseLibraryRunsPage)
-  | {
-      p_lookup: 'export'
-      company: string
-      run?: string | null
-      template?: string | null
-    }
-  | {
-      p_lookup: 'codes'
-      after?: string | null
-    }
-  | {
-      p_lookup: 'block'
-      block: string
-    }
-  | {
-      p_lookup: 'reference'
-      template: string
-    }
-  | {
-      p_lookup: 'templates'
-      company?: string | null
-      after?: string | null
-    }
-  | {
-      p_lookup: 'linked'
-      template: string
-      before_at?: string | null
-      before_id?: string | null
-    }
-  | {
-      p_lookup: 'facets'
-      internal?: boolean
-      own?: boolean
-    }
+  | { p_lookup: 'export'; company: string; run?: string | null; template?: string | null }
+  | { p_lookup: 'codes'; after?: string | null }
+  | { p_lookup: 'block'; block: string }
+  | { p_lookup: 'reference'; template: string }
+  | { p_lookup: 'templates'; company?: string | null; after?: string | null }
+  | { p_lookup: 'linked'; template: string; before_at?: string | null; before_id?: string | null }
+  | { p_lookup: 'facets'; internal?: boolean; own?: boolean }
 
 export type CourseCreatorDraftActionInput = {
   p_action: string
@@ -62,10 +36,7 @@ export type CourseCreatorDraftActionInput = {
 
 export type CourseTemplatePlanningBudgetInput = { p_template_id: string }
 
-export type DuplicateCourseTemplateInput = {
-  p_id: string
-  p_title: string
-}
+export type DuplicateCourseTemplateInput = { p_id: string; p_title: string }
 
 export type CourseCatalogueJsonApplyInput = {
   p_kind: string
@@ -82,11 +53,7 @@ export type ImportTableRowInput = {
   p_payload: JsonValue
 }
 
-export type CourseSeriesPresetSelection = {
-  id: string
-  revision: number
-  apply_delivery: boolean
-}
+export type CourseSeriesPresetSelection = { id: string; revision: number; apply_delivery: boolean }
 
 export type PlanCourseSeriesInput = {
   p_organisation_id: string
@@ -103,24 +70,15 @@ export type PlanCourseSeriesInput = {
   p_request_id: string | null
 }
 
-export type CompanyCourseDraftSnapshotInput = {
-  p_organisation_id: string
-  p_run_id: string
-}
+export type CompanyCourseDraftSnapshotInput = { p_organisation_id: string; p_run_id: string }
 
-export type CourseEditorSaveInput = {
-  p_id: string | null
-  p_payload: JsonValue
-}
+export type CourseEditorSaveInput = { p_id: string | null; p_payload: JsonValue }
 
 export type WorkOrganisationInput = { p_organisation_id: string }
 
 export type WorkTaskKeyInput = { p_task_id: string }
 
-export type TrainingOfferCreatorDraftsInput = {
-  p_course_run_id: string | null
-  p_draft_id: string | null
-}
+export type TrainingOfferCreatorDraftsInput = { p_course_run_id: string | null; p_draft_id: string | null }
 
 export type WorkTasksPageInput = {
   p_before_at: string | null
@@ -129,29 +87,65 @@ export type WorkTasksPageInput = {
   p_state?: string
 }
 
+export type WorkTaskRecord = {
+  id: string
+  title: string
+  description: string
+  scope: string
+  state: string
+  due_at: string | null
+  time_zone: string
+  version: number
+  creator_id: string
+  assignee_id: string
+  assignee_name: string
+  source_message_id: string | null
+  source_room_id: string | null
+  created_at: string | null
+  updated_at: string | null
+}
+
+export type WorkAssigneeOption = { id: string; name: string }
+
+export type WorkTemplateRecord = {
+  id: string
+  title: string
+  shared: boolean
+  items: JsonValue
+  version: number
+  archived: boolean
+  can_edit: boolean
+}
+
+export type WorkTasksResponse = {
+  can_manage: boolean
+  items: Array<WorkTaskRecord>
+  assignees: Array<WorkAssigneeOption>
+  templates: Array<WorkTemplateRecord>
+}
+
+export type WorkRelatedTaskDetail = {
+  course_run_id: string
+  title: string
+  due_at: string | null
+  time_zone: string
+  state: string
+  version: number
+  can_update: boolean
+  description?: string
+}
+
 export type CourseWorkspaceRunInput = { p_run_id: string }
 
 export type CourseWorkspaceNavigationInput =
-  | {
-      p_run_id: string
-      p_include_syllabus: boolean | null
-    }
+  | { p_run_id: string; p_include_syllabus: boolean | null }
   | CourseWorkspaceRunInput
 
-export type CourseWorkspaceDetailInput =
-  | {
-      p_run_id: string
-      p_projection: string
-    }
-  | CourseWorkspaceRunInput
+export type CourseWorkspaceDetailInput = { p_run_id: string; p_projection: string } | CourseWorkspaceRunInput
 
 export type MyCourseWorkspacesInput =
   | Record<symbol, never>
-  | {
-      p_after_starts_at: string | null
-      p_after_id: string | null
-      p_search: string | null
-    }
+  | { p_after_starts_at: string | null; p_after_id: string | null; p_search: string | null }
 
 export type CourseWorkspaceActionInput = {
   p_run_id: string
@@ -191,16 +185,9 @@ export type SaveTeachingPreparationInput = {
   p_expected_version: number
 }
 
-export type SetCourseMeetingLinkInput = {
-  p_run_id: string
-  p_url: string | null
-  p_expected_version: number
-}
+export type SetCourseMeetingLinkInput = { p_run_id: string; p_url: string | null; p_expected_version: number }
 
-export type SetCourseCompanyPlatformInput = {
-  p_run_id: string
-  p_expected_version: number
-}
+export type SetCourseCompanyPlatformInput = { p_run_id: string; p_expected_version: number }
 
 export type SetCourseStartResponsibilityInput = {
   p_course_run_id: string
@@ -288,10 +275,7 @@ export type SaveTrainingVenueInput = {
   p_payload: TrainingVenuePayload
 }
 
-export type ControlCenterInput = {
-  p_from: string
-  p_until: string
-}
+export type ControlCenterInput = { p_from: string; p_until: string }
 
 export type AcademyCourseMaterialActionInput = {
   p_run_id: string
@@ -346,25 +330,13 @@ export type PlatformJsonTargetsInput = {
 
 export type AcademyCourseInput = { p_course_id: string | null }
 
-export type AcademyCourseArchiveRunsInput = {
-  p_archived: boolean | null
-  p_offset: number | null
-}
+export type AcademyCourseArchiveRunsInput = { p_archived: boolean | null; p_offset: number | null }
 
-export type AcademyCourseDraftOptionsInput = {
-  p_organisation_query?: string
-  p_template_query?: string
-}
+export type AcademyCourseDraftOptionsInput = { p_organisation_query?: string; p_template_query?: string }
 
-export type AcademyCourseInstructorCandidatesInput = {
-  p_course_id: string | null
-  p_search?: string
-}
+export type AcademyCourseInstructorCandidatesInput = { p_course_id: string | null; p_search?: string }
 
-export type AcademyPublishCourseInput = {
-  p_course_id: string | null
-  p_capacity: number | null
-}
+export type AcademyPublishCourseInput = { p_course_id: string | null; p_capacity: number | null }
 
 export type AcademySetCourseCapacityInput = {
   p_course_id: string | null
@@ -406,11 +378,7 @@ export type ArchiveCourseRunsInput = {
 
 export type CourseCreatorDraftsInput = { p_draft_id?: string | null }
 
-export type TrainingOperationalPresetPayload = {
-  name: string
-  archived: boolean
-  config?: JsonValue | null
-}
+export type TrainingOperationalPresetPayload = { name: string; archived: boolean; config?: JsonValue | null }
 
 export type SaveTrainingOperationalPresetInput = {
   p_organisation_id: string
@@ -490,33 +458,17 @@ export type CourseAssignmentActionInput = {
   p_expected_version: number
 }
 
-export type CourseAssignmentsInput = {
-  p_run_id: string
-  p_assignment_id: string | null
-  p_offset?: number
-}
+export type CourseAssignmentsInput = { p_run_id: string; p_assignment_id: string | null; p_offset?: number }
 
-export type CourseSubmissionsInput = {
-  p_run_id: string
-  p_after: string | null
-}
+export type CourseSubmissionsInput = { p_run_id: string; p_after: string | null }
 
-export type SetCourseSubmissionsInput = {
-  p_run_id: string
-  p_enabled: boolean
-}
+export type SetCourseSubmissionsInput = { p_run_id: string; p_enabled: boolean }
 
-export type WithdrawCourseSubmissionInput = {
-  p_run_id: string
-  p_version_id: string
-}
+export type WithdrawCourseSubmissionInput = { p_run_id: string; p_version_id: string }
 
 export type WorkflowTaskIdInput = { p_id: string | null }
 
-export type BulkWorkTaskStateInput = {
-  p_items: JsonValue
-  p_state: string | null
-}
+export type BulkWorkTaskStateInput = { p_items: JsonValue; p_state: string | null }
 
 export type SaveWorkTaskInput = {
   p_id: string | null
@@ -531,10 +483,7 @@ export type CourseWorkflowTaskStateInput = {
   p_version: number | null
 }
 
-export type CourseSessionRegisterInput = {
-  p_run_id: string
-  p_session_id: string
-}
+export type CourseSessionRegisterInput = { p_run_id: string; p_session_id: string }
 
 export type CourseLessonLogListInput = {
   p_scope: string
@@ -574,10 +523,7 @@ export type ConfirmCourseSessionsInput = {
   p_request_id: string
 }
 
-export type StartCourseQuizPoolInput = {
-  p_run_id: string
-  p_quiz_version: number
-}
+export type StartCourseQuizPoolInput = { p_run_id: string; p_quiz_version: number }
 
 export type SaveCourseQuizDraftInput = {
   p_run_id: string
@@ -588,16 +534,9 @@ export type SaveCourseQuizDraftInput = {
   p_answers: Array<number | null>
 }
 
-export type ConfirmCourseWithoutExamInput = {
-  p_run_id: string
-  p_expected_version: number
-}
+export type ConfirmCourseWithoutExamInput = { p_run_id: string; p_expected_version: number }
 
-export type CourseGradebookInput = {
-  p_run_id: string
-  p_offset?: number
-  p_limit?: number
-}
+export type CourseGradebookInput = { p_run_id: string; p_offset?: number; p_limit?: number }
 
 export type CourseGradebookHistoryInput = {
   p_run_id: string
@@ -610,33 +549,17 @@ export type CourseGradebookExportInput = { p_run_id: string }
 
 export type CourseContentStudioInput = { p_run_id: string }
 
-export type CourseContentActionInput = {
-  p_run_id: string
-  p_action: string
-  p_payload: JsonValue
-}
+export type CourseContentActionInput = { p_run_id: string; p_action: string; p_payload: JsonValue }
 
-export type CourseCompletionStatusInput = {
-  p_run_id: string
-  p_user_id: string | null
-}
+export type CourseCompletionStatusInput = { p_run_id: string; p_user_id: string | null }
 
-export type MarkCourseExamPreparedInput = {
-  p_run_id: string | null
-  p_version: number | null
-}
+export type MarkCourseExamPreparedInput = { p_run_id: string | null; p_version: number | null }
 
 export type ClientRequestKeyInput = { p_request_id: string }
 
-export type ClientRequestHistoryInput = {
-  p_request_id: string
-  p_before?: number | null
-}
+export type ClientRequestHistoryInput = { p_request_id: string; p_before?: number | null }
 
-export type ClientRequestBriefDocumentPayload = {
-  version_id: string
-  category: string
-}
+export type ClientRequestBriefDocumentPayload = { version_id: string; category: string }
 
 export type ClientRequestBriefPayload = {
   teaching_units: number

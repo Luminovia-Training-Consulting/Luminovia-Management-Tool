@@ -898,3 +898,110 @@ fn supabase_rls_policies_wrap_auth_helpers_for_initplan() -> Result<(), Box<dyn 
     );
     Ok(())
 }
+
+#[test]
+fn dba_index_emitter_and_hot_daos_enforce_concurrent_and_initplan()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = repo_root();
+    let maintenance_mod = fs::read_to_string(root.join("backend/src/bin/maintenance/mod.rs"))?;
+    let maintenance_bin =
+        fs::read_to_string(root.join("backend/src/bin/luminovia-maintenance.rs"))?;
+    let emitter = fs::read_to_string(root.join("backend/src/bin/maintenance/dba_indexes_dao.rs"))?;
+    let emitter_impl = emitter.split("#[cfg(test)]").next().unwrap_or(&emitter);
+
+    assert!(maintenance_mod.contains("pub(crate) mod dba_indexes_dao;"));
+    assert!(maintenance_bin.contains("--emit-dba-indexes"));
+    assert!(maintenance_bin.contains("maintenance::dba_indexes_dao::emit"));
+    assert!(
+        !emitter_impl.contains("sqlx::query"),
+        "dba_indexes_dao.rs must remain offline with zero sqlx::query calls"
+    );
+    assert!(
+        !emitter_impl.contains("BEGIN;") && !emitter_impl.contains("COMMIT;"),
+        "CONCURRENTLY index DDL must not wrap statements in a transaction block"
+    );
+
+    let mut statements = Vec::new();
+    for line in emitter_impl.lines() {
+        if let Some(rest) = line.trim().strip_prefix(r#"statement: ""#)
+            && let Some(sql) = rest.strip_suffix(r#"","#)
+        {
+            statements.push(sql);
+        }
+    }
+    assert!(
+        statements.len() >= 14,
+        "expected >=14 emitted DBA index statements, saw {}",
+        statements.len()
+    );
+    for stmt in &statements {
+        assert!(
+            stmt.starts_with("CREATE INDEX CONCURRENTLY IF NOT EXISTS "),
+            "DBA index statement must use CONCURRENTLY IF NOT EXISTS: {stmt}"
+        );
+        assert!(stmt.ends_with(';'), "missing semicolon: {stmt}");
+    }
+    for table in [
+        "public.course_runs",
+        "public.course_sessions",
+        "public.global_events",
+        "public.personal_events",
+        "public.job_sessions",
+        "public.jobs",
+        "public.course_templates",
+        "public.assignment_sessions",
+        "public.job_claims",
+        "public.course_enrolments",
+        "private.company_participant_memberships",
+        "private.academy_course_instructors",
+        "public.lecturer_topics",
+        "public.invitation_requests",
+    ] {
+        assert!(
+            statements
+                .iter()
+                .any(|s| s.contains(&format!(" ON {table} ("))),
+            "missing emitted DBA index for {table}"
+        );
+    }
+
+    let hot_daos = [
+        "backend/src/invoice_repository/access/dao.rs",
+        "backend/src/invoice_repository/catalogue/directory/wire_read_dao.rs",
+        "backend/src/invoice_repository/catalogue/settings/wire_read_dao.rs",
+        "backend/src/invoice_repository/catalogue/account/wire_read_dao.rs",
+        "backend/src/invoice_repository/profiles/dao.rs",
+        "backend/src/invoice_repository/people/dao.rs",
+        "backend/src/invoice_repository/preferences/statement/wire_read_dao.rs",
+        "backend/src/invoice_repository/preferences/invitations/wire_read_dao.rs",
+        "backend/src/invoice_repository/coursework/scope_dao.rs",
+        "backend/src/invoice_repository/coursework/actions/dao.rs",
+        "backend/src/invoice_repository/topics/dao.rs",
+        "backend/src/invoice_repository/topics/groups/dao.rs",
+        "backend/src/invoice_repository/topics/invitations/dao.rs",
+        "backend/src/invoice_repository/pathways/portfolio/wire_read_dao.rs",
+        "backend/src/invoice_repository/row_dao.rs",
+    ];
+    for rel in hot_daos {
+        let src = fs::read_to_string(root.join(rel))?;
+        let body = src.split("#[cfg(test)]").next().unwrap_or(&src);
+        assert!(
+            body.contains("auth_uid()"),
+            "{rel} should use builder::auth_uid() for InitPlan evaluation"
+        );
+        for bare in [
+            r#".eq(Func::cust("auth.uid"))"#,
+            r#".eq(sea_query::Func::cust("auth.uid"))"#,
+            r#".ne(Func::cust("auth.uid"))"#,
+            r#".ne(sea_query::Func::cust("auth.uid"))"#,
+            r#"Expr::from(Func::cust("auth.uid")).eq("#,
+            r#"= (Func::cust("auth.uid"))"#,
+        ] {
+            assert!(
+                !body.contains(bare),
+                "{rel} still contains bare auth.uid() predicate: {bare}"
+            );
+        }
+    }
+    Ok(())
+}

@@ -14,6 +14,7 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::TokioIo;
+use luminovia_backend::problem::ApiError;
 use serde_json::{Value, json};
 use std::{io, sync::Arc};
 use tokio::{net::UnixStream, sync::Semaphore};
@@ -65,17 +66,13 @@ async fn handle(
         || request.uri().scheme().is_some()
         || (account_path.is_none() && request.uri().path() != ROUTE)
     {
-        return reply(StatusCode::NOT_FOUND, json!({"error":"not_found"}), None);
+        return reply(StatusCode::NOT_FOUND, "not_found", None);
     }
     let headers = request.headers();
     let origin = single_header(headers, "origin");
     let allowed_origin = origin.filter(|value| *value == store.origin());
     if allowed_origin.is_none() && (account_path.is_none() || headers.contains_key("origin")) {
-        return reply(
-            StatusCode::FORBIDDEN,
-            json!({"error":"origin_not_allowed"}),
-            None,
-        );
+        return reply(StatusCode::FORBIDDEN, "origin_not_allowed", None);
     }
     let mut response_headers = allowed_origin
         .map(|origin| http_common::cors_headers(origin, "POST, OPTIONS", None))
@@ -96,31 +93,31 @@ async fn handle(
         "POST" => {}
         _ => {
             response_headers.insert(header::ALLOW, HeaderValue::from_static("POST, OPTIONS"));
-            return http_common::json_response(
-                StatusCode::METHOD_NOT_ALLOWED,
-                &json!({"error":"method_not_allowed"}),
+            return http_common::problem_full_response(
+                &ApiError::from_slug(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"),
                 response_headers,
             );
         }
     }
     if !enabled && account_path.is_none() {
-        return http_common::json_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            &json!({"error":"invitations_disabled"}),
+        return http_common::problem_full_response(
+            &ApiError::from_slug(StatusCode::SERVICE_UNAVAILABLE, "invitations_disabled"),
             response_headers,
         );
     }
     let Some(bearer) = bearer_token(headers).map(str::to_owned) else {
-        return http_common::json_response(
-            StatusCode::UNAUTHORIZED,
-            &json!({"error":"authentication_required"}),
+        return http_common::problem_full_response(
+            &ApiError::from_slug(StatusCode::UNAUTHORIZED, "authentication_required"),
             response_headers,
         );
     };
     if let Some(path) = account_path {
         let media = is_json_content_type(headers);
         let fail = |code, error: &str| {
-            http_common::json_response(code, &json!({"error":error}), response_headers.clone())
+            http_common::problem_full_response(
+                &ApiError::from_slug(code, error),
+                response_headers.clone(),
+            )
         };
         if !media {
             return fail(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json_required");
@@ -142,7 +139,7 @@ async fn handle(
         let Ok((code, data)) = task.await else {
             return fail(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
         };
-        return http_common::json_response(
+        return respond_value(
             StatusCode::from_u16(code).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
             &data,
             response_headers,
@@ -151,16 +148,14 @@ async fn handle(
     match store.can_invite(&bearer).await {
         Ok(true) => {}
         Ok(false) | Err(401 | 403) => {
-            return http_common::json_response(
-                StatusCode::FORBIDDEN,
-                &json!({"error":"permission_required"}),
+            return http_common::problem_full_response(
+                &ApiError::from_slug(StatusCode::FORBIDDEN, "permission_required"),
                 response_headers,
             );
         }
         Err(_) => {
-            return http_common::json_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &json!({"error":"invitation_unavailable"}),
+            return http_common::problem_full_response(
+                &ApiError::from_slug(StatusCode::SERVICE_UNAVAILABLE, "invitation_unavailable"),
                 response_headers,
             );
         }
@@ -168,31 +163,27 @@ async fn handle(
     let bytes = match Limited::new(request.into_body(), MAX_BODY).collect().await {
         Ok(body) => body.to_bytes(),
         Err(_) => {
-            return http_common::json_response(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                &json!({"error":"request_too_large"}),
+            return http_common::problem_full_response(
+                &ApiError::from_slug(StatusCode::PAYLOAD_TOO_LARGE, "request_too_large"),
                 response_headers,
             );
         }
     };
     let Ok(input) = serde_json::from_slice::<Value>(&bytes) else {
-        return http_common::json_response(
-            StatusCode::BAD_REQUEST,
-            &json!({"error":"invalid_request"}),
+        return http_common::problem_full_response(
+            &ApiError::from_slug(StatusCode::BAD_REQUEST, "invalid_request"),
             response_headers,
         );
     };
     let Some(input) = super::account_invite::normalized("lecturer", &input) else {
-        return http_common::json_response(
-            StatusCode::BAD_REQUEST,
-            &json!({"error":"invalid_request"}),
+        return http_common::problem_full_response(
+            &ApiError::from_slug(StatusCode::BAD_REQUEST, "invalid_request"),
             response_headers,
         );
     };
     let Ok(permit) = delivery.try_acquire_owned() else {
-        return http_common::json_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            &json!({"error":"invitation_unavailable"}),
+        return http_common::problem_full_response(
+            &ApiError::from_slug(StatusCode::SERVICE_UNAVAILABLE, "invitation_unavailable"),
             response_headers,
         );
     };
@@ -208,7 +199,7 @@ async fn handle(
             json!({"error":"invitation_unavailable"}),
         )
     });
-    http_common::json_response(status, &body, response_headers)
+    respond_value(status, &body, response_headers)
 }
 
 #[derive(serde::Deserialize)]
@@ -312,8 +303,21 @@ async fn deliver(
     Ok((status, json!({"status":state,"invitation_id":id})))
 }
 
-fn reply(status: StatusCode, body: Value, headers: Option<HeaderMap>) -> Response<Full<Bytes>> {
-    http_common::json_response(status, &body, headers.unwrap_or_default())
+fn reply(status: StatusCode, error: &str, headers: Option<HeaderMap>) -> Response<Full<Bytes>> {
+    http_common::problem_full_response(
+        &ApiError::from_slug(status, error),
+        headers.unwrap_or_default(),
+    )
+}
+
+fn respond_value(status: StatusCode, value: &Value, headers: HeaderMap) -> Response<Full<Bytes>> {
+    if (status.is_client_error() || status.is_server_error())
+        && value.as_object().is_some_and(|obj| obj.len() == 1)
+        && let Some(slug) = value.get("error").and_then(Value::as_str)
+    {
+        return http_common::problem_full_response(&ApiError::from_slug(status, slug), headers);
+    }
+    http_common::json_response(status, value, headers)
 }
 
 async fn dispatch_account(

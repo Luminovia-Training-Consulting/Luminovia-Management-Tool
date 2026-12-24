@@ -301,7 +301,18 @@ async fn api_username_auth() {
             )
             .await?;
             assert_eq!(status, 401);
-            assert_eq!(body, json!({ "error": "invalid_credentials" }));
+            assert_eq!(body["error"], "invalid_credentials");
+            assert_eq!(body["status"], 401);
+            assert!(
+                body["detail"].as_str().is_some_and(|d| !d.is_empty()),
+                "expected non-empty RFC 9457 detail in {body}"
+            );
+            assert!(
+                body["type"]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with("urn:luminovia:problem:")),
+                "expected RFC 9457 problem type in {body}"
+            );
         }
 
         let origin = env_or_test_local("PORTAL_APP_ORIGIN")

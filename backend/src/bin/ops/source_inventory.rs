@@ -238,14 +238,7 @@ pub async fn run_validate_portal_registry(args: &[String]) -> ExitCode {
         eprintln!("Usage: luminovia-ops --validate-portal-registry");
         return ExitCode::FAILURE;
     }
-    let accounts: Value = match serde_json::from_str(include_str!("../../contracts/accounts.json"))
-    {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("Invalid accounts contract JSON: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let accounts = luminovia_backend::accounts_openapi::document_value();
     if !accounts.get("paths").is_some_and(Value::is_object) {
         eprintln!("Missing accounts contract paths.");
         return ExitCode::FAILURE;

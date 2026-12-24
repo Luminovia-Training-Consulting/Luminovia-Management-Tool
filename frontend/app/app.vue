@@ -4,9 +4,10 @@ import { useRouter } from '#app'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 
-const PortalAuthenticatedShell = defineAsyncComponent(
-  () => import('~/components/templates/PortalAuthenticatedShell.vue'),
-)
+const PortalAuthenticatedShell = defineAsyncComponent({
+  loader: () => import('~/components/templates/PortalAuthenticatedShell.vue'),
+  suspensible: false,
+})
 
 const publicPaths = ['/login', '/auth/callback', '/auth/password', '/help', '/support/access']
 const router = useRouter()

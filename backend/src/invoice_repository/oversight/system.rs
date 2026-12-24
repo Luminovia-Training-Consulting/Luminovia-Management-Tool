@@ -1,22 +1,14 @@
 //! Redacted platform system, storage, queue, and release overview for admins/owners.
 mod dao;
-use super::{
-    DENIED, Empty, PgConnection, Result, Row, Value, at, flag, instant, json, optional, text,
-};
-use sqlx::postgres::PgRow;
+use super::{DENIED, Empty, PgConnection, ReadError, Result, Value, instant, json};
 use std::collections::BTreeMap;
-
-fn count(r: &PgRow, key: &str) -> Result<i64> {
-    Ok(r.try_get(key)?)
-}
-
-fn optional_at(r: &PgRow, key: &str) -> Result<Option<String>> {
-    optional(r, key)?.as_deref().map(instant).transpose()
-}
 
 pub(super) async fn overview(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let installation = dao::installation(&mut *db).await?.ok_or(DENIED)?;
     let storage_rows = dao::storage(&mut *db).await?;
+    if storage_rows.len() > 256 {
+        return Err(ReadError::TooLarge);
+    }
     let versions = dao::storage_versions(&mut *db).await?.ok_or(DENIED)?;
     let entities = dao::entities(&mut *db).await?.ok_or(DENIED)?;
 
@@ -30,27 +22,24 @@ pub(super) async fn overview(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let mut statuses = BTreeMap::<String, (i64, i64)>::new();
 
     for row in storage_rows {
-        let kind = text(&row, "kind")?;
-        let status = text(&row, "status")?;
-        let archived = flag(&row, "archived")?;
-        let doc_count = count(&row, "document_count")?;
-        let bytes = count(&row, "total_bytes")?;
+        let doc_count = row.document_count;
+        let bytes = row.total_bytes;
         total_documents = total_documents.saturating_add(doc_count);
         total_bytes = total_bytes.saturating_add(bytes);
-        if archived {
+        if row.archived {
             archived_documents = archived_documents.saturating_add(doc_count);
         } else {
             active_documents = active_documents.saturating_add(doc_count);
         }
-        if status == "clean" {
+        if row.status == "clean" {
             clean_documents = clean_documents.saturating_add(doc_count);
-        } else if matches!(status.as_str(), "quarantined" | "scanning") {
+        } else if matches!(row.status.as_str(), "quarantined" | "scanning") {
             pending_documents = pending_documents.saturating_add(doc_count);
         }
-        let kind_entry = kinds.entry(kind).or_default();
+        let kind_entry = kinds.entry(row.kind).or_default();
         kind_entry.0 = kind_entry.0.saturating_add(doc_count);
         kind_entry.1 = kind_entry.1.saturating_add(bytes);
-        let status_entry = statuses.entry(status).or_default();
+        let status_entry = statuses.entry(row.status).or_default();
         status_entry.0 = status_entry.0.saturating_add(doc_count);
         status_entry.1 = status_entry.1.saturating_add(bytes);
     }
@@ -69,11 +58,11 @@ pub(super) async fn overview(db: &mut PgConnection, _: Empty) -> Result<Value> {
 
     Ok(json!({
         "installation": {
-            "edition": text(&installation, "edition")?,
-            "installed_release": optional(&installation, "installed_release")?,
-            "licensed_release": optional(&installation, "licensed_release")?,
-            "lms_enabled": flag(&installation, "lms_enabled")?,
-            "server_time": at(&installation, "server_time")?,
+            "edition": installation.edition,
+            "installed_release": installation.installed_release,
+            "licensed_release": installation.licensed_release,
+            "lms_enabled": installation.lms_enabled,
+            "server_time": instant(&installation.server_time)?,
         },
         "storage": {
             "total_documents": total_documents,
@@ -82,8 +71,8 @@ pub(super) async fn overview(db: &mut PgConnection, _: Empty) -> Result<Value> {
             "archived_documents": archived_documents,
             "clean_documents": clean_documents,
             "pending_documents": pending_documents,
-            "version_count": count(&versions, "version_count")?,
-            "version_bytes": count(&versions, "total_bytes")?,
+            "version_count": versions.version_count,
+            "version_bytes": versions.total_bytes,
             "by_kind": by_kind.into_iter().map(|(kind, document_count, total_bytes)| {
                 json!({
                     "kind": kind,
@@ -100,22 +89,22 @@ pub(super) async fn overview(db: &mut PgConnection, _: Empty) -> Result<Value> {
             }).collect::<Vec<_>>(),
         },
         "entities": {
-            "profiles": count(&entities, "profiles")?,
-            "lecturers": count(&entities, "lecturers")?,
-            "organisations": count(&entities, "organisations")?,
-            "course_templates": count(&entities, "course_templates")?,
-            "course_runs": count(&entities, "course_runs")?,
-            "jobs_published": count(&entities, "jobs_published")?,
-            "jobs_filled": count(&entities, "jobs_filled")?,
-            "support_tickets_open": count(&entities, "support_tickets_open")?,
+            "profiles": entities.profiles,
+            "lecturers": entities.lecturers,
+            "organisations": entities.organisations,
+            "course_templates": entities.course_templates,
+            "course_runs": entities.course_runs,
+            "jobs_published": entities.jobs_published,
+            "jobs_filled": entities.jobs_filled,
+            "support_tickets_open": entities.support_tickets_open,
         },
         "mail_queue": {
-            "pending": count(&entities, "mail_outbox_pending")?,
-            "failed": count(&entities, "mail_outbox_failed")?,
+            "pending": entities.mail_outbox_pending,
+            "failed": entities.mail_outbox_failed,
         },
         "audit": {
-            "events_total": count(&entities, "audit_events_total")?,
-            "latest_event_at": optional_at(&entities, "latest_audit_at")?,
+            "events_total": entities.audit_events_total,
+            "latest_event_at": entities.latest_audit_at.as_deref().map(instant).transpose()?,
         },
         "runtime_guidance": {
             "health_live_path": "/health/live",

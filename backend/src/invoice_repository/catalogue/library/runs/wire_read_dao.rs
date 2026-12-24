@@ -2,7 +2,7 @@ use crate::invoice_repository::builder::{
     literal_pattern, statement, text as column_text, uuid, uuid_set,
 };
 use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement};
-use sqlx::{PgConnection, postgres::PgRow};
+use sqlx::PgConnection;
 
 use super::super::super::Result;
 
@@ -170,9 +170,27 @@ fn page_query(params: &PageQuery<'_>) -> SelectStatement {
         .take()
 }
 
-pub(super) async fn page(db: &mut PgConnection, params: &PageQuery<'_>) -> Result<Vec<PgRow>> {
+#[derive(sqlx::FromRow)]
+pub(super) struct RunRow {
+    pub(super) id: String,
+    pub(super) template_id: Option<String>,
+    pub(super) organisation_id: Option<String>,
+    pub(super) time_zone: Option<String>,
+    pub(super) delivery_type: Option<String>,
+    pub(super) venue: Option<String>,
+    pub(super) published: bool,
+    pub(super) teaching_language: Option<String>,
+    pub(super) creation_origin: Option<String>,
+    pub(super) own_lecturers_only: bool,
+    pub(super) archived_at: Option<String>,
+    pub(super) created_at: String,
+}
+
+pub(super) async fn page(db: &mut PgConnection, params: &PageQuery<'_>) -> Result<Vec<RunRow>> {
     let (sql, args) = statement(&page_query(params));
-    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+    Ok(sqlx::query_as_with::<_, RunRow, _>(sql, args)
+        .fetch_all(db)
+        .await?)
 }
 
 fn facet_lecturers_query(internal: bool, own: bool) -> SelectStatement {
@@ -272,13 +290,21 @@ pub(super) async fn facet_companies(
     Ok(rows.into_iter().map(|(id, name, _)| (id, name)).collect())
 }
 
-pub(super) async fn slots(db: &mut PgConnection, ids: &[String]) -> Result<Vec<PgRow>> {
+#[derive(sqlx::FromRow)]
+pub(super) struct SlotRow {
+    pub(super) course_run_id: String,
+    pub(super) id: String,
+    pub(super) starts_at: String,
+    pub(super) ends_at: String,
+}
+
+pub(super) async fn slots(db: &mut PgConnection, ids: &[String]) -> Result<Vec<SlotRow>> {
     let (sql, args) = statement(
         Query::select()
-            .expr(column_text("course_run_id"))
-            .expr(column_text("id"))
-            .expr(column_text("starts_at"))
-            .expr(column_text("ends_at"))
+            .expr_as(column_text("course_run_id"), "course_run_id")
+            .expr_as(column_text("id"), "id")
+            .expr_as(column_text("starts_at"), "starts_at")
+            .expr_as(column_text("ends_at"), "ends_at")
             .from(("private", "library_slots"))
             .and_where(uuid_set("course_run_id", ids))
             .order_by("course_run_id", Order::Asc)
@@ -286,7 +312,21 @@ pub(super) async fn slots(db: &mut PgConnection, ids: &[String]) -> Result<Vec<P
             .order_by("id", Order::Asc)
             .limit(10001),
     );
-    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+    Ok(sqlx::query_as_with::<_, SlotRow, _>(sql, args)
+        .fetch_all(db)
+        .await?)
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct OfferRow {
+    pub(super) id: String,
+    pub(super) course_run_id: String,
+    pub(super) title: String,
+    pub(super) status: String,
+    pub(super) company_internal: bool,
+    pub(super) claim_deadline: Option<String>,
+    pub(super) capacity: i32,
+    pub(super) mine: bool,
 }
 
 pub(super) async fn offers(
@@ -294,13 +334,13 @@ pub(super) async fn offers(
     ids: &[String],
     internal: bool,
     own: bool,
-) -> Result<Vec<PgRow>> {
+) -> Result<Vec<OfferRow>> {
     let mut query = Query::select();
     query
-        .expr(column_text("id"))
-        .expr(column_text("course_run_id"))
+        .expr_as(column_text("id"), "id")
+        .expr_as(column_text("course_run_id"), "course_run_id")
         .columns(["title", "status", "company_internal"])
-        .expr(column_text("claim_deadline"))
+        .expr_as(column_text("claim_deadline"), "claim_deadline")
         .columns(["capacity", "mine"])
         .from(("private", "library_offers_v2"))
         .and_where(uuid_set("course_run_id", ids));
@@ -316,17 +356,62 @@ pub(super) async fn offers(
             .order_by("id", Order::Asc)
             .limit(2001),
     );
-    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+    Ok(sqlx::query_as_with::<_, OfferRow, _>(sql, args)
+        .fetch_all(db)
+        .await?)
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct TemplateRow {
+    pub(super) id: String,
+    pub(super) title: Option<String>,
+    pub(super) description: Option<String>,
+    pub(super) syllabus: Option<String>,
+    pub(super) prerequisites: Option<String>,
+    pub(super) exam_required: bool,
+    pub(super) archived_at: Option<String>,
+    pub(super) owner_organisation_id: Option<String>,
+    pub(super) building_block_id: Option<String>,
+    pub(super) building_block_source_id: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct TemplateSummaryRow {
+    id: String,
+    title: Option<String>,
+    description: Option<String>,
+    exam_required: bool,
+    archived_at: Option<String>,
+    owner_organisation_id: Option<String>,
+    building_block_id: Option<String>,
+    building_block_source_id: Option<String>,
+}
+
+impl From<TemplateSummaryRow> for TemplateRow {
+    fn from(row: TemplateSummaryRow) -> Self {
+        Self {
+            id: row.id,
+            title: row.title,
+            description: row.description,
+            syllabus: None,
+            prerequisites: None,
+            exam_required: row.exam_required,
+            archived_at: row.archived_at,
+            owner_organisation_id: row.owner_organisation_id,
+            building_block_id: row.building_block_id,
+            building_block_source_id: row.building_block_source_id,
+        }
+    }
 }
 
 pub(super) async fn templates(
     db: &mut PgConnection,
     keys: &[String],
     full: bool,
-) -> Result<Vec<PgRow>> {
+) -> Result<Vec<TemplateRow>> {
     let mut query = Query::select();
     query
-        .expr(column_text("id"))
+        .expr_as(column_text("id"), "id")
         .columns(["title", "description"]);
     if full {
         query.columns(["syllabus", "prerequisites"]);
@@ -334,15 +419,39 @@ pub(super) async fn templates(
     let (sql, args) = statement(
         query
             .column("exam_required")
-            .expr(column_text("archived_at"))
-            .expr(column_text("owner_organisation_id"))
-            .expr(column_text("building_block_id"))
-            .expr(column_text("building_block_source_id"))
+            .expr_as(column_text("archived_at"), "archived_at")
+            .expr_as(
+                column_text("owner_organisation_id"),
+                "owner_organisation_id",
+            )
+            .expr_as(column_text("building_block_id"), "building_block_id")
+            .expr_as(
+                column_text("building_block_source_id"),
+                "building_block_source_id",
+            )
             .from(("private", "library_templates"))
             .and_where(uuid_set("id", keys))
-            .order_by("id", Order::Asc),
+            .order_by("id", Order::Asc)
+            .limit(51),
     );
-    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+    if full {
+        Ok(sqlx::query_as_with::<_, TemplateRow, _>(sql, args)
+            .fetch_all(db)
+            .await?)
+    } else {
+        let rows = sqlx::query_as_with::<_, TemplateSummaryRow, _>(sql, args)
+            .fetch_all(db)
+            .await?;
+        Ok(rows.into_iter().map(TemplateRow::from).collect())
+    }
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct TopicRow {
+    pub(super) template_id: String,
+    pub(super) kind: String,
+    pub(super) label_de: Option<String>,
+    pub(super) label_en: Option<String>,
 }
 
 fn topics_query(keys: &[String]) -> SelectStatement {
@@ -360,9 +469,11 @@ fn topics_query(keys: &[String]) -> SelectStatement {
         .take()
 }
 
-pub(super) async fn topics(db: &mut PgConnection, keys: &[String]) -> Result<Vec<PgRow>> {
+pub(super) async fn topics(db: &mut PgConnection, keys: &[String]) -> Result<Vec<TopicRow>> {
     let (sql, args) = statement(&topics_query(keys));
-    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+    Ok(sqlx::query_as_with::<_, TopicRow, _>(sql, args)
+        .fetch_all(db)
+        .await?)
 }
 
 #[cfg(test)]

@@ -8,7 +8,8 @@ use axum::{
 };
 use http_body_util::Full;
 use hyper::body::Bytes;
-use serde_json::{Value, json};
+use luminovia_backend::problem::{ApiError, PROBLEM_JSON};
+use serde_json::Value;
 
 pub(super) const MAX_BEARER_TOKEN: usize = 16 * 1024;
 
@@ -153,20 +154,38 @@ pub(super) fn secure_response(status: StatusCode, body: Body, mut headers: Heade
     body_response(status, body, headers)
 }
 
+const PROBLEM_FALLBACK: &[u8] = br#"{"type":"urn:luminovia:problem:internal-error","title":"Internal Server Error","status":500,"detail":"internal_error","error":"internal_error","code":"internal_error","message":"internal_error"}"#;
+
+pub(super) fn problem_full_response(
+    error: &ApiError,
+    mut headers: HeaderMap,
+) -> hyper::Response<Full<Bytes>> {
+    let (status, bytes) = match serde_json::to_vec(&error.problem_details()) {
+        Ok(bytes) => (error.status_code(), bytes),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, PROBLEM_FALLBACK.to_vec()),
+    };
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(PROBLEM_JSON));
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert_with(|| HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    full_response(status, Bytes::from(bytes), headers)
+}
+
 pub(super) fn secure_error(
     status: StatusCode,
     reason: &str,
     headers: Option<HeaderMap>,
 ) -> Response {
-    let mut response = (status, axum::Json(json!({"error": reason}))).into_response();
-    secure_headers(response.headers_mut(), None);
+    let mut err = ApiError::from_slug(status, reason);
     if let Some(headers) = headers {
-        for (name, value) in headers {
-            if let Some(name) = name {
-                response.headers_mut().insert(name, value);
-            }
-        }
+        err = err.with_headers(headers);
     }
+    let mut response = err.into_response();
+    secure_headers(response.headers_mut(), None);
     response
 }
 
@@ -174,6 +193,7 @@ pub(super) fn secure_error(
 mod tests {
     use super::*;
     use http_body_util::BodyExt;
+    use serde_json::json;
 
     #[test]
     fn single_and_owned_header_reject_missing_duplicate_and_non_utf8() {
@@ -341,7 +361,9 @@ mod tests {
         let cors = cors_headers("https://portal.test", "POST, OPTIONS", None);
         let err = secure_error(StatusCode::FORBIDDEN, "origin_not_allowed", Some(cors));
         assert_eq!(err.status(), StatusCode::FORBIDDEN);
+        assert_eq!(err.headers()[header::CONTENT_TYPE], PROBLEM_JSON);
         assert_eq!(err.headers()[header::CACHE_CONTROL], "no-store, private");
+        assert_eq!(err.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
         assert_eq!(
             err.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
             "https://portal.test"
@@ -349,7 +371,43 @@ mod tests {
         let bytes = err.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(
             serde_json::from_slice::<Value>(&bytes).unwrap(),
-            json!({"error": "origin_not_allowed"})
+            json!({
+                "type": "urn:luminovia:problem:origin-not-allowed",
+                "title": "Forbidden",
+                "status": 403,
+                "detail": "origin_not_allowed",
+                "error": "origin_not_allowed",
+                "code": "origin_not_allowed",
+                "message": "origin_not_allowed",
+            })
+        );
+
+        let mut private = cors_headers("https://portal.test", "GET, OPTIONS", None);
+        secure_headers(&mut private, None);
+        let full = problem_full_response(
+            &ApiError::from_slug(StatusCode::NOT_FOUND, "not_found"),
+            private,
+        );
+        assert_eq!(full.status(), StatusCode::NOT_FOUND);
+        assert_eq!(full.headers()[header::CONTENT_TYPE], PROBLEM_JSON);
+        assert_eq!(full.headers()[header::CACHE_CONTROL], "no-store, private");
+        assert_eq!(full.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(
+            full.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+            "https://portal.test"
+        );
+        let bytes = full.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap(),
+            json!({
+                "type": "urn:luminovia:problem:not-found",
+                "title": "Not Found",
+                "status": 404,
+                "detail": "not_found",
+                "error": "not_found",
+                "code": "not_found",
+                "message": "not_found",
+            })
         );
     }
 }

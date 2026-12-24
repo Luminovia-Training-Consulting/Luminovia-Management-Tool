@@ -145,6 +145,11 @@ pub async fn handle_invite_lecturer(
             json!({"error":"invitation_unavailable"}),
         )
     });
+    if !status.is_success()
+        && let Some(err) = body.get("error").and_then(Value::as_str)
+    {
+        return error_response(status, err, headers);
+    }
     json_response(status, &body, headers)
 }
 
@@ -213,11 +218,13 @@ pub async fn handle_account_route(
     let (status, body) = task
         .await
         .unwrap_or((503, json!({"error":"service_unavailable"})));
-    json_response(
-        StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
-        &body,
-        headers,
-    )
+    let status_code = StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
+    if !status_code.is_success()
+        && let Some(err) = body.get("error").and_then(Value::as_str)
+    {
+        return error_response(status_code, err, headers);
+    }
+    json_response(status_code, &body, headers)
 }
 
 async fn can_invite(state: &GatewayState, bearer: &str) -> Result<bool, u16> {

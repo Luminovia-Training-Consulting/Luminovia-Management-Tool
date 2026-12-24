@@ -1,16 +1,10 @@
 use super::{Failure, Gateway};
 use axum::{
-    Json,
     extract::Request,
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use serde_json::json;
-
-const DOCUMENT: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/src/contracts/accounts.json"
-));
+use luminovia_backend::{accounts_openapi, problem::ApiError};
 
 pub(super) async fn dispatch(
     request: Request,
@@ -31,11 +25,10 @@ pub(super) async fn dispatch(
         "GET" => {}
         _ => {
             headers.insert(header::ALLOW, HeaderValue::from_static("GET, OPTIONS"));
-            return Ok((
-                StatusCode::METHOD_NOT_ALLOWED,
-                Json(json!({"error":"method_not_allowed"})),
-            )
-                .into_response());
+            return Ok(
+                ApiError::from_slug(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed")
+                    .into_response(),
+            );
         }
     }
     let bearer = super::super::bearer(request.headers())
@@ -58,11 +51,11 @@ pub(super) async fn dispatch(
         .await
         .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?
     {
-        return Ok((StatusCode::NOT_FOUND, Json(json!({"error":"not_found"}))).into_response());
+        return Ok(ApiError::from_slug(StatusCode::NOT_FOUND, "not_found").into_response());
     }
     Ok((
         [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
-        DOCUMENT,
+        accounts_openapi::document_json(),
     )
         .into_response())
 }

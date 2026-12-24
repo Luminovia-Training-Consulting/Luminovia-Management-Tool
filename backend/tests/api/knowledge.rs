@@ -58,14 +58,14 @@ async fn forum_subscription(
     method: Method,
     thread_id: &str,
     subscribed: bool,
-) -> Result<(u16, Vec<u8>), QaError> {
+) -> Result<(u16, HeaderMap, Vec<u8>), QaError> {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     let body = serde_json::to_vec(&json!({
         "p_thread_id": thread_id,
         "p_subscribed": subscribed,
     }))?;
-    let (status, _resp_headers, bytes) = client
+    let (status, resp_headers, bytes) = client
         .request_raw(
             method,
             "/functions/v1/portal-api/v1/subscribe_forum_thread",
@@ -73,7 +73,7 @@ async fn forum_subscription(
             Some(body),
         )
         .await?;
-    Ok((status, bytes))
+    Ok((status, resp_headers, bytes))
 }
 
 #[tokio::test]
@@ -706,14 +706,29 @@ async fn api_knowledge() {
         );
 
         // Subscription aliases use the same personal scope and persistent notifications.
-        let (wrong_status, wrong_bytes) =
+        let (wrong_status, wrong_headers, wrong_bytes) =
             forum_subscription(&b.client, Method::DELETE, &thread, true).await?;
         assert_eq!(wrong_status, 400);
         assert_eq!(
-            serde_json::from_slice::<Value>(&wrong_bytes)?,
-            json!({ "error": "action_not_allowed" })
+            wrong_headers
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/problem+json")
         );
-        let (put_status, _) = forum_subscription(&b.client, Method::PUT, &thread, true).await?;
+        let wrong_json: Value = serde_json::from_slice(&wrong_bytes)?;
+        assert_eq!(wrong_json["error"], "action_not_allowed");
+        assert_eq!(wrong_json["status"], 400);
+        assert!(
+            wrong_json["detail"].as_str().is_some_and(|d| !d.is_empty()),
+            "expected non-empty RFC 9457 detail in {wrong_json}"
+        );
+        assert!(
+            wrong_json["type"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("urn:luminovia:problem:")),
+            "expected RFC 9457 problem type in {wrong_json}"
+        );
+        let (put_status, _, _) = forum_subscription(&b.client, Method::PUT, &thread, true).await?;
         assert_eq!(put_status, 204);
 
         checked(
@@ -798,7 +813,7 @@ async fn api_knowledge() {
             Some(format!("/forum?thread={thread}").as_str())
         );
 
-        let (del_status, _) =
+        let (del_status, _, _) =
             forum_subscription(&b.client, Method::DELETE, &thread, false).await?;
         assert_eq!(del_status, 204);
         checked(

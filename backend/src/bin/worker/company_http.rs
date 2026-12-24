@@ -11,7 +11,8 @@ use hyper::{
 };
 use hyper_util::rt::TokioIo;
 use luminovia_backend::invoice_repository::integration_worker::http::Envelope;
-use serde_json::{Value, json};
+use luminovia_backend::problem::ApiError;
+use serde_json::Value;
 use std::{io, sync::Arc};
 use tokio::net::UnixStream;
 
@@ -87,34 +88,36 @@ fn response(data: Value) -> Response<Full<Bytes>> {
     if !data["body"].is_object() {
         return unavailable(StatusCode::SERVICE_UNAVAILABLE, "integration_unavailable");
     }
-    let mut reply = http_common::json_response(status, &data["body"], HeaderMap::new());
+    let mut headers = HeaderMap::new();
     if status == StatusCode::METHOD_NOT_ALLOWED {
         match data["allow"].as_str() {
-            Some("POST") => reply
-                .headers_mut()
-                .insert(ALLOW, HeaderValue::from_static("POST")),
-            Some("GET") => reply
-                .headers_mut()
-                .insert(ALLOW, HeaderValue::from_static("GET")),
+            Some("POST") => headers.insert(ALLOW, HeaderValue::from_static("POST")),
+            Some("GET") => headers.insert(ALLOW, HeaderValue::from_static("GET")),
             _ => return unavailable(StatusCode::SERVICE_UNAVAILABLE, "integration_unavailable"),
         };
     }
     if status == StatusCode::TOO_MANY_REQUESTS && data["retry_after"] == "60" {
-        reply
-            .headers_mut()
-            .insert(RETRY_AFTER, HeaderValue::from_static("60"));
+        headers.insert(RETRY_AFTER, HeaderValue::from_static("60"));
     }
-    reply
+    if (status.is_client_error() || status.is_server_error())
+        && data["body"].as_object().is_some_and(|obj| obj.len() == 1)
+        && let Some(slug) = data["body"].get("error").and_then(Value::as_str)
+    {
+        return http_common::problem_full_response(&ApiError::from_slug(status, slug), headers);
+    }
+    http_common::json_response(status, &data["body"], headers)
 }
 
 fn unavailable(status: StatusCode, error: &str) -> Response<Full<Bytes>> {
-    http_common::json_response(status, &json!({"error": error}), HeaderMap::new())
+    http_common::problem_full_response(&ApiError::from_slug(status, error), HeaderMap::new())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
+    use luminovia_backend::problem::PROBLEM_JSON;
+    use serde_json::json;
 
     async fn body(reply: Response<Full<Bytes>>) -> (StatusCode, Value, hyper::HeaderMap) {
         let (parts, body) = reply.into_parts();
@@ -126,8 +129,20 @@ mod tests {
         )
     }
 
+    fn expected_problem(status: StatusCode, slug: &str) -> Value {
+        json!({
+            "type": format!("urn:luminovia:problem:{}", slug.replace('_', "-")),
+            "title": status.canonical_reason().unwrap(),
+            "status": status.as_u16(),
+            "detail": slug,
+            "error": slug,
+            "code": slug,
+            "message": slug,
+        })
+    }
+
     #[tokio::test]
-    async fn public_responses_are_json_uncacheable_and_nosniff() {
+    async fn public_responses_are_problem_json_uncacheable_and_nosniff() {
         for (status, error) in [
             (StatusCode::UNAUTHORIZED, "invalid_credential"),
             (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
@@ -135,27 +150,44 @@ mod tests {
         ] {
             let (actual, value, headers) = body(unavailable(status, error)).await;
             assert_eq!(actual, status);
-            assert_eq!(value, json!({"error": error}));
+            assert_eq!(value, expected_problem(status, error));
             assert_eq!(headers[CACHE_CONTROL], "no-store");
             assert_eq!(headers[X_CONTENT_TYPE_OPTIONS], "nosniff");
-            assert_eq!(headers[CONTENT_TYPE], "application/json; charset=utf-8");
+            assert_eq!(headers[CONTENT_TYPE], PROBLEM_JSON);
         }
     }
 
     #[tokio::test]
     async fn response_projects_retry_and_allow_headers_only_from_valid_values() {
-        let (_, value, headers) = body(response(
+        let (status, value, headers) =
+            body(response(json!({"status":200,"body":{"status":"enrolled"}}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(value, json!({"status":"enrolled"}));
+        assert_eq!(headers[CONTENT_TYPE], "application/json; charset=utf-8");
+
+        let (status, value, headers) = body(response(
             json!({"status":429,"retry_after":"60","body":{"error":"rate_limited"}}),
         ))
         .await;
-        assert_eq!(value, json!({"error":"rate_limited"}));
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            value,
+            expected_problem(StatusCode::TOO_MANY_REQUESTS, "rate_limited")
+        );
+        assert_eq!(headers[CONTENT_TYPE], PROBLEM_JSON);
         assert_eq!(headers[RETRY_AFTER], "60");
 
         for allow in ["GET", "POST"] {
-            let (_, _, headers) = body(response(
+            let (status, value, headers) = body(response(
                 json!({"status":405,"allow":allow,"body":{"error":"method_not_allowed"}}),
             ))
             .await;
+            assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+            assert_eq!(
+                value,
+                expected_problem(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed")
+            );
+            assert_eq!(headers[CONTENT_TYPE], PROBLEM_JSON);
             assert_eq!(headers[ALLOW], allow);
         }
         for invalid in [
@@ -163,9 +195,13 @@ mod tests {
             json!({"status":201,"body":{"ok":true}}),
             json!({"status":503,"body":null}),
         ] {
-            let (status, value, _) = body(response(invalid)).await;
+            let (status, value, headers) = body(response(invalid)).await;
             assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-            assert_eq!(value, json!({"error":"integration_unavailable"}));
+            assert_eq!(
+                value,
+                expected_problem(StatusCode::SERVICE_UNAVAILABLE, "integration_unavailable")
+            );
+            assert_eq!(headers[CONTENT_TYPE], PROBLEM_JSON);
         }
     }
 }

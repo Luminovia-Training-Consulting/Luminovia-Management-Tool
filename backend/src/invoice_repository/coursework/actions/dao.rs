@@ -1,5 +1,5 @@
 //! Bound database operations for coursework assignment actions.
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::{auth_uid, statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Query};
 use sqlx::PgConnection;
 pub(super) async fn head(
@@ -58,7 +58,7 @@ pub(super) async fn previous_attempt(
         Query::select()
             .expr(text("id"))
             .from(("private", "coursework_attempts"))
-            .and_where(Expr::col("user_id").eq(sea_query::Func::cust("auth.uid")))
+            .and_where(Expr::col("user_id").eq(auth_uid()))
             .and_where(Expr::col("file_version_id").eq(uuid(file))),
     );
     sqlx::query_scalar_with(s, a).fetch_optional(db).await

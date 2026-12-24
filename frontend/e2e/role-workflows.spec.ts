@@ -293,7 +293,7 @@ test('participant overview panel and modernized tabbed LMS course room', async (
   await expect(nav.getByRole('link', { name: 'Abgaben' })).toBeVisible()
   await expect(nav.getByRole('link', { name: 'Materialien' })).toBeVisible()
   await expect(nav.getByRole('link', { name: 'Externe Tools' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'TypeScript Praxis' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TypeScript Praxis', level: 2 })).toBeVisible()
   await expect(page.locator('#course-assignments')).toHaveCount(0)
   await expect(page.locator('#course-submissions')).toHaveCount(0)
   await checkNoOverflow(page)

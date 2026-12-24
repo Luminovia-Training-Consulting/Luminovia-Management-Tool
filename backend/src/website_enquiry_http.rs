@@ -10,15 +10,18 @@ use axum::{
     body::{Body, to_bytes},
     extract::{Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::any,
 };
 use hmac::{Hmac, KeyInit, Mac};
 use http_body_util::LengthLimitError;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::website_enquiry::{JsonValue, Object, validated_input};
+use crate::{
+    problem::ApiError,
+    website_enquiry::{JsonValue, Object, validated_input},
+};
 
 pub const ROUTE: &str = "/functions/v1/website-enquiries";
 const MAX_BODY_BYTES: usize = 24_000;
@@ -81,19 +84,13 @@ where
     Fut: Future<Output = ReceiveResult> + Send + 'static,
 {
     if request.method() != axum::http::Method::POST {
-        return json_response(
-            StatusCode::METHOD_NOT_ALLOWED,
-            json!({"error":"method_not_allowed"}),
-        );
+        return problem_response(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
     }
     if request.uri().path() != ROUTE {
-        return json_response(StatusCode::BAD_REQUEST, json!({"error":"invalid_request"}));
+        return problem_response(StatusCode::BAD_REQUEST, "invalid_request");
     }
     if !valid_configuration(&configuration) {
-        return json_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            json!({"error":"integration_unavailable"}),
-        );
+        return problem_response(StatusCode::SERVICE_UNAVAILABLE, "integration_unavailable");
     }
 
     let headers = request.headers();
@@ -102,13 +99,13 @@ where
     if let Some(origin) = header_text(headers, header::ORIGIN)
         && origin != configuration.website_origin
     {
-        return json_response(StatusCode::FORBIDDEN, json!({"error":"origin_not_allowed"}));
+        return problem_response(StatusCode::FORBIDDEN, "origin_not_allowed");
     }
     let token = header_text(headers, TOKEN_HEADER).unwrap_or_default();
     if !valid_length(token, 32, 256) || !authenticated(token, &configuration.integration_token) {
-        return json_response(
+        return problem_response(
             StatusCode::UNAUTHORIZED,
-            json!({"error":"integration_authentication_required"}),
+            "integration_authentication_required",
         );
     }
 
@@ -118,21 +115,15 @@ where
         .map(str::trim)
         .is_some_and(|value| value.eq_ignore_ascii_case("application/json"))
     {
-        return json_response(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            json!({"error":"json_required"}),
-        );
+        return problem_response(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json_required");
     }
 
     if let Some(length) = header_text(headers, header::CONTENT_LENGTH) {
         let Ok(length) = length.parse::<usize>() else {
-            return json_response(StatusCode::BAD_REQUEST, json!({"error":"invalid_request"}));
+            return problem_response(StatusCode::BAD_REQUEST, "invalid_request");
         };
         if length > MAX_BODY_BYTES {
-            return json_response(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                json!({"error":"invalid_request"}),
-            );
+            return problem_response(StatusCode::PAYLOAD_TOO_LARGE, "invalid_request");
         }
     }
 
@@ -143,24 +134,21 @@ where
                 .source()
                 .is_some_and(|source| source.is::<LengthLimitError>()) =>
         {
-            return json_response(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                json!({"error":"invalid_request"}),
-            );
+            return problem_response(StatusCode::PAYLOAD_TOO_LARGE, "invalid_request");
         }
         Err(_) => {
-            return json_response(StatusCode::BAD_REQUEST, json!({"error":"invalid_request"}));
+            return problem_response(StatusCode::BAD_REQUEST, "invalid_request");
         }
     };
     let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
     let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
-        return json_response(StatusCode::BAD_REQUEST, json!({"error":"invalid_request"}));
+        return problem_response(StatusCode::BAD_REQUEST, "invalid_request");
     };
     let Some(input) = parse_and_validate(&value) else {
-        return json_response(StatusCode::BAD_REQUEST, json!({"error":"invalid_request"}));
+        return problem_response(StatusCode::BAD_REQUEST, "invalid_request");
     };
     if input.payload.privacy_notice_version != configuration.privacy_notice_version {
-        return json_response(StatusCode::BAD_REQUEST, json!({"error":"invalid_request"}));
+        return problem_response(StatusCode::BAD_REQUEST, "invalid_request");
     }
 
     let sender =
@@ -176,10 +164,7 @@ where
         .and_then(|error| error.code.as_deref())
         == Some("54000")
     {
-        return json_response(
-            StatusCode::TOO_MANY_REQUESTS,
-            json!({"error":"rate_limited"}),
-        );
+        return problem_response(StatusCode::TOO_MANY_REQUESTS, "rate_limited");
     }
     if result
         .error
@@ -187,7 +172,7 @@ where
         .and_then(|error| error.message.as_deref())
         == Some("Website enquiry retry conflict")
     {
-        return json_response(StatusCode::CONFLICT, json!({"error":"retry_conflict"}));
+        return problem_response(StatusCode::CONFLICT, "retry_conflict");
     }
     if result
         .error
@@ -195,7 +180,7 @@ where
         .and_then(|error| error.code.as_deref())
         == Some("22023")
     {
-        return json_response(StatusCode::BAD_REQUEST, json!({"error":"invalid_request"}));
+        return problem_response(StatusCode::BAD_REQUEST, "invalid_request");
     }
     if result.error.is_some() || !result.data.as_deref().is_some_and(valid_uuid) {
         return delivery_unavailable();
@@ -289,16 +274,8 @@ pub(crate) struct ReceiptBody<'a> {
     receipt: &'a str,
 }
 
-fn json_response(status: StatusCode, value: Value) -> Response {
-    json_body_response(status, value.to_string())
-}
-
-fn json_body_response(status: StatusCode, body: String) -> Response {
+fn privacy_headers() -> HeaderMap {
     let mut headers = HeaderMap::new();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/json"),
-    );
     headers.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-store, private"),
@@ -312,6 +289,21 @@ fn json_body_response(status: StatusCode, body: String) -> Response {
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
     );
+    headers
+}
+
+fn problem_response(status: StatusCode, slug: &str) -> Response {
+    ApiError::from_slug(status, slug)
+        .with_headers(privacy_headers())
+        .into_response()
+}
+
+fn json_body_response(status: StatusCode, body: String) -> Response {
+    let mut headers = privacy_headers();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
     let mut response = Response::new(Body::from(body));
     *response.status_mut() = status;
     *response.headers_mut() = headers;
@@ -319,16 +311,15 @@ fn json_body_response(status: StatusCode, body: String) -> Response {
 }
 
 fn delivery_unavailable() -> Response {
-    json_response(
-        StatusCode::SERVICE_UNAVAILABLE,
-        json!({"error":"delivery_unavailable"}),
-    )
+    problem_response(StatusCode::SERVICE_UNAVAILABLE, "delivery_unavailable")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::problem::PROBLEM_JSON;
     use axum::{body::Body, http::Request};
+    use serde_json::json;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const TOKEN: &str = "fictional-integration-token-0123456789-abcdefgh";
@@ -723,8 +714,27 @@ mod tests {
             )
             .await;
             assert_eq!(response.status(), expected);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], PROBLEM_JSON);
+            assert_eq!(
+                response.headers()[header::CACHE_CONTROL],
+                "no-store, private"
+            );
+            assert_eq!(response.headers()[header::PRAGMA], "no-cache");
+            assert_eq!(
+                response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+                "nosniff"
+            );
+            assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
             let body = to_bytes(response.into_body(), 1024).await.unwrap();
             assert!(!String::from_utf8_lossy(&body).contains(RECEIPT));
+            let parsed: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(parsed["status"], expected.as_u16());
+            assert!(
+                parsed["type"]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with("urn:luminovia:problem:"))
+            );
+            assert_eq!(parsed["error"], parsed["code"]);
         }
     }
 

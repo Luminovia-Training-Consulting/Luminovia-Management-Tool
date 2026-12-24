@@ -31,6 +31,33 @@ impl RawHttpResponse {
     }
 }
 
+fn assert_problem(
+    resp: RawHttpResponse,
+    expected_status: u16,
+    expected_error: &str,
+) -> Result<(), QaError> {
+    let content_type = resp
+        .headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let body = resp.json(expected_status)?;
+    assert_eq!(content_type.as_deref(), Some("application/problem+json"));
+    assert_eq!(body["error"], expected_error);
+    assert_eq!(body["status"], expected_status);
+    assert!(
+        body["detail"].as_str().is_some_and(|d| !d.is_empty()),
+        "expected non-empty RFC 9457 detail in {body}"
+    );
+    assert!(
+        body["type"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("urn:luminovia:problem:")),
+        "expected RFC 9457 problem type in {body}"
+    );
+    Ok(())
+}
+
 fn build_http_client() -> Result<reqwest::Client, QaError> {
     let mut builder = reqwest::Client::builder()
         .no_proxy()
@@ -162,35 +189,35 @@ async fn api_portal_http() {
 
         let mut missing_id = args.clone();
         missing_id["p_id"] = Value::Null;
-        assert_eq!(
+        assert_problem(
             http_request(
                 &http,
                 &fixture.url,
                 Method::PUT,
                 &update,
                 &owner_headers,
-                Some(missing_id)
+                Some(missing_id),
             )
-            .await?
-            .json(400)?,
-            json!({ "error": "existing_record_id_required" })
-        );
+            .await?,
+            400,
+            "existing_record_id_required",
+        )?;
 
         let mut unknown_id = args.clone();
         unknown_id["p_id"] = json!(random_uuid());
-        assert_eq!(
+        assert_problem(
             http_request(
                 &http,
                 &fixture.url,
                 Method::PUT,
                 &update,
                 &owner_headers,
-                Some(unknown_id)
+                Some(unknown_id),
             )
-            .await?
-            .json(400)?,
-            json!({ "error": "existing_record_version_required" })
-        );
+            .await?,
+            400,
+            "existing_record_version_required",
+        )?;
 
         let mut revise_args = args;
         revise_args["p_name"] = json!("Fictional saved HTTP view revised");
@@ -250,9 +277,8 @@ async fn api_portal_http() {
             &bad_origin_headers,
             None,
         )
-        .await?
-        .json(403)?;
-        assert_eq!(foreign_origin, json!({ "error": "origin_not_allowed" }));
+        .await?;
+        assert_problem(foreign_origin, 403, "origin_not_allowed")?;
 
         assert_eq!(owner_list.json(200)?, json!([put]));
         assert_eq!(

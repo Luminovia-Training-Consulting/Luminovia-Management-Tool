@@ -1,8 +1,9 @@
 //! Read projections for global planner access, pages and request receipts.
 use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement};
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
 
+#[derive(sqlx::FromRow)]
 pub(super) struct PageRow {
     pub(super) id: String,
     pub(super) title: String,
@@ -15,24 +16,6 @@ pub(super) struct PageRow {
     pub(super) published: bool,
     pub(super) archived_at: Option<String>,
     pub(super) updated_at: Option<String>,
-}
-
-impl PageRow {
-    fn read(row: &sqlx::postgres::PgRow) -> Result<Self, sqlx::Error> {
-        Ok(Self {
-            id: row.try_get("id")?,
-            title: row.try_get("title")?,
-            description: row.try_get("description")?,
-            link_url: row.try_get("link_url")?,
-            time_zone: row.try_get("time_zone")?,
-            starts_at: row.try_get("starts_at")?,
-            ends_at: row.try_get("ends_at")?,
-            version: row.try_get("version")?,
-            published: row.try_get("published")?,
-            archived_at: row.try_get("archived_at")?,
-            updated_at: row.try_get("updated_at")?,
-        })
-    }
 }
 
 pub(super) async fn manager(db: &mut PgConnection) -> Result<Option<bool>, sqlx::Error> {
@@ -121,14 +104,10 @@ pub(super) async fn list(
 ) -> Result<(Vec<PageRow>, bool), sqlx::Error> {
     let limit = usize::from(input.limit);
     let (sql, args) = statement(&page_query(input));
-    let mut rows = sqlx::query_with(sql, args).fetch_all(db).await?;
+    let mut rows: Vec<PageRow> = sqlx::query_as_with(sql, args).fetch_all(db).await?;
     let more = rows.len() > limit;
     rows.truncate(limit);
-    let items = rows
-        .iter()
-        .map(PageRow::read)
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok((items, more))
+    Ok((rows, more))
 }
 
 pub(super) async fn receipt(

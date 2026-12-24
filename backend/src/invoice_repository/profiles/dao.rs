@@ -1,7 +1,7 @@
 use super::{DENIED, PgConnection, ReadError, Result};
 use crate::invoice_repository::{
     activity_dao::{business, business_write, revised_by, wire},
-    builder::{statement, text, uuid},
+    builder::{auth_uid, statement, text, uuid},
 };
 use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Order, Query, WithQuery};
 use sqlx::postgres::{PgQueryResult, PgRow};
@@ -22,7 +22,7 @@ pub(super) async fn account(db: &mut PgConnection) -> Result<PgRow> {
             .columns(["display_name", "bio_de", "bio_en", "phone", "time_zone"])
             .expr_as(text("locale"), "locale")
             .from(("private", "profiles_write_account"))
-            .and_where(Expr::col("id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("id").eq(auth_uid()))
             .lock(LockType::Update),
     );
     sqlx::query_with(s, a)
@@ -48,7 +48,7 @@ fn account_query(p: Account<'_>) -> WithQuery {
         .value("phone", p.phone)
         .value("time_zone", p.zone)
         .value("locale", p.locale)
-        .and_where(Expr::col("id").eq(Func::cust("auth.uid")))
+        .and_where(Expr::col("id").eq(auth_uid()))
         .take();
     revised_by(
         q,
@@ -81,7 +81,7 @@ fn details_query(d: &Details<'_>, at: Option<String>) -> WithQuery {
                 "updated_at",
                 Expr::val(at).cast_as("text").cast_as("timestamptz"),
             )
-            .and_where(Expr::col("user_id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("user_id").eq(auth_uid()))
             .take();
         revised_by(
             q,

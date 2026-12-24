@@ -1,5 +1,5 @@
 use super::super::{PgConnection, PgRow, Result};
-use crate::invoice_repository::builder::{statement, uuid};
+use crate::invoice_repository::builder::{auth_uid, statement, uuid};
 use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query, extension::postgres::PgFunc};
 
 pub(super) async fn teacher(db: &mut PgConnection, course: &str) -> Result<bool> {
@@ -8,7 +8,7 @@ pub(super) async fn teacher(db: &mut PgConnection, course: &str) -> Result<bool>
             .column("run")
             .from(("private", "paths_teachers"))
             .and_where(Expr::col("run").eq(uuid(course)))
-            .and_where(Expr::col("teacher").eq(Func::cust("auth.uid"))),
+            .and_where(Expr::col("teacher").eq(auth_uid())),
     );
     Ok(sqlx::query_with(sql, args)
         .fetch_optional(db)
@@ -49,8 +49,8 @@ pub(super) async fn targets(db: &mut PgConnection) -> Result<Vec<PgRow>> {
                 "t",
                 Expr::col(("l", "run")).equals(("t", "run")),
             )
-            .and_where(Expr::col(("l", "learner")).eq(Func::cust("auth.uid")))
-            .and_where(Expr::col(("t", "teacher")).ne(Func::cust("auth.uid")))
+            .and_where(Expr::col(("l", "learner")).eq(auth_uid()))
+            .and_where(Expr::col(("t", "teacher")).ne(auth_uid()))
             .order_by(("l", "title"), Order::Asc)
             .order_by(("t", "display_name"), Order::Asc)
             .order_by(("l", "run"), Order::Asc),

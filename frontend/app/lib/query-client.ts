@@ -373,7 +373,10 @@ export function swrPortalQuery<T>(
 
 export function invalidatePortalQueries(prefix?: string): void {
   const predicate = (query: { queryKey: QueryKey }) => matchesPrefix(query.queryKey, prefix ?? '')
-  portalQueryClient.removeQueries({ predicate, type: 'inactive' })
+  portalQueryClient.removeQueries({
+    predicate: (query) => predicate(query) && query.state.fetchStatus !== 'fetching',
+    type: 'inactive',
+  })
   void portalQueryClient.invalidateQueries({ predicate, refetchType: 'active' })
 }
 
@@ -384,7 +387,10 @@ export function invalidatePortalQueriesForUser(userId: string, prefix?: string):
     if (!prefix) return true
     return matchesPrefix(query.queryKey, prefix)
   }
-  portalQueryClient.removeQueries({ predicate, type: 'inactive' })
+  portalQueryClient.removeQueries({
+    predicate: (query) => predicate(query) && query.state.fetchStatus !== 'fetching',
+    type: 'inactive',
+  })
   void portalQueryClient.invalidateQueries({ predicate, refetchType: 'active' })
 }
 
@@ -397,7 +403,10 @@ export function invalidateDomainQueries(...prefixes: string[]): void {
     return
   }
   const predicate = (query: { queryKey: QueryKey }) => matchesDomainPrefix(query.queryKey, prefixes)
-  portalQueryClient.removeQueries({ predicate, type: 'inactive' })
+  portalQueryClient.removeQueries({
+    predicate: (query) => predicate(query) && query.state.fetchStatus !== 'fetching',
+    type: 'inactive',
+  })
   void portalQueryClient.invalidateQueries({ predicate, refetchType: 'active' })
   for (const hook of invalidateDomainHooks) {
     try {

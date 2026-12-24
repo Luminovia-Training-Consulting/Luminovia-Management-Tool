@@ -1,4 +1,4 @@
-use crate::invoice_repository::builder::{statement, uuid};
+use crate::invoice_repository::builder::{auth_uid, statement, uuid};
 use sea_query::{
     Expr, ExprTrait, Func, Order, Query, SelectStatement, extension::postgres::PgExpr,
 };
@@ -146,7 +146,7 @@ fn intake_query(user: &str) -> SelectStatement {
         .column(("m", "organisation_id"))
         .from_as(("private", "company_directory_memberships"), "m")
         .and_where(Expr::col(("m", "organisation_id")).equals(("c", "id")))
-        .and_where(Expr::col(("m", "user_id")).eq(Func::cust("auth.uid")))
+        .and_where(Expr::col(("m", "user_id")).eq(auth_uid()))
         .take();
     let mut query = Query::select();
     query
@@ -154,7 +154,7 @@ fn intake_query(user: &str) -> SelectStatement {
         .column(("c", "name"))
         .from_as(("private", "framework_companies"), "c")
         .and_where(Expr::col(("c", "listed")))
-        .and_where(Expr::from(Func::cust("auth.uid")).eq(uuid(user)))
+        .and_where(auth_uid().eq(uuid(user)))
         .and_where(Expr::exists(membership))
         .order_by(("c", "name"), Order::Asc)
         .order_by(("c", "id"), Order::Asc)
@@ -182,6 +182,10 @@ mod tests {
                 .as_str()
                 .contains(r#""m"."organisation_id" = "c"."id""#)
         );
-        assert!(sql.0.as_str().contains(r#""m"."user_id" = auth.uid()"#));
+        assert!(
+            sql.0
+                .as_str()
+                .contains(r#""m"."user_id" = (SELECT auth.uid())"#)
+        );
     }
 }

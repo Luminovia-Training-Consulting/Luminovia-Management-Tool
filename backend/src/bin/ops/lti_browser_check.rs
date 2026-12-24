@@ -9,12 +9,12 @@ use super::runtime_test_lock::allocate_test_service_ports;
 use super::runtime_test_snapshot::{
     assert_local_qa_memory, local_qa_temp_root, runtime_snapshot_source,
 };
+use aws_lc_rs::{
+    encoding::{AsDer, Pkcs8V1Der},
+    rsa::{KeyPair, KeySize},
+};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use luminovia_backend::hex::random_hex;
-use rsa::{
-    BoxedUint, Generate, PrivateKey,
-    traits::{PrivateKeyParts, PublicKeyParts},
-};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -23,8 +23,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 use tokio::sync::watch;
+use zeroize::Zeroizing;
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(360);
+const RSA_PKCS8_ALG_ID: &[u8] = &[
+    0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
+];
 
 fn tool_bin(root: &Path, name: &str) -> PathBuf {
     #[cfg(windows)]
@@ -38,35 +42,122 @@ fn tool_bin(root: &Path, name: &str) -> PathBuf {
     }
 }
 
+fn read_der_tlv(input: &[u8], expected_tag: u8) -> Result<(&[u8], &[u8]), String> {
+    let (&tag, rest) = input
+        .split_first()
+        .ok_or_else(|| "truncated DER tag".to_owned())?;
+    if tag != expected_tag {
+        return Err(format!(
+            "unexpected DER tag: expected 0x{expected_tag:02x}, got 0x{tag:02x}"
+        ));
+    }
+    let (&first_len, rest) = rest
+        .split_first()
+        .ok_or_else(|| "truncated DER length".to_owned())?;
+    let (len, rest) = if first_len < 0x80 {
+        (usize::from(first_len), rest)
+    } else {
+        let len_bytes = usize::from(first_len & 0x7f);
+        if len_bytes == 0 || len_bytes > 4 {
+            return Err("invalid DER length encoding".to_owned());
+        }
+        let (octets, rest) = rest
+            .split_at_checked(len_bytes)
+            .ok_or_else(|| "truncated DER length bytes".to_owned())?;
+        if octets.first() == Some(&0) {
+            return Err("non-minimal DER length encoding".to_owned());
+        }
+        let raw_len = octets
+            .iter()
+            .fold(0u32, |acc, &b| (acc << 8) | u32::from(b));
+        let len = usize::try_from(raw_len).map_err(|_| "DER length overflow".to_owned())?;
+        if len < 0x80 {
+            return Err("non-minimal DER length encoding".to_owned());
+        }
+        (len, rest)
+    };
+    rest.split_at_checked(len)
+        .ok_or_else(|| "truncated DER value".to_owned())
+}
+
+fn read_der_uint(input: &[u8]) -> Result<(&[u8], &[u8]), String> {
+    let (value, rest) = read_der_tlv(input, 0x02)?;
+    let (&first, tail) = value
+        .split_first()
+        .ok_or_else(|| "empty DER integer".to_owned())?;
+    if first & 0x80 != 0 {
+        return Err("negative DER integer".to_owned());
+    }
+    if first == 0 {
+        let Some(&next) = tail.first() else {
+            return Ok((value, rest));
+        };
+        if next & 0x80 == 0 {
+            return Err("non-minimal DER integer".to_owned());
+        }
+        return Ok((tail, rest));
+    }
+    Ok((value, rest))
+}
+
+fn pkcs8_rsa_jwk_components(pkcs8: &[u8]) -> Result<[Zeroizing<String>; 8], String> {
+    let (outer, trailing) = read_der_tlv(pkcs8, 0x30)?;
+    if !trailing.is_empty() {
+        return Err("trailing bytes in PKCS#8 PrivateKeyInfo".to_owned());
+    }
+    let (version, rest) = read_der_uint(outer)?;
+    if version != [0] {
+        return Err("unsupported PKCS#8 version".to_owned());
+    }
+    let (alg_id, rest) = read_der_tlv(rest, 0x30)?;
+    if alg_id != RSA_PKCS8_ALG_ID {
+        return Err("unexpected PKCS#8 algorithm identifier".to_owned());
+    }
+    let (private_key_octet, rest) = read_der_tlv(rest, 0x04)?;
+    if !rest.is_empty() {
+        return Err("unexpected trailing field in PKCS#8 PrivateKeyInfo".to_owned());
+    }
+    let (rsa_seq, trailing) = read_der_tlv(private_key_octet, 0x30)?;
+    if !trailing.is_empty() {
+        return Err("trailing bytes in RSAPrivateKey".to_owned());
+    }
+    let (rsa_ver, mut rest) = read_der_uint(rsa_seq)?;
+    if rsa_ver != [0] {
+        return Err("unsupported RSAPrivateKey version".to_owned());
+    }
+    let mut out = std::array::from_fn(|_| Zeroizing::new(String::new()));
+    for slot in &mut out {
+        let (int_bytes, next) = read_der_uint(rest)?;
+        if int_bytes.first() == Some(&0) {
+            return Err("zero RSA private key component".to_owned());
+        }
+        *slot = Zeroizing::new(URL_SAFE_NO_PAD.encode(int_bytes));
+        rest = next;
+    }
+    if !rest.is_empty() {
+        return Err("unexpected trailing field in RSAPrivateKey".to_owned());
+    }
+    Ok(out)
+}
+
 /// Generates a synthetic 2048-bit RSA private JWK for the isolated LTI browser check.
 pub fn generate_lti_rsa_jwk() -> Result<Value, String> {
-    let key = PrivateKey::try_generate().map_err(|e| format!("failed to generate RSA key: {e}"))?;
-    let encode = |value: &BoxedUint| URL_SAFE_NO_PAD.encode(value.to_be_bytes_trimmed_vartime());
-    let dp = key
-        .dp()
-        .ok_or_else(|| "generated RSA key missing dp".to_owned())?;
-    let dq = key
-        .dq()
-        .ok_or_else(|| "generated RSA key missing dq".to_owned())?;
-    let qinv = key
-        .qinv()
-        .ok_or_else(|| "generated RSA key missing qi".to_owned())?
-        .retrieve();
-    let primes = key.primes();
-    if primes.len() < 2 {
-        return Err("generated RSA key missing primes".to_owned());
-    }
+    let key = KeyPair::generate(KeySize::Rsa2048)
+        .map_err(|e| format!("failed to generate RSA key: {e}"))?;
+    let pkcs8 =
+        AsDer::<Pkcs8V1Der>::as_der(&key).map_err(|e| format!("failed to encode RSA key: {e}"))?;
+    let [n, e, d, p, q, dp, dq, qi] = pkcs8_rsa_jwk_components(pkcs8.as_ref())?;
     Ok(json!({
         "kty": "RSA",
         "kid": "lti-local-browser-fixture",
-        "n": URL_SAFE_NO_PAD.encode(key.n_bytes()),
-        "e": URL_SAFE_NO_PAD.encode(key.e_bytes()),
-        "d": encode(key.d()),
-        "p": encode(primes[0].as_ref()),
-        "q": encode(primes[1].as_ref()),
-        "dp": encode(dp),
-        "dq": encode(dq),
-        "qi": encode(&qinv),
+        "n": n.as_str(),
+        "e": e.as_str(),
+        "d": d.as_str(),
+        "p": p.as_str(),
+        "q": q.as_str(),
+        "dp": dp.as_str(),
+        "dq": dq.as_str(),
+        "qi": qi.as_str(),
     }))
 }
 

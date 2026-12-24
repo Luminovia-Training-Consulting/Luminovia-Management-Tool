@@ -53,11 +53,19 @@ impl Resolver {
             Ok(Resolution::DnsUnavailable) | Err(_) => return "dns_unavailable",
         };
         let handshake = async {
+            use rustls_platform_verifier::BuilderVerifierExt;
             let host = checked.url.domain()?;
-            let tls = native_tls::TlsConnector::new().ok()?;
+            let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+            let config = rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .ok()?
+                .with_platform_verifier()
+                .ok()?
+                .with_no_client_auth();
+            let server_name = rustls::pki_types::ServerName::try_from(host.to_owned()).ok()?;
             let stream = tokio::net::TcpStream::connect(checked.address).await.ok()?;
-            tokio_native_tls::TlsConnector::from(tls)
-                .connect(host, stream)
+            tokio_rustls::TlsConnector::from(std::sync::Arc::new(config))
+                .connect(server_name, stream)
                 .await
                 .ok()?;
             Some(())
@@ -129,7 +137,7 @@ impl EventSender<CheckedDestination> for Sender {
     ) -> Result<SendResult, Self::Error> {
         let host = destination.url.host_str().ok_or(())?;
         let client = reqwest::Client::builder()
-            .use_native_tls()
+            .tls_backend_rustls()
             .no_proxy()
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())

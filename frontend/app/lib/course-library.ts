@@ -33,6 +33,14 @@ export const courseOrderSchema = z.object({
     )
     .optional(),
 })
+export const courseCardReadinessBundleSchema = z.object({
+  id,
+  title: z.string(),
+  percentage: z.number().min(0).max(100),
+  completed_count: z.number().int().nonnegative(),
+  applicable_count: z.number().int().positive(),
+})
+export type CourseCardReadinessBundle = z.infer<typeof courseCardReadinessBundleSchema>
 const topic = z.object({ id: z.string(), name: z.string() })
 export const courseRunBaseSchema = z.object({
   id,
@@ -55,6 +63,7 @@ export const courseRunBaseSchema = z.object({
   ),
   jobs: z.array(courseOrderSchema),
   topics: z.array(topic).optional(),
+  readiness: courseCardReadinessBundleSchema.nullable().optional(),
 })
 const listSchema = z
   .array(courseRunBaseSchema.extend({ course_template_summary: courseTemplateContentSchema.nullable() }))
@@ -75,6 +84,7 @@ export function courseRequest(
   actor: string,
   selection?: CourseCursor | string,
   assignments = false,
+  includeReadiness?: boolean,
 ): Extract<CourseLibraryInput, { p_lookup: 'runs' }> {
   return {
     p_lookup: 'runs',
@@ -87,7 +97,28 @@ export function courseRequest(
     assignments,
     own: false,
     internal: false,
+    ...(includeReadiness !== undefined ? { include_readiness: includeReadiness } : {}),
   }
+}
+
+export function extractBundledReadiness(pageRows: readonly CourseSummary[]): {
+  bundled: Map<string, CourseCardReadinessBundle>
+  clearedIds: string[]
+  missingIds: string[]
+} {
+  const bundled = new Map<string, CourseCardReadinessBundle>()
+  const clearedIds: string[] = []
+  const missingIds: string[] = []
+  for (const row of pageRows) {
+    if (row.archived_at) continue
+    if ('readiness' in row && row.readiness !== undefined) {
+      if (row.readiness === null) clearedIds.push(row.id)
+      else bundled.set(row.id, row.readiness)
+      continue
+    }
+    missingIds.push(row.id)
+  }
+  return { bundled, clearedIds, missingIds }
 }
 
 // PostgreSQL cursor values include fractions beyond JavaScript's millisecond precision.

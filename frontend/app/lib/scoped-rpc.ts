@@ -1,5 +1,5 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import type { NativeRpcName, NativeRpcRequestMap } from '../../shared/generated/rust'
+import type { NativeRpcName, NativeRpcRequestMap, NativeRpcResponseMap } from '../../shared/generated/rust'
 import { assertCurrent } from './portal-setup'
 import {
   classifyRpcError,
@@ -14,7 +14,7 @@ import {
   type RpcErrorKind,
 } from './read-retry'
 
-export type { NativeRpcName, NativeRpcRequestMap, RpcErrorKind }
+export type { NativeRpcName, NativeRpcRequestMap, NativeRpcResponseMap, RpcErrorKind }
 export { classifyRpcError, errorMessage, httpStatus }
 
 export type RpcRetryMode = 'busy-only' | 'read'
@@ -30,6 +30,10 @@ type NormalizeEmpty<T> = T extends unknown
   : never
 
 export type NativeRpcArgs<K extends NativeRpcName> = NormalizeEmpty<NativeRpcRequestMap[K]>
+
+export type NativeRpcResult<R extends string> = [R] extends [NativeRpcName]
+  ? NativeRpcResponseMap[R]
+  : unknown
 
 type AllowsEmptyArgs<T> = Record<string, never> extends T ? true : false
 
@@ -216,11 +220,11 @@ export async function executeScopedRpc(
   }
 }
 
-export function scopedRpc<R extends string>(
+export function scopedRpc<R extends string, T = NativeRpcResult<R>>(
   ctx: RequestContext,
   route: R,
   ...rest: ScopedRpcArgTuple<R>
-): Promise<unknown>
+): Promise<T>
 export function scopedRpc(
   ctx: RequestContext,
   route: string,
@@ -229,11 +233,11 @@ export function scopedRpc(
   return executeScopedRpc(ctx, route, args)
 }
 
-export function scopedReadRpc<R extends string>(
+export function scopedReadRpc<R extends string, T = NativeRpcResult<R>>(
   ctx: RequestContext,
   route: R,
   ...rest: ScopedRpcArgTuple<R>
-): Promise<unknown>
+): Promise<T>
 export function scopedReadRpc(
   ctx: RequestContext,
   route: string,
@@ -242,7 +246,10 @@ export function scopedReadRpc(
   return executeScopedRpc(ctx, route, args, { retry: 'read' })
 }
 
-export type ScopedRpc = <R extends string>(method: R, ...args: ScopedRpcArgTuple<R>) => Promise<unknown>
+export type ScopedRpc = <R extends string>(
+  method: R,
+  ...args: ScopedRpcArgTuple<R>
+) => Promise<NativeRpcResult<R>>
 
 export function accessDenied(reason: unknown) {
   if (reason instanceof Error && ['denied', 'session_changed'].includes(reason.message)) return true

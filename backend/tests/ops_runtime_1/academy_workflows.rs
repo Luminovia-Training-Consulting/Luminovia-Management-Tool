@@ -451,10 +451,7 @@ async fn academy_workflow_accounts_contract_enforces_status_and_idempotency() {
         .unwrap();
     assert_eq!(r409.status(), StatusCode::CONFLICT);
 
-    let openapi: Value = serde_json::from_slice(
-        &fs::read(repo_root().join("backend/src/contracts/accounts.json")).unwrap(),
-    )
-    .unwrap();
+    let openapi = luminovia_backend::accounts_openapi::document_value();
     let paths: BTreeMap<String, Value> = serde_json::from_value(openapi["paths"].clone()).unwrap();
     assert!(paths.contains_key("/v1/invitations"));
     assert!(paths.contains_key("/v1/company-participant-invitations"));

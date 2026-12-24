@@ -18,6 +18,7 @@ export type {
   PlatformSplit,
   PlatformSplitBudget,
   PlatformSplitSchedule,
+  ProblemDetails,
   QualificationAttestation,
   QualificationEntry,
   QualificationEvidence,
@@ -158,9 +159,14 @@ export type {
   TrainingReadinessCheck,
   TrainingVenuePayload,
   WithdrawCourseSubmissionInput,
+  WorkAssigneeOption,
   WorkOrganisationInput,
+  WorkRelatedTaskDetail,
   WorkTaskKeyInput,
+  WorkTaskRecord,
   WorkTasksPageInput,
+  WorkTasksResponse,
+  WorkTemplateRecord,
   WorkflowTaskIdInput,
 } from './courses'
 export type {
@@ -593,4 +599,4 @@ export type {
   WikiPagesListInput,
   WithdrawInvoiceSeriesCorrectionInput,
 } from './collaboration-files'
-export type { NativeRpcName, NativeRpcRequestMap } from './rpc-map'
+export type { NativeRpcName, NativeRpcRequestMap, NativeRpcResponseMap } from './rpc-map'

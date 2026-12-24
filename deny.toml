@@ -16,16 +16,9 @@ all-features = true
 yanked = "deny"
 unmaintained = "workspace"
 unsound = "workspace"
-# Shared across 3 manifests; only backend/ currently depends on rsa.
+# Shared across 3 manifests with distinct dependency graphs.
 unused-ignored-advisory = "allow"
 ignore = [
-  # Temporary exception for the Marvin Attack timing side-channel on rsa 0.10.0
-  # (no upstream RustCrypto patch is published yet). Directly used under
-  # backend/ feature `finance-db` by backend/src/bin/worker/lti_sign.rs,
-  # backend/src/bin/ops/lti_browser_check.rs, and
-  # backend/src/invoice_repository/launch_worker.rs.
-  # Tracked for removal in Wave 2 via migration to optional aws-lc-rs.
-  { id = "RUSTSEC-2023-0071", reason = "Temporary ignore pending Wave 2 replacement of rsa 0.10.0 with optional aws-lc-rs (no upstream patch available)." },
   # Informational unmaintained advisory: rustybuzz 0.20.1 is pulled transitively
   # by krilla 0.8.2 (latest published release; no harfrust-backed release yet).
   { id = "RUSTSEC-2026-0206", reason = "Temporary ignore for unmaintained rustybuzz 0.20.1 required by latest krilla 0.8.2 (PDF generation); revisit when krilla migrates to harfrust." },

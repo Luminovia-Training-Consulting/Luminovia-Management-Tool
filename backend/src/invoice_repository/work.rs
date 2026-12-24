@@ -8,9 +8,68 @@ use super::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, Row, postgres::PgRow};
+use sqlx::PgConnection;
 mod dao;
 pub(super) use dao::task;
+#[derive(Clone, Debug, serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+pub struct WorkTaskRecord {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub scope: String,
+    pub state: String,
+    pub due_at: Option<String>,
+    pub time_zone: String,
+    pub version: i32,
+    pub creator_id: String,
+    pub assignee_id: String,
+    pub assignee_name: String,
+    pub source_message_id: Option<String>,
+    pub source_room_id: Option<String>,
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+}
+#[derive(Clone, Debug, serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+pub struct WorkAssigneeOption {
+    pub id: String,
+    pub name: String,
+}
+#[derive(Clone, Debug, serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+pub struct WorkTemplateRecord {
+    pub id: String,
+    pub title: String,
+    pub shared: bool,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue"))]
+    pub items: Value,
+    pub version: i32,
+    pub archived: bool,
+    pub can_edit: bool,
+}
+#[derive(Clone, Debug, serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+pub struct WorkTasksResponse {
+    pub can_manage: bool,
+    pub items: Vec<WorkTaskRecord>,
+    pub assignees: Vec<WorkAssigneeOption>,
+    pub templates: Vec<WorkTemplateRecord>,
+}
+#[derive(Clone, Debug, serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+pub struct WorkRelatedTaskDetail {
+    pub course_run_id: String,
+    pub title: String,
+    pub due_at: Option<String>,
+    pub time_zone: String,
+    pub state: String,
+    pub version: i32,
+    pub can_update: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub description: Option<String>,
+}
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts-bindings", ts(rename = "WorkOrganisationInput"))]
@@ -140,58 +199,76 @@ impl Action {
 fn parse_json(text: &str) -> Result<Value, ReadError> {
     serde_json::from_str(text).map_err(|_| ReadError::Invalid)
 }
-fn text<'a>(row: &'a PgRow, name: &str) -> Result<&'a str, ReadError> {
-    Ok(row.try_get(name)?)
-}
-fn optional<'a>(row: &'a PgRow, name: &str) -> Result<Option<&'a str>, ReadError> {
-    Ok(row.try_get(name)?)
-}
-fn when(row: &PgRow, key: &str) -> Result<Option<String>, ReadError> {
-    optional(row, key)?.map(instant).transpose()
-}
 struct Actor {
     id: String,
     internal: bool,
     courses: bool,
     jobs: bool,
 }
-async fn assignees(db: &mut PgConnection) -> Result<Value, ReadError> {
+async fn assignee_options(db: &mut PgConnection) -> Result<Vec<WorkAssigneeOption>, ReadError> {
     let people = bounded(dao::assignees(db).await?)?;
-    Ok(Value::Array(
-        people
-            .into_iter()
-            .map(|(id, name)| json!({"id":id,"name":name}))
-            .collect(),
-    ))
+    Ok(people
+        .into_iter()
+        .map(|(id, name)| WorkAssigneeOption { id, name })
+        .collect())
 }
-pub(super) fn task_json(r: PgRow) -> Result<Value, ReadError> {
-    Ok(
-        json!({"id":text(&r,"id")?,"title":text(&r,"title")?,"description":text(&r,"description")?,
- "scope":text(&r,"scope")?,"state":text(&r,"state")?,"due_at":when(&r,"due_at")?,"time_zone":text(&r,"time_zone")?,
- "version":r.try_get::<i32,_>("version")?,"creator_id":text(&r,"creator_id")?,"assignee_id":text(&r,"assignee_id")?,
- "assignee_name":text(&r,"display_name")?,"source_message_id":optional(&r,"source_message_id")?,
- "source_room_id":optional(&r,"room_id")?,"created_at":when(&r,"created_at")?,"updated_at":when(&r,"updated_at")?}),
-    )
+async fn assignees(db: &mut PgConnection) -> Result<Value, ReadError> {
+    serde_json::to_value(assignee_options(db).await?).map_err(|_| ReadError::Invalid)
+}
+fn task_record(r: dao::TaskRow) -> Result<WorkTaskRecord, ReadError> {
+    Ok(WorkTaskRecord {
+        id: r.id,
+        title: r.title,
+        description: r.description,
+        scope: r.scope,
+        state: r.state,
+        due_at: r.due_at.as_deref().map(instant).transpose()?,
+        time_zone: r.time_zone,
+        version: r.version,
+        creator_id: r.creator_id,
+        assignee_id: r.assignee_id,
+        assignee_name: r.display_name,
+        source_message_id: r.source_message_id,
+        source_room_id: r.room_id,
+        created_at: r.created_at.as_deref().map(instant).transpose()?,
+        updated_at: r.updated_at.as_deref().map(instant).transpose()?,
+    })
+}
+pub(super) fn task_json(r: dao::TaskRow) -> Result<Value, ReadError> {
+    serde_json::to_value(task_record(r)?).map_err(|_| ReadError::Invalid)
 }
 async fn tasks(db: &mut PgConnection, actor: &Actor, page: Page) -> Result<Value, ReadError> {
     let rows = dao::tasks(db, page).await?;
-    let mut items = vec![];
+    let mut items = Vec::with_capacity(rows.len());
     for r in rows {
-        items.push(task_json(r)?);
+        items.push(task_record(r)?);
     }
-    let mut templates = vec![];
-    for r in bounded(dao::templates(db).await?)? {
-        let shared: bool = r.try_get("shared")?;
-        templates.push(json!({"id":text(&r,"id")?,"title":text(&r,"title")?,"shared":shared,"items":parse_json(text(&r,"items")?)?,
- "version":r.try_get::<i32,_>("version")?,"archived":r.try_get::<bool,_>("archived")?,
- "can_edit":(text(&r,"creator_id")?==actor.id&&!shared)||(shared&&actor.jobs)}));
+    let template_rows = bounded(dao::templates(db).await?)?;
+    let mut templates = Vec::with_capacity(template_rows.len());
+    for r in template_rows {
+        let can_edit = (r.creator_id == actor.id && !r.shared) || (r.shared && actor.jobs);
+        templates.push(WorkTemplateRecord {
+            id: r.id,
+            title: r.title,
+            shared: r.shared,
+            items: parse_json(&r.items)?,
+            version: r.version,
+            archived: r.archived,
+            can_edit,
+        });
     }
     let people = if actor.jobs {
-        assignees(db).await?
+        assignee_options(db).await?
     } else {
-        json!([])
+        Vec::new()
     };
-    Ok(json!({"can_manage":actor.jobs,"items":items,"assignees":people,"templates":templates}))
+    serde_json::to_value(WorkTasksResponse {
+        can_manage: actor.jobs,
+        items,
+        assignees: people,
+        templates,
+    })
+    .map_err(|_| ReadError::Invalid)
 }
 async fn detail(
     db: &mut PgConnection,
@@ -200,14 +277,18 @@ async fn detail(
     closeout: bool,
 ) -> Result<Value, ReadError> {
     let r = dao::detail(db, &id, closeout).await?;
-    let allowed =
-        actor.jobs || actor.id == text(&r, "creator_id")? || actor.id == text(&r, "assignee_id")?;
-    let mut result = json!({"course_run_id":text(&r,"run_id")?,"title":text(&r,"title")?,"due_at":when(&r,"due_at")?,
- "time_zone":text(&r,"time_zone")?,"state":text(&r,"state")?,"version":r.try_get::<i32,_>("version")?,"can_update":allowed});
-    if !closeout {
-        result["description"] = json!(text(&r, "description")?);
-    }
-    Ok(result)
+    let allowed = actor.jobs || actor.id == r.creator_id || actor.id == r.assignee_id;
+    let result = WorkRelatedTaskDetail {
+        course_run_id: r.run_id,
+        title: r.title,
+        due_at: r.due_at.as_deref().map(instant).transpose()?,
+        time_zone: r.time_zone,
+        state: r.state,
+        version: r.version,
+        can_update: allowed,
+        description: if closeout { None } else { r.description },
+    };
+    serde_json::to_value(result).map_err(|_| ReadError::Invalid)
 }
 async fn directory(db: &mut PgConnection, id: String, presets: bool) -> Result<Value, ReadError> {
     use super::training::venues;
@@ -239,15 +320,21 @@ async fn drafts(db: &mut PgConnection, args: Drafts) -> Result<Value, ReadError>
     let rows = dao::drafts(db, args).await?;
     let mut list = Vec::with_capacity(rows.len());
     for r in rows {
-        let id = text(&r, "id")?;
-        let time = super::period::stamp(text(&r, "updated_at")?)?;
-        let data = optional(&r, "payload")?.map(parse_json).transpose()?;
+        let time = super::period::stamp(&r.updated_at)?;
+        let data = r.payload.as_deref().map(parse_json).transpose()?;
+        let id = r.id;
         list.push((
-                (std::cmp::Reverse(time), id.to_owned()),
-                json!({"id":id,"revision":r.try_get::<i32,_>("revision")?,
-                    "updated_at":super::period::utc(time),"title":optional(&r,"title")?.unwrap_or_default(),
-                    "state":text(&r,"state")?,"job_id":optional(&r,"job_id")?,"payload":data}),
-            ));
+            (std::cmp::Reverse(time), id.clone()),
+            json!({
+                "id": id,
+                "revision": r.revision,
+                "updated_at": super::period::utc(time),
+                "title": r.title.unwrap_or_default(),
+                "state": r.state,
+                "job_id": r.job_id,
+                "payload": data,
+            }),
+        ));
     }
     list.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(Value::Array(list.into_iter().map(|(_, v)| v).collect()))

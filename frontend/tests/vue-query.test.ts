@@ -544,4 +544,30 @@ describe('vue-query client and composables', () => {
     expect(second.value.value).toBeUndefined()
     expect(peekPortalQuery<{ title: string }>(expectedKey)).toBeUndefined()
   })
+
+  it('removes idle entries without aborting in-flight inactive fetches during invalidateDomainQueries', async () => {
+    const idleKey = portalDomainKey('actor-1', 'agenda:idle')
+    await fetchPortalQuery({ userId: 'actor-1', key: 'agenda:idle', ttlMs: 30_000 }, async () => 'stale')
+    expect(peekPortalQuery<string>(idleKey)).toBe('stale')
+
+    const inflight = deferred<string>()
+    let aborted = false
+    const promise = fetchPortalQuery(
+      { userId: 'actor-1', key: 'agenda:events', ttlMs: 30_000 },
+      async (signal) => {
+        signal.addEventListener('abort', () => {
+          aborted = true
+        })
+        return inflight.promise
+      },
+    )
+
+    invalidateDomainQueries('agenda')
+    expect(peekPortalQuery<string>(idleKey)).toBeUndefined()
+    expect(aborted).toBe(false)
+
+    inflight.resolve('fresh-events')
+    expect(await promise).toBe('fresh-events')
+    expect(aborted).toBe(false)
+  })
 })

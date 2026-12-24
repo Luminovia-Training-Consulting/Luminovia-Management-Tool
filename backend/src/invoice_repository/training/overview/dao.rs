@@ -3,7 +3,6 @@ use super::{PgConnection, ReadError, Timestamp, utc};
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use crate::invoice_repository::period::stamp;
 use sea_query::{Expr, ExprTrait, JoinType, Order, Query};
-use sqlx::Row;
 
 pub(super) struct Run {
     pub id: String,
@@ -12,30 +11,54 @@ pub(super) struct Run {
     pub name: Option<String>,
     pub zone: Option<String>,
 }
-type Card = (String, String, Option<String>);
-impl From<Card> for Run {
-    fn from((id, title, company): Card) -> Self {
+#[derive(sqlx::FromRow)]
+struct CardRow {
+    id: String,
+    title: String,
+    organisation_id: Option<String>,
+}
+#[derive(sqlx::FromRow)]
+struct DetailRow {
+    id: String,
+    title: String,
+    organisation_id: Option<String>,
+    organisation_name: Option<String>,
+    time_zone: String,
+}
+#[derive(sqlx::FromRow)]
+struct StartRow {
+    id: String,
+    starts_at: Option<String>,
+}
+impl From<CardRow> for Run {
+    fn from(row: CardRow) -> Self {
         Self {
-            id,
-            title,
-            company,
+            id: row.id,
+            title: row.title,
+            company: row.organisation_id,
             name: None,
             zone: None,
         }
     }
 }
 pub(super) async fn cards(db: &mut PgConnection, ids: &[String]) -> Result<Vec<Run>, ReadError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
     let (sql, values) = statement(
         Query::select()
-            .expr(text("id"))
-            .expr(Expr::col("title"))
-            .expr(text("organisation_id"))
+            .expr_as(text("id"), "id")
+            .column("title")
+            .expr_as(text("organisation_id"), "organisation_id")
             .from(("private", "readiness_runs"))
-            .and_where(uuid_set("id", ids)),
+            .and_where(uuid_set("id", ids))
+            .limit(super::super::LIMIT as u64),
     );
-    let rows = sqlx::query_as_with::<_, Card, _>(sql, values)
-        .fetch_all(db)
-        .await?;
+    let rows = super::super::bounded(
+        sqlx::query_as_with::<_, CardRow, _>(sql, values)
+            .fetch_all(db)
+            .await?,
+    )?;
     Ok(rows.into_iter().map(Run::from).collect())
 }
 pub(super) async fn next(
@@ -65,7 +88,7 @@ pub(super) async fn next(
             .and_where(visible_slots(cutoff.to_string()))
             .limit(1),
     );
-    let row = sqlx::query_as_with::<_, Card, _>(sql, args)
+    let row = sqlx::query_as_with::<_, CardRow, _>(sql, args)
         .fetch_optional(db)
         .await?;
     Ok(row.into_iter().map(Run::from).collect())
@@ -87,17 +110,18 @@ pub(super) async fn starts(
                 Expr::col(("s", "run_id")).equals(("r", "id")),
             )
             .and_where(visible_slots(utc(cutoff)))
-            .order_by(("r", "id"), Order::Asc),
+            .order_by(("r", "id"), Order::Asc)
+            .limit(super::super::LIMIT as u64),
     );
-    let mut rows = sqlx::query_with(sql, args).fetch(db);
+    let mut rows = sqlx::query_as_with::<_, StartRow, _>(sql, args).fetch(db);
+    let mut count = 0;
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let row = row?;
-        visit(
-            row.try_get("id")?,
-            row.try_get::<Option<&str>, _>("starts_at")?
-                .map(stamp)
-                .transpose()?,
-        );
+        if count == super::super::MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        visit(&row.id, row.starts_at.as_deref().map(stamp).transpose()?);
+        count += 1;
     }
     Ok(())
 }
@@ -120,30 +144,32 @@ pub(super) async fn details(db: &mut PgConnection, ids: &[String]) -> Result<Vec
     }
     let (sql, args) = statement(
         Query::select()
-            .expr(text("id"))
+            .expr_as(text("id"), "id")
             .column("title")
-            .expr(text("organisation_id"))
+            .expr_as(text("organisation_id"), "organisation_id")
             .columns(["organisation_name", "time_zone"])
             .from(("private", "readiness_runs"))
-            .and_where(uuid_set("id", ids)),
+            .and_where(uuid_set("id", ids))
+            .limit(super::super::LIMIT as u64),
     );
-    type Detail = (String, String, Option<String>, Option<String>, String);
-    let rows = sqlx::query_as_with::<_, Detail, _>(sql, args)
-        .fetch_all(db)
-        .await?;
+    let rows = super::super::bounded(
+        sqlx::query_as_with::<_, DetailRow, _>(sql, args)
+            .fetch_all(db)
+            .await?,
+    )?;
     // Reconstruct the requested order in Rust, preserving repeated IDs and
     // skipping entries that are no longer visible in this snapshot.
     let index: std::collections::HashMap<_, _> =
-        rows.iter().map(|row| (row.0.as_str(), row)).collect();
+        rows.iter().map(|row| (row.id.as_str(), row)).collect();
     Ok(ids
         .iter()
         .filter_map(|key| index.get(key.as_str()))
-        .map(|(id, title, company, name, zone)| Run {
-            id: id.clone(),
-            title: title.clone(),
-            company: company.clone(),
-            name: name.clone(),
-            zone: Some(zone.clone()),
+        .map(|row| Run {
+            id: row.id.clone(),
+            title: row.title.clone(),
+            company: row.organisation_id.clone(),
+            name: row.organisation_name.clone(),
+            zone: Some(row.time_zone.clone()),
         })
         .collect())
 }

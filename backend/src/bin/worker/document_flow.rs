@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use luminovia_backend::upload_policy::MAX_FILE_SIZE as MAX_STORED;
 const MAX_PDF: usize = 5 * 1024 * 1024;
@@ -263,11 +263,11 @@ fn digest(value: Option<&str>) -> bool {
 }
 
 fn error_response(status: u16, error: &str) -> Response {
-    (
+    luminovia_backend::problem::ApiError::from_slug(
         StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
-        axum::Json(json!({"error":error})),
+        error,
     )
-        .into_response()
+    .into_response()
 }
 
 fn file_response(bytes: Vec<u8>, mime: &str, filename: &str) -> Response {

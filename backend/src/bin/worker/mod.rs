@@ -88,11 +88,11 @@ mod branding_flow {
     ) -> Response {
         match publish(service, token, logo, version, content_type, body).await {
             Ok(data) => Json(data).into_response(),
-            Err((code, message)) => (
+            Err((code, message)) => luminovia_backend::problem::ApiError::from_slug(
                 StatusCode::from_u16(code).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
-                Json(json!({"error":message})),
+                message,
             )
-                .into_response(),
+            .into_response(),
         }
     }
 }
@@ -478,7 +478,7 @@ mod file_download_http {
         http::{HeaderValue, StatusCode, header},
         response::{IntoResponse, Response},
     };
-    use serde_json::{Value, json};
+    use serde_json::Value;
 
     pub(super) async fn handle(
         service: &Service,
@@ -531,7 +531,7 @@ mod file_download_http {
     }
 
     fn error(status: StatusCode, message: &str) -> Response {
-        (status, axum::Json(json!({"error":message}))).into_response()
+        luminovia_backend::problem::ApiError::from_slug(status, message).into_response()
     }
 }
 mod file_download_job;

@@ -110,18 +110,7 @@ function makeRpc(ctx: AdminContext | undefined, signal: AbortSignal): ScopedRpc 
   if (!client || !activeSession) return undefined
   const activePermissions = ctx?.permissions ?? permissions.value
   return (method, ...args) =>
-    (
-      scopedRpc as (
-        req: {
-          client: typeof client
-          session: typeof activeSession
-          permissions: readonly string[]
-          signal: AbortSignal
-        },
-        name: string,
-        payload?: unknown,
-      ) => Promise<unknown>
-    )({ client, session: activeSession, permissions: activePermissions, signal }, method, args[0])
+    scopedRpc({ client, session: activeSession, permissions: activePermissions, signal }, method, ...args)
 }
 
 function isOverdue(row: WorkTaskItem): boolean {
@@ -139,7 +128,7 @@ const visibleTasks = computed(() => {
     if (stateFilter.value !== 'all' && row.state !== stateFilter.value) return false
     if (onlyOverdue.value && !isOverdue(row)) return false
     if (!term) return true
-    return [row.title, row.description, row.display_name ?? '', row.kind ?? '']
+    return [row.title, row.description, row.assignee_name ?? row.display_name ?? '', row.kind ?? '']
       .join(' ')
       .toLocaleLowerCase('de')
       .includes(term)

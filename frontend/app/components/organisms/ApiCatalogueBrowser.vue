@@ -152,12 +152,29 @@ function setBodyDraft(operationId: string, value: string | undefined) {
   bodyDrafts[operationId] = value ?? ''
 }
 
+function isNullSchema(candidate: unknown): boolean {
+  if (!candidate || typeof candidate !== 'object') return false
+  return (candidate as Record<string, unknown>).type === 'null'
+}
+
 function buildSchemaSample(schema: unknown, depth = 0): unknown {
   if (!schema || typeof schema !== 'object' || depth > 3) return null
   const record = schema as Record<string, unknown>
   if ('example' in record && record.example !== undefined) return record.example
+  if ('const' in record && record.const !== undefined) return record.const
   if (Array.isArray(record.enum) && record.enum.length) return record.enum[0]
-  if (record.type === 'object' || (record.properties && typeof record.properties === 'object')) {
+  const union = Array.isArray(record.oneOf)
+    ? record.oneOf
+    : Array.isArray(record.anyOf)
+      ? record.anyOf
+      : undefined
+  if (union && union.length) {
+    const nonNull = union.find((branch) => !isNullSchema(branch))
+    if (nonNull !== undefined) return buildSchemaSample(nonNull, depth)
+    return null
+  }
+  const primaryType = Array.isArray(record.type) ? record.type.find((item) => item !== 'null') : record.type
+  if (primaryType === 'object' || (record.properties && typeof record.properties === 'object')) {
     const out: Record<string, unknown> = {}
     const propsObj =
       record.properties && typeof record.properties === 'object'
@@ -168,10 +185,10 @@ function buildSchemaSample(schema: unknown, depth = 0): unknown {
     }
     return out
   }
-  if (record.type === 'array') return [buildSchemaSample(record.items, depth + 1)]
-  if (record.type === 'integer' || record.type === 'number') return 0
-  if (record.type === 'boolean') return false
-  if (record.type === 'string') return ''
+  if (primaryType === 'array') return [buildSchemaSample(record.items, depth + 1)]
+  if (primaryType === 'integer' || primaryType === 'number') return 0
+  if (primaryType === 'boolean') return false
+  if (primaryType === 'string') return ''
   return null
 }
 

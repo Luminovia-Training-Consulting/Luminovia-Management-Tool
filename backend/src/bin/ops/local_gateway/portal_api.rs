@@ -1,16 +1,19 @@
 //! Native local handler for `/functions/v1/portal-api/v1/{operation}`.
 
 use super::{
-    GatewayState, bearer_token, empty_response, json_response, secure_headers, single_header,
+    GatewayState, bearer_token, empty_response, error_response, json_response, secure_headers,
+    single_header,
 };
 use axum::{
     body::{Body, Bytes},
     http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header},
+    response::IntoResponse,
 };
 use http_body_util::{BodyExt, Limited};
 use hyper::body::Incoming;
 use luminovia_backend::identifiers::is_uuid_lower;
 use luminovia_backend::portal_route::{self, ErrorCode, Outcome, validate_arguments};
+use luminovia_backend::problem::{ApiError, PROBLEM_JSON};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -19,16 +22,19 @@ const INPUT_LIMIT: usize = 1024 * 1024;
 const QUERY_LIMIT: usize = 16 * 1024;
 const ERROR_LIMIT: usize = 16 * 1024;
 
+fn rpc_error_response(status: StatusCode, code: &str, mut headers: HeaderMap) -> Response<Body> {
+    secure_headers(&mut headers, None);
+    ApiError::rpc(status, code, code)
+        .with_headers(headers)
+        .into_response()
+}
+
 pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Response<Body> {
     let mut headers = HeaderMap::new();
     let origin = match state.check_origin(request.headers(), false) {
         Ok(o) => o,
         Err(()) => {
-            return json_response(
-                StatusCode::FORBIDDEN,
-                &json!({"error": "origin_not_allowed"}),
-                headers,
-            );
+            return error_response(StatusCode::FORBIDDEN, "origin_not_allowed", headers);
         }
     };
     if let Some(ref o) = origin
@@ -76,34 +82,22 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
                 ErrorCode::BrowserOriginDenied => StatusCode::FORBIDDEN,
                 _ => StatusCode::NOT_FOUND,
             };
-            return json_response(status, &json!({"error": error.as_str()}), headers);
+            return error_response(status, error.as_str(), headers);
         }
     };
 
     let Some(bearer) = bearer_token(request.headers()).map(str::to_owned) else {
-        return json_response(
-            StatusCode::UNAUTHORIZED,
-            &json!({"error": "authentication_required"}),
-            headers,
-        );
+        return error_response(StatusCode::UNAUTHORIZED, "authentication_required", headers);
     };
 
     let token_cred = if route.token_kind.is_some() {
         let Some(cred) = parse_lvp_credential(&bearer) else {
-            return json_response(
-                StatusCode::UNAUTHORIZED,
-                &json!({"error": "authentication_required"}),
-                headers,
-            );
+            return error_response(StatusCode::UNAUTHORIZED, "authentication_required", headers);
         };
         Some(cred)
     } else {
         if bearer.starts_with("lvp_") {
-            return json_response(
-                StatusCode::UNAUTHORIZED,
-                &json!({"error": "authentication_required"}),
-                headers,
-            );
+            return error_response(StatusCode::UNAUTHORIZED, "authentication_required", headers);
         }
         None
     };
@@ -111,23 +105,15 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
     let (raw_body, fields) = match parse_arguments(request).await {
         Ok(pair) => pair,
         Err((status, err)) => {
-            return json_response(status, &json!({"error": err}), headers);
+            return error_response(status, err, headers);
         }
     };
     let Some(obj) = fields.as_object() else {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            &json!({"error": "invalid_request"}),
-            headers,
-        );
+        return error_response(StatusCode::BAD_REQUEST, "invalid_request", headers);
     };
     let operation = route.operation;
     if let Err(err) = validate_arguments(route, obj) {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            &json!({"error": err.as_str()}),
-            headers,
-        );
+        return error_response(StatusCode::BAD_REQUEST, err.as_str(), headers);
     }
 
     if let Some((id, digest)) = token_cred {
@@ -138,9 +124,9 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
             "p_input": fields,
         });
         let Ok((status, payload)) = state.service_rpc("use_account_api_token", &args).await else {
-            return json_response(
+            return error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
-                &json!({"error": "service_unavailable"}),
+                "service_unavailable",
                 headers,
             );
         };
@@ -155,11 +141,11 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
                     if s == StatusCode::TOO_MANY_REQUESTS {
                         headers.insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
                     }
-                    json_response(s, &json!({"code": c}), headers)
+                    rpc_error_response(s, c, headers)
                 }
-                None => json_response(
+                None => error_response(
                     StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
-                    &json!({"error": "upstream_unavailable"}),
+                    "upstream_unavailable",
                     headers,
                 ),
             };
@@ -170,17 +156,13 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
             .and_then(Value::as_str)
         {
             if !valid_code(code) {
-                return json_response(
-                    StatusCode::BAD_GATEWAY,
-                    &json!({"error": "upstream_unavailable"}),
-                    headers,
-                );
+                return error_response(StatusCode::BAD_GATEWAY, "upstream_unavailable", headers);
             }
             let out_status = error_status(code);
             if out_status == StatusCode::TOO_MANY_REQUESTS {
                 headers.insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
             }
-            return json_response(out_status, &json!({"code": code}), headers);
+            return rpc_error_response(out_status, code, headers);
         }
         return json_response(StatusCode::OK, &payload, headers);
     }
@@ -189,9 +171,9 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         match state.caller_rpc_raw(&bearer, operation, raw_body).await {
             Ok(r) => r,
             Err(_) => {
-                return json_response(
+                return error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    &json!({"error": "service_unavailable"}),
+                    "service_unavailable",
                     headers,
                 );
             }
@@ -204,13 +186,13 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.split(';').next())
-        .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"));
+        .is_some_and(|v| {
+            let media = v.trim();
+            media.eq_ignore_ascii_case("application/json")
+                || (!(200..300).contains(&status) && media.eq_ignore_ascii_case(PROBLEM_JSON))
+        });
     if !is_json {
-        return json_response(
-            StatusCode::BAD_GATEWAY,
-            &json!({"error": "upstream_unavailable"}),
-            headers,
-        );
+        return error_response(StatusCode::BAD_GATEWAY, "upstream_unavailable", headers);
     }
     if (200..300).contains(&status) {
         headers.insert(
@@ -223,11 +205,7 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         return resp;
     }
     if status == 401 {
-        return json_response(
-            StatusCode::UNAUTHORIZED,
-            &json!({"error": "authentication_required"}),
-            headers,
-        );
+        return error_response(StatusCode::UNAUTHORIZED, "authentication_required", headers);
     }
     let code = if bytes.len() <= ERROR_LIMIT {
         serde_json::from_slice::<Value>(&bytes)
@@ -242,11 +220,10 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
     } else {
         StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY)
     };
-    let body = match code {
-        Some(c) => json!({"code": c}),
-        None => json!({"error": "request_rejected"}),
-    };
-    json_response(out_status, &body, headers)
+    match code {
+        Some(c) => rpc_error_response(out_status, &c, headers),
+        None => error_response(out_status, "request_rejected", headers),
+    }
 }
 
 fn parse_lvp_credential(bearer: &str) -> Option<(String, String)> {

@@ -82,10 +82,20 @@ async fn smtp(
             }
         }
         let stream = last.ok_or(())?;
-        let connector = native_tls::TlsConnector::new().map_err(|_| ())?;
+        use rustls_platform_verifier::BuilderVerifierExt;
+        let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|_| ())?
+            .with_platform_verifier()
+            .map_err(|_| ())?
+            .with_no_client_auth();
+        let server_name =
+            rustls::pki_types::ServerName::try_from(host.to_owned()).map_err(|_| ())?;
         let tls = timeout(
             Duration::from_secs(12),
-            tokio_native_tls::TlsConnector::from(connector).connect(host, stream),
+            tokio_rustls::TlsConnector::from(std::sync::Arc::new(config))
+                .connect(server_name, stream),
         )
         .await
         .map_err(|_| ())?

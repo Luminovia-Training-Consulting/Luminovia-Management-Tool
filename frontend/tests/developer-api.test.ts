@@ -6,6 +6,7 @@ import ApiCatalogueBrowser from '../app/components/organisms/ApiCatalogueBrowser
 import {
   OpenApiLoadError,
   allowedExplorerRequest,
+  dereferenceOpenApiNode,
   executeExplorerRequest,
   listApiOperations,
   loadOpenApiDocument,
@@ -209,6 +210,90 @@ describe('developer-api helpers', () => {
       }),
     )
   })
+  it('dereferences local #/components/ $refs safely with cycle and prototype guards', () => {
+    const refDoc: OpenApiDocument = {
+      openapi: '3.1.0',
+      paths: {
+        '/rpc/nodes': {
+          post: {
+            tags: ['Graph'],
+            parameters: [
+              {
+                name: 'filter',
+                in: 'query',
+                schema: { $ref: '#/components/schemas/Tag~1Name' },
+              },
+            ],
+            requestBody: {
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/NodeInput' },
+                },
+              },
+            },
+            responses: {
+              '200': { $ref: '#/components/responses/NodeResponse' },
+              '400': {
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/__proto__' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          'Tag/Name': { type: 'string', description: 'Escaped pointer' },
+          Label: { type: 'string' },
+          NodeInput: {
+            type: 'object',
+            properties: {
+              primary: { $ref: '#/components/schemas/Label' },
+              secondary: { $ref: '#/components/schemas/Label' },
+              next: { $ref: '#/components/schemas/NodeInput' },
+            },
+          },
+        },
+        responses: {
+          NodeResponse: {
+            description: 'OK',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/NodeInput' },
+              },
+            },
+          },
+        },
+      },
+    }
+
+    const [op] = listApiOperations(refDoc)
+    expect(op?.parameters[0]?.schema).toEqual({ type: 'string', description: 'Escaped pointer' })
+    expect(op?.requestBody).toEqual({
+      content: {
+        'application/json': {
+          schema: {
+            type: 'object',
+            properties: {
+              primary: { type: 'string' },
+              secondary: { type: 'string' },
+              next: { $ref: '#/components/schemas/NodeInput' },
+            },
+          },
+        },
+      },
+    })
+    expect(op?.responses?.['200']).toMatchObject({ description: 'OK' })
+    expect(op?.responses?.['400']).toEqual({
+      content: { 'application/json': { schema: { $ref: '#/components/schemas/__proto__' } } },
+    })
+    expect(dereferenceOpenApiNode({ $ref: 'https://evil.example/schema.json' }, refDoc)).toEqual({
+      $ref: 'https://evil.example/schema.json',
+    })
+  })
 })
 
 describe('ApiCatalogueBrowser organism', () => {
@@ -275,6 +360,68 @@ describe('ApiCatalogueBrowser organism', () => {
         },
       ],
     ])
+    wrapper.unmount()
+  })
+
+  it('generates request body samples for OpenAPI 3.1 nullable unions and dereferenced schemas', async () => {
+    const unionDoc: OpenApiDocument = {
+      openapi: '3.1.0',
+      paths: {
+        '/rpc/sample': {
+          post: {
+            tags: ['Demo'],
+            requestBody: {
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Payload' },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          Payload: {
+            type: 'object',
+            properties: {
+              note: { oneOf: [{ type: 'string' }, { type: 'null' }] },
+              count: { anyOf: [{ type: 'integer' }, { type: 'null' }] },
+              active: { type: ['boolean', 'null'] },
+              nested: {
+                oneOf: [
+                  { type: 'null' },
+                  {
+                    type: 'object',
+                    properties: {
+                      label: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+                    },
+                  },
+                ],
+              },
+              version: { const: 'v1' },
+              emptyOnly: { oneOf: [{ type: 'null' }] },
+            },
+          },
+        },
+      },
+    }
+    const [op] = listApiOperations(unionDoc)
+    const wrapper = mount(ApiCatalogueBrowser, {
+      props: { operations: [op!], interactive: true },
+    })
+    await wrapper.get('button').trigger('click')
+    const sampleButton = wrapper.findAll('button').find((btn) => btn.text().includes('Beispiel generieren'))!
+    await sampleButton.trigger('click')
+    const value = (wrapper.get('form textarea').element as HTMLTextAreaElement).value
+    expect(JSON.parse(value)).toEqual({
+      note: '',
+      count: 0,
+      active: false,
+      nested: { label: '' },
+      version: 'v1',
+      emptyOnly: null,
+    })
     wrapper.unmount()
   })
 })

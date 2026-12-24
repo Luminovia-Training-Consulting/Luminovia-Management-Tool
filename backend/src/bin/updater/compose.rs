@@ -985,7 +985,7 @@ pub(super) async fn check_release_health(
     };
 
     let client = reqwest::Client::builder()
-        .use_native_tls()
+        .tls_backend_rustls()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(20))
@@ -1021,7 +1021,7 @@ pub(super) async fn check_release_health(
         api_base.as_str()
     };
     let rest_client = reqwest::Client::builder()
-        .use_native_tls()
+        .tls_backend_rustls()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(8))

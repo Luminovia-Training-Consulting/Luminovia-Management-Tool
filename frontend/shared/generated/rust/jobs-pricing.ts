@@ -29,11 +29,7 @@ export type ConfigureCompensationPolicyInput = {
   p_expected_version: number
 }
 
-export type InternalCoursePriceBreak = {
-  index: number
-  start: string
-  end: string
-}
+export type InternalCoursePriceBreak = { index: number; start: string; end: string }
 
 export type InternalCoursePriceChange = {
   job_id: string
@@ -109,10 +105,7 @@ export type SaveJobViewInput = {
   p_filters: JobViewFilters
 }
 
-export type RemoveJobViewInput = {
-  p_id: string
-  p_expected_version: number
-}
+export type RemoveJobViewInput = { p_id: string; p_expected_version: number }
 
 export type JobDiscoveryCursor = {
   id: string
@@ -140,22 +133,13 @@ export type JobBoardPageInput = {
   p_include_lecturers?: boolean
 }
 
-export type JobSourceMetadataInput = {
-  p_job_id: string
-  p_source_id: string
-}
+export type JobSourceMetadataInput = { p_job_id: string; p_source_id: string }
 
-export type JobDispatchOptionsInput = {
-  p_job_id: string
-  p_organisation_id: string
-}
+export type JobDispatchOptionsInput = { p_job_id: string; p_organisation_id: string }
 
 export type JobSubstitutionsInput = { p_job_id: string | null }
 
-export type SetJobWaitlistInput = {
-  p_job_id: string
-  p_join: boolean
-}
+export type SetJobWaitlistInput = { p_job_id: string; p_join: boolean }
 
 export type JobPublicationActionInput = {
   p_job_id: string
@@ -165,10 +149,7 @@ export type JobPublicationActionInput = {
   p_payload: JsonValue
 }
 
-export type JobCandidatesSearchInput = {
-  p_job_id: string
-  p_search?: string
-}
+export type JobCandidatesSearchInput = { p_job_id: string; p_search?: string }
 
 export type ApplyJobDirectEditInput = {
   p_job_id: string
@@ -189,10 +170,7 @@ export type AssignmentChangeCasesPageInput = {
 
 export type AssignmentChangesInput = { p_id: string | null }
 
-export type ChangeableAssignmentsForLinkInput = {
-  p_job_id: string | null
-  p_claim_id: string | null
-}
+export type ChangeableAssignmentsForLinkInput = { p_job_id: string | null; p_claim_id: string | null }
 
 export type SaveAssignmentChangeInput = {
   p_id: string | null
@@ -202,19 +180,11 @@ export type SaveAssignmentChangeInput = {
   p_expected_version: number
 }
 
-export type ClaimJobInput = {
-  p_job_id: string
-  p_idempotency_key: string
-  p_terms_version: number
-}
+export type ClaimJobInput = { p_job_id: string; p_idempotency_key: string; p_terms_version: number }
 
 export type AssignmentWithdrawalsInput = { p_job_id: string | null }
 
-export type CancelJobAssignmentInput = {
-  p_claim_id: string
-  p_reason: string | null
-  p_request_id: string
-}
+export type CancelJobAssignmentInput = { p_claim_id: string; p_reason: string | null; p_request_id: string }
 
 export type ReviewAssignmentWithdrawalInput = {
   p_withdrawal_id: string
@@ -235,45 +205,21 @@ export type AssignmentRemovalAppealsInput = {
   p_before_id: string | null
 }
 
-export type SubmitAssignmentRemovalAppealInput = {
-  p_claim_id: string
-  p_reason: string
-}
+export type SubmitAssignmentRemovalAppealInput = { p_claim_id: string; p_reason: string }
 
-export type ReviewAssignmentRemovalAppealInput = {
-  p_claim_id: string
-  p_reason: string
-  p_approve: boolean
-}
+export type ReviewAssignmentRemovalAppealInput = { p_claim_id: string; p_reason: string; p_approve: boolean }
 
-export type ReportAssignmentSickDayInput = {
-  p_claim_id: string
-  p_session_id: string
-  p_request_id: string
-}
+export type ReportAssignmentSickDayInput = { p_claim_id: string; p_session_id: string; p_request_id: string }
 
-export type DecideCompanyLecturerInput = {
-  p_claim_id: string
-  p_decision: string
-}
+export type DecideCompanyLecturerInput = { p_claim_id: string; p_decision: string }
 
 export type ReleaseCompanyRejectionInput = { p_claim: string }
 
-export type ResolveCompanyInvoiceRejectionInput = {
-  p_claim: string
-  p_note: string
-}
+export type ResolveCompanyInvoiceRejectionInput = { p_claim: string; p_note: string }
 
-export type JobReplacementCandidatesInput = {
-  p_claim_id: string
-  p_search?: string
-}
+export type JobReplacementCandidatesInput = { p_claim_id: string; p_search?: string }
 
-export type SubstitutionCandidatesInput = {
-  p_claim_id: string
-  p_search?: string
-  p_limit?: number
-}
+export type SubstitutionCandidatesInput = { p_claim_id: string; p_search?: string; p_limit?: number }
 
 export type ProposeJobSubstitutionInput = {
   p_claim_id: string
@@ -306,17 +252,9 @@ export type ClaimReplacementInput = {
   p_terms_version: number
 }
 
-export type CancelReplacementInput = {
-  p_offer_id: string
-  p_expected_version: number
-  p_request_id: string
-}
+export type CancelReplacementInput = { p_offer_id: string; p_expected_version: number; p_request_id: string }
 
-export type JobPickerCursor = {
-  at: string
-  id: string
-  fingerprint: string
-}
+export type JobPickerCursor = { at: string; id: string; fingerprint: string }
 
 export type JobPickerInput = {
   p_purpose: string
@@ -336,10 +274,7 @@ export type ManageJobOfferInput = {
 
 export type DuplicateCourseRunInput = { p_id: string }
 
-export type MyAssignmentFeesInput = {
-  p_actor: string
-  p_job_ids: Array<string>
-}
+export type MyAssignmentFeesInput = { p_actor: string; p_job_ids: Array<string> }
 
 export type LecturerMatchingPreferencesPayload = {
   delivery_formats: Array<string>
@@ -368,15 +303,9 @@ export type SaveJobMatchingRequirementsInput = {
   p_admin_override?: boolean
 }
 
-export type MyJobAllocationInput = {
-  p_actor: string
-  p_job_id: string
-}
+export type MyJobAllocationInput = { p_actor: string; p_job_id: string }
 
-export type AssignmentCaseRowsInput = {
-  p_actor: string
-  p_page?: number
-}
+export type AssignmentCaseRowsInput = { p_actor: string; p_page?: number }
 
 export type AssignmentChangeActionInput = {
   p_id: string
@@ -426,11 +355,7 @@ export type SaveJobBriefingInput = {
   p_payload: { [key in string]: string }
 }
 
-export type SaveJobDispatchInput = {
-  p_job_id: string
-  p_class_id: string | null
-  p_expected_version: number
-}
+export type SaveJobDispatchInput = { p_job_id: string; p_class_id: string | null; p_expected_version: number }
 
 export type CreateCapacityJobInput = {
   p_payload: JsonValue

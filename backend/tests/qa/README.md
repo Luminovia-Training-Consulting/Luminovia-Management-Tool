@@ -160,7 +160,7 @@ PORTAL_TEST_MODE=1 PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-<hex> \
 - Embedded JSON snapshots under `backend/src/contracts/`:
   - `ContractValidator::portal()` -> `portal-openapi.generated.json`
   - `ContractValidator::academy()` -> `academy-openapi.generated.json`
-  - `ContractValidator::accounts()` -> `accounts.json`
+  - `ContractValidator::accounts()` -> `accounts_openapi.rs`
   - `ContractValidator::zod()` -> `zod-schemas.generated.json`
 - Validator methods:
   - `.validate_rpc_request(name, &value)`, `.validate_rpc_response(name, status, &value)`

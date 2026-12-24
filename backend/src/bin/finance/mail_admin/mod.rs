@@ -269,6 +269,7 @@ use axum::{
 };
 use luminovia_backend::invoice_repository::identity_worker::MailCheck;
 use luminovia_backend::invoice_repository::{InvoiceRepository, PortalRequest, ReadError};
+use luminovia_backend::problem::ApiError;
 use request::Command;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -326,6 +327,7 @@ const DENIED: Failure = (StatusCode::FORBIDDEN, "permission_denied");
 async fn handle(
     State(admin): State<Arc<Admin>>,
     Extension(reader): Extension<InvoiceRepository>,
+    Extension(id): Extension<crate::RequestId>,
     method: Method,
     headers: HeaderMap,
     body: Bytes,
@@ -335,6 +337,7 @@ async fn handle(
         &method,
         &headers,
         &body,
+        id.0,
         async |bearer, command| admin.dispatch(&reader, bearer, command).await,
     )
     .await
@@ -345,19 +348,16 @@ async fn respond(
     method: &Method,
     headers: &HeaderMap,
     body: &[u8],
+    request_id: u64,
     dispatch: impl AsyncFnOnce(HeaderValue, Command) -> Result<Value, Failure>,
 ) -> Response {
     let mut origins = headers.get_all(header::ORIGIN).iter();
     let origin = origins.next();
     if origin.is_some_and(|value| value != allowed) || origins.next().is_some() {
-        return (
-            StatusCode::FORBIDDEN,
-            [
-                (header::CACHE_CONTROL, "no-store"),
-                (header::VARY, "Origin"),
-            ],
-            Json(json!({"error":"origin_not_allowed"})),
-        )
+        return ApiError::from_slug(StatusCode::FORBIDDEN, "origin_not_allowed")
+            .with_request_id(request_id)
+            .with_header(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))
+            .with_header(header::VARY, HeaderValue::from_static("Origin"))
             .into_response();
     }
     let mut response = if *method == Method::OPTIONS {
@@ -369,7 +369,9 @@ async fn respond(
         };
         match result {
             Ok(data) => Json(data).into_response(),
-            Err((status, error)) => (status, Json(json!({"error":error}))).into_response(),
+            Err((status, error)) => ApiError::from_slug(status, error)
+                .with_request_id(request_id)
+                .into_response(),
         }
     };
     let output = response.headers_mut();
@@ -575,31 +577,59 @@ mod tests {
                 &method,
                 headers,
                 br#"{"protocol":"smtp"}"#,
+                17,
                 async |_, _| panic!("unexpected dispatch"),
             )
             .await
+        };
+        let assert_problem = async |response: Response, status: StatusCode, slug: &str| {
+            assert_eq!(response.status(), status);
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                luminovia_backend::problem::PROBLEM_JSON
+            );
+            assert_eq!(response.headers()["x-request-id"], "17");
+            let bytes = axum::body::to_bytes(response.into_body(), 1024)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["status"], status.as_u16());
+            assert_eq!(body["detail"], slug);
+            assert_eq!(body["error"], slug);
+            assert_eq!(body["code"], slug);
+            assert_eq!(body["request_id"], 17);
+            assert_eq!(body["instance"], "urn:luminovia:request:17");
+            assert_eq!(
+                body["type"],
+                format!("urn:luminovia:problem:{}", slug.replace('_', "-"))
+            );
         };
         let reply = request(Method::OPTIONS, &headers).await;
         assert_eq!(reply.status(), StatusCode::NO_CONTENT);
         assert_eq!(reply.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], origin);
         assert_eq!(reply.headers()[header::CACHE_CONTROL], "no-store");
-        assert_eq!(
-            request(Method::GET, &headers).await.status(),
-            StatusCode::UNAUTHORIZED
-        );
+        assert_problem(
+            request(Method::GET, &headers).await,
+            StatusCode::UNAUTHORIZED,
+            "authentication_required",
+        )
+        .await;
         headers.insert(
             header::AUTHORIZATION,
             HeaderValue::from_static("Bearer 12345678901234567890"),
         );
-        assert_eq!(
-            request(Method::POST, &headers).await.status(),
-            StatusCode::BAD_REQUEST
-        );
+        assert_problem(
+            request(Method::POST, &headers).await,
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+        )
+        .await;
         let response = respond(
             &origin,
             &Method::GET,
             &headers,
             b"",
+            17,
             async |bearer, command| {
                 assert_eq!(command, Command::Status);
                 assert!(bearer.is_sensitive());
@@ -607,23 +637,25 @@ mod tests {
             },
         )
         .await;
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_problem(response, StatusCode::FORBIDDEN, "permission_denied").await;
         headers.append(header::ORIGIN, origin.clone());
-        assert_eq!(
-            request(Method::OPTIONS, &headers).await.status(),
-            StatusCode::FORBIDDEN
-        );
+        assert_problem(
+            request(Method::OPTIONS, &headers).await,
+            StatusCode::FORBIDDEN,
+            "origin_not_allowed",
+        )
+        .await;
         headers.insert(
             header::ORIGIN,
             HeaderValue::from_static("https://other.example.org"),
         );
         let reply = request(Method::GET, &headers).await;
-        assert_eq!(reply.status(), StatusCode::FORBIDDEN);
         assert!(
             !reply
                 .headers()
                 .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
         );
+        assert_problem(reply, StatusCode::FORBIDDEN, "origin_not_allowed").await;
     }
 }

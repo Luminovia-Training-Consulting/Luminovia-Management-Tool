@@ -133,6 +133,51 @@ fn progress(c: &Course, checks: &[Check]) -> Value {
     let done = applicable - checks.iter().filter(|x| x.pending()).count();
     json!({"id":c.id,"title":c.title,"percentage":(done*100+applicable/2)/applicable.max(1),"applicable_count":applicable,"completed_count":done})
 }
+pub(crate) async fn card_progress_map(
+    db: &mut PgConnection,
+    ids: &[String],
+    now: Timestamp,
+) -> Result<HashMap<String, Value>, ReadError> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut unique = Vec::with_capacity(ids.len());
+    let mut seen = HashSet::with_capacity(ids.len());
+    for raw in ids {
+        parse_uuid_bytes(raw).map_err(|_| ReadError::BadRequest)?;
+        let normalized = raw.to_ascii_lowercase();
+        if seen.insert(normalized.clone()) {
+            unique.push(normalized);
+        }
+    }
+    let mut rows = dao::cards(db, &unique).await?;
+    if rows.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut courses = HashMap::with_capacity(rows.len());
+    let mut found_ids = Vec::with_capacity(rows.len());
+    for r in &mut rows {
+        let id = std::mem::take(&mut r.id);
+        found_ids.push(id.clone());
+        courses.insert(
+            id.clone(),
+            Course::empty(id, std::mem::take(&mut r.title), r.company.take(), now),
+        );
+    }
+    schedules(db, &found_ids, &mut courses).await?;
+    let settings = readiness::load(db, &found_ids).await?;
+    let mut by_id = HashMap::with_capacity(found_ids.len());
+    for id in found_ids {
+        let Some(course) = courses.get(&id) else {
+            continue;
+        };
+        let Some(checks) = settings.get(&id) else {
+            continue;
+        };
+        by_id.insert(id, progress(course, &checks.evaluate(course, now)?));
+    }
+    Ok(by_id)
+}
 fn overview(
     c: &Course,
     settings: &Checks,

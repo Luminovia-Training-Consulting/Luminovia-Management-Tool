@@ -1,7 +1,6 @@
 //! Ported from `scripts/runtime-documentation.test.mjs`.
 
 use super::helpers::repo_root;
-use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -328,11 +327,8 @@ fn documentation_inventory_and_api_reference_match_contracts_and_frontend() {
         .collect()
     );
 
-    // Account HTTP facade table vs backend/src/contracts/accounts.json.
-    let accounts_json: Value = serde_json::from_slice(
-        &fs::read(root.join("backend/src/contracts/accounts.json")).expect("accounts.json"),
-    )
-    .expect("parse accounts.json");
+    // Account HTTP facade table vs luminovia_backend::accounts_openapi.
+    let accounts_json = luminovia_backend::accounts_openapi::document_value();
     let mut expected_routes = Vec::new();
     for (path, methods) in accounts_json["paths"].as_object().expect("paths object") {
         let stripped = path.strip_prefix("/v1").unwrap_or(path);

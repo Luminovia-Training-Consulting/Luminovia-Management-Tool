@@ -2,6 +2,12 @@ import { z } from 'zod'
 import { currencyCodes } from '../../shared/courses/currencies'
 import { exactCents } from '../../shared/finance/exact-money'
 import type { ScopedRpc } from './scoped-rpc'
+
+type CommissionRpc = {
+  (name: 'job_commission_report', args: { p_job_id: string }): Promise<unknown>
+  (name: 'commission_report_snapshot', args: { p_organisation_id: string | null }): Promise<unknown>
+}
+
 const amount = z
   .number()
   .refine((value) => exactCents(value) !== null)
@@ -28,7 +34,7 @@ const row = z.object({
 })
 export type CommissionRow = z.infer<typeof row>
 export async function readCommission(
-  rpc: ScopedRpc,
+  rpc: ScopedRpc | CommissionRpc,
   filter: { job: string } | { organisation: string | null },
 ): Promise<CommissionRow[]> {
   const data =

@@ -1,12 +1,12 @@
 import type { TemplateContext } from './template-library'
 import { sessionRequestRaw } from './order-request'
-import type { ScopedRpcArgTuple } from './scoped-rpc'
+import type { NativeRpcResult, ScopedRpcArgTuple } from './scoped-rpc'
 
-export function courseRpc<R extends string>(
+export function courseRpc<R extends string, T = NativeRpcResult<R>>(
   ctx: TemplateContext,
   name: R,
   ...rest: ScopedRpcArgTuple<R>
-): Promise<unknown>
+): Promise<T>
 export function courseRpc(
   { client, session, signal }: TemplateContext,
   name: string,

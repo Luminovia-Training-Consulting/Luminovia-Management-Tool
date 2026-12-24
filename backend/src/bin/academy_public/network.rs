@@ -6,7 +6,7 @@ use std::time::Duration;
 
 pub(super) fn client(host: &str, ip: IpAddr) -> Result<reqwest::Client, &'static str> {
     reqwest::Client::builder()
-        .use_native_tls()
+        .tls_backend_rustls()
         .no_proxy()
         .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none())

@@ -1,6 +1,6 @@
 use super::{PgConnection, Result};
-use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Order, Query, UpdateStatement};
+use crate::invoice_repository::builder::{auth_uid, statement, text, uuid};
+use sea_query::{Expr, ExprTrait, Order, Query, UpdateStatement};
 pub(super) async fn actor(db: &mut PgConnection) -> Result<Option<(String, bool, bool)>> {
     let (s, a) = statement(
         Query::select()
@@ -80,7 +80,7 @@ pub(super) async fn transfer(db: &mut PgConnection, key: &str, user: &str) -> Re
             .table(("private", "topics_write_transfer"))
             .value("owner_id", uuid(user))
             .and_where(Expr::col("id").eq(uuid(key)))
-            .and_where(Expr::col("owner_id").eq(Func::cust("auth.uid"))),
+            .and_where(Expr::col("owner_id").eq(auth_uid())),
     )
     .await
 }

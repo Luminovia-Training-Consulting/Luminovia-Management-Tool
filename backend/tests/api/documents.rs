@@ -49,6 +49,21 @@ fn resolve_origin(fallback: &str) -> String {
     fallback.to_owned()
 }
 
+fn assert_problem_body(body: &Value, expected_status: u16, expected_error: &str) {
+    assert_eq!(body["error"], expected_error);
+    assert_eq!(body["status"], expected_status);
+    assert!(
+        body["detail"].as_str().is_some_and(|d| !d.is_empty()),
+        "expected non-empty RFC 9457 detail in {body}"
+    );
+    assert!(
+        body["type"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("urn:luminovia:problem:")),
+        "expected RFC 9457 problem type in {body}"
+    );
+}
+
 async fn upload(
     actor: &TestActor,
     origin: &str,
@@ -740,13 +755,17 @@ async fn api_documents() {
             "Remove the isolated clean object while retaining its metadata",
         )?;
 
-        let (missing_status, _, missing_bytes) =
+        let (missing_status, missing_headers, missing_bytes) =
             download(&a, &origin, &material_id, Some(material_ver.clone())).await?;
         assert_eq!(missing_status, 404);
         assert_eq!(
-            serde_json::from_slice::<Value>(&missing_bytes)?,
-            json!({ "error": "file_not_found" })
+            missing_headers
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/problem+json")
         );
+        let missing_json: Value = serde_json::from_slice(&missing_bytes)?;
+        assert_problem_body(&missing_json, 404, "file_not_found");
         assert_eq!(
             download(&b, &origin, &material_id, Some(material_ver.clone()))
                 .await?
@@ -835,7 +854,7 @@ async fn api_documents() {
         )
         .await?;
         assert_eq!(empty.0, 413);
-        assert_eq!(empty.1, json!({ "error": "file_size" }));
+        assert_problem_body(&empty.1, 413, "file_size");
 
         let mut oversized_headers = test_actor_headers(&a, &origin)?;
         oversized_headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -844,7 +863,7 @@ async fn api_documents() {
             "id": doc_id,
             "padding": " ".repeat(4096),
         }))?;
-        let (oversized_status, _, oversized_bytes) = a
+        let (oversized_status, oversized_resp_headers, oversized_bytes) = a
             .client
             .request_raw(
                 Method::POST,
@@ -854,19 +873,27 @@ async fn api_documents() {
             )
             .await?;
         assert_eq!(oversized_status, 413);
+        assert_eq!(
+            oversized_resp_headers
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/problem+json")
+        );
         let oversized_json: Value = serde_json::from_slice(&oversized_bytes)?;
         portal_json_response("/functions/v1/files", oversized_status, &oversized_json)?;
-        assert_eq!(oversized_json, json!({ "error": "file_size" }));
+        assert_problem_body(&oversized_json, 413, "file_size");
 
         // A supplied version must be a UUID. Only an omitted version selects the current file.
         for version_id in [Value::Null, json!(""), json!(false)] {
-            let (inv_status, _, inv_bytes) =
+            let (inv_status, inv_headers, inv_bytes) =
                 download(&a, &origin, &doc_id, Some(version_id)).await?;
             assert_eq!(inv_status, 400);
             assert_eq!(
-                serde_json::from_slice::<Value>(&inv_bytes)?,
-                json!({ "error": "invalid_request" })
+                inv_headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+                Some("application/problem+json")
             );
+            let inv_json: Value = serde_json::from_slice(&inv_bytes)?;
+            assert_problem_body(&inv_json, 400, "invalid_request");
         }
 
         let replaced_bytes = b"New fictional immutable version.";
@@ -1094,7 +1121,7 @@ async fn api_documents() {
         )
         .await?;
         assert_eq!(rejected_pdf.0, 415, "{}", rejected_pdf.1);
-        assert_eq!(rejected_pdf.1, json!({ "error": "unsupported_type" }));
+        assert_problem_body(&rejected_pdf.1, 415, "unsupported_type");
 
         checked(
             a.client

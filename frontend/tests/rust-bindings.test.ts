@@ -5,12 +5,16 @@ import type {
   JsonValue,
   NativeRpcName,
   NativeRpcRequestMap,
+  NativeRpcResponseMap,
   PortalAccessInput,
   SaveMailConfigurationInput,
   SetCompanyLecturerBlockInput,
   SupportInboxInput,
   TaxonomyCatalogueInput,
   UpdateSupportTicketInput,
+  WorkTaskRecord,
+  WorkTasksPageInput,
+  WorkTasksResponse,
 } from '../shared/generated/rust'
 import type { InstallationCapabilities } from '../shared/generated/rust/portal'
 import { parseInstallation } from '../app/lib/installation'
@@ -18,11 +22,37 @@ import { mailPayload, type MailConfig, type MailDraft } from '../app/lib/admin-m
 import { courseRequest } from '../app/lib/course-library'
 import { expenseQuery } from '../app/lib/finance-expenses'
 import { enquiryInput } from '../app/lib/enquiry-desk'
-import type { NativeRpcArgs, ScopedRpcArgTuple } from '../app/lib/scoped-rpc'
+import type {
+  NativeRpcArgs,
+  NativeRpcResponseMap as ScopedRpcResponseMap,
+  NativeRpcResult,
+  ScopedRpc,
+  ScopedRpcArgTuple,
+} from '../app/lib/scoped-rpc'
 
 describe('generated ts-rs 12.0.1 Rust contracts', () => {
   it('aligns NativeRpcRequestMap and empty-struct normalization with scopedRpc', () => {
     expectTypeOf<NativeRpcName>().toEqualTypeOf<keyof NativeRpcRequestMap>()
+    expectTypeOf<ScopedRpcResponseMap>().toEqualTypeOf<NativeRpcResponseMap>()
+    expectTypeOf<keyof NativeRpcResponseMap>().toEqualTypeOf<NativeRpcName>()
+    expectTypeOf<NativeRpcResult<'unknown_postgrest_rpc'>>().toEqualTypeOf<unknown>()
+    expectTypeOf<NativeRpcResult<'work_tasks'>>().toEqualTypeOf<NativeRpcResponseMap['work_tasks']>()
+    expectTypeOf<NativeRpcResult<'work_tasks'>>().toEqualTypeOf<WorkTasksResponse>()
+    expectTypeOf<WorkTasksResponse['items']>().toEqualTypeOf<WorkTaskRecord[]>()
+    expectTypeOf<WorkTaskRecord>().toMatchTypeOf<{
+      id: string
+      title: string
+      assignee_id: string
+      assignee_name: string | null
+      source_room_id: string | null
+      version: number
+    }>()
+    type ExpectedScopedRpc = <R extends string>(
+      method: R,
+      ...args: ScopedRpcArgTuple<R>
+    ) => Promise<NativeRpcResult<R>>
+    expectTypeOf<ScopedRpc>().toEqualTypeOf<ExpectedScopedRpc>()
+    expectTypeOf<ScopedRpcArgTuple<'work_tasks'>>().toEqualTypeOf<[args: WorkTasksPageInput]>()
     expectTypeOf<NativeRpcArgs<'support_context'>>().toEqualTypeOf<Record<string, never>>()
     expectTypeOf<ScopedRpcArgTuple<'support_context'>>().toEqualTypeOf<[args?: Record<string, never>]>()
     expectTypeOf<NativeRpcArgs<'portal_access'>>().toEqualTypeOf<PortalAccessInput>()

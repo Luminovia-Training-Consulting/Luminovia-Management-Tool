@@ -45,6 +45,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import {
   calendarDate,
+  createCalendarBundleLoader,
   dayKey,
   deduplicateAgendaRows,
   filterAgenda,
@@ -246,6 +247,16 @@ function emptyMessage(courses: boolean) {
     ? 'Keine Kurstermine oder Veranstaltungen in diesem Zeitraum.'
     : 'Keine persönlichen Termine oder bestätigten Aufträge in diesem Zeitraum.'
 }
+let bundleLoader:
+  | { client: NonNullable<typeof client>; loader: ReturnType<typeof createCalendarBundleLoader> }
+  | undefined
+function getBundleLoader() {
+  if (!client) return undefined
+  if (!bundleLoader || bundleLoader.client !== client) {
+    bundleLoader = { client, loader: createCalendarBundleLoader(client) }
+  }
+  return bundleLoader.loader
+}
 function sourceLoader(
   actor: string,
   source: AgendaSourceName,
@@ -255,9 +266,15 @@ function sourceLoader(
   if (!client) return () => Promise.reject(new Error('denied'))
   switch (source) {
     case 'courses':
-      return (s) => courseRows(client, from, to, s)
+      return (s) => {
+        const firstPage = getBundleLoader()?.loadFirstPage(from, to, s)
+        return courseRows(client, from, to, s, firstPage ? { includeEvents: true, firstPage } : undefined)
+      }
     case 'events':
-      return (s) => eventRows(client, from, to, s)
+      return (s) => {
+        const bundledFirstPage = getBundleLoader()?.getInflight(from, to, s)
+        return eventRows(client, from, to, s, bundledFirstPage ? { bundledFirstPage } : undefined)
+      }
     case 'personal':
       return (s) => windowRows(client, actor, 'personal', from, to, s)
     case 'assignments':

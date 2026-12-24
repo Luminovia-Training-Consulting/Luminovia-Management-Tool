@@ -117,16 +117,72 @@ function hasTraversalOrUnsafePath(path: string): boolean {
   return false
 }
 
-function parseParameter(value: unknown): ApiParameter | null {
-  if (!isRecord(value)) return null
-  if (typeof value.name !== 'string' || !value.name.trim()) return null
-  if (typeof value.in !== 'string' || !value.in.trim()) return null
+function resolveLocalRef(ref: string, doc: OpenApiDocument): unknown {
+  if (!ref.startsWith('#/components/')) return undefined
+  const segments = ref.slice(2).split('/')
+  let current: unknown = doc
+  for (const rawSegment of segments) {
+    if (!isRecord(current)) return undefined
+    let segment: string
+    try {
+      segment = decodeURIComponent(rawSegment).replace(/~1/g, '/').replace(/~0/g, '~')
+    } catch {
+      return undefined
+    }
+    if (segment === '__proto__' || segment === 'constructor' || segment === 'prototype') {
+      return undefined
+    }
+    if (!Object.hasOwn(current, segment)) return undefined
+    current = current[segment]
+  }
+  return current
+}
+
+export function dereferenceOpenApiNode(
+  node: unknown,
+  doc: OpenApiDocument,
+  seen: ReadonlySet<string> = new Set(),
+): unknown {
+  if (Array.isArray(node)) {
+    return node.map((item) => dereferenceOpenApiNode(item, doc, seen))
+  }
+  if (!isRecord(node)) return node
+  if (typeof node.$ref === 'string' && node.$ref.startsWith('#/components/')) {
+    const ref = node.$ref
+    if (seen.has(ref)) return { $ref: ref }
+    const target = resolveLocalRef(ref, doc)
+    if (target === undefined) return node
+    const nextSeen = new Set(seen)
+    nextSeen.add(ref)
+    const resolved = dereferenceOpenApiNode(target, doc, nextSeen)
+    if (!isRecord(resolved)) return resolved
+    const siblingKeys = Object.keys(node).filter((key) => key !== '$ref')
+    if (!siblingKeys.length) return resolved
+    const siblings: Record<string, unknown> = {}
+    for (const key of siblingKeys) {
+      siblings[key] = dereferenceOpenApiNode(node[key], doc, seen)
+    }
+    return { ...resolved, ...siblings }
+  }
+  const output: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(node)) {
+    output[key] = dereferenceOpenApiNode(value, doc, seen)
+  }
+  return output
+}
+
+function parseParameter(value: unknown, doc: OpenApiDocument): ApiParameter | null {
+  const candidate =
+    isRecord(value) && typeof value.$ref === 'string' ? dereferenceOpenApiNode(value, doc) : value
+  if (!isRecord(candidate)) return null
+  if (typeof candidate.name !== 'string' || !candidate.name.trim()) return null
+  if (typeof candidate.in !== 'string' || !candidate.in.trim()) return null
   return {
-    name: value.name,
-    in: value.in,
-    ...(typeof value.required === 'boolean' ? { required: value.required } : {}),
-    ...(typeof value.description === 'string' ? { description: value.description } : {}),
-    ...('schema' in value ? { schema: value.schema } : {}),
+    name: candidate.name,
+    in: candidate.in,
+    ...(typeof candidate.required === 'boolean' ? { required: candidate.required } : {}),
+    ...(typeof candidate.description === 'string' ? { description: candidate.description } : {}),
+    ...('schema' in candidate ? { schema: dereferenceOpenApiNode(candidate.schema, doc) } : {}),
   }
 }
 
@@ -178,14 +234,18 @@ export function listApiOperations(doc: OpenApiDocument): ApiOperation[] {
   for (const [path, pathItem] of Object.entries(doc.paths)) {
     if (!isRecord(pathItem)) continue
     const sharedParams = Array.isArray(pathItem.parameters)
-      ? pathItem.parameters.map(parseParameter).filter((item): item is ApiParameter => item !== null)
+      ? pathItem.parameters
+          .map((item) => parseParameter(item, doc))
+          .filter((item): item is ApiParameter => item !== null)
       : []
     for (const method of HTTP_METHODS) {
       if (!Object.hasOwn(pathItem, method)) continue
       const entry = pathItem[method]
       if (!isRecord(entry)) continue
       const opParams = Array.isArray(entry.parameters)
-        ? entry.parameters.map(parseParameter).filter((item): item is ApiParameter => item !== null)
+        ? entry.parameters
+            .map((item) => parseParameter(item, doc))
+            .filter((item): item is ApiParameter => item !== null)
         : []
       const mergedParams = new Map<string, ApiParameter>()
       for (const param of [...sharedParams, ...opParams]) {
@@ -194,6 +254,9 @@ export function listApiOperations(doc: OpenApiDocument): ApiOperation[] {
       const tags = Array.isArray(entry.tags)
         ? entry.tags.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
         : []
+      const resolvedResponses = isRecord(entry.responses)
+        ? dereferenceOpenApiNode(entry.responses, doc)
+        : undefined
       operations.push({
         id: `${method}:${path}`,
         method,
@@ -202,8 +265,10 @@ export function listApiOperations(doc: OpenApiDocument): ApiOperation[] {
         summary: typeof entry.summary === 'string' ? entry.summary : '',
         description: typeof entry.description === 'string' ? entry.description : '',
         parameters: [...mergedParams.values()],
-        ...(entry.requestBody !== undefined ? { requestBody: entry.requestBody } : {}),
-        ...(isRecord(entry.responses) ? { responses: entry.responses } : {}),
+        ...(entry.requestBody !== undefined
+          ? { requestBody: dereferenceOpenApiNode(entry.requestBody, doc) }
+          : {}),
+        ...(isRecord(resolvedResponses) ? { responses: resolvedResponses } : {}),
       })
     }
   }

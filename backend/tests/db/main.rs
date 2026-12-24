@@ -246,6 +246,7 @@ mod profile_topic_visibility;
 mod profiles;
 mod qualification_passport;
 mod qualifications;
+mod query_plan_audit;
 mod readiness;
 mod replacement_directed_handover;
 mod replacements;

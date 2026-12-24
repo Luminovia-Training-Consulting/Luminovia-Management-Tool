@@ -1,6 +1,6 @@
 //! Native local handlers for `/functions/v1/company-integration*` and `/functions/v1/learning-lti/*`.
 
-use super::{GatewayState, json_response, single_header};
+use super::{GatewayState, error_response, json_response, single_header};
 use axum::{
     body::Body,
     http::{HeaderMap, HeaderValue, Request, Response, StatusCode, header},
@@ -24,11 +24,7 @@ pub async fn handle_company(
         path.strip_prefix(COMPANY_BASE),
         Some("" | "/participation" | "/enrolments")
     ) {
-        return json_response(
-            StatusCode::NOT_FOUND,
-            &json!({"error": "not_found"}),
-            HeaderMap::new(),
-        );
+        return error_response(StatusCode::NOT_FOUND, "not_found", HeaderMap::new());
     }
 
     let headers = request.headers();
@@ -105,9 +101,9 @@ pub async fn handle_company(
         ),
     };
     let Ok(val) = state.service_rpc_ok(rpc, &args).await else {
-        return json_response(
+        return error_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            &json!({"error": "integration_unavailable"}),
+            "integration_unavailable",
             HeaderMap::new(),
         );
     };
@@ -121,16 +117,16 @@ fn company_reply(data: Value) -> Response<Body> {
         .and_then(|n| StatusCode::from_u16(n).ok())
         .filter(|s| s.is_client_error() || s.is_server_error() || *s == StatusCode::OK);
     let Some(status) = status else {
-        return json_response(
+        return error_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            &json!({"error": "integration_unavailable"}),
+            "integration_unavailable",
             HeaderMap::new(),
         );
     };
     if !data["body"].is_object() {
-        return json_response(
+        return error_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            &json!({"error": "integration_unavailable"}),
+            "integration_unavailable",
             HeaderMap::new(),
         );
     }
@@ -144,9 +140,9 @@ fn company_reply(data: Value) -> Response<Body> {
                 headers.insert(header::ALLOW, HeaderValue::from_static("GET"));
             }
             _ => {
-                return json_response(
+                return error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    &json!({"error": "integration_unavailable"}),
+                    "integration_unavailable",
                     HeaderMap::new(),
                 );
             }
@@ -155,7 +151,13 @@ fn company_reply(data: Value) -> Response<Body> {
     if status == StatusCode::TOO_MANY_REQUESTS && data["retry_after"] == "60" {
         headers.insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
     }
-    let mut resp = json_response(status, &data["body"], headers);
+    let mut resp = if !status.is_success()
+        && let Some(err) = data["body"].get("error").and_then(Value::as_str)
+    {
+        error_response(status, err, headers)
+    } else {
+        json_response(status, &data["body"], headers)
+    };
     resp.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
@@ -178,18 +180,10 @@ pub async fn handle_lti(state: Arc<GatewayState>, request: Request<Incoming>) ->
             .trim()
             .to_ascii_lowercase();
         if ct != "application/x-www-form-urlencoded" {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                &json!({"error": "invalid_request"}),
-                HeaderMap::new(),
-            );
+            return error_response(StatusCode::BAD_REQUEST, "invalid_request", HeaderMap::new());
         }
         let Ok(collected) = Limited::new(request.into_body(), 12_288).collect().await else {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                &json!({"error": "invalid_request"}),
-                HeaderMap::new(),
-            );
+            return error_response(StatusCode::BAD_REQUEST, "invalid_request", HeaderMap::new());
         };
         let bytes = collected.to_bytes();
         let fields: Vec<(String, String)> = form_urlencoded::parse(&bytes).into_owned().collect();
@@ -207,48 +201,32 @@ pub async fn handle_lti(state: Arc<GatewayState>, request: Request<Incoming>) ->
             once("client_assertion"),
             once("scope"),
         ) else {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                &json!({"error": "invalid_request"}),
-                HeaderMap::new(),
-            );
+            return error_response(StatusCode::BAD_REQUEST, "invalid_request", HeaderMap::new());
         };
         let Some(plan) = launch_worker::project_protocol_value(
             "service_grant",
             &json!({"grant": grant, "assertion_type": assertion_type, "scope": raw_scope, "grades": true}),
         ) else {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                &json!({"error": "invalid_request"}),
-                HeaderMap::new(),
-            );
+            return error_response(StatusCode::BAD_REQUEST, "invalid_request", HeaderMap::new());
         };
         if let Some(err) = plan.get("error").and_then(Value::as_str) {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                &json!({"error": err}),
-                HeaderMap::new(),
-            );
+            return error_response(StatusCode::BAD_REQUEST, err, HeaderMap::new());
         }
         let _ = (assertion, plan, &state);
-        return json_response(
+        return error_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            &json!({"error": "lti_not_configured"}),
+            "lti_not_configured",
             HeaderMap::new(),
         );
     }
 
     if path == "/functions/v1/learning-lti" || path == "/functions/v1/learning-lti/jwks" {
-        return json_response(
+        return error_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            &json!({"error": "lti_not_configured"}),
+            "lti_not_configured",
             HeaderMap::new(),
         );
     }
 
-    json_response(
-        StatusCode::NOT_FOUND,
-        &json!({"error": "not_found"}),
-        HeaderMap::new(),
-    )
+    error_response(StatusCode::NOT_FOUND, "not_found", HeaderMap::new())
 }

@@ -1,6 +1,6 @@
 use super::super::Result;
 use crate::invoice_repository::builder::SelectFromChecked as _;
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::{auth_uid, statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Func, Order, Query};
 use sqlx::PgConnection;
 
@@ -131,7 +131,7 @@ pub(super) async fn invite(
         .take();
     let invitations = Query::select()
         .expr(uuid(room))
-        .expr(Func::cust("auth.uid"))
+        .expr(auth_uid())
         .column("invitee")
         .expr(Expr::Constant("pending".into()))
         .expr(
@@ -141,7 +141,7 @@ pub(super) async fn invite(
         )
         .expr(Expr::Constant(Option::<String>::None.into()))
         .from_subquery(selected, "selected")
-        .and_where(Expr::col("invitee").ne(Func::cust("auth.uid")))
+        .and_where(Expr::col("invitee").ne(auth_uid()))
         .take();
     let (sql, args) = statement(
         Query::insert()

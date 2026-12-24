@@ -2314,6 +2314,13 @@ fn reader_supports_board_page_include_lecturers(root: &Path) -> Result<bool, QaE
     Ok(src.contains("struct BoardPage") && src.contains("pub p_include_lecturers: Option<bool>"))
 }
 
+fn reader_supports_calendar_course_runs_include_events(root: &Path) -> Result<bool, QaError> {
+    let src = fs::read_to_string(
+        root.join("backend/src/invoice_repository/preferences/planner/schedule.rs"),
+    )?;
+    Ok(src.contains("struct Window") && src.contains("p_include_events: bool"))
+}
+
 async fn build_native_rpc_catalogue(
     db: &TestDatabase,
     references: &[RpcReference],
@@ -2670,6 +2677,9 @@ fn assert_rpc_argument_shapes(
         && reader_supports_archive_course_runs_admin_override(root)?;
     let board_page_include_lecturers_supported = reader_routes.contains("job_board_page")
         && reader_supports_board_page_include_lecturers(root)?;
+    let calendar_course_runs_include_events_supported = reader_routes
+        .contains("calendar_course_runs")
+        && reader_supports_calendar_course_runs_include_events(root)?;
     for reference in references {
         let Some(entry) = entries.get(&reference.name) else {
             assert!(
@@ -2794,7 +2804,18 @@ fn assert_rpc_argument_shapes(
                                 | "p_confirmed_only"
                                 | "p_include_lecturers"
                         )
-                    }));
+                    }))
+                || (calendar_course_runs_include_events_supported
+                    && reference.name == "calendar_course_runs"
+                    && shape.possible.iter().all(|k| {
+                        matches!(
+                            k.as_str(),
+                            "p_from" | "p_to" | "p_after_id" | "p_include_events"
+                        )
+                    })
+                    && ["p_from", "p_to"]
+                        .iter()
+                        .all(|req| shape.required.iter().any(|s| s == req)));
             assert!(
                 matches_sql || matches_reader_projection,
                 "{}:{} cannot call {} with these RPC arguments: {}",

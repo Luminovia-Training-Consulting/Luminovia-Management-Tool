@@ -14,6 +14,7 @@ import {
   coursePageSize,
   courseRequest,
   courseFacetOptions,
+  extractBundledReadiness,
   filterCourses,
   indexCourse,
   sortCourses,
@@ -288,9 +289,20 @@ async function loadFacets(force = false) {
 async function loadReadiness(pageRows: CourseSummary[], force = false) {
   if (!portal || !props.actor || !session.value) return
   const actor = props.actor
-  const missing = pageRows
-    .filter((row) => !row.archived_at && (force || !readinessByRun.value.has(row.id)))
-    .map((row) => row.id)
+  const { bundled, clearedIds, missingIds } = extractBundledReadiness(pageRows)
+  if (bundled.size > 0 || clearedIds.length > 0) {
+    const next = new Map(readinessByRun.value)
+    let changed = false
+    for (const [id, item] of bundled) {
+      next.set(id, item)
+      changed = true
+    }
+    for (const id of clearedIds) {
+      if (next.delete(id)) changed = true
+    }
+    if (changed) readinessByRun.value = next
+  }
+  const missing = missingIds.filter((id) => force || !readinessByRun.value.has(id))
   if (!missing.length) return
   readinessRequest ??= new AbortController()
   const controller = readinessRequest
@@ -356,7 +368,7 @@ async function load(append = false, force = false) {
     selectedCompanyId.value || selectedLecturerId.value || debouncedSearch.value,
   )
   const args = {
-    ...courseRequest(actor, cursor, true),
+    ...courseRequest(actor, cursor, true, true),
     company: selectedCompanyId.value,
     ...(selectedLecturerId.value ? { lecturer: selectedLecturerId.value } : {}),
     ...(debouncedSearch.value ? { search: debouncedSearch.value } : {}),

@@ -89,16 +89,9 @@ export type ClearAcademyBrandAssetInput = { p_expected_version: number | null }
 
 export type CourseLtiToolsInput = { p_run_id: string }
 
-export type CourseLtiAgsGradesInput = {
-  p_registration_id: string
-  p_after: JsonValue
-  p_limit: number
-}
+export type CourseLtiAgsGradesInput = { p_registration_id: string; p_after: JsonValue; p_limit: number }
 
-export type LtiDeepLinkReviewInput = {
-  p_id: string
-  p_action: string
-}
+export type LtiDeepLinkReviewInput = { p_id: string; p_action: string }
 
 export type SaveCourseLtiToolInput = {
   p_id: string
@@ -131,11 +124,7 @@ export type ConfigureCourseLtiDeepLinkInput = {
   p_selector_uri: JsonValue
 }
 
-export type CourseXapiStatementsInput = {
-  p_run_id: string
-  p_from: string
-  p_until: string
-}
+export type CourseXapiStatementsInput = { p_run_id: string; p_from: string; p_until: string }
 
 export type CompanyIntegrationKeysInput = { p_organisation_id: string }
 
@@ -156,10 +145,7 @@ export type IssueScopedCompanyIntegrationKeyInput = {
   p_expected_version: number | null
 }
 
-export type RevokeCompanyIntegrationKeyInput = {
-  p_id: string
-  p_expected_version: number
-}
+export type RevokeCompanyIntegrationKeyInput = { p_id: string; p_expected_version: number }
 
 export type CompanyCourseWebhookListInput = { p_organisation: string }
 
@@ -176,9 +162,6 @@ export type CompanyAccountingWebhookSubscribeInput = {
   p_destination: string
 }
 
-export type CompanyCourseWebhookRevokeInput = {
-  p_organisation: string
-  p_subscription: string
-}
+export type CompanyCourseWebhookRevokeInput = { p_organisation: string; p_subscription: string }
 
 export type AcademySaveAppearanceInput = { p_patch: JsonValue }

@@ -107,17 +107,17 @@ pub(super) async fn handle(
     match process(service, token, query, content_type, body, &mut document).await {
         Ok(doc) => Json(json!({"document":doc})).into_response(),
         Err((status, reason)) => {
-            let mut out = json!({"error":reason});
-            if matches!(reason, "scan_rejected" | "scanner_unavailable")
-                && let Some(id) = document
-            {
-                out["document_id"] = id;
-            }
-            (
+            let doc_id = if matches!(reason, "scan_rejected" | "scanner_unavailable") {
+                document.as_deref()
+            } else {
+                None
+            };
+            luminovia_backend::problem::ApiError::from_slug(
                 StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
-                Json(out),
+                reason,
             )
-                .into_response()
+            .with_document_id(doc_id)
+            .into_response()
         }
     }
 }
@@ -127,7 +127,7 @@ async fn process(
     query: &str,
     content_type: &str,
     body: Incoming,
-    document: &mut Option<Value>,
+    document: &mut Option<String>,
 ) -> Result<Value, Failure> {
     // Bound active uploads while queueing brief bursts instead of instant 429.
     static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
@@ -211,7 +211,7 @@ async fn process(
     if reserve["digest"] == true && path != format!("{actor}/{doc}/{version}") {
         return Err(FAILED);
     }
-    *document = Some(json!(doc));
+    *document = Some(doc.to_owned());
     let item = Version {
         service,
         token,

@@ -11,6 +11,9 @@ pub(crate) struct Window {
     p_to: String,
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_after_id: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    p_include_events: bool,
 }
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -23,90 +26,94 @@ pub(crate) struct Metadata {
     p_job_ids: Vec<String>,
 }
 use super::course_dao::PAGE;
-fn topic(r: &PgRow) -> Result<Value> {
-    Ok(
-        json!({"id":text(r,"topic_id")?,"label_de":text(r,"label_de")?,"label_en":text(r,"label_en")?}),
-    )
-}
 pub(in super::super) async fn courses(db: &mut PgConnection, w: Window) -> Result<Value> {
     let (start, end) = range(&w.p_from, &w.p_to)?;
     let after = w.p_after_id.as_deref().map(key).transpose()?;
+    let include_events = w.p_include_events && w.p_after_id.is_none();
     let rows = course_dao::runs_with_slots(db, &start, &end, after.as_deref()).await?;
-    if rows.is_empty() {
-        return Ok(json!({"items":[],"next_after":null}));
-    }
-    let mut runs = Vec::<&PgRow>::new();
-    let mut ids = Vec::<&str>::new();
-    let mut templates = BTreeSet::new();
-    let mut slots = BTreeMap::<&str, Vec<Value>>::new();
-    let mut more = false;
-    for row in &rows {
-        let id = text(row, "id")?;
-        if ids.last().copied() != Some(id) {
-            if runs.len() == PAGE {
-                more = true;
-                break;
+    let mut payload = if rows.is_empty() {
+        json!({"items":[],"next_after":null})
+    } else {
+        let mut runs = Vec::<&course_dao::RunSlotRow>::new();
+        let mut ids = Vec::<&str>::new();
+        let mut templates = BTreeSet::new();
+        let mut slots = BTreeMap::<&str, Vec<Value>>::new();
+        let mut more = false;
+        for row in &rows {
+            let id = row.id.as_str();
+            if ids.last().copied() != Some(id) {
+                if runs.len() == PAGE {
+                    more = true;
+                    break;
+                }
+                runs.push(row);
+                ids.push(id);
+                if row.title.is_some() {
+                    templates.insert(row.template_id.as_str());
+                }
             }
-            runs.push(row);
-            ids.push(id);
-            if row.try_get::<Option<&str>, _>("title")?.is_some() {
-                templates.insert(text(row, "template_id")?);
-            }
-        }
-        slots.entry(id).or_default().push(json!({
-            "id": text(row, "slot_id")?,
-            "starts_at": date(row, "starts_at")?,
-            "ends_at": date(row, "ends_at")?,
-        }));
-    }
-    let cursor = if more { ids.last().copied() } else { None };
-    let mut topics = BTreeMap::<String, Vec<Value>>::new();
-    if !templates.is_empty() {
-        for row in
-            course_dao::template_topics(db, &templates.into_iter().collect::<Vec<_>>()).await?
-        {
-            let entry = if row.try_get::<Option<&str>, _>("topic_id")?.is_some() {
-                topic(&row)?
-            } else {
-                Value::Null
-            };
-            topics
-                .entry(row.try_get("template_id")?)
-                .or_default()
-                .push(json!({"topics":entry}));
-        }
-    }
-    let mut lecturers = BTreeMap::<String, Vec<Value>>::new();
-    for row in course_dao::course_lecturers(db, &ids).await? {
-        lecturers
-            .entry(row.try_get("course_run_id")?)
-            .or_default()
-            .push(json!({
-                "id": text(&row, "lecturer_id")?,
-                "display_name": row.try_get::<Option<&str>, _>("display_name")?.unwrap_or_default(),
+            slots.entry(id).or_default().push(json!({
+                "id": row.slot_id,
+                "starts_at": instant(&row.starts_at)?,
+                "ends_at": instant(&row.ends_at)?,
             }));
+        }
+        let cursor = if more { ids.last().copied() } else { None };
+        let mut topics = BTreeMap::<String, Vec<Value>>::new();
+        if !templates.is_empty() {
+            for row in
+                course_dao::template_topics(db, &templates.into_iter().collect::<Vec<_>>()).await?
+            {
+                let entry = if let Some(topic_id) = row.topic_id {
+                    json!({
+                        "id": topic_id,
+                        "label_de": row.label_de.ok_or(INVALID)?,
+                        "label_en": row.label_en.ok_or(INVALID)?,
+                    })
+                } else {
+                    Value::Null
+                };
+                topics
+                    .entry(row.template_id)
+                    .or_default()
+                    .push(json!({"topics":entry}));
+            }
+        }
+        let mut lecturers = BTreeMap::<String, Vec<Value>>::new();
+        for row in course_dao::course_lecturers(db, &ids).await? {
+            lecturers.entry(row.course_run_id).or_default().push(json!({
+                "id": row.lecturer_id,
+                "display_name": row.display_name.unwrap_or_default(),
+            }));
+        }
+        let mut items = Vec::with_capacity(runs.len());
+        for r in runs {
+            let id = r.id.as_str();
+            let template = r.template_id.as_str();
+            let course = r.title.as_deref().map(|title| {
+                json!({
+                    "title": title,
+                    "course_template_topics": topics.get(template).map_or(&[][..], Vec::as_slice),
+                })
+            });
+            let organisation = r.name.as_deref().map(|name| json!({"name":name}));
+            items.push(json!({
+                "id": id,
+                "template_id": template,
+                "organisation_id": r.organisation_id,
+                "time_zone": r.time_zone,
+                "course_sessions": slots.remove(id).ok_or(INVALID)?,
+                "course_templates": course,
+                "organisations": organisation,
+                "lecturers": lecturers.remove(id).unwrap_or_default(),
+            }));
+        }
+        json!({"items":items,"next_after":cursor})
+    };
+    if include_events {
+        payload["events"] = super::global::published(db, start, end).await?;
     }
-    let mut items = Vec::with_capacity(runs.len());
-    for r in runs {
-        let id = text(r, "id")?;
-        let template = text(r, "template_id")?;
-        let course=r.try_get::<Option<&str>,_>("title")?.map(|title|
- json!({"title":title,"course_template_topics":topics.get(template).map_or(&[][..],Vec::as_slice)}));
-        let organisation = r
-            .try_get::<Option<&str>, _>("name")?
-            .map(|name| json!({"name":name}));
-        items.push(json!({
-            "id": id,
-            "template_id": template,
-            "organisation_id": r.try_get::<Option<&str>, _>("organisation_id")?,
-            "time_zone": text(r, "time_zone")?,
-            "course_sessions": slots.remove(id).ok_or(INVALID)?,
-            "course_templates": course,
-            "organisations": organisation,
-            "lecturers": lecturers.remove(id).unwrap_or_default(),
-        }));
-    }
-    Ok(json!({"items":items,"next_after":cursor}))
+    Ok(payload)
 }
 pub(in super::super) async fn metadata(db: &mut PgConnection, m: Metadata) -> Result<Value> {
     if m.p_job_ids.len() > 1000 {
@@ -126,20 +133,28 @@ pub(in super::super) async fn metadata(db: &mut PgConnection, m: Metadata) -> Re
     let mut topics = BTreeMap::<String, Vec<Value>>::new();
     if !rows.is_empty() {
         for r in course_dao::job_topics(db, &ids).await? {
-            topics.entry(r.try_get("id")?).or_default().push(topic(&r)?);
+            topics.entry(r.id).or_default().push(json!({
+                "id": r.topic_id,
+                "label_de": r.label_de,
+                "label_en": r.label_en,
+            }));
         }
     }
     let mut items = Vec::with_capacity(rows.len());
     for r in rows {
-        let id = text(&r, "id")?;
         let organisation_name = r
-            .try_get::<Option<&str>, _>("organisation_name")?
-            .or(r.try_get::<Option<&str>, _>("customer_name_fallback")?)
+            .organisation_name
+            .or(r.customer_name_fallback)
             .unwrap_or_default();
-        items.push(json!({"id":id,"title":text(&r,"title")?,"course_run_id":r.try_get::<Option<&str>,_>("course_run_id")?,
- "organisation_id":r.try_get::<Option<&str>,_>("organisation_id")?,
- "organisation_name":organisation_name,
- "topics":topics.remove(id).unwrap_or_default()}));
+        let row_topics = topics.remove(&r.id).unwrap_or_default();
+        items.push(json!({
+            "id": r.id,
+            "title": r.title,
+            "course_run_id": r.course_run_id,
+            "organisation_id": r.organisation_id,
+            "organisation_name": organisation_name,
+            "topics": row_topics,
+        }));
     }
     Ok(Value::Array(items))
 }
