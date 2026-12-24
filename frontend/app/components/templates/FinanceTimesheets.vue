@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { DateTime } from 'luxon'
 import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { Clock, History, Plus } from 'lucide-vue-next'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -15,6 +17,7 @@ import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { saveBlob } from '~/lib/document-download'
 import { deCollator, formatDateTimeDe } from '~/lib/format-cache'
 import type { FinanceMode } from '~/lib/finance'
 import type { RequestContext } from '~/lib/scoped-rpc'
@@ -32,6 +35,7 @@ import {
   timesheetError,
   timesheetSavePayloadSchema,
   timesheetStateLabels,
+  timesheetStates,
   toLocalDatetimeInput,
   type Timesheet,
   type TimesheetAction,
@@ -59,12 +63,10 @@ const notice = ref('')
 const errorText = ref('')
 const loadedOnce = ref(false)
 
+const search = ref('')
+const stateFilter = ref<'' | TimesheetState>('')
 const selectedIds = shallowRef<string[]>([])
 const selectedSet = computed(() => new Set(selectedIds.value))
-const reviewableItems = computed(() =>
-  canReview.value ? items.value.filter((item) => item.state === 'submitted') : [],
-)
-const selectedItems = computed(() => reviewableItems.value.filter((item) => selectedSet.value.has(item.id)))
 const editableSessions = computed(() => sessions.value.filter((slot) => slot.editable))
 const periodValid = computed(() => isValidTimesheetPeriod(period.from, period.until))
 
@@ -75,6 +77,74 @@ const sortedItems = computed(() =>
     return deCollator.compare(a.title, b.title)
   }),
 )
+
+const stateCounts = computed(() => {
+  const counts: Record<TimesheetState, number> = {
+    draft: 0,
+    submitted: 0,
+    approved: 0,
+    rejected: 0,
+  }
+  for (const item of sortedItems.value) counts[item.state]++
+  return counts
+})
+
+const filteredItems = computed(() => {
+  const term = search.value.trim().toLocaleLowerCase('de')
+  return sortedItems.value.filter((item) => {
+    if (stateFilter.value && item.state !== stateFilter.value) return false
+    if (!term) return true
+    return [item.title, item.lecturer_name, item.note, item.review_note, timesheetStateLabels[item.state]]
+      .join(' ')
+      .toLocaleLowerCase('de')
+      .includes(term)
+  })
+})
+
+const selectedItems = computed(() => filteredItems.value.filter((item) => selectedSet.value.has(item.id)))
+const selectedDraftItems = computed(() =>
+  selectedItems.value.filter((item) => item.lecturer_id === actorId.value && item.state === 'draft'),
+)
+const selectedSubmittedItems = computed(() =>
+  canReview.value ? selectedItems.value.filter((item) => item.state === 'submitted') : [],
+)
+const selectedApprovedItems = computed(() =>
+  canReview.value ? selectedItems.value.filter((item) => item.state === 'approved') : [],
+)
+const summarySourceItems = computed(() =>
+  selectedItems.value.length ? selectedItems.value : filteredItems.value,
+)
+const summaryMinutes = computed(() => {
+  let net = 0
+  let pause = 0
+  for (const item of summarySourceItems.value) {
+    net += item.minutes
+    pause += item.break_minutes
+  }
+  return { net, pause, selected: selectedItems.value.length > 0 }
+})
+
+function applyPeriodPreset(preset: 'this_month' | 'last_month' | 'last_30' | 'last_90') {
+  const local = DateTime.local().startOf('day')
+  if (preset === 'this_month') {
+    const start = local.startOf('month')
+    period.from = start.toISODate()!
+    period.until = start.plus({ months: 1 }).toISODate()!
+  } else if (preset === 'last_month') {
+    const until = local.startOf('month')
+    period.from = until.minus({ months: 1 }).toISODate()!
+    period.until = until.toISODate()!
+  } else if (preset === 'last_30') {
+    const until = local.plus({ days: 1 })
+    period.from = until.minus({ days: 30 }).toISODate()!
+    period.until = until.toISODate()!
+  } else {
+    const until = local.plus({ days: 1 })
+    period.from = until.minus({ days: 90 }).toISODate()!
+    period.until = until.toISODate()!
+  }
+  void load()
+}
 
 const editorOpen = ref(false)
 const editorError = ref('')
@@ -191,8 +261,8 @@ function toggleSelection(id: string, checked: boolean) {
   selectedIds.value = [...next]
 }
 
-function selectAllReviewable() {
-  selectedIds.value = reviewableItems.value.map((item) => item.id)
+function selectAllFiltered() {
+  selectedIds.value = filteredItems.value.map((item) => item.id)
 }
 
 function clearSelection() {
@@ -391,9 +461,24 @@ async function openHistory(item: Timesheet) {
 }
 
 function exportCsv() {
-  if (!sortedItems.value.length) return
-  exportTimesheetsCsv(sortedItems.value, applied.value.from, applied.value.until)
+  const targets = selectedItems.value.length ? selectedItems.value : filteredItems.value
+  if (!targets.length) return
+  exportTimesheetsCsv(targets, applied.value.from, applied.value.until)
 }
+
+function exportJson() {
+  const targets = selectedItems.value.length ? selectedItems.value : filteredItems.value
+  if (!targets.length) return
+  saveBlob(
+    new Blob([JSON.stringify(targets, null, 2)], { type: 'application/json;charset=utf-8' }),
+    `luminovia-stundennachweise-${applied.value.from}-${applied.value.until}.json`,
+  )
+}
+
+watch(filteredItems, (next) => {
+  const valid = new Set(next.map((item) => item.id))
+  selectedIds.value = selectedIds.value.filter((id) => valid.has(id))
+})
 
 watch(
   () => props.mode,
@@ -426,10 +511,56 @@ onMounted(() => {
           >
             <Plus aria-hidden="true" />Stunden erfassen
           </Button>
-          <ExportButton format="csv" :disabled="!sortedItems.length || busy" @click="exportCsv">
-            CSV exportieren
+          <ExportButton format="csv" :disabled="!filteredItems.length || busy" @click="exportCsv">
+            {{ selectedItems.length ? `CSV exportieren (${selectedItems.length})` : 'CSV exportieren' }}
+          </ExportButton>
+          <ExportButton format="json" :disabled="!filteredItems.length || busy" @click="exportJson">
+            {{ selectedItems.length ? `JSON exportieren (${selectedItems.length})` : 'JSON exportieren' }}
           </ExportButton>
         </div>
+      </div>
+
+      <div class="flex flex-wrap gap-1.5" role="group" aria-label="Zeitraum-Schnellauswahl">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="loading || busy"
+          @click="applyPeriodPreset('this_month')"
+        >
+          Diesen Monat
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="loading || busy"
+          @click="applyPeriodPreset('last_month')"
+        >
+          Letzten Monat
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="loading || busy"
+          @click="applyPeriodPreset('last_30')"
+        >
+          Letzte 30 Tage
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="loading || busy"
+          @click="applyPeriodPreset('last_90')"
+        >
+          Letzte 90 Tage
+        </Button>
       </div>
 
       <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="load()">
@@ -488,52 +619,117 @@ onMounted(() => {
         </ul>
       </Card>
 
-      <div
-        v-if="canReview && reviewableItems.length"
-        class="flex flex-wrap items-center gap-2 rounded-2xl border border-hairline/80 bg-surface-muted/40 p-3 text-sm"
-      >
-        <Badge variant="outline" class="tabular-nums">{{ selectedItems.length }} ausgewählt</Badge>
-        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="selectAllReviewable">
-          Alle eingereichten auswählen ({{ reviewableItems.length }})
-        </Button>
-        <Button v-if="selectedItems.length" size="sm" variant="ghost" shape="pill" @click="clearSelection">
-          Auswahl aufheben
-        </Button>
-        <Button
-          v-if="selectedItems.length"
-          size="sm"
-          shape="pill"
-          :disabled="busy"
-          @click="runManageBatch(selectedItems, 'approve')"
-        >
-          Auswahl freigeben ({{ selectedItems.length }})
-        </Button>
-        <Button
-          v-if="selectedItems.length"
-          size="sm"
-          variant="destructive"
-          shape="pill"
-          :disabled="busy"
-          @click="openDecisionDialog(selectedItems, 'reject')"
-        >
-          Auswahl ablehnen ({{ selectedItems.length }})
-        </Button>
-      </div>
+      <Card v-if="sortedItems.length" accent="blue" class="space-y-3 rounded-2xl p-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <SearchField
+            v-model="search"
+            label="Stundennachweise suchen"
+            placeholder="Termin, Dozent, Notiz …"
+            maxlength="120"
+            class="min-w-44 flex-1 basis-52"
+          />
+          <div class="flex flex-wrap gap-1.5" role="group" aria-label="Statusfilter">
+            <Button
+              type="button"
+              size="sm"
+              shape="pill"
+              :variant="stateFilter === '' ? 'default' : 'outline'"
+              @click="stateFilter = ''"
+            >
+              Alle ({{ sortedItems.length }})
+            </Button>
+            <Button
+              v-for="s in timesheetStates"
+              :key="s"
+              type="button"
+              size="sm"
+              shape="pill"
+              :variant="stateFilter === s ? 'default' : 'outline'"
+              @click="stateFilter = s"
+            >
+              {{ timesheetStateLabels[s] }} ({{ stateCounts[s] }})
+            </Button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-sm">
+          <Badge variant="outline" class="tabular-nums">{{ selectedItems.length }} ausgewählt</Badge>
+          <Button
+            v-if="filteredItems.length"
+            size="sm"
+            variant="outline"
+            shape="pill"
+            :disabled="busy"
+            @click="selectAllFiltered"
+          >
+            Alle auswählen ({{ filteredItems.length }})
+          </Button>
+          <Button v-if="selectedItems.length" size="sm" variant="ghost" shape="pill" @click="clearSelection">
+            Auswahl aufheben
+          </Button>
+          <Button
+            v-if="selectedDraftItems.length"
+            size="sm"
+            shape="pill"
+            :disabled="busy"
+            @click="runManageBatch(selectedDraftItems, 'submit')"
+          >
+            Auswahl einreichen ({{ selectedDraftItems.length }})
+          </Button>
+          <Button
+            v-if="canReview && selectedSubmittedItems.length"
+            size="sm"
+            shape="pill"
+            :disabled="busy"
+            @click="runManageBatch(selectedSubmittedItems, 'approve')"
+          >
+            Auswahl freigeben ({{ selectedSubmittedItems.length }})
+          </Button>
+          <Button
+            v-if="canReview && selectedSubmittedItems.length"
+            size="sm"
+            variant="destructive"
+            shape="pill"
+            :disabled="busy"
+            @click="openDecisionDialog(selectedSubmittedItems, 'reject')"
+          >
+            Auswahl ablehnen ({{ selectedSubmittedItems.length }})
+          </Button>
+          <Button
+            v-if="canReview && selectedApprovedItems.length"
+            size="sm"
+            variant="outline"
+            shape="pill"
+            :disabled="busy"
+            @click="openDecisionDialog(selectedApprovedItems, 'request_correction')"
+          >
+            Korrektur anfordern ({{ selectedApprovedItems.length }})
+          </Button>
+          <Badge variant="neutral" class="tabular-nums" aria-live="polite">
+            {{ summaryMinutes.selected ? 'Auswahl' : 'Gefiltert' }}: Netto
+            {{ formatTimesheetMinutes(summaryMinutes.net) }} · Pause
+            {{ formatTimesheetMinutes(summaryMinutes.pause) }}
+          </Badge>
+        </div>
+      </Card>
 
       <AsyncState
         v-if="!sortedItems.length"
         state="empty"
         message="Keine Stundennachweise im gewählten Zeitraum."
       />
+      <AsyncState
+        v-else-if="!filteredItems.length"
+        state="empty"
+        message="Keine Stundennachweise entsprechen den aktuellen Filtern."
+      />
       <Card v-else accent="yellow" class="overflow-hidden rounded-2xl p-0">
         <ul class="divide-y divide-hairline/80">
           <li
-            v-for="item in sortedItems"
+            v-for="item in filteredItems"
             :key="item.id"
             class="list-row-virtual flex flex-wrap items-start gap-3 p-4 text-sm wrap-anywhere"
           >
             <Checkbox
-              v-if="canReview && item.state === 'submitted'"
               :model-value="selectedSet.has(item.id)"
               :disabled="busy"
               :aria-label="item.title + ' auswählen'"

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Check, Link2 } from 'lucide-vue-next'
+import { onScopeDispose, ref } from 'vue'
 import { states, type AnnouncementSummary, type NoticeChange } from '~/lib/announcements'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import Badge from '~/components/ui/Badge.vue'
@@ -6,7 +8,7 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 
-defineProps<{
+const props = defineProps<{
   row: AnnouncementSummary
   busy: boolean
   selected?: boolean
@@ -18,6 +20,24 @@ const emit = defineEmits<{
   duplicate: [row: AnnouncementSummary]
   'permanent-delete': [row: AnnouncementSummary]
 }>()
+const copied = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onScopeDispose(() => clearTimeout(copyTimer))
+async function copyReaderLink() {
+  const revisionId = props.row.published_revision_id
+  if (!revisionId || typeof window === 'undefined' || !navigator.clipboard?.writeText) return
+  try {
+    const url = new URL('/announcements?revision=' + revisionId, window.location.origin).toString()
+    await navigator.clipboard.writeText(url)
+    copied.value = true
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      copied.value = false
+    }, 2000)
+  } catch {
+    /* Clipboard access may be denied in restricted browser contexts. */
+  }
+}
 </script>
 <template>
   <Card
@@ -69,6 +89,17 @@ const emit = defineEmits<{
       <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('duplicate', row)"
         >Duplizieren</Button
       >
+      <Button
+        v-if="row.state === 'published' && row.published_revision_id"
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        @click="copyReaderLink"
+      >
+        <Check v-if="copied" class="size-3.5" aria-hidden="true" />
+        <Link2 v-else class="size-3.5" aria-hidden="true" />
+        {{ copied ? 'Link kopiert' : 'Link kopieren' }}
+      </Button>
       <Button
         v-if="canDelete"
         variant="ghost"

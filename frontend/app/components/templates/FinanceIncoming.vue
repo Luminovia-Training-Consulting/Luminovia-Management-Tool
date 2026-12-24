@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, onMounted, onScopeDispose, watch } from 'vue'
 import { useRuntimeConfig } from '#app'
-import { Eye } from 'lucide-vue-next'
+import { Eye, Check, Copy } from 'lucide-vue-next'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadCsv } from '~/lib/csv-export'
-import { documentEndpoint, downloadIntakePdf } from '~/lib/document-download'
+import { documentEndpoint, downloadIntakePdf, saveBlob } from '~/lib/document-download'
 import { requestKey, type Attempt } from '~/lib/finance-actions'
 import { financeError, invoiceDate, type FinanceError, money } from '~/lib/finance'
 import { intakeDecisionAllowed, reviewIntake } from '~/lib/finance-ledger'
 import {
+  accountingAmount,
+  accountingCents,
   intakePageSchema,
   intakeStatuses,
   type IntakeRow,
@@ -35,8 +37,11 @@ const client = usePortal(),
   { session } = usePortalAuth(),
   config = useRuntimeConfig().public
 const controller = new AbortController()
+const copiedId = ref('')
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
 onScopeDispose(() => {
   controller.abort()
+  clearTimeout(copiedTimer)
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
 })
 const busy = ref(false),
@@ -44,6 +49,7 @@ const busy = ref(false),
 const filterOptions = ['all', ...intakeStatuses] as const
 type IntakeFilter = (typeof filterOptions)[number]
 const status = ref<IntakeFilter>('pending')
+const onlyDifferences = ref(false)
 const search = ref('')
 const labels: Record<IntakeFilter, string> = {
   all: 'Alle',
@@ -71,23 +77,66 @@ const previewError = ref('')
 const previewBusy = ref(false)
 let attempt: Attempt | undefined
 
+function rowDiffCents(row: IntakeRow): bigint {
+  return accountingCents(row.total_amount) - accountingCents(row.accepted_amount)
+}
+function formatSignedCents(cents: bigint): string {
+  return cents < 0n ? `-${accountingAmount(-cents)}` : accountingAmount(cents)
+}
+async function copyNumber(row: IntakeRow) {
+  try {
+    await navigator.clipboard.writeText(row.number)
+    copiedId.value = row.id
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => {
+      if (copiedId.value === row.id) copiedId.value = ''
+    }, 1800)
+  } catch {
+    copiedId.value = ''
+  }
+}
+
 const filteredRows = computed(() => {
   const term = search.value.trim().toLocaleLowerCase('de')
-  if (!term) return rows.value
-  return rows.value.filter((row) =>
-    [row.organisation_name, row.number, row.difference_reason ?? '', row.review_reason ?? '']
+  return rows.value.filter((row) => {
+    if (onlyDifferences.value && rowDiffCents(row) === 0n) return false
+    if (!term) return true
+    return [row.organisation_name, row.number, row.difference_reason ?? '', row.review_reason ?? '']
       .join(' ')
       .toLocaleLowerCase('de')
-      .includes(term),
-  )
+      .includes(term)
+  })
 })
+const selectedAllRows = computed(() => filteredRows.value.filter((row) => selectedSet.value.has(row.id)))
 const pendingRows = computed(() =>
   filteredRows.value.filter((row) => row.status === 'pending' && Boolean(row.document_version_id)),
 )
 const selectedPendingRows = computed(() => pendingRows.value.filter((row) => selectedSet.value.has(row.id)))
+const selectedTotals = computed(() => {
+  const byCurrency = new Map<
+    IntakeRow['currency'],
+    { invoiced: bigint; accepted: bigint; difference: bigint }
+  >()
+  for (const row of selectedAllRows.value) {
+    const entry = byCurrency.get(row.currency) ?? { invoiced: 0n, accepted: 0n, difference: 0n }
+    const invoiced = accountingCents(row.total_amount)
+    const accepted = accountingCents(row.accepted_amount)
+    byCurrency.set(row.currency, {
+      invoiced: entry.invoiced + invoiced,
+      accepted: entry.accepted + accepted,
+      difference: entry.difference + (invoiced - accepted),
+    })
+  }
+  return [...byCurrency.entries()].map(([curr, sums]) => ({
+    currency: curr,
+    invoiced: accountingAmount(sums.invoiced),
+    accepted: accountingAmount(sums.accepted),
+    difference: formatSignedCents(sums.difference),
+  }))
+})
 
 watch(rows, (next) => {
-  const valid = new Set(next.filter((row) => row.status === 'pending').map((row) => row.id))
+  const valid = new Set(next.map((row) => row.id))
   selectedIds.value = selectedIds.value.filter((id) => valid.has(id))
 })
 
@@ -103,14 +152,14 @@ function toggleSelect(id: string, checked: boolean) {
   else next.delete(id)
   selectedIds.value = [...next]
 }
-function selectAllPending() {
-  selectedIds.value = pendingRows.value.map((row) => row.id)
+function selectAllLoaded() {
+  selectedIds.value = filteredRows.value.map((row) => row.id)
 }
 function clearSelection() {
   selectedIds.value = []
 }
 function exportRowsCsv() {
-  const targets = selectedPendingRows.value.length ? selectedPendingRows.value : filteredRows.value
+  const targets = selectedAllRows.value.length ? selectedAllRows.value : filteredRows.value
   if (!targets.length) return
   downloadCsv(
     'luminovia-eingangspruefung.csv',
@@ -123,6 +172,7 @@ function exportRowsCsv() {
       'Währung',
       'Rechnungsbetrag',
       'Vereinbarter Betrag',
+      'Differenz',
       'Abweichung',
       'Prüfvermerk',
     ],
@@ -135,9 +185,18 @@ function exportRowsCsv() {
       row.currency,
       row.total_amount,
       row.accepted_amount,
+      formatSignedCents(rowDiffCents(row)),
       row.difference_reason ?? '',
       row.review_reason ?? '',
     ]),
+  )
+}
+function exportRowsJson() {
+  const targets = selectedAllRows.value.length ? selectedAllRows.value : filteredRows.value
+  if (!targets.length) return
+  saveBlob(
+    new Blob([JSON.stringify(targets, null, 2)], { type: 'application/json;charset=utf-8' }),
+    'luminovia-eingangspruefung.json',
   )
 }
 async function openPreview(row: IntakeRow) {
@@ -397,20 +456,58 @@ onMounted(() => load())
           :disabled="!filteredRows.length"
           @click="exportRowsCsv"
         >
-          {{ selectedPendingRows.length ? `CSV (${selectedPendingRows.length})` : 'CSV' }}
+          {{ selectedAllRows.length ? `CSV (${selectedAllRows.length})` : 'CSV' }}
+        </ExportButton>
+        <ExportButton
+          format="json"
+          class="rounded-full"
+          :disabled="!filteredRows.length"
+          @click="exportRowsJson"
+        >
+          {{ selectedAllRows.length ? `JSON (${selectedAllRows.length})` : 'JSON' }}
         </ExportButton>
         <Button variant="tinted" shape="pill" :disabled="busy" @click="load()">Aktualisieren</Button>
       </div>
-      <div
-        v-if="pendingRows.length"
-        class="flex flex-wrap items-center gap-2 border-t border-hairline/80 pt-3 text-sm"
-      >
-        <Badge variant="outline" class="tabular-nums">{{ selectedPendingRows.length }} ausgewählt</Badge>
-        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="selectAllPending">
-          Alle offenen auswählen ({{ pendingRows.length }})
+      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Schnellfilter">
+        <Button
+          v-for="item in filterOptions"
+          :key="item"
+          type="button"
+          size="sm"
+          shape="pill"
+          :disabled="busy"
+          :variant="status === item && !onlyDifferences ? 'default' : 'outline'"
+          @click="
+            () => {
+              onlyDifferences = false
+              switchStatus(item)
+            }
+          "
+        >
+          {{ labels[item] }}
         </Button>
         <Button
-          v-if="selectedPendingRows.length"
+          type="button"
+          size="sm"
+          shape="pill"
+          :disabled="busy"
+          :aria-pressed="onlyDifferences"
+          :variant="onlyDifferences ? 'tinted' : 'outline'"
+          @click="onlyDifferences = !onlyDifferences"
+        >
+          Nur Abweichungen
+        </Button>
+      </div>
+      <div
+        v-if="filteredRows.length"
+        class="flex flex-wrap items-center gap-2 border-t border-hairline/80 pt-3 text-sm"
+      >
+        <Badge variant="outline" class="tabular-nums">{{ selectedAllRows.length }} ausgewählt</Badge>
+        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="selectAllLoaded">
+          Alle auswählen ({{ filteredRows.length }})
+        </Button>
+        <Button
+          v-if="selectedAllRows.length"
           size="sm"
           variant="ghost"
           shape="pill"
@@ -439,6 +536,17 @@ onMounted(() => load())
           Ablehnen ({{ selectedPendingRows.length }})
         </Button>
       </div>
+      <div
+        v-if="selectedTotals.length"
+        class="flex flex-wrap items-center gap-2 border-t border-hairline/60 pt-2.5 text-xs tabular-nums"
+        aria-live="polite"
+      >
+        <strong class="font-medium text-muted-foreground">Auswahl-Summe:</strong>
+        <Badge v-for="sum in selectedTotals" :key="sum.currency" variant="neutral">
+          {{ sum.currency }} · Rechnungsbetrag {{ money(sum.invoiced, sum.currency) }} · Vereinbart
+          {{ money(sum.accepted, sum.currency) }} · Differenz {{ money(sum.difference, sum.currency) }}
+        </Badge>
+      </div>
     </Card>
     <AsyncState v-if="failure" :state="failure" @retry="load()" />
     <template v-else>
@@ -452,7 +560,6 @@ onMounted(() => load())
       >
         <div class="flex flex-wrap items-center gap-2">
           <Checkbox
-            v-if="row.status === 'pending' && row.document_version_id"
             :model-value="selectedSet.has(row.id)"
             :disabled="busy"
             :aria-label="'Eingangsrechnung ' + row.number + ' auswählen'"
@@ -461,6 +568,17 @@ onMounted(() => load())
           <h3 class="font-display font-semibold tracking-tight">
             {{ row.organisation_name }} · {{ row.number }}
           </h3>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            class="size-7 rounded-full"
+            :aria-label="'Rechnungsnummer ' + row.number + ' kopieren'"
+            @click="copyNumber(row)"
+          >
+            <Check v-if="copiedId === row.id" class="size-3.5" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+          </Button>
           <Badge
             :variant="
               row.status === 'approved' ? 'success' : row.status === 'rejected' ? 'destructive' : 'warning'

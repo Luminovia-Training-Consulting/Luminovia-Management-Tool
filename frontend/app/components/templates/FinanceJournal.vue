@@ -63,6 +63,23 @@ function execute(file?: SettlementJournalFile) {
     },
   )
 }
+function applyPreset(preset: 'this_month' | 'last_month' | 'last_90' | 'this_year') {
+  const today = DateTime.utc().startOf('day')
+  if (preset === 'this_month') {
+    period.p_from = today.startOf('month').toISODate()!
+    period.p_to = today.toISODate()!
+  } else if (preset === 'last_month') {
+    const prev = today.minus({ months: 1 })
+    period.p_from = prev.startOf('month').toISODate()!
+    period.p_to = prev.endOf('month').toISODate()!
+  } else if (preset === 'last_90') {
+    period.p_from = today.minus({ days: 89 }).toISODate()!
+    period.p_to = today.toISODate()!
+  } else {
+    period.p_from = today.startOf('year').toISODate()!
+    period.p_to = today.toISODate()!
+  }
+}
 function close() {
   if (!busy.value) open.value = false
 }
@@ -79,6 +96,20 @@ function close() {
     <template v-else>
       <form class="space-y-3 text-sm" @submit.prevent="execute()">
         <fieldset :disabled="busy" class="space-y-2">
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Zeitraum-Schnellauswahl">
+            <Button type="button" variant="outline" size="sm" shape="pill" @click="applyPreset('this_month')">
+              Diesen Monat
+            </Button>
+            <Button type="button" variant="outline" size="sm" shape="pill" @click="applyPreset('last_month')">
+              Letzter Monat
+            </Button>
+            <Button type="button" variant="outline" size="sm" shape="pill" @click="applyPreset('last_90')">
+              Letzte 90 Tage
+            </Button>
+            <Button type="button" variant="outline" size="sm" shape="pill" @click="applyPreset('this_year')">
+              Dieses Jahr
+            </Button>
+          </div>
           <label class="grid gap-1 font-medium"
             >Von<Input type="date" v-model="period.p_from" required
           /></label>

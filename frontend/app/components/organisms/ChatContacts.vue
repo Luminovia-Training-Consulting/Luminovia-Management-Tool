@@ -1,24 +1,29 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ArrowLeft, MessageSquarePlus } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import type { ChatContact } from '~/lib/chat-portal'
 import type { ChatError } from '~/lib/chat-history'
+import { deCollator } from '~/lib/format-cache'
 
 const props = defineProps<{ people: ChatContact[]; target?: string; busy: boolean; failure?: ChatError }>()
 defineEmits<{ close: []; retry: []; start: [id: string] }>()
 const search = ref('')
 const limit = ref(50)
 const filtered = computed(() =>
-  props.people.filter((person) =>
-    props.target !== undefined
-      ? person.id === props.target
-      : person.display_name.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()),
-  ),
+  props.people
+    .filter((person) =>
+      props.target !== undefined
+        ? person.id === props.target
+        : person.display_name.toLocaleLowerCase('de').includes(search.value.trim().toLocaleLowerCase('de')),
+    )
+    .sort((a, b) => deCollator.compare(a.display_name || 'Kontakt', b.display_name || 'Kontakt')),
 )
+watch(search, () => (limit.value = 50))
 </script>
 <template>
   <header class="space-y-3 border-b p-3">
@@ -27,6 +32,7 @@ const filtered = computed(() =>
         ><ArrowLeft aria-hidden="true"
       /></Button>
       <h2 class="font-semibold">Direktnachricht</h2>
+      <Badge variant="tone" class="tabular-nums">{{ filtered.length }}</Badge>
     </div>
     <SearchField
       v-if="target === undefined"

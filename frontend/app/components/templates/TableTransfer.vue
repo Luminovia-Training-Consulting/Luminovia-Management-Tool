@@ -1,7 +1,14 @@
 <script setup lang="ts" generic="T extends TablePayload">
+import { computed, defineComponent, h, ref, shallowRef } from 'vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import DataTable from '~/components/ui/DataTable.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
-import { shallowRef, ref } from 'vue'
+import FilePicker from '~/components/ui/FilePicker.vue'
+import type { RequestContext } from '~/lib/scoped-rpc'
 import {
   downloadTable,
   tableError,
@@ -9,9 +16,7 @@ import {
   type TablePayload,
   type TableRow,
 } from '~/lib/table-transfer'
-import type { RequestContext } from '~/lib/scoped-rpc'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Button from '~/components/ui/Button.vue'
+
 const props = defineProps<{
   ctx: RequestContext
   label: string
@@ -22,11 +27,93 @@ const props = defineProps<{
   inDialog?: boolean
 }>()
 const emit = defineEmits<{ changed: [] }>()
+
+const BodyHost = defineComponent({
+  props: { inDialog: Boolean, label: { type: String, required: true } },
+  setup(hostProps, { slots }) {
+    return () =>
+      hostProps.inDialog
+        ? h('div', { class: 'grid min-w-0 gap-3 text-sm' }, slots.default?.())
+        : h(
+            Disclosure,
+            { class: 'text-sm', triggerClass: 'font-medium' },
+            {
+              summary: () => hostProps.label,
+              default: () => h('div', { class: 'mt-4 grid min-w-0 gap-3' }, slots.default?.()),
+            },
+          )
+  },
+})
+
 const preview = shallowRef<TableRow<T>[]>([])
+const previewSearch = ref('')
+const selectedKeys = shallowRef<string[]>([])
+const confirmedKeys = shallowRef<ReadonlySet<string>>(new Set())
+const skippedKeys = shallowRef<ReadonlySet<string>>(new Set())
+const errorKey = ref('')
 const busy = ref(false),
   notice = ref(''),
-  noticeTone = ref<'success' | 'destructive'>('success'),
-  confirmed = ref(0)
+  noticeTone = ref<'success' | 'destructive'>('success')
+
+const confirmedCount = computed(() => confirmedKeys.value.size)
+const skippedCount = computed(() => skippedKeys.value.size)
+const selectedSet = computed(() => new Set(selectedKeys.value))
+
+const filteredPreview = computed(() => {
+  const term = previewSearch.value.trim().toLocaleLowerCase('de')
+  if (!term) return preview.value
+  return preview.value.filter(
+    (row) =>
+      String(row.rowNumber).includes(term) ||
+      row.columns.some((col) => col.toLocaleLowerCase('de').includes(term)),
+  )
+})
+
+const pendingRows = computed(() =>
+  preview.value.filter(
+    (row) =>
+      !confirmedKeys.value.has(row.key) && !skippedKeys.value.has(row.key) && selectedSet.value.has(row.key),
+  ),
+)
+
+const exportableOpenRows = computed(() =>
+  pendingRows.value.length
+    ? pendingRows.value
+    : preview.value.filter((row) => !confirmedKeys.value.has(row.key) && !skippedKeys.value.has(row.key)),
+)
+
+const selectableFilteredRows = computed(() =>
+  filteredPreview.value.filter((row) => !confirmedKeys.value.has(row.key) && !skippedKeys.value.has(row.key)),
+)
+
+function resetPreviewState() {
+  preview.value = []
+  previewSearch.value = ''
+  selectedKeys.value = []
+  confirmedKeys.value = new Set()
+  skippedKeys.value = new Set()
+  errorKey.value = ''
+}
+
+function toggleRowSelect(key: string, checked: boolean) {
+  if (confirmedKeys.value.has(key) || skippedKeys.value.has(key)) return
+  if (checked) {
+    if (!selectedKeys.value.includes(key)) selectedKeys.value = [...selectedKeys.value, key]
+  } else {
+    selectedKeys.value = selectedKeys.value.filter((item) => item !== key)
+  }
+}
+
+function selectAllFiltered() {
+  const next = new Set(selectedKeys.value)
+  for (const row of selectableFilteredRows.value) next.add(row.key)
+  selectedKeys.value = [...next]
+}
+
+function clearSelection() {
+  selectedKeys.value = []
+}
+
 async function run(action: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
@@ -40,33 +127,60 @@ async function run(action: () => Promise<void>) {
     busy.value = false
   }
 }
+
 function select(file: File) {
   void run(async () => {
-    preview.value = []
-    confirmed.value = 0
-    preview.value = await props.read(file)
+    resetPreviewState()
+    const loaded = await props.read(file)
+    preview.value = loaded
+    selectedKeys.value = loaded.map((row) => row.key)
   })
 }
+
 function apply() {
   void run(async () => {
-    const start = confirmed.value
+    const startConfirmed = confirmedKeys.value.size
+    errorKey.value = ''
+    const queue = [...pendingRows.value]
     try {
-      while (confirmed.value < preview.value.length) {
-        const row = preview.value[confirmed.value]!
-        await props.save(row)
-        confirmed.value++
+      for (const row of queue) {
+        try {
+          await props.save(row)
+          const next = new Set(confirmedKeys.value)
+          next.add(row.key)
+          confirmedKeys.value = next
+        } catch (error) {
+          errorKey.value = row.key
+          throw error
+        }
       }
+      const totalConfirmed = confirmedKeys.value.size
+      const totalSkipped = skippedKeys.value.size
       noticeTone.value = 'success'
-      notice.value = confirmed.value + ' Einträge übernommen.'
-      preview.value = []
+      notice.value = totalSkipped
+        ? `${totalConfirmed} Einträge übernommen, ${totalSkipped} übersprungen.`
+        : `${totalConfirmed} Einträge übernommen.`
+      resetPreviewState()
     } catch (error) {
+      const failedRow = preview.value.find((row) => row.key === errorKey.value)
       noticeTone.value = 'destructive'
-      notice.value = 'Zeile ' + preview.value[confirmed.value]?.rowNumber + ' · ' + tableError(error)
+      notice.value = 'Zeile ' + (failedRow?.rowNumber ?? '?') + ' · ' + tableError(error)
     } finally {
-      if (confirmed.value > start) emit('changed')
+      if (confirmedKeys.value.size > startConfirmed) emit('changed')
     }
   })
 }
+
+function skipErrorRow() {
+  if (!errorKey.value || busy.value) return
+  const next = new Set(skippedKeys.value)
+  next.add(errorKey.value)
+  skippedKeys.value = next
+  selectedKeys.value = selectedKeys.value.filter((item) => item !== errorKey.value)
+  errorKey.value = ''
+  notice.value = ''
+}
+
 function download(format: TableFormat, pending = false) {
   void run(() =>
     downloadTable(
@@ -74,13 +188,13 @@ function download(format: TableFormat, pending = false) {
       props.name + (pending ? '-pending' : '-template'),
       props.headers,
       format,
-      pending ? preview.value.slice(confirmed.value).map((r) => r.columns) : [],
+      pending ? exportableOpenRows.value.map((r) => r.columns) : [],
     ),
   )
 }
 </script>
 <template>
-  <div v-if="inDialog" class="grid min-w-0 gap-3 text-sm">
+  <BodyHost :in-dialog="Boolean(inDialog)" :label="label">
     <slot :busy="busy" :run="run" />
     <div class="flex flex-wrap gap-2">
       <Button
@@ -100,95 +214,104 @@ function download(format: TableFormat, pending = false) {
       @select="select"
     />
     <template v-if="preview.length">
-      <p role="status">
-        {{ confirmed }} von {{ preview.length }} bestätigt. Jede Zeile wird einzeln gespeichert.
+      <p role="status" class="tabular-nums">
+        {{ confirmedCount }} von {{ preview.length }} bestätigt<template v-if="skippedCount">
+          · {{ skippedCount }} übersprungen</template
+        >
+        · {{ pendingRows.length }} ausgewählt. Jede Zeile wird einzeln gespeichert.
       </p>
-      <ol class="max-h-52 list-inside list-decimal overflow-auto">
-        <li v-for="(row, index) in preview" :key="row.key" class="wrap-anywhere">
-          {{ row.columns[0] }} {{ index < confirmed ? '✓' : '' }}
-          <Disclosure label="Details prüfen">
-            <dl>
-              <template v-for="(column, i) in headers" :key="column"
-                ><dt class="font-medium">{{ column }}</dt>
-                <dd class="whitespace-pre-wrap">{{ row.columns[i] || '–' }}</dd></template
-              >
-            </dl>
-          </Disclosure>
-        </li>
-      </ol>
+      <div class="flex flex-wrap items-center gap-2">
+        <SearchField
+          v-model="previewSearch"
+          class="w-full sm:min-w-48 sm:flex-1"
+          label="Vorschau durchsuchen"
+          placeholder="Zeilennummer oder Zellwert suchen"
+          :disabled="busy"
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="busy || !selectableFilteredRows.length"
+          @click="selectAllFiltered"
+        >
+          Alle auswählen
+        </Button>
+        <Button
+          v-if="selectedKeys.length"
+          size="sm"
+          variant="ghost"
+          shape="pill"
+          :disabled="busy"
+          @click="clearSelection"
+        >
+          Auswahl aufheben
+        </Button>
+      </div>
+      <DataTable v-if="filteredPreview.length" caption="Importvorschau" class="max-h-72 overflow-y-auto">
+        <thead>
+          <tr>
+            <th class="w-10 px-3 py-2">Ausw.</th>
+            <th class="px-3 py-2">Zeile</th>
+            <th class="px-3 py-2">Status</th>
+            <th v-for="header in headers" :key="header" class="px-3 py-2 whitespace-nowrap">
+              {{ header }}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="row in filteredPreview"
+            :key="row.key"
+            class="border-t border-hairline/70 align-top text-xs"
+          >
+            <td class="px-3 py-2">
+              <Checkbox
+                :model-value="selectedSet.has(row.key)"
+                :disabled="busy || confirmedKeys.has(row.key) || skippedKeys.has(row.key)"
+                :aria-label="'Zeile ' + row.rowNumber + ' auswählen'"
+                @update:model-value="toggleRowSelect(row.key, Boolean($event))"
+              />
+            </td>
+            <td class="px-3 py-2 font-mono tabular-nums">{{ row.rowNumber }}</td>
+            <td class="px-3 py-2 whitespace-nowrap">
+              <Badge v-if="confirmedKeys.has(row.key)" variant="success">Bestätigt</Badge>
+              <Badge v-else-if="skippedKeys.has(row.key)" variant="secondary">Übersprungen</Badge>
+              <Badge v-else-if="errorKey === row.key" variant="destructive">Fehler</Badge>
+              <Badge v-else variant="outline">Offen</Badge>
+            </td>
+            <td
+              v-for="(header, i) in headers"
+              :key="header"
+              class="max-w-52 px-3 py-2 whitespace-pre-wrap wrap-anywhere"
+            >
+              {{ row.columns[i] || '–' }}
+            </td>
+          </tr>
+        </tbody>
+      </DataTable>
+      <p v-else class="text-muted-foreground">Keine Zeilen für diese Suche gefunden.</p>
       <div class="flex flex-wrap gap-2">
         <Button
-          v-for="format in ['json', 'xlsx'] as const"
+          v-for="format in ['json', 'xlsx', 'csv'] as const"
           :key="format"
           variant="outline"
           shape="pill"
-          :disabled="busy"
+          :disabled="busy || !exportableOpenRows.length"
           @click="download(format, true)"
           >Offene Zeilen als {{ format.toUpperCase() }}</Button
         >
-        <Button shape="pill" :disabled="busy" @click="apply">{{
-          confirmed ? 'Fortsetzen' : 'Import bestätigen'
+        <Button v-if="errorKey" variant="outline" shape="pill" :disabled="busy" @click="skipErrorRow">
+          Zeile überspringen
+        </Button>
+        <Button shape="pill" :disabled="busy || !pendingRows.length" @click="apply">{{
+          confirmedCount || skippedCount ? 'Fortsetzen' : 'Import bestätigen'
         }}</Button>
-        <Button :disabled="busy" variant="outline" shape="pill" @click="preview = []"
+        <Button :disabled="busy" variant="outline" shape="pill" @click="resetPreviewState"
           >Vorschau schließen</Button
         >
       </div>
     </template>
     <Alert v-if="notice" :tone="noticeTone">{{ notice }}</Alert>
-  </div>
-  <Disclosure v-else class="text-sm" trigger-class="font-medium">
-    <template #summary>{{ label }}</template>
-    <div class="mt-4 grid min-w-0 gap-3">
-      <slot :busy="busy" :run="run" />
-      <div class="flex flex-wrap gap-2">
-        <Button
-          v-for="format in ['csv', 'xlsx'] as const"
-          :key="format"
-          variant="outline"
-          :disabled="busy"
-          @click="download(format)"
-          >{{ format.toUpperCase() }}-Vorlage</Button
-        >
-      </div>
-      <FilePicker
-        label="JSON, CSV oder XLSX zur Prüfung auswählen"
-        accept=".json,.csv,.xlsx"
-        :disabled="busy"
-        @select="select"
-      />
-      <template v-if="preview.length">
-        <p role="status">
-          {{ confirmed }} von {{ preview.length }} bestätigt. Jede Zeile wird einzeln gespeichert.
-        </p>
-        <ol class="max-h-52 list-inside list-decimal overflow-auto">
-          <li v-for="(row, index) in preview" :key="row.key" class="wrap-anywhere">
-            {{ row.columns[0] }} {{ index < confirmed ? '✓' : '' }}
-            <Disclosure label="Details prüfen">
-              <dl>
-                <template v-for="(column, i) in headers" :key="column"
-                  ><dt class="font-medium">{{ column }}</dt>
-                  <dd class="whitespace-pre-wrap">{{ row.columns[i] || '–' }}</dd></template
-                >
-              </dl>
-            </Disclosure>
-          </li>
-        </ol>
-        <div class="flex flex-wrap gap-2">
-          <Button
-            v-for="format in ['json', 'xlsx'] as const"
-            :key="format"
-            variant="outline"
-            :disabled="busy"
-            @click="download(format, true)"
-            >Offene Zeilen als {{ format.toUpperCase() }}</Button
-          >
-          <Button :disabled="busy" @click="apply">{{
-            confirmed ? 'Fortsetzen' : 'Import bestätigen'
-          }}</Button>
-          <Button :disabled="busy" variant="outline" @click="preview = []">Vorschau schließen</Button>
-        </div></template
-      >
-      <Alert v-if="notice" :tone="noticeTone">{{ notice }}</Alert>
-    </div>
-  </Disclosure>
+  </BodyHost>
 </template>

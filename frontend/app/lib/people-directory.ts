@@ -11,13 +11,26 @@ const readiness = z.object({
   setup: z.boolean(),
   booking: z.enum(['setup', 'cv', 'contract', 'ready']),
 })
+const personTopic = z.object({
+  id: z.string(),
+  label_de: z.string().nullish(),
+  label_en: z.string().nullish(),
+  kind: z.string().optional(),
+  verified: z.boolean().optional(),
+})
 const person = z.object({
   id: z.uuid(),
   luminovia_user_id: z.string().nullable(),
   display_name: z.string(),
   bio_de: z.string().nullable(),
   bio_en: z.string().nullable(),
+  time_zone: z.string().nullish(),
   country: z.string(),
+  languages: z.array(z.string()).optional(),
+  labels: z.array(z.string()).optional(),
+  topics: z.array(personTopic).optional(),
+  rating_average: z.number().optional(),
+  review_count: z.number().int().nonnegative().optional(),
   readiness: readiness.optional(),
 })
 const list = z.array(person).max(peopleLimit)

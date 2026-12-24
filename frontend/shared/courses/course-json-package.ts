@@ -1,7 +1,7 @@
 /** Versioned, self-contained course exchange. This module owns validation, examples and the downloadable JSON Schema. */
 import { z } from 'zod'
 import { currencyCodes } from './currencies.ts'
-import { validScheduleIntervals, validZone } from './dates.ts'
+import { validScheduleIntervals, validZone } from './instants.ts'
 import { scheduledRateQuote } from './scheduled-rate.ts'
 import { trainingComponentSchema } from './training-commercial-types.ts'
 import {

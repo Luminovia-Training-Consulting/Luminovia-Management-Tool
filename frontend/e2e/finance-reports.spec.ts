@@ -79,6 +79,7 @@ test('mixed roles keep company exports and learning separate from staff intake d
   await expect(page.getByRole('heading', { name: 'R-100', exact: true })).toBeVisible()
   await expect(page.getByText('Erfasst', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Exporte', exact: true }).click()
+  await expect(page).toHaveURL(/\/client\/finance\/exports(?:$|\?)/)
   await page.getByRole('button', { name: 'Auswählen', exact: true }).click()
   await expect(page.getByText('2026-03 · 3 Zusagen')).toBeVisible()
   expect(exports).toEqual([])
@@ -89,11 +90,13 @@ test('mixed roles keep company exports and learning separate from staff intake d
     { p_source: 'company', p_invoice_ids: [invoice], p_request_id: expect.any(String) },
   ])
   await page.getByRole('link', { name: 'Auswertung', exact: true }).click()
+  await expect(page).toHaveURL(/\/client\/finance\/analytics(?:$|\?)/)
   await expect(page.getByRole('term').filter({ hasText: 'Auftragswert bisher' })).toBeVisible()
   const reportDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Bericht als JSON' }).click()
   expect((await reportDownload).suggestedFilename()).toContain('luminovia-finance-analytics-company-')
   await page.getByRole('link', { name: 'Lernbericht' }).click()
+  await expect(page).toHaveURL(/\/client\/finance\/analytics\/learning(?:$|\?)/)
   await expect(page.getByText(/0 Kurse/)).toBeVisible()
   expect(reports).toEqual([
     expect.objectContaining({ p_scope: 'company', p_organisation_id: company, p_page: 1 }),

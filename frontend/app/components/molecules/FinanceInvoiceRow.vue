@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
+import { Check, Copy } from 'lucide-vue-next'
 import Alert from '~/components/ui/Alert.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import Button from '~/components/ui/Button.vue'
@@ -20,6 +21,22 @@ const props = defineProps<{
 defineEmits<{ payments: []; retry: []; inspect: []; reverse: [payment: Payment, reason: string] }>()
 const reversingId = ref('')
 const reason = ref('')
+const copiedKey = ref('')
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+onScopeDispose(() => clearTimeout(copiedTimer))
+async function copyText(text: string, key: string) {
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    copiedKey.value = key
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => {
+      if (copiedKey.value === key) copiedKey.value = ''
+    }, 1800)
+  } catch {
+    copiedKey.value = ''
+  }
+}
 function selectPayment(id = '') {
   reversingId.value = id
   reason.value = ''
@@ -40,6 +57,17 @@ watch(
     <div class="min-w-0 space-y-1.5">
       <div class="flex flex-wrap items-center gap-2">
         <strong class="wrap-anywhere">{{ invoice.number }}</strong>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          class="size-7 rounded-full"
+          :aria-label="'Rechnungsnummer ' + invoice.number + ' kopieren'"
+          @click="copyText(invoice.number, 'number')"
+        >
+          <Check v-if="copiedKey === 'number'" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+        </Button>
         <Badge :variant="statusVariant(invoice.status)">{{ financeStatuses[invoice.status] }}</Badge>
       </div>
       <p v-if="staff" class="wrap-anywhere">{{ invoice.user_name }}</p>
@@ -76,9 +104,27 @@ watch(
           class="space-y-2 divide-y divide-hairline/80 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3"
         >
           <li v-for="item in payments" :key="item.id" class="pt-2 tabular-nums wrap-anywhere first:pt-0">
-            {{ financeTime(item.paid_at) }} ·
-            <span :class="{ 'line-through': item.voided_at }">{{ money(item.amount, item.currency) }}</span>
-            {{ item.reference }}
+            <span class="inline-flex flex-wrap items-center gap-1.5">
+              <span>
+                {{ financeTime(item.paid_at) }} ·
+                <span :class="{ 'line-through': item.voided_at }">{{
+                  money(item.amount, item.currency)
+                }}</span>
+                {{ item.reference }}
+              </span>
+              <Button
+                v-if="item.reference"
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="size-6 rounded-full"
+                :aria-label="'Zahlungsreferenz ' + item.reference + ' kopieren'"
+                @click="copyText(item.reference, 'pay-' + item.id)"
+              >
+                <Check v-if="copiedKey === 'pay-' + item.id" class="size-3" aria-hidden="true" />
+                <Copy v-else class="size-3" aria-hidden="true" />
+              </Button>
+            </span>
             <span v-if="item.voided_at" class="text-muted-foreground">Storniert {{ item.void_reason }}</span>
             <template v-if="staff && !item.voided_at">
               <Button

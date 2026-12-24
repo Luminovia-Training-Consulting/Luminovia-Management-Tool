@@ -41,12 +41,17 @@ const editor = ref<ExpenseEditor>()
 const saved = ref('')
 const actionError = ref('')
 
-const period = (unit: 'month' | 'quarter' | 'year') => {
+const period = (unit: 'month' | 'last_month' | 'quarter' | 'year') => {
   const now = DateTime.local()
+  if (unit === 'last_month') {
+    const prev = now.minus({ months: 1 })
+    return { p_from: prev.startOf('month').toISODate()!, p_through: prev.endOf('month').toISODate()! }
+  }
   return { p_from: now.startOf(unit).toISODate()!, p_through: now.endOf(unit).toISODate()! }
 }
 const form = reactive<ExpenseFilters>({ ...period('year'), ...filters() })
 const applied = shallowRef({ ...form })
+const selectedExportRows = shallowRef<Expense[]>([])
 const { run, state, error, busy, data, retry } = useScopedAction(
   () => (visible.value ? JSON.stringify([props.mode, applied.value]) : undefined),
   async (rpc, ctx) => {
@@ -66,6 +71,7 @@ watch(
   (current, previous) => {
     editor.value = undefined
     limit.value = 25
+    selectedExportRows.value = []
     if (!current) {
       if (previous?.ctx.session.user.id) dimensions.value = []
       return
@@ -135,6 +141,10 @@ const valid = computed(() => {
     return false
   }
 })
+const filtersMatchApplied = computed(() => JSON.stringify(form) === JSON.stringify(applied.value))
+const exportTargets = computed(() =>
+  selectedExportRows.value.length ? selectedExportRows.value : (data.value?.report.items ?? []),
+)
 
 function apply() {
   if (!valid.value || busy.value) return
@@ -143,7 +153,7 @@ function apply() {
   if (JSON.stringify(applied.value) === JSON.stringify(form)) retry.value++
   else applied.value = { ...form }
 }
-function reset(unit: 'month' | 'quarter' | 'year' = 'year') {
+function reset(unit: 'month' | 'last_month' | 'quarter' | 'year' = 'year') {
   Object.assign(form, period(unit), filters())
   apply()
 }
@@ -202,12 +212,28 @@ function download(row: Expense) {
   )
 }
 function exportCsv() {
+  if (!data.value) return
+  if (filtersMatchApplied.value) {
+    const targets = exportTargets.value
+    if (!targets.length) return
+    saveBlob(new Blob([expenseCsv(targets)], { type: 'text/csv;charset=utf-8' }), 'lecturer-expenses.csv')
+    return
+  }
   void run(
     async (rpc, { ctx, mode, actor, f }) => {
       await financeGuard(ctx, mode, mode === 'personal')
       return expenseCsv((await expenses(rpc, mode, actor, f)).items)
     },
     (text) => saveBlob(new Blob([text], { type: 'text/csv;charset=utf-8' }), 'lecturer-expenses.csv'),
+  )
+}
+function exportJson() {
+  if (!data.value || !filtersMatchApplied.value) return
+  const targets = exportTargets.value
+  if (!targets.length) return
+  saveBlob(
+    new Blob([JSON.stringify(targets, null, 2)], { type: 'application/json;charset=utf-8' }),
+    'lecturer-expenses.json',
   )
 }
 function save() {
@@ -317,9 +343,21 @@ function close() {
           v-if="data"
           format="csv"
           class="rounded-full"
-          :disabled="busy || JSON.stringify(form) !== JSON.stringify(applied)"
+          :disabled="busy || !filtersMatchApplied || !exportTargets.length"
           @click="exportCsv"
-          >Auslagen als CSV</ExportButton
+          >{{
+            selectedExportRows.length ? `CSV (${selectedExportRows.length})` : 'Auslagen als CSV'
+          }}</ExportButton
+        >
+        <ExportButton
+          v-if="data"
+          format="json"
+          class="rounded-full"
+          :disabled="busy || !filtersMatchApplied || !exportTargets.length"
+          @click="exportJson"
+          >{{
+            selectedExportRows.length ? `JSON (${selectedExportRows.length})` : 'Auslagen als JSON'
+          }}</ExportButton
         >
       </div>
       <FinanceExpenseFilterBar
@@ -346,6 +384,7 @@ function close() {
         @edit="edit"
         @more="limit += 25"
         @bulk-action="bulkAction"
+        @selection-change="selectedExportRows = $event"
       />
       <Dialog
         v-if="editor"

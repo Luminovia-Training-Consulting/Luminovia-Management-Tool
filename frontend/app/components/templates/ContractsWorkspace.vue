@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download, FilePlus2, Trash2 } from 'lucide-vue-next'
+import { CheckCheck, Download, FilePlus2, Trash2, X } from 'lucide-vue-next'
 import { useRoute, useRuntimeConfig } from '#app'
 import { ref, computed, defineAsyncComponent, shallowRef, watch } from 'vue'
 import { z } from 'zod'
@@ -10,6 +10,7 @@ import ContractCard from '~/components/molecules/ContractCard.vue'
 import ContractFilesCard from '~/components/molecules/ContractFilesCard.vue'
 import ContractToolbar from '~/components/molecules/ContractToolbar.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Dialog from '~/components/ui/Dialog.vue'
@@ -51,6 +52,8 @@ const statusLabels: Record<string, string> = {
   superseded: 'Ersetzt',
 }
 
+const EXPIRING_SOON_MS = 30 * 86_400_000
+
 const route = useRoute()
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
@@ -69,19 +72,22 @@ const failure = ref<'unavailable' | 'denied'>()
 const filesFailed = ref(false)
 const companyFailed = ref(false)
 const busy = ref(false)
+const refreshing = ref(false)
 const registration = ref(false)
 const canDeleteContract = ref(false)
 const deleteQueue = shallowRef<Contract[]>([])
 const deleteTotal = ref(0)
 const deleteDone = ref(0)
 let advancingDelete = false
+let activeScopeKey = ''
 const activeDeleteTarget = computed(() => deleteQueue.value[0])
 const selectedIds = shallowRef<string[]>([])
-const confirmBulk = ref<'activate' | 'deactivate' | null>(null)
+const confirmBulk = ref<'activate' | 'deactivate' | 'acknowledge' | null>(null)
 const query = ref('')
-const statusFilter = ref<'all' | 'active' | 'inactive' | 'expired'>('all')
+const statusFilter = ref<'all' | 'active' | 'expiring' | 'inactive' | 'expired'>('all')
 const kindFilter = ref<'all' | 'master' | 'addendum'>('all')
 const ackFilter = ref<'all' | 'acknowledged' | 'pending'>('all')
+const sortBy = ref<'newest' | 'oldest' | 'title' | 'expiry' | 'person'>('newest')
 const limit = ref(25)
 const mine = ref(false)
 const confirm = ref('')
@@ -91,70 +97,230 @@ const retry = ref(0)
 let nextNotice = ''
 const receipts = new Map<string, string>()
 const statusLabel = (status: string) => statusLabels[status] ?? status
+
+function isExpiringSoon(row: Contract, now = Date.now()): boolean {
+  if (row.status !== 'active' || !row.expires_at) return false
+  const expiresMs = Date.parse(row.expires_at)
+  return Number.isFinite(expiresMs) && expiresMs > now && expiresMs - now <= EXPIRING_SOON_MS
+}
+
+function canAcknowledge(row: Contract): boolean {
+  return (
+    row.user_id === session.value?.user.id &&
+    Boolean(row.document_version_id) &&
+    !row.acknowledged_at &&
+    Boolean(row.sha256)
+  )
+}
+
+const kpis = computed(() => {
+  const all = records.value ?? []
+  const now = Date.now()
+  let active = 0
+  let expiring = 0
+  let pendingAck = 0
+  for (const row of all) {
+    if (row.status === 'active') active++
+    if (isExpiringSoon(row, now)) expiring++
+    if (!row.acknowledged_at) pendingAck++
+  }
+  return { total: all.length, active, expiring, pendingAck }
+})
+
 const filtered = computed(() => {
   const term = query.value.trim().toLocaleLowerCase('de')
-  return (records.value ?? []).filter((row) => {
+  const now = Date.now()
+  const items = (records.value ?? []).filter((row) => {
     if (mine.value && row.user_id !== session.value?.user.id) return false
     if (statusFilter.value === 'active' && row.status !== 'active') return false
+    if (statusFilter.value === 'expiring' && !isExpiringSoon(row, now)) return false
     if (statusFilter.value === 'expired' && row.status !== 'expired') return false
     if (statusFilter.value === 'inactive' && row.status === 'active') return false
     if (kindFilter.value !== 'all' && row.kind !== kindFilter.value) return false
     if (ackFilter.value === 'acknowledged' && !row.acknowledged_at) return false
     if (ackFilter.value === 'pending' && row.acknowledged_at) return false
+    if (!term) return true
     return [row.title, row.user_name].some((value) => value?.toLocaleLowerCase('de').includes(term))
   })
+  const sorted = [...items]
+  sorted.sort((left, right) => {
+    if (sortBy.value === 'oldest') return Date.parse(left.created_at) - Date.parse(right.created_at)
+    if (sortBy.value === 'title') return left.title.localeCompare(right.title, 'de')
+    if (sortBy.value === 'person') return (left.user_name ?? '').localeCompare(right.user_name ?? '', 'de')
+    if (sortBy.value === 'expiry') {
+      const a = left.expires_at ? Date.parse(left.expires_at) : Number.POSITIVE_INFINITY
+      const b = right.expires_at ? Date.parse(right.expires_at) : Number.POSITIVE_INFINITY
+      return a - b
+    }
+    return Date.parse(right.created_at) - Date.parse(left.created_at)
+  })
+  return sorted
 })
-watch([query, mine, statusFilter, kindFilter, ackFilter], () => {
+
+const selectedRows = computed(() => {
+  const idSet = new Set(selectedIds.value)
+  return filtered.value.filter((row) => idSet.has(row.id))
+})
+
+const eligibleActivate = computed(() => {
+  const now = Date.now()
+  return selectedRows.value.filter(
+    (row) => row.status !== 'active' && (!row.expires_at || Date.parse(row.expires_at) > now),
+  )
+})
+
+const eligibleDeactivate = computed(() => selectedRows.value.filter((row) => row.status === 'active'))
+
+const eligibleAcknowledge = computed(() => selectedRows.value.filter(canAcknowledge))
+
+const hasAcknowledgeableVisible = computed(() => filtered.value.some(canAcknowledge))
+
+const showBulkBar = computed(
+  () => filtered.value.length > 0 && ((manager.value && !mine.value) || hasAcknowledgeableVisible.value),
+)
+
+const activeFilters = computed(() => {
+  const pills: Array<{ key: string; label: string; clear: () => void }> = []
+  if (query.value.trim()) {
+    pills.push({ key: 'query', label: `Suche: ${query.value.trim()}`, clear: () => (query.value = '') })
+  }
+  if (statusFilter.value !== 'all') {
+    const labels: Record<string, string> = {
+      active: 'Aktiv',
+      expiring: 'Bald ablaufend (≤ 30 Tage)',
+      inactive: 'Inaktiv / Abgelaufen',
+      expired: 'Nur abgelaufen',
+    }
+    pills.push({
+      key: 'status',
+      label: `Status: ${labels[statusFilter.value] ?? statusFilter.value}`,
+      clear: () => (statusFilter.value = 'all'),
+    })
+  }
+  if (kindFilter.value !== 'all') {
+    pills.push({
+      key: 'kind',
+      label: `Art: ${kindFilter.value === 'master' ? 'Hauptvertrag' : 'Nachtrag'}`,
+      clear: () => (kindFilter.value = 'all'),
+    })
+  }
+  if (ackFilter.value !== 'all') {
+    pills.push({
+      key: 'ack',
+      label: `Bestätigung: ${ackFilter.value === 'acknowledged' ? 'Bestätigt' : 'Ausstehend'}`,
+      clear: () => (ackFilter.value = 'all'),
+    })
+  }
+  if (mine.value) {
+    pills.push({ key: 'mine', label: 'Nur meine Verträge', clear: () => (mine.value = false) })
+  }
+  if (sortBy.value !== 'newest') {
+    const labels: Record<string, string> = {
+      oldest: 'Älteste zuerst',
+      title: 'Titel A–Z',
+      expiry: 'Ablaufdatum',
+      person: 'Person A–Z',
+    }
+    pills.push({
+      key: 'sort',
+      label: `Sortierung: ${labels[sortBy.value] ?? sortBy.value}`,
+      clear: () => (sortBy.value = 'newest'),
+    })
+  }
+  return pills
+})
+
+function resetAllFilters() {
+  query.value = ''
+  statusFilter.value = 'all'
+  kindFilter.value = 'all'
+  ackFilter.value = 'all'
+  mine.value = false
+  sortBy.value = 'newest'
+  limit.value = 25
+}
+
+watch([query, mine, statusFilter, kindFilter, ackFilter, records], () => {
   const visible = new Set(filtered.value.map((row) => row.id))
   const pruned = selectedIds.value.filter((id) => visible.has(id))
   if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
 })
 watch(
   [session, permissions, () => route.fullPath, retry],
-  async (_, __, cleanup) => {
+  async ([currentSession, , fullPath, currentRetry], previousValues, cleanup) => {
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())
     const signal = ctrl.signal
+    const scopeKey = JSON.stringify([
+      currentSession?.user.id ?? '',
+      fullPath,
+      manager.value,
+      target.value ?? '',
+    ])
+    const isRetryOnly =
+      previousValues !== undefined &&
+      activeScopeKey === scopeKey &&
+      previousValues[3] !== currentRetry &&
+      records.value !== undefined
+    activeScopeKey = scopeKey
     ctx.value = undefined
-    records.value = files.value = undefined
-    companies.value = []
-    selectedIds.value = []
     confirmBulk.value = null
-    failure.value = undefined
-    registration.value =
-      busy.value =
-      filesFailed.value =
-      companyFailed.value =
-      mine.value =
-      canDeleteContract.value =
-        false
-    deleteQueue.value = []
-    deleteTotal.value = 0
-    deleteDone.value = 0
-    advancingDelete = false
-    confirm.value = error.value = query.value = ''
-    statusFilter.value = 'all'
-    kindFilter.value = 'all'
-    ackFilter.value = 'all'
+    confirm.value = ''
+    error.value = ''
     notice.value = nextNotice
     nextNotice = ''
-    limit.value = 25
-    receipts.clear()
-    if (!client || !session.value) {
+    if (!isRetryOnly) {
+      records.value = files.value = undefined
+      companies.value = []
+      selectedIds.value = []
+      failure.value = undefined
+      registration.value =
+        busy.value =
+        refreshing.value =
+        filesFailed.value =
+        companyFailed.value =
+        mine.value =
+        canDeleteContract.value =
+          false
+      deleteQueue.value = []
+      deleteTotal.value = 0
+      deleteDone.value = 0
+      advancingDelete = false
+      query.value = ''
+      statusFilter.value = 'all'
+      kindFilter.value = 'all'
+      ackFilter.value = 'all'
+      sortBy.value = 'newest'
+      limit.value = 25
+      receipts.clear()
+    } else {
+      refreshing.value = true
+      failure.value = undefined
+      filesFailed.value = false
+      companyFailed.value = false
+    }
+    if (!client || !currentSession) {
+      records.value = undefined
+      refreshing.value = false
       failure.value = 'denied'
       return
     }
-    const context = { client, session: session.value, permissions: permissions.value, signal }
+    const context = { client, session: currentSession, permissions: permissions.value, signal }
     ctx.value = context
     try {
-      const rows = await contractRecords(context, manager.value, target.value)
+      const rows = await contractRecords(context, manager.value, target.value, isRetryOnly)
       if (signal.aborted) return
       records.value = rows
     } catch (cause) {
       if (!signal.aborted) {
         notice.value = ''
-        failure.value = companyFailure(cause)
+        if (isRetryOnly && records.value) {
+          error.value = 'Aktualisierung fehlgeschlagen. Bestehende Verträge bleiben sichtbar.'
+        } else {
+          failure.value = companyFailure(cause)
+        }
       }
+      if (!signal.aborted) refreshing.value = false
       return
     }
     if (manager.value) {
@@ -167,6 +333,8 @@ watch(
         }
       } catch {
         if (!signal.aborted) canDeleteContract.value = false
+      } finally {
+        if (!signal.aborted) refreshing.value = false
       }
       return
     }
@@ -187,6 +355,8 @@ watch(
       }
     } catch {
       if (!signal.aborted) filesFailed.value = true
+    } finally {
+      if (!signal.aborted) refreshing.value = false
     }
   },
   { immediate: true, flush: 'sync' },
@@ -216,17 +386,22 @@ function toggleSelect(contractId: string, checked: boolean) {
   }
 }
 function selectAllVisible() {
-  selectedIds.value = filtered.value.map((row) => row.id)
+  if (manager.value && !mine.value) {
+    selectedIds.value = filtered.value.map((row) => row.id)
+    return
+  }
+  selectedIds.value = filtered.value.filter(canAcknowledge).map((row) => row.id)
 }
 function clearSelection() {
   selectedIds.value = []
 }
-function exportContractsCsv() {
-  if (!filtered.value.length) return
+function exportContractsCsv(onlySelected = false) {
+  const list = onlySelected ? selectedRows.value : filtered.value
+  if (!list.length) return
   downloadCsv(
-    'luminovia-vertraege.csv',
+    onlySelected ? 'luminovia-vertraege-auswahl.csv' : 'luminovia-vertraege.csv',
     ['Titel', 'Person', 'Typ', 'Version', 'Status', 'Gültig ab', 'Gültig bis', 'Empfang bestätigt'],
-    filtered.value.map((row) => [
+    list.map((row) => [
       row.title,
       row.user_name ?? '',
       row.kind === 'master' ? 'Hauptvertrag' : 'Nachtrag',
@@ -238,26 +413,64 @@ function exportContractsCsv() {
     ]),
   )
 }
-function runBulkStatus() {
+function runBulkAction() {
   const mode = confirmBulk.value
   confirmBulk.value = null
-  if (!mode || !manager.value || mine.value) return
+  if (!mode) return
+  if (mode === 'acknowledge') {
+    const targets = eligibleAcknowledge.value
+    if (!targets.length) {
+      error.value = 'Keine unbestätigten eigenen Verträge ausgewählt.'
+      return
+    }
+    void run(async (context) => {
+      let ok = 0
+      let failed = 0
+      for (const row of targets) {
+        if (context.signal.aborted) return
+        try {
+          const request = receipts.get(row.id) ?? crypto.randomUUID()
+          receipts.set(row.id, request)
+          await acknowledge(context, row, request)
+          ok++
+        } catch {
+          failed++
+        }
+      }
+      if (!context.signal.aborted) {
+        selectedIds.value = []
+        nextNotice = failed
+          ? `${ok} Empfangsbestätigung(en) gespeichert, ${failed} fehlgeschlagen.`
+          : `${ok} Vertrag/Verträge bestätigt.`
+        retry.value++
+      }
+    })
+    return
+  }
+  if (!manager.value || mine.value) return
   const wantActive = mode === 'activate'
-  const idSet = new Set(selectedIds.value)
-  const targets = filtered.value.filter(
-    (row) => idSet.has(row.id) && (row.status === 'active') !== wantActive,
-  )
+  const targets = wantActive ? eligibleActivate.value : eligibleDeactivate.value
   if (!targets.length) {
-    error.value = wantActive ? 'Keine inaktiven Verträge ausgewählt.' : 'Keine aktiven Verträge ausgewählt.'
+    error.value = wantActive
+      ? 'Keine aktivierbaren Verträge ausgewählt.'
+      : 'Keine aktiven Verträge ausgewählt.'
     return
   }
   void run(async (context) => {
+    const uniqueUsers = new Set(targets.map((row) => row.user_id))
+    let prefetched: Contract[] = []
+    if (uniqueUsers.size === 1) {
+      const [onlyUser] = [...uniqueUsers]
+      prefetched = await contractRecords(context, true, onlyUser, true)
+    } else {
+      prefetched = await contractRecords(context, true, undefined, true)
+    }
     let ok = 0
     let failed = 0
     for (const row of targets) {
       if (context.signal.aborted) return
       try {
-        await setContractStatus(context, row)
+        await setContractStatus(context, row, prefetched)
         ok++
       } catch {
         failed++
@@ -439,7 +652,7 @@ function onDeleteDialogOpen(open: boolean) {
           size="sm"
           shape="pill"
           :disabled="busy || !filtered.length"
-          @click="exportContractsCsv"
+          @click="exportContractsCsv(false)"
         >
           <Download class="size-4" aria-hidden="true" />
           CSV exportieren
@@ -450,21 +663,33 @@ function onDeleteDialogOpen(open: boolean) {
       </template>
     </PageHeader>
     <Card accent="mint" class="grid min-w-0 gap-3 rounded-2xl">
+      <div class="flex flex-wrap items-center gap-2" aria-label="Vertragskennzahlen">
+        <Badge variant="outline" class="tabular-nums">Gesamt: {{ kpis.total }}</Badge>
+        <Badge variant="success" class="tabular-nums">Aktiv: {{ kpis.active }}</Badge>
+        <Badge :variant="kpis.expiring ? 'warning' : 'neutral'" class="tabular-nums">
+          Bald ablaufend (≤ 30 Tage): {{ kpis.expiring }}
+        </Badge>
+        <Badge :variant="kpis.pendingAck ? 'info' : 'neutral'" class="tabular-nums">
+          Bestätigung offen: {{ kpis.pendingAck }}
+        </Badge>
+        <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
+      </div>
       <ContractToolbar
         v-model:query="query"
         :count="filtered.length"
         :target="target"
         :manager="manager"
         :mine="mine"
-        :busy="busy"
+        :busy="busy || refreshing"
         @reset-limit="limit = 25"
         @toggle-mine="mine = !mine"
         @retry="retry++"
       />
-      <div class="grid min-w-0 gap-2 sm:grid-cols-3">
+      <div class="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <Select v-model="statusFilter" aria-label="Vertragsstatus filtern" :disabled="busy">
           <option value="all">Alle Status</option>
           <option value="active">Aktiv</option>
+          <option value="expiring">Bald ablaufend (≤ 30 Tage)</option>
           <option value="inactive">Inaktiv / Abgelaufen</option>
           <option value="expired">Nur abgelaufen</option>
         </Select>
@@ -478,21 +703,48 @@ function onDeleteDialogOpen(open: boolean) {
           <option value="acknowledged">Bestätigt</option>
           <option value="pending">Ausstehend</option>
         </Select>
+        <Select v-model="sortBy" aria-label="Verträge sortieren" :disabled="busy">
+          <option value="newest">Neueste zuerst</option>
+          <option value="oldest">Älteste zuerst</option>
+          <option value="title">Titel (A–Z)</option>
+          <option value="expiry">Ablaufdatum</option>
+          <option value="person">Person (A–Z)</option>
+        </Select>
+      </div>
+      <div v-if="activeFilters.length" class="flex flex-wrap items-center gap-1.5">
+        <Button
+          v-for="pill in activeFilters"
+          :key="pill.key"
+          size="sm"
+          variant="secondary"
+          shape="pill"
+          class="h-7 gap-1 px-2.5 text-xs"
+          :disabled="busy"
+          @click="pill.clear()"
+        >
+          {{ pill.label }}
+          <X class="size-3" aria-hidden="true" />
+        </Button>
+        <Button
+          v-if="activeFilters.length > 1"
+          size="sm"
+          variant="ghost"
+          shape="pill"
+          class="h-7 px-2.5 text-xs"
+          :disabled="busy"
+          @click="resetAllFilters"
+        >
+          Filter zurücksetzen
+        </Button>
       </div>
       <div
-        v-if="manager && !mine && filtered.length"
+        v-if="showBulkBar"
         class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
         role="region"
         aria-label="Sammelaktionen für Verträge"
       >
         <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
-        <Button
-          size="sm"
-          variant="outline"
-          shape="pill"
-          :disabled="busy || selectedIds.length === filtered.length"
-          @click="selectAllVisible"
-        >
+        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="selectAllVisible">
           Alle auswählen
         </Button>
         <Button
@@ -506,29 +758,52 @@ function onDeleteDialogOpen(open: boolean) {
           Auswahl aufheben
         </Button>
         <template v-if="selectedIds.length">
-          <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = 'activate'">
-            Aktivieren
+          <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="exportContractsCsv(true)">
+            <Download class="size-3.5" aria-hidden="true" />
+            Auswahl CSV ({{ selectedIds.length }})
           </Button>
           <Button
+            v-if="eligibleAcknowledge.length"
             size="sm"
-            variant="destructive"
+            variant="brand"
             shape="pill"
             :disabled="busy"
-            @click="confirmBulk = 'deactivate'"
+            @click="confirmBulk = 'acknowledge'"
           >
-            Beenden
+            <CheckCheck class="size-3.5" aria-hidden="true" />
+            Empfang bestätigen ({{ eligibleAcknowledge.length }})
           </Button>
-          <Button
-            v-if="canDeleteContract"
-            size="sm"
-            variant="destructive"
-            shape="pill"
-            :disabled="busy"
-            @click="startBulkDelete"
-          >
-            <Trash2 class="size-3.5" aria-hidden="true" />
-            Endgültig löschen ({{ selectedIds.length }})
-          </Button>
+          <template v-if="manager && !mine">
+            <Button
+              size="sm"
+              variant="outline"
+              shape="pill"
+              :disabled="busy || !eligibleActivate.length"
+              @click="confirmBulk = 'activate'"
+            >
+              Aktivieren ({{ eligibleActivate.length }})
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              shape="pill"
+              :disabled="busy || !eligibleDeactivate.length"
+              @click="confirmBulk = 'deactivate'"
+            >
+              Beenden ({{ eligibleDeactivate.length }})
+            </Button>
+            <Button
+              v-if="canDeleteContract"
+              size="sm"
+              variant="destructive"
+              shape="pill"
+              :disabled="busy"
+              @click="startBulkDelete"
+            >
+              <Trash2 class="size-3.5" aria-hidden="true" />
+              Endgültig löschen ({{ selectedIds.length }})
+            </Button>
+          </template>
         </template>
       </div>
       <Alert v-if="error" tone="destructive">{{ error }}</Alert>
@@ -564,7 +839,7 @@ function onDeleteDialogOpen(open: boolean) {
       :busy="busy"
       :confirm-key="confirm"
       :deletable="canDeleteContract && !mine"
-      :selectable="manager && !mine"
+      :selectable="(manager && !mine) || canAcknowledge(row)"
       :selected="selectedIds.includes(row.id)"
       @download="download"
       @update="update"
@@ -592,15 +867,29 @@ function onDeleteDialogOpen(open: boolean) {
     <Dialog
       v-if="confirmBulk"
       :open="!!confirmBulk"
-      :title="confirmBulk === 'activate' ? 'Ausgewählte Verträge aktivieren' : 'Ausgewählte Verträge beenden'"
-      :description="`${selectedIds.length} ausgewählte Verträge.`"
+      :title="
+        confirmBulk === 'activate'
+          ? 'Ausgewählte Verträge aktivieren'
+          : confirmBulk === 'acknowledge'
+            ? 'Empfang gesammelt bestätigen'
+            : 'Ausgewählte Verträge beenden'
+      "
+      :description="
+        confirmBulk === 'activate'
+          ? `${eligibleActivate.length} aktivierbare Verträge.`
+          : confirmBulk === 'acknowledge'
+            ? `${eligibleAcknowledge.length} unbestätigte eigene Verträge.`
+            : `${eligibleDeactivate.length} aktive Verträge.`
+      "
       @update:open="!$event && !busy && (confirmBulk = null)"
     >
       <p class="text-sm text-muted-foreground">
         {{
           confirmBulk === 'activate'
             ? 'Nicht abgelaufene inaktive Verträge in der Auswahl werden aktiviert.'
-            : 'Die ausgewählten aktiven Verträge werden auf „Abgelaufen“ gesetzt.'
+            : confirmBulk === 'acknowledge'
+              ? 'Der Empfang der ausgewählten eigenen Vertragsversionen wird bestätigt.'
+              : 'Die ausgewählten aktiven Verträge werden auf „Abgelaufen“ gesetzt.'
         }}
       </p>
       <template #footer>
@@ -609,12 +898,18 @@ function onDeleteDialogOpen(open: boolean) {
             >Abbrechen</Button
           >
           <Button
-            :variant="confirmBulk === 'activate' ? 'default' : 'destructive'"
+            :variant="confirmBulk === 'deactivate' ? 'destructive' : 'default'"
             shape="pill"
             :disabled="busy"
-            @click="runBulkStatus"
+            @click="runBulkAction"
           >
-            {{ confirmBulk === 'activate' ? 'Aktivieren bestätigen' : 'Beenden bestätigen' }}
+            {{
+              confirmBulk === 'activate'
+                ? 'Aktivieren bestätigen'
+                : confirmBulk === 'acknowledge'
+                  ? 'Empfang bestätigen'
+                  : 'Beenden bestätigen'
+            }}
           </Button>
         </div>
       </template>

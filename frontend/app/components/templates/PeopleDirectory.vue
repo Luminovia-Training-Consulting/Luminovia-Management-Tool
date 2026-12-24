@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, shallowRef } from 'vue'
+import { Check, Copy } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PeoplePagination from '~/components/molecules/PeoplePagination.vue'
 import PeopleDirectoryHeader from '~/components/organisms/PeopleDirectoryHeader.vue'
@@ -36,6 +37,7 @@ const {
   selectedIds,
   accounts,
   statusFilter,
+  roleFilter,
   confirmationFilter,
   filterActive,
   scanCapped,
@@ -87,6 +89,9 @@ const {
 
 const confirmBulkAction = ref<'activate' | 'deactivate' | null>(null)
 const exportBusy = ref(false)
+const copiedBulk = ref('')
+let copiedBulkTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copiedBulkTimer))
 
 // Bulk Permanent Delete Queue
 const deleteQueue = shallowRef<Person[]>([])
@@ -106,15 +111,46 @@ const bulkRoleOrg = ref('')
 const bulkRoleError = ref('')
 
 const selectableCount = computed(
-  () => filteredRows.value.filter((person) => person.id !== actor.value && person.account).length,
+  () =>
+    filteredRows.value.filter((person) =>
+      accounts.value ? person.id !== actor.value && Boolean(person.account) : true,
+    ).length,
 )
+
+const selectedRows = computed(() => {
+  const idSet = new Set(selectedIds.value)
+  return filteredRows.value.filter((person) => idSet.has(person.id))
+})
+
+const selectedEmails = computed(() =>
+  selectedRows.value.map((person) => person.account?.email?.trim() ?? '').filter(Boolean),
+)
+
+async function copyBulk(kind: 'emails' | 'ids') {
+  const values =
+    kind === 'emails'
+      ? selectedEmails.value
+      : selectedRows.value.map((person) => person.luminovia_user_id ?? person.id)
+  if (!values.length) return
+  try {
+    await navigator.clipboard.writeText(values.join('\n'))
+    copiedBulk.value = kind
+    clearTimeout(copiedBulkTimer)
+    copiedBulkTimer = setTimeout(() => {
+      if (copiedBulk.value === kind) copiedBulk.value = ''
+    }, 2000)
+  } catch {
+    bulkError.value = 'Kopieren nicht möglich. Bitte manuell kopieren.'
+  }
+}
 
 async function exportDirectoryCsv() {
   if (!filteredRows.value.length || exportBusy.value) return
+  const selection = selectedRows.value
   if (accounts.value) {
     exportBusy.value = true
     try {
-      const result = await loadAllAccountsForCsv()
+      const result = selection.length ? { rows: selection, capped: false } : await loadAllAccountsForCsv()
       if (!result.rows.length) return
       downloadCsv(
         'luminovia-accounts.csv',
@@ -152,14 +188,21 @@ async function exportDirectoryCsv() {
       exportBusy.value = false
     }
   } else {
+    const targetRows = selection.length ? selection : filteredRows.value
     downloadCsv(
       'luminovia-personen.csv',
-      ['Name', 'Benutzer-ID', 'Interne ID', 'Land', 'Kurzprofil'],
-      filteredRows.value.map((person) => [
+      ['Name', 'Benutzer-ID', 'Interne ID', 'Land', 'Zeitzone', 'Sprachen', 'Themen', 'Kurzprofil'],
+      targetRows.map((person) => [
         person.display_name || '',
         person.id,
         person.luminovia_user_id ?? '',
         person.country ?? '',
+        person.time_zone ?? '',
+        (person.languages ?? []).join(', '),
+        (person.topics ?? [])
+          .filter((topic) => topic.verified)
+          .map((topic) => topic.label_de || topic.label_en || topic.id)
+          .join(', '),
         person.bio_de?.trim() || person.bio_en?.trim() || '',
       ]),
     )
@@ -274,6 +317,7 @@ async function confirmBulkRole() {
     <PeopleDirectoryHeader
       v-model:search="search"
       v-model:status-filter="statusFilter"
+      v-model:role-filter="roleFilter"
       v-model:confirmation-filter="confirmationFilter"
       v-model:topic-filter="topicFilter"
       :topic-options="topicOptions"
@@ -314,7 +358,7 @@ async function confirmBulkRole() {
       Es wurden die ersten 1.000 Konten durchsucht. Bitte grenze die Suche ein, um weitere Einträge zu prüfen.
     </Alert>
     <div
-      v-if="accounts && canManage && !loading && !failure && filteredRows.length"
+      v-if="(!access.feedback || (accounts && canManage)) && !loading && !failure && filteredRows.length"
       class="flex flex-wrap items-center gap-2 border-b border-hairline/80 bg-surface-muted/35 px-5 py-3 text-sm"
       role="region"
       aria-label="Sammelaktionen"
@@ -341,53 +385,72 @@ async function confirmBulkRole() {
       </Button>
       <template v-if="selectedIds.length">
         <Button
+          v-if="selectedEmails.length"
           variant="outline"
           size="sm"
           shape="pill"
           :disabled="blocked"
-          @click="confirmBulkAction = 'activate'"
+          @click="copyBulk('emails')"
         >
-          Ausgewählte aktivieren
+          <Check v-if="copiedBulk === 'emails'" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+          {{ copiedBulk === 'emails' ? 'Kopiert' : 'E-Mails kopieren' }}
         </Button>
-        <Button
-          variant="destructive"
-          size="sm"
-          shape="pill"
-          :disabled="blocked"
-          @click="confirmBulkAction = 'deactivate'"
-        >
-          Ausgewählte deaktivieren
+        <Button variant="outline" size="sm" shape="pill" :disabled="blocked" @click="copyBulk('ids')">
+          <Check v-if="copiedBulk === 'ids'" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+          {{ copiedBulk === 'ids' ? 'Kopiert' : 'IDs kopieren' }}
         </Button>
-        <Button
-          v-if="ctx && canEditRoles(ctx)"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          :disabled="blocked"
-          @click="openBulkRoleDialog"
-        >
-          Rolle zuweisen
-        </Button>
-        <Button
-          v-if="access.resend"
-          variant="tinted"
-          size="sm"
-          shape="pill"
-          :disabled="blocked"
-          @click="bulkResendSetup"
-        >
-          Bestätigungsmail erneut senden
-        </Button>
-        <Button
-          v-if="canDeleteAccounts"
-          variant="destructive"
-          size="sm"
-          shape="pill"
-          :disabled="blocked"
-          @click="startBulkDelete"
-        >
-          Endgültig löschen ({{ selectedIds.length }})
-        </Button>
+        <template v-if="accounts && canManage">
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="blocked"
+            @click="confirmBulkAction = 'activate'"
+          >
+            Ausgewählte aktivieren
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            shape="pill"
+            :disabled="blocked"
+            @click="confirmBulkAction = 'deactivate'"
+          >
+            Ausgewählte deaktivieren
+          </Button>
+          <Button
+            v-if="ctx && canEditRoles(ctx)"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="blocked"
+            @click="openBulkRoleDialog"
+          >
+            Rolle zuweisen
+          </Button>
+          <Button
+            v-if="access.resend"
+            variant="tinted"
+            size="sm"
+            shape="pill"
+            :disabled="blocked"
+            @click="bulkResendSetup"
+          >
+            Bestätigungsmail erneut senden
+          </Button>
+          <Button
+            v-if="canDeleteAccounts"
+            variant="destructive"
+            size="sm"
+            shape="pill"
+            :disabled="blocked"
+            @click="startBulkDelete"
+          >
+            Endgültig löschen ({{ selectedIds.length }})
+          </Button>
+        </template>
       </template>
     </div>
     <AsyncState v-if="loading" state="loading" />
@@ -410,7 +473,7 @@ async function confirmBulkRole() {
       :permissions="permissions"
       :selected="selected"
       :selected-ids="selectedIds"
-      :selectable="accounts && canManage"
+      :selectable="!access.feedback || (accounts && canManage)"
       :editing="editing"
       :sending="sending"
       :blocked="blocked"

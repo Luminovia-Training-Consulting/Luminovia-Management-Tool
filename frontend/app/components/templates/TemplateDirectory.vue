@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
-import { Archive, CheckSquare, Download, FileJson, Plus, Trash2 } from 'lucide-vue-next'
+import { Archive, CheckSquare, Copy, Download, FileJson, Plus, Trash2, X } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -39,6 +39,8 @@ const {
   rows,
   more,
   loading,
+  refreshing,
+  exporting,
   listFailure,
   selected,
   pending,
@@ -69,6 +71,8 @@ const {
   confirm,
   execute,
   duplicateTemplate,
+  duplicateTemplates,
+  exportTemplatesJson,
   archiveTemplates,
   reviewBulkTemplates,
   confirmBulkTemplates,
@@ -77,7 +81,22 @@ const {
 // --- Filters & sort ---
 const statusFilter = ref<'all' | 'active' | 'archived'>('all')
 const examFilter = ref<'all' | 'required' | 'optional'>('all')
+const ownerFilter = ref('all')
 const sortBy = ref<'title' | 'status' | 'owner'>('title')
+
+const ownerOptions = computed(() => {
+  const seen = new Map<string, string>()
+  for (const row of rows.value) {
+    if (row.owner_organisation_id) {
+      seen.set(row.owner_organisation_id, owners.value.get(row.owner_organisation_id) ?? 'Unternehmen')
+    }
+  }
+  return [...seen.entries()]
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+})
+
+const hasPlatformTemplates = computed(() => rows.value.some((row) => !row.owner_organisation_id))
 
 const filteredListItems = computed(() => {
   const matched = listItems.value.filter((item) => {
@@ -86,6 +105,14 @@ const filteredListItems = computed(() => {
     if (statusFilter.value === 'archived' && !row.archived_at) return false
     if (examFilter.value === 'required' && !row.exam_required) return false
     if (examFilter.value === 'optional' && row.exam_required) return false
+    if (ownerFilter.value === 'platform' && row.owner_organisation_id) return false
+    if (
+      ownerFilter.value !== 'all' &&
+      ownerFilter.value !== 'platform' &&
+      row.owner_organisation_id !== ownerFilter.value
+    ) {
+      return false
+    }
     return true
   })
   return [...matched].sort((a, b) => {
@@ -107,6 +134,52 @@ const filteredListItems = computed(() => {
   })
 })
 const filteredVisible = computed(() => filteredListItems.value.map((item) => item.row))
+
+const activeFilters = computed(() => {
+  const pills: Array<{ key: string; label: string; clear: () => void }> = []
+  if (search.value.trim()) {
+    pills.push({ key: 'search', label: `Suche: ${search.value.trim()}`, clear: () => (search.value = '') })
+  }
+  if (statusFilter.value !== 'all') {
+    pills.push({
+      key: 'status',
+      label: `Status: ${statusFilter.value === 'active' ? 'Aktiv' : 'Archiviert'}`,
+      clear: () => (statusFilter.value = 'all'),
+    })
+  }
+  if (examFilter.value !== 'all') {
+    pills.push({
+      key: 'exam',
+      label: `Prüfung: ${examFilter.value === 'required' ? 'Mit Prüfung' : 'Ohne Prüfung'}`,
+      clear: () => (examFilter.value = 'all'),
+    })
+  }
+  if (ownerFilter.value !== 'all') {
+    const label =
+      ownerFilter.value === 'platform' ? 'Plattform' : (owners.value.get(ownerFilter.value) ?? 'Unternehmen')
+    pills.push({
+      key: 'owner',
+      label: `Eigentümer: ${label}`,
+      clear: () => (ownerFilter.value = 'all'),
+    })
+  }
+  if (sortBy.value !== 'title') {
+    pills.push({
+      key: 'sort',
+      label: `Sortierung: ${sortBy.value === 'status' ? 'Status' : 'Eigentümer'}`,
+      clear: () => (sortBy.value = 'title'),
+    })
+  }
+  return pills
+})
+
+function resetAllFilters() {
+  search.value = ''
+  statusFilter.value = 'all'
+  examFilter.value = 'all'
+  ownerFilter.value = 'all'
+  sortBy.value = 'title'
+}
 
 // --- Deep-link ?template=<uuid> ---
 let appliedTemplateLink = ''
@@ -190,7 +263,7 @@ function exportTemplatesCsv(selectedOnly = false) {
 }
 
 // --- Multi-select bulk actions (admin & management) ---
-const canBulkSelect = computed(() => canBulkManage.value && filteredListItems.value.length > 0)
+const canBulkSelect = computed(() => canBulkManage.value && (bulkMode.value || rows.value.length > 0))
 const bulkMode = ref(false)
 const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
 const lastSelectedId = ref('')
@@ -202,6 +275,7 @@ const bulkConfirmText = ref('')
 const bulkNotice = ref('')
 
 const selectedTemplates = computed(() => listItems.value.filter((item) => selectedIds.value.has(item.row.id)))
+const selectedTemplateRows = computed(() => selectedTemplates.value.map((item) => item.row))
 const selectedActiveTemplates = computed(() =>
   selectedTemplates.value.filter((item) => !item.row.archived_at).map((item) => item.row),
 )
@@ -276,6 +350,24 @@ function selectAllVisible() {
 function clearSelection() {
   selectedIds.value = new Set()
   lastSelectedId.value = ''
+}
+function exitBulkMode() {
+  bulkMode.value = false
+  clearSelection()
+}
+async function runBulkDuplicate() {
+  const targets = selectedTemplateRows.value
+  if (!targets.length || saving.value || duplicating.value) return
+  const result = await duplicateTemplates(targets)
+  if (result.created > 0) {
+    clearSelection()
+    bulkMode.value = false
+  }
+}
+async function runBulkJsonExport() {
+  const targets = selectedTemplateRows.value
+  if (!targets.length || exporting.value) return
+  await exportTemplatesJson(targets)
 }
 function requestBulkArchive(archived: boolean) {
   const targets = archived ? selectedActiveTemplates.value : selectedArchivedTemplates.value
@@ -358,11 +450,13 @@ async function executeBulkDelete() {
           </Button>
         </template>
       </PageHeader>
-      <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+      <div
+        class="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto] xl:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto]"
+      >
         <SearchField
           v-model="search"
           label="Geladene Vorlagen durchsuchen"
-          placeholder="Geladene Vorlagen durchsuchen"
+          placeholder="Titel, Beschreibung oder Eigentümer"
         />
         <Select v-model="statusFilter" aria-label="Status filtern">
           <option value="all">Alle Status</option>
@@ -374,11 +468,43 @@ async function executeBulkDelete() {
           <option value="required">Mit Prüfung</option>
           <option value="optional">Ohne Prüfung</option>
         </Select>
+        <Select v-model="ownerFilter" aria-label="Eigentümer filtern">
+          <option value="all">Alle Eigentümer</option>
+          <option v-if="hasPlatformTemplates" value="platform">Plattform</option>
+          <option v-for="owner in ownerOptions" :key="owner.id" :value="owner.id">
+            {{ owner.name }}
+          </option>
+        </Select>
         <Select v-model="sortBy" aria-label="Sortierung">
           <option value="title">Titel (A–Z)</option>
           <option value="status">Status</option>
           <option value="owner">Eigentümer</option>
         </Select>
+      </div>
+      <div v-if="activeFilters.length || refreshing" class="flex flex-wrap items-center gap-1.5">
+        <Button
+          v-for="pill in activeFilters"
+          :key="pill.key"
+          size="sm"
+          variant="secondary"
+          shape="pill"
+          class="h-7 gap-1 px-2.5 text-xs"
+          @click="pill.clear()"
+        >
+          {{ pill.label }}
+          <X class="size-3" aria-hidden="true" />
+        </Button>
+        <Button
+          v-if="activeFilters.length > 1"
+          size="sm"
+          variant="ghost"
+          shape="pill"
+          class="h-7 px-2.5 text-xs"
+          @click="resetAllFilters"
+        >
+          Filter zurücksetzen
+        </Button>
+        <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
       </div>
       <TemplateRemovalNotices
         :access-error="accessError"
@@ -409,6 +535,26 @@ async function executeBulkDelete() {
             @click="selectAllVisible"
           >
             Alle auswählen
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="saving || duplicating || !selectedIds.size"
+            @click="runBulkDuplicate"
+          >
+            <Copy aria-hidden="true" />
+            Duplizieren ({{ selectedIds.size }})
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="saving || exporting || !selectedIds.size"
+            @click="runBulkJsonExport"
+          >
+            <FileJson aria-hidden="true" />
+            Auswahl JSON ({{ selectedIds.size }})
           </Button>
           <Button
             variant="outline"
@@ -461,6 +607,16 @@ async function executeBulkDelete() {
             @click="clearSelection"
           >
             Auswahl aufheben
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            shape="pill"
+            aria-label="Mehrfachauswahl beenden"
+            :disabled="saving"
+            @click="exitBulkMode"
+          >
+            <X aria-hidden="true" />
           </Button>
         </div>
       </div>

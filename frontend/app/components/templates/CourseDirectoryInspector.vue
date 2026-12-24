@@ -129,6 +129,7 @@ function reloadFresh() {
   invalidateQueryCache(`course-detail:${props.selected}`)
   invalidateQueryCache('course-job-fee:')
   invalidateQueryCache('course-own-fees:')
+  invalidateQueryCache('course-commission:')
   invalidateQueryCache('agenda')
   void inspect(true)
 }
@@ -137,6 +138,7 @@ function onAdminSaved() {
   invalidateQueryCache('course-')
   invalidateQueryCache('course-job-fee:')
   invalidateQueryCache('course-own-fees:')
+  invalidateQueryCache('course-commission:')
   invalidateQueryCache('agenda')
   emit('refresh')
 }
@@ -163,12 +165,18 @@ async function togglePrice(job: string) {
   const { signal } = priceRequest
   price.value = { job, state: 'loading', rows: [] }
   try {
-    const { data, error } = await portal
-      .rpc('job_commission_report', { p_job_id: job })
-      .order('claim_id')
-      .abortSignal(signal)
+    const data = await cachedRead(
+      { userId: props.actor, key: `course-commission:${job}`, ttlMs: 30_000, signal },
+      async (sharedSignal) => {
+        const { data, error } = await portal
+          .rpc('job_commission_report', { p_job_id: job })
+          .order('claim_id')
+          .abortSignal(sharedSignal)
+        if (error) throw error
+        return data
+      },
+    )
     if (signal.aborted) return
-    if (error) throw error
     price.value = { job, state: 'ready', rows: orderPrices(data, job) }
   } catch (error) {
     if (!signal.aborted) price.value = { job, state: courseFailure(error), rows: [] }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { academyLabels } from '~/lib/academy-admin'
 import { downloadCsv } from '~/lib/csv-export'
 import type { AcademyAdministration, AcademyManagedAccount } from '~/lib/academy-schema'
@@ -8,9 +8,11 @@ import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import Select from '~/components/ui/Select.vue'
+import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import { Building2, Download, Plus, UsersRound } from 'lucide-vue-next'
+import { Building2, Check, Copy, Download, Plus, UsersRound } from 'lucide-vue-next'
 
 const props = defineProps<{
   tab: 'accounts' | 'organisations'
@@ -39,19 +41,68 @@ const emit = defineEmits<{
 
 const selectedIds = shallowRef<string[]>([])
 const confirmBulk = ref<'activate' | 'deactivate' | null>(null)
+const roleFilter = ref('')
+const statusFilter = ref<'all' | 'active' | 'inactive' | 'pending'>('all')
+const copiedId = ref('')
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copiedTimer))
 
-watch([() => props.tab, () => props.query], () => {
+const roleOptions = computed(() => Object.entries(academyLabels))
+const statusItems = computed<ToggleGroupChoice[]>(() => {
+  const roleScoped = props.accounts.filter((row) => !roleFilter.value || row.role === roleFilter.value)
+  const activeCount = roleScoped.filter((row) => row.active).length
+  const inactiveCount = roleScoped.filter((row) => !row.active).length
+  const pendingCount = roleScoped.filter((row) => row.active && !row.confirmed).length
+  return [
+    { value: 'all', label: `Alle (${roleScoped.length})` },
+    { value: 'active', label: `Aktiv (${activeCount})` },
+    { value: 'inactive', label: `Inaktiv (${inactiveCount})` },
+    { value: 'pending', label: `Offen (${pendingCount})` },
+  ]
+})
+
+const filteredAccounts = computed(() =>
+  props.accounts.filter((row) => {
+    if (roleFilter.value && row.role !== roleFilter.value) return false
+    if (statusFilter.value === 'active') return row.active
+    if (statusFilter.value === 'inactive') return !row.active
+    if (statusFilter.value === 'pending') return row.active && !row.confirmed
+    return true
+  }),
+)
+
+watch([() => props.tab, () => props.query, roleFilter, statusFilter], () => {
   selectedIds.value = []
 })
 
 const selectableAccounts = computed(() =>
-  props.accounts.filter((row) => row.id !== props.currentUserId && row.can_set_active),
+  filteredAccounts.value.filter((row) => row.id !== props.currentUserId && row.can_set_active),
 )
 const selectedSet = computed(() => new Set(selectedIds.value))
 
 const counts = (key: 'accounts' | 'organisations') =>
   key === 'accounts' ? props.totalAccounts : props.totalOrganisations
-const visibleCount = () => (props.tab === 'accounts' ? props.accounts.length : props.organisations.length)
+const visibleCount = () =>
+  props.tab === 'accounts' ? filteredAccounts.value.length : props.organisations.length
+
+function onStatusChange(value: unknown) {
+  if (value === 'all' || value === 'active' || value === 'inactive' || value === 'pending') {
+    statusFilter.value = value
+  }
+}
+
+async function copyId(id: string) {
+  try {
+    await navigator.clipboard.writeText(id)
+    copiedId.value = id
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => {
+      if (copiedId.value === id) copiedId.value = ''
+    }, 2000)
+  } catch {
+    copiedId.value = ''
+  }
+}
 
 function toggleSelect(id: string, checked: boolean) {
   if (checked) {
@@ -80,11 +131,14 @@ function runBulkAction() {
 
 function exportCsv() {
   if (props.tab === 'accounts') {
-    if (!props.accounts.length) return
+    const selectedRows = selectedIds.value.length
+      ? filteredAccounts.value.filter((row) => selectedSet.value.has(row.id))
+      : filteredAccounts.value
+    if (!selectedRows.length) return
     downloadCsv(
       'luminovia-akademiekonten.csv',
       ['Name', 'Rolle', 'Status', 'E-Mail bestätigt', 'Management delegiert', 'Benutzer-ID'],
-      props.accounts.map((row) => [
+      selectedRows.map((row) => [
         row.display_name,
         academyLabels[row.role],
         row.active ? 'Aktiv' : 'Inaktiv',
@@ -139,6 +193,18 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
           @update:model-value="emit('update:query', $event ?? '')"
         />
       </div>
+      <Select
+        v-if="tab === 'accounts'"
+        v-model="roleFilter"
+        class="w-full sm:w-48"
+        aria-label="Akademierolle filtern"
+        :disabled="busy"
+      >
+        <option value="">Alle Rollen</option>
+        <option v-for="[roleKey, roleLabel] in roleOptions" :key="roleKey" :value="roleKey">
+          {{ roleLabel }}
+        </option>
+      </Select>
       <Button variant="outline" shape="pill" :disabled="busy || !visibleCount()" @click="exportCsv">
         <Download class="size-4" aria-hidden="true" />
         CSV exportieren
@@ -157,6 +223,15 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
         @click="emit('openCreate', 'organisation')"
         ><Plus aria-hidden="true" />Organisation anlegen</Button
       >
+    </div>
+    <div v-if="tab === 'accounts'" class="flex flex-wrap items-center gap-2">
+      <ToggleGroup
+        :model-value="statusFilter"
+        :items="statusItems"
+        label="Kontostatus filtern"
+        :disabled="busy"
+        @update:model-value="onStatusChange"
+      />
     </div>
     <div
       v-if="writable && tab === 'accounts' && selectableAccounts.length"
@@ -202,7 +277,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
     <p v-if="!visibleCount()" class="text-sm text-muted-foreground">Keine passenden Einträge.</p>
     <ul v-else-if="tab === 'accounts'" class="divide-y divide-hairline/80 text-sm">
       <li
-        v-for="row in accounts.slice(0, limit)"
+        v-for="row in filteredAccounts.slice(0, limit)"
         :key="row.id"
         class="list-row-virtual flex flex-wrap items-center justify-between gap-3 py-4"
       >
@@ -222,6 +297,17 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
               <Badge :variant="!row.active ? 'danger' : row.confirmed ? 'success' : 'warning'">{{
                 !row.active ? 'Inaktiv' : row.confirmed ? 'Bestätigt' : 'Bestätigung ausstehend'
               }}</Badge>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                shape="pill"
+                :aria-label="'Benutzer-ID kopieren · ' + row.display_name"
+                @click="copyId(row.id)"
+              >
+                <Check v-if="copiedId === row.id" class="size-3.5" aria-hidden="true" />
+                <Copy v-else class="size-3.5" aria-hidden="true" />
+              </Button>
             </p>
           </div>
         </div>
@@ -258,11 +344,26 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
       <li
         v-for="row in organisations.slice(0, limit)"
         :key="row.id"
-        class="list-row-virtual flex flex-wrap justify-between gap-2 py-4"
+        class="list-row-virtual flex flex-wrap items-center justify-between gap-2 py-4"
       >
-        <span class="font-medium wrap-anywhere">{{ row.name }}</span><span class="text-muted-foreground">{{
-          row.time_zone
-        }}</span>
+        <div class="min-w-0">
+          <span class="font-medium wrap-anywhere">{{ row.name }}</span>
+          <span class="ml-2 text-xs text-muted-foreground font-mono break-all">{{ row.id }}</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-muted-foreground">{{ row.time_zone }}</span>
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            shape="pill"
+            :aria-label="'Organisations-ID kopieren · ' + row.name"
+            @click="copyId(row.id)"
+          >
+            <Check v-if="copiedId === row.id" class="size-3.5" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+          </Button>
+        </div>
       </li>
     </ul>
     <template v-if="visibleCount() > limit">

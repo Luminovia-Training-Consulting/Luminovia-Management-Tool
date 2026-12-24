@@ -712,7 +712,7 @@ pub(crate) mod settlement;
 pub use settlement::{AssignmentExport, ReconcileRequest, SettlementRequest};
 pub(crate) mod control;
 pub use control::ControlRequest;
-mod learning;
+pub(crate) mod learning;
 pub use learning::LearningRequest;
 mod period;
 mod write_limits;

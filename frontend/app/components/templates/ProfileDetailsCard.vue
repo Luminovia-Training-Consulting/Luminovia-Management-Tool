@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Save } from 'lucide-vue-next'
+import { RotateCcw, Save } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -15,6 +15,7 @@ const props = defineProps<{ ctx: RequestContext }>()
 const details = shallowRef<ProfileDetails>()
 const country = ref('')
 const languagesText = ref('')
+const labelsText = ref('')
 const experience = ref('')
 const loading = ref(true)
 const loadFailed = ref(false)
@@ -23,7 +24,7 @@ const notice = ref('')
 const error = ref('')
 let controller: AbortController | undefined
 
-function parseLanguages(value: string) {
+function parseList(value: string) {
   return value
     .split(',')
     .map((entry) => entry.trim())
@@ -37,18 +38,30 @@ function formatTeachingMinutes(minutes: number) {
   return rest > 0 ? `${minutes} Min. (${hours} Std. ${rest} Min.)` : `${minutes} Min. (${hours} Std.)`
 }
 
+const parsedLabelsCount = computed(() => parseList(labelsText.value).length)
+
 const dirty = computed(() => {
   if (!details.value) return false
   return (
     country.value.trim() !== details.value.country ||
     experience.value !== details.value.teaching_experience ||
-    parseLanguages(languagesText.value).join('|') !== details.value.languages.join('|')
+    parseList(languagesText.value).join('|') !== details.value.languages.join('|') ||
+    parseList(labelsText.value).join('|') !== details.value.labels.join('|')
   )
 })
 
 function clearMessages() {
   notice.value = ''
   error.value = ''
+}
+
+function resetDraft() {
+  if (!details.value) return
+  country.value = details.value.country
+  languagesText.value = details.value.languages.join(', ')
+  labelsText.value = details.value.labels.join(', ')
+  experience.value = details.value.teaching_experience
+  clearMessages()
 }
 
 async function load() {
@@ -64,6 +77,7 @@ async function load() {
     details.value = loaded
     country.value = loaded.country
     languagesText.value = loaded.languages.join(', ')
+    labelsText.value = loaded.labels.join(', ')
     experience.value = loaded.teaching_experience
   } catch {
     if (!signal.aborted) loadFailed.value = true
@@ -80,7 +94,8 @@ async function save() {
   saving.value = true
   clearMessages()
   try {
-    const languages = parseLanguages(languagesText.value)
+    const languages = parseList(languagesText.value)
+    const labels = parseList(labelsText.value)
     await saveOwnProfileDetails(
       props.ctx.client,
       props.ctx.session,
@@ -88,7 +103,7 @@ async function save() {
         country: country.value,
         teaching_experience: experience.value,
         languages,
-        labels: details.value.labels,
+        labels,
       },
       signal,
     )
@@ -98,13 +113,14 @@ async function save() {
     details.value = refreshed
     country.value = refreshed.country
     languagesText.value = refreshed.languages.join(', ')
+    labelsText.value = refreshed.labels.join(', ')
     experience.value = refreshed.teaching_experience
     notice.value = 'Weitere Angaben gespeichert.'
   } catch (reason) {
     if (signal.aborted) return
     error.value =
       reason instanceof Error && reason.message === 'profile_details_invalid'
-        ? 'Bitte prüfe Land (max. 100 Zeichen), Sprachen (max. 15 Einträge à 50 Zeichen) und Lehrerfahrung (max. 4000 Zeichen).'
+        ? 'Bitte prüfe Land (max. 100 Zeichen), Sprachen (max. 15 Einträge à 50 Zeichen), Schwerpunkte (max. 20 Einträge à 40 Zeichen) und Lehrerfahrung (max. 4000 Zeichen).'
         : 'Angaben konnten nicht gespeichert werden. Bitte versuche es erneut.'
   } finally {
     if (!signal.aborted) saving.value = false
@@ -161,6 +177,25 @@ onScopeDispose(() => controller?.abort())
         </div>
       </div>
       <div class="space-y-2">
+        <label class="text-sm font-medium" for="profile-labels">
+          Schwerpunkte / Schlagwörter (kommagetrennt)
+        </label>
+        <Input
+          id="profile-labels"
+          v-model="labelsText"
+          placeholder="Kommunikation, Führung, Excel"
+          :disabled="saving"
+          aria-describedby="labels-count"
+        />
+        <p
+          id="labels-count"
+          class="text-right text-xs tabular-nums"
+          :class="parsedLabelsCount > 20 ? 'text-destructive' : 'text-muted-foreground'"
+        >
+          {{ parsedLabelsCount }} / 20
+        </p>
+      </div>
+      <div class="space-y-2">
         <label class="text-sm font-medium" for="profile-teaching-experience">Lehrerfahrung</label>
         <Textarea
           id="profile-teaching-experience"
@@ -177,8 +212,11 @@ onScopeDispose(() => controller?.abort())
       <Alert v-if="notice" tone="success">{{ notice }}</Alert>
       <Alert v-if="error" tone="destructive">{{ error }}</Alert>
       <div class="flex flex-wrap gap-3">
-        <Button type="submit" :disabled="saving || !dirty">
+        <Button type="submit" :disabled="saving || !dirty || parsedLabelsCount > 20">
           <Save aria-hidden="true" />{{ saving ? 'Wird gespeichert …' : 'Weitere Angaben speichern' }}
+        </Button>
+        <Button v-if="dirty" type="button" variant="outline" :disabled="saving" @click="resetDraft">
+          <RotateCcw aria-hidden="true" />Zurücksetzen
         </Button>
       </div>
     </form>

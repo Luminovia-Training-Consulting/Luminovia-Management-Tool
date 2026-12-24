@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { retention, type Policy, type SettingsContext } from '~/lib/account-settings'
+import Alert from '~/components/ui/Alert.vue'
 import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
 import Button from '~/components/ui/Button.vue'
@@ -10,7 +11,8 @@ const current = ref<Policy | null>(null),
   hours = ref(''),
   confirmed = ref(false),
   busy = ref(false),
-  message = ref('')
+  message = ref(''),
+  messageTone = ref<'success' | 'destructive'>('success')
 async function request(change = false) {
   if (busy.value || ctx.signal.aborted || (change && (!confirmed.value || !current.value?.can_edit))) return
   busy.value = true
@@ -23,9 +25,13 @@ async function request(change = false) {
     if (ctx.signal.aborted) return
     current.value = next
     hours.value = String(next?.default_hours)
-    if (change) message.value = 'Globale Löschfrist gespeichert.'
+    if (change) {
+      messageTone.value = 'success'
+      message.value = 'Globale Löschfrist gespeichert.'
+    }
   } catch {
     if (ctx.signal.aborted) return
+    messageTone.value = 'destructive'
     message.value = 'Löschfrist nicht bestätigt. Bitte neu laden.'
   } finally {
     if (!ctx.signal.aborted) {
@@ -48,7 +54,7 @@ onMounted(() => request())
         >Standardfrist<Select
           v-model="hours"
           :disabled="busy || !current.can_edit"
-          @change="confirmed = false"
+          @update:model-value="confirmed = false"
         >
           <option value="0">Keine automatische Löschung</option>
           <option value="8">8 Stunden</option>
@@ -69,7 +75,7 @@ onMounted(() => request())
         >
       </template>
     </template>
-    <p v-if="message" role="status">{{ message }}</p>
+    <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
     <Button v-if="!current" variant="outline" class="justify-self-start" :disabled="busy" @click="request()"
       >Neu laden</Button
     >

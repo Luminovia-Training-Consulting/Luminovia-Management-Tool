@@ -250,11 +250,12 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     await check()
   }
 
-  function applyBulkAssignee() {
+  function applyBulkAssignee(targetKeys?: ReadonlySet<string>) {
     if (locked.value || !bulkAssignee.value) return
     const next = { ...assignees.value }
     let applied = 0
     for (const row of rows.value) {
+      if (targetKeys && targetKeys.size > 0 && !targetKeys.has(row.key)) continue
       if (!enabledKeys.value.has(row.key) || !row.canAssign) continue
       next[row.key] = bulkAssignee.value
       applied++
@@ -268,13 +269,17 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
           : `${applied} Kurse auf ${bulkAssignee.value.display_name} gesetzt.`
   }
 
-  function applyBulkAction(targetAction: ExchangeAction = bulkAction.value) {
+  function applyBulkAction(
+    targetAction: ExchangeAction = bulkAction.value,
+    targetKeys?: ReadonlySet<string>,
+  ) {
     if (locked.value) return { applied: 0, skipped: 0 }
     const nextActions = { ...actions.value }
     const nextAssignees = { ...assignees.value }
     let applied = 0
     let skipped = 0
     for (const row of rows.value) {
+      if (targetKeys && targetKeys.size > 0 && !targetKeys.has(row.key)) continue
       if (!enabledKeys.value.has(row.key)) {
         skipped++
         continue
@@ -308,7 +313,10 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
           continue
         }
         if (!currentOverride && !row.person && bulkAssignee.value) {
+          nextActions[row.key] = 'assign'
           nextAssignees[row.key] = bulkAssignee.value
+          applied++
+          continue
         }
         nextActions[row.key] = 'assign'
         applied++

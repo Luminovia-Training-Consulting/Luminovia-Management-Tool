@@ -2,6 +2,7 @@
 import { formatChatBodyPreview } from '~/components/molecules/ChatMessageRow.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, inject, ref, watch, type Ref } from 'vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import { type RoomChange, type RoomDetails } from '~/lib/chat-management'
 import { type ChatRoom, chatTime } from '~/lib/chat-history'
 import Button from '~/components/ui/Button.vue'
@@ -30,7 +31,19 @@ watch(
 )
 const title = ref(props.details.settings?.title ?? ''),
   description = ref(props.details.settings?.description ?? ''),
-  target = ref('')
+  target = ref(''),
+  memberSearch = ref(''),
+  availableSearch = ref('')
+const filteredMembers = computed(() => {
+  const term = memberSearch.value.trim().toLocaleLowerCase('de')
+  if (!term) return props.details.members
+  return props.details.members.filter((m) => m.display_name.toLocaleLowerCase('de').includes(term))
+})
+const filteredAvailable = computed(() => {
+  const term = availableSearch.value.trim().toLocaleLowerCase('de')
+  if (!term) return props.details.available
+  return props.details.available.filter((p) => p.display_name.toLocaleLowerCase('de').includes(term))
+})
 const retentionValue = ref(
   props.details.retention?.hours === null || props.details.retention?.hours === undefined
     ? 'default'
@@ -160,8 +173,18 @@ function saveRetention() {
     </template>
     <Disclosure v-if="details.members.length">
       <template #summary>Mitglieder ({{ details.members.length }})</template>
+      <SearchField
+        v-if="details.members.length > 5"
+        v-model="memberSearch"
+        label="Mitglieder filtern"
+        placeholder="Mitglied suchen"
+        class="mt-2"
+      />
+      <p v-if="!filteredMembers.length" class="mt-2 text-xs text-muted-foreground">
+        Keine passenden Mitglieder.
+      </p>
       <div
-        v-for="member in details.members"
+        v-for="member in filteredMembers"
         :key="member.user_id"
         class="list-row-virtual mt-3 space-y-2 border-t pt-2"
       >
@@ -216,10 +239,16 @@ function saveRetention() {
       </div>
     </Disclosure>
     <template v-if="details.available.length">
+      <SearchField
+        v-if="details.available.length > 5"
+        v-model="availableSearch"
+        label="Verfügbare Personen filtern"
+        placeholder="Person suchen"
+      />
       <label
         >Person auswählen<Select v-model="target"
           ><option value="">Bitte auswählen</option>
-          <option v-for="person in details.available" :key="person.id" :value="person.id">
+          <option v-for="person in filteredAvailable" :key="person.id" :value="person.id">
             {{ person.display_name }}
           </option></Select
         ></label

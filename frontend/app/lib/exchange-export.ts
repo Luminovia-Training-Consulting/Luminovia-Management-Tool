@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { exchangeRpc, type ExchangeContext } from './course-exchange'
-import { readCourseResource, readDocument } from './document-download'
+import { readCourseResource, readDocument, saveBlob } from './document-download'
 import {
   courseJsonExportResponseSchema,
   courseJsonPackageSchema,
@@ -79,12 +79,5 @@ export function saveJson(value: unknown, filename: string) {
     type: 'application/json',
   })
   if (file.size > maximumCourseJsonPackageBytes) throw new Error('course_json_material_limit')
-  const element = document.createElement('a')
-  element.href = URL.createObjectURL(file)
-  element.download = filename
-  try {
-    element.click()
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(element.href), 60_000)
-  }
+  saveBlob(file, filename)
 }

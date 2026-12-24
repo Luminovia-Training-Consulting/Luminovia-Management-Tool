@@ -19,11 +19,13 @@ const {
   busy,
   failure,
   search,
+  statusFilter,
   sources,
   source,
-  rows,
+  filteredRows,
   more,
   selected,
+  selectedCurrencyTotals,
   success,
   errorText,
   canJournal,
@@ -85,13 +87,15 @@ const {
         />
         <FinanceLedgerToolbar
           v-model:search="search"
+          v-model:status-filter="statusFilter"
           :sources="sources"
           :source="source"
           :source-labels="ledgerSourceLabels"
           :busy="busy"
           :exports-only="exportsOnly"
           :selected-count="selected.length"
-          :loaded-count="rows.length"
+          :loaded-count="filteredRows.length"
+          :selected-totals="selectedCurrencyTotals"
           :success="success"
           :error-text="errorText"
           @switch-source="switchSource"
@@ -101,20 +105,20 @@ const {
           @export="exportSelection"
         />
         <FinanceLedgerRow
-          v-for="row in rows"
+          v-for="row in filteredRows"
           :key="row.id"
           :row="row"
           :status-label="ledgerStatuses[row.status]"
           :exports-only="exportsOnly"
           :selected="selected.includes(row.id)"
-          :selection-full="selected.length >= 100"
+          :selection-full="exportsOnly && selected.length >= 100"
           :busy="busy"
           @toggle="toggle"
           @pdf="pdf"
           @inspect="panel = $event"
         />
-        <AsyncState v-if="busy && !rows.length" state="loading" />
-        <AsyncState v-else-if="!rows.length" state="empty" />
+        <AsyncState v-if="busy && !filteredRows.length" state="loading" />
+        <AsyncState v-else-if="!filteredRows.length" state="empty" />
         <InfiniteSentinel v-if="more && !busy" @visible="load(true)" />
       </template>
     </template>

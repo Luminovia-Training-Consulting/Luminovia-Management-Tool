@@ -98,7 +98,8 @@ function mockCtx(
     revokeObjectURL: vi.fn(),
   })
   vi.stubGlobal('document', {
-    createElement: () => ({ click: vi.fn(), href: '', download: '' }),
+    body: { append: vi.fn() },
+    createElement: () => ({ click: vi.fn(), remove: vi.fn(), href: '', download: '', rel: '' }),
   })
 
   return {

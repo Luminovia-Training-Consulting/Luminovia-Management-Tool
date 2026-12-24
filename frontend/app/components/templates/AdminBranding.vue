@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { Check, Copy, ExternalLink } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { adminFailure, brandColorPresets, type AdminContext } from '~/lib/admin'
 import { type Brand, saveBrand } from '~/lib/admin-brand'
 import { useRuntimeConfig } from '#app'
@@ -39,6 +40,35 @@ const icon = shallowRef<Icon>()
 const image = shallowRef<File>()
 const packageName = ref(false)
 const remove = ref<'logo' | 'icon'>()
+const copiedUrlKey = ref('')
+let copiedUrlTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copiedUrlTimer))
+
+function safePublicUrl(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : ''
+  } catch {
+    return ''
+  }
+}
+
+async function copyPublicUrl(key: string, value: string) {
+  const url = safePublicUrl(value)
+  if (!url) return
+  try {
+    await navigator.clipboard.writeText(url)
+    copiedUrlKey.value = key
+    clearTimeout(copiedUrlTimer)
+    copiedUrlTimer = setTimeout(() => {
+      if (copiedUrlKey.value === key) copiedUrlKey.value = ''
+    }, 2000)
+  } catch {
+    copiedUrlKey.value = ''
+  }
+}
 
 const previewAccent = computed(() => {
   const candidate = fields.value.theme_color.trim()
@@ -61,14 +91,7 @@ async function updateImage(key: 'logo' | 'icon', clear = false) {
       selected.value = undefined
       await refresh(true)
     } else if (key === 'icon' && icon.value && (clear || image.value)) {
-      const fallback = getComputedStyle(document.documentElement).getPropertyValue('--primary')
-      const color =
-        current.value?.theme_color || (/^#[0-9a-f]{6}$/i.test(fallback.trim()) ? fallback.trim() : undefined)
-      if (!clear && !color) {
-        message.value = 'Bitte zuerst eine Akzentfarbe speichern.'
-        messageTone.value = 'destructive'
-        return
-      }
+      const color = current.value?.theme_color || previewAccent.value
       icon.value = await setIcon(props.ctx, config, icon.value, clear ? undefined : image.value, color)
       image.value = undefined
       await refresh(true)
@@ -268,13 +291,31 @@ async function save() {
           <p class="text-sm text-muted-foreground tabular-nums">
             Öffentliche Links · Version {{ links.version }}. Leere Felder entfernen den Link.
           </p>
-          <label
-            v-for="[key, label] in academyPublicLinkFields"
-            :key="key"
-            class="grid gap-1 text-sm font-medium"
-            >{{ label
-            }}<Input v-model="urls[key]" type="url" maxlength="500" placeholder="https://" :disabled="busy"
-          /></label>
+          <div v-for="[key, label] in academyPublicLinkFields" :key="key" class="grid gap-1.5">
+            <label class="grid gap-1 text-sm font-medium"
+              >{{ label
+              }}<Input v-model="urls[key]" type="url" maxlength="500" placeholder="https://" :disabled="busy"
+            /></label>
+            <div v-if="safePublicUrl(urls[key])" class="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                shape="pill"
+                @click="copyPublicUrl(key, urls[key])"
+              >
+                <Check v-if="copiedUrlKey === key" class="size-3.5" aria-hidden="true" />
+                <Copy v-else class="size-3.5" aria-hidden="true" />
+                {{ copiedUrlKey === key ? 'Kopiert' : 'Link kopieren' }}
+              </Button>
+              <Button size="sm" variant="ghost" shape="pill" as-child>
+                <a :href="safePublicUrl(urls[key])" target="_blank" rel="noopener noreferrer">
+                  <ExternalLink class="size-3.5" aria-hidden="true" />
+                  Öffnen
+                </a>
+              </Button>
+            </div>
+          </div>
         </template>
         <label class="grid gap-1 text-sm font-medium"
           >{{

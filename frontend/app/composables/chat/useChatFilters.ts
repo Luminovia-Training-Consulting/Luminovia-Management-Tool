@@ -3,11 +3,14 @@ import { useScopedAction } from '~/composables/useScopedAction'
 import { chatFacets, facetIndex, filterRooms, type ChatRoom } from '~/lib/chat-history'
 import { deCollator } from '~/lib/format-cache'
 
-/** Manages search, archive/unread toggles, and facet filter state for the chat room directory. */
+export type ChatRoomKindFilter = 'all' | 'dm' | 'group' | 'course'
+
+/** Manages search, archive/unread toggles, room-kind pills, and facet filter state for the chat room directory. */
 export function useChatFilters(rooms: ShallowRef<ChatRoom[]>, scope: ComputedRef<string>) {
   const search = ref('')
   const archive = ref(false)
   const unread = ref(false)
+  const roomKind = ref<ChatRoomKindFilter>('all')
   const limit = ref(50)
   const showFilters = ref(false)
   const category = ref('')
@@ -47,9 +50,24 @@ export function useChatFilters(rooms: ShallowRef<ChatRoom[]>, scope: ComputedRef
       index.value,
       category.value,
       filterKey.value,
-    ),
+    ).filter((room) => {
+      if (roomKind.value === 'all') return true
+      if (roomKind.value === 'dm') return room.kind === 'dm'
+      if (roomKind.value === 'group') return room.kind === 'topic' || room.kind === 'general'
+      return room.kind === 'lecturer_course' || room.kind === 'participant_course'
+    }),
   )
   const visible = computed(() => filtered.value.slice(0, limit.value))
+  const hasActiveFilters = computed(() =>
+    Boolean(
+      search.value.trim() ||
+      archive.value ||
+      unread.value ||
+      roomKind.value !== 'all' ||
+      category.value ||
+      filterKey.value,
+    ),
+  )
 
   function toggleFilters() {
     showFilters.value = !showFilters.value
@@ -61,15 +79,17 @@ export function useChatFilters(rooms: ShallowRef<ChatRoom[]>, scope: ComputedRef
     category.value = filterKey.value = ''
     search.value = ''
     unread.value = archive.value = false
+    roomKind.value = 'all'
   }
 
   watch(category, () => (filterKey.value = ''))
-  watch([search, archive, unread, category, filterKey], () => (limit.value = 50))
+  watch([search, archive, unread, roomKind, category, filterKey], () => (limit.value = 50))
 
   return {
     search,
     archive,
     unread,
+    roomKind,
     limit,
     showFilters,
     category,
@@ -81,6 +101,7 @@ export function useChatFilters(rooms: ShallowRef<ChatRoom[]>, scope: ComputedRef
     choices,
     filtered,
     visible,
+    hasActiveFilters,
     toggleFilters,
     resetFilters,
   }

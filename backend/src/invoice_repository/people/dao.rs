@@ -86,11 +86,12 @@ pub(super) async fn directory(
         .from_as(("private", "people_staff"), "s")
         .take();
     if !search.is_empty() {
-        let pattern = format!("%{search}%");
+        let pattern = crate::invoice_repository::builder::literal_pattern(search);
         let mut matches = Condition::any();
         for col in ["display_name", "bio_de", "bio_en"] {
             matches = matches.add(Expr::col(col).ilike(pattern.clone()));
         }
+        matches = matches.add(text("luminovia_user_id").ilike(pattern));
         q.cond_where(matches);
     }
     if let Some(key) = label {

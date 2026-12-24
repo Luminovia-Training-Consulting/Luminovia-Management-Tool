@@ -12,6 +12,7 @@ import {
 } from '~/lib/finance-lecturer'
 import { saveLecturerFinance } from '~/lib/finance-lecturer-export'
 import type { FinanceRequest } from '~/lib/finance-routes'
+import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
 import { reportUntil } from '~/lib/finance-reports'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
@@ -21,6 +22,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 import Input from '~/components/ui/Input.vue'
@@ -29,6 +31,17 @@ function stateBadgeVariant(state: 'upcoming' | 'in_progress' | 'completed') {
   if (state === 'completed') return 'success'
   if (state === 'in_progress') return 'info'
   return 'secondary'
+}
+function decimalToCents(value: string): bigint {
+  const negative = value.startsWith('-')
+  const unsigned = negative ? value.slice(1) : value
+  const [whole = '0', frac = ''] = unsigned.split('.')
+  const normalized = `${whole}.${frac.padEnd(2, '0').slice(0, 2)}`
+  const cents = accountingCents(normalized)
+  return negative ? -cents : cents
+}
+function formatSignedCents(cents: bigint): string {
+  return cents < 0n ? `-${accountingAmount(-cents)}` : accountingAmount(cents)
 }
 const accounts = shallowRef<Awaited<ReturnType<typeof financeAccounts>>>([])
 const selected = ref(''),
@@ -40,9 +53,79 @@ const period = reactive({ from: year + '-01-01', through: year + '-12-31' })
 const result = shallowRef<Awaited<ReturnType<typeof lecturerDetails>>>()
 const valid = computed(() => !!selected.value && !!reportUntil(period.from, period.through))
 const labels = { upcoming: 'Anstehend', in_progress: 'Laufend', completed: 'Abgeschlossen' }
+const assignmentStates = ['all', 'upcoming', 'in_progress', 'completed'] as const
+type AssignmentFilter = (typeof assignmentStates)[number]
+const assignmentStateLabels: Record<AssignmentFilter, string> = {
+  all: 'Alle',
+  upcoming: 'Anstehend',
+  in_progress: 'Laufend',
+  completed: 'Abgeschlossen',
+}
+const assignmentSearch = ref('')
+const assignmentFilter = ref<AssignmentFilter>('all')
+const selectedClaimIds = shallowRef<string[]>([])
+const selectedClaimSet = computed(() => new Set(selectedClaimIds.value))
 const active = ref('')
 const selection = computed(() => JSON.stringify([period.from, period.through, selected.value]))
 const visible = computed(() => (selection.value === active.value ? result.value : undefined))
+const filteredAssignments = computed(() => {
+  const list = visible.value?.assignments.items ?? []
+  const term = assignmentSearch.value.trim().toLocaleLowerCase('de')
+  return list.filter((item) => {
+    if (assignmentFilter.value !== 'all' && item.state !== assignmentFilter.value) return false
+    if (!term) return true
+    return [item.title, labels[item.state], item.currency].join(' ').toLocaleLowerCase('de').includes(term)
+  })
+})
+const selectedAssignments = computed(() =>
+  filteredAssignments.value.filter((item) => selectedClaimSet.value.has(item.claim_id)),
+)
+const selectedTotals = computed(() => {
+  let minutes = 0
+  const byCurrency = new Map<
+    Awaited<ReturnType<typeof lecturerDetails>>['assignments']['items'][number]['currency'],
+    { fee: bigint; gross: bigint; hasGross: boolean }
+  >()
+  for (const item of selectedAssignments.value) {
+    minutes += item.teaching_minutes
+    const entry = byCurrency.get(item.currency) ?? { fee: 0n, gross: 0n, hasGross: false }
+    entry.fee += decimalToCents(item.confirmed_fee)
+    if (item.gross !== null) {
+      entry.gross += decimalToCents(item.gross)
+      entry.hasGross = true
+    }
+    byCurrency.set(item.currency, entry)
+  }
+  return {
+    minutes,
+    currencies: [...byCurrency.entries()].map(([currency, entry]) => ({
+      currency,
+      fee: formatSignedCents(entry.fee),
+      gross: entry.hasGross ? formatSignedCents(entry.gross) : null,
+    })),
+  }
+})
+watch(visible, () => {
+  selectedClaimIds.value = []
+  assignmentSearch.value = ''
+  assignmentFilter.value = 'all'
+})
+watch(filteredAssignments, (next) => {
+  const validIds = new Set(next.map((item) => item.claim_id))
+  selectedClaimIds.value = selectedClaimIds.value.filter((id) => validIds.has(id))
+})
+function toggleClaim(id: string, checked: boolean) {
+  const next = new Set(selectedClaimIds.value)
+  if (checked) next.add(id)
+  else next.delete(id)
+  selectedClaimIds.value = [...next]
+}
+function selectAllAssignments() {
+  selectedClaimIds.value = filteredAssignments.value.map((item) => item.claim_id)
+}
+function clearAssignments() {
+  selectedClaimIds.value = []
+}
 let requestController: AbortController | undefined
 function abortActive() {
   requestController?.abort()
@@ -204,13 +287,79 @@ onMounted(() => {
         {{ visible.assignments.summary.in_progress }} laufend ·
         {{ visible.assignments.summary.completed }} abgeschlossen
       </p>
+      <Card v-if="visible.assignments.items.length" accent="lilac" class="space-y-3 rounded-2xl p-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <SearchField
+            v-model="assignmentSearch"
+            label="Aufträge filtern"
+            placeholder="Auftragstitel filtern"
+            maxlength="120"
+            class="min-w-44 flex-1 basis-52"
+          />
+          <div class="flex flex-wrap gap-1.5" role="group" aria-label="Auftragsstatus">
+            <Button
+              v-for="item in assignmentStates"
+              :key="item"
+              type="button"
+              size="sm"
+              shape="pill"
+              :variant="assignmentFilter === item ? 'default' : 'outline'"
+              @click="assignmentFilter = item"
+            >
+              {{ assignmentStateLabels[item] }}
+            </Button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <Badge variant="outline" class="tabular-nums">{{ selectedAssignments.length }} ausgewählt</Badge>
+          <Button
+            v-if="filteredAssignments.length"
+            type="button"
+            size="sm"
+            variant="outline"
+            shape="pill"
+            @click="selectAllAssignments"
+          >
+            Alle auswählen ({{ filteredAssignments.length }})
+          </Button>
+          <Button
+            v-if="selectedAssignments.length"
+            type="button"
+            size="sm"
+            variant="ghost"
+            shape="pill"
+            @click="clearAssignments"
+          >
+            Auswahl aufheben
+          </Button>
+          <template v-if="selectedAssignments.length">
+            <Badge variant="info" class="tabular-nums">{{ selectedTotals.minutes }} Min.</Badge>
+            <Badge
+              v-for="sum in selectedTotals.currencies"
+              :key="sum.currency"
+              variant="neutral"
+              class="tabular-nums"
+            >
+              {{ sum.currency }} · Honorar {{ money(sum.fee, sum.currency)
+              }}<template v-if="sum.gross !== null">
+                · Auftragswert {{ money(sum.gross, sum.currency) }}</template
+              >
+            </Badge>
+          </template>
+        </div>
+      </Card>
       <Card
-        v-for="item in visible.assignments.items"
+        v-for="item in filteredAssignments"
         :key="item.claim_id"
         accent="yellow"
         class="list-row-virtual space-y-1.5 rounded-2xl wrap-anywhere"
       >
         <div class="flex flex-wrap items-center gap-2">
+          <Checkbox
+            :model-value="selectedClaimSet.has(item.claim_id)"
+            :aria-label="'Auftrag ' + item.title + ' auswählen'"
+            @update:model-value="toggleClaim(item.claim_id, $event)"
+          />
           <h3 class="font-display font-semibold tracking-tight">{{ item.title }}</h3>
           <Badge :variant="stateBadgeVariant(item.state)">{{ labels[item.state] }}</Badge>
         </div>
@@ -228,6 +377,11 @@ onMounted(() => {
           {{ item.platform !== null ? money(item.platform, item.currency) : '–' }}
         </p>
       </Card>
+      <AsyncState
+        v-if="visible.assignments.items.length && !filteredAssignments.length"
+        state="empty"
+        message="Keine Aufträge entsprechen den aktuellen Filtern."
+      />
       <InfiniteSentinel v-if="visible.assignments.next_cursor && !busy" @visible="load('more')" />
     </template>
   </section>

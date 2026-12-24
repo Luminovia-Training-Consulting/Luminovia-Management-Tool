@@ -1,3 +1,4 @@
+import { useRuntimeConfig } from '#app'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
@@ -8,7 +9,8 @@ import { companyLimit } from '~/lib/company-directory'
 import { canManageTemplates, mayPlan, planCompanies } from '~/lib/course-planning'
 import { deCollator } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
+import { portableExport, saveJson } from '~/lib/exchange-export'
 import {
   readTemplates,
   templateLimit,
@@ -48,6 +50,7 @@ export type BulkTemplateDeleteItem = {
 /** Manages course template listing, filtering, selection, duplication, and guarded deletion workflows. */
 export function useTemplateDirectory(initialSearch?: () => string) {
   const client = usePortal()
+  const config = useRuntimeConfig().public
   const { session, permissions } = usePortalAuth()
   const { roles } = useSessionRoles(() => !mayPlan(permissions.value))
   const editor = ref<'new' | 'edit' | 'single' | 'series'>()
@@ -55,6 +58,8 @@ export function useTemplateDirectory(initialSearch?: () => string) {
   const rows = shallowRef<CourseTemplate[]>([])
   const more = ref(false)
   const loading = ref(false)
+  const refreshing = ref(false)
+  const exporting = ref(false)
   const listFailure = ref<'denied' | 'unavailable'>()
   const selected = shallowRef<CourseTemplate>()
   const authority = shallowRef<TemplateAccess>()
@@ -76,6 +81,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
   const owners = shallowRef<ReadonlyMap<string, string>>(new Map())
   let usedInitialSearch = false
   let preserveOnReload = false
+  let activeScopeKey = ''
   let context: TemplateContext | undefined
   let previewRequest: AbortController | undefined
   let duplicateRequest: AbortController | undefined
@@ -92,7 +98,17 @@ export function useTemplateDirectory(initialSearch?: () => string) {
   const visible = computed(() => {
     const term = search.value.trim().toLocaleLowerCase('de')
     return rows.value
-      .filter((row) => templateName(row).toLocaleLowerCase('de').includes(term))
+      .filter((row) => {
+        if (!term) return true
+        const ownerLabel = row.owner_organisation_id
+          ? (owners.value.get(row.owner_organisation_id) ?? 'Unternehmen')
+          : 'Plattform'
+        return (
+          templateName(row).toLocaleLowerCase('de').includes(term) ||
+          (row.description ?? '').toLocaleLowerCase('de').includes(term) ||
+          ownerLabel.toLocaleLowerCase('de').includes(term)
+        )
+      })
       .sort((a, b) => deCollator.compare(templateName(a), templateName(b)))
   })
   const listItems = computed(() => visible.value.map((row) => ({ row, removable: removable(row) })))
@@ -108,6 +124,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
 
   function saved() {
     invalidateQueryCache('course-')
+    invalidateQueryCache('templates:')
     preserveOnReload = true
     success.value = 'Vorlage gespeichert.'
     retry.value++
@@ -123,26 +140,47 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     cancelReview()
     selected.value = row
   }
-  async function load() {
+  async function load(replace = false, force = false) {
     const ctx = context
-    if (!ctx || loading.value) return
-    loading.value = true
+    if (!ctx || loading.value || refreshing.value) return
+    const isInitialRefresh = replace && rows.value.length > 0
+    if (isInitialRefresh) refreshing.value = true
+    else loading.value = true
     listFailure.value = undefined
     try {
-      const batch = await readTemplates(ctx, rows.value.at(-1)?.id)
+      const batch = replace
+        ? await cachedRead(
+            {
+              userId: ctx.session.user.id,
+              key: 'templates:list:first',
+              ttlMs: 15_000,
+              force,
+              signal: ctx.signal,
+            },
+            (signal) => readTemplates({ ...ctx, signal }, undefined),
+          )
+        : await readTemplates(ctx, rows.value.at(-1)?.id)
       if (ctx.signal.aborted) return
-      rows.value = [...rows.value, ...batch]
+      rows.value = replace ? batch : [...rows.value, ...batch]
       more.value = batch.length === templateLimit
     } catch (error) {
       if (ctx.signal.aborted) return
-      listFailure.value = templateFailure(error) === 'unavailable' ? 'unavailable' : 'denied'
-      if (listFailure.value === 'denied') {
+      const kind = templateFailure(error) === 'unavailable' ? 'unavailable' : 'denied'
+      if (isInitialRefresh && kind === 'unavailable') {
+        operationError.value = 'Aktualisierung fehlgeschlagen. Bestehende Vorlagen bleiben sichtbar.'
+        return
+      }
+      listFailure.value = kind
+      if (kind === 'denied') {
         select()
         rows.value = []
         more.value = false
       }
     } finally {
-      if (!ctx.signal.aborted) loading.value = false
+      if (!ctx.signal.aborted) {
+        loading.value = false
+        refreshing.value = false
+      }
     }
   }
   async function loadOwners(ctx: TemplateContext) {
@@ -182,12 +220,19 @@ export function useTemplateDirectory(initialSearch?: () => string) {
   }
   watch(
     [() => session.value?.user.id, () => permissions.value.join(','), retry],
-    (_, __, cleanup) => {
+    ([userId, permKey, currentRetry], previousValues, cleanup) => {
       const controller = new AbortController()
       cleanup(() => {
         controller.abort()
         previewRequest?.abort()
       })
+      const scopeKey = JSON.stringify([userId ?? '', permKey])
+      const isRetryOnly =
+        previousValues !== undefined &&
+        activeScopeKey === scopeKey &&
+        previousValues[2] !== currentRetry &&
+        rows.value.length > 0
+      activeScopeKey = scopeKey
       const keepState = preserveOnReload
       preserveOnReload = false
       select()
@@ -195,28 +240,32 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       if (!usedInitialSearch) {
         search.value = initialSearch ? initialSearch() : ''
         usedInitialSearch = true
-      } else if (!keepState) {
+      } else if (!keepState && !isRetryOnly) {
         search.value = ''
       }
       if (!keepState) {
         success.value = operationError.value = ''
       }
       accessError.value = ''
-      saving.value = loading.value = more.value = false
-      rows.value = []
-      owners.value = new Map()
-      pending.value = []
-      uncertain.value = undefined
-      authority.value = undefined
+      saving.value = false
+      if (!isRetryOnly) {
+        loading.value = more.value = refreshing.value = false
+        rows.value = []
+        owners.value = new Map()
+        pending.value = []
+        uncertain.value = undefined
+        authority.value = undefined
+      }
       context = undefined
       if (!client || !session.value) {
+        rows.value = []
         listFailure.value = 'denied'
         return
       }
       context = { client, session: session.value, signal: controller.signal }
-      void load()
+      void load(true, isRetryOnly || keepState)
       void loadAuthority(context)
-      void loadOwners(context)
+      if (!isRetryOnly || !owners.value.size) void loadOwners(context)
     },
     { immediate: true, flush: 'sync' },
   )
@@ -282,6 +331,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       if (selected.value?.id === result.id) select()
       rows.value = rows.value.filter((row) => row.id !== result.id)
       invalidateQueryCache('course-')
+      invalidateQueryCache('templates:')
       success.value = 'Die Kursvorlage wurde endgültig gelöscht.'
     } catch (error) {
       if (ctx.signal.aborted) return
@@ -313,6 +363,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       if (ctx.signal.aborted || controller.signal.aborted) return false
       z.uuid().parse(raw)
       invalidateQueryCache('course-')
+      invalidateQueryCache('templates:')
       select()
       preserveOnReload = true
       success.value = 'Kursvorlage dupliziert.'
@@ -331,6 +382,130 @@ export function useTemplateDirectory(initialSearch?: () => string) {
         duplicateRequest = undefined
         duplicating.value = false
       }
+    }
+  }
+
+  async function duplicateTemplates(
+    targets: readonly CourseTemplate[],
+  ): Promise<{ created: number; failed: number }> {
+    const ctx = context
+    if (!ctx || !canBulkManage.value || saving.value || duplicating.value || !targets.length) {
+      return { created: 0, failed: 0 }
+    }
+    duplicateRequest?.abort()
+    const controller = new AbortController()
+    duplicateRequest = controller
+    duplicating.value = true
+    success.value = operationError.value = ''
+    let created = 0
+    let failed = 0
+    try {
+      for (const row of targets) {
+        if (ctx.signal.aborted || controller.signal.aborted) break
+        const title = `${templateName(row)} (Kopie)`.slice(0, 200)
+        try {
+          const raw = await sessionRequest(
+            ctx.client,
+            ctx.session,
+            'duplicate_course_template',
+            { p_id: row.id, p_title: title },
+            AbortSignal.any([ctx.signal, controller.signal]),
+          )
+          z.uuid().parse(raw)
+          created++
+        } catch {
+          failed++
+        }
+      }
+      if (!ctx.signal.aborted && !controller.signal.aborted) {
+        if (created > 0) {
+          invalidateQueryCache('course-')
+          invalidateQueryCache('templates:')
+          preserveOnReload = true
+          success.value = created === 1 ? 'Kursvorlage dupliziert.' : `${created} Kursvorlagen dupliziert.`
+          if (failed > 0) {
+            operationError.value = `${created} dupliziert, ${failed} fehlgeschlagen.`
+          }
+          retry.value++
+        } else if (failed > 0) {
+          operationError.value = `${failed} ${failed === 1 ? 'Vorlage konnte' : 'Vorlagen konnten'} nicht dupliziert werden.`
+        }
+      }
+      return { created, failed }
+    } finally {
+      if (duplicateRequest === controller) {
+        duplicateRequest = undefined
+        duplicating.value = false
+      }
+    }
+  }
+
+  async function exportTemplatesJson(targets: readonly CourseTemplate[]): Promise<void> {
+    const ctx = context
+    if (!ctx || exporting.value || !targets.length) return
+    exporting.value = true
+    success.value = operationError.value = ''
+    const exchangeCtx = {
+      client: ctx.client,
+      session: ctx.session,
+      permissions: permissions.value,
+      signal: ctx.signal,
+      config,
+    }
+    try {
+      if (targets.length === 1 && targets[0]) {
+        const result = await portableExport(exchangeCtx, {
+          kind: 'template',
+          id: targets[0].id,
+          materials: false,
+          budget: false,
+          assignee: false,
+        })
+        if (ctx.signal.aborted) return
+        saveJson(result.output, result.filename)
+        success.value = 'Vorlage als JSON exportiert.'
+        return
+      }
+      const outputs: unknown[] = []
+      let failed = 0
+      for (const row of targets) {
+        if (ctx.signal.aborted) return
+        try {
+          const result = await portableExport(exchangeCtx, {
+            kind: 'template',
+            id: row.id,
+            materials: false,
+            budget: false,
+            assignee: false,
+          })
+          outputs.push(result.output)
+        } catch {
+          failed++
+        }
+      }
+      if (ctx.signal.aborted) return
+      if (!outputs.length) {
+        operationError.value = 'JSON-Export fehlgeschlagen.'
+        return
+      }
+      saveJson(
+        {
+          format: 'luminovia-course-templates-bundle-v1',
+          exported_at: new Date().toISOString(),
+          items: outputs,
+        },
+        'luminovia-kursvorlagen-auswahl.json',
+      )
+      success.value = `${outputs.length} Vorlagen als JSON exportiert.`
+      if (failed > 0) {
+        operationError.value = `${outputs.length} exportiert, ${failed} fehlgeschlagen.`
+      }
+    } catch {
+      if (!ctx.signal.aborted) {
+        operationError.value = 'JSON-Export fehlgeschlagen (ggf. Paketgröße überschritten).'
+      }
+    } finally {
+      if (!ctx.signal.aborted) exporting.value = false
     }
   }
 
@@ -417,6 +592,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       if (!ctx.signal.aborted) {
         if (updated > 0) {
           invalidateQueryCache('course-')
+          invalidateQueryCache('templates:')
           preserveOnReload = true
           success.value = archived
             ? `${updated} ${updated === 1 ? 'Vorlage' : 'Vorlagen'} archiviert.`
@@ -472,6 +648,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
         rows.value = rows.value.filter((row) => !deletedIds.has(row.id))
         if (selected.value && deletedIds.has(selected.value.id)) select()
         invalidateQueryCache('course-')
+        invalidateQueryCache('templates:')
         success.value = `${deleted} ${deleted === 1 ? 'Kursvorlage' : 'Kursvorlagen'} endgültig gelöscht.`
       }
       return { deleted, failed, items: next }
@@ -492,6 +669,8 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     rows,
     more,
     loading,
+    refreshing,
+    exporting,
     listFailure,
     selected,
     pending,
@@ -522,6 +701,8 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     confirm,
     execute,
     duplicateTemplate,
+    duplicateTemplates,
+    exportTemplatesJson,
     archiveTemplates,
     reviewBulkTemplates,
     confirmBulkTemplates,

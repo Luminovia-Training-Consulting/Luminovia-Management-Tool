@@ -1,13 +1,26 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { Check, Link2 } from 'lucide-vue-next'
+import { onScopeDispose, ref, watch } from 'vue'
 import { displayRange, visible, type Announcement } from '~/lib/announcements'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
-const props = defineProps<{ item: Announcement; busy: boolean }>()
-defineEmits<{ acknowledge: [value: Announcement] }>()
+import Checkbox from '~/components/ui/Checkbox.vue'
+const props = defineProps<{
+  item: Announcement
+  busy: boolean
+  selectable?: boolean
+  selected?: boolean
+}>()
+defineEmits<{
+  acknowledge: [value: Announcement]
+  'toggle-select': [id: string]
+}>()
 const english = ref(false)
 const active = ref(false)
+const copied = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onScopeDispose(() => clearTimeout(copyTimer))
 watch(
   () => props.item,
   (item, _, cleanup) => {
@@ -22,6 +35,20 @@ watch(
   },
   { immediate: true },
 )
+async function copyLink() {
+  if (typeof window === 'undefined' || !navigator.clipboard?.writeText) return
+  try {
+    const url = new URL('/announcements?revision=' + props.item.id, window.location.origin).toString()
+    await navigator.clipboard.writeText(url)
+    copied.value = true
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      copied.value = false
+    }, 2000)
+  } catch {
+    /* Clipboard access may be denied in restricted browser contexts. */
+  }
+}
 </script>
 <template>
   <Card
@@ -31,12 +58,29 @@ watch(
     class="list-row-virtual space-y-3 rounded-2xl wrap-anywhere"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <Badge :variant="item.important ? 'warning' : 'tone'">{{
-        item.important ? 'Wichtig' : 'Information'
-      }}</Badge>
-      <Button size="sm" shape="pill" variant="ghost" @click="english = !english">{{
-        english ? 'Deutsch' : 'English'
-      }}</Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <Checkbox
+          v-if="selectable"
+          :model-value="!!selected"
+          :disabled="busy"
+          :aria-label="'Ankündigung auswählen: ' + (english ? item.title_en : item.title_de)"
+          class="min-h-8 shrink-0"
+          @update:model-value="$emit('toggle-select', item.id)"
+        />
+        <Badge :variant="item.important ? 'warning' : 'tone'">{{
+          item.important ? 'Wichtig' : 'Information'
+        }}</Badge>
+      </div>
+      <div class="flex flex-wrap items-center gap-1">
+        <Button size="sm" shape="pill" variant="ghost" @click="copyLink">
+          <Check v-if="copied" class="size-3.5" aria-hidden="true" />
+          <Link2 v-else class="size-3.5" aria-hidden="true" />
+          {{ copied ? 'Link kopiert' : 'Link kopieren' }}
+        </Button>
+        <Button size="sm" shape="pill" variant="ghost" @click="english = !english">{{
+          english ? 'Deutsch' : 'English'
+        }}</Button>
+      </div>
     </div>
     <div :lang="english ? 'en' : 'de'">
       <h3 class="font-display text-lg font-semibold">{{ english ? item.title_en : item.title_de }}</h3>

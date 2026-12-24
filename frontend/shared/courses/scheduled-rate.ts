@@ -1,25 +1,47 @@
 /** Price elapsed scheduled time in integer cents, rounding once for the full block. */
-import { DateTime } from 'luxon'
-import { compareInstantPoints, parseInstantPoint } from './dates.ts'
-import type { SessionWindow } from './dates.ts'
+import { compareInstantPoints, parseInstantPoint, type SessionWindow } from './instants.ts'
+
+const civilDayFormatters = new Map<string, Intl.DateTimeFormat>()
+const maxCivilDayFormatters = 32
+
+function civilDayOrdinal(millis: number, zone: string): number | null {
+  let formatter = civilDayFormatters.get(zone)
+  if (!formatter) {
+    try {
+      formatter = new Intl.DateTimeFormat('en-CA', {
+        timeZone: zone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        calendar: 'iso8601',
+      })
+    } catch {
+      return null
+    }
+    if (civilDayFormatters.size >= maxCivilDayFormatters) {
+      civilDayFormatters.delete(civilDayFormatters.keys().next().value!)
+    }
+    civilDayFormatters.set(zone, formatter)
+  }
+  const parts = formatter.formatToParts(millis)
+  const year = Number(parts.find((p) => p.type === 'year')?.value)
+  const month = Number(parts.find((p) => p.type === 'month')?.value)
+  const day = Number(parts.find((p) => p.type === 'day')?.value)
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null
+  return Date.UTC(year, month - 1, day) / 86_400_000
+}
 
 /** Count distinct teaching dates in the course's local time zone. */
 export function countTeachingDays(sessions: readonly SessionWindow[], zone: string) {
-  const millisecondsPerDay = 86_400_000
-  const localDayOrdinal = (value: DateTime) =>
-    value.setZone('UTC', { keepLocalTime: true }).startOf('day').toMillis() / millisecondsPerDay
   const dates = []
   for (const session of sessions) {
     const starts = parseInstantPoint(session.starts_at)
     const ends = parseInstantPoint(session.ends_at)
     if (!starts || !ends || compareInstantPoints(starts, ends) >= 0) return null
-    const start = DateTime.fromMillis(starts.millis, { zone })
-    const last = DateTime.fromMillis(ends.millis - (ends.fraction === 0 ? 1 : 0), { zone })
-    if (!start.isValid || !last.isValid) return null
-    dates.push({
-      first: localDayOrdinal(start),
-      last: localDayOrdinal(last),
-    })
+    const first = civilDayOrdinal(starts.millis, zone)
+    const last = civilDayOrdinal(ends.millis - (ends.fraction === 0 ? 1 : 0), zone)
+    if (first === null || last === null) return null
+    dates.push({ first, last })
   }
   dates.sort((left, right) => left.first - right.first)
 

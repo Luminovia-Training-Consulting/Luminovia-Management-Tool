@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import type { WithdrawalCase } from '~/lib/job-board'
-import Dialog from '~/components/ui/Dialog.vue'
+import { Download } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import SearchField from '~/components/atoms/SearchField.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
-import Textarea from '~/components/ui/Textarea.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
+import Textarea from '~/components/ui/Textarea.vue'
+import { downloadCsv } from '~/lib/csv-export'
+import type { WithdrawalCase } from '~/lib/job-board'
+
 const props = defineProps<{
   preferred?: string
   items: WithdrawalCase[]
@@ -16,9 +21,37 @@ defineEmits<{ close: []; decide: [row: WithdrawalCase, approve: boolean, reason:
 const selected = ref(props.items.some((r) => r.id === props.preferred) ? props.preferred! : '')
 const reason = ref('')
 const choice = ref('')
+const search = ref('')
+
+const filteredItems = computed(() => {
+  const needle = search.value.trim().toLocaleLowerCase('de-DE')
+  if (!needle) return props.items
+  return props.items.filter((row) =>
+    [row.job_title, row.lecturer_name, row.reason].some((text) =>
+      text.toLocaleLowerCase('de-DE').includes(needle),
+    ),
+  )
+})
+
 function toggle(id: string) {
   selected.value = id
   reason.value = choice.value = ''
+}
+
+function exportCsv() {
+  if (!filteredItems.value.length) return
+  downloadCsv(
+    'luminovia-rueckgaben.csv',
+    ['Auftrag', 'Lehrkraft', 'Datum', 'Begründung', 'Status', 'ID'],
+    filteredItems.value.map((row) => [
+      row.job_title,
+      row.lecturer_name,
+      new Date(row.created_at).toLocaleDateString('de-DE'),
+      row.reason,
+      row.status,
+      row.id,
+    ]),
+  )
 }
 </script>
 <template>
@@ -31,9 +64,31 @@ function toggle(id: string) {
     <p v-if="limited" class="text-sm text-muted-foreground">
       Die Ansicht berücksichtigt bis zu 200 Anträge. Offene Anträge werden zuerst geladen.
     </p>
+    <div v-if="items.length" class="mb-3 flex flex-wrap items-center gap-2">
+      <SearchField
+        v-model="search"
+        class="min-w-0 flex-1"
+        label="Rückgaben durchsuchen"
+        placeholder="Auftrag, Lehrkraft oder Begründung suchen…"
+      />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="!filteredItems.length"
+        @click="exportCsv"
+      >
+        <Download class="size-4" aria-hidden="true" />
+        CSV-Export
+      </Button>
+    </div>
     <p v-if="!items.length">Keine offenen Rückgaben zur Prüfung.</p>
-    <ul class="divide-y">
-      <li v-for="row in items" :key="row.id" class="space-y-2 py-4 text-sm wrap-anywhere">
+    <p v-else-if="!filteredItems.length" class="text-sm text-muted-foreground">
+      Keine passenden Rückgaben gefunden.
+    </p>
+    <ul v-else class="divide-y">
+      <li v-for="row in filteredItems" :key="row.id" class="space-y-2 py-4 text-sm wrap-anywhere">
         <h3 class="font-semibold">{{ row.job_title }}</h3>
         <p>{{ row.lecturer_name }} · {{ new Date(row.created_at).toLocaleDateString('de-DE') }}</p>
         <p class="whitespace-pre-line">{{ row.reason }}</p>
@@ -56,11 +111,15 @@ function toggle(id: string) {
               :disabled="busy"
               required
           /></label>
-          <Button type="submit" :disabled="busy || !choice || reason.trim().length < 5"
-            >Entscheidung bestätigen</Button
-          >
-          <Button variant="ghost" :disabled="busy" @click="toggle('')">Abbrechen</Button>
-          <p v-if="failed" role="alert">Entscheidung nicht bestätigt. Bitte lade die Rückgaben neu.</p>
+          <div class="flex flex-wrap gap-2">
+            <Button type="submit" :disabled="busy || !choice || reason.trim().length < 5"
+              >Entscheidung bestätigen</Button
+            >
+            <Button type="button" variant="ghost" :disabled="busy" @click="toggle('')">Abbrechen</Button>
+          </div>
+          <Alert v-if="failed" tone="destructive" role="alert">
+            Entscheidung nicht bestätigt. Bitte lade die Rückgaben neu.
+          </Alert>
         </form>
       </li>
     </ul>

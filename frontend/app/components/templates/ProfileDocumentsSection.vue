@@ -3,6 +3,9 @@ import { useRuntimeConfig } from '#app'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import ProfileDocumentsCard from '~/components/organisms/ProfileDocumentsCard.vue'
 import ProfileQualificationsCard from '~/components/organisms/ProfileQualificationsCard.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Button from '~/components/ui/Button.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useProfileEvidence } from '~/composables/useProfileEvidence'
@@ -16,14 +19,16 @@ import {
   type Qualification,
 } from '~/lib/profile'
 import { uploadFailure, uploadProfileFile } from '~/lib/profile-upload'
+import { scopedRpc } from '~/lib/scoped-rpc'
 
 const props = defineProps<{ roles: string[] }>()
+const emit = defineEmits<{ 'open-history': [topicId: string] }>()
 const hasTeachingRole = computed(() =>
   props.roles.some((role) => ['lecturer', 'senior_lecturer', 'admin', 'owner', 'management'].includes(role)),
 )
 
 const client = usePortal()
-const { session } = usePortalAuth()
+const { session, permissions } = usePortalAuth()
 const config = useRuntimeConfig().public
 const evidence = useProfileEvidence()
 const { state: proof } = evidence
@@ -42,6 +47,10 @@ const files = ref<Partial<Record<Kind, ProfileFile[]>>>({})
 const failed = ref({ cv: false, certificate: false })
 const downloading = ref('')
 const downloadError = ref('')
+const pendingDelete = shallowRef<ProfileFile>()
+const deleting = ref('')
+const deleteError = ref('')
+const deleteNotice = ref('')
 let controller: AbortController | undefined
 
 function clearUpload(kind: Kind) {
@@ -87,6 +96,32 @@ async function loadFiles(kind: Kind) {
     if (!signal.aborted) files.value[kind] = rows
   } catch {
     if (!signal.aborted) failed.value[kind] = true
+  }
+}
+
+async function confirmDeleteFile() {
+  const target = pendingDelete.value
+  const signal = controller?.signal
+  if (!target || !client || !session.value || !signal || signal.aborted || deleting.value) return
+  if (target.owner_id !== session.value.user.id) return
+  deleting.value = target.id
+  deleteError.value = ''
+  deleteNotice.value = ''
+  try {
+    await scopedRpc(
+      { client, session: session.value, permissions: permissions.value, signal },
+      'rename_document',
+      { p_id: target.id, p_name: target.original_name, p_delete: true },
+    )
+    if (signal.aborted) return
+    pendingDelete.value = undefined
+    deleteNotice.value = `„${target.original_name}“ wurde gelöscht.`
+    await loadFiles(target.kind)
+    if (!signal.aborted && target.kind === 'certificate' && proof.topic) await evidence.open(proof.topic)
+  } catch {
+    if (!signal.aborted) deleteError.value = `„${target.original_name}“ konnte nicht gelöscht werden.`
+  } finally {
+    if (!signal.aborted) deleting.value = ''
   }
 }
 
@@ -185,6 +220,10 @@ function init() {
   qualificationFailure.value = false
   downloading.value = ''
   downloadError.value = ''
+  pendingDelete.value = undefined
+  deleting.value = ''
+  deleteError.value = ''
+  deleteNotice.value = ''
   controller = new AbortController()
   if (client && session.value && hasProfileDocuments(props.roles)) {
     const tasks = [loadFiles('cv'), loadFiles('certificate')]
@@ -214,6 +253,7 @@ onScopeDispose(() => controller?.abort())
       :proof-busy="proof.busy"
       :proof-notice="proof.notice"
       :proof-error="proof.error"
+      :show-history="true"
       @retry="loadQualifications"
       @open-evidence="evidence.open"
       @save-evidence="evidence.save"
@@ -222,7 +262,10 @@ onScopeDispose(() => controller?.abort())
       @remove-topic="changeTopic($event, false)"
       @select-topic="changeTopic($event, true)"
       @retry-topics="retryTopics"
+      @open-history="emit('open-history', $event)"
     />
+    <Alert v-if="deleteNotice" tone="success">{{ deleteNotice }}</Alert>
+    <Alert v-if="deleteError && !pendingDelete" tone="destructive">{{ deleteError }}</Alert>
     <ProfileDocumentsCard
       v-for="(label, kind) in labels"
       :key="kind"
@@ -230,17 +273,44 @@ onScopeDispose(() => controller?.abort())
       :accent="kind === 'cv' ? 'peach' : 'mint'"
       :files="files[kind]"
       :failed="failed[kind]"
-      :refresh-disabled="!files[kind] || !!downloading || !!uploading"
-      :upload-disabled="!!uploading || proof.busy || (!files[kind] && !failed[kind])"
+      :refresh-disabled="!files[kind] || !!downloading || !!uploading || !!deleting"
+      :upload-disabled="!!uploading || proof.busy || !!deleting || (!files[kind] && !failed[kind])"
       :busy="uploading === kind"
       :upload-error="uploadErrors[kind]"
       :upload-notice="uploaded[kind]"
       :downloading="downloading"
       :download-error="downloadError"
+      :deletable="true"
+      :deleting="deleting"
       @refresh="loadFiles(kind)"
       @clear-upload="clearUpload(kind)"
       @upload="(file, request) => upload(kind, file, request)"
       @download="download"
+      @remove="
+        (file) => {
+          deleteError = ''
+          pendingDelete = file
+        }
+      "
     />
+    <Dialog
+      v-if="pendingDelete"
+      :open="true"
+      title="Dokument löschen?"
+      :description="`Möchtest du „${pendingDelete.original_name}“ wirklich entfernen?`"
+      @update:open="!deleting && !$event && (pendingDelete = undefined)"
+    >
+      <Alert v-if="deleteError" tone="destructive">{{ deleteError }}</Alert>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="!!deleting" @click="pendingDelete = undefined">
+            Abbrechen
+          </Button>
+          <Button variant="destructive" shape="pill" :disabled="!!deleting" @click="confirmDeleteFile">
+            {{ deleting ? 'Wird gelöscht …' : 'Löschen bestätigen' }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
   </div>
 </template>

@@ -5,21 +5,8 @@ use super::{
 };
 use crate::invoice_repository::period::visit_limited;
 
-use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
+use crate::invoice_repository::builder::{literal_pattern, statement, text, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query};
-
-fn literal_pattern(search: &str) -> String {
-    let mut pattern = String::with_capacity(search.len() + 2);
-    pattern.push('%');
-    for ch in search.chars() {
-        if matches!(ch, '\\' | '%' | '_') {
-            pattern.push('\\');
-        }
-        pattern.push(ch);
-    }
-    pattern.push('%');
-    pattern
-}
 
 pub(super) struct BoardItem {
     pub id: String,

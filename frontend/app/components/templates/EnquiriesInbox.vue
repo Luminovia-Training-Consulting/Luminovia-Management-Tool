@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { BookOpen, Building2, Download, FileJson, Filter } from 'lucide-vue-next'
-import { useRoute } from '#app'
+import { BookOpen, Building2, Download, FileJson, Filter, MoreHorizontal } from 'lucide-vue-next'
+import { useRoute, useRouter } from '#app'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { z } from 'zod'
@@ -15,6 +15,7 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import Label from '~/components/ui/Label.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -22,6 +23,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import {
   fetchDirectory,
   fetchEnquiries,
@@ -34,21 +36,30 @@ import { shortInstant } from '~/lib/review-command'
 
 const EnquiryDetail = defineAsyncComponent(() => import('~/components/templates/EnquiryDetail.vue'))
 
+const mobileNavItems: MenuActionItem[] = [
+  { key: '/courses', label: 'Kurse', icon: BookOpen },
+  { key: '/companies', label: 'Unternehmen / Self-Service', icon: Building2 },
+  { key: '/courses/exchange', label: 'Kursimport & Export', icon: FileJson },
+]
+
 const route = useRoute()
+const router = useRouter()
 const id = computed(() => String(route.params.id || ''))
 const { permissions } = usePortalAuth()
 const permitted = computed(() => permissions.value.includes('organisations.manage'))
 const { request, online, refresh } = useScopedRpc(() => permitted.value && !id.value)
 const term = ref('')
 const status = ref('')
+const unassignedOnly = ref(false)
 const filter = shallowRef({ term: '', status: '', pages: [null] as Cursor[] })
 const page = computed(() => filter.value.pages.length)
 const selectedIds = shallowRef<string[]>([])
 const directory = shallowRef<EnquiryContext>()
-const bulkMode = ref<'assign' | 'status' | null>(null)
+const bulkMode = ref<'assign' | 'status' | 'note' | null>(null)
 const bulkAssignee = ref('')
 const bulkStatus = ref('')
 const bulkReason = ref('')
+const bulkNote = ref('')
 const bulkBusy = ref(false)
 const bulkNotice = ref('')
 const bulkError = ref('')
@@ -57,10 +68,12 @@ watch(
   request,
   () => {
     term.value = status.value = ''
+    unassignedOnly.value = false
     filter.value = { term: '', status: '', pages: [null] }
     selectedIds.value = []
     directory.value = undefined
     bulkMode.value = null
+    bulkNote.value = ''
     bulkNotice.value = bulkError.value = ''
   },
   { flush: 'sync' },
@@ -81,14 +94,33 @@ const {
     }),
 )
 
+const unassignedCount = computed(
+  () => (inbox.value?.items ?? []).filter((row) => !row.responsible_name).length,
+)
+const visibleItems = computed(() =>
+  (inbox.value?.items ?? []).filter((row) => !unassignedOnly.value || !row.responsible_name),
+)
+
 watch(inbox, () => {
   selectedIds.value = []
+})
+
+watch(visibleItems, (items) => {
+  if (!selectedIds.value.length) return
+  const valid = new Set(items.map((row) => row.id))
+  const next = selectedIds.value.filter((item) => valid.has(item))
+  if (next.length !== selectedIds.value.length) selectedIds.value = next
 })
 
 function search() {
   const next = { term: term.value.trim(), status: status.value, pages: [null] }
   if (JSON.stringify(next) === JSON.stringify(filter.value)) reload()
   else filter.value = next
+}
+
+function selectStatusChip(value: string) {
+  status.value = value
+  search()
 }
 
 function turn(next: boolean) {
@@ -106,15 +138,21 @@ function toggleSelect(rowId: string, checked: boolean) {
 }
 
 function selectAllVisible() {
-  selectedIds.value = inbox.value?.items.map((row) => row.id) ?? []
+  selectedIds.value = visibleItems.value.map((row) => row.id)
 }
 
 function clearSelection() {
   selectedIds.value = []
 }
 
+function exportTargets() {
+  if (!selectedIds.value.length) return visibleItems.value
+  const idSet = new Set(selectedIds.value)
+  return visibleItems.value.filter((row) => idSet.has(row.id))
+}
+
 function exportEnquiriesCsv() {
-  const items = inbox.value?.items ?? []
+  const items = exportTargets()
   if (!items.length) return
   downloadCsv(
     'luminovia-anfragen.csv',
@@ -127,6 +165,26 @@ function exportEnquiriesCsv() {
       shortInstant(row.received_at),
       shortInstant(row.updated_at),
     ]),
+  )
+}
+
+function exportEnquiriesJson() {
+  const items = exportTargets()
+  if (!items.length) return
+  const payload = items.map((row) => ({
+    id: row.id,
+    company_name: row.company_name,
+    topic: row.topic,
+    status: row.status,
+    status_label: statuses[row.status],
+    responsible_name: row.responsible_name,
+    version: row.version,
+    received_at: row.received_at,
+    updated_at: row.updated_at,
+  }))
+  saveBlob(
+    new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }),
+    'luminovia-anfragen.json',
   )
 }
 
@@ -158,8 +216,16 @@ function openBulkStatus() {
   bulkMode.value = 'status'
 }
 
+function openBulkNote() {
+  if (!selectedIds.value.length) return
+  bulkError.value = ''
+  bulkNotice.value = ''
+  bulkNote.value = ''
+  bulkMode.value = 'note'
+}
+
 const commonNextStatuses = computed(() => {
-  const items = inbox.value?.items ?? []
+  const items = visibleItems.value
   const idSet = new Set(selectedIds.value)
   const selectedRows = items.filter((row) => idSet.has(row.id))
   if (!selectedRows.length) return []
@@ -171,7 +237,7 @@ const commonNextStatuses = computed(() => {
 
 async function submitBulkTriage() {
   const rpc = request.value
-  const items = inbox.value?.items ?? []
+  const items = visibleItems.value
   const mode = bulkMode.value
   if (!rpc || !mode || bulkBusy.value) return
   const idSet = new Set(selectedIds.value)
@@ -181,6 +247,12 @@ async function submitBulkTriage() {
     const reason = bulkReason.value.trim()
     if (!bulkStatus.value || !reason || reason.length > 4000) {
       bulkError.value = 'Bitte Zielstatus und Begründung (1–4000 Zeichen) angeben.'
+      return
+    }
+  } else if (mode === 'note') {
+    const note = bulkNote.value.trim()
+    if (!note || note.length > 4000) {
+      bulkError.value = 'Bitte eine Notiz (1–4000 Zeichen) eingeben.'
       return
     }
   }
@@ -200,6 +272,14 @@ async function submitBulkTriage() {
             p_expected_version: row.version,
             p_request_id: crypto.randomUUID(),
           })
+        } else if (mode === 'note') {
+          await rpc('manage_enquiry', {
+            p_enquiry_id: row.id,
+            p_action: 'note',
+            p_payload: { note: bulkNote.value.trim() },
+            p_expected_version: row.version,
+            p_request_id: crypto.randomUUID(),
+          })
         } else {
           await rpc('manage_enquiry', {
             p_enquiry_id: row.id,
@@ -215,6 +295,7 @@ async function submitBulkTriage() {
       }
     }
     bulkMode.value = null
+    bulkNote.value = ''
     selectedIds.value = []
     if (ok) bulkNotice.value = `${ok} Anfrage(n) aktualisiert.`
     if (failed) {
@@ -250,25 +331,43 @@ function statusVariant(value: keyof typeof statuses) {
           variant="outline"
           size="sm"
           shape="pill"
-          :disabled="!inbox?.items.length"
+          :disabled="!visibleItems.length"
           @click="exportEnquiriesCsv"
         >
           <Download class="size-4" aria-hidden="true" />
-          CSV exportieren
+          {{ selectedIds.length ? `Auswahl als CSV (${selectedIds.length})` : 'CSV exportieren' }}
         </Button>
-        <Button variant="outline" size="sm" shape="pill" as-child>
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="!visibleItems.length"
+          @click="exportEnquiriesJson"
+        >
+          <Download class="size-4" aria-hidden="true" />
+          {{ selectedIds.length ? `Auswahl als JSON (${selectedIds.length})` : 'JSON exportieren' }}
+        </Button>
+        <DropdownMenu label="Weitere Bereiche" :items="mobileNavItems" @select="router.push($event)">
+          <template #trigger>
+            <Button variant="outline" size="sm" shape="pill" class="sm:hidden">
+              <MoreHorizontal class="size-4" aria-hidden="true" />
+              Mehr
+            </Button>
+          </template>
+        </DropdownMenu>
+        <Button variant="outline" size="sm" shape="pill" class="hidden sm:inline-flex" as-child>
           <RouterLink to="/courses">
             <BookOpen class="size-4" aria-hidden="true" />
             Kurse
           </RouterLink>
         </Button>
-        <Button variant="outline" size="sm" shape="pill" as-child>
+        <Button variant="outline" size="sm" shape="pill" class="hidden sm:inline-flex" as-child>
           <RouterLink to="/companies">
             <Building2 class="size-4" aria-hidden="true" />
             Unternehmen / Self-Service
           </RouterLink>
         </Button>
-        <Button variant="outline" size="sm" shape="pill" as-child>
+        <Button variant="outline" size="sm" shape="pill" class="hidden sm:inline-flex" as-child>
           <RouterLink to="/courses/exchange">
             <FileJson class="size-4" aria-hidden="true" />
             Kursimport &amp; Export
@@ -276,7 +375,7 @@ function statusVariant(value: keyof typeof statuses) {
         </Button>
       </template>
     </PageHeader>
-    <Card accent="blue" class="rounded-2xl">
+    <Card accent="blue" class="space-y-3 rounded-2xl">
       <form
         role="search"
         class="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)_auto]"
@@ -293,6 +392,41 @@ function statusVariant(value: keyof typeof statuses) {
         </FieldLabel>
         <Button type="submit" shape="pill" :disabled="!request"><Filter aria-hidden="true" />Filtern</Button>
       </form>
+      <div role="group" aria-label="Status schnell filtern" class="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          shape="pill"
+          :variant="filter.status === '' ? 'tinted' : 'outline'"
+          :aria-pressed="filter.status === ''"
+          :disabled="!request"
+          @click="selectStatusChip('')"
+          >Alle</Button
+        >
+        <Button
+          v-for="(label, key) in statuses"
+          :key="key"
+          type="button"
+          size="sm"
+          shape="pill"
+          :variant="filter.status === key ? 'tinted' : 'outline'"
+          :aria-pressed="filter.status === key"
+          :disabled="!request"
+          @click="selectStatusChip(key)"
+          >{{ label }}</Button
+        >
+        <Button
+          type="button"
+          size="sm"
+          shape="pill"
+          :variant="unassignedOnly ? 'secondary' : 'outline'"
+          :aria-pressed="unassignedOnly"
+          @click="unassignedOnly = !unassignedOnly"
+        >
+          Nicht zugewiesen
+          <span v-if="inbox" class="text-xs opacity-75 tabular-nums">{{ unassignedCount }}</span>
+        </Button>
+      </div>
     </Card>
     <Alert v-if="bulkNotice" tone="success">{{ bulkNotice }}</Alert>
     <Alert v-if="bulkError" tone="destructive">{{ bulkError }}</Alert>
@@ -305,7 +439,7 @@ function statusVariant(value: keyof typeof statuses) {
     <AsyncState v-else-if="!inbox" :state="state" @retry="reload" />
     <template v-else>
       <div
-        v-if="inbox.items.length"
+        v-if="visibleItems.length"
         class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
         role="region"
         aria-label="Sammelaktionen für Anfragen"
@@ -315,7 +449,7 @@ function statusVariant(value: keyof typeof statuses) {
           size="sm"
           variant="outline"
           shape="pill"
-          :disabled="bulkBusy || selectedIds.length === inbox.items.length"
+          :disabled="bulkBusy || selectedIds.length === visibleItems.length"
           @click="selectAllVisible"
         >
           Alle auswählen
@@ -337,15 +471,18 @@ function statusVariant(value: keyof typeof statuses) {
           <Button size="sm" variant="outline" shape="pill" :disabled="bulkBusy" @click="openBulkStatus">
             Status ändern
           </Button>
+          <Button size="sm" variant="outline" shape="pill" :disabled="bulkBusy" @click="openBulkNote">
+            Notiz ergänzen
+          </Button>
         </template>
       </div>
       <Card
-        v-if="inbox.items.length"
+        v-if="visibleItems.length"
         accent="lilac"
         class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0"
       >
         <div
-          v-for="row in inbox.items"
+          v-for="row in visibleItems"
           :key="row.id"
           class="list-row-virtual flex items-center gap-2 px-4 transition-colors hover:bg-surface-muted/60"
         >
@@ -376,13 +513,25 @@ function statusVariant(value: keyof typeof statuses) {
           </RouterLink>
         </div>
       </Card>
-      <AsyncState v-else state="empty" message="Keine passenden Anfragen." />
+      <AsyncState
+        v-else
+        state="empty"
+        :message="
+          unassignedOnly ? 'Keine nicht zugewiesenen Anfragen auf dieser Seite.' : 'Keine passenden Anfragen.'
+        "
+      />
       <CasePagination :page="page" :more="!!inbox.next" @previous="turn(false)" @next="turn(true)" />
     </template>
     <Dialog
       v-if="bulkMode"
       :open="!!bulkMode"
-      :title="bulkMode === 'assign' ? 'Zuständigkeit für Auswahl setzen' : 'Status für Auswahl ändern'"
+      :title="
+        bulkMode === 'assign'
+          ? 'Zuständigkeit für Auswahl setzen'
+          : bulkMode === 'note'
+            ? 'Notiz für Auswahl ergänzen'
+            : 'Status für Auswahl ändern'
+      "
       :description="`${selectedIds.length} ausgewählte Anfragen.`"
       @update:open="!$event && !bulkBusy && (bulkMode = null)"
     >
@@ -395,6 +544,19 @@ function statusVariant(value: keyof typeof statuses) {
               {{ person.label }}
             </option>
           </Select>
+        </template>
+        <template v-else-if="bulkMode === 'note'">
+          <div class="grid gap-1.5">
+            <Label for="bulk-enquiry-note">Interne Notiz</Label>
+            <Textarea
+              id="bulk-enquiry-note"
+              v-model="bulkNote"
+              rows="4"
+              maxlength="4000"
+              required
+              :disabled="bulkBusy"
+            />
+          </div>
         </template>
         <template v-else>
           <Alert v-if="!commonNextStatuses.length" tone="warning">
@@ -430,10 +592,14 @@ function statusVariant(value: keyof typeof statuses) {
             Abbrechen
           </Button>
           <Button
-            v-if="bulkMode === 'assign' || commonNextStatuses.length"
+            v-if="bulkMode !== 'status' || commonNextStatuses.length"
             type="submit"
             shape="pill"
-            :disabled="bulkBusy || (bulkMode === 'status' && (!bulkStatus || !bulkReason.trim()))"
+            :disabled="
+              bulkBusy ||
+              (bulkMode === 'status' && (!bulkStatus || !bulkReason.trim())) ||
+              (bulkMode === 'note' && !bulkNote.trim())
+            "
           >
             {{ bulkBusy ? 'Wird gespeichert …' : 'Übernehmen' }}
           </Button>

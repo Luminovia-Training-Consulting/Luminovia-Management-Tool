@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { useRoute, useRuntimeConfig, navigateTo } from '#app'
-import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import {
   ArrowLeft,
+  Check,
+  Copy,
   Download,
   FileSignature,
   FileText,
@@ -89,6 +91,23 @@ const ratingFeedback = ref<{ tone: 'success' | 'destructive'; text: string }>()
 const ratingData = shallowRef<PersonRatingState>()
 const ratingDraftStars = ref<number>(0)
 const ratingDraftComment = ref('')
+const copiedId = ref(false)
+let copiedIdTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copiedIdTimer))
+const copyIdValue = computed(() => accountPerson.value?.luminovia_user_id ?? user.value ?? '')
+async function copyId() {
+  if (!copyIdValue.value) return
+  try {
+    await navigator.clipboard.writeText(copyIdValue.value)
+    copiedId.value = true
+    clearTimeout(copiedIdTimer)
+    copiedIdTimer = setTimeout(() => {
+      copiedId.value = false
+    }, 2000)
+  } catch {
+    copiedId.value = false
+  }
+}
 const isSelf = computed(() => Boolean(user.value && user.value === session.value?.user.id))
 const canShowRating = computed(
   () =>
@@ -410,6 +429,11 @@ function onAccountDeleted() {
       :level="2"
     >
       <template #actions>
+        <Button type="button" variant="outline" size="sm" shape="pill" @click="copyId">
+          <Check v-if="copiedId" class="size-4" aria-hidden="true" />
+          <Copy v-else class="size-4" aria-hidden="true" />
+          {{ copiedId ? 'ID kopiert' : 'ID kopieren' }}
+        </Button>
         <Button as-child variant="outline" size="sm" shape="pill">
           <NuxtLink to="/people">
             <ArrowLeft class="size-4" aria-hidden="true" />

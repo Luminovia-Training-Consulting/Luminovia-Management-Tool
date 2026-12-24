@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, shallowRef, onMounted, onScopeDispose, computed } from 'vue'
+import { Check, Copy } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import { useInstallation } from '~/composables/useInstallation'
 import type { CompanyContext, Company } from '~/lib/company-directory'
 import {
@@ -12,6 +13,7 @@ import {
   type ClassDraft,
 } from '~/lib/company-dispatch'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 import Input from '~/components/ui/Input.vue'
@@ -41,7 +43,25 @@ const contact = ref(''),
   newContact = ref({ name: '', phone: '', email: '' }),
   busy = ref(false),
   notice = ref(''),
-  noticeTone = ref<'success' | 'destructive'>('success')
+  noticeTone = ref<'success' | 'destructive'>('success'),
+  copiedClassId = ref('')
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copyTimer))
+
+async function copyMeetingUrl(classId: string, url: string) {
+  if (!url) return
+  try {
+    await navigator.clipboard.writeText(url)
+    copiedClassId.value = classId
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      if (copiedClassId.value === classId) copiedClassId.value = ''
+    }, 2000)
+  } catch {
+    copiedClassId.value = ''
+  }
+}
+
 const automatic = computed(() =>
   current.value?.contact_source === 'company_single'
     ? current.value.contacts.find((row) => row.id === current.value?.contact_id)
@@ -112,7 +132,7 @@ onMounted(() => {
 <template>
   <section class="grid min-w-0 gap-4 text-sm" :class="embedded ? '' : 'border-t border-hairline pt-3'">
     <div class="flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" :disabled="busy" @click="load()">{{
+      <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="load()">{{
         current ? 'Einstellungen aktualisieren' : lms ? 'Standardkontakt und Klassen' : 'Standardkontakt'
       }}</Button>
     </div>
@@ -135,10 +155,10 @@ onMounted(() => {
           Wähle die Person ausdrücklich aus, damit sie auch bei weiteren Kontakten Standard bleibt.
         </p>
         <div class="flex flex-wrap gap-2">
-          <Button type="submit" :disabled="busy || contact === initialContact(current)">
+          <Button type="submit" shape="pill" :disabled="busy || contact === initialContact(current)">
             Standardkontakt speichern
           </Button>
-          <Button v-if="!adding" variant="outline" :disabled="busy" @click="adding = true">
+          <Button v-if="!adding" variant="outline" shape="pill" :disabled="busy" @click="adding = true">
             Neuen Standardkontakt anlegen
           </Button>
         </div>
@@ -161,8 +181,10 @@ onMounted(() => {
           <Input v-model="newContact.phone" maxlength="50" />
         </label>
         <div class="flex flex-wrap gap-2">
-          <Button type="submit" :disabled="busy || !newContact.name.trim()">Anlegen und auswählen</Button>
-          <Button variant="ghost" :disabled="busy" @click="adding = false">Abbrechen</Button>
+          <Button type="submit" shape="pill" :disabled="busy || !newContact.name.trim()"
+            >Anlegen und auswählen</Button
+          >
+          <Button variant="ghost" shape="pill" :disabled="busy" @click="adding = false">Abbrechen</Button>
         </div>
       </form>
       <template v-if="lms">
@@ -173,6 +195,7 @@ onMounted(() => {
               v-if="!editing"
               size="sm"
               variant="outline"
+              shape="pill"
               :disabled="busy"
               @click="editing = { id: null, name: '', meeting_url: '' }"
             >
@@ -185,15 +208,35 @@ onMounted(() => {
               :key="row.id"
               class="flex flex-wrap items-center justify-between gap-2 py-2.5 wrap-anywhere"
             >
-              <span class="font-medium">{{ row.name }}</span>
-              <Button
-                size="sm"
-                variant="outline"
-                :disabled="busy"
-                @click="editing = { id: row.id, name: row.name, meeting_url: row.meeting_url ?? '' }"
-              >
-                Klasse bearbeiten
-              </Button>
+              <div class="flex min-w-0 flex-wrap items-center gap-2">
+                <span class="font-medium">{{ row.name }}</span>
+                <Badge v-if="row.meeting_url" variant="info" class="max-w-full truncate">
+                  {{ row.meeting_url }}
+                </Badge>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <Button
+                  v-if="row.meeting_url"
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  shape="pill"
+                  @click="copyMeetingUrl(row.id, row.meeting_url)"
+                >
+                  <Check v-if="copiedClassId === row.id" class="size-3.5" aria-hidden="true" />
+                  <Copy v-else class="size-3.5" aria-hidden="true" />
+                  {{ copiedClassId === row.id ? 'Kopiert' : 'Teilnahmelink kopieren' }}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  shape="pill"
+                  :disabled="busy"
+                  @click="editing = { id: row.id, name: row.name, meeting_url: row.meeting_url ?? '' }"
+                >
+                  Klasse bearbeiten
+                </Button>
+              </div>
             </li>
           </ul>
           <p v-else class="text-xs text-muted-foreground">Noch keine Klassen angelegt.</p>

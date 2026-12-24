@@ -17,6 +17,7 @@ import {
   type AnnouncementCursor,
 } from '~/lib/announcements'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import { requestKey, type Attempt } from '~/lib/request-key'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -32,6 +33,13 @@ const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
 
+const statusChips = [
+  { value: '', label: 'Alle' },
+  { value: 'draft', label: 'Entwurf' },
+  { value: 'published', label: 'Veröffentlicht' },
+  { value: 'archived', label: 'Archiviert' },
+] as const
+
 const client = usePortal()
 const { session } = usePortalAuth()
 const { request, online, failed, allowed, retry } = useNotices(true)
@@ -45,6 +53,7 @@ const filter = ref('')
 const state = ref('')
 const search = ref('')
 const selected = ref('')
+const onlyOpenDrafts = ref(false)
 const status = ref<'unavailable' | 'denied' | 'loading'>('loading')
 const action = ref<NoticeChange['action']>()
 const bulkAction = ref<'publish' | 'archive' | 'recover'>()
@@ -65,9 +74,13 @@ const deleteCtx = computed<DeletionContext | undefined>(() =>
   client && session.value ? { client, session: session.value, signal: deleteAbort.signal } : undefined,
 )
 const activeDeleteTarget = computed(() => deleteQueue.value[0])
-const selectedRows = computed(() => (page.value?.items ?? []).filter((row) => selectedIds.value.has(row.id)))
+const openDraftsCount = computed(() => (page.value?.items ?? []).filter((row) => row.has_draft).length)
+const visibleRows = computed(() =>
+  (page.value?.items ?? []).filter((row) => !onlyOpenDrafts.value || row.has_draft),
+)
+const selectedRows = computed(() => visibleRows.value.filter((row) => selectedIds.value.has(row.id)))
 const allSelected = computed(
-  () => !!page.value?.items.length && page.value.items.every((row) => selectedIds.value.has(row.id)),
+  () => !!visibleRows.value.length && visibleRows.value.every((row) => selectedIds.value.has(row.id)),
 )
 const publishableSelected = computed(() =>
   selectedRows.value.filter((row) => row.state !== 'archived' && row.has_draft),
@@ -79,6 +92,13 @@ const bulkTargets = computed(() => {
   if (bulkAction.value === 'archive') return archivableSelected.value
   if (bulkAction.value === 'recover') return recoverableSelected.value
   return []
+})
+
+watch(visibleRows, (rows) => {
+  if (!selectedIds.value.size) return
+  const valid = new Set(rows.map((row) => row.id))
+  const next = new Set([...selectedIds.value].filter((id) => valid.has(id)))
+  if (next.size !== selectedIds.value.size) selectedIds.value = next
 })
 
 onScopeDispose(() => deleteAbort.abort())
@@ -99,15 +119,24 @@ function toggleSelect(id: string) {
 }
 
 function selectAll() {
-  selectedIds.value = new Set((page.value?.items ?? []).map((row) => row.id))
+  selectedIds.value = new Set(visibleRows.value.map((row) => row.id))
 }
 
 function clearSelection() {
   selectedIds.value = new Set()
 }
 
+function selectStatusChip(value: string) {
+  selected.value = value
+  go(0)
+}
+
+function exportTargets() {
+  return selectedRows.value.length ? selectedRows.value : visibleRows.value
+}
+
 function exportCsv() {
-  const targets = selectedRows.value.length ? selectedRows.value : (page.value?.items ?? [])
+  const targets = exportTargets()
   if (!targets.length) return
   downloadCsv(
     'ankuendigungen.csv',
@@ -121,6 +150,28 @@ function exportCsv() {
       row.version,
       row.updated_at,
     ]),
+  )
+}
+
+function exportJson() {
+  const targets = exportTargets()
+  if (!targets.length) return
+  const payload = targets.map((row) => ({
+    id: row.id,
+    title_de: row.title_de,
+    title_en: row.title_en,
+    state: row.state,
+    state_label: states[row.state],
+    has_draft: row.has_draft,
+    version: row.version,
+    draft_revision_id: row.draft_revision_id,
+    published_revision_id: row.published_revision_id,
+    archived_at: row.archived_at,
+    updated_at: row.updated_at,
+  }))
+  saveBlob(
+    new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }),
+    'ankuendigungen.json',
   )
 }
 
@@ -154,6 +205,7 @@ watch(
     canDeleteAnnouncements.value = false
     deleteQueue.value = []
     success.value = search.value = selected.value = filter.value = state.value = ''
+    onlyOpenDrafts.value = false
     cursors.value = []
     const ctx = deleteCtx.value
     if (ctx) {
@@ -384,8 +436,11 @@ async function submit(change: NoticeChange) {
         <Button as-child variant="outline" shape="pill"
           ><RouterLink to="/announcements">Lesen</RouterLink></Button
         >
-        <Button v-if="page?.items.length" variant="outline" shape="pill" :disabled="busy" @click="exportCsv"
+        <Button v-if="visibleRows.length" variant="outline" shape="pill" :disabled="busy" @click="exportCsv"
           >CSV-Export</Button
+        >
+        <Button v-if="visibleRows.length" variant="outline" shape="pill" :disabled="busy" @click="exportJson"
+          >JSON-Export</Button
         >
         <Button v-if="page" variant="brand" shape="pill" :disabled="busy" @click="open('save')"
           >Neuer Entwurf</Button
@@ -400,7 +455,33 @@ async function submit(change: NoticeChange) {
         :busy="busy"
         @filter="go(0)"
       />
-      <div v-if="page.items.length" class="flex flex-wrap items-center gap-2">
+      <div role="group" aria-label="Status schnell filtern" class="flex flex-wrap items-center gap-2">
+        <Button
+          v-for="chip in statusChips"
+          :key="chip.value || 'all'"
+          type="button"
+          size="sm"
+          shape="pill"
+          :variant="state === chip.value ? 'tinted' : 'outline'"
+          :aria-pressed="state === chip.value"
+          :disabled="busy"
+          @click="selectStatusChip(chip.value)"
+          >{{ chip.label }}</Button
+        >
+        <Button
+          type="button"
+          size="sm"
+          shape="pill"
+          :variant="onlyOpenDrafts ? 'secondary' : 'outline'"
+          :aria-pressed="onlyOpenDrafts"
+          :disabled="busy"
+          @click="onlyOpenDrafts = !onlyOpenDrafts"
+        >
+          Nur offene Entwürfe
+          <span class="text-xs opacity-75 tabular-nums">{{ openDraftsCount }}</span>
+        </Button>
+      </div>
+      <div v-if="visibleRows.length" class="flex flex-wrap items-center gap-2">
         <Button
           v-if="!allSelected"
           variant="outline"
@@ -452,9 +533,13 @@ async function submit(change: NoticeChange) {
       </div>
       <Alert v-if="success" tone="success">{{ success }}</Alert>
       <Alert v-if="error && !action" tone="destructive">{{ error }}</Alert>
-      <AsyncState v-if="!page.items.length" state="empty" />
+      <AsyncState
+        v-if="!visibleRows.length"
+        state="empty"
+        :message="onlyOpenDrafts ? 'Keine offenen Entwürfe auf dieser Seite.' : undefined"
+      />
       <AnnouncementAdminCard
-        v-for="row in page.items"
+        v-for="row in visibleRows"
         :key="row.id"
         :row="row"
         :busy="busy"

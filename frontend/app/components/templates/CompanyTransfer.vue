@@ -12,6 +12,7 @@ import {
   directoryTransferAccess,
   pageSize,
 } from '~/lib/company-transfer'
+import { downloadCsv } from '~/lib/csv-export'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Dialog from '~/components/ui/Dialog.vue'
@@ -24,12 +25,24 @@ const visible = ref(false),
   admin = ref(false),
   failed = ref(false),
   busy = ref(false)
-const active = computed(
-  () =>
-    props.contacts
-      ?.filter((row) => !row.archived_at && row.organisation_id === props.company?.id)
-      .map((row) => row.id) ?? [],
+const activeContacts = computed(
+  () => props.contacts?.filter((row) => !row.archived_at && row.organisation_id === props.company?.id) ?? [],
 )
+const active = computed(() => activeContacts.value.map((row) => row.id))
+function exportContactsCsv() {
+  if (!activeContacts.value.length || !props.company) return
+  downloadCsv(
+    `luminovia-kontakte-${props.company.id.slice(0, 8)}.csv`,
+    ['Name', 'Position', 'E-Mail', 'Telefon', 'ID'],
+    activeContacts.value.map((row) => [
+      row.name ?? '',
+      row.position ?? '',
+      row.email ?? '',
+      row.phone ?? '',
+      row.id,
+    ]),
+  )
+}
 async function open() {
   if (busy.value) return
   busy.value = true
@@ -85,6 +98,14 @@ async function open() {
                 :disabled="working"
                 @click="run(() => exportCompany(ctx, company!))"
                 >Unternehmen als JSON</Button
+              >
+              <Button
+                v-if="activeContacts.length"
+                variant="outline"
+                shape="pill"
+                :disabled="working"
+                @click="exportContactsCsv"
+                >Kontakte als CSV</Button
               >
               <Button
                 v-for="part in Math.ceil(active.length / pageSize)"

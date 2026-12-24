@@ -94,11 +94,15 @@ function onStatusChange(value: unknown) {
 }
 
 function exportCompaniesCsv() {
-  if (!filtered.value.length) return
+  const idSet = new Set(selectedIds.value)
+  const targets = selectedIds.value.length
+    ? filtered.value.filter((row) => idSet.has(row.id))
+    : filtered.value
+  if (!targets.length) return
   downloadCsv(
     'luminovia-unternehmen.csv',
     ['Name', 'Stadt', 'Land', 'Branche', 'Zeitzone', 'Tags', 'Status'],
-    filtered.value.map((row) => [
+    targets.map((row) => [
       row.name,
       row.city ?? '',
       row.country ?? '',

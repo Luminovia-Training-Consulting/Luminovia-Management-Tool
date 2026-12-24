@@ -75,8 +75,8 @@ export function formatChatBodyPreview(body: string | null | undefined): string {
 </script>
 
 <script setup lang="ts">
-import { Ellipsis, Link2, Paperclip, Reply, SmilePlus, Trash2 } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { Check, Copy, Ellipsis, Link2, Paperclip, Reply, SmilePlus, Trash2 } from 'lucide-vue-next'
+import { computed, onScopeDispose, ref } from 'vue'
 import Button from '~/components/ui/Button.vue'
 import Popover from '~/components/ui/Popover.vue'
 import { chatTime, type ChatMessage } from '~/lib/chat-history'
@@ -94,11 +94,29 @@ const emit = defineEmits<{
 
 const reactOpen = ref(false)
 const deleteOpen = ref(false)
+const copied = ref(false)
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+onScopeDispose(() => clearTimeout(copiedTimer))
 const sticker = computed(() => {
   const id = parseStickerId(props.message.body)
   return id ? STICKER_MAP.get(id) : undefined
 })
 const canDeleteAll = computed(() => props.mine || Boolean(props.message.can_moderate))
+
+async function copyBody() {
+  const text = props.message.body
+  if (!text || sticker.value || props.message.deleted_at) return
+  try {
+    await navigator.clipboard.writeText(text)
+    copied.value = true
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => {
+      copied.value = false
+    }, 1800)
+  } catch {
+    copied.value = false
+  }
+}
 
 function pickReaction(emoji: string) {
   reactOpen.value = false
@@ -171,6 +189,19 @@ function confirmRemove(mode: 'remove' | 'hide') {
         </div>
         <p v-else-if="message.body" class="whitespace-pre-wrap">{{ message.body }}</p>
         <div class="flex flex-wrap items-center gap-1">
+          <Button
+            v-if="message.body && !sticker"
+            variant="ghost"
+            size="icon-sm"
+            shape="pill"
+            aria-label="Nachrichtentext kopieren"
+            title="Nachrichtentext kopieren"
+            :disabled="busy"
+            @click="copyBody"
+          >
+            <Check v-if="copied" aria-hidden="true" />
+            <Copy v-else aria-hidden="true" />
+          </Button>
           <Button
             v-if="message.document_id"
             variant="outline"

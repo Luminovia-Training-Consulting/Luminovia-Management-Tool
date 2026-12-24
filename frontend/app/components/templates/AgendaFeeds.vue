@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { Check, Copy } from 'lucide-vue-next'
-import { ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRuntimeConfig } from '#app'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { subscriptions, subscriptionKey, rotateFeed, revokeFeed, type Subscription } from '~/lib/agenda-tools'
+import SearchField from '~/components/atoms/SearchField.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
+import Select from '~/components/ui/Select.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -20,12 +24,49 @@ const personal = ref(false)
 const url = ref('')
 const copied = ref(false)
 const copyError = ref('')
+const statusFilter = ref<'all' | 'active' | 'revoked'>('active')
+const feedSearch = ref('')
+const selectedIds = shallowRef<string[]>([])
 let key: ReturnType<typeof subscriptionKey> | undefined
+
+const filteredFeeds = computed(() => {
+  const term = feedSearch.value.trim().toLocaleLowerCase('de')
+  return (value.value ?? []).filter((row) => {
+    if (statusFilter.value === 'active' && row.revoked_at) return false
+    if (statusFilter.value === 'revoked' && !row.revoked_at) return false
+    if (!term) return true
+    return row.label.toLocaleLowerCase('de').includes(term)
+  })
+})
+const selectedActiveFeeds = computed(() => {
+  const idSet = new Set(selectedIds.value)
+  return filteredFeeds.value.filter((row) => idSet.has(row.id) && !row.revoked_at)
+})
+const hasActiveFiltered = computed(() => filteredFeeds.value.some((row) => !row.revoked_at))
+watch(filteredFeeds, (visible) => {
+  const valid = new Set(visible.filter((row) => !row.revoked_at).map((row) => row.id))
+  const pruned = selectedIds.value.filter((id) => valid.has(id))
+  if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
+})
+
 function reset() {
   mode.value = selected.value = key = undefined
   label.value = url.value = copyError.value = ''
   copied.value = false
   personal.value = false
+}
+function toggleSelect(id: string, checked: boolean) {
+  selectedIds.value = checked
+    ? selectedIds.value.includes(id)
+      ? selectedIds.value
+      : [...selectedIds.value, id]
+    : selectedIds.value.filter((item) => item !== id)
+}
+function selectAllActive() {
+  selectedIds.value = filteredFeeds.value.filter((row) => !row.revoked_at).map((row) => row.id)
+}
+function clearSelection() {
+  selectedIds.value = []
 }
 async function copyUrl() {
   if (!url.value) return
@@ -38,7 +79,14 @@ async function copyUrl() {
     copyError.value = 'Kopieren nicht möglich. Bitte die Adresse manuell markieren und kopieren.'
   }
 }
-watch(() => session.value?.user.id, reset, { flush: 'sync' })
+watch(
+  () => session.value?.user.id,
+  () => {
+    reset()
+    selectedIds.value = []
+  },
+  { flush: 'sync' },
+)
 watch(
   [personal, label],
   () => {
@@ -52,6 +100,28 @@ function choose(action: 'save' | 'revoke', row?: Subscription) {
   mode.value = action
   label.value = row?.label ?? ''
   personal.value = !!row?.include_private
+}
+async function bulkRevoke() {
+  const targets = selectedActiveFeeds.value
+  if (!targets.length || busy.value || warning.value) return
+  let ok = 0
+  let failed = 0
+  await save(
+    async (ctx) => {
+      for (const row of targets) {
+        if (ctx.signal.aborted) return
+        try {
+          await revokeFeed(ctx, row)
+          ok++
+        } catch {
+          failed++
+        }
+      }
+      if (failed > 0) throw new Error(`${ok} widerrufen, ${failed} fehlgeschlagen.`)
+    },
+    `${ok || targets.length} Abo(s) widerrufen.`,
+  )
+  if (!warning.value) selectedIds.value = []
 }
 async function submit() {
   const row = selected.value
@@ -75,6 +145,7 @@ async function submit() {
 }
 function refresh() {
   reset()
+  selectedIds.value = []
   reload()
 }
 function replay() {
@@ -109,7 +180,7 @@ function replay() {
         </Button>
         <Button @click="reset">Adresse ausblenden</Button>
       </div>
-      <p v-if="copyError" role="alert" class="text-xs text-danger">{{ copyError }}</p>
+      <Alert v-if="copyError" tone="destructive">{{ copyError }}</Alert>
     </template>
     <AsyncState v-else-if="!value" :state="status" @retry="reload" />
     <fieldset v-else :disabled="busy || !!warning" class="grid min-w-0 gap-4">
@@ -129,9 +200,64 @@ function replay() {
       </form>
       <template v-else>
         <Button @click="choose('save')">Neues Kalenderabo</Button>
-        <article v-for="row in value" :key="row.id" class="grid gap-2 border-t pt-3">
-          <h3 class="wrap-anywhere font-semibold">{{ row.label }}</h3>
-          <p>
+        <div v-if="value.length" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <SearchField
+            v-if="value.length > 3"
+            v-model="feedSearch"
+            label="Kalenderabos durchsuchen"
+            placeholder="Bezeichnung suchen"
+          />
+          <Select v-model="statusFilter" aria-label="Abo-Status filtern">
+            <option value="active">Aktive</option>
+            <option value="revoked">Widerrufene</option>
+            <option value="all">Alle</option>
+          </Select>
+        </div>
+        <div
+          v-if="hasActiveFiltered"
+          class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/70 bg-surface-muted/30 px-3 py-2 text-xs"
+        >
+          <span class="font-medium text-muted-foreground tabular-nums"
+            >{{ selectedActiveFeeds.length }} ausgewählt</span
+          >
+          <Button size="sm" variant="outline" shape="pill" @click="selectAllActive">Alle aktiven</Button>
+          <Button
+            v-if="selectedActiveFeeds.length"
+            size="sm"
+            variant="ghost"
+            shape="pill"
+            @click="clearSelection"
+          >
+            Auswahl aufheben
+          </Button>
+          <Button
+            v-if="selectedActiveFeeds.length"
+            size="sm"
+            variant="destructive"
+            shape="pill"
+            @click="bulkRevoke"
+          >
+            Widerrufen ({{ selectedActiveFeeds.length }})
+          </Button>
+        </div>
+        <p v-if="!filteredFeeds.length">Keine passenden Kalenderabos.</p>
+        <article v-for="row in filteredFeeds" :key="row.id" class="grid gap-2 border-t pt-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2">
+              <Checkbox
+                v-if="!row.revoked_at"
+                class="min-h-6 shrink-0 gap-0"
+                :model-value="selectedIds.includes(row.id)"
+                :aria-label="row.label + ' auswählen'"
+                @update:model-value="toggleSelect(row.id, Boolean($event))"
+              />
+              <h3 class="wrap-anywhere font-semibold">{{ row.label }}</h3>
+            </div>
+            <Badge :variant="row.revoked_at ? 'neutral' : 'success'">
+              {{ row.revoked_at ? 'Widerrufen' : 'Aktiv' }}
+            </Badge>
+          </div>
+          <p class="text-muted-foreground">
             {{ row.include_private ? 'Mit privaten Terminen' : 'Nur Aufträge' }} ·
             {{
               row.revoked_at

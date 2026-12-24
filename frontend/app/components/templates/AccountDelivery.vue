@@ -12,7 +12,9 @@ import {
   type SettingsContext,
 } from '~/lib/account-settings'
 import { saveBlob } from '~/lib/document-download'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Card from '~/components/ui/Card.vue'
@@ -58,6 +60,7 @@ const choices = {
 type Key = keyof typeof choices
 const keys = (Object.keys(choices) as Key[]).filter((key) => !ctx.academy || key === 'delivery_preferences')
 const selected = ref<Key>()
+const pendingTab = ref<Key>()
 const delivery = ref<Delivery>(),
   quiet = ref<Quiet>(),
   alerts = ref<Alerts>(),
@@ -67,15 +70,42 @@ const alertKeys = computed(() =>
 )
 const start = ref(''),
   end = ref(''),
+  savedSnapshot = ref(''),
   busy = ref(false),
   message = ref(''),
+  messageTone = ref<'success' | 'info' | 'destructive'>('success'),
   failed = ref(false)
+function currentSnapshot(): string {
+  if (delivery.value) {
+    return JSON.stringify({
+      ...delivery.value,
+      quiet_start: start.value || null,
+      quiet_end: end.value || null,
+    })
+  }
+  return JSON.stringify(quiet.value ?? alerts.value ?? channels.value ?? null)
+}
+const dirty = computed(() => Boolean(savedSnapshot.value && currentSnapshot() !== savedSnapshot.value))
+function requestTab(key: Key) {
+  if (busy.value || key === selected.value) return
+  if (dirty.value) {
+    pendingTab.value = key
+    return
+  }
+  void load(key)
+}
+function confirmDiscardTab() {
+  const next = pendingTab.value
+  pendingTab.value = undefined
+  if (next) void load(next)
+}
 async function load(key: Key) {
   if (busy.value) return
   selected.value = key
   busy.value = true
   message.value = ''
   failed.value = false
+  savedSnapshot.value = ''
   channels.value = undefined
   quiet.value = undefined
   alerts.value = undefined
@@ -89,6 +119,7 @@ async function load(key: Key) {
       start.value = delivery.value.quiet_start ?? ''
       end.value = delivery.value.quiet_end ?? ''
     }
+    savedSnapshot.value = currentSnapshot()
   } catch {
     failed.value = true
   } finally {
@@ -144,6 +175,7 @@ function resetDefaults() {
     setAllChannel('email', true)
     setAllChannel('push', true)
   }
+  messageTone.value = 'info'
   message.value = 'Standardwerte übernommen. Zum Speichern bestätigen.'
 }
 function exportJson() {
@@ -174,8 +206,11 @@ async function save() {
     else if (channels.value)
       channels.value = await savePreference(ctx, 'notification_channel_preferences', channels.value)
     else return
+    savedSnapshot.value = currentSnapshot()
+    messageTone.value = 'success'
     message.value = 'Einstellungen gespeichert.'
   } catch {
+    messageTone.value = 'destructive'
     message.value = 'Nicht bestätigt. Prüfe deine Eingaben oder lade die Einstellungen neu.'
   } finally {
     busy.value = false
@@ -193,10 +228,11 @@ async function save() {
         :disabled="busy"
         :variant="selected === key ? 'tinted' : 'outline'"
         :aria-pressed="selected === key"
-        @click="load(key)"
+        @click="requestTab(key)"
         >{{ choices[key] }}</Button
       >
     </div>
+    <Alert v-if="dirty" tone="warning"> Du hast ungespeicherte Änderungen in diesem Bereich. </Alert>
     <template v-if="selected">
       <AsyncState
         v-if="failed || (!delivery && !alerts && !channels && !quiet)"
@@ -299,8 +335,23 @@ async function save() {
             </Button>
           </div>
         </fieldset>
-        <p v-if="message" role="status">{{ message }}</p>
+        <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
       </form>
     </template>
+    <Dialog
+      :open="!!pendingTab"
+      title="Ungespeicherte Änderungen verwerfen?"
+      description="Wenn du den Bereich wechselst, gehen deine nicht gespeicherten Änderungen verloren."
+      @update:open="!$event && (pendingTab = undefined)"
+    >
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" @click="pendingTab = undefined">Weiter bearbeiten</Button>
+          <Button variant="destructive" shape="pill" @click="confirmDiscardTab"
+            >Verwerfen &amp; wechseln</Button
+          >
+        </div>
+      </template>
+    </Dialog>
   </Card>
 </template>

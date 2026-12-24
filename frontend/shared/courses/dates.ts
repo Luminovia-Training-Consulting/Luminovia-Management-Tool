@@ -3,6 +3,15 @@
  * nonexistent/ambiguous DST input for new bookings; never perform implicit currency conversion.
  */
 import { DateTime, IANAZone } from 'luxon'
+import { compareScheduleInstants, type SessionWindow } from './instants.ts'
+
+export {
+  compareInstantPoints,
+  compareScheduleInstants,
+  parseInstantPoint,
+  validScheduleIntervals,
+  type SessionWindow,
+} from './instants.ts'
 
 const localMinuteFormat = "yyyy-MM-dd'T'HH:mm"
 
@@ -48,7 +57,6 @@ export function zonedInstantForScheduleEdit(
   return zonedInstant(value, zone)
 }
 
-export type SessionWindow = { starts_at: string; ends_at: string }
 type ScheduleWindow = SessionWindow & { time_zone: string }
 
 /** Resolve the two endpoints of a published window and require a positive duration. */
@@ -68,50 +76,6 @@ export function resolveScheduleWindow(value: ScheduleWindow, original?: Schedule
   if (!starts_at || !ends_at) return null
   // Both endpoints were produced by the validated zoned-time conversion above.
   return compareScheduleInstants(starts_at, ends_at)! < 0 ? { starts_at, ends_at } : null
-}
-
-// Date.parse retains milliseconds. Keep the next three digits separately so
-// the full PostgreSQL precision never has to fit in one JavaScript number.
-function subMillisecondMicroseconds(instant: string): number {
-  const digits = /\.\d{3}(\d{1,3})\d*(?:Z|[+-]\d{2}:?\d{2})$/i.exec(instant)?.[1]
-  return digits ? Number(digits.padEnd(3, '0')) : 0
-}
-
-/** Compare absolute instants, retaining PostgreSQL microseconds when JavaScript milliseconds tie. Invalid endpoints return null. */
-export function compareScheduleInstants(first: string, second: string): number | null {
-  const firstMillis = Date.parse(first)
-  const secondMillis = Date.parse(second)
-  if (!Number.isFinite(firstMillis) || !Number.isFinite(secondMillis)) return null
-  return firstMillis - secondMillis || subMillisecondMicroseconds(first) - subMillisecondMicroseconds(second)
-}
-
-export function parseInstantPoint(value: string | null) {
-  if (!value) return null
-  const millis = Date.parse(value)
-  return Number.isFinite(millis) ? { millis, fraction: subMillisecondMicroseconds(value) } : null
-}
-
-type InstantPoint = NonNullable<ReturnType<typeof parseInstantPoint>>
-
-export function compareInstantPoints(first: InstantPoint, second: InstantPoint) {
-  return first.millis - second.millis || first.fraction - second.fraction
-}
-
-/** Check every half-open interval, sorting parsed endpoints without changing form order. */
-export function validScheduleIntervals(
-  rows: readonly { starts_at: string | null; ends_at: string | null }[],
-) {
-  const intervals: { start: InstantPoint; end: InstantPoint }[] = []
-  for (const { starts_at, ends_at } of rows) {
-    const start = parseInstantPoint(starts_at)
-    const end = parseInstantPoint(ends_at)
-    if (!start || !end || compareInstantPoints(start, end) >= 0) return false
-    intervals.push({ start, end })
-  }
-  intervals.sort((a, b) => compareInstantPoints(a.start, b.start))
-  return intervals.every(
-    (item, index) => index === 0 || compareInstantPoints(item.start, intervals[index - 1]!.end) >= 0,
-  )
 }
 
 // Reuse ICU formatters in large lists while bounding the number of retained zones.
@@ -198,10 +162,7 @@ export function money(amount: number, currency: string, language: string) {
   return formatter.format(amount)
 }
 
-/** Validate an IANA zone through Luxon rather than accepting arbitrary fixed-offset text. */
-export function validZone(zone: string) {
-  return IANAZone.isValidZone(zone)
-}
+export { validZone } from './instants.ts'
 
 /** Display a finance date or timestamp as a calendar date in UTC. */
 export function formatUtcDate(value: string, language: string) {

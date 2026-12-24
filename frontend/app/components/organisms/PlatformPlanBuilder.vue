@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { Download, FileJson } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import RecordPicker from '~/components/molecules/RecordPicker.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -10,7 +12,7 @@ import type { PlatformAction } from '../../../shared/platform/contracts'
 
 type Resources = ReturnType<typeof availableResources>
 
-defineProps<{
+const props = defineProps<{
   resources: Resources
   selection: Resources[number]
   showTarget: boolean
@@ -35,6 +37,22 @@ defineEmits<{
   'save-linked': []
   'save-assignment': []
 }>()
+
+const resourceSearch = ref('')
+const filteredGroups = computed(() => {
+  const term = resourceSearch.value.trim().toLocaleLowerCase('de')
+  return Object.entries(sectionLabels)
+    .map(([group, label]) => ({
+      group,
+      label,
+      entries: props.resources.filter((entry) => {
+        if (entry.section !== group) return false
+        if (!term || entry.kind === kind.value) return true
+        return [entry.label[0], entry.kind, label].some((val) => val.toLocaleLowerCase('de').includes(term))
+      }),
+    }))
+    .filter((item) => item.entries.length > 0)
+})
 </script>
 
 <template>
@@ -52,14 +70,16 @@ defineEmits<{
     </div>
     <div class="grid gap-3 border-t border-hairline pt-4">
       <h3 class="font-display font-semibold">Plattformplan erstellen</h3>
+      <SearchField
+        v-model="resourceSearch"
+        label="Bereiche filtern"
+        placeholder="Ressource suchen"
+        :disabled="busy"
+      />
       <label class="grid min-w-0 gap-1 text-sm"
         >Bereich<Select v-model="kind" class="min-w-0 truncate" :disabled="busy">
-          <optgroup v-for="(label, group) in sectionLabels" :key="group" :label="label">
-            <option
-              v-for="entry in resources.filter((entry) => entry.section === group)"
-              :key="entry.kind"
-              :value="entry.kind"
-            >
+          <optgroup v-for="item in filteredGroups" :key="item.group" :label="item.label">
+            <option v-for="entry in item.entries" :key="entry.kind" :value="entry.kind">
               {{ entry.label[0] }}
             </option>
           </optgroup></Select

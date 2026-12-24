@@ -184,6 +184,6 @@ test('calendar options separate publication, invitations, scoped feeds and a rev
   expect([saved, published, invited, feed, imported]).toEqual([true, true, true, true, true])
   await page.goto('/calendar?invitation=' + actor)
   await click('Zusagen')
-  await expect(page.getByText('Zugesagt', { exact: true })).toBeVisible()
+  await expect(page.getByRole('article').getByText('Zugesagt', { exact: true })).toBeVisible()
   expect(errors).toEqual([])
 })

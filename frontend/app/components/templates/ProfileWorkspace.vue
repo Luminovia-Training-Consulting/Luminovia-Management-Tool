@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import {
   CalendarDays,
+  Check,
   CheckCircle2,
   CircleDashed,
+  Copy,
   Download,
   FileJson,
   FolderOpen,
@@ -12,6 +14,7 @@ import {
 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import ThemePicker from '~/components/atoms/ThemePicker.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -30,6 +33,7 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { hydrateTheme, useThemePreference, type ThemeChoice } from '~/composables/useTheme'
 import { persistUiPreferencePatch } from '~/lib/account-settings'
+import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateDe, formatDateTimeDe } from '~/lib/format-cache'
 import type { AppLocale } from '~/lib/i18n'
@@ -186,6 +190,9 @@ const passportOpen = ref(false)
 const passportLoading = ref(false)
 const passportError = ref<'unavailable' | 'denied'>()
 const passportData = shallowRef<QualificationPassport>()
+const passportStatusFilter = ref<'all' | 'verified' | 'expired' | 'unverified'>('all')
+const copiedHash = ref(false)
+let copiedHashTimer: ReturnType<typeof setTimeout> | undefined
 const historyOpen = ref(false)
 const historyTopics = shallowRef<Qualification[]>([])
 const historyTopicsLoading = ref(false)
@@ -199,6 +206,18 @@ let controller: AbortController | undefined
 let passportController: AbortController | undefined
 let historyController: AbortController | undefined
 
+const passportFilterOptions: { value: 'all' | 'verified' | 'expired' | 'unverified'; label: string }[] = [
+  { value: 'all', label: 'Alle' },
+  { value: 'verified', label: 'Bestätigt' },
+  { value: 'expired', label: 'Abgelaufen' },
+  { value: 'unverified', label: 'Nicht bestätigt' },
+]
+const filteredPassportQualifications = computed(() => {
+  const list = passportData.value?.data.qualifications ?? []
+  if (passportStatusFilter.value === 'all') return list
+  return list.filter((item) => item.status === passportStatusFilter.value)
+})
+
 function clearNotice() {
   error.value = ''
   notice.value = ''
@@ -208,12 +227,28 @@ function closePassport() {
   passportController?.abort()
   passportController = undefined
   passportOpen.value = false
+  passportStatusFilter.value = 'all'
 }
 
 function closeHistory() {
   historyController?.abort()
   historyController = undefined
   historyOpen.value = false
+}
+
+async function copyPassportHash() {
+  const hash = passportData.value?.hash
+  if (!hash) return
+  try {
+    await navigator.clipboard.writeText(hash)
+    copiedHash.value = true
+    clearTimeout(copiedHashTimer)
+    copiedHashTimer = setTimeout(() => {
+      copiedHash.value = false
+    }, 1800)
+  } catch {
+    copiedHash.value = false
+  }
 }
 
 async function load() {
@@ -257,6 +292,7 @@ onScopeDispose(() => {
   controller?.abort()
   passportController?.abort()
   historyController?.abort()
+  clearTimeout(copiedHashTimer)
 })
 
 async function save(fields: ProfileFields) {
@@ -293,6 +329,7 @@ async function openPassport() {
   passportLoading.value = true
   passportError.value = undefined
   passportData.value = undefined
+  passportStatusFilter.value = 'all'
   try {
     const raw = await scopedRpc(
       { client, session: session.value, permissions: permissions.value, signal },
@@ -322,6 +359,69 @@ function exportPassportJson() {
   })
   const day = passportData.value.issued_at.slice(0, 10)
   saveBlob(blob, `qualifikationspass-${day}.json`)
+}
+
+function exportPassportCsv() {
+  if (!passportData.value || !filteredPassportQualifications.value.length) return
+  const day = passportData.value.issued_at.slice(0, 10)
+  downloadCsv(
+    `qualifikationspass-${day}.csv`,
+    ['Thema', 'Status', 'Gültig bis', 'Archiviert', 'Version', 'Nachweisstatus'],
+    filteredPassportQualifications.value.map((item) => [
+      item.label_de || item.label_en || item.topic_id,
+      passportStatusLabels[item.status],
+      item.valid_until ?? '',
+      item.archived ? 'Ja' : 'Nein',
+      item.record_version,
+      item.current_evidence_status,
+    ]),
+  )
+}
+
+function exportHistoryCsv() {
+  if (!historyItems.value.length) return
+  const topic = historyTopics.value.find((item) => item.id === historyTopicId.value)
+  const slug = (topic?.title || historyTopicId.value.slice(0, 8))
+    .toLowerCase()
+    .replace(/[^a-z0-9äöüß-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+  downloadCsv(
+    `qualifikationsverlauf-${slug || 'thema'}.csv`,
+    ['Zeitpunkt', 'Aktion', 'Version', 'Bestätigt', 'Gültig bis', 'Durch', 'Begründung'],
+    historyItems.value.map((entry) => [
+      entry.created_at,
+      historyActionLabels[entry.action] ?? entry.action,
+      entry.version,
+      entry.verified === null ? '' : entry.verified ? 'Ja' : 'Nein',
+      entry.valid_until ?? '',
+      entry.actor_name ?? '',
+      entry.basis ?? '',
+    ]),
+  )
+}
+
+function exportHistoryJson() {
+  if (!historyItems.value.length) return
+  const topic = historyTopics.value.find((item) => item.id === historyTopicId.value)
+  const slug = (topic?.title || historyTopicId.value.slice(0, 8))
+    .toLowerCase()
+    .replace(/[^a-z0-9äöüß-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+  saveBlob(
+    new Blob(
+      [
+        JSON.stringify(
+          { topic_id: historyTopicId.value, topic_title: topic?.title ?? null, items: historyItems.value },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json;charset=utf-8' },
+    ),
+    `qualifikationsverlauf-${slug || 'thema'}.json`,
+  )
 }
 
 async function loadHistoryEntries(topicId: string, append = false) {
@@ -366,7 +466,7 @@ async function loadHistoryEntries(topicId: string, append = false) {
   }
 }
 
-async function openHistory() {
+async function openHistory(preferredTopicId?: string) {
   if (!client || !session.value || !roles.value || !controller) return
   historyController?.abort()
   const ctrl = new AbortController()
@@ -383,11 +483,11 @@ async function openHistory() {
     const data = await readQualificationDirectory(client, session.value, signal, roles.value)
     if (signal.aborted) return
     historyTopics.value = data.rows
-    const first = data.rows[0]
-    if (first) {
-      historyTopicId.value = first.id
+    const target = (preferredTopicId && data.rows.find((row) => row.id === preferredTopicId)) || data.rows[0]
+    if (target) {
+      historyTopicId.value = target.id
       historyTopicsLoading.value = false
-      await loadHistoryEntries(first.id, false)
+      await loadHistoryEntries(target.id, false)
     }
   } catch (cause) {
     if (!signal.aborted) {
@@ -442,7 +542,6 @@ const tabItems = computed(() => [
     ? [{ value: 'contracts', label: word('Meine Verträge', 'My contracts') }]
     : []),
 ])
-const showRightColumn = computed(() => true)
 </script>
 
 <template>
@@ -465,7 +564,7 @@ const showRightColumn = computed(() => true)
         <Button v-if="hasTeachingRole" variant="outline" shape="pill" @click="openPassport">
           <FileJson aria-hidden="true" />{{ word('Qualifikationspass', 'Qualification passport') }}
         </Button>
-        <Button v-if="hasTeachingRole" variant="outline" shape="pill" @click="openHistory">
+        <Button v-if="hasTeachingRole" variant="outline" shape="pill" @click="openHistory()">
           <History aria-hidden="true" />{{ word('Verlauf', 'History') }}
         </Button>
         <Button v-if="showPreferences" variant="outline" shape="pill" as-child>
@@ -526,10 +625,7 @@ const showRightColumn = computed(() => true)
               </Badge>
             </div>
           </Card>
-          <div
-            class="grid min-w-0 items-start gap-6"
-            :class="showRightColumn ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : ''"
-          >
+          <div class="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <div class="grid min-w-0 gap-5">
               <Card accent="blue" class="min-w-0 rounded-2xl">
                 <ProfileEditor
@@ -558,7 +654,7 @@ const showRightColumn = computed(() => true)
                 :ctx="{ client, session, permissions, signal: controller.signal }"
               />
             </div>
-            <div v-if="showRightColumn" class="grid min-w-0 content-start gap-5">
+            <div class="grid min-w-0 content-start gap-5">
               <Card accent="lilac" class="grid gap-4 rounded-2xl p-5">
                 <div class="flex items-start gap-3">
                   <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
@@ -600,7 +696,11 @@ const showRightColumn = computed(() => true)
               <JobPreferences v-if="showPreferences" />
               <AsyncState v-if="rolesFailed" state="unavailable" @retry="load" />
               <AsyncState v-else-if="!roles" state="loading" />
-              <ProfileDocumentsSection v-else-if="hasProfileDocuments(roles)" :roles="roles" />
+              <ProfileDocumentsSection
+                v-else-if="hasProfileDocuments(roles)"
+                :roles="roles"
+                @open-history="openHistory($event)"
+              />
             </div>
           </div>
         </div>
@@ -628,21 +728,58 @@ const showRightColumn = computed(() => true)
                 Stand: {{ formatDateTimeDe(passportData.issued_at) }}
               </time>
             </div>
-            <p class="text-xs text-muted-foreground break-all">
-              SHA-256: <code>{{ passportData.hash }}</code>
+            <p class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground break-all">
+              <span
+                >SHA-256: <code>{{ passportData.hash }}</code></span
+              >
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="size-6 shrink-0 rounded-full"
+                aria-label="SHA-256-Prüfsumme kopieren"
+                @click="copyPassportHash"
+              >
+                <Check v-if="copiedHash" class="size-3" aria-hidden="true" />
+                <Copy v-else class="size-3" aria-hidden="true" />
+              </Button>
             </p>
             <p v-if="passportData.data.self_declared.languages.length" class="text-xs text-muted-foreground">
               Sprachen: {{ passportData.data.self_declared.languages.join(', ') }}
             </p>
+          </div>
+          <div
+            v-if="passportData.data.qualifications.length"
+            class="flex flex-wrap gap-1.5"
+            role="group"
+            aria-label="Qualifikationsstatus filtern"
+          >
+            <Button
+              v-for="opt in passportFilterOptions"
+              :key="opt.value"
+              type="button"
+              size="sm"
+              shape="pill"
+              :variant="passportStatusFilter === opt.value ? 'default' : 'outline'"
+              :aria-pressed="passportStatusFilter === opt.value"
+              @click="passportStatusFilter = opt.value"
+            >
+              {{ opt.label }}
+            </Button>
           </div>
           <AsyncState
             v-if="!passportData.data.qualifications.length"
             state="empty"
             message="Keine Qualifikationen im Pass enthalten."
           />
+          <AsyncState
+            v-else-if="!filteredPassportQualifications.length"
+            state="empty"
+            message="Keine Qualifikationen entsprechen dem gewählten Status."
+          />
           <ul v-else class="divide-y divide-hairline/80 rounded-xl border border-hairline">
             <li
-              v-for="item in passportData.data.qualifications"
+              v-for="item in filteredPassportQualifications"
               :key="item.topic_id"
               class="flex flex-wrap items-center justify-between gap-2 p-3"
             >
@@ -669,6 +806,14 @@ const showRightColumn = computed(() => true)
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" shape="pill" @click="closePassport">Schließen</Button>
+          <ExportButton
+            v-if="passportData"
+            format="csv"
+            :disabled="!filteredPassportQualifications.length"
+            @click="exportPassportCsv"
+          >
+            CSV exportieren
+          </ExportButton>
           <Button v-if="passportData" type="button" variant="brand" shape="pill" @click="exportPassportJson">
             <Download class="size-4" aria-hidden="true" />
             JSON exportieren
@@ -689,7 +834,7 @@ const showRightColumn = computed(() => true)
         <AsyncState
           v-else-if="historyError && !historyTopics.length"
           :state="historyError"
-          @retry="openHistory"
+          @retry="openHistory(historyTopicId || undefined)"
         />
         <AsyncState
           v-else-if="!historyTopics.length"
@@ -763,8 +908,14 @@ const showRightColumn = computed(() => true)
         </template>
       </div>
       <template #footer>
-        <div class="flex justify-end">
+        <div class="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" shape="pill" @click="closeHistory">Schließen</Button>
+          <ExportButton v-if="historyItems.length" format="csv" @click="exportHistoryCsv">
+            CSV exportieren
+          </ExportButton>
+          <ExportButton v-if="historyItems.length" format="json" @click="exportHistoryJson">
+            JSON exportieren
+          </ExportButton>
         </div>
       </template>
     </Dialog>

@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { ArrowLeft } from 'lucide-vue-next'
-import { ref, shallowRef, watch, computed } from 'vue'
+import { ArrowLeft, Check, Copy, UserCheck } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRouter } from '#app'
 import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import EnquiryInfo from '~/components/organisms/EnquiryInfo.vue'
-import EnquiryDecision from '~/components/organisms/EnquiryDecision.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
@@ -13,20 +12,24 @@ import Card from '~/components/ui/Card.vue'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { commandFailure, requestKey } from '~/lib/review-command'
+import { commandFailure, requestKey, shortInstant } from '~/lib/review-command'
 import {
   choices,
   nextEnquiryStatuses,
   permittedActions,
+  statuses,
   fetchDirectory,
   fetchEnquiry,
   decideEnquiry,
   type Decision,
   type Enquiry,
 } from '~/lib/enquiry-desk'
+
+const EnquiryDecision = defineAsyncComponent(() => import('~/components/organisms/EnquiryDecision.vue'))
+
 const props = defineProps<{ id: string }>()
 const router = useRouter()
-const { permissions } = usePortalAuth()
+const { permissions, session } = usePortalAuth()
 const { request, online, refresh } = useScopedRpc(() => permissions.value.includes('organisations.manage'))
 const canPlan = computed(
   () => permissions.value.includes('courses.manage') && permissions.value.includes('jobs.manage'),
@@ -38,7 +41,18 @@ const form = ref<Decision>()
 const busy = ref(false)
 const failure = ref<ReturnType<typeof commandFailure>>()
 const notice = ref('')
+const copiedSummary = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | undefined
 let key = requestKey()
+const actorId = computed(() => session.value?.user.id ?? '')
+const canAssignSelf = computed(
+  () =>
+    !!actorId.value &&
+    !!item.value &&
+    !!directory.value?.staff.some((person) => person.id === actorId.value) &&
+    item.value.responsible_id !== actorId.value,
+)
+onScopeDispose(() => clearTimeout(copyTimer))
 watch(
   [request, () => props.id],
   () => {
@@ -46,6 +60,7 @@ watch(
     form.value = editing.value = failure.value = undefined
     busy.value = false
     notice.value = ''
+    copiedSummary.value = false
   },
   { flush: 'sync' },
 )
@@ -63,6 +78,61 @@ function open(row: Enquiry, action: Decision['action']) {
   form.value = { action, note: '', value: value ?? '' }
   notice.value = ''
   failure.value = undefined
+}
+async function assignSelf() {
+  const rpc = request.value
+  const row = item.value
+  const options = directory.value
+  const uid = actorId.value
+  if (!rpc || !row || !options || !uid || !canAssignSelf.value || busy.value) return
+  const input: Decision = { action: 'assign', value: uid, note: '' }
+  busy.value = true
+  notice.value = ''
+  failure.value = undefined
+  try {
+    await decideEnquiry(rpc, row, options, canPlan.value, input, key([row.id, row.version, input]))
+    if (rpc !== request.value) return
+    refresh()
+    notice.value = 'Anfrage dir zugewiesen.'
+  } catch (error) {
+    if (rpc !== request.value) return
+    failure.value = commandFailure(error)
+    if (failure.value.key === 'denied') refresh()
+  } finally {
+    if (rpc === request.value) busy.value = false
+  }
+}
+async function copySummary() {
+  const row = item.value
+  if (!row || typeof window === 'undefined' || !navigator.clipboard?.writeText) return
+  const p = row.payload
+  const deliveryLabels = { online: 'Online', onsite: 'Vor Ort', flexible: 'Flexibel' }
+  const link = new URL('/enquiries/' + row.id, window.location.origin).toString()
+  const lines = [
+    `Anfrage: ${p.topic}`,
+    `Unternehmen: ${p.company_name}`,
+    `Status: ${statuses[row.status]}`,
+    `Eingegangen: ${shortInstant(row.received_at)}`,
+    `Kontakt: ${p.contact_name}`,
+    `E-Mail: ${p.email}`,
+    ...(p.phone ? [`Telefon: ${p.phone}`] : []),
+    `Zeitraum: ${p.preferred_dates || 'Offen'} · Umfang: ${p.duration || 'Offen'}`,
+    `Durchführung: ${deliveryLabels[p.delivery_type]} · ${p.time_zone}`,
+    '',
+    p.message,
+    '',
+    link,
+  ]
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'))
+    copiedSummary.value = true
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      copiedSummary.value = false
+    }, 2000)
+  } catch {
+    /* Clipboard access may be denied in restricted browser contexts. */
+  }
 }
 async function submit() {
   const rpc = request.value,
@@ -114,12 +184,18 @@ async function submit() {
       :description="item?.payload.company_name"
     >
       <template #actions>
+        <Button v-if="item" variant="outline" shape="pill" @click="copySummary">
+          <Check v-if="copiedSummary" aria-hidden="true" />
+          <Copy v-else aria-hidden="true" />
+          {{ copiedSummary ? 'Zusammenfassung kopiert' : 'Zusammenfassung kopieren' }}
+        </Button>
         <Button as-child variant="outline" shape="pill">
           <RouterLink to="/enquiries"><ArrowLeft aria-hidden="true" />Alle Anfragen</RouterLink>
         </Button>
       </template>
     </PageHeader>
     <Alert v-if="notice" tone="success">{{ notice }}</Alert>
+    <Alert v-if="failure && !editing" tone="destructive">{{ failure.text }}</Alert>
     <AsyncState
       v-if="!online"
       state="unavailable"
@@ -132,6 +208,10 @@ async function submit() {
         <EnquiryInfo :item="item" :directory="directory" />
         <Card accent="peach" class="grid gap-2 rounded-2xl">
           <h3 class="mb-1 font-display text-lg font-bold tracking-tight">Anfrage bearbeiten</h3>
+          <Button v-if="canAssignSelf" shape="pill" variant="tinted" :disabled="busy" @click="assignSelf">
+            <UserCheck class="size-4" aria-hidden="true" />
+            Mir zuweisen
+          </Button>
           <Button
             v-for="action in permittedActions(item, directory, canPlan)"
             :key="action"

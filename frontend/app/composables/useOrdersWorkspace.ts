@@ -9,7 +9,7 @@ import { readBoardPage, type BoardLecturer } from '~/lib/job-board'
 import { jobError, jobId, readJob, type JobDetail, type JobError } from '~/lib/jobs'
 import { inspectOrder, requestWithdrawal, withdrawalLabels } from '~/lib/order-inspector'
 import { sessionRequest } from '~/lib/order-request'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
 import {
   assignmentHistory,
   orderDownload,
@@ -45,6 +45,9 @@ export function useOrdersWorkspace() {
   const loadingMore = ref(false)
   const loadMoreError = ref('')
   const status = ref<JobError | 'loading' | undefined>('loading')
+  const refreshing = ref(false)
+  const listError = ref('')
+  let activeListScope = ''
   let nextCursor: { before_at: string; before_id: string } | null = null
   let searchTimer: ReturnType<typeof setTimeout> | undefined
   onScopeDispose(() => {
@@ -108,6 +111,7 @@ export function useOrdersWorkspace() {
         lecturerFilter.value = 'all'
         boardLecturers.value = []
         debouncedQuery.value = ''
+        activeListScope = ''
       }
     },
     { flush: 'sync' },
@@ -206,21 +210,38 @@ export function useOrdersWorkspace() {
 
   watch(
     [month, ready, authenticated, currentUserId, canManageJobs, orderView, allFilterKey, refresh],
-    async ([currentMonth, isReady, isAuthenticated, , manages, view], previousValues, cleanup) => {
+    async (
+      [currentMonth, isReady, isAuthenticated, userId, manages, view, filterKey, currentRefresh],
+      previousValues,
+      cleanup,
+    ) => {
       const controller = new AbortController()
       listController = controller
       cleanup(() => controller.abort())
+      const monthKey = currentMonth
+        ? `${currentMonth.getFullYear()}-${currentMonth.getMonth() + 1}`
+        : 'upcoming'
+      const scopeKey = JSON.stringify([userId ?? '', manages, view, monthKey])
+      const sameScope = previousValues !== undefined && activeListScope === scopeKey && rows.value.length > 0
+      const manualRefresh = previousValues !== undefined && previousValues[7] !== currentRefresh
+      activeListScope = scopeKey
       historyOpen.value = false
       historyPage.value = 0
       loadingMore.value = false
       loadMoreError.value = ''
-      allHasMore.value = false
-      nextCursor = null
-      status.value = 'loading'
-      rows.value = []
+      listError.value = ''
+      if (!sameScope) {
+        allHasMore.value = false
+        nextCursor = null
+        status.value = 'loading'
+        refreshing.value = false
+        rows.value = []
+      } else {
+        refreshing.value = true
+      }
       const keepLecturers =
         previousValues !== undefined &&
-        previousValues[3] === currentUserId.value &&
+        previousValues[3] === userId &&
         previousValues[5] === 'all' &&
         view === 'all'
       if (!keepLecturers && view !== 'all') boardLecturers.value = []
@@ -228,19 +249,31 @@ export function useOrdersWorkspace() {
       if (!isReady) return
       const currentSession = session.value
       if (!client || !currentSession || !isAuthenticated) {
+        rows.value = []
         status.value = 'denied'
+        refreshing.value = false
         return
       }
       try {
         if (view === 'all' && manages) {
-          const page = await readBoardPage(
-            { client, session: currentSession, permissions: permissions.value, signal: controller.signal },
+          const page = await cachedRead(
             {
-              status: 'filled',
-              limit: 100,
-              search: debouncedQuery.value || null,
-              lecturer_id: lecturerFilter.value === 'all' ? null : lecturerFilter.value,
+              userId: currentSession.user.id,
+              key: `orders:all:${filterKey}`,
+              ttlMs: 15_000,
+              force: manualRefresh,
+              signal: controller.signal,
             },
+            (signal) =>
+              readBoardPage(
+                { client, session: currentSession, permissions: permissions.value, signal },
+                {
+                  status: 'filled',
+                  limit: 100,
+                  search: debouncedQuery.value || null,
+                  lecturer_id: lecturerFilter.value === 'all' ? null : lecturerFilter.value,
+                },
+              ),
           )
           if (controller.signal.aborted) return
           rows.value = page.items.map((item) => ({
@@ -258,12 +291,15 @@ export function useOrdersWorkspace() {
           status.value = undefined
           return
         }
-        const result = await readOrders(
-          client,
-          currentSession,
-          permissions.value,
-          currentMonth,
-          controller.signal,
+        const result = await cachedRead(
+          {
+            userId: currentSession.user.id,
+            key: `orders:mine:${monthKey}`,
+            ttlMs: 15_000,
+            force: manualRefresh,
+            signal: controller.signal,
+          },
+          (signal) => readOrders(client, currentSession, permissions.value, currentMonth, signal),
         )
         if (controller.signal.aborted) return
         if (view === 'mine' && manages && !userPickedView.value && !currentMonth && result.length === 0) {
@@ -273,7 +309,15 @@ export function useOrdersWorkspace() {
         rows.value = result
         status.value = undefined
       } catch (error) {
-        if (!controller.signal.aborted) status.value = jobError(error)
+        if (!controller.signal.aborted) {
+          if (sameScope) {
+            listError.value = 'Aktualisierung fehlgeschlagen. Bestehende Aufträge bleiben sichtbar.'
+          } else {
+            status.value = jobError(error)
+          }
+        }
+      } finally {
+        if (!controller.signal.aborted) refreshing.value = false
       }
     },
     { immediate: true, flush: 'sync' },
@@ -422,6 +466,7 @@ export function useOrdersWorkspace() {
       if (signal.aborted) return
       invalidateQueryCache('agenda')
       invalidateQueryCache('course-')
+      invalidateQueryCache('orders:')
       receipt.value = 'Rückgabe · ' + withdrawalLabels[result.status]
       await router.replace({ query: { ...route.query, job: undefined } })
       refresh.value++
@@ -495,6 +540,8 @@ export function useOrdersWorkspace() {
     refresh,
     retry,
     status,
+    refreshing,
+    listError,
     detailError,
     fileError,
     pending,

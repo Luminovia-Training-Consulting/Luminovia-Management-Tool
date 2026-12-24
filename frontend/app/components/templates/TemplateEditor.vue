@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import ProfileTopicPicker from '~/components/molecules/ProfileTopicPicker.vue'
 import { readTopics, type ProfileTopic } from '~/lib/profile'
+import Alert from '~/components/ui/Alert.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
 import { membershipCompanies, type ContractCompany } from '~/lib/company-contracts'
@@ -133,6 +134,11 @@ async function loadTopics() {
     loading.value = false
   }
 }
+onMounted(() => {
+  if (props.item && draft.value.topic_ids.length > 0) {
+    void loadTopics()
+  }
+})
 function addTopic(id: string) {
   if (choices.value.some((row) => row.id === id) && draft.value.topic_ids.length < 50)
     draft.value.topic_ids.push(id)
@@ -188,7 +194,9 @@ async function submit() {
         /></label>
         <div class="grid gap-2">
           <h3 class="font-medium">Themen · {{ draft.topic_ids.length }} von 50</h3>
-          <p v-if="failed" role="alert">Themen konnten nicht geladen werden. Die Auswahl bleibt erhalten.</p>
+          <Alert v-if="failed" tone="destructive"
+            >Themen konnten nicht geladen werden. Die Auswahl bleibt erhalten.</Alert
+          >
           <Button v-if="!topics" variant="outline" :disabled="loading" @click="loadTopics">{{
             loading ? 'Themen werden geladen …' : 'Themen auswählen'
           }}</Button>
@@ -227,9 +235,7 @@ async function submit() {
               {{ company.name }}
             </option>
           </Select>
-          <p v-if="companiesFailed" role="alert" class="text-danger">
-            Unternehmen konnten nicht geladen werden.
-          </p>
+          <Alert v-if="companiesFailed" tone="destructive"> Unternehmen konnten nicht geladen werden. </Alert>
         </div>
         <fieldset class="grid gap-3 sm:grid-cols-3">
           <legend class="font-medium">Planungsbudget (Honorar)</legend>
@@ -269,7 +275,7 @@ async function submit() {
           >{{ draft.archived ? 'Archiviert · Reaktivieren' : 'Aktiv · Archivieren' }}</Button
         >
       </fieldset>
-      <p v-if="failure" class="text-danger" role="alert">{{ failure }}</p>
+      <Alert v-if="failure" tone="destructive">{{ failure }}</Alert>
       <div class="flex flex-wrap gap-2">
         <Button type="submit" :disabled="busy || failure === unconfirmed">{{
           busy ? 'Wird gespeichert …' : 'Speichern'

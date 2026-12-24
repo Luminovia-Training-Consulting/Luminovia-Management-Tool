@@ -14,7 +14,15 @@ import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { downloadCsv } from '~/lib/csv-export'
-import { financeStatuses, type FinanceCursor, type FinanceError, type FinanceInvoice } from '~/lib/finance'
+import { saveBlob } from '~/lib/document-download'
+import {
+  financeStatuses,
+  money,
+  type FinanceCursor,
+  type FinanceError,
+  type FinanceInvoice,
+} from '~/lib/finance'
+import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
 import type { Payment } from '~/lib/finance-details'
 
 const props = defineProps<{
@@ -70,21 +78,36 @@ function isPayable(invoice: FinanceInvoice): boolean {
   return (
     props.staff &&
     invoice.status === 'approved' &&
-    Math.round(invoice.total_amount * 100) - Math.round(invoice.paid_amount * 100) > 0 &&
+    accountingCents(invoice.total_amount.toFixed(2)) - accountingCents(invoice.paid_amount.toFixed(2)) > 0n &&
     Boolean(invoice.document_version_id)
   )
 }
 
-function isSelectable(invoice: FinanceInvoice): boolean {
-  return isReviewable(invoice) || isPayable(invoice)
-}
-
-const selectableInvoices = computed(() => props.invoices.filter(isSelectable))
 const selectedAllInvoices = computed(() =>
-  selectableInvoices.value.filter((invoice) => selectedSet.value.has(invoice.id)),
+  props.invoices.filter((invoice) => selectedSet.value.has(invoice.id)),
 )
 const selectedReviewableInvoices = computed(() => selectedAllInvoices.value.filter(isReviewable))
 const selectedPayableInvoices = computed(() => selectedAllInvoices.value.filter(isPayable))
+const selectedCurrencyTotals = computed(() => {
+  const byCurrency = new Map<FinanceInvoice['currency'], { total: bigint; paid: bigint; open: bigint }>()
+  for (const invoice of selectedAllInvoices.value) {
+    const entry = byCurrency.get(invoice.currency) ?? { total: 0n, paid: 0n, open: 0n }
+    const total = accountingCents(invoice.total_amount.toFixed(2))
+    const paid = accountingCents(invoice.paid_amount.toFixed(2))
+    const open = total > paid ? total - paid : 0n
+    byCurrency.set(invoice.currency, {
+      total: entry.total + total,
+      paid: entry.paid + paid,
+      open: entry.open + open,
+    })
+  }
+  return [...byCurrency.entries()].map(([curr, sums]) => ({
+    currency: curr,
+    total: accountingAmount(sums.total),
+    paid: accountingAmount(sums.paid),
+    open: accountingAmount(sums.open),
+  }))
+})
 const canConfirmBulk = computed(
   () =>
     selectedReviewableInvoices.value.length > 0 &&
@@ -98,7 +121,7 @@ const canConfirmBulkPay = computed(
 watch(
   () => props.invoices,
   (next) => {
-    const validIds = new Set(next.filter(isSelectable).map((invoice) => invoice.id))
+    const validIds = new Set(next.map((invoice) => invoice.id))
     selectedIds.value = selectedIds.value.filter((id) => validIds.has(id))
   },
 )
@@ -110,8 +133,8 @@ function toggleSelection(id: string, checked: boolean) {
   selectedIds.value = [...next]
 }
 
-function selectAllSelectable() {
-  selectedIds.value = selectableInvoices.value.map((invoice) => invoice.id)
+function selectAllLoaded() {
+  selectedIds.value = props.invoices.map((invoice) => invoice.id)
 }
 
 function clearSelection() {
@@ -159,21 +182,36 @@ function exportInvoicesCsv() {
       'Währung',
       'Betrag',
       'Bezahlt',
+      'Offen',
       'Notiz',
       'Schlagwörter',
     ],
-    targets.map((item) => [
-      item.number,
-      financeStatuses[item.status],
-      item.user_name,
-      item.issued_on,
-      item.due_on,
-      item.currency,
-      item.total_amount,
-      item.paid_amount,
-      item.note ?? '',
-      item.labels?.join(', ') ?? '',
-    ]),
+    targets.map((item) => {
+      const total = accountingCents(item.total_amount.toFixed(2))
+      const paid = accountingCents(item.paid_amount.toFixed(2))
+      return [
+        item.number,
+        financeStatuses[item.status],
+        item.user_name,
+        item.issued_on,
+        item.due_on,
+        item.currency,
+        accountingAmount(total),
+        accountingAmount(paid),
+        accountingAmount(total > paid ? total - paid : 0n),
+        item.note ?? '',
+        item.labels?.join(', ') ?? '',
+      ]
+    }),
+  )
+}
+
+function exportInvoicesJson() {
+  const targets = selectedAllInvoices.value.length ? selectedAllInvoices.value : props.invoices
+  if (!targets.length) return
+  saveBlob(
+    new Blob([JSON.stringify(targets, null, 2)], { type: 'application/json;charset=utf-8' }),
+    'luminovia-rechnungen.json',
   )
 }
 </script>
@@ -191,10 +229,10 @@ function exportInvoicesCsv() {
     <div
       class="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/80 bg-surface-muted/35 px-4 py-2.5 text-sm"
     >
-      <div v-if="staff && selectableInvoices.length" class="flex flex-wrap items-center gap-2">
+      <div v-if="invoices.length" class="flex flex-wrap items-center gap-2">
         <Badge variant="outline" class="tabular-nums">{{ selectedAllInvoices.length }} ausgewählt</Badge>
-        <Button size="sm" variant="outline" shape="pill" :disabled="bulkBusy" @click="selectAllSelectable">
-          Alle auswählbaren auswählen ({{ selectableInvoices.length }})
+        <Button size="sm" variant="outline" shape="pill" :disabled="bulkBusy" @click="selectAllLoaded">
+          Alle auswählen ({{ invoices.length }})
         </Button>
         <Button
           v-if="selectedAllInvoices.length"
@@ -207,7 +245,7 @@ function exportInvoicesCsv() {
           Auswahl aufheben
         </Button>
         <Button
-          v-if="selectedReviewableInvoices.length"
+          v-if="staff && selectedReviewableInvoices.length"
           size="sm"
           shape="pill"
           :disabled="bulkBusy"
@@ -216,7 +254,7 @@ function exportInvoicesCsv() {
           Freigeben ({{ selectedReviewableInvoices.length }})
         </Button>
         <Button
-          v-if="selectedReviewableInvoices.length"
+          v-if="staff && selectedReviewableInvoices.length"
           size="sm"
           variant="destructive"
           shape="pill"
@@ -226,7 +264,7 @@ function exportInvoicesCsv() {
           Ablehnen ({{ selectedReviewableInvoices.length }})
         </Button>
         <Button
-          v-if="selectedPayableInvoices.length"
+          v-if="staff && selectedPayableInvoices.length"
           size="sm"
           variant="tinted"
           shape="pill"
@@ -237,19 +275,38 @@ function exportInvoicesCsv() {
         </Button>
       </div>
       <div v-else />
-      <ExportButton format="csv" :disabled="!invoices.length" @click="exportInvoicesCsv">
-        {{
-          selectedAllInvoices.length ? `CSV exportieren (${selectedAllInvoices.length})` : 'CSV exportieren'
-        }}
-      </ExportButton>
+      <div class="flex flex-wrap items-center gap-2">
+        <ExportButton format="csv" :disabled="!invoices.length" @click="exportInvoicesCsv">
+          {{
+            selectedAllInvoices.length ? `CSV exportieren (${selectedAllInvoices.length})` : 'CSV exportieren'
+          }}
+        </ExportButton>
+        <ExportButton format="json" :disabled="!invoices.length" @click="exportInvoicesJson">
+          {{
+            selectedAllInvoices.length
+              ? `JSON exportieren (${selectedAllInvoices.length})`
+              : 'JSON exportieren'
+          }}
+        </ExportButton>
+      </div>
+    </div>
+    <div
+      v-if="selectedCurrencyTotals.length"
+      class="flex flex-wrap items-center gap-2 border-b border-hairline/70 bg-surface-muted/20 px-4 py-2 text-xs tabular-nums"
+      aria-live="polite"
+    >
+      <strong class="font-medium text-muted-foreground">Auswahl-Summe:</strong>
+      <Badge v-for="sum in selectedCurrencyTotals" :key="sum.currency" variant="neutral">
+        {{ sum.currency }} · Gesamt {{ money(sum.total, sum.currency) }} · Bezahlt
+        {{ money(sum.paid, sum.currency) }} · Offen {{ money(sum.open, sum.currency) }}
+      </Badge>
     </div>
     <Alert v-if="bulkMessage" tone="success" class="m-3">{{ bulkMessage }}</Alert>
     <Alert v-if="bulkError" tone="destructive" class="m-3">{{ bulkError }}</Alert>
-    <div v-if="staff" class="divide-y" role="list">
+    <div class="divide-y" role="list">
       <div v-for="item in invoices" :key="item.id" class="flex items-start gap-2 ps-4">
         <div class="pt-4">
           <Checkbox
-            v-if="isSelectable(item)"
             :model-value="selectedSet.has(item.id)"
             :disabled="bulkBusy"
             :aria-label="'Rechnung ' + item.number + ' auswählen'"
@@ -274,24 +331,6 @@ function exportInvoicesCsv() {
         </ul>
       </div>
     </div>
-    <ul v-else class="divide-y">
-      <FinanceInvoiceRow
-        v-for="item in invoices"
-        :key="item.id"
-        :invoice="item"
-        :open="selectedInvoice === item.id"
-        :payments="payments"
-        :failure="paymentError"
-        :loading="paymentLoading"
-        :reversing="reversing"
-        :reverse-error="reverseError"
-        :staff="staff"
-        @reverse="(payment, reason) => emit('reverse', item, payment, reason)"
-        @inspect="emit('inspect', item.id)"
-        @payments="emit('payments', item)"
-        @retry="emit('retryPayments', item)"
-      />
-    </ul>
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="!invoices.length" state="empty" message="Keine passenden Rechnungen." />
     <InfiniteSentinel v-else-if="cursor" @visible="emit('loadMore')" />

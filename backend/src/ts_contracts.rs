@@ -10,10 +10,10 @@ use crate::invoice_repository::{
     branding, catalogue, chat_history, chat_write, claims, comments, commission, control,
     course_series, coursework, deletion_review, discussions, earnings, edge_users, editor, exams,
     exchange, file_worker, files_admin, forum, framework, grading, import_orders, integrations,
-    jobs, learning_files, lti, mail_settings, materials, messaging, organisations, oversight,
-    packages, participants, people, plan, planner_blocks, portal, preferences, pricing, profiles,
-    progress, readiness, records, search, settlement, staff, staff_api, submission, targets,
-    topics, training, wiki, work, workflow, workspace,
+    jobs, learning, learning_files, lti, mail_settings, materials, messaging, organisations,
+    oversight, packages, participants, people, plan, planner_blocks, portal, preferences, pricing,
+    profiles, progress, readiness, records, search, settlement, staff, staff_api, submission,
+    targets, topics, training, wiki, work, workflow, workspace,
 };
 use crate::invoice_snapshot;
 use crate::platform_split;
@@ -116,6 +116,7 @@ fn modules(cfg: &Config) -> Result<Vec<ModuleSpec>, String> {
                 DeclEntry::of::<website_enquiry_http::ReceiptBody<'static>>(cfg)?,
                 DeclEntry::of::<analytics::Scope>(cfg)?,
                 DeclEntry::of::<analytics::Args>(cfg)?,
+                DeclEntry::of::<learning::Filters>(cfg)?,
             ],
         },
         ModuleSpec {
@@ -1600,6 +1601,19 @@ pub const RPC_MAP: &[(&str, &str)] = &[
     ("reviewable_courses", "PortalEmptyInput"),
     ("submit_course_review", "SubmitCourseReviewInput"),
     ("training_operational_presets", "WorkOrganisationInput"),
+    (
+        "company_course_draft_snapshot",
+        "CompanyCourseDraftSnapshotInput",
+    ),
+    ("course_closeout_followup", "WorkTaskKeyInput"),
+    ("learning_analytics_access", "PortalEmptyInput"),
+    ("learning_analytics_report", "LearningAnalyticsReportInput"),
+    ("training_escalation_detail", "WorkTaskKeyInput"),
+    (
+        "training_offer_creator_drafts",
+        "TrainingOfferCreatorDraftsInput",
+    ),
+    ("work_tasks", "WorkTasksPageInput"),
 ];
 
 pub fn render_all() -> Result<BTreeMap<String, String>, String> {
@@ -2204,7 +2218,7 @@ mod tests {
         for &(rpc_name, _) in RPC_MAP {
             let path = format!("/rest/v1/rpc/{rpc_name}");
             assert!(
-                registered.contains(&path.as_str()),
+                registered.binary_search(&path.as_str()).is_ok(),
                 "RPC `{rpc_name}` ({path}) is missing from invoice_repository::routes::all()"
             );
         }

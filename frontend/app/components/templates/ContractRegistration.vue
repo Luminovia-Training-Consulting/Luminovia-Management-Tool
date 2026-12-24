@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { ref, shallowRef, watch, computed, onScopeDispose } from 'vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ContractUpload from '~/components/molecules/ContractUpload.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
@@ -29,6 +31,7 @@ const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ct
 onScopeDispose(() => controller.abort())
 const people = shallowRef<Lecturer[]>()
 const files = shallowRef<Candidate[]>()
+const lecturerSearch = ref('')
 const selected = ref('')
 const busy = ref(false)
 const failed = ref(false)
@@ -38,6 +41,21 @@ const revision = ref(0)
 const review = ref(false)
 const draft = ref<ContractDraft>({ title: '', kind: 'master', parent: '', version: '', start: '', end: '' })
 const keys = new Map<string, string>()
+const filteredPeople = computed(() => {
+  const all = people.value ?? []
+  const term = lecturerSearch.value.trim().toLocaleLowerCase('de')
+  if (!term) return all
+  return all.filter(
+    (person) => person.id === selected.value || person.display_name.toLocaleLowerCase('de').includes(term),
+  )
+})
+const hasInvalidEndDate = computed(() => {
+  if (!draft.value.start || !draft.value.end) return false
+  const startMs = Date.parse(draft.value.start)
+  const endMs = Date.parse(draft.value.end)
+  if (!Number.isNaN(startMs) && !Number.isNaN(endMs)) return endMs <= startMs
+  return draft.value.end <= draft.value.start
+})
 const parents = computed(() =>
   props.records.filter((row) => row.user_id === selected.value && row.document_version_id),
 )
@@ -161,18 +179,25 @@ async function save() {
 </script>
 <template>
   <form class="grid min-w-0 gap-4" @submit.prevent="save">
-    <h3 class="font-semibold">Unterzeichneten Vertrag registrieren</h3>
     <AsyncState v-if="failed" state="unavailable" @retry="retry++" />
     <AsyncState v-else-if="!people" state="loading" />
     <fieldset v-else class="grid min-w-0 gap-3 text-sm" :disabled="busy || review">
-      <label
-        >Lehrkraft<Select v-model="selected" class="min-w-0" required
-          ><option value="">Bitte auswählen</option>
-          <option v-for="person in people" :key="person.id" :value="person.id">
-            {{ person.display_name }}
-          </option></Select
-        ></label
-      >
+      <div class="grid min-w-0 gap-2">
+        <SearchField
+          v-if="people.length > 5"
+          v-model="lecturerSearch"
+          label="Lehrkraft suchen"
+          placeholder="Name filtern …"
+        />
+        <label
+          >Lehrkraft<Select v-model="selected" class="min-w-0" required
+            ><option value="">Bitte auswählen</option>
+            <option v-for="person in filteredPeople" :key="person.id" :value="person.id">
+              {{ person.display_name }}
+            </option></Select
+          ></label
+        >
+      </div>
       <template v-if="files">
         <ContractUpload :key="selected + revision" :busy="busy || review" @upload="upload" />
         <label
@@ -209,14 +234,15 @@ async function save() {
           <label>Beginn (lokale Zeit)<Input v-model="draft.start" type="datetime-local" required /></label
           ><label>Ende (lokale Zeit, optional)<Input v-model="draft.end" type="datetime-local" /></label>
         </div>
+        <Alert v-if="hasInvalidEndDate" tone="destructive"> Das Enddatum muss nach dem Beginn liegen. </Alert>
       </template>
     </fieldset>
     <p v-if="review">
       Bestätige, dass der Vertrag bereits unterzeichnet wurde und das ausgewählte PDF zur Lehrkraft gehört.
     </p>
-    <p v-if="error" role="alert" class="text-sm text-danger">{{ error }}</p>
+    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     <div class="flex flex-wrap gap-2">
-      <Button type="submit" :disabled="busy || !draft.version">{{
+      <Button type="submit" :disabled="busy || !draft.version || hasInvalidEndDate">{{
         review ? 'Vertrag registrieren' : 'Daten prüfen'
       }}</Button>
       <Button v-if="review" variant="outline" :disabled="busy" @click="review = false">Zurück</Button>

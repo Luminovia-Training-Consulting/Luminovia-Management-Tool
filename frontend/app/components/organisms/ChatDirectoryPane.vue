@@ -6,6 +6,7 @@ import {
   Mail,
   MessageSquarePlus,
   RefreshCw,
+  RotateCcw,
   UsersRound,
 } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
@@ -17,6 +18,7 @@ import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
+import type { ChatRoomKindFilter } from '~/composables/chat/useChatFilters'
 import type { ChatError, ChatRoom } from '~/lib/chat-history'
 
 const props = defineProps<{
@@ -35,6 +37,7 @@ const props = defineProps<{
   facetsLoaded: boolean
   facetStatus: string
   showFilters: boolean
+  hasActiveFilters?: boolean
   loungeAvailable: boolean
   loungeActive: boolean
 }>()
@@ -42,6 +45,7 @@ const props = defineProps<{
 const search = defineModel<string>('search', { required: true })
 const unread = defineModel<boolean>('unread', { required: true })
 const archive = defineModel<boolean>('archive', { required: true })
+const roomKind = defineModel<ChatRoomKindFilter>('roomKind', { default: 'all' })
 const category = defineModel<string>('category', { required: true })
 const filterKey = defineModel<string>('filterKey', { required: true })
 
@@ -55,9 +59,17 @@ const emit = defineEmits<{
   refresh: []
   'toggle-filters': []
   'retry-filters': []
+  'reset-filters': []
   select: [roomId: string]
   'load-more': []
 }>()
+
+const roomKindPills: { value: ChatRoomKindFilter; label: string }[] = [
+  { value: 'all', label: 'Alle' },
+  { value: 'dm', label: 'Direkt' },
+  { value: 'group', label: 'Gruppen' },
+  { value: 'course', label: 'Kurse' },
+]
 
 const selecting = ref(false)
 const picked = shallowRef<string[]>([])
@@ -250,6 +262,20 @@ function pendingTitle() {
           </div>
         </div>
         <SearchField v-model="search" label="Chats durchsuchen" placeholder="Name oder Chat suchen" />
+        <div class="flex flex-wrap gap-1.5" role="group" aria-label="Raumart filtern">
+          <Button
+            v-for="pill in roomKindPills"
+            :key="pill.value"
+            type="button"
+            size="sm"
+            shape="pill"
+            :variant="roomKind === pill.value ? 'default' : 'outline'"
+            :aria-pressed="roomKind === pill.value"
+            @click="roomKind = pill.value"
+          >
+            {{ pill.label }}
+          </Button>
+        </div>
         <div class="flex flex-wrap gap-1.5">
           <Button
             size="sm"
@@ -277,6 +303,15 @@ function pendingTitle() {
             @click="$emit('toggle-filters')"
             >Filter</Button
           >
+          <Button
+            v-if="hasActiveFilters"
+            size="sm"
+            shape="pill"
+            variant="ghost"
+            @click="$emit('reset-filters')"
+          >
+            <RotateCcw aria-hidden="true" />Zurücksetzen
+          </Button>
         </div>
         <div v-if="showFilters" class="grid gap-1">
           <Select v-model="category" aria-label="Gespräche nach Kategorie filtern">

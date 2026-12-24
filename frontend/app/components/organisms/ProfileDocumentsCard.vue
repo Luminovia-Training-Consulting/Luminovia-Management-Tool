@@ -20,6 +20,8 @@ withDefaults(
     uploadNotice: string
     downloading: string
     downloadError: string
+    deletable?: boolean
+    deleting?: string
   }>(),
   { accent: 'mint' },
 )
@@ -29,6 +31,7 @@ defineEmits<{
   'clear-upload': []
   upload: [file: File, request: string]
   download: [file: ProfileFile]
+  remove: [file: ProfileFile]
 }>()
 </script>
 
@@ -66,7 +69,10 @@ defineEmits<{
       :failed="failed"
       :downloading="downloading"
       :download-error="downloadError"
+      :deletable="deletable"
+      :deleting="deleting"
       @download="$emit('download', $event)"
+      @remove="$emit('remove', $event)"
       @retry="$emit('refresh')"
     />
   </Card>

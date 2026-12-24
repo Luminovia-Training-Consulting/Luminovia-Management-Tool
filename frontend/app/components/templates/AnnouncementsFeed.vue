@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
-import { Bell, CheckCheck } from 'lucide-vue-next'
+import { Bell, CheckCheck, Download } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -12,12 +12,14 @@ import Button from '~/components/ui/Button.vue'
 import { useNoticeRevision, useNotices } from '~/composables/useNotices'
 import {
   acknowledge,
+  displayRange,
   noticeRevision,
   notices,
   visible,
   type Announcement,
   type AnnouncementCursor,
 } from '~/lib/announcements'
+import { downloadCsv } from '~/lib/csv-export'
 
 const { request, failed, allowed, online, retry } = useNotices()
 const route = useRoute()
@@ -25,30 +27,79 @@ const revision = useNoticeRevision()
 const rows = shallowRef<Announcement[]>()
 const cursors = shallowRef<AnnouncementCursor[]>([])
 const next = shallowRef<AnnouncementCursor | null>(null)
+const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
 const search = ref('')
 const filter = ref('')
 const onlyUnacknowledged = ref(false)
+const onlyImportant = ref(false)
 const error = ref('')
 const busy = ref(false)
 const state = ref<'denied' | 'loading' | 'unavailable'>('loading')
 let run = 0
 
-const activeRows = computed(() => {
+const baseRows = computed(() => {
   const list = rows.value ?? []
   const now = Date.now()
   const deepLinkId = typeof route.query.revision === 'string' ? route.query.revision : undefined
-  return list.filter(
-    (item) =>
-      (item.id === deepLinkId || visible(item, now)) && (!onlyUnacknowledged.value || !item.acknowledged_at),
-  )
+  return list.filter((item) => item.id === deepLinkId || visible(item, now))
 })
+const importantCount = computed(() => baseRows.value.filter((item) => item.important).length)
+const activeRows = computed(() =>
+  baseRows.value.filter(
+    (item) =>
+      (!onlyUnacknowledged.value || !item.acknowledged_at) && (!onlyImportant.value || item.important),
+  ),
+)
 const unacknowledgedRows = computed(() => activeRows.value.filter((item) => !item.acknowledged_at))
+const selectedRows = computed(() => activeRows.value.filter((item) => selectedIds.value.has(item.id)))
+const selectedUnacknowledgedRows = computed(() => selectedRows.value.filter((item) => !item.acknowledged_at))
+const allSelected = computed(
+  () => activeRows.value.length > 0 && activeRows.value.every((item) => selectedIds.value.has(item.id)),
+)
+
+watch(activeRows, (items) => {
+  if (!selectedIds.value.size) return
+  const valid = new Set(items.map((item) => item.id))
+  const nextIds = new Set([...selectedIds.value].filter((id) => valid.has(id)))
+  if (nextIds.size !== selectedIds.value.size) selectedIds.value = nextIds
+})
+
+function toggleSelect(id: string) {
+  const nextIds = new Set(selectedIds.value)
+  if (nextIds.has(id)) nextIds.delete(id)
+  else nextIds.add(id)
+  selectedIds.value = nextIds
+}
+
+function selectAll() {
+  selectedIds.value = new Set(activeRows.value.map((item) => item.id))
+}
+
+function clearSelection() {
+  selectedIds.value = new Set()
+}
+
+function exportCsv() {
+  const targets = selectedRows.value.length ? selectedRows.value : activeRows.value
+  if (!targets.length) return
+  downloadCsv(
+    'ankuendigungen-feed.csv',
+    ['Titel', 'Priorität', 'Zeitraum', 'Status'],
+    targets.map((item) => [
+      item.title_de,
+      item.important ? 'Wichtig' : 'Information',
+      displayRange(item),
+      item.acknowledged_at ? 'Bestätigt' : 'Offen',
+    ]),
+  )
+}
 
 async function load() {
   const rpc = request.value
   const id = ++run
   error.value = ''
   busy.value = false
+  clearSelection()
   rows.value = undefined
   next.value = null
   if (!rpc) {
@@ -75,6 +126,8 @@ watch(
   [request, () => route.query.revision],
   () => {
     search.value = filter.value = ''
+    onlyImportant.value = false
+    clearSelection()
     cursors.value = []
     void load()
   },
@@ -112,9 +165,8 @@ async function confirm(item: Announcement) {
   }
 }
 
-async function confirmAll() {
+async function confirmTargets(targets: Announcement[], clearAfter = false) {
   const rpc = request.value
-  const targets = [...unacknowledgedRows.value]
   if (!rpc || busy.value || !targets.length) return
   const id = run
   busy.value = true
@@ -137,6 +189,7 @@ async function confirmAll() {
         const receipt = receipts.get(row.id)
         return receipt ? { ...row, acknowledged_at: receipt } : row
       })
+      if (clearAfter) clearSelection()
     }
     if (run === id && failures) {
       error.value = `${failures} Ankündigung(en) konnten nicht bestätigt werden.`
@@ -144,6 +197,14 @@ async function confirmAll() {
   } finally {
     if (run === id) busy.value = false
   }
+}
+
+function confirmAll() {
+  return confirmTargets([...unacknowledgedRows.value])
+}
+
+function confirmSelected() {
+  return confirmTargets([...selectedUnacknowledgedRows.value], true)
 }
 </script>
 
@@ -156,6 +217,10 @@ async function confirmAll() {
       description="Aktuelle Hinweise und wichtige Mitteilungen."
     >
       <template #actions>
+        <Button v-if="activeRows.length" type="button" variant="outline" shape="pill" @click="exportCsv">
+          <Download aria-hidden="true" />
+          {{ selectedRows.length ? `Auswahl als CSV (${selectedRows.length})` : 'CSV exportieren' }}
+        </Button>
         <Button as-child variant="outline" shape="pill">
           <RouterLink to="/notifications"><Bell aria-hidden="true" />Benachrichtigungen</RouterLink>
         </Button>
@@ -182,6 +247,16 @@ async function confirmAll() {
         >Nur unbestätigte</Button
       >
       <Button
+        type="button"
+        shape="pill"
+        :variant="onlyImportant ? 'secondary' : 'outline'"
+        :aria-pressed="onlyImportant"
+        @click="onlyImportant = !onlyImportant"
+      >
+        Nur wichtige
+        <span class="text-xs opacity-75 tabular-nums">{{ importantCount }}</span>
+      </Button>
+      <Button
         v-if="unacknowledgedRows.length"
         type="button"
         variant="tinted"
@@ -194,13 +269,53 @@ async function confirmAll() {
     <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     <AsyncState v-if="!rows" :state="state" @retry="retry++" />
     <template v-else>
+      <div v-if="activeRows.length" class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="!allSelected"
+          type="button"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="busy"
+          @click="selectAll"
+          >Alle auswählen</Button
+        >
+        <template v-if="selectedRows.length">
+          <span class="text-sm text-muted-foreground tabular-nums">{{ selectedRows.length }} ausgewählt</span>
+          <Button
+            v-if="selectedUnacknowledgedRows.length"
+            type="button"
+            variant="tinted"
+            size="sm"
+            shape="pill"
+            :disabled="busy"
+            @click="confirmSelected"
+            ><CheckCheck aria-hidden="true" />Auswahl bestätigen ({{
+              selectedUnacknowledgedRows.length
+            }})</Button
+          >
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            :disabled="busy"
+            @click="clearSelection"
+            >Auswahl leeren</Button
+          >
+        </template>
+      </div>
       <AsyncState
         v-if="!activeRows.length"
         state="empty"
         :message="
-          onlyUnacknowledged
-            ? 'Keine unbestätigten Ankündigungen auf dieser Seite.'
-            : 'Keine aktuellen Ankündigungen vorhanden.'
+          onlyImportant && onlyUnacknowledged
+            ? 'Keine wichtigen unbestätigten Ankündigungen auf dieser Seite.'
+            : onlyImportant
+              ? 'Keine wichtigen Ankündigungen auf dieser Seite.'
+              : onlyUnacknowledged
+                ? 'Keine unbestätigten Ankündigungen auf dieser Seite.'
+                : 'Keine aktuellen Ankündigungen vorhanden.'
         "
       />
       <AnnouncementCard
@@ -208,6 +323,9 @@ async function confirmAll() {
         :key="item.id"
         :item="item"
         :busy="busy"
+        selectable
+        :selected="selectedIds.has(item.id)"
+        @toggle-select="toggleSelect"
         @acknowledge="confirm"
       />
       <nav v-if="next || cursors.length" class="flex justify-between gap-2" aria-label="Ankündigungen">

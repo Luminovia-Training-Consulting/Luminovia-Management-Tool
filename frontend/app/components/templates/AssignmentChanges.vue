@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from '#app'
-import { Download } from 'lucide-vue-next'
+import { Download, RefreshCw, X } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -8,11 +8,14 @@ import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CasePagination from '~/components/molecules/CasePagination.vue'
 import AssignmentChangePicker from '~/components/organisms/AssignmentChangePicker.vue'
-import AssignmentWithdrawalsList from '~/components/organisms/AssignmentWithdrawalsList.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
+import Textarea from '~/components/ui/Textarea.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedRead } from '~/composables/useScopedRead'
@@ -21,18 +24,24 @@ import {
   changeRights,
   changeStatus,
   createForm,
+  decideChange,
   fetchCandidates,
   fetchCases,
+  fetchChange,
   fetchWithdrawals,
   releaseStatus,
   saveChange,
+  type AssignmentChange,
   type AssignmentChangeCaseCursor,
   type ChangeCandidate,
   type ChangeForm,
   type ChangeScope,
 } from '~/lib/assignment-changes'
 import { downloadCsv } from '~/lib/csv-export'
+import { deCollator } from '~/lib/format-cache'
 import { commandFailure, requestKey, shortInstant } from '~/lib/review-command'
+
+type ListSort = 'newest' | 'oldest' | 'title-asc' | 'status'
 
 const props = defineProps<{ scope: ChangeScope; history: boolean; begin: boolean; cancel: boolean }>()
 const router = useRouter()
@@ -45,8 +54,25 @@ const form = ref<ChangeForm>()
 const filter = ref('')
 const listSearch = ref('')
 const statusFilter = ref<'all' | keyof typeof changeStatus>('all')
+const withdrawalStatusFilter = ref<'all' | keyof typeof releaseStatus>('all')
+const cancelOnly = ref(false)
+const coordinationOnly = ref(false)
+const sortBy = ref<ListSort>('newest')
 const busy = ref(false)
 const failure = ref<ReturnType<typeof commandFailure>>()
+const notice = ref('')
+const selectedCaseIds = shallowRef<ReadonlySet<string>>(new Set())
+const selectedWithdrawalIds = shallowRef<ReadonlySet<string>>(new Set())
+const nextShiftKey = ref(false)
+const lastSelectedCaseId = ref('')
+const lastSelectedWithdrawalId = ref('')
+const bulkWithdrawOpen = ref(false)
+const bulkWithdrawLoading = ref(false)
+const bulkWithdrawNote = ref('')
+const bulkWithdrawError = ref('')
+const eligibleWithdrawals = shallowRef<AssignmentChange[]>([])
+const skippedWithdrawCount = ref(0)
+
 function statusVariant(status: keyof typeof changeStatus) {
   if (status === 'accepted' || status === 'applied') return 'success'
   if (status === 'rejected') return 'destructive'
@@ -75,6 +101,17 @@ watch(
     filter.value = ''
     listSearch.value = ''
     statusFilter.value = 'all'
+    withdrawalStatusFilter.value = 'all'
+    cancelOnly.value = false
+    coordinationOnly.value = false
+    notice.value = ''
+    selectedCaseIds.value = new Set()
+    selectedWithdrawalIds.value = new Set()
+    bulkWithdrawOpen.value = false
+    bulkWithdrawNote.value = ''
+    bulkWithdrawError.value = ''
+    eligibleWithdrawals.value = []
+    skippedWithdrawCount.value = 0
     key = requestKey()
   },
   { flush: 'sync' },
@@ -121,37 +158,143 @@ const visible = computed(() => {
 const filteredCases = computed(() => {
   const items = cases.value?.items ?? []
   const needle = listSearch.value.trim().toLocaleLowerCase('de')
-  return items.filter((row) => {
+  const matched = items.filter((row) => {
     if (statusFilter.value !== 'all' && row.status !== statusFilter.value) return false
+    if (cancelOnly.value && !row.proposed.cancel) return false
+    if (coordinationOnly.value && !row.awaiting_coordination) return false
     if (!needle) return true
     return [row.original.title, row.lecturer_name ?? '', row.reason ?? ''].some((text) =>
       text.toLocaleLowerCase('de').includes(needle),
     )
   })
+  return [...matched].sort((a, b) => {
+    if (sortBy.value === 'title-asc') return deCollator.compare(a.original.title, b.original.title)
+    if (sortBy.value === 'status') return deCollator.compare(changeStatus[a.status], changeStatus[b.status])
+    const aMs = Date.parse(a.created_at)
+    const bMs = Date.parse(b.created_at)
+    return sortBy.value === 'oldest' ? aMs - bMs : bMs - aMs
+  })
 })
 const filteredWithdrawals = computed(() => {
-  const data = withdrawals.value
-  if (!data) return undefined
+  const items = withdrawals.value?.items ?? []
   const needle = listSearch.value.trim().toLocaleLowerCase('de')
-  if (!needle) return data
-  return {
-    ...data,
-    items: data.items.filter((row) =>
-      [row.job_title, row.lecturer_name, releaseStatus[row.status]].some((text) =>
-        text.toLocaleLowerCase('de').includes(needle),
-      ),
-    ),
-  }
+  const matched = items.filter((row) => {
+    if (withdrawalStatusFilter.value !== 'all' && row.status !== withdrawalStatusFilter.value) return false
+    if (!needle) return true
+    return [row.job_title, row.lecturer_name, releaseStatus[row.status]].some((text) =>
+      text.toLocaleLowerCase('de').includes(needle),
+    )
+  })
+  return [...matched].sort((a, b) => {
+    if (sortBy.value === 'title-asc') return deCollator.compare(a.job_title, b.job_title)
+    if (sortBy.value === 'status') return deCollator.compare(releaseStatus[a.status], releaseStatus[b.status])
+    const aMs = Date.parse(a.created_at)
+    const bMs = Date.parse(b.created_at)
+    return sortBy.value === 'oldest' ? aMs - bMs : bMs - aMs
+  })
 })
-const hasExportableRows = computed(() =>
-  releases.value ? Boolean(filteredWithdrawals.value?.items.length) : filteredCases.value.length > 0,
+
+const activeFilters = computed(() => {
+  const pills: Array<{
+    key: 'search' | 'status' | 'withdrawalStatus' | 'cancel' | 'coordination'
+    label: string
+  }> = []
+  if (listSearch.value.trim()) pills.push({ key: 'search', label: `Suche: „${listSearch.value.trim()}“` })
+  if (!releases.value && statusFilter.value !== 'all') {
+    pills.push({ key: 'status', label: `Status: ${changeStatus[statusFilter.value]}` })
+  }
+  if (releases.value && withdrawalStatusFilter.value !== 'all') {
+    pills.push({
+      key: 'withdrawalStatus',
+      label: `Status: ${releaseStatus[withdrawalStatusFilter.value]}`,
+    })
+  }
+  if (!releases.value && cancelOnly.value) pills.push({ key: 'cancel', label: 'Nur Stornierungen' })
+  if (!releases.value && coordinationOnly.value) {
+    pills.push({ key: 'coordination', label: 'Abstimmung offen' })
+  }
+  return pills
+})
+function clearFilter(keyName: 'search' | 'status' | 'withdrawalStatus' | 'cancel' | 'coordination') {
+  if (keyName === 'search') listSearch.value = ''
+  else if (keyName === 'status') statusFilter.value = 'all'
+  else if (keyName === 'withdrawalStatus') withdrawalStatusFilter.value = 'all'
+  else if (keyName === 'cancel') cancelOnly.value = false
+  else coordinationOnly.value = false
+}
+function resetFilters() {
+  listSearch.value = ''
+  statusFilter.value = 'all'
+  withdrawalStatusFilter.value = 'all'
+  cancelOnly.value = false
+  coordinationOnly.value = false
+}
+
+const selectedCases = computed(() => filteredCases.value.filter((row) => selectedCaseIds.value.has(row.id)))
+const selectedWithdrawals = computed(() =>
+  filteredWithdrawals.value.filter((row) => selectedWithdrawalIds.value.has(row.id)),
 )
-function exportCurrentCsv() {
+const currentSelectionCount = computed(() =>
+  releases.value ? selectedWithdrawals.value.length : selectedCases.value.length,
+)
+
+function toggleSelectRow(id: string) {
+  const shift = nextShiftKey.value
+  nextShiftKey.value = false
   if (releases.value) {
-    const items = filteredWithdrawals.value?.items ?? []
+    const ids = filteredWithdrawals.value.map((row) => row.id)
+    const next = new Set(selectedWithdrawalIds.value)
+    if (shift && lastSelectedWithdrawalId.value && ids.includes(lastSelectedWithdrawalId.value)) {
+      const a = ids.indexOf(lastSelectedWithdrawalId.value)
+      const b = ids.indexOf(id)
+      const [start, end] = a < b ? [a, b] : [b, a]
+      for (const itemId of ids.slice(start, end + 1)) next.add(itemId)
+    } else if (next.has(id)) {
+      next.delete(id)
+    } else {
+      next.add(id)
+    }
+    lastSelectedWithdrawalId.value = id
+    selectedWithdrawalIds.value = next
+    return
+  }
+  const ids = filteredCases.value.map((row) => row.id)
+  const next = new Set(selectedCaseIds.value)
+  if (shift && lastSelectedCaseId.value && ids.includes(lastSelectedCaseId.value)) {
+    const a = ids.indexOf(lastSelectedCaseId.value)
+    const b = ids.indexOf(id)
+    const [start, end] = a < b ? [a, b] : [b, a]
+    for (const itemId of ids.slice(start, end + 1)) next.add(itemId)
+  } else if (next.has(id)) {
+    next.delete(id)
+  } else {
+    next.add(id)
+  }
+  lastSelectedCaseId.value = id
+  selectedCaseIds.value = next
+}
+
+function selectAllVisible() {
+  if (releases.value) {
+    selectedWithdrawalIds.value = new Set(filteredWithdrawals.value.map((row) => row.id))
+  } else {
+    selectedCaseIds.value = new Set(filteredCases.value.map((row) => row.id))
+  }
+}
+function clearSelection() {
+  if (releases.value) selectedWithdrawalIds.value = new Set()
+  else selectedCaseIds.value = new Set()
+}
+
+const hasExportableRows = computed(() =>
+  releases.value ? filteredWithdrawals.value.length > 0 : filteredCases.value.length > 0,
+)
+function exportCurrentCsv(onlySelected = false) {
+  if (releases.value) {
+    const items = onlySelected ? selectedWithdrawals.value : filteredWithdrawals.value
     if (!items.length) return
     downloadCsv(
-      'luminovia-ruecktritte.csv',
+      onlySelected ? 'luminovia-ruecktritte-auswahl.csv' : 'luminovia-ruecktritte.csv',
       ['Auftrag', 'Lehrkraft', 'Status', 'Erstellt am', 'Abgeschlossen am', 'ID'],
       items.map((row) => [
         row.job_title,
@@ -164,11 +307,12 @@ function exportCurrentCsv() {
     )
     return
   }
-  if (!filteredCases.value.length) return
+  const items = onlySelected ? selectedCases.value : filteredCases.value
+  if (!items.length) return
   downloadCsv(
-    'luminovia-auftragsaenderungen.csv',
+    onlySelected ? 'luminovia-auftragsaenderungen-auswahl.csv' : 'luminovia-auftragsaenderungen.csv',
     ['Titel', 'Lehrkraft', 'Status', 'Stornierung', 'Grund', 'Erstellt am', 'ID'],
-    filteredCases.value.map((row) => [
+    items.map((row) => [
       row.original.title,
       row.lecturer_name ?? '',
       changeStatus[row.status],
@@ -179,6 +323,87 @@ function exportCurrentCsv() {
     ]),
   )
 }
+
+function reloadCurrentList() {
+  if (releases.value) reloadWithdrawals()
+  else reload()
+}
+
+async function openBulkWithdraw() {
+  const rpc = request.value
+  const targets = [...selectedCases.value]
+  if (!rpc || !targets.length || busy.value) return
+  bulkWithdrawOpen.value = true
+  bulkWithdrawLoading.value = true
+  bulkWithdrawError.value = ''
+  bulkWithdrawNote.value = ''
+  eligibleWithdrawals.value = []
+  skippedWithdrawCount.value = 0
+  const eligible: AssignmentChange[] = []
+  let skipped = 0
+  try {
+    for (const row of targets) {
+      if (rpc !== request.value) return
+      try {
+        const detail = await fetchChange(rpc, row.id)
+        if (detail.can_withdraw && detail.review_mode !== 'management' && !detail.customer_view) {
+          eligible.push(detail)
+        } else {
+          skipped++
+        }
+      } catch {
+        skipped++
+      }
+    }
+    if (rpc !== request.value) return
+    eligibleWithdrawals.value = eligible
+    skippedWithdrawCount.value = skipped
+  } finally {
+    if (rpc === request.value) bulkWithdrawLoading.value = false
+  }
+}
+
+async function confirmBulkWithdraw() {
+  const rpc = request.value
+  const note = bulkWithdrawNote.value.trim()
+  const targets = [...eligibleWithdrawals.value]
+  if (!rpc || busy.value || !targets.length || Array.from(note).length < 5) return
+  busy.value = true
+  bulkWithdrawError.value = ''
+  notice.value = ''
+  let ok = 0
+  let failedCount = 0
+  try {
+    for (const detail of targets) {
+      if (rpc !== request.value) return
+      try {
+        await decideChange(
+          rpc,
+          detail,
+          'withdraw',
+          note,
+          false,
+          key([detail.id, 'withdraw', detail.version, note]),
+        )
+        ok++
+      } catch {
+        failedCount++
+      }
+    }
+    if (rpc !== request.value) return
+    selectedCaseIds.value = new Set()
+    bulkWithdrawOpen.value = false
+    if (failedCount === 0) {
+      notice.value = `${ok} ${ok === 1 ? 'Änderungsantrag' : 'Änderungsanträge'} zurückgezogen.`
+    } else {
+      notice.value = `${ok} zurückgezogen, ${failedCount} fehlgeschlagen. Bitte aktualisiere die Liste.`
+    }
+    reload()
+  } finally {
+    if (rpc === request.value) busy.value = false
+  }
+}
+
 const next = computed(() => (releases.value ? withdrawals.value : cases.value)?.next_cursor)
 
 function forward() {
@@ -196,8 +421,10 @@ function changeTab(withdrawal: boolean) {
   releases.value = withdrawal
   picking.value = false
   filter.value = ''
-  listSearch.value = ''
-  statusFilter.value = 'all'
+  resetFilters()
+  selectedCaseIds.value = new Set()
+  selectedWithdrawalIds.value = new Set()
+  notice.value = ''
 }
 function start(opt: ChangeCandidate) {
   if (!changeRights(opt, manage.value).active || busy.value) return
@@ -268,6 +495,7 @@ function location(all: boolean) {
         </Button>
       </template>
     </PageHeader>
+    <Alert v-if="notice" tone="success" role="status">{{ notice }}</Alert>
     <div
       class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline/80 bg-surface-muted/40 p-2"
     >
@@ -294,31 +522,146 @@ function location(all: boolean) {
           >Rücktritte</Button
         >
       </div>
-      <Button
-        v-if="!picking"
-        type="button"
-        variant="outline"
-        size="sm"
-        shape="pill"
-        :disabled="!hasExportableRows"
-        @click="exportCurrentCsv"
-      >
-        <Download aria-hidden="true" />
-        CSV-Export
-      </Button>
+      <div v-if="!picking" class="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="!hasExportableRows"
+          @click="exportCurrentCsv(false)"
+        >
+          <Download aria-hidden="true" />
+          CSV-Export
+        </Button>
+        <Button
+          type="button"
+          size="icon"
+          variant="tinted"
+          shape="pill"
+          aria-label="Aktualisieren"
+          :disabled="busy"
+          @click="reloadCurrentList"
+        >
+          <RefreshCw aria-hidden="true" />
+        </Button>
+      </div>
     </div>
-    <div v-if="online && !picking" class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-      <SearchField
-        v-model="listSearch"
-        label="Einträge durchsuchen"
-        placeholder="Titel, Lehrkraft oder Grund suchen"
-      />
-      <Select v-if="!releases" v-model="statusFilter" aria-label="Status filtern">
-        <option value="all">Alle Status</option>
-        <option v-for="(label, statusKey) in changeStatus" :key="statusKey" :value="statusKey">
-          {{ label }}
-        </option>
-      </Select>
+    <div v-if="online && !picking" class="grid gap-3">
+      <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+        <SearchField
+          v-model="listSearch"
+          label="Einträge durchsuchen"
+          placeholder="Titel, Lehrkraft oder Grund suchen"
+        />
+        <Select v-if="!releases" v-model="statusFilter" aria-label="Status filtern">
+          <option value="all">Alle Status</option>
+          <option v-for="(label, statusKey) in changeStatus" :key="statusKey" :value="statusKey">
+            {{ label }}
+          </option>
+        </Select>
+        <Select v-else v-model="withdrawalStatusFilter" aria-label="Rücktritt-Status filtern">
+          <option value="all">Alle Status</option>
+          <option v-for="(label, statusKey) in releaseStatus" :key="statusKey" :value="statusKey">
+            {{ label }}
+          </option>
+        </Select>
+        <Select v-model="sortBy" aria-label="Sortierung">
+          <option value="newest">Neueste zuerst</option>
+          <option value="oldest">Älteste zuerst</option>
+          <option value="title-asc">Titel (A–Z)</option>
+          <option value="status">Nach Status</option>
+        </Select>
+      </div>
+      <div v-if="!releases || activeFilters.length" class="flex flex-wrap items-center gap-2">
+        <template v-if="!releases">
+          <Button
+            type="button"
+            :variant="cancelOnly ? 'default' : 'outline'"
+            size="sm"
+            shape="pill"
+            class="h-7 px-3 text-xs"
+            :aria-pressed="cancelOnly"
+            @click="cancelOnly = !cancelOnly"
+          >
+            Nur Stornierungen
+          </Button>
+          <Button
+            type="button"
+            :variant="coordinationOnly ? 'default' : 'outline'"
+            size="sm"
+            shape="pill"
+            class="h-7 px-3 text-xs"
+            :aria-pressed="coordinationOnly"
+            @click="coordinationOnly = !coordinationOnly"
+          >
+            Abstimmung offen
+          </Button>
+        </template>
+        <Button
+          v-for="pill in activeFilters"
+          :key="pill.key"
+          type="button"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="h-7 gap-1 px-2.5 text-xs"
+          @click="clearFilter(pill.key)"
+        >
+          {{ pill.label }}
+          <X class="size-3" aria-hidden="true" />
+        </Button>
+        <Button
+          v-if="activeFilters.length"
+          type="button"
+          variant="ghost"
+          size="sm"
+          shape="pill"
+          class="h-7 px-2.5 text-xs"
+          @click="resetFilters"
+        >
+          Filter zurücksetzen
+        </Button>
+      </div>
+      <div
+        v-if="hasExportableRows"
+        role="region"
+        aria-label="Mehrfachauswahl-Aktionen"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-surface-muted/40 px-3 py-2 text-xs"
+      >
+        <span class="font-medium tabular-nums">{{ currentSelectionCount }} ausgewählt</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" :disabled="busy" @click="selectAllVisible">
+            Alle auswählen
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            :disabled="busy || currentSelectionCount === 0"
+            @click="exportCurrentCsv(true)"
+          >
+            <Download class="size-3.5" aria-hidden="true" />
+            Auswahl CSV ({{ currentSelectionCount }})
+          </Button>
+          <Button
+            v-if="!releases && !props.history"
+            variant="outline"
+            size="sm"
+            :disabled="busy || selectedCases.length === 0"
+            @click="openBulkWithdraw"
+          >
+            Zurückziehen ({{ selectedCases.length }})
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            :disabled="busy || currentSelectionCount === 0"
+            @click="clearSelection"
+          >
+            Auswahl leeren
+          </Button>
+        </div>
+      </div>
     </div>
     <AsyncState
       v-if="!online"
@@ -343,39 +686,140 @@ function location(all: boolean) {
       @save="submit"
       @refresh="review"
     />
-    <AssignmentWithdrawalsList
-      v-else-if="releases"
-      :withdrawals="filteredWithdrawals"
-      :state="withdrawState"
-      :manage="manage"
-      @retry="reloadWithdrawals"
-    />
+    <template v-else-if="releases">
+      <AsyncState v-if="!withdrawals" :state="withdrawState" @retry="reloadWithdrawals" />
+      <AsyncState v-else-if="!filteredWithdrawals.length" state="empty" message="Keine Rücktrittsanfragen." />
+      <div v-else class="grid gap-3" @pointerdown.capture="nextShiftKey = $event.shiftKey">
+        <Card
+          v-for="w in filteredWithdrawals"
+          :key="w.id"
+          accent="peach"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-2xl"
+        >
+          <div class="flex min-w-0 items-start gap-2.5">
+            <Checkbox
+              :model-value="selectedWithdrawalIds.has(w.id)"
+              :disabled="busy"
+              :aria-label="`Rücktritt auswählen: ${w.job_title}`"
+              class="mt-0.5 min-h-6 gap-0"
+              @update:model-value="toggleSelectRow(w.id)"
+            />
+            <div class="min-w-0 wrap-anywhere">
+              <Badge>{{ releaseStatus[w.status] }}</Badge>
+              <h3 class="mt-2 font-semibold">{{ w.job_title }}</h3>
+              <p class="text-sm text-muted-foreground">
+                {{ w.lecturer_name }} · {{ shortInstant(w.created_at) }}
+              </p>
+            </div>
+          </div>
+          <Button as-child variant="outline" shape="pill">
+            <RouterLink
+              :to="
+                w.can_review && manage
+                  ? { path: '/job-board', query: { job: w.job_id, withdrawal: w.id } }
+                  : { path: '/orders', query: { job: w.job_id } }
+              "
+              >Auftrag öffnen</RouterLink
+            >
+          </Button>
+        </Card>
+      </div>
+    </template>
     <AsyncState v-else-if="!cases" :state="caseState" @retry="reload" />
     <AsyncState
       v-else-if="!filteredCases.length"
       state="empty"
       message="Keine Auftragsänderungen in dieser Ansicht."
     />
-    <Card v-else accent="yellow" class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0">
-      <RouterLink
+    <Card
+      v-else
+      accent="yellow"
+      class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0"
+      @pointerdown.capture="nextShiftKey = $event.shiftKey"
+    >
+      <div
         v-for="row in filteredCases"
         :key="row.id"
-        :to="'/changes/' + row.id"
-        class="list-row-virtual grid gap-1 px-5 py-4 transition-colors hover:bg-surface-muted/60 wrap-anywhere"
+        class="list-row-virtual flex items-start gap-3 px-5 py-4 transition-colors hover:bg-surface-muted/60"
       >
-        <div class="flex flex-wrap items-center gap-2">
-          <Badge :variant="statusVariant(row.status)">{{ changeStatus[row.status] }}</Badge>
-          <Badge v-if="row.proposed.cancel" variant="destructive">Stornierung</Badge>
-          <Badge v-if="row.awaiting_coordination" variant="outline">Abstimmung offen</Badge>
-          <span class="text-sm text-muted-foreground tabular-nums">{{
-            shortInstant(row.created_at, row.original.time_zone)
-          }}</span>
-        </div>
-        <strong>{{ row.original.title }}</strong>
-        <p v-if="row.lecturer_name" class="text-sm text-muted-foreground">{{ row.lecturer_name }}</p>
-        <p class="line-clamp-2 text-sm">{{ row.reason }}</p>
-      </RouterLink>
+        <Checkbox
+          :model-value="selectedCaseIds.has(row.id)"
+          :disabled="busy"
+          :aria-label="`Änderung auswählen: ${row.original.title}`"
+          class="mt-0.5 min-h-6 shrink-0 gap-0"
+          @update:model-value="toggleSelectRow(row.id)"
+        />
+        <RouterLink :to="'/changes/' + row.id" class="grid min-w-0 flex-1 gap-1 wrap-anywhere">
+          <div class="flex flex-wrap items-center gap-2">
+            <Badge :variant="statusVariant(row.status)">{{ changeStatus[row.status] }}</Badge>
+            <Badge v-if="row.proposed.cancel" variant="destructive">Stornierung</Badge>
+            <Badge v-if="row.awaiting_coordination" variant="outline">Abstimmung offen</Badge>
+            <span class="text-sm text-muted-foreground tabular-nums">{{
+              shortInstant(row.created_at, row.original.time_zone)
+            }}</span>
+          </div>
+          <strong>{{ row.original.title }}</strong>
+          <p v-if="row.lecturer_name" class="text-sm text-muted-foreground">{{ row.lecturer_name }}</p>
+          <p class="line-clamp-2 text-sm">{{ row.reason }}</p>
+        </RouterLink>
+      </div>
     </Card>
     <CasePagination v-if="!picking" :page="page" :more="!!next" @previous="backward" @next="forward" />
+
+    <Dialog
+      :open="bulkWithdrawOpen"
+      title="Eigene Änderungsanträge zurückziehen"
+      description="Es werden nur Anträge zurückgezogen, für die du zum Rückzug berechtigt bist."
+      @update:open="!$event && !busy && (bulkWithdrawOpen = false)"
+    >
+      <div class="grid gap-3 text-sm">
+        <AsyncState v-if="bulkWithdrawLoading" state="loading" />
+        <template v-else>
+          <Alert v-if="bulkWithdrawError" tone="destructive">{{ bulkWithdrawError }}</Alert>
+          <Alert v-if="!eligibleWithdrawals.length" tone="info">
+            Keiner der ausgewählten Anträge kann von dir zurückgezogen werden.
+          </Alert>
+          <template v-else>
+            <p>
+              <strong>{{ eligibleWithdrawals.length }}</strong>
+              {{ eligibleWithdrawals.length === 1 ? 'Antrag kann' : 'Anträge können' }} zurückgezogen werden.
+              <span v-if="skippedWithdrawCount > 0" class="text-muted-foreground">
+                ({{ skippedWithdrawCount }} übersprungen)
+              </span>
+            </p>
+            <ul
+              class="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-hairline bg-surface-muted/40 p-3 text-xs"
+            >
+              <li v-for="detail in eligibleWithdrawals" :key="detail.id" class="truncate">
+                {{ detail.original.title }}
+              </li>
+            </ul>
+            <label class="grid gap-1">
+              Begründung (mindestens 5 Zeichen)
+              <Textarea
+                v-model="bulkWithdrawNote"
+                minlength="5"
+                maxlength="2000"
+                :disabled="busy"
+                placeholder="Warum werden die Anträge zurückgezogen?"
+              />
+            </label>
+          </template>
+        </template>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" :disabled="busy" @click="bulkWithdrawOpen = false">Abbrechen</Button>
+          <Button
+            v-if="eligibleWithdrawals.length"
+            variant="destructive"
+            :disabled="busy || bulkWithdrawLoading || Array.from(bulkWithdrawNote.trim()).length < 5"
+            @click="confirmBulkWithdraw"
+          >
+            {{ eligibleWithdrawals.length }} zurückziehen
+          </Button>
+        </div>
+      </template>
+    </Dialog>
   </div>
 </template>

@@ -128,7 +128,7 @@ test('reviews a portable course before any upload, imports draft and exports it'
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   if (!real) await page.screenshot({ path: info.outputPath('exchange.png'), fullPage: true })
   await page.getByRole('button', { name: /Einträge? importieren|Eintrag importieren/ }).click()
-  await expect(page.getByText('Importiert', { exact: true })).toHaveCount(expected)
+  await expect(page.locator('span').getByText('Importiert', { exact: true })).toHaveCount(expected)
   expect(calls).toHaveLength(expected)
   expect(new Set(calls.map((c) => c.p_request_id)).size).toBe(expected)
   expect(uploads).toBe(0)

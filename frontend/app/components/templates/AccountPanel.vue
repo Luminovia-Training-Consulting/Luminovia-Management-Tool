@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { onMounted, onScopeDispose, ref, watch } from 'vue'
+import { Check, Copy } from 'lucide-vue-next'
 import { useRuntimeConfig } from '#imports'
 import { savePortalEmail } from '~/lib/portal-setup'
 import { useLocale } from '~/composables/useLocale'
@@ -11,6 +12,7 @@ import {
   type SettingsContext,
   type Appearance,
 } from '~/lib/account-settings'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
@@ -27,7 +29,30 @@ const name = ref(''),
   busy = ref(false),
   failed = ref(false)
 const message = ref(''),
-  active = ref('')
+  messageTone = ref<'success' | 'info' | 'destructive'>('success'),
+  active = ref(''),
+  copiedEmail = ref(false)
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+onScopeDispose(() => clearTimeout(copiedTimer))
+async function copyEmail() {
+  if (!current.value) return
+  try {
+    await navigator.clipboard.writeText(current.value)
+    copiedEmail.value = true
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => {
+      copiedEmail.value = false
+    }, 1800)
+  } catch {
+    copiedEmail.value = false
+  }
+}
+watch(
+  () => ctx.session.user.email,
+  (next) => {
+    current.value = next
+  },
+)
 async function load() {
   if (ctx.signal.aborted) return
   failed.value = false
@@ -81,9 +106,14 @@ async function save(key: 'name' | 'appearance' | 'email') {
         email.value,
       )
       if (ctx.signal.aborted) return
-      if (status === 'saved') current.value = email.value.trim()
-      message.value =
-        status === 'saved' ? 'E-Mail-Adresse geändert.' : 'Prüfe deine Postfächer und bestätige die Änderung.'
+      if (status === 'saved') {
+        current.value = email.value.trim()
+        messageTone.value = 'success'
+        message.value = 'E-Mail-Adresse geändert.'
+      } else {
+        messageTone.value = 'info'
+        message.value = 'Prüfe deine Postfächer und bestätige die Änderung.'
+      }
       email.value = ''
       return
     }
@@ -99,9 +129,11 @@ async function save(key: 'name' | 'appearance' | 'email') {
       hydrateLocale(savedAppearance.language)
     }
     if (ctx.signal.aborted) return
+    messageTone.value = 'success'
     message.value = 'Änderungen gespeichert.'
   } catch {
     if (ctx.signal.aborted) return
+    messageTone.value = 'destructive'
     message.value = 'Änderung nicht bestätigt. Bitte Eingaben und Verbindung prüfen.'
   } finally {
     if (!ctx.signal.aborted) busy.value = false
@@ -112,7 +144,21 @@ async function save(key: 'name' | 'appearance' | 'email') {
   <div class="grid min-w-0 items-start gap-5 md:grid-cols-2">
     <Card accent="blue" class="grid gap-4 rounded-2xl p-5">
       <h2 class="font-display text-lg font-semibold tracking-tight">Mein Konto</h2>
-      <p class="text-sm break-all">{{ current }}</p>
+      <div class="flex flex-wrap items-center gap-1.5 text-sm break-all">
+        <span>{{ current }}</span>
+        <Button
+          v-if="current"
+          type="button"
+          variant="ghost"
+          size="icon"
+          class="size-7 shrink-0 rounded-full"
+          aria-label="E-Mail-Adresse kopieren"
+          @click="copyEmail"
+        >
+          <Check v-if="copiedEmail" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+        </Button>
+      </div>
       <p v-if="ctx.session.user.factors" class="text-sm text-muted-foreground">
         {{
           ctx.session.user.factors.some(
@@ -140,7 +186,7 @@ async function save(key: 'name' | 'appearance' | 'email') {
           :disabled="busy || !email.trim() || email.trim().toLowerCase() === current?.toLowerCase()"
           >E-Mail-Adresse ändern</Button
         >
-        <p v-if="active === 'email'" role="status">{{ message }}</p>
+        <Alert v-if="active === 'email' && message" :tone="messageTone">{{ message }}</Alert>
       </form>
       <div class="flex flex-wrap gap-2">
         <Button v-if="ctx.writable" shape="pill" as-child
@@ -162,7 +208,7 @@ async function save(key: 'name' | 'appearance' | 'email') {
           <Button type="submit" class="justify-self-start" variant="outline" :disabled="busy || !ctx.writable"
             >Name speichern</Button
           >
-          <p v-if="active === 'name'" role="status">{{ message }}</p>
+          <Alert v-if="active === 'name' && message" :tone="messageTone">{{ message }}</Alert>
         </form>
         <label class="grid gap-1"
           >Farbschema<Select
@@ -183,7 +229,7 @@ async function save(key: 'name' | 'appearance' | 'email') {
         <Button class="justify-self-start" :disabled="busy || !ctx.writable" @click="save('appearance')"
           >Darstellung speichern</Button
         >
-        <p v-if="active === 'appearance'" role="status">{{ message }}</p>
+        <Alert v-if="active === 'appearance' && message" :tone="messageTone">{{ message }}</Alert>
       </template>
     </Card>
   </div>

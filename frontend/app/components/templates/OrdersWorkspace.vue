@@ -7,6 +7,7 @@ import {
   Download,
   RefreshCw,
   UserPlus,
+  X,
 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
@@ -17,15 +18,17 @@ const InternalCoursePricesCard = defineAsyncComponent(
 const JobSubstitutionsCard = defineAsyncComponent(
   () => import('~/components/organisms/JobSubstitutionsCard.vue'),
 )
+const AssignmentCompensation = defineAsyncComponent(
+  () => import('~/components/templates/AssignmentCompensation.vue'),
+)
+const JobLinks = defineAsyncComponent(() => import('~/components/templates/JobLinks.vue'))
+const JobSickDay = defineAsyncComponent(() => import('~/components/templates/JobSickDay.vue'))
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import OrderHistorySection from '~/components/molecules/OrderHistorySection.vue'
 import OrderListHeader from '~/components/molecules/OrderListHeader.vue'
 import OrderActivity from '~/components/organisms/OrderActivity.vue'
 import OrderDetails from '~/components/organisms/OrderDetails.vue'
-import AssignmentCompensation from '~/components/templates/AssignmentCompensation.vue'
-import JobLinks from '~/components/templates/JobLinks.vue'
-import JobSickDay from '~/components/templates/JobSickDay.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -34,7 +37,6 @@ import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
-import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
@@ -111,12 +113,29 @@ const proposeReason = ref('')
 const proposeBusy = ref(false)
 const proposeError = ref('')
 let proposeRequestKey = ''
+let proposeSearchTimer: ReturnType<typeof setTimeout> | undefined
 
 onScopeDispose(() => {
   substitutionsController?.abort()
   substitutionActionController?.abort()
   candidateController?.abort()
   csvController?.abort()
+  if (proposeSearchTimer) clearTimeout(proposeSearchTimer)
+})
+
+watch(proposeSearch, () => {
+  if (!proposeOpen.value) return
+  if (proposeSearchTimer) clearTimeout(proposeSearchTimer)
+  proposeSearchTimer = setTimeout(() => {
+    void searchCandidates()
+  }, 250)
+})
+
+watch(proposeOpen, (open) => {
+  if (!open && proposeSearchTimer) {
+    clearTimeout(proposeSearchTimer)
+    proposeSearchTimer = undefined
+  }
 })
 
 async function loadSubstitutions() {
@@ -203,6 +222,8 @@ const {
   refresh,
   retry,
   status,
+  refreshing,
+  listError,
   detailError,
   fileError,
   pending,
@@ -215,6 +236,96 @@ const {
   withdraw,
   download,
 } = useOrdersWorkspace()
+
+const sortBy = ref<'default' | 'title-asc' | 'title-desc' | 'lecturer'>('default')
+const selectedOrderIds = shallowRef<string[]>([])
+
+const sortedOrders = computed(() => {
+  const list = [...filtered.value]
+  if (sortBy.value === 'title-asc') {
+    list.sort((a, b) => a.title.localeCompare(b.title, 'de'))
+  } else if (sortBy.value === 'title-desc') {
+    list.sort((a, b) => b.title.localeCompare(a.title, 'de'))
+  } else if (sortBy.value === 'lecturer') {
+    list.sort((a, b) => {
+      const la = a.assigned_lecturers?.map((p) => p.name).join(', ') ?? ''
+      const lb = b.assigned_lecturers?.map((p) => p.name).join(', ') ?? ''
+      return la.localeCompare(lb, 'de') || a.title.localeCompare(b.title, 'de')
+    })
+  }
+  return list
+})
+
+const selectedOrders = computed(() => {
+  const idSet = new Set(selectedOrderIds.value)
+  return sortedOrders.value.filter((order) => idSet.has(order.id))
+})
+
+watch(sortedOrders, (visible) => {
+  const ids = new Set(visible.map((order) => order.id))
+  const pruned = selectedOrderIds.value.filter((id) => ids.has(id))
+  if (pruned.length !== selectedOrderIds.value.length) selectedOrderIds.value = pruned
+})
+
+function toggleOrderSelect(orderId: string, checked: boolean) {
+  if (checked) {
+    if (!selectedOrderIds.value.includes(orderId)) {
+      selectedOrderIds.value = [...selectedOrderIds.value, orderId]
+    }
+  } else {
+    selectedOrderIds.value = selectedOrderIds.value.filter((id) => id !== orderId)
+  }
+}
+
+function selectAllOrders() {
+  selectedOrderIds.value = sortedOrders.value.map((order) => order.id)
+}
+
+function clearOrderSelection() {
+  selectedOrderIds.value = []
+}
+
+const activeOrderFilters = computed(() => {
+  const pills: Array<{ key: string; label: string; clear: () => void }> = []
+  if (query.value.trim()) {
+    pills.push({ key: 'query', label: `Suche: ${query.value.trim()}`, clear: () => (query.value = '') })
+  }
+  if (orderView.value === 'all' && lecturerFilter.value !== 'all') {
+    const person = boardLecturers.value.find((item) => item.id === lecturerFilter.value)
+    pills.push({
+      key: 'lecturer',
+      label: `Lehrkraft: ${person?.display_name ?? 'Ausgewählt'}`,
+      clear: () => (lecturerFilter.value = 'all'),
+    })
+  }
+  if (orderView.value === 'mine' && month.value) {
+    pills.push({
+      key: 'month',
+      label: `Monat: ${monthLabel.value}`,
+      clear: () => upcoming(),
+    })
+  }
+  if (sortBy.value !== 'default') {
+    const labels: Record<string, string> = {
+      'title-asc': 'Titel A–Z',
+      'title-desc': 'Titel Z–A',
+      lecturer: 'Lehrkraft A–Z',
+    }
+    pills.push({
+      key: 'sort',
+      label: `Sortierung: ${labels[sortBy.value] ?? sortBy.value}`,
+      clear: () => (sortBy.value = 'default'),
+    })
+  }
+  return pills
+})
+
+function resetOrderFilters() {
+  query.value = ''
+  lecturerFilter.value = 'all'
+  sortBy.value = 'default'
+  if (orderView.value === 'mine' && month.value) upcoming()
+}
 
 const orderViewItems: readonly ToggleGroupChoice[] = [
   { value: 'mine', label: 'Meine Aufträge' },
@@ -232,7 +343,7 @@ const moreActionItems = computed<MenuActionItem[]>(() => [
     key: 'export',
     label: csvBusy.value ? 'CSV wird erstellt …' : 'CSV-Export',
     icon: Download,
-    disabled: !filtered.value.length || csvBusy.value,
+    disabled: !sortedOrders.value.length || csvBusy.value,
     separatorBefore: true,
   },
 ])
@@ -240,7 +351,7 @@ const moreActionItems = computed<MenuActionItem[]>(() => [
 function handleMoreAction(key: string) {
   if (key === 'changes') void router.push('/changes')
   else if (key === 'evidence') void router.push('/delivery?view=evidence')
-  else if (key === 'export') void exportOrdersCsv()
+  else if (key === 'export') void exportOrdersCsv(false)
 }
 
 const canProposeSubstitution = computed(() =>
@@ -270,9 +381,10 @@ function summarizeJobHours(detail: JobDetail): string {
   return (Math.round((totalMs / 3_600_000) * 100) / 100).toString()
 }
 
-async function exportOrdersCsv() {
-  if (!filtered.value.length || csvBusy.value) return
-  const ordersToExport = [...filtered.value]
+async function exportOrdersCsv(onlySelected = false) {
+  const source = onlySelected ? selectedOrders.value : sortedOrders.value
+  if (!source.length || csvBusy.value) return
+  const ordersToExport = [...source]
   const detailsById = new Map<string, JobDetail>()
   if (selectedJobDetail.value) detailsById.set(selectedJobDetail.value.id, selectedJobDetail.value)
   const actor = session.value
@@ -613,18 +725,95 @@ async function submitProposal() {
             </Select>
           </div>
         </header>
+        <div class="grid gap-2 border-b border-hairline/80 bg-surface-muted/25 px-5 py-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <Select v-model="sortBy" aria-label="Aufträge sortieren" class="w-auto min-w-44">
+                <option value="default">Standardreihenfolge</option>
+                <option value="title-asc">Titel (A–Z)</option>
+                <option value="title-desc">Titel (Z–A)</option>
+                <option v-if="orderView === 'all'" value="lecturer">Lehrkraft (A–Z)</option>
+              </Select>
+              <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
+            </div>
+            <div
+              v-if="sortedOrders.length"
+              class="flex flex-wrap items-center gap-2 text-xs"
+              role="region"
+              aria-label="Mehrfachauswahl für Aufträge"
+            >
+              <span class="font-medium text-muted-foreground tabular-nums">
+                {{ selectedOrderIds.length }} ausgewählt
+              </span>
+              <Button size="sm" variant="outline" shape="pill" @click="selectAllOrders">
+                Alle auswählen
+              </Button>
+              <Button
+                v-if="selectedOrderIds.length"
+                size="sm"
+                variant="ghost"
+                shape="pill"
+                @click="clearOrderSelection"
+              >
+                Auswahl aufheben
+              </Button>
+              <Button
+                v-if="selectedOrderIds.length"
+                size="sm"
+                variant="outline"
+                shape="pill"
+                :disabled="csvBusy"
+                @click="exportOrdersCsv(true)"
+              >
+                <Download class="size-3.5" aria-hidden="true" />
+                Auswahl CSV ({{ selectedOrderIds.length }})
+              </Button>
+            </div>
+          </div>
+          <div v-if="activeOrderFilters.length" class="flex flex-wrap items-center gap-1.5">
+            <Button
+              v-for="pill in activeOrderFilters"
+              :key="pill.key"
+              size="sm"
+              variant="secondary"
+              shape="pill"
+              class="h-7 gap-1 px-2.5 text-xs"
+              @click="pill.clear()"
+            >
+              {{ pill.label }}
+              <X class="size-3" aria-hidden="true" />
+            </Button>
+            <Button
+              v-if="activeOrderFilters.length > 1"
+              size="sm"
+              variant="ghost"
+              shape="pill"
+              class="h-7 px-2.5 text-xs"
+              @click="resetOrderFilters"
+            >
+              Filter zurücksetzen
+            </Button>
+          </div>
+          <Alert v-if="listError" tone="destructive">{{ listError }}</Alert>
+        </div>
         <AsyncState v-if="status" :state="status" @retry="refresh++" />
         <AsyncState
-          v-else-if="!filtered.length"
+          v-else-if="!sortedOrders.length"
           state="empty"
           message="Keine bestätigten Aufträge für diese Auswahl."
         />
         <ul v-else class="divide-y divide-hairline/80">
-          <li v-for="order in filtered" :key="order.id" class="list-row-virtual">
+          <li v-for="order in sortedOrders" :key="order.id" class="list-row-virtual flex items-center ps-3">
+            <Checkbox
+              class="shrink-0"
+              :model-value="selectedOrderIds.includes(order.id)"
+              :aria-label="order.title + ' auswählen'"
+              @update:model-value="toggleOrderSelect(order.id, Boolean($event))"
+            />
             <Button
               variant="ghost"
               :class="[
-                'h-auto w-full justify-between rounded-none px-5 py-4 text-left whitespace-normal',
+                'h-auto min-w-0 flex-1 justify-between rounded-none px-4 py-4 text-left whitespace-normal',
                 selected?.id === order.id &&
                   'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary',
               ]"
@@ -843,11 +1032,13 @@ async function submitProposal() {
         <div class="flex flex-wrap items-end gap-2">
           <label class="grid min-w-44 flex-1 gap-1 text-xs font-medium text-muted-foreground">
             Kollegin oder Kollege suchen
-            <Input
+            <SearchField
               v-model="proposeSearch"
+              label="Kollegin oder Kollege suchen"
               maxlength="120"
               placeholder="Name eingeben …"
               :disabled="proposeBusy"
+              @keydown.enter.prevent="searchCandidates"
             />
           </label>
           <Button

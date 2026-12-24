@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { shallowRef, ref, onScopeDispose, watch } from 'vue'
+import { computed, shallowRef, ref, onScopeDispose, watch } from 'vue'
+import Alert from '~/components/ui/Alert.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import AppointmentForm from '~/components/organisms/AppointmentForm.vue'
 import AppointmentRecurrence from '~/components/molecules/AppointmentRecurrence.vue'
@@ -26,6 +28,7 @@ const draft = shallowRef(appointmentDraft(props.day, props.item))
 const busy = ref(false)
 const rule = ref(seriesDefaults())
 const preview = shallowRef<ReturnType<typeof seriesPreview>>()
+const selectedOccurrenceStarts = shallowRef<ReadonlySet<string>>(new Set())
 const cancelling = ref(false)
 const confirming = ref(false)
 const error = ref<string>()
@@ -35,18 +38,37 @@ onScopeDispose(() => controller.abort())
 watch([draft, confirming], () => {
   error.value = undefined
 })
+const activeOccurrences = computed(() =>
+  preview.value
+    ? preview.value.p_occurrences.filter((row) => selectedOccurrenceStarts.value.has(row.starts_at))
+    : [],
+)
+function toggleOccurrence(startsAt: string, checked: boolean) {
+  const next = new Set(selectedOccurrenceStarts.value)
+  if (checked) {
+    next.add(startsAt)
+  } else if (next.size > 2) {
+    next.delete(startsAt)
+  }
+  selectedOccurrenceStarts.value = next
+}
 function back() {
   preview.value = error.value = undefined
+  selectedOccurrenceStarts.value = new Set()
   cancelling.value = false
 }
 async function series() {
   if (!client || !initial || busy.value) return
+  if (!cancelling.value && preview.value && activeOccurrences.value.length < 2) {
+    error.value = 'Mindestens 2 Termine müssen für eine Serie ausgewählt bleiben.'
+    return
+  }
   busy.value = true
   const ctx = { client, session: initial, signal: controller.signal }
   try {
     if (cancelling.value && props.item) await cancelSeries(ctx, props.item)
     else if (preview.value && !props.item) {
-      const payload = preview.value
+      const payload = { ...preview.value, p_occurrences: activeOccurrences.value }
       const key = JSON.stringify(payload)
       const id = attempts.get(key) ?? crypto.randomUUID()
       attempts.set(key, id)
@@ -64,7 +86,9 @@ async function submit(remove = false) {
   if (rule.value.frequency && !props.item && !remove) {
     error.value = undefined
     try {
-      preview.value = seriesPreview(draft.value, rule.value, zone)
+      const generated = seriesPreview(draft.value, rule.value, zone)
+      preview.value = generated
+      selectedOccurrenceStarts.value = new Set(generated.p_occurrences.map((row) => row.starts_at))
     } catch (reason) {
       error.value =
         reason instanceof Error && reason.message === 'invalid_fields'
@@ -106,19 +130,33 @@ function close() {
     <div v-if="preview || cancelling" class="grid gap-3 text-sm">
       <p v-if="cancelling">Alle zukünftigen Termine dieser privaten Serie endgültig löschen?</p>
       <template v-else-if="preview">
-        <h3 class="wrap-anywhere font-semibold">
-          {{ preview.p_title }} · {{ preview.p_occurrences.length }} Termine
+        <h3 class="wrap-anywhere font-semibold tabular-nums">
+          {{ preview.p_title }} · {{ activeOccurrences.length }} von
+          {{ preview.p_occurrences.length }} Termine
         </h3>
-        <ul class="divide-y">
-          <li v-for="row in preview.p_occurrences" :key="row.starts_at" class="py-2">
-            {{ courseTime(row.starts_at, zone) }} – {{ courseTime(row.ends_at, zone) }}
+        <ul class="max-h-60 divide-y overflow-y-auto rounded-xl border border-hairline/70 px-3">
+          <li v-for="row in preview.p_occurrences" :key="row.starts_at" class="py-1.5">
+            <Checkbox
+              :model-value="selectedOccurrenceStarts.has(row.starts_at)"
+              :disabled="
+                busy || (selectedOccurrenceStarts.has(row.starts_at) && selectedOccurrenceStarts.size <= 2)
+              "
+              @update:model-value="toggleOccurrence(row.starts_at, Boolean($event))"
+            >
+              <span class="tabular-nums">
+                {{ courseTime(row.starts_at, zone) }} – {{ courseTime(row.ends_at, zone) }}
+              </span>
+            </Checkbox>
           </li>
         </ul>
       </template>
-      <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
-      <Button :variant="cancelling ? 'destructive' : 'default'" :disabled="busy" @click="series">{{
-        cancelling ? 'Zukünftige Termine löschen' : 'Serie speichern'
-      }}</Button>
+      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+      <Button
+        :variant="cancelling ? 'destructive' : 'default'"
+        :disabled="busy || (!cancelling && activeOccurrences.length < 2)"
+        @click="series"
+        >{{ cancelling ? 'Zukünftige Termine löschen' : 'Serie speichern' }}</Button
+      >
       <Button variant="outline" :disabled="busy" @click="back">Zurück</Button>
     </div>
     <AppointmentForm

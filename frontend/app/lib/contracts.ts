@@ -4,6 +4,7 @@ import type { CompanyContext } from './company-directory'
 import { scopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { ensureProgress } from './profile'
+import { cachedRead, invalidateQueryCache } from './query-cache'
 
 export type { ContractRecordsInput, RegisterExecutedContractInput }
 
@@ -59,35 +60,53 @@ export async function assertManager(ctx: CompanyContext) {
     .parse(await scopedRpc(ctx, 'commercial_access'))
   if (!rights.can_manage_contracts) throw new Error('denied')
 }
-export async function contractRecords(ctx: CompanyContext, all: boolean, user?: string) {
-  if (all) await assertManager(ctx)
+export async function contractRecords(
+  ctx: CompanyContext,
+  all: boolean,
+  user?: string,
+  force = false,
+): Promise<Contract[]> {
+  if (all && !ctx.permissions.includes('contracts.manage')) throw new Error('denied')
   if (user && (!all || !uuid.safeParse(user).success)) throw new Error('denied')
-  const { client, session, signal } = ctx
-  const rows: Contract[] = []
-  const seen = new Set<string>()
-  for (;;) {
-    await assertCurrent(client, session)
-    signal.throwIfAborted()
-    const request = client.rpc('contract_records', { p_all: all })
-    if (user) request.eq('user_id', user)
-    const { data, error } = await request
-      .order('created_at', { ascending: false })
-      .order('version', { ascending: false })
-      .order('id')
-      .range(rows.length, rows.length + 249)
-      .setHeader('Authorization', 'Bearer ' + session.access_token)
-      .abortSignal(signal)
-    signal.throwIfAborted()
-    if (error) throw error
-    const page = z.array(contract).max(250).parse(data)
-    for (const row of page) {
-      if ((!all && row.user_id !== session.user.id) || (user && row.user_id !== user) || seen.has(row.id))
-        throw new Error('contract_mismatch')
-      seen.add(row.id)
-      rows.push(row)
-    }
-    if (page.length < 250) return rows
-  }
+  return cachedRead(
+    {
+      userId: ctx.session.user.id,
+      key: `contracts:records:${all ? 'all' : 'own'}:${user ?? 'all'}`,
+      ttlMs: 20_000,
+      force,
+      signal: ctx.signal,
+    },
+    async (signal) => {
+      const scopedCtx = { ...ctx, signal }
+      if (all) await assertManager(scopedCtx)
+      const { client, session } = scopedCtx
+      const rows: Contract[] = []
+      const seen = new Set<string>()
+      for (;;) {
+        await assertCurrent(client, session)
+        signal.throwIfAborted()
+        const request = client.rpc('contract_records', { p_all: all })
+        if (user) request.eq('user_id', user)
+        const { data, error } = await request
+          .order('created_at', { ascending: false })
+          .order('version', { ascending: false })
+          .order('id')
+          .range(rows.length, rows.length + 249)
+          .setHeader('Authorization', 'Bearer ' + session.access_token)
+          .abortSignal(signal)
+        signal.throwIfAborted()
+        if (error) throw error
+        const page = z.array(contract).max(250).parse(data)
+        for (const row of page) {
+          if ((!all && row.user_id !== session.user.id) || (user && row.user_id !== user) || seen.has(row.id))
+            throw new Error('contract_mismatch')
+          seen.add(row.id)
+          rows.push(row)
+        }
+        if (page.length < 250) return rows
+      }
+    },
+  )
 }
 export async function ownContractFiles(ctx: CompanyContext) {
   const rows: ContractFile[] = []
@@ -188,9 +207,11 @@ export async function registerContract(
   request: string,
 ) {
   await assertManager(ctx)
-  return uuid.parse(
+  const id = uuid.parse(
     await scopedRpc(ctx, 'register_executed_contract', { ...payload, p_client_id: uuid.parse(request) }),
   )
+  invalidateQueryCache('contracts:')
+  return id
 }
 export async function acknowledge(ctx: CompanyContext, row: Contract, request: string) {
   if (row.user_id !== ctx.session.user.id || !row.document_version_id || row.acknowledged_at)
@@ -200,9 +221,15 @@ export async function acknowledge(ctx: CompanyContext, row: Contract, request: s
     p_sha256: hash.parse(row.sha256),
     p_client_id: uuid.parse(request),
   })
+  invalidateQueryCache('contracts:')
 }
-export async function setContractStatus(ctx: CompanyContext, row: Contract) {
-  const fresh = (await contractRecords(ctx, true, row.user_id)).find((item) => item.id === row.id)
+export async function setContractStatus(
+  ctx: CompanyContext,
+  row: Contract,
+  prefetched?: readonly Contract[],
+) {
+  const source = prefetched ?? (await contractRecords(ctx, true, row.user_id, true))
+  const fresh = source.find((item) => item.id === row.id)
   if (
     !fresh ||
     fresh.status !== row.status ||
@@ -217,6 +244,7 @@ export async function setContractStatus(ctx: CompanyContext, row: Contract) {
     p_contract_id: row.id,
     p_status: row.status === 'active' ? 'expired' : 'active',
   })
+  invalidateQueryCache('contracts:')
 }
 export async function authorizedPdf(ctx: CompanyContext, row: Contract) {
   if (!row.document_id || !row.document_version_id || !row.sha256) throw new Error('denied')

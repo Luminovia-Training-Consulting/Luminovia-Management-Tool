@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Download } from 'lucide-vue-next'
 import { DateTime } from 'luxon'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
@@ -73,7 +72,8 @@ function applyPreset(id: PeriodPresetId) {
 const has = (permission: string) => props.ctx.permissions.includes(permission)
 const draft = ref(defaultPeriod(props.ctx.zone)),
   period = shallowRef({ ...draft.value }),
-  search = ref('')
+  search = ref(''),
+  onlyActiveSections = ref(false)
 const report = shallowRef<ControlCenter>(),
   finance = shallowRef<Awaited<ReturnType<typeof confirmedFinance>>>()
 const error = ref<'unavailable' | 'denied'>(),
@@ -101,11 +101,28 @@ const requests = computed(() => {
       to: item.job_id ? '/jobs/' + item.job_id : has('finance.gross.read') ? '/courses' : '',
     }))
 })
+const filteredGroups = computed(() => {
+  const query = search.value.trim().toLocaleLowerCase('de')
+  return groups.value
+    .map((group, index) => {
+      const groupMatches = !query || group.title.toLocaleLowerCase('de').includes(query)
+      const items = groupMatches
+        ? group.items
+        : group.items.filter((item) =>
+            [item.title, item.detail].some((val) => val.toLocaleLowerCase('de').includes(query)),
+          )
+      return { group: { ...group, items }, accent: toneAt(index + 1) }
+    })
+    .filter(({ group }) => !onlyActiveSections.value || group.items.length > 0)
+})
+const showRequestsSection = computed(() => !onlyActiveSections.value || requests.value.length > 0)
 function exportOverviewCsv() {
   if (!report.value) return
   const rows: string[][] = [
-    ...requests.value.map((item) => ['Unternehmensanfragen', item.title, item.detail, item.to]),
-    ...groups.value.flatMap((group) =>
+    ...(showRequestsSection.value
+      ? requests.value.map((item) => ['Unternehmensanfragen', item.title, item.detail, item.to])
+      : []),
+    ...filteredGroups.value.flatMap(({ group }) =>
       group.items.map((item) => [group.title, item.title, item.detail, item.to]),
     ),
   ]
@@ -161,9 +178,7 @@ void refresh()
       description="Tagesbetrieb, offene Anfragen und bestätigte Finanzwerte."
     >
       <template #actions>
-        <Button variant="outline" shape="pill" :disabled="!report" @click="exportOverviewCsv">
-          <Download aria-hidden="true" />CSV-Export
-        </Button>
+        <ExportButton format="csv" :disabled="!report" @click="exportOverviewCsv">CSV-Export</ExportButton>
         <Button variant="outline" shape="pill" as-child>
           <NuxtLink to="/changes">Änderungsanträge</NuxtLink>
         </Button>
@@ -222,20 +237,40 @@ void refresh()
           :hint="`von ${groups.length + 1} Bereichen`"
         />
       </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <SearchField
+          v-model="search"
+          class="w-full sm:min-w-60 sm:flex-1"
+          label="Tagesgeschäft durchsuchen"
+          placeholder="Rubrik, Unternehmen, Titel oder Detail"
+        />
+        <Button
+          type="button"
+          size="sm"
+          shape="pill"
+          :variant="onlyActiveSections ? 'tinted' : 'outline'"
+          :aria-pressed="onlyActiveSections"
+          @click="onlyActiveSections = !onlyActiveSections"
+        >
+          Nur aktive Rubriken
+        </Button>
+      </div>
       <h2 class="font-display text-lg font-semibold tracking-tight">Tagesgeschäft</h2>
-      <div class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-        <OperationsQueue title="Unternehmensanfragen" accent="peach" :items="requests"
-          ><SearchField
-            v-if="report.requests.length > 8"
-            v-model="search"
-            label="Anfragen durchsuchen"
-            placeholder="Unternehmen oder Titel"
-        /></OperationsQueue>
+      <p v-if="!showRequestsSection && !filteredGroups.length" class="text-sm text-muted-foreground">
+        Keine aktiven Rubriken für diesen Filter gefunden.
+      </p>
+      <div v-else class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
         <OperationsQueue
-          v-for="(group, index) in groups"
+          v-if="showRequestsSection"
+          title="Unternehmensanfragen"
+          accent="peach"
+          :items="requests"
+        />
+        <OperationsQueue
+          v-for="{ group, accent } in filteredGroups"
           :key="group.title"
           v-bind="group"
-          :accent="toneAt(index + 1)"
+          :accent="accent"
         />
       </div>
       <template v-if="has('courses.manage') || has('finance.gross.read')">

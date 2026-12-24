@@ -236,7 +236,14 @@ function resultSummary(entry: ExplorerExecutionResult) {
     <EmptyHint v-if="!filtered.length" message="Keine passenden API-Operationen gefunden." />
 
     <div v-else class="grid min-w-0 gap-3">
-      <ApiOperationRow v-for="operation in filtered" :key="operation.id" :operation="operation">
+      <ApiOperationRow
+        v-for="operation in filtered"
+        :key="operation.id"
+        :operation="operation"
+        :endpoint-url="buildRequestUrl(operation, buildQuery(operation))"
+        :curl-snippet="buildCurl(operation)"
+        :fetch-snippet="buildFetch(operation)"
+      >
         <template v-if="interactive" #try>
           <form class="grid min-w-0 gap-3" @submit.prevent="submit(operation)">
             <h4 class="font-display text-sm font-semibold">Anfrage testen</h4>
@@ -293,28 +300,6 @@ function resultSummary(entry: ExplorerExecutionResult) {
             <div class="flex flex-wrap items-center gap-2">
               <Button type="submit" shape="pill" :disabled="Boolean(busy[operation.id])">
                 {{ busy[operation.id] ? 'Wird ausgeführt…' : 'Anfrage senden' }}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                shape="pill"
-                @click="copyText(`curl:${operation.id}`, buildCurl(operation))"
-              >
-                <Check v-if="copiedState === `curl:${operation.id}`" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
-                {{ copiedState === `curl:${operation.id}` ? 'cURL kopiert' : 'cURL kopieren' }}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                shape="pill"
-                @click="copyText(`fetch:${operation.id}`, buildFetch(operation))"
-              >
-                <Check v-if="copiedState === `fetch:${operation.id}`" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
-                {{ copiedState === `fetch:${operation.id}` ? 'fetch kopiert' : 'fetch kopieren' }}
               </Button>
             </div>
 

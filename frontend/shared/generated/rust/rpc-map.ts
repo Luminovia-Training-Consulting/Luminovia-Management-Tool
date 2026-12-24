@@ -247,6 +247,7 @@ import type {
   AcknowledgeCourseInstructionsInput,
   ArchiveCourseRunsInput,
   ArchivedPersonalMaterialsInput,
+  CompanyCourseDraftSnapshotInput,
   CompleteReadinessTaskInput,
   ConfirmCourseCloseoutInput,
   ConfirmCourseSessionsInput,
@@ -312,11 +313,14 @@ import type {
   TrainingControlCenterInput,
   TrainingDeliveryViewInput,
   TrainingIssueAckInput,
+  TrainingOfferCreatorDraftsInput,
   TrainingOfferDeliveryInput,
   WithdrawCourseSubmissionInput,
   WorkOrganisationInput,
+  WorkTaskKeyInput,
+  WorkTasksPageInput,
 } from './courses'
-import type { AnalyticsReportInput, ForecastRequest } from './dashboard-finance'
+import type { AnalyticsReportInput, ForecastRequest, LearningAnalyticsReportInput } from './dashboard-finance'
 import type {
   CompanyImportCourseJsonBatchItemInput,
   CompanyImportCourseJsonInput,
@@ -582,6 +586,7 @@ export interface NativeRpcRequestMap {
   commission_report_snapshot: CommissionReportSnapshotInput
   company_accounting_webhook_subscribe: CompanyAccountingWebhookSubscribeInput
   company_class_directory: CatalogueOrganisationInput
+  company_course_draft_snapshot: CompanyCourseDraftSnapshotInput
   company_course_webhook_list: CompanyCourseWebhookListInput
   company_course_webhook_revoke: CompanyCourseWebhookRevokeInput
   company_course_webhook_subscribe: CompanyCourseWebhookSubscribeInput
@@ -619,6 +624,7 @@ export interface NativeRpcRequestMap {
   course_catalogue_json_apply: CourseCatalogueJsonApplyInput
   course_chat_protection: CourseChatProtectionInput
   course_closeout: CourseCloseoutKeyInput
+  course_closeout_followup: WorkTaskKeyInput
   course_closeout_followups: CourseCloseoutFollowupsInput
   course_completion_status: CourseCompletionStatusInput
   course_content_action: CourseContentActionInput
@@ -749,6 +755,8 @@ export interface NativeRpcRequestMap {
   job_waitlist: JobKeyInput
   knowledge_access: CatalogueEmptyInput
   knowledge_categories: KnowledgeCategoriesInput
+  learning_analytics_access: PortalEmptyInput
+  learning_analytics_report: LearningAnalyticsReportInput
   leave_topic_group: TopicsRoomInput
   lecturer_compensation: PricingTeacherKeyInput
   lecturer_expense_action: LecturerExpenseActionInput
@@ -986,7 +994,9 @@ export interface NativeRpcRequestMap {
   training_control_center: TrainingControlCenterInput
   training_delivery_view: TrainingDeliveryViewInput
   training_escalation_assignees: PortalEmptyInput
+  training_escalation_detail: WorkTaskKeyInput
   training_offer_compensation: TrainingOfferCompensationInput
+  training_offer_creator_drafts: TrainingOfferCreatorDraftsInput
   training_offer_delivery: TrainingOfferDeliveryInput
   training_operational_presets: WorkOrganisationInput
   training_venue_directory: WorkOrganisationInput
@@ -1000,6 +1010,7 @@ export interface NativeRpcRequestMap {
   wiki_page: WikiPageInput
   withdraw_course_submission: WithdrawCourseSubmissionInput
   withdraw_invoice_series_correction: WithdrawInvoiceSeriesCorrectionInput
+  work_tasks: WorkTasksPageInput
 }
 
 export type NativeRpcName = keyof NativeRpcRequestMap

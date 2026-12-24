@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRuntimeConfig } from '#app'
 import { computed, onScopeDispose, provide, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
@@ -6,6 +7,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { applyArchive, archiveRows } from '~/lib/course-archive'
 import { courseRpc } from '~/lib/course-request'
+import { portableExport, saveJson } from '~/lib/exchange-export'
 import {
   courseFailure,
   coursePage,
@@ -83,7 +85,8 @@ const emit = defineEmits<{
 }>()
 
 const portal = usePortal()
-const { session } = usePortalAuth()
+const config = useRuntimeConfig().public
+const { session, permissions } = usePortalAuth()
 const { roles } = useSessionRoles(() => false)
 const isAdmin = computed(() => roles.value.includes('admin') || roles.value.includes('owner'))
 const search = ref('')
@@ -206,11 +209,11 @@ async function loadFacets(force = false) {
   }
 }
 
-async function loadReadiness(pageRows: CourseSummary[]) {
+async function loadReadiness(pageRows: CourseSummary[], force = false) {
   if (!portal || !props.actor) return
   const actor = props.actor
   const missing = pageRows
-    .filter((row) => !row.archived_at && !readinessByRun.value.has(row.id))
+    .filter((row) => !row.archived_at && (force || !readinessByRun.value.has(row.id)))
     .map((row) => row.id)
   if (!missing.length) return
   readinessRequest ??= new AbortController()
@@ -224,15 +227,18 @@ async function loadReadiness(pageRows: CourseSummary[]) {
     chunks.map(async (chunk) => {
       try {
         const key = 'course-readiness-batch:' + [...chunk].sort().join(',')
-        return await cachedRead({ userId: actor, key, ttlMs: 30_000, signal }, async (sharedSignal) => {
-          const { data, error } = await portal
-            .rpc('course_card_readiness', { p_course_run_ids: chunk })
-            .abortSignal(sharedSignal)
-          if (error) throw error
-          const parsed = courseCardReadinessListSchema.safeParse(data)
-          if (!parsed.success) throw new Error('invalid_readiness')
-          return parsed.data
-        })
+        return await cachedRead(
+          { userId: actor, key, ttlMs: 30_000, force, signal },
+          async (sharedSignal) => {
+            const { data, error } = await portal
+              .rpc('course_card_readiness', { p_course_run_ids: chunk })
+              .abortSignal(sharedSignal)
+            if (error) throw error
+            const parsed = courseCardReadinessListSchema.safeParse(data)
+            if (!parsed.success) throw new Error('invalid_readiness')
+            return parsed.data
+          },
+        )
       } catch {
         return []
       }
@@ -301,7 +307,7 @@ async function load(append = false, force = false) {
       baseComplete.value = true
     }
     lastFilterKey = currentFilterKey()
-    void loadReadiness(page)
+    void loadReadiness(page, force)
   } catch (error) {
     if (!signal.aborted) {
       failure.value = courseFailure(error)
@@ -365,7 +371,6 @@ watch(
   () => {
     readinessRequest?.abort()
     readinessRequest = undefined
-    readinessByRun.value = new Map()
     baseComplete.value = false
     serverFilterActive.value = false
     invalidateQueryCache('course-')
@@ -767,6 +772,81 @@ function onQuickArchive(id: string, archive: boolean) {
   openBulkArchive(archive ? 'archive' : 'restore')
 }
 
+async function exportBulkJson(targets: readonly CourseSummary[]) {
+  if (!portal || !session.value || bulkBusy.value || !targets.length) return
+  bulkAbort?.abort()
+  const controller = new AbortController()
+  bulkAbort = controller
+  bulkBusy.value = true
+  bulkNotice.value = undefined
+  const exchangeCtx = {
+    client: portal,
+    session: session.value,
+    permissions: permissions.value,
+    signal: controller.signal,
+    config,
+  }
+  try {
+    if (targets.length === 1 && targets[0]) {
+      const { output, filename } = await portableExport(exchangeCtx, {
+        kind: 'run',
+        id: targets[0].id,
+        materials: false,
+        budget: false,
+        assignee: false,
+      })
+      if (controller.signal.aborted) return
+      saveJson(output, filename)
+      bulkNotice.value = { tone: 'success', message: 'Kurs als JSON exportiert.' }
+      return
+    }
+    const items: unknown[] = []
+    let failed = 0
+    for (const row of targets) {
+      if (controller.signal.aborted) return
+      try {
+        const { output } = await portableExport(exchangeCtx, {
+          kind: 'run',
+          id: row.id,
+          materials: false,
+          budget: false,
+          assignee: false,
+        })
+        items.push(output)
+      } catch {
+        failed++
+      }
+    }
+    if (controller.signal.aborted) return
+    if (!items.length) {
+      bulkNotice.value = { tone: 'destructive', message: 'JSON-Export fehlgeschlagen.' }
+      return
+    }
+    saveJson(
+      { format: 'luminovia-course-runs-bundle-v1', exported_at: new Date().toISOString(), items },
+      'luminovia-kurse-auswahl.json',
+    )
+    bulkNotice.value = {
+      tone: failed ? 'warning' : 'success',
+      message: failed
+        ? `${items.length} Kurse als JSON exportiert, ${failed} fehlgeschlagen.`
+        : `${items.length} Kurse als JSON exportiert.`,
+    }
+  } catch {
+    if (!controller.signal.aborted) {
+      bulkNotice.value = {
+        tone: 'destructive',
+        message: 'JSON-Export fehlgeschlagen (ggf. Paketgröße überschritten).',
+      }
+    }
+  } finally {
+    if (bulkAbort === controller) {
+      bulkAbort = undefined
+      bulkBusy.value = false
+    }
+  }
+}
+
 async function executeBulkDelete() {
   if (!portal || !session.value || !canConfirmBulkDelete.value) return
   bulkAbort?.abort()
@@ -877,6 +957,7 @@ async function executeBulkDelete() {
       (publish) => publishCourseRuns(publish ? selectedPublishableRows : selectedUnpublishableRows, publish)
     "
     @request-bulk-duplicate="duplicateCourseRuns(selectedRows)"
+    @request-bulk-json-export="exportBulkJson(selectedRows)"
     @request-bulk-delete-preview="openBulkDeletePreview"
     @quick-duplicate="onQuickDuplicate"
     @quick-publish="onQuickPublish"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -19,11 +19,12 @@ import PageHeader from '~/components/atoms/PageHeader.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AdminOverviewNav from '~/components/molecules/AdminOverviewNav.vue'
-import AcademyCreate from '~/components/organisms/AcademyCreate.vue'
 import AdminOverviewDirectory from '~/components/organisms/AdminOverviewDirectory.vue'
-import AcademyGrants from '~/components/templates/AcademyGrants.vue'
 import AcademyLicence from '~/components/templates/AcademyLicence.vue'
-import AcademyBranding from '~/components/templates/AcademyBranding.vue'
+
+const AcademyCreate = defineAsyncComponent(() => import('~/components/organisms/AcademyCreate.vue'))
+const AcademyGrants = defineAsyncComponent(() => import('~/components/templates/AcademyGrants.vue'))
+const AcademyBranding = defineAsyncComponent(() => import('~/components/templates/AcademyBranding.vue'))
 
 const { directory, status, reload } = useAcademyAuthority()
 const { capabilities } = useInstallation()

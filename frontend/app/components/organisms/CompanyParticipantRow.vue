@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
-import { BookPlus, Check, GraduationCap, Hash, Trash2, UserRoundCog } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { BookPlus, Check, Copy, GraduationCap, Hash, Trash2, UserRoundCog } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -35,6 +35,24 @@ const classChoice = ref(props.participant.class_id ?? '')
 const referenceInput = ref(props.participant.company_reference ?? '')
 const courseSearch = ref('')
 const selectedRuns = shallowRef<string[]>([])
+const copiedId = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copyTimer))
+
+async function copyUserId() {
+  const value = props.participant.luminovia_user_id
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+    copiedId.value = true
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      copiedId.value = false
+    }, 2000)
+  } catch {
+    copiedId.value = false
+  }
+}
 
 watch(
   () => [props.participant.class_id, props.participant.company_reference, props.participant.version],
@@ -87,6 +105,18 @@ function formatStart(value: string | null, timeZone: string) {
         <strong class="font-semibold">{{ participant.display_name }}</strong>
         <div class="flex flex-wrap items-center gap-1.5">
           <Badge variant="outline" class="tabular-nums">{{ participant.luminovia_user_id }}</Badge>
+          <Button
+            v-if="participant.luminovia_user_id"
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            shape="pill"
+            aria-label="Benutzer-ID kopieren"
+            @click="copyUserId"
+          >
+            <Check v-if="copiedId" class="size-3.5" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+          </Button>
           <Badge v-if="participant.class_name" variant="secondary">
             <GraduationCap class="size-3.5" aria-hidden="true" />
             {{ participant.class_name }}

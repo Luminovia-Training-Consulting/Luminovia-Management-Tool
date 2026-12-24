@@ -13,6 +13,7 @@ export type {
   InvoiceSnapshotEntry,
   InvoiceSnapshotLastEntry,
   InvoiceSnapshotRow,
+  LearningAnalyticsReportInput,
   PlatformRateUnit,
   PlatformSplit,
   PlatformSplitBudget,

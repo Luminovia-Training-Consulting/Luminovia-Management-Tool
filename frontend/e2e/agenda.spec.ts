@@ -159,6 +159,7 @@ test('private appointment, course detail and calendar round trip', async ({ page
   })
   await signIn(page, undefined, true)
   await page.getByRole('link', { name: 'Zum Kalender' }).click()
+  await expect(page).toHaveURL(/\/calendar(?:$|\?)/)
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
   await click('Privater Termin')
   await page.getByLabel('Titel', { exact: true }).fill('Vorbereitung')
@@ -201,6 +202,7 @@ test('private appointment, course detail and calendar round trip', async ({ page
   expect(materialReads).toBe(3)
   await page.getByRole('tab', { name: /Termine/ }).click()
   await page.getByRole('link', { name: /Im Kalender anzeigen/ }).click()
+  await expect(page).toHaveURL(/\/calendar(?:$|\?)/)
   await expect(page.getByRole('button', { name: 'Kursfilter entfernen' })).toBeVisible()
   await expect(page.getByLabel('Startdatum auswählen')).toHaveValue('2030-07-08')
   await page.getByRole('searchbox').fill('Beispielperson')
@@ -211,9 +213,9 @@ test('private appointment, course detail and calendar round trip', async ({ page
   await click('2030-07-09 · 0 Termine')
   await expect(page.getByText('Keine passenden Termine an diesem Tag.')).toBeVisible()
   await click('2030-07-08 · 1 Termin')
-  await expect(page.getByRole('link', { name: /Planungsseminar/ })).toBeVisible()
   // Exactly one appointment on the day opens its detail with a link to the course.
   const courseLink = page.getByRole('link', { name: 'Zum Kurs', exact: true })
+  await expect(courseLink).toBeVisible()
   await expect(courseLink).toHaveAttribute('href', /\/courses\?run=.*view=course/)
   const dialog = page.getByRole('dialog')
   if (await dialog.isVisible()) {

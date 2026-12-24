@@ -4,6 +4,7 @@ import { authenticatorAvailable, type SettingsContext } from '~/lib/account-sett
 import { assertCurrent, enrollAuthenticator } from '~/lib/portal-setup'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import AuthenticatorSetup from '~/components/molecules/AuthenticatorSetup.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
@@ -13,6 +14,7 @@ const { verifyOptional } = usePortalAuth()
 const allowed = ref(false),
   busy = ref(false),
   message = ref(''),
+  messageTone = ref<'success' | 'destructive'>('success'),
   code = ref(''),
   factor = ref(''),
   confirmRemove = ref('')
@@ -52,8 +54,10 @@ async function removeFactor(id: string) {
     if (result.error) throw result.error
     await loadFactors()
     confirmRemove.value = ''
+    messageTone.value = 'success'
     message.value = 'Authenticator-Gerät entfernt.'
   } catch {
+    messageTone.value = 'destructive'
     message.value = 'Entfernen fehlgeschlagen. Prüfe deinen Zugriff und versuche es erneut.'
   } finally {
     busy.value = false
@@ -74,9 +78,11 @@ async function run() {
       await verifyOptional(ctx.session, factor.value, code.value)
       enrollment.value = undefined
       await loadFactors()
+      messageTone.value = 'success'
       message.value = 'Authenticator bestätigt.'
     }
   } catch {
+    messageTone.value = 'destructive'
     message.value = 'Bestätigung fehlgeschlagen. Prüfe deinen Zugriff und den aktuellen Code.'
   } finally {
     code.value = ''
@@ -119,7 +125,7 @@ async function run() {
     <AuthenticatorSetup v-if="enrollment" :enrollment="enrollment" />
     <form class="grid gap-3" @submit.prevent="run">
       <label v-if="devices.length > 1" class="grid gap-1"
-        >Gerät<Select v-model="factor" :disabled="busy" @change="code = ''"
+        >Gerät<Select v-model="factor" :disabled="busy" @update:model-value="code = ''"
           ><option v-for="device in devices" :key="device.id" :value="device.id">
             {{ device.label }}
           </option></Select
@@ -139,6 +145,6 @@ async function run() {
         factor ? 'Code prüfen' : 'Authenticator verbinden'
       }}</Button>
     </form>
-    <p v-if="message" role="status">{{ message }}</p>
+    <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
   </Card>
 </template>

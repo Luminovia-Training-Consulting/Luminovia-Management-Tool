@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { Download } from 'lucide-vue-next'
 import { useRuntimeConfig } from '#app'
-import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ContractUpload from '~/components/molecules/ContractUpload.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
+import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import {
   companyContracts,
   reviewContract,
@@ -42,6 +46,101 @@ const notice = ref('')
 const revision = ref(0)
 const editing = shallowRef<CompanyContract>()
 const expiry = ref('')
+const search = ref('')
+const statusFilter = ref<'all' | 'active' | 'expired' | 'pending'>('all')
+const selectedIds = shallowRef<string[]>([])
+const bulkDialog = ref<'approve' | 'revoke' | null>(null)
+const bulkExpiry = ref('')
+
+const statusItems = computed<ToggleGroupChoice[]>(() => {
+  const all = rows.value
+  return [
+    { value: 'all', label: `Alle (${all.length})` },
+    { value: 'active', label: `Aktiv (${all.filter((r) => r.active).length})` },
+    { value: 'expired', label: `Abgelaufen (${all.filter((r) => !r.active && r.approved).length})` },
+    {
+      value: 'pending',
+      label: `Nicht freigegeben (${all.filter((r) => !r.active && !r.approved).length})`,
+    },
+  ]
+})
+
+const filteredRows = computed(() => {
+  const term = search.value.trim().toLocaleLowerCase('de')
+  return rows.value.filter((row) => {
+    if (statusFilter.value === 'active' && !row.active) return false
+    if (statusFilter.value === 'expired' && (row.active || !row.approved)) return false
+    if (statusFilter.value === 'pending' && (row.active || row.approved)) return false
+    if (!term) return true
+    return [row.file_name, row.valid_until ?? ''].some((val) => val.toLocaleLowerCase('de').includes(term))
+  })
+})
+
+watch([search, statusFilter], () => {
+  const allowed = new Set(filteredRows.value.map((row) => row.id))
+  const pruned = selectedIds.value.filter((id) => allowed.has(id))
+  if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
+})
+
+function onStatusFilterChange(value: unknown) {
+  if (value === 'all' || value === 'active' || value === 'expired' || value === 'pending') {
+    statusFilter.value = value
+  }
+}
+
+function toggleSelect(id: string, checked: boolean) {
+  if (checked) {
+    if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
+  } else {
+    selectedIds.value = selectedIds.value.filter((item) => item !== id)
+  }
+}
+
+function selectAllVisible() {
+  selectedIds.value = filteredRows.value.map((row) => row.id)
+}
+
+function clearSelection() {
+  selectedIds.value = []
+}
+
+function openBulkDialog(mode: 'approve' | 'revoke') {
+  bulkExpiry.value = ''
+  bulkDialog.value = mode
+}
+
+function runBulkDecision() {
+  const mode = bulkDialog.value
+  bulkDialog.value = null
+  if (!mode || !review.value || !selectedIds.value.length) return
+  const approved = mode === 'approve'
+  const idSet = new Set(selectedIds.value)
+  const targets = filteredRows.value.filter((row) => idSet.has(row.id))
+  if (!targets.length) return
+  const until = approved ? bulkExpiry.value : ''
+  void run(async () => {
+    let ok = 0
+    let failedCount = 0
+    for (const item of targets) {
+      if (ctx.signal.aborted) return
+      try {
+        await reviewContract(ctx, props.company, item, approved, until)
+        ok++
+      } catch {
+        failedCount++
+      }
+    }
+    selectedIds.value = []
+    await load(true)
+    if (failedCount) {
+      error.value = `${failedCount} Vertrag/Verträge konnten nicht aktualisiert werden.`
+    }
+    if (ok) {
+      notice.value = approved ? `${ok} Vertrag/Verträge freigegeben.` : `${ok} Freigabe(n) aufgehoben.`
+    }
+  })
+}
+
 function formatDate(value: string) {
   const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T00:00:00Z' : value
   const time = Date.parse(iso)
@@ -55,6 +154,7 @@ async function load(reset = false) {
     more.value = false
     review.value = !!props.management && managerContracts(ctx)
     editing.value = undefined
+    selectedIds.value = []
   }
   const page = await companyContracts(ctx, props.company.id, rows.value.at(-1))
   if (ctx.signal.aborted) return
@@ -82,7 +182,10 @@ async function run(action: () => Promise<void>) {
 function toggle() {
   open.value = !open.value
   if (open.value) void run(() => load(true))
-  else rows.value = []
+  else {
+    rows.value = []
+    selectedIds.value = []
+  }
 }
 function upload(file: File, request: string) {
   if (props.company.archived_at || !loaded.value || (props.management && !managerContracts(ctx))) return
@@ -131,7 +234,11 @@ function download(row: CompanyContract) {
   )
 }
 function exportContractsCsv() {
-  if (!rows.value.length) return
+  const idSet = new Set(selectedIds.value)
+  const targets = selectedIds.value.length
+    ? filteredRows.value.filter((row) => idSet.has(row.id))
+    : filteredRows.value
+  if (!targets.length) return
   downloadCsv(
     `rahmenvertraege-${
       props.company.name
@@ -140,7 +247,7 @@ function exportContractsCsv() {
         .replace(/^-|-$/g, '') || 'unternehmen'
     }.csv`,
     ['Datei', 'Status', 'Freigegeben', 'Gültig bis'],
-    rows.value.map((row) => [
+    targets.map((row) => [
       row.file_name,
       row.active ? 'Aktiv' : row.approved ? 'Abgelaufen' : 'Nicht freigegeben',
       row.approved ? 'Ja' : 'Nein',
@@ -161,13 +268,14 @@ onMounted(() => {
       <Button
         class="justify-self-start whitespace-normal wrap-anywhere"
         variant="outline"
+        shape="pill"
         :disabled="busy"
         :aria-expanded="open"
         @click="toggle"
         >{{ management ? 'Rahmenverträge' : company.name }}</Button
       >
       <Button
-        v-if="open && rows.length"
+        v-if="open && filteredRows.length"
         variant="outline"
         size="sm"
         shape="pill"
@@ -182,7 +290,7 @@ onMounted(() => {
       <h3 class="font-semibold">{{ management ? 'Rahmenverträge' : company.name }}</h3>
       <div class="flex flex-wrap items-center gap-2">
         <Button
-          v-if="open && rows.length"
+          v-if="open && filteredRows.length"
           variant="outline"
           size="sm"
           shape="pill"
@@ -192,7 +300,7 @@ onMounted(() => {
           <Download class="size-4" aria-hidden="true" />
           CSV exportieren
         </Button>
-        <Button variant="outline" size="sm" :disabled="busy" @click="run(() => load(true))">
+        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="run(() => load(true))">
           Liste aktualisieren
         </Button>
       </div>
@@ -203,17 +311,91 @@ onMounted(() => {
       <AsyncState v-if="busy && !loaded" state="loading" />
       <template v-if="loaded">
         <ContractUpload v-if="!company.archived_at" :key="revision" :busy="busy" @upload="upload" />
+        <div v-if="rows.length" class="flex flex-wrap items-center gap-2">
+          <SearchField
+            v-model="search"
+            class="w-full sm:min-w-48 sm:flex-1"
+            label="Verträge durchsuchen"
+            placeholder="Dateiname oder Ablaufdatum"
+          />
+          <ToggleGroup
+            :model-value="statusFilter"
+            :items="statusItems"
+            label="Vertragsstatus filtern"
+            :disabled="busy"
+            @update:model-value="onStatusFilterChange"
+          />
+        </div>
+        <div
+          v-if="review && !company.archived_at && filteredRows.length"
+          class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+        >
+          <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
+          <Button
+            size="sm"
+            variant="outline"
+            shape="pill"
+            :disabled="busy || selectedIds.length === filteredRows.length"
+            @click="selectAllVisible"
+          >
+            Alle auswählen
+          </Button>
+          <Button
+            v-if="selectedIds.length"
+            size="sm"
+            variant="ghost"
+            shape="pill"
+            :disabled="busy"
+            @click="clearSelection"
+          >
+            Auswahl aufheben
+          </Button>
+          <template v-if="selectedIds.length">
+            <Button
+              size="sm"
+              variant="outline"
+              shape="pill"
+              :disabled="busy"
+              @click="openBulkDialog('approve')"
+            >
+              Freigeben
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              shape="pill"
+              :disabled="busy"
+              @click="openBulkDialog('revoke')"
+            >
+              Freigabe aufheben
+            </Button>
+          </template>
+        </div>
         <AsyncState v-if="!rows.length" state="empty" message="Keine Vertragsdateien hinterlegt." />
+        <AsyncState
+          v-else-if="!filteredRows.length"
+          state="empty"
+          message="Keine Verträge für diesen Filter gefunden."
+        />
         <article
-          v-for="row in rows"
+          v-for="row in filteredRows"
           :key="row.id"
           class="list-row-virtual grid min-w-0 gap-2 border-t border-hairline pt-3"
         >
           <div class="flex flex-wrap items-center gap-2">
+            <Checkbox
+              v-if="review && !company.archived_at"
+              :model-value="selectedIds.includes(row.id)"
+              :disabled="busy"
+              :aria-label="'Vertrag auswählen: ' + row.file_name"
+              class="shrink-0"
+              @update:model-value="toggleSelect(row.id, Boolean($event))"
+            />
             <Button
               class="justify-self-start whitespace-normal wrap-anywhere"
               variant="outline"
               size="sm"
+              shape="pill"
               :disabled="busy"
               @click="download(row)"
               >{{ row.file_name }}</Button
@@ -230,6 +412,7 @@ onMounted(() => {
               v-if="editing?.id !== row.id"
               variant="ghost"
               size="sm"
+              shape="pill"
               class="justify-self-start"
               :disabled="busy"
               @click="edit(row)"
@@ -241,16 +424,25 @@ onMounted(() => {
                 <Input v-model="expiry" type="date" :disabled="busy" />
               </label>
               <div class="flex flex-wrap gap-2">
-                <Button size="sm" :disabled="busy" @click="decide(true)">Freigabe speichern</Button>
+                <Button size="sm" shape="pill" :disabled="busy" @click="decide(true)"
+                  >Freigabe speichern</Button
+                >
                 <Button
                   v-if="row.approved"
                   size="sm"
+                  shape="pill"
                   variant="destructive"
                   :disabled="busy"
                   @click="decide(false)"
                   >Freigabe aufheben</Button
                 >
-                <Button size="sm" variant="outline" :disabled="busy" @click="editing = undefined">
+                <Button
+                  size="sm"
+                  shape="pill"
+                  variant="outline"
+                  :disabled="busy"
+                  @click="editing = undefined"
+                >
                   Abbrechen
                 </Button>
               </div>
@@ -260,5 +452,35 @@ onMounted(() => {
         <InfiniteSentinel v-if="more && !busy && !error" @visible="run(() => load())" />
       </template>
     </template>
+    <Dialog
+      v-if="bulkDialog"
+      :open="!!bulkDialog"
+      :title="bulkDialog === 'approve' ? 'Ausgewählte Verträge freigeben' : 'Freigaben für Auswahl aufheben'"
+      :description="`${selectedIds.length} ausgewählte Verträge für ${company.name}.`"
+      @update:open="!$event && !busy && (bulkDialog = null)"
+    >
+      <div class="grid gap-3 text-sm">
+        <label v-if="bulkDialog === 'approve'" class="grid gap-1">
+          <span class="font-medium">Gemeinsames Ablaufdatum (optional)</span>
+          <Input v-model="bulkExpiry" type="date" :disabled="busy" />
+        </label>
+        <p v-else class="text-muted-foreground">Die Freigabe der ausgewählten Verträge wird aufgehoben.</p>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy" @click="bulkDialog = null">
+            Abbrechen
+          </Button>
+          <Button
+            :variant="bulkDialog === 'approve' ? 'default' : 'destructive'"
+            shape="pill"
+            :disabled="busy"
+            @click="runBulkDecision"
+          >
+            {{ bulkDialog === 'approve' ? 'Freigeben bestätigen' : 'Aufheben bestätigen' }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
   </section>
 </template>

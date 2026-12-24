@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { Download } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { Check, Copy, Download } from 'lucide-vue-next'
 import { downloadCsv } from '~/lib/csv-export'
 import {
   isBlockConflict,
@@ -39,6 +39,9 @@ const roster = shallowRef<Roster>(),
   list = shallowRef<Restrictions>()
 const selected = shallowRef<CompanyLecturerBlock>(),
   candidate = ref(''),
+  poolSearch = ref(''),
+  selectedMemberIds = shallowRef<string[]>([]),
+  confirmBulkRemovePool = ref(false),
   search = ref(''),
   applied = ref(''),
   statusFilter = ref<'all' | 'allowed' | 'blocked' | 'pool'>('all'),
@@ -47,7 +50,74 @@ const selected = shallowRef<CompanyLecturerBlock>(),
 const pending = ref(''),
   busy = ref(false),
   notice = ref(''),
-  noticeTone = ref<'info' | 'success' | 'destructive'>('info')
+  noticeTone = ref<'info' | 'success' | 'destructive'>('info'),
+  copiedKey = ref('')
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copyTimer))
+
+async function copyLecturerId(key: string, id: string) {
+  if (!id) return
+  try {
+    await navigator.clipboard.writeText(id)
+    copiedKey.value = key
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      if (copiedKey.value === key) copiedKey.value = ''
+    }, 2000)
+  } catch {
+    copiedKey.value = ''
+  }
+}
+
+const filteredMembers = computed(() => {
+  const rows = roster.value?.members ?? []
+  const term = poolSearch.value.trim().toLocaleLowerCase('de')
+  if (!term) return rows
+  return rows.filter(
+    (row) => row.display_name.toLocaleLowerCase('de').includes(term) || row.id.toLowerCase().includes(term),
+  )
+})
+const filteredCandidates = computed(() => {
+  const rows = roster.value?.candidates ?? []
+  const term = poolSearch.value.trim().toLocaleLowerCase('de')
+  if (!term) return rows
+  return rows.filter(
+    (row) =>
+      row.id === candidate.value ||
+      row.display_name.toLocaleLowerCase('de').includes(term) ||
+      row.id.toLowerCase().includes(term),
+  )
+})
+watch(poolSearch, () => {
+  const allowed = new Set(filteredMembers.value.map((row) => row.id))
+  const pruned = selectedMemberIds.value.filter((id) => allowed.has(id))
+  if (pruned.length !== selectedMemberIds.value.length) selectedMemberIds.value = pruned
+})
+function toggleMemberSelect(id: string, checked: boolean) {
+  if (checked) {
+    if (!selectedMemberIds.value.includes(id)) selectedMemberIds.value = [...selectedMemberIds.value, id]
+  } else {
+    selectedMemberIds.value = selectedMemberIds.value.filter((item) => item !== id)
+  }
+}
+function selectAllMembers() {
+  selectedMemberIds.value = filteredMembers.value.map((row) => row.id)
+}
+function clearMemberSelection() {
+  selectedMemberIds.value = []
+}
+function exportPoolCsv() {
+  const idSet = new Set(selectedMemberIds.value)
+  const targets = selectedMemberIds.value.length
+    ? filteredMembers.value.filter((row) => idSet.has(row.id))
+    : filteredMembers.value
+  if (!targets.length) return
+  downloadCsv(
+    `luminovia-dozentenpool-${props.company.id.slice(0, 8)}.csv`,
+    ['Unternehmen', 'Lehrkraft', 'Lehrkraft-ID'],
+    targets.map((row) => [props.company.name, row.display_name, row.id]),
+  )
+}
 const memberIds = computed(() => new Set((roster.value?.members ?? []).map((row) => row.id)))
 const blockedCount = computed(() => list.value?.rows.filter((row) => row.blocked).length ?? 0)
 const allowedCount = computed(() => list.value?.rows.filter((row) => !row.blocked).length ?? 0)
@@ -79,11 +149,15 @@ const visibleRows = computed(() => {
   })
 })
 function exportBlocksCsv() {
-  if (!visibleRows.value.length) return
+  const idSet = new Set(selectedIds.value)
+  const targets = selectedIds.value.length
+    ? visibleRows.value.filter((row) => idSet.has(row.lecturer_id))
+    : visibleRows.value
+  if (!targets.length) return
   downloadCsv(
     `luminovia-dozentensperren-${props.company.id.slice(0, 8)}.csv`,
     ['Unternehmen', 'Lehrkraft', 'Status', 'Im Pool', 'Lehrkraft-ID'],
-    visibleRows.value.map((row) => [
+    targets.map((row) => [
       props.company.name,
       row.display_name,
       row.blocked ? 'Gesperrt' : 'Freigegeben',
@@ -141,6 +215,7 @@ async function request(action: () => Promise<void>, mutation = false, onConflict
 }
 async function loadRoster() {
   roster.value = await readRoster(ctx, props.company)
+  selectedMemberIds.value = []
 }
 async function loadList(preserveApplied = false) {
   if (!preserveApplied) applied.value = search.value
@@ -160,6 +235,46 @@ function assign(id: string, remove: boolean) {
     await changeRoster(ctx, props.company, previous, id, remove)
     await reloadBoth()
   }, true)
+}
+async function runBulkRemovePool() {
+  confirmBulkRemovePool.value = false
+  const previous = roster.value
+  if (!previous || busy.value || !selectedMemberIds.value.length) return
+  const idSet = new Set(selectedMemberIds.value)
+  const targets = previous.members.filter((row) => idSet.has(row.id))
+  if (!targets.length) return
+  busy.value = true
+  notice.value = ''
+  let ok = 0
+  let failed = 0
+  try {
+    for (const member of targets) {
+      if (ctx.signal.aborted) return
+      try {
+        await changeRoster(ctx, props.company, previous, member.id, true)
+        ok++
+      } catch {
+        failed++
+      }
+    }
+    if (ctx.signal.aborted) return
+    await reloadBoth()
+    if (ok && !failed) {
+      notice.value = `${ok} Lehrkraft/Lehrkräfte aus dem Pool entfernt.`
+      noticeTone.value = 'success'
+    } else if (ok && failed) {
+      notice.value = `${ok} entfernt, ${failed} konnten nicht entfernt werden. Liste wurde aktualisiert.`
+      noticeTone.value = 'info'
+    } else {
+      notice.value = `${failed} Zuordnung(en) konnten nicht aufgehoben werden.`
+      noticeTone.value = 'destructive'
+    }
+  } finally {
+    if (!ctx.signal.aborted) {
+      busy.value = false
+      selectedMemberIds.value = []
+    }
+  }
 }
 function toggle(entry: CompanyLecturerBlock) {
   const previous = list.value
@@ -252,21 +367,100 @@ onMounted(() => {
     <div class="grid min-w-0 gap-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-display font-semibold">Lehrkräfte</h3>
-        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="request(loadRoster)">{{
-          roster ? 'Liste aktualisieren' : 'Lehrkräfte anzeigen'
-        }}</Button>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            v-if="roster && filteredMembers.length"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy"
+            @click="exportPoolCsv"
+          >
+            <Download class="size-3.5" aria-hidden="true" />
+            CSV exportieren
+          </Button>
+          <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="request(loadRoster)">{{
+            roster ? 'Liste aktualisieren' : 'Lehrkräfte anzeigen'
+          }}</Button>
+        </div>
       </div>
       <template v-if="roster">
+        <SearchField
+          v-if="roster.members.length || roster.candidates.length"
+          v-model="poolSearch"
+          label="Pool und Kandidaten durchsuchen"
+          placeholder="Name oder Lehrkraft-ID"
+          :disabled="busy"
+        />
+        <div
+          v-if="filteredMembers.length"
+          class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+          role="region"
+          aria-label="Sammelaktionen für Dozentenpool"
+        >
+          <span class="font-medium tabular-nums">{{ selectedMemberIds.length }} ausgewählt</span>
+          <Button
+            size="sm"
+            variant="outline"
+            shape="pill"
+            :disabled="busy || selectedMemberIds.length === filteredMembers.length"
+            @click="selectAllMembers"
+          >
+            Alle auswählen
+          </Button>
+          <Button
+            v-if="selectedMemberIds.length"
+            size="sm"
+            variant="ghost"
+            shape="pill"
+            :disabled="busy"
+            @click="clearMemberSelection"
+          >
+            Auswahl aufheben
+          </Button>
+          <Button
+            v-if="selectedMemberIds.length"
+            size="sm"
+            variant="destructive"
+            shape="pill"
+            :disabled="busy"
+            @click="confirmBulkRemovePool = true"
+          >
+            Auswahl entfernen ({{ selectedMemberIds.length }})
+          </Button>
+        </div>
         <AsyncState v-if="!roster.members.length" state="empty" message="Keine zugeordneten Lehrkräfte." />
+        <AsyncState
+          v-else-if="!filteredMembers.length"
+          state="empty"
+          message="Keine passenden Lehrkräfte im Pool."
+        />
         <ul v-else class="divide-y divide-hairline/80">
           <li
-            v-for="row in roster.members"
+            v-for="row in filteredMembers"
             :key="row.id"
             class="list-row-virtual flex flex-wrap items-center justify-between gap-2 py-2.5 wrap-anywhere"
           >
             <div class="flex flex-wrap items-center gap-2">
+              <Checkbox
+                :model-value="selectedMemberIds.includes(row.id)"
+                :disabled="busy"
+                :aria-label="'Pool-Lehrkraft auswählen: ' + row.display_name"
+                @update:model-value="toggleMemberSelect(row.id, Boolean($event))"
+              />
               <span class="font-medium">{{ row.display_name }}</span>
               <Badge variant="info">Im Pool</Badge>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                shape="pill"
+                aria-label="Lehrkraft-ID kopieren"
+                @click="copyLecturerId('pool:' + row.id, row.id)"
+              >
+                <Check v-if="copiedKey === 'pool:' + row.id" class="size-3.5" aria-hidden="true" />
+                <Copy v-else class="size-3.5" aria-hidden="true" />
+              </Button>
             </div>
             <div v-if="pending === row.id" class="flex flex-wrap items-center gap-2">
               <span class="text-xs text-muted-foreground">Zuordnung zu {{ company.name }} aufheben?</span>
@@ -293,7 +487,7 @@ onMounted(() => {
             <span>Lehrkraft auswählen</span>
             <Select v-model="candidate" :disabled="busy">
               <option value="">Bitte auswählen</option>
-              <option v-for="row in roster.candidates" :key="row.id" :value="row.id">
+              <option v-for="row in filteredCandidates" :key="row.id" :value="row.id">
                 {{ row.display_name }}
               </option>
             </Select>
@@ -429,6 +623,17 @@ onMounted(() => {
                   {{ row.blocked ? 'Gesperrt' : 'Freigegeben' }}
                 </Badge>
                 <Badge v-if="memberIds.has(row.lecturer_id)" variant="info">Im Pool</Badge>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  shape="pill"
+                  aria-label="Lehrkraft-ID kopieren"
+                  @click="copyLecturerId('blk:' + row.lecturer_id, row.lecturer_id)"
+                >
+                  <Check v-if="copiedKey === 'blk:' + row.lecturer_id" class="size-3.5" aria-hidden="true" />
+                  <Copy v-else class="size-3.5" aria-hidden="true" />
+                </Button>
               </div>
               <Button
                 v-if="list.can_write && selected !== row"
@@ -466,6 +671,27 @@ onMounted(() => {
       </template>
     </div>
     <Alert v-if="notice" :tone="noticeTone">{{ notice }}</Alert>
+    <Dialog
+      v-if="confirmBulkRemovePool"
+      :open="confirmBulkRemovePool"
+      title="Ausgewählte Lehrkräfte aus Pool entfernen"
+      :description="`${selectedMemberIds.length} ausgewählte Lehrkräfte aus ${company.name}.`"
+      @update:open="!$event && !busy && (confirmBulkRemovePool = false)"
+    >
+      <p class="text-sm text-muted-foreground">
+        Die Pool-Zuordnung der ausgewählten Lehrkräfte für {{ company.name }} wird aufgehoben.
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulkRemovePool = false">
+            Abbrechen
+          </Button>
+          <Button variant="destructive" shape="pill" :disabled="busy" @click="runBulkRemovePool">
+            Entfernen bestätigen
+          </Button>
+        </div>
+      </template>
+    </Dialog>
     <Dialog
       v-if="confirmBulk"
       :open="!!confirmBulk"

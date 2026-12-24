@@ -465,10 +465,9 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
               <Button
                 v-if="overview.installation.installed_release"
                 type="button"
-                size="icon"
+                size="icon-sm"
                 variant="ghost"
                 shape="pill"
-                class="size-6"
                 aria-label="Installiertes Release kopieren"
                 @click="copyField('installed', overview.installation.installed_release)"
               >
@@ -486,10 +485,9 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
               <Button
                 v-if="overview.installation.licensed_release"
                 type="button"
-                size="icon"
+                size="icon-sm"
                 variant="ghost"
                 shape="pill"
-                class="size-6"
                 aria-label="Lizenziertes Release kopieren"
                 @click="copyField('licensed', overview.installation.licensed_release)"
               >
@@ -510,10 +508,10 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
               <span>{{ overview.runtime_guidance.updater_unit }}</span>
               <Button
                 type="button"
-                size="icon"
+                size="icon-sm"
                 variant="ghost"
                 shape="pill"
-                class="size-6 shrink-0"
+                class="shrink-0"
                 aria-label="Updater-Dienst kopieren"
                 @click="copyField('updater', overview.runtime_guidance.updater_unit)"
               >

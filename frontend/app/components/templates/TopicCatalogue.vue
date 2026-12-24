@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download } from 'lucide-vue-next'
+import { Download, FileJson, UserPlus, X } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -23,6 +23,7 @@ import { scopedRpc } from '~/lib/scoped-rpc'
 import {
   catalogue,
   archiveTopic,
+  exportTopics,
   saveTopic,
   topicLabels,
   topicError,
@@ -39,7 +40,7 @@ const TopicLecturerAssign = defineAsyncComponent(
 const TopicTransfer = defineAsyncComponent(() => import('./TopicTransfer.vue'))
 
 const props = defineProps<{ ctx: AdminContext }>()
-const assigning = shallowRef<TaxonomyTopic>()
+const assigningTopics = shallowRef<readonly TaxonomyTopic[]>([])
 const canAssign = computed(
   () =>
     props.ctx.permissions.includes('users.manage') &&
@@ -62,6 +63,9 @@ void deletionAccess(props.ctx)
 const manage = computed(() => props.ctx.permissions.includes('taxonomy.manage'))
 const search = ref(''),
   kind = ref(''),
+  hierarchy = ref<'all' | 'root' | 'child'>('all'),
+  usage = ref<'all' | 'used' | 'unused'>('all'),
+  sortBy = ref<'name-asc' | 'name-desc' | 'kind' | 'courses' | 'status'>('name-asc'),
   archived = ref(false),
   retry = ref(0),
   limit = ref(30)
@@ -70,6 +74,7 @@ const baseArchived = ref<boolean | null>(null)
 const baseComplete = ref(false)
 const items = shallowRef<TaxonomyTopic[]>([])
 const state = ref<'loading' | 'unavailable' | 'denied' | 'ready'>('loading')
+const refreshing = ref(false)
 const parents = shallowRef<Awaited<ReturnType<typeof readTopics>>>([])
 const selected = shallowRef<TaxonomyTopic>(),
   draft = ref(topicDraft()),
@@ -79,12 +84,118 @@ const selected = shallowRef<TaxonomyTopic>(),
   notice = ref(''),
   warning = ref('')
 const selectedIds = shallowRef<string[]>([])
+const lastSelectedId = ref('')
+let nextShiftKey = false
 const confirmBulk = ref<'archive' | 'restore' | null>(null)
+
+const parentNames = computed(() => {
+  const map = new Map<string, string>()
+  for (const row of baseItems.value) map.set(row.id, row.label_de)
+  for (const row of items.value) map.set(row.id, row.label_de)
+  for (const row of parents.value) map.set(row.id, row.label_de)
+  return map
+})
+
+function parentLabel(parentId: string | null): string {
+  if (!parentId) return ''
+  return parentNames.value.get(parentId) ?? 'Übergeordnetes Thema'
+}
+
+const displayedItems = computed(() => {
+  const filtered = items.value.filter((row) => {
+    if (hierarchy.value === 'root' && row.parent_id) return false
+    if (hierarchy.value === 'child' && !row.parent_id) return false
+    if (usage.value === 'used' && !row.related_courses.length) return false
+    if (usage.value === 'unused' && row.related_courses.length > 0) return false
+    return true
+  })
+  const sorted = [...filtered]
+  sorted.sort((a, b) => {
+    if (sortBy.value === 'name-desc') return b.label_de.localeCompare(a.label_de, 'de')
+    if (sortBy.value === 'kind')
+      return (
+        topicLabels[a.kind].localeCompare(topicLabels[b.kind], 'de') ||
+        a.label_de.localeCompare(b.label_de, 'de')
+      )
+    if (sortBy.value === 'courses')
+      return b.related_courses.length - a.related_courses.length || a.label_de.localeCompare(b.label_de, 'de')
+    if (sortBy.value === 'status') {
+      const aArch = a.archived_at ? 1 : 0
+      const bArch = b.archived_at ? 1 : 0
+      return aArch - bArch || a.label_de.localeCompare(b.label_de, 'de')
+    }
+    return a.label_de.localeCompare(b.label_de, 'de')
+  })
+  return sorted
+})
+
+const selectedTopics = computed(() => {
+  const idSet = new Set(selectedIds.value)
+  return displayedItems.value.filter((row) => idSet.has(row.id))
+})
+const selectedActiveItems = computed(() => selectedTopics.value.filter((row) => !row.archived_at))
+const selectedArchivedItems = computed(() => selectedTopics.value.filter((row) => Boolean(row.archived_at)))
+
+const activeFilters = computed(() => {
+  const pills: Array<{ key: string; label: string; clear: () => void }> = []
+  if (search.value.trim()) {
+    pills.push({ key: 'search', label: `Suche: ${search.value.trim()}`, clear: () => (search.value = '') })
+  }
+  if (kind.value) {
+    pills.push({
+      key: 'kind',
+      label: `Art: ${topicLabels[kind.value as keyof typeof topicLabels] ?? kind.value}`,
+      clear: () => (kind.value = ''),
+    })
+  }
+  if (hierarchy.value !== 'all') {
+    pills.push({
+      key: 'hierarchy',
+      label: hierarchy.value === 'root' ? 'Nur Hauptthemen' : 'Nur Unterthemen',
+      clear: () => (hierarchy.value = 'all'),
+    })
+  }
+  if (usage.value !== 'all') {
+    pills.push({
+      key: 'usage',
+      label: usage.value === 'used' ? 'Mit Kursen' : 'Ohne Kurse',
+      clear: () => (usage.value = 'all'),
+    })
+  }
+  if (sortBy.value !== 'name-asc') {
+    const labels: Record<string, string> = {
+      'name-desc': 'Name Z–A',
+      kind: 'Art',
+      courses: 'Meiste Kurse',
+      status: 'Status',
+    }
+    pills.push({
+      key: 'sort',
+      label: `Sortierung: ${labels[sortBy.value] ?? sortBy.value}`,
+      clear: () => (sortBy.value = 'name-asc'),
+    })
+  }
+  return pills
+})
+
+function resetAllFilters() {
+  search.value = ''
+  kind.value = ''
+  hierarchy.value = 'all'
+  usage.value = 'all'
+  sortBy.value = 'name-asc'
+  limit.value = 30
+}
+
+watch(displayedItems, (visible) => {
+  const ids = new Set(visible.map((row) => row.id))
+  const pruned = selectedIds.value.filter((id) => ids.has(id))
+  if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
+})
 
 function startBulkDelete() {
   if (!canDelete.value || !selectedIds.value.length || busy.value) return
-  const idSet = new Set(selectedIds.value)
-  const targets = items.value.filter((row) => idSet.has(row.id))
+  const targets = selectedTopics.value
   if (!targets.length) return
   notice.value = ''
   warning.value = ''
@@ -104,6 +215,7 @@ function finishDeleteQueue(finished: number) {
   if (finished > 0) {
     invalidateQueryCache('taxonomy:')
     selectedIds.value = []
+    lastSelectedId.value = ''
     notice.value = finished === 1 ? 'Thema endgültig gelöscht.' : `${finished} Themen endgültig gelöscht.`
     retry.value++
   }
@@ -137,6 +249,7 @@ function onTopicDeleted() {
   deleting.value = undefined
   invalidateQueryCache('taxonomy:')
   selectedIds.value = []
+  lastSelectedId.value = ''
   notice.value = 'Thema endgültig gelöscht.'
   retry.value++
 }
@@ -170,13 +283,17 @@ watch(
   (_, __, cleanup) => {
     const cancel = new AbortController()
     const ctx = { ...props.ctx, signal: AbortSignal.any([cancel.signal, props.ctx.signal]) }
-    baseItems.value = []
     baseComplete.value = false
     baseArchived.value = null
     selectedIds.value = []
-    state.value = 'loading'
-    items.value = []
+    lastSelectedId.value = ''
     limit.value = 30
+    const keepStale = items.value.length > 0
+    if (keepStale) {
+      refreshing.value = true
+    } else {
+      state.value = 'loading'
+    }
     void (async () => {
       try {
         const rows = await catalogue(ctx, search.value, kind.value, archived.value)
@@ -189,7 +306,16 @@ watch(
         items.value = rows
         state.value = 'ready'
       } catch (error) {
-        if (!ctx.signal.aborted) state.value = adminFailure(error)
+        if (!ctx.signal.aborted) {
+          if (keepStale) {
+            warning.value = 'Aktualisierung fehlgeschlagen. Bestehende Einträge bleiben sichtbar.'
+            state.value = 'ready'
+          } else {
+            state.value = adminFailure(error)
+          }
+        }
+      } finally {
+        if (!ctx.signal.aborted) refreshing.value = false
       }
     })()
     cleanup(() => cancel.abort())
@@ -200,6 +326,7 @@ watch(
 watch([search, kind], (_, __, cleanup) => {
   limit.value = 30
   selectedIds.value = []
+  lastSelectedId.value = ''
   if (baseComplete.value && baseArchived.value === archived.value) {
     items.value = filterLocally(baseItems.value, search.value, kind.value)
     state.value = 'ready'
@@ -207,8 +334,12 @@ watch([search, kind], (_, __, cleanup) => {
   }
   const cancel = new AbortController()
   const ctx = { ...props.ctx, signal: AbortSignal.any([cancel.signal, props.ctx.signal]) }
-  state.value = 'loading'
-  items.value = []
+  const keepStale = items.value.length > 0
+  if (keepStale) {
+    refreshing.value = true
+  } else {
+    state.value = 'loading'
+  }
   const timer = setTimeout(
     async () => {
       try {
@@ -222,7 +353,16 @@ watch([search, kind], (_, __, cleanup) => {
         items.value = rows
         state.value = 'ready'
       } catch (error) {
-        if (!ctx.signal.aborted) state.value = adminFailure(error)
+        if (!ctx.signal.aborted) {
+          if (keepStale) {
+            warning.value = 'Suche fehlgeschlagen. Bestehende Einträge bleiben sichtbar.'
+            state.value = 'ready'
+          } else {
+            state.value = adminFailure(error)
+          }
+        }
+      } finally {
+        if (!ctx.signal.aborted) refreshing.value = false
       }
     },
     search.value ? 240 : 0,
@@ -234,30 +374,64 @@ watch([search, kind], (_, __, cleanup) => {
 })
 
 function toggleSelect(id: string, checked: boolean) {
+  const useShift = nextShiftKey
+  nextShiftKey = false
+  if (useShift && lastSelectedId.value && lastSelectedId.value !== id) {
+    const ordered = displayedItems.value.map((item) => item.id)
+    const startIdx = ordered.indexOf(lastSelectedId.value)
+    const endIdx = ordered.indexOf(id)
+    if (startIdx >= 0 && endIdx >= 0) {
+      const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx]
+      const next = new Set(selectedIds.value)
+      for (let i = from; i <= to; i++) {
+        const rangeId = ordered[i]
+        if (!rangeId) continue
+        if (checked) next.add(rangeId)
+        else next.delete(rangeId)
+      }
+      selectedIds.value = [...next]
+      lastSelectedId.value = id
+      return
+    }
+  }
   if (checked) {
     if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
   } else {
     selectedIds.value = selectedIds.value.filter((item) => item !== id)
   }
+  lastSelectedId.value = id
 }
 
 function selectAllVisible() {
-  selectedIds.value = items.value.map((item) => item.id)
+  selectedIds.value = displayedItems.value.map((item) => item.id)
 }
 
 function clearSelection() {
   selectedIds.value = []
+  lastSelectedId.value = ''
 }
 
-function exportTopicsCsv() {
-  if (!items.value.length) return
+function exportTopicsCsv(selectedOnly = false) {
+  const source = selectedOnly ? selectedTopics.value : displayedItems.value
+  if (!source.length) return
   downloadCsv(
-    'luminovia-themen.csv',
-    ['Name (DE)', 'Name (EN)', 'Art', 'Aliasse', 'Status', 'Beschreibung (DE)'],
-    items.value.map((item) => [
+    selectedOnly ? 'luminovia-themen-auswahl.csv' : 'luminovia-themen.csv',
+    [
+      'Name (DE)',
+      'Name (EN)',
+      'Art',
+      'Übergeordnet',
+      'Verknüpfte Kurse',
+      'Aliasse',
+      'Status',
+      'Beschreibung (DE)',
+    ],
+    source.map((item) => [
       item.label_de,
       item.label_en,
       topicLabels[item.kind],
+      parentLabel(item.parent_id),
+      item.related_courses.map((course) => course.title).join(', '),
       item.aliases.join(', '),
       item.archived_at ? 'Archiviert' : 'Aktiv',
       item.description_de,
@@ -265,13 +439,26 @@ function exportTopicsCsv() {
   )
 }
 
+async function exportSelectedJson() {
+  if (!selectedTopics.value.length || busy.value) return
+  busy.value = true
+  warning.value = ''
+  try {
+    await exportTopics(props.ctx, selectedTopics.value, 0)
+    notice.value = `${selectedTopics.value.length} Eintrag/Einträge als JSON exportiert.`
+  } catch (e) {
+    warning.value = topicError(e)
+  } finally {
+    busy.value = false
+  }
+}
+
 async function runBulkArchive() {
   const mode = confirmBulk.value
   confirmBulk.value = null
   if (!mode || busy.value || !manage.value) return
   const wantArchived = mode === 'archive'
-  const idSet = new Set(selectedIds.value)
-  const targets = items.value.filter((row) => idSet.has(row.id) && Boolean(row.archived_at) !== wantArchived)
+  const targets = wantArchived ? selectedActiveItems.value : selectedArchivedItems.value
   if (!targets.length) {
     notice.value = wantArchived
       ? 'Keine aktiven Einträge ausgewählt.'
@@ -299,6 +486,7 @@ async function runBulkArchive() {
     }
     invalidateQueryCache('taxonomy:')
     selectedIds.value = []
+    lastSelectedId.value = ''
     notice.value = failed
       ? `${ok} Eintrag/Einträge geändert, ${failed} fehlgeschlagen.`
       : wantArchived
@@ -354,8 +542,8 @@ async function submit() {
           variant="outline"
           size="sm"
           shape="pill"
-          :disabled="busy || state !== 'ready' || !items.length"
-          @click="exportTopicsCsv"
+          :disabled="busy || state !== 'ready' || !displayedItems.length"
+          @click="exportTopicsCsv(false)"
         >
           <Download class="size-4" aria-hidden="true" />
           CSV exportieren
@@ -365,7 +553,7 @@ async function submit() {
         >
       </template>
     </PageHeader>
-    <div class="grid items-center gap-3 md:grid-cols-[1fr_12rem_auto]">
+    <div class="grid items-center gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto_auto]">
       <SearchField
         v-model="search"
         label="Katalog durchsuchen"
@@ -376,11 +564,53 @@ async function submit() {
         ><option value="">Alle Arten</option>
         <option v-for="(label, key) in topicLabels" :key="key" :value="key">{{ label }}</option></Select
       >
+      <Select v-model="hierarchy" aria-label="Ebene filtern">
+        <option value="all">Alle Ebenen</option>
+        <option value="root">Nur Hauptthemen</option>
+        <option value="child">Nur Unterthemen</option>
+      </Select>
+      <Select v-model="usage" aria-label="Verwendung filtern">
+        <option value="all">Alle Verwendungen</option>
+        <option value="used">Mit Kursen</option>
+        <option value="unused">Ohne Kurse</option>
+      </Select>
+      <Select v-model="sortBy" aria-label="Sortierung">
+        <option value="name-asc">Name (A–Z)</option>
+        <option value="name-desc">Name (Z–A)</option>
+        <option value="kind">Art</option>
+        <option value="courses">Meiste Kurse</option>
+        <option value="status">Status</option>
+      </Select>
       <Checkbox v-if="manage" v-model="archived">Mit Archiv</Checkbox>
     </div>
-    <TopicTransfer v-if="manage" :ctx="ctx" :items="items" @changed="retry++" />
+    <div v-if="activeFilters.length || refreshing" class="flex flex-wrap items-center gap-1.5">
+      <Button
+        v-for="pill in activeFilters"
+        :key="pill.key"
+        size="sm"
+        variant="secondary"
+        shape="pill"
+        class="h-7 gap-1 px-2.5 text-xs"
+        @click="pill.clear()"
+      >
+        {{ pill.label }}
+        <X class="size-3" aria-hidden="true" />
+      </Button>
+      <Button
+        v-if="activeFilters.length > 1"
+        size="sm"
+        variant="ghost"
+        shape="pill"
+        class="h-7 px-2.5 text-xs"
+        @click="resetAllFilters"
+      >
+        Filter zurücksetzen
+      </Button>
+      <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
+    </div>
+    <TopicTransfer v-if="manage" :ctx="ctx" :items="displayedItems" @changed="retry++" />
     <div
-      v-if="manage && state === 'ready' && items.length"
+      v-if="manage && state === 'ready' && displayedItems.length"
       class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
       role="region"
       aria-label="Sammelaktionen für Themen"
@@ -390,7 +620,7 @@ async function submit() {
         size="sm"
         variant="outline"
         shape="pill"
-        :disabled="busy || selectedIds.length === items.length"
+        :disabled="busy || selectedIds.length === displayedItems.length"
         @click="selectAllVisible"
       >
         Alle auswählen
@@ -406,18 +636,43 @@ async function submit() {
         Auswahl aufheben
       </Button>
       <template v-if="selectedIds.length">
-        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = 'archive'">
-          Archivieren
+        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="exportTopicsCsv(true)">
+          <Download class="size-3.5" aria-hidden="true" />
+          Auswahl CSV ({{ selectedIds.length }})
+        </Button>
+        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="exportSelectedJson">
+          <FileJson class="size-3.5" aria-hidden="true" />
+          Auswahl JSON ({{ selectedIds.length }})
+        </Button>
+        <Button
+          v-if="canAssign"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="busy || !selectedActiveItems.length"
+          @click="assigningTopics = selectedActiveItems"
+        >
+          <UserPlus class="size-3.5" aria-hidden="true" />
+          Dozent:in zuordnen ({{ selectedActiveItems.length }})
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="busy || !selectedActiveItems.length"
+          @click="confirmBulk = 'archive'"
+        >
+          Archivieren ({{ selectedActiveItems.length }})
         </Button>
         <Button
           v-if="archived"
           size="sm"
           variant="outline"
           shape="pill"
-          :disabled="busy"
+          :disabled="busy || !selectedArchivedItems.length"
           @click="confirmBulk = 'restore'"
         >
-          Wiederherstellen
+          Wiederherstellen ({{ selectedArchivedItems.length }})
         </Button>
         <Button
           v-if="canDelete"
@@ -434,35 +689,41 @@ async function submit() {
     <Alert v-if="deleteQueue.length && deleteTotal > 1" tone="info" role="status">
       Löschfortschritt: {{ deleteDone }} / {{ deleteTotal }} abgeschlossen.
     </Alert>
+    <Alert v-if="warning && !open" tone="destructive">{{ warning }}</Alert>
     <Alert v-if="notice" tone="info">{{ notice }}</Alert>
     <AsyncState v-if="state !== 'ready'" :state="state" @retry="retry++" />
-    <AsyncState v-else-if="!items.length" state="empty" message="Keine passenden Einträge." />
+    <AsyncState v-else-if="!displayedItems.length" state="empty" message="Keine passenden Einträge." />
     <template v-else>
       <p role="status" class="text-sm text-muted-foreground tabular-nums">
-        {{ items.length }} Treffer
+        {{ displayedItems.length }} Treffer
         {{ items.length === 500 ? '· Suche eingrenzen, maximal 500 Treffer' : '' }}
       </p>
       <Card
-        v-for="item in items.slice(0, limit)"
+        v-for="item in displayedItems.slice(0, limit)"
         :key="item.id"
         accent="peach"
         class="list-row-virtual grid gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex min-w-0 items-center gap-2">
-            <Checkbox
-              v-if="manage"
-              class="shrink-0"
-              :model-value="selectedIds.includes(item.id)"
-              :disabled="busy"
-              :aria-label="item.label_de + ' auswählen'"
-              @update:model-value="toggleSelect(item.id, Boolean($event))"
-            />
+            <span v-if="manage" class="shrink-0" @pointerdown="nextShiftKey = $event.shiftKey">
+              <Checkbox
+                :model-value="selectedIds.includes(item.id)"
+                :disabled="busy"
+                :aria-label="item.label_de + ' auswählen'"
+                @update:model-value="toggleSelect(item.id, Boolean($event))"
+              />
+            </span>
             <h3 class="font-display text-base font-semibold">{{ item.label_de }} · {{ item.label_en }}</h3>
           </div>
-          <Badge :variant="item.archived_at ? 'neutral' : 'tone'"
-            >{{ topicLabels[item.kind] }} {{ item.archived_at ? '· Archiv' : '' }}</Badge
-          >
+          <div class="flex flex-wrap items-center gap-1.5">
+            <Badge v-if="item.parent_id" variant="outline">
+              Übergeordnet: {{ parentLabel(item.parent_id) }}
+            </Badge>
+            <Badge :variant="item.archived_at ? 'neutral' : 'tone'"
+              >{{ topicLabels[item.kind] }} {{ item.archived_at ? '· Archiv' : '' }}</Badge
+            >
+          </div>
         </div>
         <p v-if="item.aliases.length" class="text-muted-foreground">{{ item.aliases.join(' · ') }}</p>
         <p v-if="item.description_de || item.description_en">
@@ -488,7 +749,7 @@ async function submit() {
             size="sm"
             shape="pill"
             :disabled="busy"
-            @click="assigning = item"
+            @click="assigningTopics = [item]"
             >Dozent:in zuordnen</Button
           >
           <Button
@@ -502,7 +763,7 @@ async function submit() {
           >
         </div>
       </Card>
-      <InfiniteSentinel v-if="items.length > limit" :key="limit" @visible="limit += 30" />
+      <InfiniteSentinel v-if="displayedItems.length > limit" :key="limit" @visible="limit += 30" />
     </template>
     <Dialog
       v-if="confirmBulk"
@@ -510,7 +771,11 @@ async function submit() {
       :title="
         confirmBulk === 'archive' ? 'Ausgewählte Themen archivieren' : 'Ausgewählte Themen wiederherstellen'
       "
-      :description="`${selectedIds.length} ausgewählte Einträge.`"
+      :description="
+        confirmBulk === 'archive'
+          ? `${selectedActiveItems.length} aktive Einträge.`
+          : `${selectedArchivedItems.length} archivierte Einträge.`
+      "
       @update:open="!$event && !busy && (confirmBulk = null)"
     >
       <p class="text-sm text-muted-foreground">
@@ -532,11 +797,11 @@ async function submit() {
       </template>
     </Dialog>
     <TopicLecturerAssign
-      v-if="assigning"
-      :open="!!assigning"
+      v-if="assigningTopics.length"
+      :open="assigningTopics.length > 0"
       :ctx="ctx"
-      :topic="assigning"
-      @update:open="(value: boolean) => !value && (assigning = undefined)"
+      :topics="assigningTopics"
+      @update:open="(value: boolean) => !value && (assigningTopics = [])"
     />
     <PermanentDeletionDialog
       v-if="activeDeleteTarget"

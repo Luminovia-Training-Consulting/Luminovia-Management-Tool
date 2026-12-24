@@ -49,13 +49,13 @@ function openContracts(personId: string) {
     <li v-for="person in rows" :key="person.id">
       <div class="flex min-w-0 items-start">
         <div
-          v-if="selectable && person.account"
+          v-if="selectable"
           class="flex shrink-0 items-center pt-5 pl-4"
-          :class="!person.account.active ? 'self-stretch bg-danger/5' : undefined"
+          :class="person.account && !person.account.active ? 'self-stretch bg-danger/5' : undefined"
         >
           <Checkbox
             :model-value="Boolean(selectedIds?.includes(person.id))"
-            :disabled="blocked || person.id === actor"
+            :disabled="blocked || (Boolean(person.account) && person.id === actor)"
             :aria-label="(person.display_name || person.luminovia_user_id || person.id) + ' auswählen'"
             @update:model-value="$emit('toggle-select', person.id, Boolean($event))"
           />

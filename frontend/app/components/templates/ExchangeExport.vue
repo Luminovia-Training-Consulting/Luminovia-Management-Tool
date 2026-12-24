@@ -8,6 +8,7 @@ import Select from '~/components/ui/Select.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
+import { downloadCsv } from '~/lib/csv-export'
 import {
   exportChoices,
   portableExport,
@@ -17,6 +18,7 @@ import {
 } from '~/lib/exchange-export'
 import { exchangeError, type ExchangeDiagnostic } from '~/lib/exchange-errors'
 import type { ExchangeContext } from '~/lib/course-exchange'
+import { cachedRead } from '~/lib/query-cache'
 import { courseJsonExample, courseJsonPortableSchema } from '../../../shared/courses/course-json-package'
 import { assertCurrent } from '~/lib/portal-setup'
 const props = defineProps<{ context: ExchangeContext; offers: boolean }>()
@@ -27,6 +29,7 @@ const kind = ref<SourceKind>(
 const target = ref('')
 const search = ref('')
 const selections = shallowRef<{ id: string; label: string }[]>([])
+const checkedIds = shallowRef<string[]>([])
 const more = shallowRef<ExportCursor>()
 const materials = ref(false)
 const budget = ref(false)
@@ -45,11 +48,12 @@ function context() {
   }
 }
 onScopeDispose(() => request?.abort())
-async function refresh(next = false) {
+async function refresh(next = false, force = false) {
   const current = context()
   issue.value = undefined
   if (!next) {
     selections.value = []
+    checkedIds.value = []
     target.value = ''
     search.value = ''
     more.value = undefined
@@ -60,12 +64,28 @@ async function refresh(next = false) {
   }
   loading.value = true
   try {
-    const { options, next: cursor } = await exportChoices(current, kind.value, next ? more.value : undefined)
+    const cursor = next ? more.value : undefined
+    const cursorKey =
+      cursor === undefined
+        ? 'start'
+        : typeof cursor === 'string'
+          ? cursor
+          : `${cursor.created_at}:${cursor.id}`
+    const { options, next: nextCursor } = await cachedRead(
+      {
+        userId: current.session.user.id,
+        key: `exchange:choices:${kind.value}:${cursorKey}`,
+        ttlMs: 20_000,
+        force,
+        signal: current.signal,
+      },
+      (signal) => exportChoices({ ...current, signal }, kind.value, cursor),
+    )
     if (current.signal.aborted) return
     const rows = selections.value.concat(options)
     if (new Set(rows.map((row) => row.id)).size !== rows.length) throw new Error('duplicate_source')
     selections.value = rows
-    more.value = cursor
+    more.value = nextCursor
     const preset = route.query[kind.value]
     if (!target.value && typeof preset === 'string' && rows.some((r) => r.id === preset))
       target.value = preset
@@ -82,6 +102,33 @@ const filtered = computed(() => {
     (row) => row.id === target.value || !term || row.label.toLocaleLowerCase('de').includes(term),
   )
 })
+const checkedRows = computed(() => {
+  const idSet = new Set(checkedIds.value)
+  return filtered.value.filter((row) => idSet.has(row.id))
+})
+function toggleChecked(id: string, checked: boolean) {
+  checkedIds.value = checked
+    ? checkedIds.value.includes(id)
+      ? checkedIds.value
+      : [...checkedIds.value, id]
+    : checkedIds.value.filter((item) => item !== id)
+}
+function selectAllFiltered() {
+  checkedIds.value = filtered.value.map((row) => row.id)
+}
+function clearChecked() {
+  checkedIds.value = []
+}
+function exportSourceCsv() {
+  const list = checkedRows.value.length ? checkedRows.value : filtered.value
+  if (!list.length) return
+  const kindLabel = kind.value === 'template' ? 'Vorlage' : kind.value === 'job' ? 'Auftrag' : 'Durchführung'
+  downloadCsv(
+    `luminovia-export-quellen-${kind.value}.csv`,
+    ['Typ', 'Titel', 'ID'],
+    list.map((row) => [kindLabel, row.label, row.id]),
+  )
+}
 async function download() {
   if (loading.value || saving.value || !selections.value.some((row) => row.id === target.value)) return
   const current = context()
@@ -106,6 +153,59 @@ async function download() {
     if (!current.signal.aborted) saving.value = false
   }
 }
+async function downloadBatch() {
+  const targets = checkedRows.value
+  if (loading.value || saving.value || !targets.length) return
+  const current = context()
+  issue.value = undefined
+  done.value = ''
+  saving.value = true
+  try {
+    if (targets.length === 1 && targets[0]) {
+      const { output, filename } = await portableExport(current, {
+        kind: kind.value,
+        id: targets[0].id,
+        materials: materials.value,
+        budget: budget.value,
+        assignee: assignee.value,
+      })
+      await assertCurrent(current.client, current.session)
+      current.signal.throwIfAborted()
+      saveJson(output, filename)
+      done.value = filename
+      return
+    }
+    const items: unknown[] = []
+    for (const row of targets) {
+      current.signal.throwIfAborted()
+      const { output } = await portableExport(current, {
+        kind: kind.value,
+        id: row.id,
+        materials: materials.value,
+        budget: budget.value,
+        assignee: assignee.value,
+      })
+      items.push(output)
+    }
+    await assertCurrent(current.client, current.session)
+    current.signal.throwIfAborted()
+    const filename = `luminovia-export-${kind.value}-auswahl.json`
+    saveJson(
+      {
+        format: 'luminovia-course-bundle-v1',
+        kind: kind.value,
+        exported_at: new Date().toISOString(),
+        items,
+      },
+      filename,
+    )
+    done.value = `${items.length} Einträge (${filename})`
+  } catch (error) {
+    if (!current.signal.aborted) issue.value = exchangeError(error, 'export')
+  } finally {
+    if (!current.signal.aborted) saving.value = false
+  }
+}
 </script>
 <template>
   <Card accent="lilac" class="grid min-w-0 content-start gap-4 rounded-2xl">
@@ -121,7 +221,7 @@ async function download() {
       >
     </label>
     <SearchField
-      v-if="selections.length > 8"
+      v-if="selections.length > 0"
       v-model="search"
       label="Quelle suchen"
       placeholder="Titel suchen"
@@ -137,6 +237,58 @@ async function download() {
         </option>
       </Select>
     </label>
+    <div
+      v-if="filtered.length"
+      class="grid gap-2 rounded-xl border border-hairline/70 bg-surface-muted/25 p-2.5 text-xs"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="font-medium text-muted-foreground tabular-nums">
+          {{ checkedRows.length }} / {{ filtered.length }} markiert
+        </span>
+        <div class="flex flex-wrap gap-1.5">
+          <Button size="sm" variant="outline" shape="pill" :disabled="saving" @click="selectAllFiltered">
+            Alle
+          </Button>
+          <Button
+            v-if="checkedRows.length"
+            size="sm"
+            variant="ghost"
+            shape="pill"
+            :disabled="saving"
+            @click="clearChecked"
+          >
+            Leeren
+          </Button>
+          <Button size="sm" variant="outline" shape="pill" :disabled="saving" @click="exportSourceCsv">
+            <Download class="size-3" aria-hidden="true" />
+            CSV
+          </Button>
+        </div>
+      </div>
+      <ul class="max-h-40 divide-y divide-hairline/60 overflow-y-auto">
+        <li v-for="row in filtered" :key="row.id" class="py-0.5">
+          <Checkbox
+            class="min-h-8 text-xs"
+            :model-value="checkedIds.includes(row.id)"
+            :disabled="saving"
+            @update:model-value="toggleChecked(row.id, Boolean($event))"
+          >
+            <span class="wrap-anywhere">{{ row.label }}</span>
+          </Checkbox>
+        </li>
+      </ul>
+      <Button
+        v-if="checkedRows.length"
+        size="sm"
+        variant="tinted"
+        shape="pill"
+        :disabled="loading || saving"
+        @click="downloadBatch"
+      >
+        <Download class="size-3.5" aria-hidden="true" />
+        {{ saving ? 'Export wird geprüft …' : `Auswahl JSON (${checkedRows.length})` }}
+      </Button>
+    </div>
     <Button
       v-if="more && !issue"
       variant="outline"
@@ -160,7 +312,7 @@ async function download() {
       variant="outline"
       shape="pill"
       :disabled="loading"
-      @click="refresh()"
+      @click="refresh(false, true)"
       >Neu laden</Button
     >
     <Button shape="pill" :disabled="!target || loading || saving" @click="download"

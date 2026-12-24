@@ -4,12 +4,15 @@ import { ArrowUp, ArrowDown } from 'lucide-vue-next'
 import type { DashboardPreferences, WidgetId } from '../../../shared/settings/personal-schema'
 import { readPreference, savePreference, reorderLayout, type SettingsContext } from '~/lib/account-settings'
 import { invalidateQueryCache } from '~/lib/query-cache'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 const { ctx } = defineProps<{ ctx: SettingsContext }>()
 const draft = ref<DashboardPreferences>(),
   message = ref(''),
+  messageTone = ref<'success' | 'destructive'>('success'),
   busy = ref(false)
 const widgets = computed(
   () => draft.value?.widget_order.filter((key) => key === 'teaching_day' || key === 'followups') ?? [],
@@ -35,10 +38,12 @@ async function request(save = false) {
     if (save) {
       invalidateQueryCache('dashboard:layout')
       invalidateQueryCache('sr:dashboard:layout')
+      messageTone.value = 'success'
       message.value = 'Übersicht gespeichert.'
     }
   } catch {
     if (ctx.signal.aborted) return
+    messageTone.value = 'destructive'
     message.value = save
       ? 'Übersicht nicht gespeichert. Lade die aktuelle Version, um Änderungen abzugleichen.'
       : 'Übersicht konnte nicht geladen werden.'
@@ -51,7 +56,8 @@ onMounted(() => void request())
 <template>
   <Card accent="peach" class="grid gap-3 rounded-2xl p-5">
     <h2 class="font-display text-lg font-semibold tracking-tight">Übersicht</h2>
-    <ol v-if="draft" class="divide-y">
+    <AsyncState v-if="busy && !draft" state="loading" />
+    <ol v-else-if="draft" class="divide-y">
       <li v-for="(key, index) in widgets" :key="key" class="flex items-center justify-between gap-2 py-1">
         <Checkbox
           :model-value="!draft.hidden_widgets.includes(key)"
@@ -69,6 +75,7 @@ onMounted(() => void request())
         /></Button>
       </li>
     </ol>
+    <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
     <div class="flex flex-wrap gap-2">
       <Button v-if="draft" :disabled="busy || !ctx.writable" @click="request(true)"
         >Übersicht speichern</Button
@@ -77,6 +84,5 @@ onMounted(() => void request())
         draft ? 'Neu laden' : 'Übersicht anpassen'
       }}</Button>
     </div>
-    <p v-if="message" role="status">{{ message }}</p>
   </Card>
 </template>

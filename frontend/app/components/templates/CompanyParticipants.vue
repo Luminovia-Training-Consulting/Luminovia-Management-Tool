@@ -58,6 +58,7 @@ const confirmBulkRemove = ref(false)
 const open = ref(false)
 const failed = ref<'unavailable' | 'denied'>()
 const search = ref('')
+const classFilter = ref('')
 const limit = ref(25)
 const busy = ref(false)
 const notice = ref('')
@@ -65,16 +66,21 @@ const actionError = ref('')
 
 const visible = computed(() => {
   const term = search.value.trim().toLocaleLowerCase('de')
-  return (rows.value ?? []).filter(
-    (row) =>
+  return (rows.value ?? []).filter((row) => {
+    if (classFilter.value === '__none__' && row.class_id) return false
+    if (classFilter.value && classFilter.value !== '__none__' && row.class_id !== classFilter.value) {
+      return false
+    }
+    return (
       !term ||
       [row.display_name, row.luminovia_user_id, row.company_reference, row.class_name].some((value) =>
         value?.toLocaleLowerCase('de').includes(term),
-      ),
-  )
+      )
+    )
+  })
 })
 
-watch(search, () => {
+watch([search, classFilter], () => {
   const visibleIds = new Set(visible.value.map((row) => row.user_id))
   const pruned = selectedIds.value.filter((id) => visibleIds.has(id))
   if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
@@ -132,6 +138,7 @@ function close() {
   courseBuckets.value = {}
   selectedIds.value = []
   bulkClassId.value = ''
+  classFilter.value = ''
   bulkCoursesOpen.value = false
   bulkCourses.value = []
   bulkSelectedRuns.value = []
@@ -445,12 +452,29 @@ onMounted(() => {
 
         <CompanyParticipantInviteForm :busy="busy" @invite="invite" />
 
-        <SearchField
-          v-model="search"
-          label="Teilnehmende suchen"
-          placeholder="Name, ID oder Klasse"
-          @update:model-value="limit = 25"
-        />
+        <div class="flex flex-wrap items-center gap-2">
+          <SearchField
+            v-model="search"
+            class="w-full sm:min-w-48 sm:flex-1"
+            label="Teilnehmende suchen"
+            placeholder="Name, ID oder Klasse"
+            @update:model-value="limit = 25"
+          />
+          <Select
+            v-if="classes.length"
+            v-model="classFilter"
+            class="w-full sm:w-44"
+            aria-label="Nach Klasse filtern"
+            :disabled="busy"
+            @update:model-value="limit = 25"
+          >
+            <option value="">Alle Klassen</option>
+            <option value="__none__">Keine Klasse</option>
+            <option v-for="option in classes" :key="option.id" :value="option.id">
+              {{ option.name }}
+            </option>
+          </Select>
+        </div>
         <p role="status" class="text-xs text-muted-foreground">
           {{ visible.length }} von {{ rows.length }} Personen
         </p>
@@ -483,7 +507,12 @@ onMounted(() => {
           </Button>
           <template v-if="selectedIds.length">
             <div class="flex flex-wrap items-center gap-1.5">
-              <Select v-model="bulkClassId" class="w-40" aria-label="Klasse für Auswahl" :disabled="busy">
+              <Select
+                v-model="bulkClassId"
+                class="w-full sm:w-40"
+                aria-label="Klasse für Auswahl"
+                :disabled="busy"
+              >
                 <option value="">Keine Klasse</option>
                 <option v-for="option in classes" :key="option.id" :value="option.id">
                   {{ option.name }}

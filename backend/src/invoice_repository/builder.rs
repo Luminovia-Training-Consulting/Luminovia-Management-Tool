@@ -23,6 +23,20 @@ pub fn text(column: &'static str) -> Expr {
     Expr::col(column).cast_as("text")
 }
 
+/// Escape PostgreSQL `LIKE`/`ILIKE` metacharacters (`\`, `%`, `_`) and wrap in `%...%`.
+pub fn literal_pattern(term: &str) -> String {
+    let mut pattern = String::with_capacity(term.len() + 2);
+    pattern.push('%');
+    for ch in term.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern.push('%');
+    pattern
+}
+
 pub fn uuid(value: &str) -> Expr {
     Expr::val(value.to_owned()).cast_as("text").cast_as("uuid")
 }
@@ -67,5 +81,12 @@ mod tests {
         assert!(!sql.0.contains(value));
         assert!(sql.0.contains("$1"));
         assert!(sql.0.contains(r#""private"."market_views""#));
+    }
+
+    #[test]
+    fn literal_pattern_escapes_like_metacharacters() {
+        assert_eq!(literal_pattern("50%_done\\"), r"%50\%\_done\\%");
+        assert_eq!(literal_pattern("plain"), "%plain%");
+        assert_eq!(literal_pattern(""), "%%");
     }
 }

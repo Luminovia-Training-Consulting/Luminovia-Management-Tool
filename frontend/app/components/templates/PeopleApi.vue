@@ -18,6 +18,7 @@ import Input from '~/components/ui/Input.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 const { ctx, person, inDialog } = defineProps<{
   ctx: PeopleContext
   person: Person
@@ -32,17 +33,57 @@ const busy = ref(false),
   message = ref(''),
   label = ref(''),
   days = ref('30')
-const review = ref<'scopes' | 'issue' | 'revoke'>(),
+const review = ref<'scopes' | 'issue' | 'revoke' | 'bulk-revoke'>(),
   target = ref(''),
   credential = ref('')
+const tokenFilter = ref<'all' | 'active' | 'revoked'>('all')
+const selectedTokenIds = shallowRef<string[]>([])
 const copiedToken = ref(false)
 const copiedCurl = ref(false)
 const names = { 'planning.read': 'Planung lesen', 'planning.write': 'Planung bearbeiten' }
+const activeTokens = computed(() => (current.value?.tokens ?? []).filter((item) => !item.revoked_at))
+const revokedTokens = computed(() => (current.value?.tokens ?? []).filter((item) => Boolean(item.revoked_at)))
+const filteredTokens = computed(() => {
+  const tokens = current.value?.tokens ?? []
+  if (tokenFilter.value === 'active') return tokens.filter((item) => !item.revoked_at)
+  if (tokenFilter.value === 'revoked') return tokens.filter((item) => Boolean(item.revoked_at))
+  return tokens
+})
+const tokenFilterChoices = computed<ToggleGroupChoice[]>(() => [
+  { value: 'all', label: `Alle (${current.value?.tokens.length ?? 0})` },
+  { value: 'active', label: `Aktiv (${activeTokens.value.length})` },
+  { value: 'revoked', label: `Widerrufen (${revokedTokens.value.length})` },
+])
+const activeFilteredTokens = computed(() => filteredTokens.value.filter((item) => !item.revoked_at))
+const selectedActiveTokens = computed(() => {
+  const idSet = new Set(selectedTokenIds.value)
+  return activeFilteredTokens.value.filter((item) => idSet.has(item.id))
+})
 const curlSnippet = computed(() => {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://PORTAL_HOST'
   const tokenPlaceholder = credential.value || '$LUMINOVIA_PLANNING_TOKEN'
   return `curl -sS -H "Authorization: Bearer ${tokenPlaceholder}" "${origin}/backend/functions/v1/planning-api/v1/schedule"`
 })
+function onTokenFilterChange(value: unknown) {
+  if (value === 'all' || value === 'active' || value === 'revoked') {
+    tokenFilter.value = value
+    const allowed = new Set(activeFilteredTokens.value.map((item) => item.id))
+    selectedTokenIds.value = selectedTokenIds.value.filter((id) => allowed.has(id))
+  }
+}
+function toggleTokenSelect(id: string, checked: boolean) {
+  if (checked) {
+    if (!selectedTokenIds.value.includes(id)) selectedTokenIds.value = [...selectedTokenIds.value, id]
+  } else {
+    selectedTokenIds.value = selectedTokenIds.value.filter((item) => item !== id)
+  }
+}
+function selectAllActiveTokens() {
+  selectedTokenIds.value = activeFilteredTokens.value.map((item) => item.id)
+}
+function clearTokenSelection() {
+  selectedTokenIds.value = []
+}
 async function copyText(text: string, which: 'token' | 'curl') {
   const targetRef = which === 'token' ? copiedToken : copiedCurl
   try {
@@ -84,9 +125,13 @@ async function request(write = false) {
     if (!navigator.onLine) throw new Error('offline')
     const snapshot = current.value
     const action = review.value
-    if (!write || !snapshot) current.value = await accountApi(ctx, person)
-    else if (action === 'scopes') current.value = await changeScopes(ctx, person, snapshot, draft.value)
-    else if (action === 'issue') {
+    if (!write || !snapshot) {
+      current.value = await accountApi(ctx, person)
+      selectedTokenIds.value = []
+    } else if (action === 'scopes') {
+      current.value = await changeScopes(ctx, person, snapshot, draft.value)
+      selectedTokenIds.value = []
+    } else if (action === 'issue') {
       const issued = await issueToken(ctx, person, snapshot, grants.value, label.value, Number(days.value))
       current.value = { ...snapshot, tokens: [issued.token, ...snapshot.tokens] }
       if (document.visibilityState === 'visible') credential.value = issued.credential
@@ -100,12 +145,42 @@ async function request(write = false) {
         ...snapshot,
         tokens: snapshot.tokens.map((item) => (item.id === updated.id ? updated : item)),
       }
+      selectedTokenIds.value = selectedTokenIds.value.filter((id) => id !== updated.id)
+    } else if (action === 'bulk-revoke') {
+      const targets = [...selectedActiveTokens.value]
+      let latest = snapshot
+      let ok = 0
+      let errCount = 0
+      for (const item of targets) {
+        if (ctx.signal.aborted) return
+        try {
+          const updated = await revokeToken(ctx, person, latest, item.id)
+          latest = {
+            ...latest,
+            tokens: latest.tokens.map((entry) => (entry.id === updated.id ? updated : entry)),
+          }
+          current.value = latest
+          ok++
+        } catch {
+          errCount++
+        }
+      }
+      selectedTokenIds.value = []
+      if (errCount > 0) {
+        failed.value = true
+        message.value = ok
+          ? `${ok} Schlüssel widerrufen, ${errCount} fehlgeschlagen. Bitte Stand prüfen.`
+          : `${errCount} Schlüssel konnten nicht widerrufen werden.`
+      } else if (ok) {
+        message.value = `${ok} Schlüssel widerrufen.`
+      }
     }
     draft.value = [...current.value!.scopes]
     grants.value = []
     if (write && !message.value) message.value = 'Änderung bestätigt.'
   } catch {
     current.value = undefined
+    selectedTokenIds.value = []
     failed.value = true
     message.value = 'Vorgang nicht bestätigt. Bitte vor einem neuen Versuch den aktuellen Stand laden.'
   } finally {
@@ -170,6 +245,9 @@ onUnmounted(() => {
         Schlüssel „{{ label }}“ für {{ person.display_name }} erstellen?
         {{ grants.map((scope) => names[scope]).join(', ') }} · {{ days }} Tage
       </Alert>
+      <Alert v-else-if="review === 'bulk-revoke'" tone="warning">
+        {{ selectedActiveTokens.length }} ausgewählte Schlüssel unwiderruflich sperren?
+      </Alert>
       <Alert v-else tone="warning">
         Schlüssel „{{ current.tokens.find((item) => item.id === target)?.label }}“ unwiderruflich sperren?
       </Alert>
@@ -194,22 +272,16 @@ onUnmounted(() => {
           @update:model-value="toggle(draft, scope, $event)"
           >{{ names[scope] }}</Checkbox
         >
-        <Button
-          variant="outline"
-          shape="pill"
-          class="justify-self-start"
-          :disabled="busy || (!current.eligible && !!draft.length)"
-          @click="review = 'scopes'"
-          >Freigabe ändern</Button
-        >
-        <Button
-          variant="outline"
-          shape="pill"
-          class="justify-self-start"
-          :disabled="busy"
-          @click="resetScopes"
-          >Abbrechen</Button
-        >
+        <div class="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            shape="pill"
+            :disabled="busy || (!current.eligible && !!draft.length)"
+            @click="review = 'scopes'"
+            >Freigabe ändern</Button
+          >
+          <Button variant="outline" shape="pill" :disabled="busy" @click="resetScopes">Abbrechen</Button>
+        </div>
       </fieldset>
       <form
         v-if="current.eligible && current.scopes.length"
@@ -229,44 +301,100 @@ onUnmounted(() => {
           @update:model-value="toggle(grants, scope, $event)"
           >{{ names[scope] }}</Checkbox
         >
-        <Button
-          type="submit"
-          shape="pill"
-          class="justify-self-start"
-          :disabled="busy || !grants.length || !label.trim()"
-          >Schlüssel erstellen</Button
-        >
-        <Button variant="outline" shape="pill" class="justify-self-start" :disabled="busy" @click="resetForm"
-          >Abbrechen</Button
-        >
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit" shape="pill" :disabled="busy || !grants.length || !label.trim()"
+            >Schlüssel erstellen</Button
+          >
+          <Button variant="outline" shape="pill" :disabled="busy" @click="resetForm">Abbrechen</Button>
+        </div>
       </form>
-      <ul class="divide-y divide-hairline/80">
-        <li
-          v-for="item in current.tokens"
-          :key="item.id"
-          class="grid min-w-0 gap-2 py-2.5 text-sm wrap-anywhere"
-        >
-          <strong class="tabular-nums"
-            >{{ item.label }} ·
-            {{
-              item.revoked_at
-                ? 'Widerrufen'
-                : 'Gültig bis ' + new Date(item.expires_at).toLocaleDateString('de-DE')
-            }}</strong
-          >
-          <p class="text-muted-foreground">{{ item.scopes.map((scope) => names[scope]).join(', ') }}</p>
-          <Button
-            v-if="!item.revoked_at"
-            variant="outline"
-            size="sm"
-            shape="pill"
-            class="justify-self-start"
+      <div v-if="current.tokens.length" class="grid gap-3 border-t border-hairline/80 pt-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <ToggleGroup
+            :model-value="tokenFilter"
+            :items="tokenFilterChoices"
+            label="Schlüssel nach Status filtern"
             :disabled="busy"
-            @click="((target = item.id), (review = 'revoke'))"
-            >Widerrufen</Button
+            @update:model-value="onTokenFilterChange"
+          />
+        </div>
+        <div
+          v-if="activeFilteredTokens.length"
+          class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+        >
+          <span class="font-medium tabular-nums">{{ selectedActiveTokens.length }} ausgewählt</span>
+          <Button
+            v-if="selectedActiveTokens.length < activeFilteredTokens.length"
+            size="sm"
+            variant="outline"
+            shape="pill"
+            :disabled="busy"
+            @click="selectAllActiveTokens"
           >
-        </li>
-      </ul>
+            Alle aktiven auswählen
+          </Button>
+          <Button
+            v-if="selectedActiveTokens.length"
+            size="sm"
+            variant="ghost"
+            shape="pill"
+            :disabled="busy"
+            @click="clearTokenSelection"
+          >
+            Auswahl aufheben
+          </Button>
+          <Button
+            v-if="selectedActiveTokens.length"
+            size="sm"
+            variant="destructive"
+            shape="pill"
+            :disabled="busy"
+            @click="review = 'bulk-revoke'"
+          >
+            Auswahl widerrufen ({{ selectedActiveTokens.length }})
+          </Button>
+        </div>
+        <ul v-if="filteredTokens.length" class="divide-y divide-hairline/80">
+          <li
+            v-for="item in filteredTokens"
+            :key="item.id"
+            class="grid min-w-0 gap-2 py-2.5 text-sm wrap-anywhere"
+          >
+            <div class="flex flex-wrap items-start gap-2.5">
+              <Checkbox
+                v-if="!item.revoked_at"
+                :model-value="selectedTokenIds.includes(item.id)"
+                :disabled="busy"
+                :aria-label="'Schlüssel auswählen: ' + item.label"
+                class="shrink-0"
+                @update:model-value="toggleTokenSelect(item.id, Boolean($event))"
+              />
+              <div class="grid min-w-0 flex-1 gap-1">
+                <strong class="tabular-nums"
+                  >{{ item.label }} ·
+                  {{
+                    item.revoked_at
+                      ? 'Widerrufen'
+                      : 'Gültig bis ' + new Date(item.expires_at).toLocaleDateString('de-DE')
+                  }}</strong
+                >
+                <p class="text-muted-foreground">{{ item.scopes.map((scope) => names[scope]).join(', ') }}</p>
+              </div>
+            </div>
+            <Button
+              v-if="!item.revoked_at"
+              variant="outline"
+              size="sm"
+              shape="pill"
+              class="justify-self-start"
+              :disabled="busy"
+              @click="((target = item.id), (review = 'revoke'))"
+              >Widerrufen</Button
+            >
+          </li>
+        </ul>
+        <p v-else class="text-sm text-muted-foreground">Keine Schlüssel für diesen Filter.</p>
+      </div>
     </template>
   </component>
 </template>

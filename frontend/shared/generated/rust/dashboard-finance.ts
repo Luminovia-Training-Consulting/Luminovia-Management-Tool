@@ -185,3 +185,13 @@ export type AnalyticsReportInput = {
   p_until: string
   p_organisation_id: string | null
 }
+
+export type LearningAnalyticsReportInput = {
+  p_scope: AnalyticsScope
+  p_organisation_id: string | null
+  p_from: string
+  p_until: string
+  p_status: string
+  p_search: string
+  p_page: number
+}

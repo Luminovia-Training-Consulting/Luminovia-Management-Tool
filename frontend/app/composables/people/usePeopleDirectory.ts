@@ -64,6 +64,7 @@ export function usePeopleDirectory() {
   const topicFilter = ref('')
   const topicOptions = shallowRef<{ id: string; label: string }[]>([])
   const statusFilter = ref<'all' | 'active' | 'blocked'>('all')
+  const roleFilter = ref('')
   const confirmationFilter = ref<'all' | 'confirmed' | 'pending' | 'failed'>('all')
   const editing = ref('')
   const roleBusy = ref(false)
@@ -83,12 +84,22 @@ export function usePeopleDirectory() {
   const search = ref('')
   const rows = shallowRef<Person[]>([])
   const filterActive = computed(
-    () => accounts.value && (statusFilter.value !== 'all' || confirmationFilter.value !== 'all'),
+    () =>
+      accounts.value &&
+      (statusFilter.value !== 'all' || confirmationFilter.value !== 'all' || roleFilter.value !== ''),
   )
   const statusScopedRows = computed(() => {
-    if (!accounts.value || statusFilter.value === 'all') return rows.value
-    const wantActive = statusFilter.value === 'active'
-    return rows.value.filter((row) => row.account?.active === wantActive)
+    if (!accounts.value) return rows.value
+    let items = rows.value
+    if (statusFilter.value !== 'all') {
+      const wantActive = statusFilter.value === 'active'
+      items = items.filter((row) => row.account?.active === wantActive)
+    }
+    if (roleFilter.value) {
+      const wanted = roleFilter.value
+      items = items.filter((row) => row.account?.roles.includes(wanted))
+    }
+    return items
   })
   const confirmedCount = computed(
     () => statusScopedRows.value.filter((row) => Boolean(row.account?.email_confirmed_at)).length,
@@ -137,7 +148,7 @@ export function usePeopleDirectory() {
   }
 
   function toggleSelect(id: string, checked: boolean) {
-    if (id === actor.value) return
+    if (accounts.value && id === actor.value) return
     if (checked) {
       if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
     } else {
@@ -147,7 +158,7 @@ export function usePeopleDirectory() {
 
   function selectAllVisible() {
     selectedIds.value = filteredRows.value
-      .filter((person) => person.id !== actor.value && person.account)
+      .filter((person) => (accounts.value ? person.id !== actor.value && Boolean(person.account) : true))
       .map((person) => person.id)
   }
 
@@ -237,6 +248,10 @@ export function usePeopleDirectory() {
     if (statusFilter.value !== 'all') {
       const wantActive = statusFilter.value === 'active'
       items = items.filter((row) => row.account?.active === wantActive)
+    }
+    if (roleFilter.value) {
+      const wanted = roleFilter.value
+      items = items.filter((row) => row.account?.roles.includes(wanted))
     }
     if (confirmationFilter.value !== 'all') {
       items = items.filter((row) => {
@@ -370,6 +385,7 @@ export function usePeopleDirectory() {
       bulkError.value = ''
       selectedIds.value = []
       statusFilter.value = 'all'
+      roleFilter.value = ''
       confirmationFilter.value = 'all'
       topicFilter.value = ''
       if (!route.query.company) consumedCompanyParam = ''
@@ -392,7 +408,7 @@ export function usePeopleDirectory() {
     loading.value = true
     void load()
   })
-  watch([statusFilter, confirmationFilter], () => {
+  watch([statusFilter, roleFilter, confirmationFilter], () => {
     selectedIds.value = []
     offset.value = 0
     if (accounts.value) void load({ keepNotice: true, keepStatus: true })
@@ -443,6 +459,7 @@ export function usePeopleDirectory() {
   function changeView() {
     accounts.value = !accounts.value
     statusFilter.value = 'all'
+    roleFilter.value = ''
     confirmationFilter.value = 'all'
     notice.value = ''
     noticeTone.value = 'success'
@@ -454,6 +471,7 @@ export function usePeopleDirectory() {
   function openBlockedAccounts() {
     accounts.value = true
     statusFilter.value = 'blocked'
+    roleFilter.value = ''
     confirmationFilter.value = 'all'
     notice.value = ''
     noticeTone.value = 'success'
@@ -681,6 +699,7 @@ export function usePeopleDirectory() {
     selectedIds,
     accounts,
     statusFilter,
+    roleFilter,
     confirmationFilter,
     filterActive,
     scanCapped,

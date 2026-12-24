@@ -29,6 +29,7 @@ import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 
 const AdminMailEdit = defineAsyncComponent(() => import('~/components/templates/AdminMailEdit.vue'))
@@ -52,6 +53,7 @@ const messageTone = ref<'success' | 'destructive' | 'info'>('info')
 const retry = shallowRef<Delivery>()
 const protocol = ref<Protocol>()
 const sendToSelf = ref(false)
+const failureSearch = ref('')
 const kindFilter = ref<'all' | 'invitation' | 'course'>(
   route.query.kind === 'invitation' ? 'invitation' : route.query.kind === 'course' ? 'course' : 'all',
 )
@@ -71,9 +73,16 @@ watch(
   },
 )
 
-const visibleFailures = computed(() =>
-  (failed.value ?? []).filter((item) => kindFilter.value === 'all' || item.kind === kindFilter.value),
-)
+const visibleFailures = computed(() => {
+  const term = failureSearch.value.trim().toLocaleLowerCase('de')
+  return (failed.value ?? []).filter((item) => {
+    if (kindFilter.value !== 'all' && item.kind !== kindFilter.value) return false
+    if (!term) return true
+    return [item.recipient ?? '', item.error_code ?? ''].some((val) =>
+      val.toLocaleLowerCase('de').includes(term),
+    )
+  })
+})
 const retryableVisible = computed(() => visibleFailures.value.filter((item) => mayRetry(props.ctx, item)))
 const selectedRetryable = computed(() =>
   retryableVisible.value.filter((item) => selectedKeys.value.has(deliveryKey(item))),
@@ -84,7 +93,7 @@ const allSelected = computed(
     retryableVisible.value.every((item) => selectedKeys.value.has(deliveryKey(item))),
 )
 
-watch(kindFilter, () => {
+watch([kindFilter, failureSearch], () => {
   const valid = new Set(retryableVisible.value.map(deliveryKey))
   const next = new Set([...selectedKeys.value].filter((k) => valid.has(k)))
   if (next.size !== selectedKeys.value.size) selectedKeys.value = next
@@ -114,11 +123,14 @@ function clearSelection() {
 }
 
 function exportFailuresCsv() {
-  if (!visibleFailures.value.length) return
+  const selectedRows = selectedKeys.value.size
+    ? visibleFailures.value.filter((item) => selectedKeys.value.has(deliveryKey(item)))
+    : visibleFailures.value
+  if (!selectedRows.length) return
   downloadCsv(
     'luminovia-zustellprobleme.csv',
     ['ID', 'Typ', 'Status', 'Empfänger', 'Fehlgeschlagen am', 'Fehlercode', 'Wiederholbar'],
-    visibleFailures.value.map((item) => [
+    selectedRows.map((item) => [
       item.id,
       item.kind === 'invitation' ? 'Einladung' : 'Kursnachricht',
       item.status === 'uncertain' ? 'Zustellung unklar' : 'Fehlgeschlagen',
@@ -419,6 +431,12 @@ function cancel() {
           </Button>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <SearchField
+            v-model="failureSearch"
+            class="w-full sm:w-56"
+            label="Zustellprobleme durchsuchen"
+            placeholder="Empfänger oder Fehlercode"
+          />
           <Select v-model="kindFilter" class="w-full sm:w-48" aria-label="Zustellprobleme filtern">
             <option value="all">Alle Typen</option>
             <option value="invitation">Einladungen</option>

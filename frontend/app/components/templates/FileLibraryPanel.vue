@@ -21,6 +21,7 @@ import {
   canArchiveFile,
   canManageLecturerFile,
   discoverFiles,
+  fileSize,
   kinds,
   renameFile,
   saveLabels,
@@ -118,6 +119,10 @@ const sortedRows = computed(() => {
 })
 
 const selectedRows = computed(() => rows.value.filter((item) => selection.value.has(item.id)))
+const selectedSizeLabel = computed(() => {
+  const bytes = selectedRows.value.reduce((total, item) => total + item.size_bytes, 0)
+  return bytes > 0 ? fileSize(bytes) : ''
+})
 const zipEligibleRows = computed(() =>
   selectedRows.value.filter((item) => item.status === 'clean' && !!item.current_version_id),
 )
@@ -248,6 +253,14 @@ function exportCsv() {
       item.personal_tags?.join(', ') ?? '',
       item.created_at,
     ]),
+  )
+}
+function exportJson() {
+  const targets = selecting.value && selection.value.size ? selectedRows.value : sortedRows.value
+  if (!targets.length) return
+  saveBlob(
+    new Blob([JSON.stringify(targets, null, 2)], { type: 'application/json;charset=utf-8' }),
+    'dateien-metadaten.json',
   )
 }
 async function zip() {
@@ -550,6 +563,7 @@ watch(
     :has-rows="!!rows.length"
     :selecting="selecting"
     :selected-count="selection.size"
+    :selected-size-label="selectedSizeLabel"
     :zip-eligible-count="zipEligibleRows.length"
     :can-archive-selected="!!archivableRows.length"
     :can-label-selected="!!labelableRows.length"
@@ -566,6 +580,7 @@ watch(
     @archive-selected="openBulkArchive"
     @delete-selected="startBulkDelete"
     @export-csv="exportCsv"
+    @export-json="exportJson"
     @cancel-select="clearSelection"
     @reset-filters="resetFilters"
   />

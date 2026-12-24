@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { defineAsyncComponent, ref, shallowRef, computed, onMounted, onUnmounted, watch } from 'vue'
+import { Check, Copy } from 'lucide-vue-next'
+import {
+  defineAsyncComponent,
+  ref,
+  shallowRef,
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  onUnmounted,
+  watch,
+} from 'vue'
 import { type AdminContext, adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { isDeletableKind, type DeletableKind } from '~/lib/entity-removal'
@@ -11,6 +21,7 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Select from '~/components/ui/Select.vue'
+import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -40,15 +51,46 @@ const autoLoadPaused = ref(false)
 const limit = ref(25)
 const kind = ref('')
 const query = ref('')
+const logSearch = ref('')
+const logStatus = ref<'all' | 'pending' | 'failed' | 'completed'>('all')
+const logKind = ref('')
+const copiedKey = ref('')
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copyTimer))
 let searchToken = 0
 let advancingDelete = false
 let deletedInQueue = 0
 
 const labels = { pending: 'Ausstehend', failed: 'Fehlgeschlagen', completed: 'Abgeschlossen' }
+const logStatusItems = computed<ToggleGroupChoice[]>(() => {
+  const items = state.value?.items ?? []
+  return [
+    { value: 'all', label: `Alle (${items.length})` },
+    { value: 'pending', label: `Ausstehend (${items.filter((r) => r.status === 'pending').length})` },
+    { value: 'failed', label: `Fehlgeschlagen (${items.filter((r) => r.status === 'failed').length})` },
+    { value: 'completed', label: `Abgeschlossen (${items.filter((r) => r.status === 'completed').length})` },
+  ]
+})
+const logKinds = computed(() =>
+  [...new Set((state.value?.items ?? []).map((row) => row.kind))].sort((a, b) =>
+    deCollator.compare(kindNames[a] ?? a, kindNames[b] ?? b),
+  ),
+)
+const filteredLog = computed(() => {
+  const term = logSearch.value.trim().toLocaleLowerCase('de')
+  return (state.value?.items ?? []).filter((row) => {
+    if (logStatus.value !== 'all' && row.status !== logStatus.value) return false
+    if (logKind.value && row.kind !== logKind.value) return false
+    if (!term) return true
+    return [row.operation_id, row.id, row.kind, kindNames[row.kind] ?? '', labels[row.status]].some((val) =>
+      val.toLocaleLowerCase('de').includes(term),
+    )
+  })
+})
 const sortedKinds = computed(() =>
   [...(state.value?.kinds ?? [])].sort((a, b) => deCollator.compare(kindNames[a] ?? a, kindNames[b] ?? b)),
 )
-const log = computed(() => state.value?.items.slice(0, limit.value) ?? [])
+const log = computed(() => filteredLog.value.slice(0, limit.value))
 const hasSearched = computed(() => searchPages.value.length > 0)
 const searchItems = computed(() => {
   const seen = new Set<string>()
@@ -73,6 +115,31 @@ const selectedTargets = computed<DeletionTarget[]>(() =>
     .map((item) => ({ id: item.id, kind: item.kind as DeletableKind, label: item.label })),
 )
 const nextCursor = computed(() => searchPages.value.at(-1)?.next_cursor ?? null)
+
+function onLogStatusChange(value: unknown) {
+  if (value === 'all' || value === 'pending' || value === 'failed' || value === 'completed') {
+    logStatus.value = value
+    limit.value = 25
+  }
+}
+
+watch([logSearch, logKind], () => {
+  limit.value = 25
+})
+
+async function copyValue(key: string, value: string) {
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+    copiedKey.value = key
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      if (copiedKey.value === key) copiedKey.value = ''
+    }, 2000)
+  } catch {
+    copiedKey.value = ''
+  }
+}
 
 function clearSelection() {
   selectedIds.value = []
@@ -102,7 +169,7 @@ watch([kind, query], () => {
 })
 
 function exportLogCsv() {
-  const items = state.value?.items ?? []
+  const items = filteredLog.value
   if (!items.length) return
   downloadCsv(
     'luminovia-loeschvorgaenge.csv',
@@ -113,6 +180,24 @@ function exportLogCsv() {
       row.kind,
       row.id,
       labels[row.status],
+    ]),
+  )
+}
+
+function exportSearchCsv() {
+  const targets = selectedIds.value.length
+    ? searchItems.value.filter((item) => selectedSet.value.has(item.id))
+    : searchItems.value
+  if (!targets.length) return
+  downloadCsv(
+    'luminovia-loeschkandidaten.csv',
+    ['Bezeichnung', 'Typ', 'Eigentümer', 'Datensatz-ID', 'Löschbar'],
+    targets.map((item) => [
+      item.label,
+      kindNames[item.kind] ?? item.kind,
+      item.owner_label,
+      item.id,
+      item.can_delete ? 'Ja' : 'Nein',
     ]),
   )
 }
@@ -282,15 +367,37 @@ onUnmounted(() => {
     <template v-else>
       <Card accent="pink" class="grid min-w-0 gap-3 rounded-2xl p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-display text-lg font-semibold tabular-nums">Vorgänge ({{ state.items.length }})</h3>
+          <h3 class="font-display text-lg font-semibold tabular-nums">
+            Vorgänge ({{ filteredLog.length }}
+            <template v-if="filteredLog.length !== state.items.length"> / {{ state.items.length }}</template
+            >)
+          </h3>
           <div class="flex flex-wrap gap-2">
-            <ExportButton format="csv" :disabled="!state.items.length" @click="exportLogCsv">
+            <ExportButton format="csv" :disabled="!filteredLog.length" @click="exportLogCsv">
               CSV exportieren
             </ExportButton>
             <Button variant="outline" shape="pill" :disabled="refreshBusy" @click="refresh"
               >Aktualisieren</Button
             >
           </div>
+        </div>
+        <div v-if="state.items.length" class="flex flex-wrap items-center gap-2">
+          <SearchField
+            v-model="logSearch"
+            class="w-full sm:min-w-52 sm:flex-1"
+            label="Vorgänge durchsuchen"
+            placeholder="Vorgangs-ID, Datensatz-ID oder Typ"
+          />
+          <Select v-model="logKind" class="w-full sm:w-48" aria-label="Vorgangs-Datensatztyp filtern">
+            <option value="">Alle Typen</option>
+            <option v-for="key in logKinds" :key="key" :value="key">{{ kindNames[key] ?? key }}</option>
+          </Select>
+          <ToggleGroup
+            :model-value="logStatus"
+            :items="logStatusItems"
+            label="Vorgangsstatus filtern"
+            @update:model-value="onLogStatusChange"
+          />
         </div>
         <p v-if="!log.length" class="text-sm text-muted-foreground">Keine Vorgänge gemeldet.</p>
         <ul v-else class="divide-y divide-hairline/80">
@@ -300,13 +407,39 @@ onUnmounted(() => {
             class="list-row-virtual grid min-w-0 gap-1 py-3 text-sm wrap-anywhere"
           >
             <strong>{{ kindNames[row.kind] ?? row.kind }} · {{ labels[row.status] }}</strong>
-            <span class="text-muted-foreground tabular-nums">Vorgang {{ row.operation_id }}</span>
-            <span class="text-muted-foreground tabular-nums">Datensatz {{ row.id }}</span>
+            <div class="flex flex-wrap items-center gap-1.5 text-muted-foreground tabular-nums">
+              <span>Vorgang {{ row.operation_id }}</span>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                shape="pill"
+                aria-label="Vorgangs-ID kopieren"
+                @click="copyValue('op:' + row.operation_id, row.operation_id)"
+              >
+                <Check v-if="copiedKey === 'op:' + row.operation_id" class="size-3.5" aria-hidden="true" />
+                <Copy v-else class="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 text-muted-foreground tabular-nums">
+              <span>Datensatz {{ row.id }}</span>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                shape="pill"
+                aria-label="Datensatz-ID kopieren"
+                @click="copyValue('rec:' + row.operation_id, row.id)"
+              >
+                <Check v-if="copiedKey === 'rec:' + row.operation_id" class="size-3.5" aria-hidden="true" />
+                <Copy v-else class="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
           </li>
         </ul>
-        <template v-if="limit < state.items.length">
+        <template v-if="limit < filteredLog.length">
           <p class="text-xs text-muted-foreground tabular-nums">
-            {{ log.length }} von {{ state.items.length }} Vorgängen angezeigt
+            {{ log.length }} von {{ filteredLog.length }} Vorgängen angezeigt
           </p>
           <InfiniteSentinel :key="limit" @visible="limit += 25" />
         </template>
@@ -336,24 +469,34 @@ onUnmounted(() => {
               {{ searchItems.length }} Treffer geladen
               <template v-if="searchPages.length > 1"> · Abschnitt {{ searchPages.length }}</template>
             </span>
-            <div v-if="searchPages.length > 1" class="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                shape="pill"
+            <div class="flex flex-wrap items-center gap-2">
+              <ExportButton
+                v-if="searchItems.length"
+                format="csv"
                 :disabled="searchBusy"
-                @click="previousSearchPage"
-                >Vorherige Seite</Button
+                @click="exportSearchCsv"
               >
-              <Button
-                v-if="searchPages.length > 2"
-                variant="ghost"
-                size="sm"
-                shape="pill"
-                :disabled="searchBusy"
-                @click="resetSearchToFirst"
-                >Zum Anfang</Button
-              >
+                CSV exportieren
+              </ExportButton>
+              <template v-if="searchPages.length > 1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  shape="pill"
+                  :disabled="searchBusy"
+                  @click="previousSearchPage"
+                  >Vorherige Seite</Button
+                >
+                <Button
+                  v-if="searchPages.length > 2"
+                  variant="ghost"
+                  size="sm"
+                  shape="pill"
+                  :disabled="searchBusy"
+                  @click="resetSearchToFirst"
+                  >Zum Anfang</Button
+                >
+              </template>
             </div>
           </div>
           <div
@@ -417,7 +560,20 @@ onUnmounted(() => {
               />
               <div class="grid min-w-0 flex-1 gap-1">
                 <strong>{{ item.label }}</strong>
-                <span class="text-muted-foreground tabular-nums">{{ item.owner_label }} {{ item.id }}</span>
+                <div class="flex flex-wrap items-center gap-1.5 text-muted-foreground tabular-nums">
+                  <span>{{ item.owner_label }} {{ item.id }}</span>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    shape="pill"
+                    aria-label="Datensatz-ID kopieren"
+                    @click="copyValue('item:' + item.id, item.id)"
+                  >
+                    <Check v-if="copiedKey === 'item:' + item.id" class="size-3.5" aria-hidden="true" />
+                    <Copy v-else class="size-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
                 <Button
                   v-if="item.can_delete && isDeletableKind(item.kind)"
                   variant="outline"

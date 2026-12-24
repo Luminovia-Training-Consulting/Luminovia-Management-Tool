@@ -30,11 +30,15 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { saveBlob } from '~/lib/document-download'
 import { financeCurrencies, financeError, money, type FinanceError, type FinanceInvoice } from '~/lib/finance'
 import { paymentRequest, recordPayment, requestKey, reviewInvoice } from '~/lib/finance-actions'
+import { journalDownload, readJournal } from '~/lib/finance-journal'
 import { sessionRequest } from '~/lib/order-request'
-import { settlementJournalCsv } from '../../../shared/finance/settlement-journal'
+import { scopedRpc, type ScopedRpc } from '~/lib/scoped-rpc'
+import type {
+  SettlementJournalFile,
+  SettlementJournalFilter,
+} from '../../../shared/finance/settlement-journal'
 import {
   settlementJournalPeriodSchema,
-  settlementJournalSchema,
   type SettlementJournal,
 } from '../../../shared/finance/settlement-journal-schema'
 import type { DashboardFinancialSummaryRow } from '../../../shared/generated/rust'
@@ -156,15 +160,16 @@ async function loadJournal() {
   journalLoading.value = true
   journalError.value = undefined
   try {
-    const raw = await sessionRequest(
-      portal,
-      session.value,
-      'accounting_settlement_journal',
-      parsed.data,
-      controller.signal,
-    )
+    const ctx = {
+      client: portal,
+      session: session.value,
+      permissions: permissions.value,
+      signal: controller.signal,
+    }
+    const rpc: ScopedRpc = (method, ...args) => scopedRpc(ctx, method, ...args)
+    const report = await readJournal(rpc, parsed.data)
     if (controller.signal.aborted) return
-    journalReport.value = settlementJournalSchema.parse(raw)
+    journalReport.value = report
   } catch (error) {
     if (!controller.signal.aborted) journalError.value = financeError(error)
   } finally {
@@ -270,13 +275,10 @@ async function handleBulkInvoicePay(targets: FinanceInvoice[], paidAt: string, r
   }
 }
 
-function exportJournalCsv(items: SettlementJournal['items']) {
+function exportJournal(filter: SettlementJournalFilter, file: SettlementJournalFile) {
   if (!journalReport.value) return
-  const csv = settlementJournalCsv({ ...journalReport.value, items })
-  saveBlob(
-    new Blob([csv], { type: 'text/csv;charset=utf-8' }),
-    `luminovia-settlement-journal-${journalReport.value.from}-${journalReport.value.to}.csv`,
-  )
+  const { name, blob } = journalDownload(journalReport.value, filter, file)
+  saveBlob(blob, name)
 }
 
 async function loadSummary() {
@@ -594,7 +596,7 @@ onScopeDispose(() => {
         :error="journalError"
         :period-valid="journalPeriodValid"
         @load="loadJournal"
-        @export-csv="exportJournalCsv"
+        @export="exportJournal"
       />
     </div>
   </div>

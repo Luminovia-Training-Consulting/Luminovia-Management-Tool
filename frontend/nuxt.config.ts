@@ -168,7 +168,7 @@ export default defineNuxtConfig({
               },
               {
                 name: 'lazy-admin',
-                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Admin(?!LecturerBlocks)|ControlCenter)/,
+                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Admin(?!LecturerBlocks)|ControlCenter|Academy(?:Create|Grants|Branding|Licence))/,
                 includeDependenciesRecursively: false,
               },
               {
@@ -193,7 +193,7 @@ export default defineNuxtConfig({
               },
               {
                 name: 'lazy-jobs',
-                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Job(?!(?:Links|SickDay)\.vue(?:$|\?))|Order|Enquiry|Assignment(?!Preview\.vue(?:$|\?)))/,
+                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Job|Order|Enquiry|Assignment(?!Preview\.vue(?:$|\?)))/,
                 includeDependenciesRecursively: false,
               },
             ],

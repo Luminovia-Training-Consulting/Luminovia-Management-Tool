@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { LoaderCircle, Search, SlidersHorizontal } from 'lucide-vue-next'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { Download, LoaderCircle, Search, SlidersHorizontal, X } from 'lucide-vue-next'
 import type { CourseJsonExistingMatch } from '../../../shared/courses/course-json-batch-existing'
 import type { ExchangeLecturerCandidate } from '~/lib/course-exchange'
+import { downloadCsv } from '~/lib/csv-export'
 import type { ExchangeDiagnostic } from '~/lib/exchange-errors'
 import type {
   Destination,
@@ -12,6 +13,7 @@ import type {
   RowState,
 } from '~/lib/exchange-review'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -67,6 +69,56 @@ const emit = defineEmits<{
   reset: []
 }>()
 
+const reviewSearch = ref('')
+const statusFilter = ref<'all' | 'ready' | 'attention' | 'skip' | 'imported' | 'failed'>('all')
+const selectedKeys = shallowRef<string[]>([])
+const localFeedback = ref('')
+
+watch(
+  () => props.rows,
+  (nextRows) => {
+    const valid = new Set(nextRows.map((row) => row.key))
+    const pruned = selectedKeys.value.filter((key) => valid.has(key))
+    if (pruned.length !== selectedKeys.value.length) selectedKeys.value = pruned
+  },
+)
+
+const selectedSet = computed(() => new Set(selectedKeys.value))
+
+const kpis = computed(() => {
+  let ready = 0
+  let skipped = 0
+  let imported = 0
+  let failed = 0
+  for (const row of props.rows) {
+    const outcome = props.outcomes[row.key]?.status
+    if (outcome === 'imported') imported++
+    else if (outcome === 'failed') failed++
+    if (props.enabledKeys.has(row.key)) ready++
+    if ((props.actions[row.key] ?? 'skip') === 'skip') skipped++
+  }
+  return { total: props.rows.length, ready, skipped, imported, failed }
+})
+
+const filteredRows = computed(() => {
+  const term = reviewSearch.value.trim().toLocaleLowerCase('de')
+  return props.rows.filter((row) => {
+    const outcome = props.outcomes[row.key]?.status
+    const action = props.actions[row.key] ?? 'skip'
+    const isEnabled = props.enabledKeys.has(row.key)
+    const hasAttention = !isEnabled || row.matches.length > 0 || row.parallel || row.companyMismatch
+    if (statusFilter.value === 'ready' && !isEnabled) return false
+    if (statusFilter.value === 'attention' && !hasAttention) return false
+    if (statusFilter.value === 'skip' && action !== 'skip') return false
+    if (statusFilter.value === 'imported' && outcome !== 'imported') return false
+    if (statusFilter.value === 'failed' && outcome !== 'failed') return false
+    if (!term) return true
+    return [row.title, row.name, row.companyName ?? row.sourceCompany ?? '', row.person ?? '', row.key].some(
+      (text) => text.toLocaleLowerCase('de').includes(term),
+    )
+  })
+})
+
 const hasEnabledRows = computed(() => props.rows.some((row) => props.enabledKeys.has(row.key)))
 const hasAssignableRows = computed(() =>
   props.rows.some((row) => props.enabledKeys.has(row.key) && row.canAssign),
@@ -76,6 +128,61 @@ const bulkLecturerOptions = computed(() => {
   if (!chosen || props.lecturers.some((person) => person.id === chosen.id)) return props.lecturers
   return [{ id: chosen.id, display_name: chosen.display_name }, ...props.lecturers]
 })
+const activeFeedback = computed(() => localFeedback.value || props.bulkFeedback)
+
+function toggleRowSelection(key: string, checked: boolean) {
+  selectedKeys.value = checked
+    ? selectedKeys.value.includes(key)
+      ? selectedKeys.value
+      : [...selectedKeys.value, key]
+    : selectedKeys.value.filter((item) => item !== key)
+  localFeedback.value = ''
+}
+
+function selectAllVisible() {
+  selectedKeys.value = filteredRows.value
+    .filter((row) => props.enabledKeys.has(row.key))
+    .map((row) => row.key)
+  localFeedback.value = ''
+}
+
+function clearSelection() {
+  selectedKeys.value = []
+  localFeedback.value = ''
+}
+
+function resetReviewFilters() {
+  reviewSearch.value = ''
+  statusFilter.value = 'all'
+}
+
+function exportReviewCsv() {
+  const list = filteredRows.value
+  if (!list.length) return
+  downloadCsv(
+    'luminovia-import-pruefung.csv',
+    ['Titel', 'Datei', 'Unternehmen', 'Aktion', 'Bereit', 'Hinweise', 'Ergebnis'],
+    list.map((row) => {
+      const outcome = props.outcomes[row.key]?.status ?? ''
+      const notes = [
+        row.matches.length ? `${row.matches.length} Duplikat(e)` : '',
+        row.parallel ? 'Parallel' : '',
+        row.companyMismatch ? 'Unternehmensabweichung' : '',
+      ]
+        .filter(Boolean)
+        .join(', ')
+      return [
+        row.title,
+        row.name,
+        row.companyName ?? row.sourceCompany ?? props.globalCompanyName ?? '',
+        props.actions[row.key] ?? 'skip',
+        props.enabledKeys.has(row.key) ? 'Ja' : 'Nein',
+        notes,
+        outcome,
+      ]
+    }),
+  )
+}
 
 function onBulkAssigneeChange(value: string) {
   if (!value) {
@@ -91,9 +198,153 @@ function onBulkActionChange(value: string | undefined) {
     bulkAction.value = value
   }
 }
+
+function runBulkAssignee() {
+  if (!props.bulkAssignee) return
+  if (!selectedKeys.value.length) {
+    localFeedback.value = ''
+    emit('applyBulkAssignee')
+    return
+  }
+  let applied = 0
+  for (const row of props.rows) {
+    if (!selectedSet.value.has(row.key) || !props.enabledKeys.has(row.key) || !row.canAssign) continue
+    emit('updateAssignee', row.key, props.bulkAssignee)
+    applied++
+  }
+  localFeedback.value =
+    applied === 0
+      ? 'Keine passenden markierten Kurse für die Dozentenzuweisung.'
+      : applied === 1
+        ? `1 markierter Kurs auf ${props.bulkAssignee.display_name} gesetzt.`
+        : `${applied} markierte Kurse auf ${props.bulkAssignee.display_name} gesetzt.`
+}
+
+function runBulkAction() {
+  if (!selectedKeys.value.length) {
+    localFeedback.value = ''
+    emit('applyBulkAction')
+    return
+  }
+  const target = bulkAction.value
+  let applied = 0
+  let skipped = 0
+  for (const row of props.rows) {
+    if (!selectedSet.value.has(row.key)) continue
+    if (!props.enabledKeys.has(row.key)) {
+      skipped++
+      continue
+    }
+    if (target === 'skip') {
+      emit('updateAction', row.key, 'skip')
+      applied++
+    } else if (target === 'draft') {
+      if (row.requiredAssignment) skipped++
+      else {
+        emit('updateAction', row.key, 'draft')
+        applied++
+      }
+    } else if (target === 'publish') {
+      if (row.canPublish) {
+        emit('updateAction', row.key, 'publish')
+        applied++
+      } else skipped++
+    } else if (target === 'assign') {
+      if (!row.canAssign) {
+        skipped++
+        continue
+      }
+      if (!row.person && props.bulkAssignee) {
+        emit('updateAssignee', row.key, props.bulkAssignee)
+      }
+      if (row.person || props.bulkAssignee) {
+        emit('updateAction', row.key, 'assign')
+        applied++
+      } else skipped++
+    }
+  }
+  localFeedback.value = `${applied} markierte ${applied === 1 ? 'Kurs' : 'Kurse'} aktualisiert${skipped ? ` · ${skipped} nicht passend` : ''}.`
+}
 </script>
 
 <template>
+  <Card v-if="rows.length" accent="lilac" class="grid min-w-0 gap-3 rounded-2xl">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-1.5" aria-label="Import-Kennzahlen">
+        <Badge variant="outline" class="tabular-nums">Gesamt: {{ kpis.total }}</Badge>
+        <Badge variant="secondary" class="tabular-nums">Bereit: {{ kpis.ready }}</Badge>
+        <Badge v-if="selectedKeys.length" variant="info" class="tabular-nums">
+          Markiert: {{ selectedKeys.length }}
+        </Badge>
+        <Badge v-if="kpis.imported" variant="success" class="tabular-nums">
+          Importiert: {{ kpis.imported }}
+        </Badge>
+        <Badge v-if="kpis.failed" variant="destructive" class="tabular-nums">
+          Fehlgeschlagen: {{ kpis.failed }}
+        </Badge>
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        shape="pill"
+        :disabled="!filteredRows.length"
+        @click="exportReviewCsv"
+      >
+        <Download class="size-3.5" aria-hidden="true" />
+        {{ kpis.imported || kpis.failed ? 'Ergebnis CSV' : 'Übersicht CSV' }}
+      </Button>
+    </div>
+    <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <SearchField
+        v-model="reviewSearch"
+        label="Prüfliste durchsuchen"
+        placeholder="Titel, Datei, Unternehmen oder Dozent"
+      />
+      <Select v-model="statusFilter" aria-label="Prüfstatus filtern">
+        <option value="all">Alle Einträge</option>
+        <option value="ready">Bereit</option>
+        <option value="attention">Mit Hinweisen / Konflikten</option>
+        <option value="skip">Übersprungen</option>
+        <option value="imported">Importiert</option>
+        <option value="failed">Fehlgeschlagen</option>
+      </Select>
+    </div>
+    <div v-if="reviewSearch.trim() || statusFilter !== 'all'" class="flex flex-wrap items-center gap-1.5">
+      <Button
+        v-if="reviewSearch.trim()"
+        size="sm"
+        variant="secondary"
+        shape="pill"
+        class="h-7 gap-1 px-2.5 text-xs"
+        @click="reviewSearch = ''"
+      >
+        Suche: {{ reviewSearch.trim() }}
+        <X class="size-3" aria-hidden="true" />
+      </Button>
+      <Button
+        v-if="statusFilter !== 'all'"
+        size="sm"
+        variant="secondary"
+        shape="pill"
+        class="h-7 gap-1 px-2.5 text-xs"
+        @click="statusFilter = 'all'"
+      >
+        Statusfilter aktiv
+        <X class="size-3" aria-hidden="true" />
+      </Button>
+      <Button
+        v-if="reviewSearch.trim() && statusFilter !== 'all'"
+        size="sm"
+        variant="ghost"
+        shape="pill"
+        class="h-7 px-2.5 text-xs"
+        @click="resetReviewFilters"
+      >
+        Zurücksetzen
+      </Button>
+    </div>
+  </Card>
+
   <Card
     v-if="staff && matches !== null && hasEnabledRows && !locked"
     accent="lilac"
@@ -103,7 +354,15 @@ function onBulkActionChange(value: string | undefined) {
       <h3 class="flex items-center gap-2 font-display text-base font-semibold tracking-tight">
         <SlidersHorizontal class="size-4 text-tone" aria-hidden="true" />Stapelaktionen
       </h3>
-      <Badge variant="secondary">{{ enabledKeys.size }} bereit</Badge>
+      <div class="flex flex-wrap items-center gap-2">
+        <Badge variant="secondary" class="tabular-nums">
+          {{ selectedKeys.length ? `${selectedKeys.length} markiert` : `${enabledKeys.size} bereit` }}
+        </Badge>
+        <Button size="sm" variant="outline" shape="pill" @click="selectAllVisible">Alle sichtbaren</Button>
+        <Button v-if="selectedKeys.length" size="sm" variant="ghost" shape="pill" @click="clearSelection">
+          Auswahl aufheben
+        </Button>
+      </div>
     </div>
 
     <div
@@ -144,14 +403,18 @@ function onBulkActionChange(value: string | undefined) {
             </option>
           </Select>
         </FieldLabel>
-        <Button variant="outline" shape="pill" :disabled="!bulkAssignee" @click="$emit('applyBulkAssignee')">
-          Dozent für alle übernehmen
+        <Button variant="outline" shape="pill" :disabled="!bulkAssignee" @click="runBulkAssignee">
+          {{
+            selectedKeys.length ? `Dozent für Auswahl (${selectedKeys.length})` : 'Dozent für alle übernehmen'
+          }}
         </Button>
       </div>
     </div>
 
     <div class="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-      <FieldLabel label="Aktion für alle passenden Kurse">
+      <FieldLabel
+        :label="selectedKeys.length ? 'Aktion für markierte Kurse' : 'Aktion für alle passenden Kurse'"
+      >
         <Select :model-value="bulkAction" @update:model-value="onBulkActionChange">
           <option value="skip">Überspringen</option>
           <option value="draft">Als Entwurf übernehmen</option>
@@ -159,38 +422,51 @@ function onBulkActionChange(value: string | undefined) {
           <option v-if="canManageOffers" value="assign">Direkt / zwangsweise einem Dozenten zuweisen</option>
         </Select>
       </FieldLabel>
-      <Button variant="tinted" shape="pill" @click="$emit('applyBulkAction')">
-        Für alle passenden Kurse übernehmen
+      <Button variant="tinted" shape="pill" @click="runBulkAction">
+        {{
+          selectedKeys.length
+            ? `Für Auswahl übernehmen (${selectedKeys.length})`
+            : 'Für alle passenden Kurse übernehmen'
+        }}
       </Button>
     </div>
 
-    <p v-if="bulkFeedback" class="text-xs text-muted-foreground" role="status">{{ bulkFeedback }}</p>
+    <p v-if="activeFeedback" class="text-xs text-muted-foreground" role="status">{{ activeFeedback }}</p>
   </Card>
 
-  <ExchangeEntry
-    v-for="row in rows"
-    :key="row.key"
-    :row="row"
-    :state="outcomes[row.key]"
-    :staff="staff"
-    :enabled="enabledKeys.has(row.key)"
-    :reviewed="matches !== null"
-    :locked="locked"
-    :company-options="companyOptions"
-    :company-override="companyOverrides[row.key] ?? ''"
-    :global-company-name="globalCompanyName"
-    :lecturers="lecturers"
-    :lecturers-busy="lecturersBusy"
-    :lecturers-loaded="lecturersLoaded"
-    :action="actions[row.key] ?? 'skip'"
-    :copy="copies[row.key] ?? false"
-    @update:action="$emit('updateAction', row.key, $event)"
-    @update:copy="$emit('updateCopy', row.key, $event)"
-    @update:company-override="$emit('updateCompany', row.key, $event)"
-    @update:assignee="$emit('updateAssignee', row.key, $event)"
-    @load-lecturers="$emit('searchLecturers')"
-    @preview="$emit('preview', $event)"
-  />
+  <div v-for="row in filteredRows" :key="row.key" class="flex min-w-0 items-start gap-2">
+    <Checkbox
+      v-if="staff && matches !== null && enabledKeys.has(row.key) && !locked"
+      class="mt-3 shrink-0"
+      :model-value="selectedSet.has(row.key)"
+      :aria-label="row.title + ' für Stapelaktion auswählen'"
+      @update:model-value="toggleRowSelection(row.key, Boolean($event))"
+    />
+    <div class="min-w-0 flex-1">
+      <ExchangeEntry
+        :row="row"
+        :state="outcomes[row.key]"
+        :staff="staff"
+        :enabled="enabledKeys.has(row.key)"
+        :reviewed="matches !== null"
+        :locked="locked"
+        :company-options="companyOptions"
+        :company-override="companyOverrides[row.key] ?? ''"
+        :global-company-name="globalCompanyName"
+        :lecturers="lecturers"
+        :lecturers-busy="lecturersBusy"
+        :lecturers-loaded="lecturersLoaded"
+        :action="actions[row.key] ?? 'skip'"
+        :copy="copies[row.key] ?? false"
+        @update:action="$emit('updateAction', row.key, $event)"
+        @update:copy="$emit('updateCopy', row.key, $event)"
+        @update:company-override="$emit('updateCompany', row.key, $event)"
+        @update:assignee="$emit('updateAssignee', row.key, $event)"
+        @load-lecturers="$emit('searchLecturers')"
+        @preview="$emit('preview', $event)"
+      />
+    </div>
+  </div>
   <ExchangeCommitCard
     v-if="showCommit"
     v-model:approved="approved"

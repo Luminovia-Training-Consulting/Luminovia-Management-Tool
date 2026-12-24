@@ -144,8 +144,19 @@ function toggleView() {
 }
 const shared = computed(() => !props.compact && route.query.scope === 'courses')
 const run = computed(() => (shared.value ? z.uuid().safeParse(route.query.run).data : undefined))
+const pendingDay = ref('')
+watch(
+  () => route.query.day,
+  () => {
+    pendingDay.value = ''
+  },
+)
+const activeDay = computed(() =>
+  !props.compact && calendarDate(pendingDay.value) ? pendingDay.value : day.value,
+)
 function navigate(value: string, courses = shared.value, focus = run.value) {
   if (!calendarDate(value) || props.compact) return
+  pendingDay.value = value
   void router.replace({
     query: { ...route.query, day: value, scope: courses ? 'courses' : undefined, run: focus || undefined },
   })
@@ -185,8 +196,10 @@ const weekRows = computed(() =>
 )
 function open(item: Appointment, clickedDay?: string) {
   selected.value = item
-  const key = clickedDay && calendarDate(clickedDay) ? clickedDay : dayKey(new Date(item.start))
-  if (monthly.value && key !== day.value && calendarDate(key)) navigate(key)
+  const fallbackKey =
+    DateTime.fromISO(item.start, { zone: zone.value }).toISODate() ?? dayKey(new Date(item.start))
+  const key = clickedDay && calendarDate(clickedDay) ? clickedDay : fallbackKey
+  if (monthly.value && key !== activeDay.value && calendarDate(key)) navigate(key)
 }
 function selectDay(key: string) {
   selected.value = undefined
@@ -194,14 +207,16 @@ function selectDay(key: string) {
   const only = monthRows.value.get(key)
   if (only?.length === 1) selected.value = only[0]
 }
-watch([day, visible], () => {
+watch([activeDay, visible], () => {
   const current = selected.value
   if (!current) return
   const present = visible.value.some((row) => row.id === current.id && !!row.job === !!current.job)
   const sameDay =
     !monthly.value ||
     Boolean(
-      monthRows.value.get(day.value)?.some((row) => row.id === current.id && !!row.job === !!current.job),
+      monthRows.value
+        .get(activeDay.value)
+        ?.some((row) => row.id === current.id && !!row.job === !!current.job),
     )
   if (!present || !sameDay) selected.value = undefined
 })
@@ -209,7 +224,7 @@ const hasMonthRows = computed(() => {
   for (const list of monthRows.value.values()) if (list.length) return true
   return false
 })
-const selectedDayItems = computed(() => (monthly.value ? (monthRows.value.get(day.value) ?? []) : []))
+const selectedDayItems = computed(() => (monthly.value ? (monthRows.value.get(activeDay.value) ?? []) : []))
 const dayPanelOpen = computed(() => monthly.value && isDesktop.value && !props.compact)
 const dayLabelFormatter = getDateTimeFormatter('de-DE', {
   weekday: 'long',

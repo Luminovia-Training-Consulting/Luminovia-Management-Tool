@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
-import Input from '~/components/ui/Input.vue'
 import { accountLimit, readAccounts, type Person } from '~/lib/people-directory'
 import { assignLecturerTopic, type TaxonomyTopic } from '~/lib/topics'
 import type { AdminContext } from '~/lib/admin'
 
-const props = defineProps<{ ctx: AdminContext; topic: TaxonomyTopic }>()
+const props = defineProps<{
+  ctx: AdminContext
+  topic?: TaxonomyTopic
+  topics?: readonly TaxonomyTopic[]
+}>()
 const open = defineModel<boolean>('open', { required: true })
 const search = ref('')
 const people = shallowRef<Person[]>([])
@@ -24,8 +28,22 @@ const offset = ref(0)
 const total = ref(0)
 const hasMore = ref(false)
 let controller: AbortController | undefined
+let searchTimer: ReturnType<typeof setTimeout> | undefined
 
-onScopeDispose(() => controller?.abort())
+onScopeDispose(() => {
+  controller?.abort()
+  if (searchTimer) clearTimeout(searchTimer)
+})
+
+const targetTopics = computed<readonly TaxonomyTopic[]>(() => {
+  if (props.topics?.length) return props.topics
+  return props.topic ? [props.topic] : []
+})
+const dialogDescription = computed(() => {
+  if (targetTopics.value.length === 1) return targetTopics.value[0]?.label_de ?? ''
+  return `${targetTopics.value.length} ausgewählte Themen`
+})
+const targetKey = computed(() => targetTopics.value.map((item) => item.id).join(','))
 
 const selectedSet = computed(() => new Set(selectedIds.value))
 
@@ -116,17 +134,31 @@ async function fetchBatch(append: boolean) {
   }
 }
 
+watch(search, () => {
+  if (!open.value) return
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    void fetchBatch(false)
+  }, 250)
+})
+
 watch(
-  [open, () => props.topic.id],
+  [open, targetKey],
   ([isOpen]) => {
     if (isOpen) void fetchBatch(false)
-    else controller?.abort()
+    else {
+      controller?.abort()
+      if (searchTimer) {
+        clearTimeout(searchTimer)
+        searchTimer = undefined
+      }
+    }
   },
   { immediate: true },
 )
 
 async function assign() {
-  if (!selectedIds.value.length || busy.value) return
+  if (!selectedIds.value.length || !targetTopics.value.length || busy.value) return
   busy.value = true
   failed.value = false
   failedMessage.value = ''
@@ -135,17 +167,24 @@ async function assign() {
   let failedCount = 0
   try {
     for (const userId of [...selectedIds.value]) {
-      if (props.ctx.signal.aborted) return
-      try {
-        await assignLecturerTopic(props.ctx, userId, props.topic.id)
-        ok++
-      } catch {
-        failedCount++
+      for (const topic of targetTopics.value) {
+        if (props.ctx.signal.aborted) return
+        try {
+          await assignLecturerTopic(props.ctx, userId, topic.id)
+          ok++
+        } catch {
+          failedCount++
+        }
       }
     }
     if (props.ctx.signal.aborted) return
     if (ok && !failedCount) {
-      message.value = ok === 1 ? 'Dozent:in zugeordnet.' : `${ok} Dozierende zugeordnet.`
+      message.value =
+        targetTopics.value.length === 1
+          ? ok === 1
+            ? 'Dozent:in zugeordnet.'
+            : `${ok} Dozierende zugeordnet.`
+          : `${ok} Zuordnung(en) über ${targetTopics.value.length} Themen gespeichert.`
       selectedIds.value = []
     } else if (ok && failedCount) {
       failed.value = true
@@ -161,12 +200,19 @@ async function assign() {
 </script>
 
 <template>
-  <Dialog v-model:open="open" title="Dozent:in zuordnen" :description="topic.label_de">
+  <Dialog v-model:open="open" title="Dozent:in zuordnen" :description="dialogDescription">
     <form class="grid gap-3 text-sm" @submit.prevent="fetchBatch(false)">
       <div class="flex flex-wrap items-end gap-2">
         <label class="grid min-w-0 flex-1 gap-1 font-medium">
           Person suchen
-          <Input v-model="search" maxlength="100" :disabled="busy" placeholder="Name oder ID" />
+          <SearchField
+            v-model="search"
+            label="Person suchen"
+            maxlength="100"
+            :disabled="busy"
+            placeholder="Name oder ID"
+            @keydown.enter.prevent="fetchBatch(false)"
+          />
         </label>
         <Button type="submit" variant="outline" shape="pill" :disabled="busy || loadingMore">Suchen</Button>
       </div>

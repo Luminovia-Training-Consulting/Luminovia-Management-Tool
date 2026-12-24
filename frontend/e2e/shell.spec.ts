@@ -146,7 +146,9 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
     await page.getByRole('button', { name: 'Navigation öffnen' }).click()
   }
   await page.getByRole('link', { name: 'Kalender', exact: true }).click()
+  await expect(page).toHaveURL(/\/calendar(?:$|\?)/)
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Kurse & Veranstaltungen' })).toBeVisible()
   await page.getByRole('button', { name: /Privat.*Wochenplanung/ }).click()
   await expect(page.getByText('Testtermin')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

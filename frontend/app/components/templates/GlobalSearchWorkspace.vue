@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Download, X } from 'lucide-vue-next'
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useState } from '#app'
 import { RouterLink } from 'vue-router'
@@ -11,6 +12,7 @@ import Card from '~/components/ui/Card.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { useSessionRoles } from '~/composables/useSessionRoles'
+import { downloadCsv } from '~/lib/csv-export'
 import { hasAdminAccess } from '~/lib/navigation'
 import {
   cachedSearchPortal,
@@ -26,6 +28,7 @@ import { accessDenied } from '~/lib/scoped-rpc'
 import { toneAt, toneClass } from '~/lib/tones'
 
 const MAX_RECENT_SEARCHES = 6
+const RECENT_KEY_PREFIX = 'luminovia.recent-searches:'
 const participantCategories = ['courses', 'chats'] as const satisfies readonly (keyof typeof categories)[]
 const { permissions, session } = usePortalAuth()
 const { roles, loaded: rolesLoaded } = useSessionRoles(() => !hasAdminAccess(permissions.value))
@@ -47,6 +50,43 @@ const error = ref<'unavailable' | 'denied'>()
 const busy = ref(false)
 const { request, online, refresh } = useScopedRpc()
 
+function recentStorageKey(userId: string) {
+  return `${RECENT_KEY_PREFIX}${userId}`
+}
+
+function readRecentSearches(userId: string): string[] {
+  if (!userId || typeof window === 'undefined') return []
+  try {
+    const raw = window.localStorage.getItem(recentStorageKey(userId))
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const seen = new Set<string>()
+    const next: string[] = []
+    for (const entry of parsed) {
+      if (typeof entry !== 'string') continue
+      const trimmed = entry.trim()
+      if (!trimmed || seen.has(trimmed)) continue
+      seen.add(trimmed)
+      next.push(trimmed)
+      if (next.length >= MAX_RECENT_SEARCHES) break
+    }
+    return next
+  } catch {
+    return []
+  }
+}
+
+function writeRecentSearches(userId: string, list: readonly string[]) {
+  if (!userId || typeof window === 'undefined') return
+  try {
+    if (!list.length) window.localStorage.removeItem(recentStorageKey(userId))
+    else window.localStorage.setItem(recentStorageKey(userId), JSON.stringify(list))
+  } catch {
+    /* Storage may be unavailable or full in restricted contexts. */
+  }
+}
+
 const breakdown = computed(() => {
   if (category.value !== '' || !result.value?.items.length || result.value.limited) return []
   const counts = new Map<keyof typeof categories, number>()
@@ -63,10 +103,19 @@ const breakdown = computed(() => {
 function recordRecent(value: string) {
   const trimmed = value.trim()
   if (!trimmed) return
-  recentSearches.value = [trimmed, ...recentSearches.value.filter((entry) => entry !== trimmed)].slice(
+  const next = [trimmed, ...recentSearches.value.filter((entry) => entry !== trimmed)].slice(
     0,
     MAX_RECENT_SEARCHES,
   )
+  recentSearches.value = next
+  const userId = session.value?.user.id
+  if (userId) writeRecentSearches(userId, next)
+}
+
+function clearRecent() {
+  recentSearches.value = []
+  const userId = session.value?.user.id
+  if (userId) writeRecentSearches(userId, [])
 }
 
 async function selectRecent(value: string) {
@@ -81,6 +130,22 @@ async function selectCategory(kind: keyof typeof categories) {
   void run()
 }
 
+async function resetCategory() {
+  category.value = ''
+  await nextTick()
+  if (validSearch(current())) void run()
+}
+
+function exportCsv() {
+  const items = result.value?.items ?? []
+  if (!items.length || result.value?.limited) return
+  downloadCsv(
+    'suchergebnisse.csv',
+    ['Bereich', 'Titel', 'Details', 'Ziel'],
+    items.map((item) => [categories[item.kind], item.title, item.detail, item.url]),
+  )
+}
+
 let controller: AbortController | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 function cancel() {
@@ -92,11 +157,18 @@ function cancel() {
 onScopeDispose(cancel)
 
 watch(
+  () => session.value?.user.id ?? '',
+  (userId) => {
+    recentSearches.value = userId ? readRecentSearches(userId) : []
+  },
+  { immediate: true, flush: 'sync' },
+)
+
+watch(
   request,
   () => {
     cancel()
     result.value = applied.value = error.value = undefined
-    recentSearches.value = []
     term.value = ''
     category.value = participantOnly.value ? 'courses' : ''
   },
@@ -203,6 +275,16 @@ watch(
         @submit="run(false, true)"
       />
       <div
+        v-if="!participantOnly && category !== ''"
+        class="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline/70 pt-3"
+      >
+        <span class="text-xs font-medium text-muted-foreground">Aktiver Bereich</span>
+        <Button type="button" variant="tinted" size="sm" shape="pill" @click="resetCategory">
+          Alle Bereiche
+          <X class="size-3.5" aria-hidden="true" />
+        </Button>
+      </div>
+      <div
         v-if="recentSearches.length"
         class="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline/70 pt-3"
         role="group"
@@ -219,6 +301,9 @@ watch(
           @click="selectRecent(recent)"
         >
           {{ recent }}
+        </Button>
+        <Button type="button" variant="ghost" size="sm" shape="pill" @click="clearRecent">
+          Verlauf löschen
         </Button>
       </div>
     </Card>
@@ -244,27 +329,36 @@ watch(
       <Button as-child variant="tinted" shape="pill"><RouterLink to="/chat">Chats öffnen</RouterLink></Button>
     </Card>
     <template v-else-if="result?.items.length">
-      <div
-        v-if="breakdown.length"
-        class="flex flex-wrap items-center gap-2"
-        role="group"
-        aria-label="Treffer nach Bereich"
-      >
-        <Button
-          v-for="(entry, index) in breakdown"
-          :key="entry.kind"
-          type="button"
-          variant="ghost"
-          size="sm"
-          shape="pill"
-          class="gap-1.5 border border-tone/35 bg-tone/10 text-tone tabular-nums hover:border-tone/60 hover:bg-tone/20"
-          :class="toneClass[toneAt(index)]"
-          @click="selectCategory(entry.kind)"
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div
+          v-if="breakdown.length"
+          class="flex flex-wrap items-center gap-2"
+          role="group"
+          aria-label="Treffer nach Bereich"
         >
-          <span>{{ entry.label }}</span>
-          <span class="rounded-full bg-tone/20 px-1.5 py-0.5 text-[11px] leading-none font-bold">
-            {{ entry.count }}
-          </span>
+          <Button
+            v-for="(entry, index) in breakdown"
+            :key="entry.kind"
+            type="button"
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            class="gap-1.5 border border-tone/35 bg-tone/10 text-tone tabular-nums hover:border-tone/60 hover:bg-tone/20"
+            :class="toneClass[toneAt(index)]"
+            @click="selectCategory(entry.kind)"
+          >
+            <span>{{ entry.label }}</span>
+            <span class="rounded-full bg-tone/20 px-1.5 py-0.5 text-[11px] leading-none font-bold">
+              {{ entry.count }}
+            </span>
+          </Button>
+        </div>
+        <span v-else class="text-xs text-muted-foreground tabular-nums">
+          {{ result.items.length }} Treffer geladen
+        </span>
+        <Button type="button" variant="outline" size="sm" shape="pill" @click="exportCsv">
+          <Download class="size-3.5" aria-hidden="true" />
+          CSV exportieren
         </Button>
       </div>
       <PortalSearchResults :items="result.items" :more="!!result.cursor" :busy="busy" @more="run(true)" />

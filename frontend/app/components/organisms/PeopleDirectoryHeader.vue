@@ -14,6 +14,7 @@ import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
+import { roleNames } from '~/lib/people-management'
 
 const props = defineProps<{
   accounts: boolean
@@ -43,10 +44,13 @@ const props = defineProps<{
 
 const search = defineModel<string>('search', { required: true })
 const topicFilter = defineModel<string>('topicFilter', { default: '' })
+const roleFilter = defineModel<string>('roleFilter', { default: '' })
 const statusFilter = defineModel<'all' | 'active' | 'blocked'>('statusFilter', { default: 'all' })
 const confirmationFilter = defineModel<'all' | 'confirmed' | 'pending' | 'failed'>('confirmationFilter', {
   default: 'all',
 })
+
+const roleOptions = computed(() => Object.entries(roleNames))
 
 defineEmits<{
   refresh: []
@@ -175,6 +179,18 @@ function onConfirmationChange(value: unknown) {
         "
         :disabled="blocked"
       />
+      <Select
+        v-if="accounts"
+        v-model="roleFilter"
+        class="w-full sm:w-48"
+        aria-label="Nach Rolle filtern"
+        :disabled="blocked"
+      >
+        <option value="">Alle Rollen</option>
+        <option v-for="[roleKey, roleLabel] in roleOptions" :key="roleKey" :value="roleKey">
+          {{ roleLabel }}
+        </option>
+      </Select>
       <ToggleGroup
         v-if="accounts"
         :model-value="statusFilter"
@@ -186,7 +202,7 @@ function onConfirmationChange(value: unknown) {
       <Select
         v-else-if="topicOptions?.length"
         v-model="topicFilter"
-        class="w-48"
+        class="w-full sm:w-48"
         aria-label="Nach Thema filtern"
         :disabled="blocked"
       >

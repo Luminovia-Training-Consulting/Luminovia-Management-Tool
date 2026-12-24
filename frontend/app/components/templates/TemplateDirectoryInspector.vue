@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent, onScopeDispose, shallowRef, watch } fro
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { canManageTemplates, templatePlanningBudget } from '~/lib/course-planning'
+import { cachedRead } from '~/lib/query-cache'
 const CoursePlanner = defineAsyncComponent(() => import('./CoursePlanner.vue'))
 const TemplateEditor = defineAsyncComponent(() => import('./TemplateEditor.vue'))
 import { templateName, type CourseTemplate } from '~/lib/template-library'
@@ -63,16 +64,26 @@ watch(
     }
     const controller = new AbortController()
     budgetController = controller
+    const currentSession = session.value
     try {
-      const result = await templatePlanningBudget(
+      const result = await cachedRead(
         {
-          client,
-          session: session.value,
-          permissions: permissions.value,
-          roles: props.roles,
+          userId: currentSession.user.id,
+          key: `templates:budget:${templateId}`,
+          ttlMs: 30_000,
           signal: controller.signal,
         },
-        templateId,
+        (signal) =>
+          templatePlanningBudget(
+            {
+              client,
+              session: currentSession,
+              permissions: permissions.value,
+              roles: props.roles,
+              signal,
+            },
+            templateId,
+          ),
       )
       if (!controller.signal.aborted) budget.value = result
     } catch {

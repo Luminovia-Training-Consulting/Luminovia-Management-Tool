@@ -1,14 +1,17 @@
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
-import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { downloadVersion } from '~/lib/document-download'
+import { downloadCsv } from '~/lib/csv-export'
+import { downloadVersion, saveBlob } from '~/lib/document-download'
 import { financeError, type FinanceError } from '~/lib/finance'
 import { requestKey, type Attempt } from '~/lib/finance-actions'
 import { downloadAccounting } from '~/lib/finance-csv'
 import { ledgerExport, ledgerPage, ledgerSources } from '~/lib/finance-ledger'
 import {
   accountingAccessSchema,
+  accountingAmount,
+  accountingCents,
   type AccountingRequestSource,
   type CustomerSettlement,
   type LedgerRow,
@@ -34,6 +37,8 @@ export const ledgerStatuses = {
   partially_paid: 'Teilbezahlt',
 }
 
+export type LedgerStatusFilter = 'all' | 'open' | 'paid' | 'submitted' | 'closed'
+
 export function useFinanceLedger(props: {
   request: FinanceRequest
   scope: FinanceScope
@@ -48,6 +53,7 @@ export function useFinanceLedger(props: {
   const busy = ref(false)
   const failure = ref<FinanceError>()
   const search = ref('')
+  const statusFilter = ref<LedgerStatusFilter>('all')
   const applied = ref('')
   const sources = shallowRef<AccountingRequestSource[]>([])
   const source = ref<AccountingRequestSource>()
@@ -65,6 +71,41 @@ export function useFinanceLedger(props: {
   const linked = props.scope === 'staff' && !props.exportsOnly && route.query.customerInvoice !== undefined
   const saved = ref(false)
   let attempt: Attempt | undefined
+
+  const filteredRows = computed(() =>
+    rows.value.filter((row) => {
+      if (statusFilter.value === 'all') return true
+      if (statusFilter.value === 'open') {
+        return row.status === 'approved' || row.status === 'registered' || row.status === 'partially_paid'
+      }
+      if (statusFilter.value === 'paid') return row.status === 'paid'
+      if (statusFilter.value === 'submitted') return row.status === 'submitted'
+      return row.status === 'cancelled' || row.status === 'rejected'
+    }),
+  )
+
+  const selectedRows = computed(() => {
+    const set = new Set(selected.value)
+    return rows.value.filter((row) => set.has(row.id))
+  })
+
+  const selectedCurrencyTotals = computed(() => {
+    const byCurrency = new Map<LedgerRow['currency'], { total: bigint; paid: bigint; outstanding: bigint }>()
+    for (const row of selectedRows.value) {
+      const entry = byCurrency.get(row.currency) ?? { total: 0n, paid: 0n, outstanding: 0n }
+      byCurrency.set(row.currency, {
+        total: entry.total + accountingCents(row.recorded_total),
+        paid: entry.paid + accountingCents(row.paid_total),
+        outstanding: entry.outstanding + accountingCents(row.outstanding_total),
+      })
+    }
+    return [...byCurrency.entries()].map(([currency, sums]) => ({
+      currency,
+      total: accountingAmount(sums.total),
+      paid: accountingAmount(sums.paid),
+      outstanding: accountingAmount(sums.outstanding),
+    }))
+  })
 
   function closePanel() {
     panel.value = undefined
@@ -139,24 +180,25 @@ export function useFinanceLedger(props: {
     const next = sources.value.find((item) => item === value)
     if (!next || busy.value) return
     source.value = next
+    statusFilter.value = 'all'
     void load()
   }
   function toggle(id: string) {
     if (busy.value) return
     success.value = ''
     if (selected.value.includes(id)) selected.value = selected.value.filter((item) => item !== id)
-    else if (selected.value.length < 100) selected.value = [...selected.value, id]
+    else if (!props.exportsOnly || selected.value.length < 100) selected.value = [...selected.value, id]
   }
   function selectAllLoaded() {
-    if (busy.value || !props.exportsOnly) return
+    if (busy.value) return
     success.value = ''
     const unique: string[] = []
     const seen = new Set<string>()
-    for (const row of rows.value) {
+    for (const row of filteredRows.value) {
       if (seen.has(row.id)) continue
       seen.add(row.id)
       unique.push(row.id)
-      if (unique.length >= 100) break
+      if (props.exportsOnly && unique.length >= 100) break
     }
     selected.value = unique
   }
@@ -165,12 +207,53 @@ export function useFinanceLedger(props: {
     success.value = ''
     selected.value = []
   }
+  function exportClientList(format: 'csv' | 'json') {
+    const targets = selectedRows.value.length ? selectedRows.value : filteredRows.value
+    if (!targets.length || props.exportsOnly) return
+    if (format === 'json') {
+      saveBlob(
+        new Blob([JSON.stringify(targets, null, 2)], { type: 'application/json;charset=utf-8' }),
+        'luminovia-rechnungsbuch.json',
+      )
+      return
+    }
+    downloadCsv(
+      'luminovia-rechnungsbuch.csv',
+      [
+        'Nummer',
+        'Art',
+        'Organisation',
+        'Status',
+        'Ausgestellt',
+        'Fällig',
+        'Währung',
+        'Gesamt',
+        'Bezahlt',
+        'Offen',
+      ],
+      targets.map((row) => [
+        row.number,
+        row.kind,
+        row.organisation_name ?? '',
+        ledgerStatuses[row.status],
+        row.issued_on,
+        row.due_on,
+        row.currency,
+        row.recorded_total,
+        row.paid_total,
+        row.outstanding_total,
+      ]),
+    )
+  }
   async function exportSelection(format: 'csv' | 'json') {
+    if (!props.exportsOnly) {
+      exportClientList(format)
+      return
+    }
     const current = source.value
     if (
       busy.value ||
       !current ||
-      !props.exportsOnly ||
       !selected.value.length ||
       !sources.value.includes(current) ||
       !selected.value.every((id) => rows.value.some((row) => row.id === id))
@@ -227,11 +310,14 @@ export function useFinanceLedger(props: {
     busy,
     failure,
     search,
+    statusFilter,
     sources,
     source,
     rows,
+    filteredRows,
     more,
     selected,
+    selectedCurrencyTotals,
     success,
     errorText,
     canJournal,

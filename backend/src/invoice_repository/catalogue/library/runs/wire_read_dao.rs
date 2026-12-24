@@ -1,21 +1,10 @@
-use crate::invoice_repository::builder::{statement, text as column_text, uuid, uuid_set};
+use crate::invoice_repository::builder::{
+    literal_pattern, statement, text as column_text, uuid, uuid_set,
+};
 use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement};
 use sqlx::{PgConnection, postgres::PgRow};
 
 use super::super::super::Result;
-
-fn literal_pattern(search: &str) -> String {
-    let mut pattern = String::with_capacity(search.len() + 2);
-    pattern.push('%');
-    for ch in search.chars() {
-        if matches!(ch, '\\' | '%' | '_') {
-            pattern.push('\\');
-        }
-        pattern.push(ch);
-    }
-    pattern.push('%');
-    pattern
-}
 
 pub(super) struct PageQuery<'a> {
     pub(super) actor: &'a str,

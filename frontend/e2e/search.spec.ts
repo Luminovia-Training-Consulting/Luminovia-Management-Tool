@@ -22,6 +22,7 @@ test('private portal search runs debounced once per term, follows cursors and re
   })
   await signIn(page)
   await page.getByRole('link', { name: 'Portal durchsuchen', exact: true }).click()
+  await expect(page).toHaveURL(/\/search(?:$|\?)/)
   const field = page.getByRole('searchbox', { name: 'Suchbegriff' })
   await field.fill('K')
   await page.waitForTimeout(500)

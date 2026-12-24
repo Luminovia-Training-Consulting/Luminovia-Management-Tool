@@ -296,17 +296,21 @@ async function loadJobFiles() {
   if (!ctx) return
   filesLoading.value = true
   try {
-    const raw = await scopedRpc(ctx, 'document_discovery', {
-      p_search: '',
-      p_tag: '',
-      p_folder: null,
-      p_owner: null,
-      p_kind: '',
-      p_job: jobId,
-      p_before_at: null,
-      p_before_id: null,
-      p_limit: 40,
-    })
+    const raw = await cachedRead(
+      { userId: ctx.session.user.id, key: `course-job-files:${jobId}`, ttlMs: 25_000, signal: ctx.signal },
+      (sharedSignal) =>
+        scopedRpc({ ...ctx, signal: sharedSignal }, 'document_discovery', {
+          p_search: '',
+          p_tag: '',
+          p_folder: null,
+          p_owner: null,
+          p_kind: '',
+          p_job: jobId,
+          p_before_at: null,
+          p_before_id: null,
+          p_limit: 40,
+        }),
+    )
     if (ctx.signal.aborted) return
     jobFiles.value = jobDocumentsPageSchema.parse(raw).items
   } catch {
@@ -433,10 +437,20 @@ async function loadDecisions(jobId: string, preserveNotice = false) {
   if (!ctx) return
   patchDecisionState(jobId, { loading: true, error: '', ...(preserveNotice ? {} : { notice: '' }) })
   try {
-    const [decisions, rejected] = await Promise.all([
-      readCompanyLecturerDecisions(ctx, jobId),
-      readCompanyRejectedLecturers(ctx, jobId),
-    ])
+    const [decisions, rejected] = await cachedRead(
+      {
+        userId: ctx.session.user.id,
+        key: `course-lecturer-decisions:${jobId}`,
+        ttlMs: 25_000,
+        force: preserveNotice,
+        signal: ctx.signal,
+      },
+      (sharedSignal) =>
+        Promise.all([
+          readCompanyLecturerDecisions({ ...ctx, signal: sharedSignal }, jobId),
+          readCompanyRejectedLecturers({ ...ctx, signal: sharedSignal }, jobId),
+        ]),
+    )
     if (ctx.signal.aborted) return
     patchDecisionState(jobId, { decisions, rejected, loading: false })
   } catch {
@@ -586,8 +600,8 @@ watch(
       label="Kursbereich"
       activation-mode="manual"
       class="min-w-0 gap-4 text-sm"
-      list-class="grid w-full grid-cols-2 gap-1.5 rounded-2xl p-1.5 sm:grid-cols-3 lg:grid-cols-5"
-      trigger-class="min-h-10 px-2.5 text-xs"
+      list-class="grid w-full grid-cols-2 gap-1.5 rounded-2xl p-1.5 max-sm:flex max-sm:flex-nowrap max-sm:overflow-x-auto sm:grid-cols-3 lg:grid-cols-5"
+      trigger-class="min-h-10 shrink-0 whitespace-nowrap px-2.5 text-xs"
     >
       <template #overview>
         <CourseOverview

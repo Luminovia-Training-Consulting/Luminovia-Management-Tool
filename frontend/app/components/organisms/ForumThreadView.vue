@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Smile } from 'lucide-vue-next'
-import { defineAsyncComponent, nextTick, ref, watch, type ComponentPublicInstance } from 'vue'
+import { Check, Link2, Smile } from 'lucide-vue-next'
+import { defineAsyncComponent, nextTick, onScopeDispose, ref, watch, type ComponentPublicInstance } from 'vue'
 import ForumPostItem from '~/components/organisms/ForumPostItem.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -23,12 +23,31 @@ const props = defineProps<{
 }>()
 
 const editorOpen = ref(props.compose)
+const copiedLink = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onScopeDispose(() => clearTimeout(copyTimer))
 watch(
   () => props.compose,
   (value) => {
     editorOpen.value = value
   },
 )
+
+async function copyThreadLink() {
+  const id = props.context.selected?.id
+  if (!id || typeof window === 'undefined' || !navigator.clipboard?.writeText) return
+  try {
+    const url = new URL('/chats/forum?thread=' + id, window.location.origin).toString()
+    await navigator.clipboard.writeText(url)
+    copiedLink.value = true
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      copiedLink.value = false
+    }, 2000)
+  } catch {
+    /* Clipboard access may be denied in restricted browser contexts. */
+  }
+}
 
 const title = defineModel<string>('title', { required: true })
 const category = defineModel<string>('category', { required: true })
@@ -103,6 +122,11 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
         @click="$emit('action', { action: 'subscribe' })"
         >{{ context.selected.subscribed ? 'Abo beenden' : 'Abonnieren' }}</Button
       >
+      <Button variant="outline" size="sm" shape="pill" @click="copyThreadLink">
+        <Check v-if="copiedLink" class="size-3.5" aria-hidden="true" />
+        <Link2 v-else class="size-3.5" aria-hidden="true" />
+        {{ copiedLink ? 'Link kopiert' : 'Link zum Thema kopieren' }}
+      </Button>
       <Button v-if="context.selected.accepted_post_id" variant="tinted" size="sm" shape="pill" as-child>
         <a :href="'#post-' + context.selected.accepted_post_id">Zur Lösung</a>
       </Button>

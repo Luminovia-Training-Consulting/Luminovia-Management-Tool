@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, Copy, Download, KeyRound, RefreshCw, ShieldAlert, Trash2, Webhook } from 'lucide-vue-next'
-import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -53,14 +54,22 @@ const error = ref('')
 const notice = ref('')
 
 // Filter & bulk revoke
+const keySearch = ref('')
 const keyFilter = ref<'all' | 'active' | 'revoked'>('all')
 const selectedKeyIds = shallowRef<ReadonlySet<string>>(new Set())
 const confirmingBulkRevoke = ref(false)
+const hookSearch = ref('')
+const hookFilter = ref<'all' | 'active' | 'inactive'>('all')
+const selectedHookIds = shallowRef<ReadonlySet<string>>(new Set())
+const confirmingBulkRevokeHooks = ref(false)
 
 // One-time revealed secret card
 const revealedSecret = shallowRef<{ kind: 'api_key' | 'webhook_secret'; label: string; value: string }>()
+const lastIssuedScope = ref<IntegrationScope>()
 const copied = ref(false)
 const copiedSnippet = ref('')
+let copiedSnippetTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copiedSnippetTimer))
 
 // Key form
 const keyLabel = ref('')
@@ -80,9 +89,13 @@ const confirmingRevokeHook = shallowRef<CompanyWebhook>()
 const activeKeys = computed(() => keys.value.filter((item) => !item.revoked_at))
 const revokedKeys = computed(() => keys.value.filter((item) => Boolean(item.revoked_at)))
 const filteredKeys = computed(() => {
-  if (keyFilter.value === 'active') return activeKeys.value
-  if (keyFilter.value === 'revoked') return revokedKeys.value
-  return keys.value
+  const term = keySearch.value.trim().toLocaleLowerCase('de')
+  return keys.value.filter((item) => {
+    if (keyFilter.value === 'active' && item.revoked_at) return false
+    if (keyFilter.value === 'revoked' && !item.revoked_at) return false
+    if (!term) return true
+    return [item.label, item.scope, item.id].some((val) => val.toLocaleLowerCase('de').includes(term))
+  })
 })
 const keyFilterChoices = computed<ToggleGroupChoice[]>(() => [
   { value: 'all', label: `Alle (${keys.value.length})` },
@@ -98,6 +111,33 @@ const allActiveSelected = computed(
     activeFilteredKeys.value.length > 0 &&
     activeFilteredKeys.value.every((item) => selectedKeyIds.value.has(item.id)),
 )
+const activeHooks = computed(() => webhooks.value.filter((item) => item.active))
+const inactiveHooks = computed(() => webhooks.value.filter((item) => !item.active))
+const filteredHooks = computed(() => {
+  const term = hookSearch.value.trim().toLocaleLowerCase('de')
+  return webhooks.value.filter((hook) => {
+    if (hookFilter.value === 'active' && !hook.active) return false
+    if (hookFilter.value === 'inactive' && hook.active) return false
+    if (!term) return true
+    return [hook.destination, hook.integration_label, hook.id].some((val) =>
+      val.toLocaleLowerCase('de').includes(term),
+    )
+  })
+})
+const hookFilterChoices = computed<ToggleGroupChoice[]>(() => [
+  { value: 'all', label: `Alle (${webhooks.value.length})` },
+  { value: 'active', label: `Aktiv (${activeHooks.value.length})` },
+  { value: 'inactive', label: `Inaktiv (${inactiveHooks.value.length})` },
+])
+const activeFilteredHooks = computed(() => filteredHooks.value.filter((hook) => hook.active))
+const selectedActiveHooks = computed(() =>
+  activeFilteredHooks.value.filter((hook) => selectedHookIds.value.has(hook.id)),
+)
+const allActiveHooksSelected = computed(
+  () =>
+    activeFilteredHooks.value.length > 0 &&
+    activeFilteredHooks.value.every((hook) => selectedHookIds.value.has(hook.id)),
+)
 const eligibleWebhookKeys = computed(() =>
   activeKeys.value.filter((item) => item.scope === 'courses.read' && item.webhook_eligible !== false),
 )
@@ -108,11 +148,21 @@ const maxExpiryDate = computed(() => {
   return max.toISOString().slice(0, 10)
 })
 
+const snippetScope = computed<IntegrationScope>(() =>
+  revealedSecret.value?.kind === 'api_key' && lastIssuedScope.value ? lastIssuedScope.value : keyScope.value,
+)
+
 const curlSnippet = computed(() => {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://PORTAL_HOST'
   const keyPlaceholder =
     revealedSecret.value?.kind === 'api_key' ? revealedSecret.value.value : '$LUMINOVIA_API_KEY'
-  return `curl -sS -H "Authorization: Bearer ${keyPlaceholder}" "${origin}/backend/functions/v1/course-api/v1/courses"`
+  if (snippetScope.value === 'reports.read') {
+    return `curl -sS -H "Authorization: Bearer ${keyPlaceholder}" "${origin}/backend/functions/v1/company-integration/participation?course_id=<COURSE_UUID>"`
+  }
+  if (snippetScope.value === 'enrolments.write') {
+    return `curl -sS -X POST -H "Authorization: Bearer ${keyPlaceholder}" -H "Content-Type: application/json" -d '{"course_id":"<COURSE_UUID>","participant_id":"<LUMINOVIA_USER_ID>"}' "${origin}/backend/functions/v1/company-integration/enrolments"`
+  }
+  return `curl -sS -H "Authorization: Bearer ${keyPlaceholder}" "${origin}/backend/functions/v1/company-integration?limit=25"`
 })
 
 const hmacSnippet = computed(() => {
@@ -133,10 +183,16 @@ const hmacSnippet = computed(() => {
   ].join('\n')
 })
 
-watch(keyFilter, () => {
+watch([keyFilter, keySearch], () => {
   const valid = new Set(activeFilteredKeys.value.map((item) => item.id))
   const next = new Set([...selectedKeyIds.value].filter((id) => valid.has(id)))
   if (next.size !== selectedKeyIds.value.size) selectedKeyIds.value = next
+})
+
+watch([hookFilter, hookSearch], () => {
+  const valid = new Set(activeFilteredHooks.value.map((hook) => hook.id))
+  const next = new Set([...selectedHookIds.value].filter((id) => valid.has(id)))
+  if (next.size !== selectedHookIds.value.size) selectedHookIds.value = next
 })
 
 function syncHookKeyId() {
@@ -147,6 +203,10 @@ function syncHookKeyId() {
 
 function onKeyFilterChange(value: unknown) {
   if (value === 'all' || value === 'active' || value === 'revoked') keyFilter.value = value
+}
+
+function onHookFilterChange(value: unknown) {
+  if (value === 'all' || value === 'active' || value === 'inactive') hookFilter.value = value
 }
 
 function toggleKeySelect(id: string) {
@@ -164,8 +224,23 @@ function clearKeySelection() {
   selectedKeyIds.value = new Set()
 }
 
+function toggleHookSelect(id: string) {
+  const next = new Set(selectedHookIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedHookIds.value = next
+}
+
+function selectAllActiveHooks() {
+  selectedHookIds.value = new Set(activeFilteredHooks.value.map((hook) => hook.id))
+}
+
+function clearHookSelection() {
+  selectedHookIds.value = new Set()
+}
+
 function exportIntegrationsCsv() {
-  if (!filteredKeys.value.length && !webhooks.value.length) return
+  if (!filteredKeys.value.length && !filteredHooks.value.length) return
   if (filteredKeys.value.length) {
     downloadCsv(
       'luminovia-api-schluessel.csv',
@@ -193,11 +268,11 @@ function exportIntegrationsCsv() {
       ]),
     )
   }
-  if (webhooks.value.length) {
+  if (filteredHooks.value.length) {
     downloadCsv(
       'luminovia-webhooks.csv',
       ['ID', 'Zielalias', 'Status', 'Buchhaltung', 'Premium', 'API-Schlüssel', 'Erstellt', 'Zustellungen'],
-      webhooks.value.map((hook) => [
+      filteredHooks.value.map((hook) => [
         hook.id,
         hook.destination,
         hook.active ? 'Aktiv' : 'Inaktiv',
@@ -220,7 +295,7 @@ function exportIntegrationsJson() {
             company_id: props.company.id,
             exported_at: new Date().toISOString(),
             api_keys: filteredKeys.value,
-            webhooks: webhooks.value,
+            webhooks: filteredHooks.value,
           },
           null,
           2,
@@ -236,7 +311,8 @@ async function copySnippet(kind: string, text: string) {
   try {
     await navigator.clipboard.writeText(text)
     copiedSnippet.value = kind
-    setTimeout(() => {
+    clearTimeout(copiedSnippetTimer)
+    copiedSnippetTimer = setTimeout(() => {
       if (copiedSnippet.value === kind) copiedSnippet.value = ''
     }, 2000)
   } catch {
@@ -294,7 +370,10 @@ async function load() {
 
   try {
     const hookList = await listCompanyWebhooks(ctx, props.company.id)
-    if (!ctx.signal.aborted) webhooks.value = hookList
+    if (!ctx.signal.aborted) {
+      webhooks.value = hookList
+      clearHookSelection()
+    }
   } catch (cause) {
     if (!ctx.signal.aborted) {
       if (classifyIntegrationError(cause) === 'denied') {
@@ -354,6 +433,35 @@ async function runBulkRevoke() {
   }
 }
 
+async function runBulkRevokeHooks() {
+  const targets = [...selectedActiveHooks.value]
+  const ctx = scopedCtx()
+  confirmingBulkRevokeHooks.value = false
+  if (!targets.length || busy.value || ctx.signal.aborted) return
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  let ok = 0
+  let failedCount = 0
+  try {
+    for (const hook of targets) {
+      if (ctx.signal.aborted) return
+      try {
+        await revokeCompanyWebhook(ctx, props.company.id, hook.id)
+        ok++
+      } catch {
+        failedCount++
+      }
+    }
+    if (ctx.signal.aborted) return
+    if (ok) notice.value = `${ok} Webhook(s) widerrufen.`
+    if (failedCount) error.value = `${failedCount} Webhook(s) konnten nicht widerrufen werden.`
+    await load()
+  } finally {
+    if (!ctx.signal.aborted) busy.value = false
+  }
+}
+
 function buildExpiryIso(): string | null {
   if (!keyExpiryDate.value) return null
   return new Date(`${keyExpiryDate.value}T23:59:59Z`).toISOString()
@@ -375,8 +483,9 @@ async function submitKey() {
   try {
     const expiresAt = buildExpiryIso()
     const rotate = rotatingKey.value
+    const issuedScope = keyScope.value
     const issued =
-      keyScope.value === 'courses.read'
+      issuedScope === 'courses.read'
         ? await issueIntegrationKey(ctx, {
             organisationId: props.company.id,
             label,
@@ -387,12 +496,13 @@ async function submitKey() {
         : await issueScopedIntegrationKey(ctx, {
             organisationId: props.company.id,
             label,
-            scope: keyScope.value,
+            scope: issuedScope,
             expiresAt,
             rotateId: rotate?.id ?? null,
             expectedVersion: rotate?.version ?? null,
           })
     if (ctx.signal.aborted) return
+    lastIssuedScope.value = issuedScope
     revealedSecret.value = {
       kind: 'api_key',
       label,
@@ -598,6 +708,13 @@ onMounted(() => void load())
             @update:model-value="onKeyFilterChange"
           />
         </div>
+        <SearchField
+          v-if="keys.length"
+          v-model="keySearch"
+          label="API-Schlüssel durchsuchen"
+          placeholder="Bezeichnung, Umfang oder ID"
+          :disabled="busy"
+        />
         <div
           v-if="activeFilteredKeys.length"
           class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
@@ -660,6 +777,17 @@ onMounted(() => void load())
                 <Badge v-if="item.webhook_eligible && !item.revoked_at" variant="secondary">
                   Webhook-fähig
                 </Badge>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  shape="pill"
+                  aria-label="Schlüssel-ID kopieren"
+                  @click="copySnippet('keyid:' + item.id, item.id)"
+                >
+                  <Check v-if="copiedSnippet === 'keyid:' + item.id" class="size-3.5" aria-hidden="true" />
+                  <Copy v-else class="size-3.5" aria-hidden="true" />
+                </Button>
               </div>
               <div v-if="!item.revoked_at" class="flex flex-wrap gap-1.5">
                 <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="startRotate(item)">
@@ -789,26 +917,114 @@ onMounted(() => void load())
       </div>
 
       <div class="grid gap-3 border-t border-hairline pt-4">
-        <div class="flex items-center gap-2">
-          <Webhook class="size-4 text-muted-foreground" aria-hidden="true" />
-          <h4 class="font-semibold">Signierte Webhooks</h4>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <Webhook class="size-4 text-muted-foreground" aria-hidden="true" />
+            <h4 class="font-semibold">Signierte Webhooks</h4>
+          </div>
+          <ToggleGroup
+            v-if="webhooks.length && !webhooksDenied"
+            :model-value="hookFilter"
+            :items="hookFilterChoices"
+            label="Webhooks filtern"
+            @update:model-value="onHookFilterChange"
+          />
         </div>
         <Alert v-if="webhooksDenied" tone="info">
           Für dieses Konto sind keine Administratorrechte zum Verwalten von Webhooks vorhanden.
         </Alert>
         <template v-else>
+          <SearchField
+            v-if="webhooks.length"
+            v-model="hookSearch"
+            label="Webhooks durchsuchen"
+            placeholder="Zielalias, Schlüssel oder ID"
+            :disabled="busy"
+          />
+          <div
+            v-if="activeFilteredHooks.length"
+            class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+          >
+            <span class="font-medium tabular-nums">{{ selectedActiveHooks.length }} ausgewählt</span>
+            <Button
+              v-if="!allActiveHooksSelected"
+              size="sm"
+              variant="outline"
+              shape="pill"
+              :disabled="busy"
+              @click="selectAllActiveHooks"
+            >
+              Alle aktiven auswählen
+            </Button>
+            <Button
+              v-if="selectedActiveHooks.length"
+              size="sm"
+              variant="ghost"
+              shape="pill"
+              :disabled="busy"
+              @click="clearHookSelection"
+            >
+              Auswahl aufheben
+            </Button>
+            <Button
+              v-if="selectedActiveHooks.length"
+              size="sm"
+              variant="destructive"
+              shape="pill"
+              :disabled="busy"
+              @click="confirmingBulkRevokeHooks = true"
+            >
+              <Trash2 class="size-3.5" aria-hidden="true" />
+              Auswahl widerrufen ({{ selectedActiveHooks.length }})
+            </Button>
+          </div>
           <AsyncState v-if="!webhooks.length" state="empty" message="Keine Webhooks abonniert." />
+          <AsyncState
+            v-else-if="!filteredHooks.length"
+            state="empty"
+            message="Keine Webhooks für diesen Filter."
+          />
           <ul v-else class="divide-y divide-hairline rounded-xl border border-hairline">
-            <li v-for="hook in webhooks" :key="hook.id" class="list-row-virtual grid gap-2 p-3">
+            <li v-for="hook in filteredHooks" :key="hook.id" class="list-row-virtual grid gap-2 p-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex min-w-0 flex-wrap items-center gap-2">
+                  <Checkbox
+                    v-if="hook.active"
+                    :model-value="selectedHookIds.has(hook.id)"
+                    :disabled="busy"
+                    :aria-label="'Webhook auswählen: ' + hook.destination"
+                    class="shrink-0"
+                    @update:model-value="toggleHookSelect(hook.id)"
+                  />
                   <strong class="font-medium wrap-anywhere">{{ hook.destination }}</strong>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    shape="pill"
+                    aria-label="Zielalias kopieren"
+                    @click="copySnippet('dest:' + hook.id, hook.destination)"
+                  >
+                    <Check v-if="copiedSnippet === 'dest:' + hook.id" class="size-3.5" aria-hidden="true" />
+                    <Copy v-else class="size-3.5" aria-hidden="true" />
+                  </Button>
                   <Badge :variant="hook.active ? 'success' : 'neutral'">
                     {{ hook.active ? 'Aktiv' : 'Inaktiv' }}
                   </Badge>
                   <Badge v-if="hook.accounting_events" variant="secondary">Buchhaltung</Badge>
                   <Badge v-else-if="hook.premium_events" variant="tone">Kurse (Premium)</Badge>
                   <Badge v-else variant="outline">Kurse</Badge>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    shape="pill"
+                    aria-label="Webhook-ID kopieren"
+                    @click="copySnippet('hookid:' + hook.id, hook.id)"
+                  >
+                    <Check v-if="copiedSnippet === 'hookid:' + hook.id" class="size-3.5" aria-hidden="true" />
+                    <Copy v-else class="size-3.5" aria-hidden="true" />
+                  </Button>
                 </div>
                 <Button
                   v-if="hook.active"
@@ -921,6 +1137,28 @@ onMounted(() => void load())
             Abbrechen
           </Button>
           <Button variant="destructive" shape="pill" :disabled="busy" @click="runBulkRevoke">
+            Widerrufen bestätigen
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+
+    <Dialog
+      v-if="confirmingBulkRevokeHooks"
+      :open="confirmingBulkRevokeHooks"
+      title="Ausgewählte Webhooks widerrufen"
+      :description="`${selectedActiveHooks.length} aktive Webhooks.`"
+      @update:open="!$event && !busy && (confirmingBulkRevokeHooks = false)"
+    >
+      <p class="text-sm text-muted-foreground">
+        Ausstehende Zustellungen an die ausgewählten Zielaliase werden abgebrochen.
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmingBulkRevokeHooks = false">
+            Abbrechen
+          </Button>
+          <Button variant="destructive" shape="pill" :disabled="busy" @click="runBulkRevokeHooks">
             Widerrufen bestätigen
           </Button>
         </div>

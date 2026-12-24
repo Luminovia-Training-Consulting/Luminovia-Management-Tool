@@ -89,20 +89,7 @@ fn label(primary: Option<&str>, secondary: Option<&str>, day: Option<&str>) -> S
     }
 }
 
-/// Use a literal lookup for ordinary searches. Composite labels and dates
-/// are assembled in Rust and can match across the stored field boundaries.
-fn literal_pattern(term: &str) -> String {
-    let mut pattern = String::with_capacity(term.len() + 2);
-    pattern.push('%');
-    for c in term.chars() {
-        if matches!(c, '%' | '_' | '\\') {
-            pattern.push('\\');
-        }
-        pattern.push(c);
-    }
-    pattern.push('%');
-    pattern
-}
+use super::builder::literal_pattern;
 
 async fn candidates(
     db: &mut PgConnection,

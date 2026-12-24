@@ -178,6 +178,8 @@ test('template → conflicting preview → reviewed series → interrupted delet
   const click = (name: string) => button(name).click()
   if (await button('Navigation öffnen').isVisible()) await click('Navigation öffnen')
   await page.getByRole('link', { name: 'Vorlagen', exact: true }).click()
+  await expect(page).toHaveURL(/\/templates(?:$|\?)/)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await click('Vorlage anlegen')
   await page.getByLabel('Titel', { exact: true }).fill(template.title)
   await page.getByLabel('Beschreibung', { exact: true }).fill(template.description)

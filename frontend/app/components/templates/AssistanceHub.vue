@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { BookOpen, Code2, Inbox, LifeBuoy, ShieldCheck } from 'lucide-vue-next'
-import { computed, watch } from 'vue'
+import { computed, defineAsyncComponent, watch } from 'vue'
 import { useHead, useRoute, useRuntimeConfig } from '#imports'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import HelpCatalog from '~/components/templates/HelpCatalog.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { useLocale } from '~/composables/useLocale'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+
+const HelpCatalog = defineAsyncComponent(() => import('~/components/templates/HelpCatalog.vue'))
 
 const route = useRoute()
 const { permissions } = usePortalAuth()
@@ -43,19 +44,29 @@ useHead(() => ({ title: word('Hilfe & Support', 'Help & support') }))
       class="grid gap-3 md:grid-cols-3"
       :class="{ 'xl:grid-cols-4': canManageSupport }"
     >
-      <Card accent="mint" surface="tinted" class="flex items-start gap-3 rounded-2xl p-4 ring-1 ring-tone/45">
-        <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/20 text-tone">
-          <BookOpen class="size-5" aria-hidden="true" />
-        </span>
-        <div class="grid min-w-0 gap-0.5">
-          <h2 class="font-display text-base font-semibold tracking-tight">
-            {{ word('Hilfe & FAQ', 'Help & FAQ') }}
-          </h2>
-          <p class="text-sm text-muted-foreground">
-            {{ word('Anleitungen und Antworten finden.', 'Find guides and answers.') }}
-          </p>
-        </div>
-      </Card>
+      <a
+        href="#help-catalog"
+        class="rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <Card
+          accent="mint"
+          surface="tinted"
+          interactive
+          class="flex h-full items-start gap-3 rounded-2xl p-4 ring-1 ring-tone/45"
+        >
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/20 text-tone">
+            <BookOpen class="size-5" aria-hidden="true" />
+          </span>
+          <div class="grid min-w-0 gap-0.5">
+            <h2 class="font-display text-base font-semibold tracking-tight">
+              {{ word('Hilfe & FAQ', 'Help & FAQ') }}
+            </h2>
+            <p class="text-sm text-muted-foreground">
+              {{ word('Anleitungen und Antworten finden.', 'Find guides and answers.') }}
+            </p>
+          </div>
+        </Card>
+      </a>
       <NuxtLink
         :to="isInternal ? '/support' : '/support/access'"
         class="rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -147,6 +158,8 @@ useHead(() => ({ title: word('Hilfe & Support', 'Help & support') }))
         </Button>
       </template>
     </PageHeader>
-    <HelpCatalog embedded base-path="/assistance" />
+    <div id="help-catalog" class="scroll-mt-6">
+      <HelpCatalog embedded base-path="/assistance" />
+    </div>
   </section>
 </template>

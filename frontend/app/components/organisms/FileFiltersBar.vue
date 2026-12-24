@@ -2,6 +2,7 @@
 import { RotateCcw } from 'lucide-vue-next'
 import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
@@ -15,6 +16,7 @@ defineProps<{
   hasRows: boolean
   selecting: boolean
   selectedCount: number
+  selectedSizeLabel?: string
   zipEligibleCount: number
   canArchiveSelected: boolean
   canLabelSelected: boolean
@@ -41,6 +43,7 @@ defineEmits<{
   'archive-selected': []
   'delete-selected': []
   'export-csv': []
+  'export-json': []
   'cancel-select': []
   'reset-filters': []
 }>()
@@ -77,7 +80,7 @@ const hasActiveFilters = computed(
       <Input v-model="folder" aria-label="Ordner" placeholder="Ordner" maxlength="80" />
       <Input v-model="tag" aria-label="Tag" placeholder="Tag" maxlength="60" />
     </div>
-    <div class="flex flex-wrap gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <Button
         :variant="mine ? 'secondary' : 'outline'"
         shape="pill"
@@ -104,7 +107,18 @@ const hasActiveFilters = computed(
         @click="$emit('export-csv')"
         >CSV-Export</Button
       >
+      <Button
+        v-if="!selecting && hasRows"
+        variant="outline"
+        shape="pill"
+        :disabled="batchActive"
+        @click="$emit('export-json')"
+        >JSON-Export</Button
+      >
       <template v-if="selecting">
+        <Badge v-if="selectedCount && selectedSizeLabel" variant="neutral" class="tabular-nums">
+          {{ selectedCount }} ausgewählt · {{ selectedSizeLabel }}
+        </Badge>
         <Button variant="outline" shape="pill" :disabled="batchActive" @click="$emit('select-all')"
           >Geladene auswählen</Button
         >
@@ -149,6 +163,13 @@ const hasActiveFilters = computed(
           :disabled="!selectedCount || batchActive"
           @click="$emit('export-csv')"
           >CSV-Export</Button
+        >
+        <Button
+          variant="outline"
+          shape="pill"
+          :disabled="!selectedCount || batchActive"
+          @click="$emit('export-json')"
+          >JSON-Export</Button
         >
         <Button
           v-if="canDeleteDocs"

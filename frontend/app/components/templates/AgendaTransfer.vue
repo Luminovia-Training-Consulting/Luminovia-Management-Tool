@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { Download } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { DateTime } from 'luxon'
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
@@ -10,6 +13,7 @@ import Checkbox from '~/components/ui/Checkbox.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { exportCalendar, importCalendar, parseImport, type CalendarPreview } from '~/lib/agenda-tools'
+import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { courseTime } from '~/lib/course-library'
 const props = defineProps<{ day: string; zone: string }>()
@@ -21,39 +25,159 @@ const from = ref(first.toISODate()!)
 const to = ref(first.endOf('month').toISODate()!)
 const personal = ref(false)
 const preview = shallowRef<CalendarPreview>()
+const previewSearch = ref('')
 const selectedUids = shallowRef<ReadonlySet<string>>(new Set())
+const lastUid = ref('')
+let nextShiftKey = false
 const busy = ref(false)
 const message = ref(''),
   error = ref('')
 let controller: AbortController | undefined
+
+const rangeInvalidMessage = computed(() => {
+  if (!from.value || !to.value) return 'Bitte Start- und Enddatum auswählen.'
+  if (to.value < from.value) return 'Das Enddatum muss nach oder am Startdatum liegen.'
+  if (from.value.slice(0, 7) !== to.value.slice(0, 7)) {
+    return 'Bitte Start- und Enddatum innerhalb desselben Kalendermonats wählen.'
+  }
+  return ''
+})
+
+function setMonthPreset(offsetMonths: number) {
+  const target = DateTime.now()
+    .setZone(props.zone || 'UTC')
+    .startOf('month')
+    .plus({ months: offsetMonths })
+  from.value = target.toISODate()!
+  to.value = target.endOf('month').toISODate()!
+  error.value = ''
+}
+
+const overlappingUids = computed(() => {
+  const events = preview.value?.p_events ?? []
+  const flagged = new Set<string>()
+  const intervals = events
+    .map((row) => ({ uid: row.uid, start: Date.parse(row.starts_at), end: Date.parse(row.ends_at) }))
+    .filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end))
+    .sort((a, b) => a.start - b.start)
+  for (let i = 0; i < intervals.length; i++) {
+    const cur = intervals[i]!
+    for (let j = i + 1; j < intervals.length; j++) {
+      const nxt = intervals[j]!
+      if (nxt.start >= cur.end) break
+      flagged.add(cur.uid)
+      flagged.add(nxt.uid)
+    }
+  }
+  return flagged
+})
+
+const filteredPreviewEvents = computed(() => {
+  const events = preview.value?.p_events ?? []
+  const term = previewSearch.value.trim().toLocaleLowerCase('de')
+  if (!term) return events
+  return events.filter(
+    (row) =>
+      row.title.toLocaleLowerCase('de').includes(term) ||
+      (row.description ?? '').toLocaleLowerCase('de').includes(term),
+  )
+})
+
 const selectedEvents = computed(() =>
   preview.value ? preview.value.p_events.filter((row) => selectedUids.value.has(row.uid)) : [],
 )
 const allSelected = computed(
   () =>
-    Boolean(preview.value?.p_events.length) && selectedEvents.value.length === preview.value!.p_events.length,
+    Boolean(filteredPreviewEvents.value.length) &&
+    filteredPreviewEvents.value.every((row) => selectedUids.value.has(row.uid)),
 )
 function reset() {
   controller?.abort()
   preview.value = undefined
+  previewSearch.value = ''
   selectedUids.value = new Set()
+  lastUid.value = ''
   message.value = error.value = ''
   busy.value = false
 }
-function toggleUid(uid: string) {
+function toggleUid(uid: string, checked: boolean) {
+  const useShift = nextShiftKey
+  nextShiftKey = false
   const next = new Set(selectedUids.value)
-  if (next.has(uid)) next.delete(uid)
-  else next.add(uid)
+  if (useShift && lastUid.value && lastUid.value !== uid) {
+    const ordered = filteredPreviewEvents.value.map((row) => row.uid)
+    const startIdx = ordered.indexOf(lastUid.value)
+    const endIdx = ordered.indexOf(uid)
+    if (startIdx >= 0 && endIdx >= 0) {
+      const [start, end] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx]
+      for (let i = start; i <= end; i++) {
+        const rangeUid = ordered[i]
+        if (!rangeUid) continue
+        if (checked) next.add(rangeUid)
+        else next.delete(rangeUid)
+      }
+      selectedUids.value = next
+      lastUid.value = uid
+      return
+    }
+  }
+  if (checked) next.add(uid)
+  else next.delete(uid)
   selectedUids.value = next
+  lastUid.value = uid
 }
 function toggleAllUids(checked: boolean) {
-  if (!preview.value) return
-  selectedUids.value = checked ? new Set(preview.value.p_events.map((row) => row.uid)) : new Set()
+  if (!filteredPreviewEvents.value.length) return
+  const next = new Set(selectedUids.value)
+  for (const row of filteredPreviewEvents.value) {
+    if (checked) next.add(row.uid)
+    else next.delete(row.uid)
+  }
+  selectedUids.value = next
+}
+function exportPreviewCsv() {
+  const list = filteredPreviewEvents.value
+  if (!list.length) return
+  downloadCsv(
+    'luminovia-kalender-vorschau.csv',
+    ['Titel', 'Beginn', 'Ende', 'Zeitzone', 'Überschneidung', 'Beschreibung'],
+    list.map((row) => [
+      row.title,
+      courseTime(row.starts_at, row.time_zone),
+      courseTime(row.ends_at, row.time_zone),
+      row.time_zone,
+      overlappingUids.value.has(row.uid) ? 'Ja' : 'Nein',
+      row.description ?? '',
+    ]),
+  )
+}
+function describeTransferError(cause: unknown, action: 'export' | 'read' | 'import'): string {
+  const raw = cause instanceof Error ? cause.message : ''
+  if (raw.includes('limit') || raw.includes('500')) {
+    return 'Maximal 500 Termine pro Vorgang möglich. Bitte Zeitraum eingrenzen.'
+  }
+  if (raw.includes('format') || raw.includes('invalid_file') || raw.includes('parse')) {
+    return 'Ungültiges Dateiformat. Bitte eine gültige ICS- oder JSON-Kalenderdatei wählen.'
+  }
+  if (raw.includes('range') || raw.includes('month') || raw.includes('date')) {
+    return 'Der gewählte Zeitraum liegt außerhalb eines einzelnen Kalendermonats.'
+  }
+  if (action === 'read') {
+    return 'Datei konnte nicht gelesen werden. Bitte Dateiformat und Zeitraum (max. 500 Termine) prüfen.'
+  }
+  if (action === 'export') {
+    return 'Export fehlgeschlagen. Bitte einen gültigen Zeitraum innerhalb eines Monats wählen.'
+  }
+  return 'Import nicht bestätigt. Bitte Kalender vor einem erneuten Versuch prüfen.'
 }
 onScopeDispose(reset)
-watch([from, to, () => session.value?.user.id], reset, { flush: 'sync' })
+watch(() => session.value?.user.id, reset, { flush: 'sync' })
 async function run(action: 'export' | 'read' | 'import', file?: File) {
   if (!client || !session.value || busy.value) return
+  if (action !== 'import' && rangeInvalidMessage.value) {
+    error.value = rangeInvalidMessage.value
+    return
+  }
   controller = new AbortController()
   const ctx = { client, session: session.value, signal: controller.signal }
   busy.value = true
@@ -68,7 +192,9 @@ async function run(action: 'export' | 'read' | 'import', file?: File) {
         )
     } else if (action === 'read' && file) {
       preview.value = undefined
+      previewSearch.value = ''
       selectedUids.value = new Set()
+      lastUid.value = ''
       const rows = await parseImport(file, props.zone, from.value, to.value, ctx.signal)
       if (!ctx.signal.aborted) {
         preview.value = rows
@@ -79,17 +205,13 @@ async function run(action: 'export' | 'read' | 'import', file?: File) {
       if (ctx.signal.aborted) return
       message.value = result.created + ' angelegt · ' + result.skipped + ' übersprungen'
       preview.value = undefined
+      previewSearch.value = ''
       selectedUids.value = new Set()
+      lastUid.value = ''
       emit('changed')
     }
-  } catch {
-    if (!ctx.signal.aborted)
-      error.value =
-        action === 'read'
-          ? 'Datei, Zeitraum und Format prüfen. Bis zu 500 Termine sind möglich.'
-          : action === 'export'
-            ? 'Export fehlgeschlagen. Bitte einen Zeitraum innerhalb eines Monats wählen.'
-            : 'Import nicht bestätigt. Bitte Kalender vor einem erneuten Versuch prüfen.'
+  } catch (cause) {
+    if (!ctx.signal.aborted) error.value = describeTransferError(cause, action)
   } finally {
     if (!ctx.signal.aborted) busy.value = false
   }
@@ -98,42 +220,80 @@ async function run(action: 'export' | 'read' | 'import', file?: File) {
 <template>
   <fieldset :disabled="busy" class="grid min-w-0 gap-3 text-sm">
     <p>Zeitzone · {{ zone }}</p>
+    <div class="flex flex-wrap gap-2">
+      <Button type="button" size="sm" variant="outline" shape="pill" @click="setMonthPreset(0)">
+        Aktueller Monat
+      </Button>
+      <Button type="button" size="sm" variant="outline" shape="pill" @click="setMonthPreset(1)">
+        Nächster Monat
+      </Button>
+    </div>
     <label>Von<Input v-model="from" type="date" required /></label>
     <label>Bis einschließlich<Input v-model="to" type="date" required /></label>
+    <Alert v-if="rangeInvalidMessage" tone="warning">{{ rangeInvalidMessage }}</Alert>
     <h3 class="border-t pt-3 font-semibold">Kalender exportieren</h3>
     <p>Der Export umfasst bis zu 500 Termine innerhalb eines Monats.</p>
     <label class="flex items-center gap-2"><Checkbox v-model="personal" />Private Termine einschließen</label>
-    <ExportButton format="ics" @click="run('export')">ICS herunterladen</ExportButton>
+    <ExportButton format="ics" :disabled="!!rangeInvalidMessage" @click="run('export')">
+      ICS herunterladen
+    </ExportButton>
     <h3 class="border-t pt-3 font-semibold">Private Termine importieren</h3>
-    <FilePicker label="ICS oder JSON auswählen" accept=".ics,.json" @select="run('read', $event)" />
+    <FilePicker
+      label="ICS oder JSON auswählen"
+      accept=".ics,.json"
+      :disabled="!!rangeInvalidMessage"
+      @select="run('read', $event)"
+    />
     <Alert v-if="busy" tone="info">Verarbeitung läuft …</Alert>
     <Alert v-if="message" tone="success">{{ message }}</Alert>
     <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     <template v-if="preview">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="tabular-nums">
-          Vorschau · {{ selectedEvents.length }} von {{ preview.p_events.length }}
-          {{ preview.p_events.length === 1 ? 'Termin' : 'Termine' }} ausgewählt
-        </p>
-        <Checkbox :model-value="allSelected" @update:model-value="toggleAllUids(Boolean($event))">
-          Alle auswählen
-        </Checkbox>
+        <div class="flex flex-wrap items-center gap-2">
+          <p class="tabular-nums">
+            Vorschau · {{ selectedEvents.length }} von {{ preview.p_events.length }}
+            {{ preview.p_events.length === 1 ? 'Termin' : 'Termine' }} ausgewählt
+          </p>
+          <Badge v-if="overlappingUids.size" variant="warning" class="tabular-nums">
+            {{ overlappingUids.size }} Überschneidungen
+          </Badge>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" shape="pill" @click="exportPreviewCsv">
+            <Download class="size-3.5" aria-hidden="true" />
+            Vorschau CSV
+          </Button>
+          <Checkbox :model-value="allSelected" @update:model-value="toggleAllUids(Boolean($event))">
+            Alle auswählen
+          </Checkbox>
+        </div>
       </div>
+      <SearchField
+        v-if="preview.p_events.length > 0"
+        v-model="previewSearch"
+        label="Vorschau durchsuchen"
+        placeholder="Titel oder Beschreibung suchen"
+      />
       <ul class="max-h-60 divide-y overflow-y-auto">
         <li
-          v-for="row in preview.p_events"
+          v-for="row in filteredPreviewEvents"
           :key="row.uid"
           class="flex items-start gap-2.5 py-2 wrap-anywhere"
         >
-          <Checkbox
-            :model-value="selectedUids.has(row.uid)"
-            :aria-label="row.title + ' importieren'"
-            class="mt-0.5 min-h-6 shrink-0 gap-0"
-            @update:model-value="toggleUid(row.uid)"
-          />
-          <div class="grid min-w-0 gap-0.5">
-            <strong>{{ row.title }}</strong>
-            <span>
+          <span class="mt-0.5 shrink-0" @pointerdown="nextShiftKey = $event.shiftKey">
+            <Checkbox
+              :model-value="selectedUids.has(row.uid)"
+              :aria-label="row.title + ' importieren'"
+              class="min-h-6 gap-0"
+              @update:model-value="toggleUid(row.uid, Boolean($event))"
+            />
+          </span>
+          <div class="grid min-w-0 flex-1 gap-0.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <strong>{{ row.title }}</strong>
+              <Badge v-if="overlappingUids.has(row.uid)" variant="warning">Überschneidung</Badge>
+            </div>
+            <span class="tabular-nums">
               {{ courseTime(row.starts_at, row.time_zone) }} – {{ courseTime(row.ends_at, row.time_zone) }} ·
               {{ row.time_zone }}
             </span>

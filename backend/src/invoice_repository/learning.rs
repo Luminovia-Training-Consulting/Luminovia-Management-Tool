@@ -172,8 +172,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use wire_read_dao::WireReadDao;
 const PAGE: usize = 25;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "LearningAnalyticsReportInput"))]
 #[serde(deny_unknown_fields)]
-struct Filters {
+pub(crate) struct Filters {
     p_scope: Scope,
     p_organisation_id: Option<String>,
     p_from: String,

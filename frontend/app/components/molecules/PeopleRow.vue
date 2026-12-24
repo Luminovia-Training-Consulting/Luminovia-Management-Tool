@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { MailPlus, LoaderCircle } from 'lucide-vue-next'
-import { ref } from 'vue'
+import { Check, Copy, ExternalLink, LoaderCircle, MailPlus, Star } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -8,7 +9,7 @@ import { formatDateTimeDe } from '~/lib/format-cache'
 import type { Person, SendResult } from '~/lib/people-directory'
 import { roleNames as roles } from '~/lib/people-management'
 
-defineProps<{
+const props = defineProps<{
   person: Person
   inspect: boolean
   allowed: boolean
@@ -22,6 +23,34 @@ defineProps<{
 }>()
 defineEmits<{ resend: []; toggle: []; activate: [] }>()
 const confirm = ref(false)
+const copiedKey = ref('')
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copyTimer))
+
+const verifiedTopics = computed(() => (props.person.topics ?? []).filter((topic) => topic.verified))
+const languages = computed(() => (props.person.languages ?? []).filter(Boolean))
+const ratingLabel = computed(() => {
+  const count = props.person.review_count ?? 0
+  const average = props.person.rating_average ?? 0
+  if (count <= 0 || !Number.isFinite(average)) return ''
+  return `${average.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} (${count})`
+})
+const copyIdValue = computed(() => props.person.luminovia_user_id ?? props.person.id)
+
+async function copyField(key: string, value: string) {
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+    copiedKey.value = key
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      if (copiedKey.value === key) copiedKey.value = ''
+    }, 2000)
+  } catch {
+    copiedKey.value = ''
+  }
+}
+
 const booking = {
   setup: 'Konto noch offen',
   cv: 'Lebenslauf fehlt',
@@ -41,16 +70,58 @@ const outcomes = {
     class="list-row-virtual grid min-w-0 gap-4 p-5 lg:grid-cols-[minmax(12rem,1fr)_2fr] lg:items-start"
     :class="person.account && !person.account.active && 'bg-danger/5'"
   >
-    <div class="min-w-0 space-y-1">
+    <div class="min-w-0 space-y-1.5">
       <h3 class="font-display font-semibold wrap-anywhere">
         {{ person.display_name || 'Ohne Anzeigenamen' }}
       </h3>
-      <p v-if="person.account?.email" class="text-xs text-muted-foreground wrap-anywhere">
-        {{ person.account.email }}
-      </p>
-      <p class="text-xs text-muted-foreground tabular-nums">
-        <code>{{ person.luminovia_user_id }}</code> {{ person.country }}
-      </p>
+      <div
+        v-if="person.account?.email"
+        class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+      >
+        <span class="min-w-0 wrap-anywhere">{{ person.account.email }}</span>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          shape="pill"
+          aria-label="E-Mail kopieren"
+          @click="copyField('email', person.account.email)"
+        >
+          <Check v-if="copiedKey === 'email'" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+        </Button>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+        <code>{{ copyIdValue }}</code>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          shape="pill"
+          aria-label="ID kopieren"
+          @click="copyField('id', copyIdValue)"
+        >
+          <Check v-if="copiedKey === 'id'" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+        </Button>
+        <span v-if="person.country">{{ person.country }}</span>
+        <span v-if="person.time_zone">· {{ person.time_zone }}</span>
+      </div>
+      <div
+        v-if="ratingLabel || verifiedTopics.length || languages.length"
+        class="flex flex-wrap items-center gap-1.5 pt-0.5"
+      >
+        <Badge v-if="ratingLabel" variant="warning" class="gap-1 tabular-nums">
+          <Star class="size-3 fill-current" aria-hidden="true" />
+          {{ ratingLabel }}
+        </Badge>
+        <Badge v-for="topic in verifiedTopics" :key="topic.id" variant="secondary" class="wrap-anywhere">
+          {{ topic.label_de || topic.label_en || topic.id }}
+        </Badge>
+        <Badge v-for="lang in languages" :key="lang" variant="outline" class="uppercase">
+          {{ lang }}
+        </Badge>
+      </div>
       <p
         v-if="person.account && person.account.last_sign_in_at !== undefined"
         class="text-xs text-muted-foreground tabular-nums"
@@ -67,15 +138,23 @@ const outcomes = {
       >
         {{ person.bio_de?.trim() || person.bio_en }}
       </p>
-      <Button
-        v-if="details"
-        size="sm"
-        shape="pill"
-        variant="outline"
-        :aria-expanded="expanded"
-        @click="$emit('toggle')"
-        >{{ expanded ? 'Schließen' : person.account ? 'Dokumente prüfen' : 'Profil ansehen' }}</Button
-      >
+      <div class="flex flex-wrap items-center gap-2 pt-1">
+        <Button
+          v-if="details"
+          size="sm"
+          shape="pill"
+          variant="outline"
+          :aria-expanded="expanded"
+          @click="$emit('toggle')"
+          >{{ expanded ? 'Schließen' : person.account ? 'Dokumente prüfen' : 'Profil ansehen' }}</Button
+        >
+        <Button size="sm" shape="pill" variant="ghost" as-child>
+          <RouterLink :to="'/people/' + encodeURIComponent(person.id)">
+            <ExternalLink class="size-3.5" aria-hidden="true" />
+            Profilseite öffnen
+          </RouterLink>
+        </Button>
+      </div>
     </div>
     <div v-if="person.account || (inspect && person.readiness)" class="grid gap-3">
       <div v-if="person.account" class="flex flex-wrap items-center gap-2">

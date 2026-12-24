@@ -8,6 +8,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileJson,
   RefreshCw,
   SlidersHorizontal,
   Trash2,
@@ -296,6 +297,7 @@ const emit = defineEmits<{
   requestBulkArchive: [mode: 'archive' | 'restore']
   requestBulkPublish: [publish: boolean]
   requestBulkDuplicate: []
+  requestBulkJsonExport: []
   requestBulkDeletePreview: []
   quickDuplicate: [id: string]
   quickPublish: [id: string, publish: boolean]
@@ -390,6 +392,16 @@ const emit = defineEmits<{
         >
           <Download aria-hidden="true" />
           Auswahl CSV ({{ selectedCount }})
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="bulkBusy || !selectedCount"
+          @click="emit('requestBulkJsonExport')"
+        >
+          <FileJson aria-hidden="true" />
+          Auswahl JSON ({{ selectedCount }})
         </Button>
         <Button
           variant="outline"

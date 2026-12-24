@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { DateTime } from 'luxon'
-import { Download, Trash2 } from 'lucide-vue-next'
+import { Download, Trash2, X } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -32,6 +32,7 @@ import Textarea from '~/components/ui/Textarea.vue'
 
 type LoadState = 'loading' | 'ready' | 'empty' | 'denied' | 'unavailable'
 type TeamKindFilter = 'all' | AvailabilityKind
+type MineVisibilityFilter = 'all' | 'shared' | 'private'
 
 const MAX_SHARED_DAYS = 90
 const DAY_MS = 86_400_000
@@ -145,9 +146,13 @@ function describeError(reason: unknown, action: 'load' | 'save' | 'remove'): str
 // --- Mine tab state ---
 const myEntries = shallowRef<AvailabilityEntry[]>([])
 const myLoadState = ref<LoadState>('loading')
+const myRefreshing = ref(false)
 const myNotice = ref('')
 const myError = ref('')
 const myBusy = ref(false)
+const mineSearch = ref('')
+const mineKindFilter = ref<TeamKindFilter>('all')
+const mineVisibilityFilter = ref<MineVisibilityFilter>('all')
 const confirmDeleteId = ref('')
 const bulkSelectMode = ref(false)
 const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
@@ -176,6 +181,76 @@ function selectAllEntries() {
 function clearSelectedEntries() {
   selectedIds.value = new Set()
   bulkDeleteConfirm.value = false
+}
+async function bulkUpdateSelectedEntries(
+  patch: Partial<{ share_with_management: boolean; kind: AvailabilityKind }>,
+  successVerb: string,
+) {
+  if (myBusy.value || !selectedEntries.value.length) return
+  const activeClient = client
+  const activeSession = session.value
+  if (!activeClient || !activeSession) {
+    myError.value = 'Bitte melde dich erneut an.'
+    return
+  }
+  const targets = selectedEntries.value.filter((entry) => {
+    if (
+      patch.share_with_management !== undefined &&
+      entry.share_with_management !== patch.share_with_management
+    ) {
+      return true
+    }
+    if (patch.kind !== undefined && entry.kind !== patch.kind) return true
+    return false
+  })
+  if (!targets.length) return
+  writeController?.abort()
+  const controller = new AbortController()
+  writeController = controller
+  myBusy.value = true
+  myError.value = ''
+  myNotice.value = ''
+  let ok = 0
+  let failed = 0
+  try {
+    for (const entry of targets) {
+      if (controller.signal.aborted) return
+      try {
+        await saveAvailability(
+          { client: activeClient, session: activeSession, signal: controller.signal },
+          {
+            id: entry.id,
+            version: entry.version,
+            kind: patch.kind ?? entry.kind,
+            starts_at: entry.starts_at,
+            ends_at: entry.ends_at,
+            time_zone: entry.time_zone,
+            notes: entry.notes,
+            share_with_management: patch.share_with_management ?? entry.share_with_management,
+          },
+        )
+        ok++
+      } catch (reason) {
+        if (isAbortError(reason, controller.signal)) return
+        failed++
+      }
+    }
+    if (controller.signal.aborted) return
+    selectedIds.value = new Set()
+    if (failed === 0) {
+      myNotice.value = `${ok} ${ok === 1 ? 'Eintrag' : 'Einträge'} ${successVerb}.`
+      bulkSelectMode.value = false
+    } else {
+      myError.value = `${ok} aktualisiert, ${failed} fehlgeschlagen. Bitte aktualisiere die Liste.`
+    }
+    emit('changed')
+    await loadMine(true)
+    if (canViewTeam.value && (activeTab.value === 'team' || teamLoaded.value)) {
+      await loadTeam(true)
+    }
+  } finally {
+    if (writeController === controller) myBusy.value = false
+  }
 }
 async function deleteSelectedEntries() {
   if (myBusy.value || !selectedEntries.value.length) return
@@ -228,8 +303,10 @@ async function deleteSelectedEntries() {
     if (writeController === controller) myBusy.value = false
   }
 }
-function exportMyCsv() {
-  const rows: (string | number)[][] = sortedMyEntries.value.map((entry) => [
+function exportMyCsv(onlySelected = false) {
+  const source = onlySelected ? selectedEntries.value : sortedMyEntries.value
+  if (!source.length) return
+  const rows: (string | number)[][] = source.map((entry) => [
     entry.kind === 'available' ? 'Verfügbar' : 'Blockiert',
     entry.share_with_management ? 'Freigegeben' : 'Privat',
     formatDateTimeDe(entry.starts_at, props.zone),
@@ -238,7 +315,7 @@ function exportMyCsv() {
     entry.notes,
   ])
   downloadCsv(
-    'luminovia-meine-verfuegbarkeit.csv',
+    onlySelected ? 'luminovia-meine-verfuegbarkeit-auswahl.csv' : 'luminovia-meine-verfuegbarkeit.csv',
     ['Status', 'Sichtbarkeit', 'Beginn', 'Ende', 'Zeitzone', 'Notiz'],
     rows,
   )
@@ -279,8 +356,67 @@ const formKindModel = computed<string>({
   },
 })
 const summary = computed(() => summarizeAvailability(myEntries.value))
-const sortedMyEntries = computed(() =>
-  [...myEntries.value].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
+const sortedMyEntries = computed(() => {
+  const needle = mineSearch.value.trim().toLocaleLowerCase('de-DE')
+  const kindFilter = mineKindFilter.value
+  const visFilter = mineVisibilityFilter.value
+  return myEntries.value
+    .filter((entry) => {
+      if (kindFilter !== 'all' && entry.kind !== kindFilter) return false
+      if (visFilter === 'shared' && !entry.share_with_management) return false
+      if (visFilter === 'private' && entry.share_with_management) return false
+      if (needle) {
+        const hay = `${entry.notes} ${entry.time_zone}`.toLocaleLowerCase('de-DE')
+        if (!hay.includes(needle)) return false
+      }
+      return true
+    })
+    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
+})
+const mineKindModel = computed<string>({
+  get: () => mineKindFilter.value,
+  set: (value) => {
+    mineKindFilter.value = value === 'available' || value === 'unavailable' ? value : 'all'
+  },
+})
+const mineVisibilityModel = computed<string>({
+  get: () => mineVisibilityFilter.value,
+  set: (value) => {
+    mineVisibilityFilter.value = value === 'shared' || value === 'private' ? value : 'all'
+  },
+})
+const mineActiveFilters = computed(() => {
+  const pills: Array<{ key: 'search' | 'kind' | 'visibility'; label: string }> = []
+  if (mineSearch.value.trim()) pills.push({ key: 'search', label: `Suche: „${mineSearch.value.trim()}“` })
+  if (mineKindFilter.value !== 'all') {
+    pills.push({
+      key: 'kind',
+      label: `Art: ${mineKindFilter.value === 'available' ? 'Verfügbar' : 'Blockiert'}`,
+    })
+  }
+  if (mineVisibilityFilter.value !== 'all') {
+    pills.push({
+      key: 'visibility',
+      label: `Sichtbarkeit: ${mineVisibilityFilter.value === 'shared' ? 'Freigegeben' : 'Privat'}`,
+    })
+  }
+  return pills
+})
+function clearMineFilter(key: 'search' | 'kind' | 'visibility') {
+  if (key === 'search') mineSearch.value = ''
+  else if (key === 'kind') mineKindFilter.value = 'all'
+  else mineVisibilityFilter.value = 'all'
+}
+function resetMineFilters() {
+  mineSearch.value = ''
+  mineKindFilter.value = 'all'
+  mineVisibilityFilter.value = 'all'
+}
+const selectedUnshared = computed(() => selectedEntries.value.filter((entry) => !entry.share_with_management))
+const selectedShared = computed(() => selectedEntries.value.filter((entry) => entry.share_with_management))
+const selectedAvailable = computed(() => selectedEntries.value.filter((entry) => entry.kind === 'available'))
+const selectedUnavailable = computed(() =>
+  selectedEntries.value.filter((entry) => entry.kind === 'unavailable'),
 )
 
 function resetForm() {
@@ -320,12 +456,18 @@ async function loadMine(force = false) {
   const activeSession = session.value
   if (!activeClient || !activeSession) {
     myEntries.value = []
+    myRefreshing.value = false
     myLoadState.value = 'denied'
     return
   }
   const controller = new AbortController()
   mineController = controller
-  myLoadState.value = 'loading'
+  const hasStale = myEntries.value.length > 0
+  if (hasStale) {
+    myRefreshing.value = true
+  } else {
+    myLoadState.value = 'loading'
+  }
   myError.value = ''
   try {
     const items = await readMyAvailability(
@@ -339,9 +481,13 @@ async function loadMine(force = false) {
     myLoadState.value = items.length ? 'ready' : 'empty'
   } catch (reason) {
     if (isAbortError(reason, controller.signal)) return
-    myEntries.value = []
-    myLoadState.value = accessDenied(reason) ? 'denied' : 'unavailable'
+    if (!hasStale || accessDenied(reason)) {
+      myEntries.value = []
+      myLoadState.value = accessDenied(reason) ? 'denied' : 'unavailable'
+    }
     myError.value = describeError(reason, 'load')
+  } finally {
+    if (mineController === controller) myRefreshing.value = false
   }
 }
 
@@ -452,6 +598,7 @@ async function deleteEntry(entry: AvailabilityEntry) {
 // --- Team tab state ---
 const teamEntries = shallowRef<SharedAvailabilityEntry[]>([])
 const teamLoadState = ref<LoadState>('loading')
+const teamRefreshing = ref(false)
 const teamLoaded = ref(false)
 const teamError = ref('')
 const teamSearch = ref('')
@@ -462,6 +609,25 @@ const teamKindModel = computed<string>({
     teamKindFilter.value = value === 'available' || value === 'unavailable' ? value : 'all'
   },
 })
+const teamActiveFilters = computed(() => {
+  const pills: Array<{ key: 'search' | 'kind'; label: string }> = []
+  if (teamSearch.value.trim()) pills.push({ key: 'search', label: `Dozent: „${teamSearch.value.trim()}“` })
+  if (teamKindFilter.value !== 'all') {
+    pills.push({
+      key: 'kind',
+      label: `Status: ${teamKindFilter.value === 'available' ? 'Verfügbar' : 'Blockiert'}`,
+    })
+  }
+  return pills
+})
+function clearTeamFilter(key: 'search' | 'kind') {
+  if (key === 'search') teamSearch.value = ''
+  else teamKindFilter.value = 'all'
+}
+function resetTeamFilters() {
+  teamSearch.value = ''
+  teamKindFilter.value = 'all'
+}
 let teamController: AbortController | null = null
 
 const teamFromDate = ref(DateTime.fromJSDate(props.from, { zone: props.zone || 'UTC' }).toISODate() ?? '')
@@ -512,6 +678,18 @@ const groupedTeam = computed(() => {
   return groups
 })
 
+const teamSummary = computed(() => {
+  const lecturers = new Set<string>()
+  let available = 0
+  let unavailable = 0
+  for (const entry of teamEntries.value) {
+    lecturers.add(entry.user_id)
+    if (entry.kind === 'available') available++
+    else unavailable++
+  }
+  return { lecturers: lecturers.size, available, unavailable }
+})
+
 async function loadTeam(force = false) {
   teamController?.abort()
   if (!canViewTeam.value) return
@@ -519,6 +697,7 @@ async function loadTeam(force = false) {
   const activeSession = session.value
   if (!activeClient || !activeSession) {
     teamEntries.value = []
+    teamRefreshing.value = false
     teamLoadState.value = 'denied'
     return
   }
@@ -528,7 +707,12 @@ async function loadTeam(force = false) {
   }
   const controller = new AbortController()
   teamController = controller
-  teamLoadState.value = 'loading'
+  const hasStale = teamEntries.value.length > 0
+  if (hasStale) {
+    teamRefreshing.value = true
+  } else {
+    teamLoadState.value = 'loading'
+  }
   teamError.value = ''
   try {
     const items = await readSharedAvailability(
@@ -543,9 +727,13 @@ async function loadTeam(force = false) {
     teamLoadState.value = items.length ? 'ready' : 'empty'
   } catch (reason) {
     if (isAbortError(reason, controller.signal)) return
-    teamEntries.value = []
-    teamLoadState.value = accessDenied(reason) ? 'denied' : 'unavailable'
+    if (!hasStale || accessDenied(reason)) {
+      teamEntries.value = []
+      teamLoadState.value = accessDenied(reason) ? 'denied' : 'unavailable'
+    }
     teamError.value = describeError(reason, 'load')
+  } finally {
+    if (teamController === controller) teamRefreshing.value = false
   }
 }
 
@@ -564,8 +752,13 @@ watch(
       bulkSelectMode.value = false
       selectedIds.value = new Set()
       bulkDeleteConfirm.value = false
+      resetMineFilters()
+      resetTeamFilters()
+      myEntries.value = []
+      myRefreshing.value = false
       teamLoaded.value = false
       teamEntries.value = []
+      teamRefreshing.value = false
     }
     void loadMine(false)
     if (canViewTeam.value && activeTab.value === 'team') {
@@ -589,9 +782,13 @@ watch(
       teamController?.abort()
       writeController?.abort()
       myEntries.value = []
+      myRefreshing.value = false
       teamEntries.value = []
+      teamRefreshing.value = false
       teamLoaded.value = false
       resetForm()
+      resetMineFilters()
+      resetTeamFilters()
       confirmDeleteId.value = ''
       bulkSelectMode.value = false
       selectedIds.value = new Set()
@@ -700,7 +897,10 @@ onBeforeUnmount(() => {
 
         <section class="grid gap-3" aria-label="Eigene Einträge">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="font-semibold">Einträge im Zeitraum</h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="font-semibold">Einträge im Zeitraum</h3>
+              <Badge v-if="myRefreshing" variant="secondary" role="status">Wird aktualisiert …</Badge>
+            </div>
             <div class="flex flex-wrap items-center gap-2">
               <Button
                 v-if="sortedMyEntries.length"
@@ -708,13 +908,13 @@ onBeforeUnmount(() => {
                 size="sm"
                 shape="pill"
                 :disabled="myBusy"
-                @click="exportMyCsv"
+                @click="exportMyCsv(false)"
               >
                 <Download class="size-4" aria-hidden="true" />
                 CSV-Export
               </Button>
               <Button
-                v-if="sortedMyEntries.length"
+                v-if="bulkSelectMode || myEntries.length"
                 :variant="bulkSelectMode ? 'brand' : 'outline'"
                 size="sm"
                 :disabled="myBusy"
@@ -729,6 +929,56 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <div v-if="myEntries.length" class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+            <FieldLabel label="Eigene Einträge durchsuchen">
+              <SearchField
+                v-model="mineSearch"
+                label="Notiz oder Zeitzone suchen"
+                placeholder="Notiz oder Zeitzone…"
+              />
+            </FieldLabel>
+            <FieldLabel label="Art">
+              <Select v-model="mineKindModel">
+                <option value="all">Alle Arten</option>
+                <option value="available">Verfügbar</option>
+                <option value="unavailable">Blockiert</option>
+              </Select>
+            </FieldLabel>
+            <FieldLabel label="Sichtbarkeit">
+              <Select v-model="mineVisibilityModel">
+                <option value="all">Alle</option>
+                <option value="shared">Freigegeben</option>
+                <option value="private">Privat</option>
+              </Select>
+            </FieldLabel>
+          </div>
+
+          <div v-if="mineActiveFilters.length" class="flex flex-wrap items-center gap-2">
+            <Button
+              v-for="pill in mineActiveFilters"
+              :key="pill.key"
+              type="button"
+              variant="outline"
+              size="sm"
+              shape="pill"
+              class="h-7 gap-1 px-2.5 text-xs"
+              @click="clearMineFilter(pill.key)"
+            >
+              {{ pill.label }}
+              <X class="size-3" aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              shape="pill"
+              class="h-7 px-2.5 text-xs"
+              @click="resetMineFilters"
+            >
+              Filter zurücksetzen
+            </Button>
+          </div>
+
           <div
             v-if="bulkSelectMode && sortedMyEntries.length"
             role="region"
@@ -739,6 +989,47 @@ onBeforeUnmount(() => {
             <div class="flex flex-wrap items-center gap-2">
               <Button variant="outline" size="sm" :disabled="myBusy" @click="selectAllEntries">
                 Alle auswählen
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                :disabled="myBusy || selectedUnshared.length === 0"
+                @click="bulkUpdateSelectedEntries({ share_with_management: true }, 'freigegeben')"
+              >
+                Freigeben ({{ selectedUnshared.length }})
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                :disabled="myBusy || selectedShared.length === 0"
+                @click="bulkUpdateSelectedEntries({ share_with_management: false }, 'auf privat gesetzt')"
+              >
+                Privat setzen ({{ selectedShared.length }})
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                :disabled="myBusy || selectedUnavailable.length === 0"
+                @click="bulkUpdateSelectedEntries({ kind: 'available' }, 'auf verfügbar gesetzt')"
+              >
+                Verfügbar ({{ selectedUnavailable.length }})
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                :disabled="myBusy || selectedAvailable.length === 0"
+                @click="bulkUpdateSelectedEntries({ kind: 'unavailable' }, 'auf blockiert gesetzt')"
+              >
+                Blockiert ({{ selectedAvailable.length }})
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                :disabled="myBusy || selectedIds.size === 0"
+                @click="exportMyCsv(true)"
+              >
+                <Download class="size-4" aria-hidden="true" />
+                Auswahl CSV ({{ selectedIds.size }})
               </Button>
               <template v-if="bulkDeleteConfirm && selectedIds.size > 0">
                 <Button variant="destructive" size="sm" :disabled="myBusy" @click="deleteSelectedEntries">
@@ -771,6 +1062,12 @@ onBeforeUnmount(() => {
           </div>
 
           <AsyncState v-if="myLoadState !== 'ready'" :state="myLoadState" @retry="loadMine(true)" />
+
+          <AsyncState
+            v-else-if="!sortedMyEntries.length"
+            state="empty"
+            message="Keine passenden eigenen Einträge gefunden."
+          />
 
           <div v-else class="grid gap-3">
             <Card v-for="entry in sortedMyEntries" :key="entry.id" class="list-row-virtual grid gap-2 p-4">
@@ -834,6 +1131,13 @@ onBeforeUnmount(() => {
 
     <template v-if="canViewTeam" #team>
       <div class="grid gap-4 text-sm">
+        <div v-if="teamEntries.length" class="flex flex-wrap items-center gap-2">
+          <Badge variant="secondary">Dozenten: {{ teamSummary.lecturers }}</Badge>
+          <Badge variant="success">Verfügbar: {{ teamSummary.available }}</Badge>
+          <Badge variant="danger">Blockiert: {{ teamSummary.unavailable }}</Badge>
+          <Badge v-if="teamRefreshing" variant="secondary" role="status">Wird aktualisiert …</Badge>
+        </div>
+
         <Alert v-if="teamWindowClamped" tone="info" role="status">
           Die Team-Übersicht ist auf maximal 90 Tage ab dem Startdatum begrenzt (bis
           {{ formatDateTimeDe(teamWindowTo, props.zone) }}).
@@ -870,6 +1174,32 @@ onBeforeUnmount(() => {
               <option value="unavailable">Nur Blockiert</option>
             </Select>
           </FieldLabel>
+        </div>
+
+        <div v-if="teamActiveFilters.length" class="flex flex-wrap items-center gap-2">
+          <Button
+            v-for="pill in teamActiveFilters"
+            :key="pill.key"
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            class="h-7 gap-1 px-2.5 text-xs"
+            @click="clearTeamFilter(pill.key)"
+          >
+            {{ pill.label }}
+            <X class="size-3" aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            class="h-7 px-2.5 text-xs"
+            @click="resetTeamFilters"
+          >
+            Filter zurücksetzen
+          </Button>
         </div>
 
         <div class="flex flex-wrap justify-end gap-2">

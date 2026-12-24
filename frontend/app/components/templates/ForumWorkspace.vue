@@ -211,6 +211,41 @@ async function bulkModerate(payload: {
     if (current === request) busy.value = false
   }
 }
+async function resolveReportsBulk(ids: string[]) {
+  const current = request
+  const ctx = context.value
+  if (!current || !ctx?.moderator || busy.value || !ids.length) return
+  const targets = ctx.reports.filter((row) => ids.includes(row.id) && row.status !== 'resolved')
+  if (!targets.length) return
+  busy.value = true
+  error.value = ''
+  let failed = 0
+  let deniedAny = false
+  try {
+    for (const report of targets) {
+      if (current !== request) return
+      try {
+        await current('resolve_forum_report', { p_report_id: report.id, p_resolved: true })
+      } catch (reason) {
+        if (denied(reason)) {
+          deniedAny = true
+          break
+        }
+        failed++
+      }
+    }
+    if (current !== request) return
+    if (deniedAny) {
+      state.value = 'denied'
+      data.value = undefined
+      return
+    }
+    retry.value++
+    if (failed) error.value = `${failed} Meldung(en) konnten nicht als erledigt markiert werden.`
+  } finally {
+    if (current === request) busy.value = false
+  }
+}
 async function requestDeleteThread() {
   const ctx = deleteCtx.value
   if (!ctx || !context.value?.moderator || !selected.value || busy.value) return
@@ -284,6 +319,7 @@ function topic() {
         :directory="directory"
         :busy="busy"
         @action="act"
+        @resolve-bulk="resolveReportsBulk"
       />
       <ForumThreadView
         v-else-if="compose || selected"
@@ -306,6 +342,7 @@ function topic() {
           v-model:category="category"
           :categories="categories"
           :list="data?.list ?? []"
+          :actor="context.actor"
           :unavailable="!!data?.unavailable"
           :moderator="context.moderator"
           :archive="archive"

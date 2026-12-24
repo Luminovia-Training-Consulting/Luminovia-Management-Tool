@@ -80,9 +80,15 @@ async function openDropdown(wrapper: ReturnType<typeof mount>, triggerText: stri
   await nextTick()
 }
 
+const routerLinkStub = {
+  props: ['to'],
+  template: "<a :href=\"typeof to === 'string' ? to : ''\"><slot /></a>",
+}
+
 describe('PeopleRow', () => {
   it('tints blocked account rows and keeps Gesperrt badge and Konto aktivieren directly accessible', () => {
     const wrapper = mount(PeopleRow, {
+      global: { stubs: { RouterLink: routerLinkStub } },
       props: {
         person: blockedPerson,
         inspect: false,
@@ -102,6 +108,7 @@ describe('PeopleRow', () => {
 
   it('displays email confirmation, pending invite, failed mail, and sign-in metadata badges', () => {
     const confirmed = mount(PeopleRow, {
+      global: { stubs: { RouterLink: routerLinkStub } },
       props: {
         person: {
           ...blockedPerson,
@@ -135,6 +142,7 @@ describe('PeopleRow', () => {
     confirmed.unmount()
 
     const pending = mount(PeopleRow, {
+      global: { stubs: { RouterLink: routerLinkStub } },
       props: {
         person: {
           ...blockedPerson,
@@ -170,6 +178,7 @@ describe('PeopleRow', () => {
     pending.unmount()
 
     const failed = mount(PeopleRow, {
+      global: { stubs: { RouterLink: routerLinkStub } },
       props: {
         person: {
           ...blockedPerson,

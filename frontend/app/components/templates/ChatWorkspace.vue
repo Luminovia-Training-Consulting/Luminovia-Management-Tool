@@ -12,6 +12,7 @@ import {
   watch,
 } from 'vue'
 import { z } from 'zod'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ChatDirectoryPane from '~/components/organisms/ChatDirectoryPane.vue'
@@ -35,11 +36,13 @@ import {
   chatError,
   chatPage,
   chatTime,
+  historySize,
   type ChatError,
   type ChatMessage,
   type ChatRoom,
 } from '~/lib/chat-history'
 import { clearRooms, loungeAccess, openLounge, type ChatRpc } from '~/lib/chat-management'
+import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import { formatDateTimeDe } from '~/lib/format-cache'
@@ -84,6 +87,7 @@ const {
   search,
   archive,
   unread,
+  roomKind,
   limit,
   showFilters,
   category,
@@ -95,6 +99,7 @@ const {
   choices,
   filtered,
   visible,
+  hasActiveFilters,
   toggleFilters,
   resetFilters,
 } = useChatFilters(rooms, scope)
@@ -151,6 +156,9 @@ const contactTarget = computed(() =>
 )
 const threadSearch = ref('')
 const searchResults = shallowRef<ChatMessage[]>([])
+const searchCursor = shallowRef<ChatMessage>()
+const searchHasMore = ref(false)
+const searchLoadingMore = ref(false)
 const searchLoading = ref(false)
 const searchError = ref<ChatError>()
 const searchedTerm = ref('')
@@ -526,6 +534,9 @@ watch(
   (room) => {
     threadSearch.value = ''
     searchResults.value = []
+    searchCursor.value = undefined
+    searchHasMore.value = false
+    searchLoadingMore.value = false
     searchError.value = undefined
     searchedTerm.value = ''
     resetArchiveState()
@@ -581,10 +592,13 @@ watch(
   ([roomId, rawTerm, userId], _, onCleanup) => {
     searchController?.abort()
     searchError.value = undefined
+    searchLoadingMore.value = false
     const term = rawTerm.trim()
     if (!roomId || !userId || !client || !session.value || !term) {
       searchLoading.value = false
       searchResults.value = []
+      searchCursor.value = undefined
+      searchHasMore.value = false
       searchedTerm.value = ''
       return
     }
@@ -603,11 +617,16 @@ watch(
             controller.signal,
           )
           if (controller.signal.aborted) return
-          searchResults.value = chatPage(data, roomId).filter((item) => !item.deleted_at)
+          const rawPage = chatPage(data, roomId)
+          searchResults.value = rawPage.filter((item) => !item.deleted_at)
+          searchCursor.value = rawPage.at(-1)
+          searchHasMore.value = rawPage.length === historySize
           searchedTerm.value = term
         } catch (error) {
           if (!controller.signal.aborted) {
             searchResults.value = []
+            searchCursor.value = undefined
+            searchHasMore.value = false
             searchedTerm.value = term
             searchError.value = chatError(error)
           }
@@ -622,6 +641,61 @@ watch(
     })
   },
 )
+async function loadOlderSearchHits() {
+  const room = selected.value
+  const owner = session.value
+  const cursor = searchCursor.value
+  const term = searchedTerm.value.trim()
+  if (!room || !owner || !client || !cursor || !term || !searchHasMore.value || searchLoadingMore.value)
+    return
+  searchController?.abort()
+  const controller = new AbortController()
+  searchController = controller
+  searchLoadingMore.value = true
+  searchError.value = undefined
+  try {
+    const data = await sessionRequest(
+      client,
+      owner,
+      'chat_history_page',
+      { p_room_id: room.id, p_before_at: cursor.created_at, p_before_id: cursor.id, p_search: term },
+      controller.signal,
+    )
+    if (controller.signal.aborted || selected.value?.id !== room.id || searchedTerm.value.trim() !== term)
+      return
+    const rawPage = chatPage(data, room.id, cursor)
+    const existingIds = new Set(searchResults.value.map((item) => item.id))
+    searchResults.value = [
+      ...searchResults.value,
+      ...rawPage.filter((item) => !item.deleted_at && !existingIds.has(item.id)),
+    ]
+    searchCursor.value = rawPage.at(-1) ?? cursor
+    searchHasMore.value = rawPage.length === historySize
+  } catch (error) {
+    if (!controller.signal.aborted) searchError.value = chatError(error)
+  } finally {
+    if (!controller.signal.aborted) searchLoadingMore.value = false
+  }
+}
+function exportSearchCsv() {
+  const room = selected.value
+  if (!room || !searchResults.value.length) return
+  const safe = room.title
+    .toLowerCase()
+    .replace(/[^a-z0-9äöüß-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+  downloadCsv(
+    `chat-suche-${safe || room.id.slice(0, 8)}.csv`,
+    ['Datum', 'Absender', 'Nachricht', 'Nachrichten-ID'],
+    searchResults.value.map((hit) => [
+      hit.created_at,
+      hit.sender_name,
+      formatChatBodyPreview(hit.body),
+      hit.id,
+    ]),
+  )
+}
 watch([anchor], () => (directoryToolOpen.value = false))
 
 function focus() {
@@ -647,6 +721,7 @@ onScopeDispose(() => {
       v-model:search="search"
       v-model:unread="unread"
       v-model:archive="archive"
+      v-model:room-kind="roomKind"
       v-model:category="category"
       v-model:filter-key="filterKey"
       :contacts-open="contactsOpen"
@@ -664,6 +739,7 @@ onScopeDispose(() => {
       :facets-loaded="!!facets"
       :facet-status="facetStatus"
       :show-filters="showFilters"
+      :has-active-filters="hasActiveFilters"
       :lounge-available="lounge"
       :lounge-active="selected?.kind === 'general'"
       @open-directory="directoryToolOpen = true"
@@ -675,6 +751,7 @@ onScopeDispose(() => {
       @refresh="refresh"
       @toggle-filters="toggleFilters"
       @retry-filters="retryFilters++"
+      @reset-filters="resetFilters"
       @select="select"
       @load-more="limit += 50"
     >
@@ -726,33 +803,55 @@ onScopeDispose(() => {
       </div>
       <div
         v-if="threadSearch.trim()"
-        class="max-h-48 overflow-y-auto border-b border-hairline/80 bg-surface-muted/40 p-2 text-sm"
+        class="max-h-56 overflow-y-auto border-b border-hairline/80 bg-surface-muted/40 p-2 text-sm"
         aria-label="Suchtreffer im Gespräch"
       >
         <AsyncState v-if="searchLoading" state="loading" />
-        <AsyncState v-else-if="searchError" :state="searchError" @retry="searchRetry++" />
+        <AsyncState
+          v-else-if="searchError && !searchResults.length"
+          :state="searchError"
+          @retry="searchRetry++"
+        />
         <p v-else-if="!searchResults.length" class="px-2 py-1 text-xs text-muted-foreground" role="status">
           Keine Treffer für „{{ searchedTerm }}“.
         </p>
-        <ul v-else class="divide-y divide-hairline/80">
-          <li v-for="hit in searchResults" :key="hit.id" class="list-row-virtual py-1">
+        <template v-else>
+          <div class="flex flex-wrap items-center justify-between gap-2 px-2 pb-1.5">
+            <Badge variant="tone" class="tabular-nums">{{ searchResults.length }} Treffer</Badge>
+            <ExportButton format="csv" size="sm" @click="exportSearchCsv">CSV</ExportButton>
+          </div>
+          <ul class="divide-y divide-hairline/80">
+            <li v-for="hit in searchResults" :key="hit.id" class="list-row-virtual py-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-auto w-full justify-start gap-2 px-2 py-1.5 text-left whitespace-normal"
+                @click="(select(selected.id, hit.id), (threadSearch = ''))"
+              >
+                <span class="grid min-w-0 flex-1 gap-0.5">
+                  <span class="text-xs font-semibold text-muted-foreground"
+                    >{{ hit.sender_name }} · {{ chatTime(hit.created_at) }}</span
+                  >
+                  <span class="line-clamp-2 font-normal wrap-anywhere">{{
+                    formatChatBodyPreview(hit.body)
+                  }}</span>
+                </span>
+              </Button>
+            </li>
+          </ul>
+          <AsyncState v-if="searchError" :state="searchError" @retry="loadOlderSearchHits" />
+          <div v-if="searchHasMore" class="flex justify-center pt-2">
             <Button
-              variant="ghost"
               size="sm"
-              class="h-auto w-full justify-start gap-2 px-2 py-1.5 text-left whitespace-normal"
-              @click="(select(selected.id, hit.id), (threadSearch = ''))"
+              variant="outline"
+              shape="pill"
+              :disabled="searchLoadingMore"
+              @click="loadOlderSearchHits"
             >
-              <span class="grid min-w-0 flex-1 gap-0.5">
-                <span class="text-xs font-semibold text-muted-foreground"
-                  >{{ hit.sender_name }} · {{ chatTime(hit.created_at) }}</span
-                >
-                <span class="line-clamp-2 font-normal wrap-anywhere">{{
-                  formatChatBodyPreview(hit.body)
-                }}</span>
-              </span>
+              {{ searchLoadingMore ? 'Wird geladen …' : 'Ältere Treffer laden' }}
             </Button>
-          </li>
-        </ul>
+          </div>
+        </template>
       </div>
       <ChatThreadPane
         :actor="actor"

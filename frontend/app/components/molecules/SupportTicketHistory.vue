@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { Eye, X } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { actions, states, type Action, type SupportTicket } from '~/lib/support'
@@ -15,10 +17,11 @@ export interface AttachmentPreview {
   text?: string
 }
 
-defineProps<{
+const props = defineProps<{
   messages: SupportTicket['messages']
   attachments: SupportTicket['attachments']
   events: SupportTicket['events']
+  isStaff?: boolean
   busy: boolean
   loading: boolean
   preview?: AttachmentPreview
@@ -31,6 +34,22 @@ const emit = defineEmits<{
   closePreview: []
 }>()
 
+const query = ref('')
+const internalOnly = ref(false)
+const showFilters = computed(() => props.messages.length >= 4)
+const filteredMessages = computed(() => {
+  if (!showFilters.value) return props.messages
+  const text = query.value.trim().toLocaleLowerCase('de')
+  return props.messages.filter((entry) => {
+    if (props.isStaff && internalOnly.value && !entry.internal) return false
+    if (!text) return true
+    return (
+      entry.body.toLocaleLowerCase('de').includes(text) ||
+      entry.author_name.toLocaleLowerCase('de').includes(text)
+    )
+  })
+})
+
 function statusLabel(raw: string | null | undefined) {
   if (!raw) return ''
   return states[raw as SupportTicket['status']] ?? raw
@@ -41,9 +60,45 @@ function isPreviewable(name: string) {
 </script>
 <template>
   <section v-if="messages.length" class="grid min-w-0 gap-3">
-    <h3 class="font-display font-semibold">Verlauf</h3>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-display font-semibold">Verlauf</h3>
+      <div v-if="showFilters" class="flex min-w-0 flex-wrap items-center gap-2">
+        <SearchField
+          v-model="query"
+          class="min-w-44 flex-1 sm:w-60 sm:flex-none"
+          label="Verlauf durchsuchen"
+          placeholder="Nachrichten filtern"
+        />
+        <div
+          v-if="isStaff"
+          role="group"
+          aria-label="Notizen filtern"
+          class="flex flex-wrap items-center gap-1.5"
+        >
+          <Button
+            type="button"
+            size="sm"
+            shape="pill"
+            :variant="!internalOnly ? 'tinted' : 'outline'"
+            :aria-pressed="!internalOnly"
+            @click="internalOnly = false"
+            >Alle</Button
+          >
+          <Button
+            type="button"
+            size="sm"
+            shape="pill"
+            :variant="internalOnly ? 'tinted' : 'outline'"
+            :aria-pressed="internalOnly"
+            @click="internalOnly = true"
+            >Nur interne Notizen</Button
+          >
+        </div>
+      </div>
+    </div>
+    <p v-if="!filteredMessages.length" class="text-sm text-muted-foreground">Keine passenden Nachrichten.</p>
     <Card
-      v-for="entry in messages"
+      v-for="entry in filteredMessages"
       :key="entry.id"
       :accent="entry.internal ? 'yellow' : 'blue'"
       :surface="entry.internal ? 'tinted' : 'default'"

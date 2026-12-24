@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { Check, Copy } from 'lucide-vue-next'
+import { computed, onScopeDispose, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -12,7 +13,27 @@ const organization = computed(() =>
   props.directory.organisations.find((row) => row.id === props.item.organisation_id),
 )
 const owner = computed(() => props.directory.staff.find((row) => row.id === props.item.responsible_id))
+const telHref = computed(() => {
+  const digits = payload.value.phone.replace(/[^\d+]/g, '')
+  return digits ? `tel:${digits}` : ''
+})
 const delivery = { online: 'Online', onsite: 'Vor Ort', flexible: 'Flexibel' }
+const copiedField = ref<'email' | 'phone' | 'company' | ''>('')
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onScopeDispose(() => clearTimeout(copyTimer))
+async function copyValue(field: 'email' | 'phone' | 'company', value: string) {
+  if (!value || !navigator.clipboard?.writeText) return
+  try {
+    await navigator.clipboard.writeText(value)
+    copiedField.value = field
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      copiedField.value = ''
+    }, 2000)
+  } catch {
+    /* Clipboard access may be denied in restricted browser contexts. */
+  }
+}
 function statusVariant(value: keyof typeof statuses) {
   if (value === 'converted') return 'success'
   if (value === 'closed') return 'secondary'
@@ -37,14 +58,65 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
       </div>
       <div>
         <h2 class="font-display text-xl font-bold tracking-tight">{{ payload.topic }}</h2>
-        <p class="text-muted-foreground">{{ payload.company_name }}</p>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <p class="text-muted-foreground">{{ payload.company_name }}</p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            class="size-7"
+            :aria-label="copiedField === 'company' ? 'Unternehmensname kopiert' : 'Unternehmensname kopieren'"
+            :title="copiedField === 'company' ? 'Kopiert' : 'Unternehmensname kopieren'"
+            @click="copyValue('company', payload.company_name)"
+          >
+            <Check v-if="copiedField === 'company'" class="size-3.5 text-success" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+          </Button>
+        </div>
       </div>
       <p class="leading-relaxed whitespace-pre-wrap">{{ payload.message }}</p>
       <dl class="grid gap-4 border-t border-hairline/80 pt-4 sm:grid-cols-2">
         <div class="grid gap-1">
           <dt :class="label">Kontakt</dt>
-          <dd>
-            {{ payload.contact_name }}<br />{{ payload.email }}<br v-if="payload.phone" />{{ payload.phone }}
+          <dd class="grid gap-1">
+            <span>{{ payload.contact_name }}</span>
+            <span class="flex flex-wrap items-center gap-1">
+              <a
+                :href="`mailto:${encodeURIComponent(payload.email)}`"
+                class="text-primary underline-offset-2 hover:underline"
+                >{{ payload.email }}</a
+              >
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="size-7"
+                :aria-label="copiedField === 'email' ? 'E-Mail-Adresse kopiert' : 'E-Mail-Adresse kopieren'"
+                :title="copiedField === 'email' ? 'Kopiert' : 'E-Mail-Adresse kopieren'"
+                @click="copyValue('email', payload.email)"
+              >
+                <Check v-if="copiedField === 'email'" class="size-3.5 text-success" aria-hidden="true" />
+                <Copy v-else class="size-3.5" aria-hidden="true" />
+              </Button>
+            </span>
+            <span v-if="payload.phone" class="flex flex-wrap items-center gap-1">
+              <a v-if="telHref" :href="telHref" class="text-primary underline-offset-2 hover:underline">{{
+                payload.phone
+              }}</a>
+              <span v-else>{{ payload.phone }}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="size-7"
+                :aria-label="copiedField === 'phone' ? 'Telefonnummer kopiert' : 'Telefonnummer kopieren'"
+                :title="copiedField === 'phone' ? 'Kopiert' : 'Telefonnummer kopieren'"
+                @click="copyValue('phone', payload.phone)"
+              >
+                <Check v-if="copiedField === 'phone'" class="size-3.5 text-success" aria-hidden="true" />
+                <Copy v-else class="size-3.5" aria-hidden="true" />
+              </Button>
+            </span>
           </dd>
         </div>
         <div class="grid gap-1">

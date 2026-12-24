@@ -1,8 +1,61 @@
 /** Parse local ICS snapshots; recurring events are materialised only in the reviewed date window. */
-import { calendarImportJson, calendarJsonLimit } from './schema'
 import ICAL from 'ical.js'
 import { DateTime } from 'luxon'
-import { firstLocalInstant, validZone } from '../courses/dates'
+import { firstLocalInstant } from '../courses/dates'
+import { validZone } from '../courses/instants'
+
+const calendarJsonLimit = 8_000_000
+const isoOffsetPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/i
+const eventKeys = ['uid', 'title', 'description', 'starts_at', 'ends_at', 'time_zone'] as const
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isIsoInstantWithOffset(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    isoOffsetPattern.test(value) &&
+    DateTime.fromISO(value, { setZone: true }).isValid
+  )
+}
+
+export function parseCalendarImportJsonPayload(source: string): { p_events: ImportedAppointment[] } | null {
+  let raw: unknown
+  try {
+    raw = JSON.parse(source)
+  } catch {
+    return null
+  }
+  if (!isPlainObject(raw)) return null
+  const rootKeys = Object.keys(raw)
+  if (rootKeys.length !== 1 || rootKeys[0] !== 'p_events') return null
+  const list = raw.p_events
+  if (!Array.isArray(list) || list.length < 1 || list.length > 500) return null
+  const seenUids = new Set<string>()
+  const events: ImportedAppointment[] = []
+  for (const item of list) {
+    if (!isPlainObject(item)) return null
+    const keys = Object.keys(item)
+    if (keys.length !== eventKeys.length || !eventKeys.every((key) => Object.hasOwn(item, key))) {
+      return null
+    }
+    const { uid, title, description, starts_at, ends_at, time_zone } = item
+    if (typeof uid !== 'string' || uid.length < 1 || uid.length > 1024 || uid.includes('\0')) return null
+    if (seenUids.has(uid)) return null
+    if (typeof title !== 'string' || title.length > 200 || !title.trim() || title.includes('\0')) return null
+    if (typeof description !== 'string' || description.length > 10000 || description.includes('\0')) {
+      return null
+    }
+    if (!isIsoInstantWithOffset(starts_at) || !isIsoInstantWithOffset(ends_at)) return null
+    if (!(Date.parse(starts_at) < Date.parse(ends_at))) return null
+    if (typeof time_zone !== 'string' || time_zone.length < 1 || time_zone.length > 100) return null
+    if (!validZone(time_zone)) return null
+    seenUids.add(uid)
+    events.push({ uid, title, description, starts_at, ends_at, time_zone })
+  }
+  return { p_events: events }
+}
 
 export interface ImportedAppointment {
   uid: string
@@ -47,14 +100,9 @@ export function parseCalendarImport(
   const windowEnd = startOfLocalDay(afterLastDay)
   const inWindow = (start: DateTime) => start >= windowStart && start < windowEnd
   if (json) {
-    let parsed
-    try {
-      parsed = calendarImportJson.safeParse(JSON.parse(source))
-    } catch {
-      throw new Error('invalid_json')
-    }
-    if (!parsed.success) throw new Error('invalid_json')
-    const events = parsed.data.p_events.filter((item) =>
+    const parsed = parseCalendarImportJsonPayload(source)
+    if (!parsed) throw new Error('invalid_json')
+    const events = parsed.p_events.filter((item) =>
       inWindow(DateTime.fromISO(item.starts_at, { setZone: true })),
     )
     if (!events.length) throw new Error('empty_window')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RefreshCw } from 'lucide-vue-next'
+import { Download, RefreshCw } from 'lucide-vue-next'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
 import type { Inbox } from '~/lib/notifications'
@@ -11,6 +11,7 @@ defineProps<{
   unreadOnly: boolean
   busy: boolean
   loadedCount: number
+  unreadLoadedCount: number
   selectedCount: number
   allLoadedSelected: boolean
 }>()
@@ -22,13 +23,16 @@ const emit = defineEmits<{
   refresh: []
   toggleUnread: []
   selectAll: []
+  selectUnread: []
   clearSelection: []
   bulkMark: [read: boolean]
+  exportCsv: []
+  exportJson: []
   action: [value: NotificationAction]
 }>()
 </script>
 <template>
-  <div class="space-y-4 border-b border-hairline/80 surface-hero tone-peach p-5">
+  <div class="space-y-4 border-b border-hairline/80 surface-hero tone-peach p-3.5 sm:p-5">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="space-y-1">
         <h2 class="font-display text-2xl font-semibold tracking-tight">Benachrichtigungen</h2>
@@ -76,6 +80,25 @@ const emit = defineEmits<{
         @click="emit('selectAll')"
         >Alle geladenen auswählen</Button
       >
+      <Button
+        v-if="unreadLoadedCount"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="emit('selectUnread')"
+        >Ungelesene auswählen ({{ unreadLoadedCount }})</Button
+      >
+      <template v-if="loadedCount">
+        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('exportCsv')">
+          <Download class="size-3.5" aria-hidden="true" />
+          {{ selectedCount ? `Auswahl als CSV (${selectedCount})` : 'CSV exportieren' }}
+        </Button>
+        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('exportJson')">
+          <Download class="size-3.5" aria-hidden="true" />
+          {{ selectedCount ? `Auswahl als JSON (${selectedCount})` : 'JSON exportieren' }}
+        </Button>
+      </template>
       <template v-if="selectedCount">
         <Button size="sm" shape="pill" :disabled="busy" @click="emit('bulkMark', true)"
           >Auswahl als gelesen ({{ selectedCount }})</Button

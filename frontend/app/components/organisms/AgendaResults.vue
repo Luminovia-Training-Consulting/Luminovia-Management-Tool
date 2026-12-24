@@ -57,6 +57,7 @@ const emit = defineEmits<{
   />
   <AgendaList
     v-if="!hideList && display.length"
+    :compact="compact"
     :zone="zone"
     :items="display"
     :palette="palette"

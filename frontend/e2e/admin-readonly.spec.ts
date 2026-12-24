@@ -68,7 +68,7 @@ test('legacy reset links discard receipts and removal views use only safe reads'
   }
   await page.getByRole('link', { name: 'Löschvorgänge' }).first().click()
   await expect(page.getByText('Kursvorlagen · Ausstehend')).toBeVisible()
-  await page.getByLabel('Datensatztyp').selectOption('course_template')
+  await page.getByLabel('Datensatztyp', { exact: true }).selectOption('course_template')
   await page.getByRole('button', { name: 'Suchen', exact: true }).click()
   await expect(page.getByText('Sichtbarer Kurs')).toBeVisible()
   expect(reads).toContain('resources')

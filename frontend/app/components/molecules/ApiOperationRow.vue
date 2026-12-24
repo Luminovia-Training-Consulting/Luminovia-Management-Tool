@@ -1,21 +1,59 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { Check, Copy } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import EmptyHint from '~/components/atoms/EmptyHint.vue'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
 import KeyValue from '~/components/atoms/KeyValue.vue'
 import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
-import type { ApiHttpMethod, ApiOperation } from '~/lib/developer-api'
+import {
+  buildApiCurlSnippet,
+  buildApiFetchSnippet,
+  type ApiHttpMethod,
+  type ApiOperation,
+} from '~/lib/developer-api'
 
 const props = withDefaults(
   defineProps<{
     operation: ApiOperation
     initialOpen?: boolean
+    endpointUrl?: string
+    curlSnippet?: string
+    fetchSnippet?: string
   }>(),
   { initialOpen: false },
 )
 
 const open = ref(props.initialOpen)
+const copiedKey = ref('')
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copyTimer))
+
+const resolvedUrl = computed(() => {
+  if (props.endpointUrl) return props.endpointUrl
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://PORTAL_HOST'
+  return `${origin}/backend${props.operation.path}`
+})
+const resolvedCurl = computed(
+  () => props.curlSnippet ?? buildApiCurlSnippet(resolvedUrl.value, props.operation.method, ''),
+)
+const resolvedFetch = computed(
+  () => props.fetchSnippet ?? buildApiFetchSnippet(resolvedUrl.value, props.operation.method, ''),
+)
+
+async function copyText(key: string, text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    copiedKey.value = key
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      if (copiedKey.value === key) copiedKey.value = ''
+    }, 2000)
+  } catch {
+    copiedKey.value = ''
+  }
+}
 
 const disclosureLabel = computed(() =>
   props.operation.summary ? `${props.operation.path} — ${props.operation.summary}` : props.operation.path,
@@ -47,6 +85,47 @@ function methodVariant(method: ApiHttpMethod) {
         <KeyValue label="Pfad" :value="operation.path" mono />
         <KeyValue label="Gruppe" :value="operation.tag" />
       </dl>
+
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Kopieraktionen">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          @click="copyText('path', operation.path)"
+        >
+          <Check v-if="copiedKey === 'path'" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+          {{ copiedKey === 'path' ? 'Pfad kopiert' : 'Pfad kopieren' }}
+        </Button>
+        <Button type="button" size="sm" variant="outline" shape="pill" @click="copyText('url', resolvedUrl)">
+          <Check v-if="copiedKey === 'url'" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+          {{ copiedKey === 'url' ? 'Endpunkt-URL kopiert' : 'Endpunkt-URL kopieren' }}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          @click="copyText('curl', resolvedCurl)"
+        >
+          <Check v-if="copiedKey === 'curl'" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+          {{ copiedKey === 'curl' ? 'cURL kopiert' : 'cURL kopieren' }}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          @click="copyText('fetch', resolvedFetch)"
+        >
+          <Check v-if="copiedKey === 'fetch'" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+          {{ copiedKey === 'fetch' ? 'fetch kopiert' : 'fetch kopieren' }}
+        </Button>
+      </div>
 
       <p v-if="operation.description" class="text-sm text-muted-foreground wrap-anywhere">
         {{ operation.description }}

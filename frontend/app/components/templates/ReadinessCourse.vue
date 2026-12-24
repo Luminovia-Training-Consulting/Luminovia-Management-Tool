@@ -39,6 +39,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 const ReadinessSettings = defineAsyncComponent(() => import('~/components/organisms/ReadinessSettings.vue'))
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import ProgressRing from '~/components/atoms/ProgressRing.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import { featureAccent } from '~/lib/feature-accents'
 import { CalendarDays, CheckCircle2, Download, ExternalLink, FolderOpen, RefreshCw } from 'lucide-vue-next'
 import Alert from '~/components/ui/Alert.vue'
@@ -55,6 +56,10 @@ const client = usePortal()
 const { session } = usePortalAuth()
 const { capabilities } = useInstallation()
 const actor = computed(() => session.value?.user.id)
+const onlyOpenChecks = ref(false)
+const taskSearch = ref('')
+const taskStateFilter = ref<'all' | ReadinessTaskStatus>('all')
+const mineTasksOnly = ref(false)
 const confirm = ref(false)
 const examMarked = ref(false)
 const workspace = shallowRef<CourseWorkspace | null>(null)
@@ -418,8 +423,25 @@ function exportChecklistCsv() {
   )
 }
 
+const visibleChecks = computed(() => {
+  const list = (row.value?.checks ?? []).filter((item) => item.applicable)
+  return onlyOpenChecks.value ? list.filter((item) => !item.complete) : list
+})
+const filteredTasks = computed(() => {
+  const list = row.value?.tasks ?? []
+  const term = taskSearch.value.trim().toLocaleLowerCase('de')
+  return list.filter((task) => {
+    if (mineTasksOnly.value && task.responsible_user_id !== actor.value) return false
+    if (taskStateFilter.value !== 'all' && taskStatus(task) !== taskStateFilter.value) return false
+    if (!term) return true
+    return (
+      task.title.toLocaleLowerCase('de').includes(term) ||
+      task.responsible_name.toLocaleLowerCase('de').includes(term)
+    )
+  })
+})
 const selectableTasks = computed(() =>
-  (row.value?.tasks ?? []).filter((task) => task.can_complete || row.value?.can_manage),
+  filteredTasks.value.filter((task) => task.can_complete || row.value?.can_manage),
 )
 const selectedTasks = computed(() =>
   (row.value?.tasks ?? []).filter((task) => selectedTaskIds.value.has(task.id)),
@@ -754,7 +776,13 @@ function formatDay(value: string) {
         </Button>
       </nav>
       <div
-        v-for="check in row.checks.filter((item) => item.applicable)"
+        v-if="row.checks.some((item) => item.applicable)"
+        class="flex items-center justify-end border-t border-hairline/80 pt-3"
+      >
+        <Checkbox v-model="onlyOpenChecks" class="min-h-8 text-xs">Nur offene Prüfpunkte</Checkbox>
+      </div>
+      <div
+        v-for="check in visibleChecks"
         :key="check.code"
         class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3"
       >
@@ -1156,7 +1184,64 @@ function formatDay(value: string) {
           </Button>
         </div>
       </div>
-      <div v-for="task in row.tasks" :key="task.id" class="grid gap-3 border-t border-hairline/80 pt-3">
+      <div
+        v-if="row.tasks.length"
+        class="flex flex-wrap items-center gap-2 border-t border-hairline/70 pt-3 text-xs"
+      >
+        <SearchField
+          v-if="row.tasks.length > 5"
+          v-model="taskSearch"
+          class="min-w-44 flex-1"
+          label="Aufgaben durchsuchen"
+          placeholder="Titel oder zuständige Person"
+        />
+        <Button
+          size="sm"
+          shape="pill"
+          :variant="taskStateFilter === 'all' ? 'default' : 'outline'"
+          :aria-pressed="taskStateFilter === 'all'"
+          @click="taskStateFilter = 'all'"
+        >
+          Alle ({{ row.tasks.length }})
+        </Button>
+        <Button
+          size="sm"
+          shape="pill"
+          :variant="taskStateFilter === 'open' ? 'default' : 'outline'"
+          :aria-pressed="taskStateFilter === 'open'"
+          @click="taskStateFilter = 'open'"
+        >
+          Offen
+        </Button>
+        <Button
+          size="sm"
+          shape="pill"
+          :variant="taskStateFilter === 'prepared' ? 'default' : 'outline'"
+          :aria-pressed="taskStateFilter === 'prepared'"
+          @click="taskStateFilter = 'prepared'"
+        >
+          Vorbereitet
+        </Button>
+        <Button
+          size="sm"
+          shape="pill"
+          :variant="taskStateFilter === 'cancelled' ? 'default' : 'outline'"
+          :aria-pressed="taskStateFilter === 'cancelled'"
+          @click="taskStateFilter = 'cancelled'"
+        >
+          Abgebrochen
+        </Button>
+        <Button
+          size="sm"
+          shape="pill"
+          :variant="mineTasksOnly ? 'brand' : 'outline'"
+          :aria-pressed="mineTasksOnly"
+          @click="mineTasksOnly = !mineTasksOnly"
+        >
+          Meine Aufgaben
+        </Button>
+      </div>
+      <div v-for="task in filteredTasks" :key="task.id" class="grid gap-3 border-t border-hairline/80 pt-3">
         <form
           v-if="row.can_manage && editingTaskId === task.id"
           class="grid min-w-0 gap-3"
@@ -1227,7 +1312,7 @@ function formatDay(value: string) {
               v-if="task.can_complete"
               role="group"
               :aria-label="`Status für ${task.title}`"
-              class="inline-flex flex-wrap items-center gap-1 rounded-full border border-hairline bg-surface-muted/40 p-0.5"
+              class="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-hairline bg-surface-muted/40 p-0.5 sm:rounded-full"
             >
               <Button
                 v-for="opt in taskStatusOptions"

@@ -82,23 +82,39 @@ export function moveRequest(card: Offer, target: string, previous?: Move): Move 
     ? previous
     : { offer: card, target: next, key: crypto.randomUUID() }
 }
+const MANAGER_CACHE_TTL_MS = 15_000
+const managerRolesCache = new WeakMap<SupabaseClient, Map<string, { roles: string[]; expiresAt: number }>>()
+
 async function requireManager(ctx: BoardContext) {
   const { client, session, signal, permissions } = ctx
-  const roles = z
-    .array(z.string())
-    .parse(
-      await sessionRequest(
-        client,
-        session,
-        'session_directory',
-        { p_lookup: 'roles', user: session.user.id },
-        signal,
-      ),
-    )
-  if (
-    !permissions.includes('jobs.manage') ||
-    !roles.some((role) => role === 'admin' || role === 'owner' || role === 'management')
-  )
+  if (!permissions.includes('jobs.manage')) {
+    throw Object.assign(new Error('board_denied'), { code: '42501' })
+  }
+  const cacheKey = `${session.user.id}:${session.access_token}`
+  let bySession = managerRolesCache.get(client)
+  const cached = bySession?.get(cacheKey)
+  let roles: string[]
+  if (cached && cached.expiresAt > Date.now()) {
+    roles = cached.roles
+  } else {
+    roles = z
+      .array(z.string())
+      .parse(
+        await sessionRequest(
+          client,
+          session,
+          'session_directory',
+          { p_lookup: 'roles', user: session.user.id },
+          signal,
+        ),
+      )
+    if (!bySession) {
+      bySession = new Map()
+      managerRolesCache.set(client, bySession)
+    }
+    bySession.set(cacheKey, { roles, expiresAt: Date.now() + MANAGER_CACHE_TTL_MS })
+  }
+  if (!roles.some((role) => role === 'admin' || role === 'owner' || role === 'management'))
     throw Object.assign(new Error('board_denied'), { code: '42501' })
 }
 export async function readBoard(ctx: BoardContext) {
@@ -135,8 +151,11 @@ export async function readBoardPage(
   if (data.has_more && (!data.next_before_at || !data.next_before_id)) throw new Error('board_cursor_invalid')
   return data
 }
-export async function transition(ctx: BoardContext, move: Move) {
-  const board = await readBoard(ctx)
+export async function transition(ctx: BoardContext, move: Move, prefetchedBoard?: readonly Offer[]) {
+  if (prefetchedBoard) {
+    await requireManager(ctx)
+  }
+  const board = prefetchedBoard ?? (await readBoard(ctx))
   let current = board.find((row) => row.id === move.offer.id)
   if (!current && board.length === 500) {
     try {

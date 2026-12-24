@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#imports'
 import { Send, Trash2 } from 'lucide-vue-next'
-import { ref, shallowRef, onScopeDispose } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import {
   createTicket,
   ticket,
@@ -14,6 +14,7 @@ import {
   type Desk,
 } from '~/lib/support'
 import { acceptedFiles, uploadDocument } from '~/lib/document-upload'
+import { formatBytesDe } from '~/lib/format-cache'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -30,17 +31,35 @@ interface QueuedAttachment {
   status: 'ready' | 'uploading' | 'done' | 'error'
 }
 
+const DRAFT_KEY_PREFIX = 'luminovia.support-draft:'
+
+function emptyDraft(): Draft {
+  return {
+    title: '',
+    description: '',
+    category: 'general',
+    course_run_id: '',
+    claim_id: '',
+    organisation_id: '',
+  }
+}
+
+function isEmptyDraft(value: Draft): boolean {
+  return (
+    !value.title &&
+    !value.description &&
+    value.category === 'general' &&
+    !value.course_run_id &&
+    !value.claim_id &&
+    !value.organisation_id
+  )
+}
+
 const props = defineProps<{ ctx: Desk }>()
 const emit = defineEmits<{ created: [id: string] }>()
 const config = useRuntimeConfig().public
-const draft = ref<Draft>({
-  title: '',
-  description: '',
-  category: 'general',
-  course_run_id: '',
-  claim_id: '',
-  organisation_id: '',
-})
+const draft = ref<Draft>(emptyDraft())
+const recoveredDraft = ref(false)
 const queue = shallowRef<QueuedAttachment[]>([])
 const createdId = ref('')
 const keys = new Map<string, string>()
@@ -49,6 +68,87 @@ const error = ref('')
 const busy = ref(false)
 const ctrl = new AbortController()
 onScopeDispose(() => ctrl.abort())
+
+const storageKey = computed(() => `${DRAFT_KEY_PREFIX}${props.ctx.session.user.id}`)
+const totalQueueBytes = computed(() => queue.value.reduce((sum, item) => sum + item.file.size, 0))
+const hasDraftContent = computed(() => !isEmptyDraft(draft.value))
+let restoring = false
+
+function readStoredDraft(key: string): Draft | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    const rec = parsed as Record<string, unknown>
+    const category =
+      typeof rec.category === 'string' && Object.hasOwn(categories, rec.category)
+        ? (rec.category as Draft['category'])
+        : 'general'
+    const validRel = (
+      field: 'course_run_id' | 'claim_id' | 'organisation_id',
+      source: 'courses' | 'claims' | 'organisations',
+    ) => {
+      const value = typeof rec[field] === 'string' ? rec[field] : ''
+      return value && props.ctx.context[source].some((entry) => entry.id === value) ? value : ''
+    }
+    const next: Draft = {
+      title: typeof rec.title === 'string' ? rec.title.slice(0, 200) : '',
+      description: typeof rec.description === 'string' ? rec.description.slice(0, 12000) : '',
+      category,
+      course_run_id: validRel('course_run_id', 'courses'),
+      claim_id: validRel('claim_id', 'claims'),
+      organisation_id: validRel('organisation_id', 'organisations'),
+    }
+    return isEmptyDraft(next) ? null : next
+  } catch {
+    return null
+  }
+}
+
+function clearStoredDraft(key: string) {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(key)
+  } catch {
+    /* Storage may be unavailable in restricted contexts. */
+  }
+}
+
+function discardDraft() {
+  if (busy.value || createdId.value) return
+  draft.value = emptyDraft()
+  recoveredDraft.value = false
+  error.value = ''
+  clearStoredDraft(storageKey.value)
+}
+
+watch(
+  storageKey,
+  (key) => {
+    restoring = true
+    const stored = readStoredDraft(key)
+    draft.value = stored ?? emptyDraft()
+    recoveredDraft.value = !!stored
+    restoring = false
+  },
+  { immediate: true },
+)
+
+watch(
+  draft,
+  (value) => {
+    if (restoring || createdId.value || typeof window === 'undefined') return
+    try {
+      if (isEmptyDraft(value)) window.localStorage.removeItem(storageKey.value)
+      else window.localStorage.setItem(storageKey.value, JSON.stringify(value))
+    } catch {
+      /* Storage may be unavailable or full in restricted contexts. */
+    }
+  },
+  { deep: true },
+)
 
 function fileKey(file: File) {
   return `${file.name}:${file.size}:${file.lastModified}`
@@ -125,6 +225,8 @@ async function submit() {
       id = await createTicket({ ...props.ctx, signal }, draft.value, key)
       if (signal.aborted) return
       createdId.value = id
+      recoveredDraft.value = false
+      clearStoredDraft(storageKey.value)
     }
     if (!queue.value.length || (await uploadPending(id, signal))) {
       if (!signal.aborted) emit('created', id)
@@ -140,8 +242,11 @@ async function submit() {
 }
 </script>
 <template>
-  <Card accent="pink" class="max-w-3xl rounded-2xl p-5">
+  <Card accent="pink" class="max-w-3xl rounded-2xl p-4 sm:p-5">
     <form class="grid min-w-0 gap-4" @submit.prevent="submit">
+      <Alert v-if="recoveredDraft && !createdId" tone="info">
+        Dein gespeicherter Entwurf wurde wiederhergestellt.
+      </Alert>
       <label class="grid gap-1 text-sm font-medium"
         >Titel<Input v-model="draft.title" maxlength="200" required :disabled="busy || !!createdId"
       /></label>
@@ -150,16 +255,29 @@ async function submit() {
           ><option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option></Select
         ></label
       >
-      <label class="grid gap-1 text-sm font-medium"
-        >Beschreibung<Textarea
+      <label class="grid gap-1 text-sm font-medium">
+        <span class="flex flex-wrap items-center justify-between gap-2">
+          <span>Beschreibung</span>
+          <span class="text-xs font-normal text-muted-foreground tabular-nums">
+            {{ draft.description.length }} / 12000
+          </span>
+        </span>
+        <Textarea
           v-model="draft.description"
           rows="7"
           maxlength="12000"
           required
           :disabled="busy || !!createdId"
-      /></label>
+        />
+      </label>
       <div class="grid gap-2">
-        <span class="text-sm font-medium">Anhänge (optional)</span>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-sm font-medium">Anhänge (optional)</span>
+          <span v-if="queue.length" class="text-xs text-muted-foreground tabular-nums">
+            {{ queue.length }} Datei{{ queue.length === 1 ? '' : 'en' }} ·
+            {{ formatBytesDe(totalQueueBytes) }}
+          </span>
+        </div>
         <FilePicker
           label="Anhänge auswählen"
           :accept="acceptedFiles"
@@ -173,7 +291,12 @@ async function submit() {
             :key="item.id"
             class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
           >
-            <span class="min-w-0 flex-1 truncate wrap-anywhere">{{ item.file.name }}</span>
+            <div class="flex min-w-0 flex-1 items-baseline gap-2">
+              <span class="min-w-0 truncate wrap-anywhere">{{ item.file.name }}</span>
+              <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{{
+                formatBytesDe(item.file.size)
+              }}</span>
+            </div>
             <div class="flex items-center gap-2">
               <span v-if="item.status === 'uploading'" class="text-xs text-muted-foreground"
                 >Wird hochgeladen …</span
@@ -219,6 +342,15 @@ async function submit() {
           ><Send aria-hidden="true" />{{
             createdId ? 'Anhänge erneut hochladen' : 'Ticket erstellen'
           }}</Button
+        >
+        <Button
+          v-if="hasDraftContent && !createdId"
+          type="button"
+          variant="ghost"
+          shape="pill"
+          :disabled="busy"
+          @click="discardDraft"
+          >Entwurf verwerfen</Button
         >
         <Button
           v-if="createdId"

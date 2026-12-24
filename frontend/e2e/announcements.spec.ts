@@ -92,6 +92,7 @@ test('Acknowledge only the linked revision, then review and publish a versioned 
   await page.getByRole('button', { name: 'Gelesen bestätigen' }).click()
   await expect(page.getByRole('button', { name: 'Bestätigt', exact: true })).toBeDisabled()
   await page.getByRole('link', { name: 'Verwalten', exact: true }).click()
+  await expect(page).toHaveURL(/\/admin\/announcements(?:$|\?)/)
   await page.getByRole('button', { name: 'Veröffentlichen', exact: true }).click()
   const panel = page.getByRole('dialog')
   await expect(panel.getByRole('heading', { name: 'Neuer Ferienplan' })).toBeVisible()

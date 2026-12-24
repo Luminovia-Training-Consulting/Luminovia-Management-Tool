@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { useRouter, useRuntimeConfig } from '#app'
-import { MoreHorizontal } from 'lucide-vue-next'
-import { ref, shallowRef, computed, onMounted, onUnmounted } from 'vue'
+import { Check, Copy, Download, Link2, MoreHorizontal } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { adminFailure } from '~/lib/admin'
+import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import {
   ticket,
@@ -29,13 +31,19 @@ import Badge from '~/components/ui/Badge.vue'
 import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import SupportTicketHistory, { type AttachmentPreview } from '~/components/molecules/SupportTicketHistory.vue'
-import SupportTicketActionForm from '~/components/organisms/SupportTicketActionForm.vue'
+
+const SupportTicketActionForm = defineAsyncComponent(
+  () => import('~/components/organisms/SupportTicketActionForm.vue'),
+)
 
 const props = defineProps<{ ctx: Desk; id: string }>()
 const config = useRuntimeConfig().public
 const router = useRouter()
 const ctrl = new AbortController()
-const ctx = { ...props.ctx, signal: AbortSignal.any([ctrl.signal, props.ctx.signal]) }
+const getCtx = (): Desk => ({
+  ...props.ctx,
+  signal: AbortSignal.any([ctrl.signal, props.ctx.signal]),
+})
 const current = shallowRef<SupportTicket>()
 const reviewed = shallowRef<SupportTicket>()
 const action = ref<Action>()
@@ -48,6 +56,9 @@ const message = ref('')
 const file = shallowRef<File>()
 const preview = shallowRef<AttachmentPreview>()
 const previewLoadingId = ref('')
+const copiedKey = ref<'id' | 'link' | ''>('')
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+let polling = false
 let transferId = ''
 let documentId: string | undefined
 const keys = new Map<string, string>()
@@ -55,7 +66,7 @@ const stale = computed(
   () => changed.value || (!!reviewed.value && reviewed.value.version !== current.value?.version),
 )
 
-const availableActions = computed(() => (current.value ? permittedActions(ctx, current.value) : []))
+const availableActions = computed(() => (current.value ? permittedActions(getCtx(), current.value) : []))
 const primaryActions = computed(() => {
   const list = availableActions.value
   if (list.length <= 2) return list
@@ -100,37 +111,108 @@ function select(value: File) {
   transferId = crypto.randomUUID()
 }
 
-async function load() {
-  if (busy.value || loading.value || ctx.signal.aborted) return
-  loading.value = true
-  error.value = undefined
+async function copyText(kind: 'id' | 'link') {
+  if (typeof window === 'undefined' || !navigator.clipboard?.writeText) return
+  const basePath = props.ctx.staff ? '/admin/platform/support/' : '/support/'
+  const value = kind === 'id' ? props.id : new URL(basePath + props.id, window.location.origin).toString()
+  try {
+    await navigator.clipboard.writeText(value)
+    copiedKey.value = kind
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      copiedKey.value = ''
+    }, 2000)
+  } catch {
+    /* Clipboard access may be denied in restricted browser contexts. */
+  }
+}
+
+function exportCsv() {
+  const row = current.value
+  if (!row) return
+  const rows: (readonly unknown[])[] = [
+    [formatDateTimeDe(row.created_at), row.requester_name, 'Anfrage', row.description],
+    ...row.messages.map((entry) => [
+      formatDateTimeDe(entry.created_at),
+      entry.author_name,
+      entry.internal ? 'Interne Notiz' : 'Nachricht',
+      entry.body,
+    ]),
+  ]
+  downloadCsv(`support-ticket-${row.id.slice(0, 8)}.csv`, ['Zeitpunkt', 'Autor', 'Typ', 'Inhalt'], rows)
+}
+
+function exportJson() {
+  const row = current.value
+  if (!row) return
+  const payload = {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    status_label: states[row.status],
+    priority: row.priority,
+    priority_label: priorities[row.priority],
+    category: row.category,
+    category_label: categories[row.category],
+    requester_name: row.requester_name,
+    assigned_name: row.assigned_name,
+    version: row.version,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    description: row.description,
+    messages: row.messages,
+    attachments: row.attachments.map((item) => ({
+      id: item.id,
+      name: item.name,
+      internal: item.internal,
+    })),
+    events: row.events,
+  }
+  saveBlob(
+    new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }),
+    `support-ticket-${row.id.slice(0, 8)}.json`,
+  )
+}
+
+async function load(silent = false) {
+  const ctx = getCtx()
+  if (busy.value || loading.value || polling || ctx.signal.aborted) return
+  if (silent) polling = true
+  else {
+    loading.value = true
+    error.value = undefined
+  }
   try {
     const fresh = await ticket(ctx, props.id)
     if (!ctx.signal.aborted) current.value = fresh
   } catch (cause) {
     if (ctx.signal.aborted) return
-    current.value = undefined
     if (cause instanceof Error && cause.message === 'staff_link') {
       await router.replace('/admin/platform/support/' + props.id)
       return
     }
-    error.value = adminFailure(cause)
+    if (!silent) {
+      current.value = undefined
+      error.value = adminFailure(cause)
+    }
   } finally {
-    loading.value = false
+    if (silent) polling = false
+    else loading.value = false
   }
 }
 
 function refresh() {
-  if (document.visibilityState === 'visible') void load()
+  if (document.visibilityState === 'visible') void load(true)
 }
 
 let timer: number
 onMounted(() => {
-  void load()
+  void load(false)
   timer = window.setInterval(refresh, 30000)
   document.addEventListener('visibilitychange', refresh)
 })
 onUnmounted(() => {
+  clearTimeout(copyTimer)
   closePreview()
   ctrl.abort()
   window.clearInterval(timer)
@@ -138,6 +220,7 @@ onUnmounted(() => {
 })
 
 async function send() {
+  const ctx = getCtx()
   const snapshot = reviewed.value
   const op = action.value
   const draft = edit.value
@@ -176,10 +259,11 @@ async function send() {
   } finally {
     busy.value = false
   }
-  await load()
+  await load(false)
 }
 
 async function openPreview(item: SupportTicket['attachments'][number]) {
+  const ctx = getCtx()
   if (busy.value || loading.value || previewLoadingId.value) return
   if (preview.value?.id === item.id) {
     closePreview()
@@ -253,6 +337,7 @@ async function openPreview(item: SupportTicket['attachments'][number]) {
 }
 
 async function download(item: SupportTicket['attachments'][number]) {
+  const ctx = getCtx()
   if (busy.value || loading.value) return
   busy.value = true
   message.value = ''
@@ -281,27 +366,49 @@ async function download(item: SupportTicket['attachments'][number]) {
 }
 </script>
 <template>
-  <AsyncState v-if="error" :state="error" @retry="load" />
+  <AsyncState v-if="error" :state="error" @retry="load(false)" />
   <AsyncState v-else-if="!current" state="loading" />
   <div v-else class="grid min-w-0 max-w-4xl gap-4">
-    <Card accent="pink" class="grid min-w-0 gap-3 rounded-2xl p-5 wrap-anywhere">
-      <div class="flex flex-wrap gap-2">
-        <Badge
-          :variant="
-            current.status === 'resolved'
-              ? 'success'
-              : current.status === 'closed'
-                ? 'secondary'
-                : current.status === 'waiting_for_user'
-                  ? 'warning'
-                  : current.status === 'in_progress'
-                    ? 'info'
-                    : 'default'
-          "
-          >{{ states[current.status] }}</Badge><Badge variant="secondary">{{
-          priorities[current.priority]
-        }}</Badge
-        ><Badge variant="outline">{{ categories[current.category] }}</Badge>
+    <Card accent="pink" class="grid min-w-0 gap-3 rounded-2xl p-4 sm:p-5 wrap-anywhere">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap gap-2">
+          <Badge
+            :variant="
+              current.status === 'resolved'
+                ? 'success'
+                : current.status === 'closed'
+                  ? 'secondary'
+                  : current.status === 'waiting_for_user'
+                    ? 'warning'
+                    : current.status === 'in_progress'
+                      ? 'info'
+                      : 'default'
+            "
+            >{{ states[current.status] }}</Badge><Badge variant="secondary">{{
+            priorities[current.priority]
+          }}</Badge
+          ><Badge variant="outline">{{ categories[current.category] }}</Badge>
+        </div>
+        <div class="flex flex-wrap items-center gap-1">
+          <Button variant="ghost" size="sm" shape="pill" @click="copyText('id')">
+            <Check v-if="copiedKey === 'id'" class="size-3.5" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+            {{ copiedKey === 'id' ? 'ID kopiert' : 'ID kopieren' }}
+          </Button>
+          <Button variant="ghost" size="sm" shape="pill" @click="copyText('link')">
+            <Check v-if="copiedKey === 'link'" class="size-3.5" aria-hidden="true" />
+            <Link2 v-else class="size-3.5" aria-hidden="true" />
+            {{ copiedKey === 'link' ? 'Link kopiert' : 'Link kopieren' }}
+          </Button>
+          <Button variant="outline" size="sm" shape="pill" @click="exportCsv">
+            <Download class="size-3.5" aria-hidden="true" />
+            CSV
+          </Button>
+          <Button variant="outline" size="sm" shape="pill" @click="exportJson">
+            <Download class="size-3.5" aria-hidden="true" />
+            JSON
+          </Button>
+        </div>
       </div>
       <h3 class="font-display text-lg font-semibold">{{ current.title }}</h3>
       <p class="text-sm text-muted-foreground tabular-nums">
@@ -312,7 +419,7 @@ async function download(item: SupportTicket['attachments'][number]) {
       <template v-for="[key, source, label] in relations" :key="key"
         ><p v-if="current[key]" class="text-sm">
           {{ label }} ·
-          {{ ctx.context[source].find((item) => item.id === current?.[key])?.label || 'Verknüpft' }}
+          {{ props.ctx.context[source].find((item) => item.id === current?.[key])?.label || 'Verknüpft' }}
         </p></template
       >
       <div v-if="!action" class="flex flex-wrap items-center gap-2">
@@ -337,15 +444,17 @@ async function download(item: SupportTicket['attachments'][number]) {
             </Button>
           </template>
         </DropdownMenu>
-        <Button variant="ghost" shape="pill" :disabled="busy || loading" @click="load">Aktualisieren</Button>
+        <Button variant="ghost" shape="pill" :disabled="busy || loading" @click="load(false)"
+          >Aktualisieren</Button
+        >
       </div>
       <SupportTicketActionForm
         v-else-if="edit && reviewed"
         v-model:edit="edit"
         :action="action"
         :reviewed="reviewed"
-        :context="ctx.context"
-        :staff="ctx.staff"
+        :context="props.ctx.context"
+        :staff="props.ctx.staff"
         :busy="busy"
         :loading="loading"
         :stale="stale"
@@ -364,6 +473,7 @@ async function download(item: SupportTicket['attachments'][number]) {
       :messages="current.messages"
       :attachments="current.attachments"
       :events="current.events"
+      :is-staff="props.ctx.staff"
       :busy="busy"
       :loading="loading"
       :preview="preview"

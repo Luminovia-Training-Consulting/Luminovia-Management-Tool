@@ -19,7 +19,7 @@ defineProps<{
 
 const emit = defineEmits<{
   apply: []
-  reset: [unit: 'month' | 'quarter' | 'year']
+  reset: [unit: 'month' | 'last_month' | 'quarter' | 'year']
 }>()
 </script>
 
@@ -27,6 +27,9 @@ const emit = defineEmits<{
   <form class="space-y-2" @submit.prevent="emit('apply')">
     <div class="flex flex-wrap gap-2">
       <Button variant="outline" size="sm" :disabled="busy" @click="emit('reset', 'month')">Monat</Button>
+      <Button variant="outline" size="sm" :disabled="busy" @click="emit('reset', 'last_month')"
+        >Letzter Monat</Button
+      >
       <Button variant="outline" size="sm" :disabled="busy" @click="emit('reset', 'quarter')">Quartal</Button>
       <Button variant="outline" size="sm" :disabled="busy" @click="emit('reset', 'year')">Jahr</Button>
     </div>

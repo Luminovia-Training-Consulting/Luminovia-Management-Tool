@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { localMinute } from '~/lib/agenda-command'
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
+import { Check, Copy } from 'lucide-vue-next'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -26,6 +27,22 @@ const amount = ref(open.value.toFixed(2))
 const reference = ref('')
 const paidAt = ref(localMinute(new Date()))
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+const copied = ref(false)
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+onScopeDispose(() => clearTimeout(copiedTimer))
+async function copyNumber() {
+  if (!props.record.number) return
+  try {
+    await navigator.clipboard.writeText(props.record.number)
+    copied.value = true
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => {
+      copied.value = false
+    }, 1800)
+  } catch {
+    copied.value = false
+  }
+}
 function statusVariant(status: FinanceInvoice['status']) {
   if (status === 'paid') return 'success'
   if (status === 'rejected' || status === 'cancelled') return 'destructive'
@@ -40,6 +57,17 @@ function statusVariant(status: FinanceInvoice['status']) {
         <h3 class="font-display font-semibold tracking-tight">
           {{ record.number }} · {{ record.user_name }}
         </h3>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          class="size-7 rounded-full"
+          :aria-label="'Rechnungsnummer ' + record.number + ' kopieren'"
+          @click="copyNumber"
+        >
+          <Check v-if="copied" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+        </Button>
         <Badge :variant="statusVariant(record.status)">{{ financeStatuses[record.status] }}</Badge>
       </div>
       <p class="text-muted-foreground">

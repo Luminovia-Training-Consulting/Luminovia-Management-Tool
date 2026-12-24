@@ -8,6 +8,9 @@ import { useUnreadNotifications } from '~/composables/useUnreadNotifications'
 import { createScopedSessionRpc, sessionRequest } from '~/lib/order-request'
 import { notificationAction, type NotificationAction } from '~/lib/notification-actions'
 import { accessDenied } from '~/lib/scoped-rpc'
+import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 import { notificationGroups, notificationZone, readNotifications, type Inbox } from '~/lib/notifications'
 import { readProfile } from '~/lib/profile'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -69,14 +72,16 @@ let request: AbortController | undefined
 const categories = computed(() => {
   const current = inbox.value
   if (!current || !current.items.length) return []
+  const sourceItems = unreadOnly.value ? current.items.filter((item) => item.read_at === null) : current.items
+  if (!sourceItems.length) return []
   const counts = new Map<Exclude<CategoryId, 'all'>, number>()
-  for (const item of current.items) {
+  for (const item of sourceItems) {
     const bucket = classifyKind(item.kind)
     counts.set(bucket, (counts.get(bucket) ?? 0) + 1)
   }
   if (counts.size < 2 && activeCategory.value === 'all') return []
   const chips: { id: CategoryId; label: string; count: number }[] = [
-    { id: 'all', label: categoryLabels.all, count: current.items.length },
+    { id: 'all', label: categoryLabels.all, count: sourceItems.length },
   ]
   const order: Exclude<CategoryId, 'all'>[] = [
     'jobs',
@@ -105,6 +110,8 @@ const visibleItems = computed(() => {
   })
 })
 
+const unreadVisibleCount = computed(() => visibleItems.value.filter((item) => item.read_at === null).length)
+
 const groups = computed(() => {
   const current = inbox.value
   if (!current) return []
@@ -123,6 +130,13 @@ const emptyMessage = computed(() =>
       : 'Keine Benachrichtigungen.',
 )
 
+watch([activeCategory, query], () => {
+  if (!selectedIds.value.size) return
+  const valid = new Set(visibleItems.value.map((item) => item.id))
+  const next = new Set([...selectedIds.value].filter((id) => valid.has(id)))
+  if (next.size !== selectedIds.value.size) selectedIds.value = next
+})
+
 function toggleSelect(id: string) {
   const next = new Set(selectedIds.value)
   if (next.has(id)) next.delete(id)
@@ -134,8 +148,60 @@ function selectAllLoaded() {
   selectedIds.value = new Set(visibleItems.value.map((item) => item.id))
 }
 
+function selectUnreadLoaded() {
+  selectedIds.value = new Set(
+    visibleItems.value.filter((item) => item.read_at === null).map((item) => item.id),
+  )
+}
+
 function clearSelection() {
   selectedIds.value = new Set()
+}
+
+function exportTargets() {
+  const selected = visibleItems.value.filter((item) => selectedIds.value.has(item.id))
+  return selected.length ? selected : visibleItems.value
+}
+
+function exportCsv() {
+  const rows = exportTargets()
+  if (!rows.length) return
+  const formatter = getDateTimeFormatter('de-DE', {
+    timeZone: zone.value,
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+  downloadCsv(
+    'benachrichtigungen.csv',
+    ['ID', 'Titel', 'Kategorie', 'Status', 'Erstellt am', 'Ziel'],
+    rows.map((item) => [
+      item.id,
+      item.title,
+      categoryLabels[classifyKind(item.kind)],
+      item.read_at ? 'Gelesen' : 'Ungelesen',
+      formatter.format(new Date(item.created_at)),
+      'href' in item && item.href ? item.href : '',
+    ]),
+  )
+}
+
+function exportJson() {
+  const rows = exportTargets()
+  if (!rows.length) return
+  const payload = rows.map((item) => ({
+    id: item.id,
+    title: item.title,
+    category: categoryLabels[classifyKind(item.kind)],
+    kind: item.kind ?? null,
+    status: item.read_at ? 'read' : 'unread',
+    read_at: item.read_at,
+    created_at: item.created_at,
+    href: 'href' in item && item.href ? item.href : null,
+  }))
+  saveBlob(
+    new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }),
+    'benachrichtigungen.json',
+  )
 }
 
 function syncAttention(previous: Inbox, nextUnread: number): number | undefined {
@@ -163,7 +229,8 @@ async function bulkMark(read: boolean) {
   const current = inbox.value
   const actor = session.value
   const signal = request?.signal
-  const ids = [...selectedIds.value].filter((id) => current?.items.some((item) => item.id === id))
+  const visibleIds = new Set(visibleItems.value.map((item) => item.id))
+  const ids = [...selectedIds.value].filter((id) => visibleIds.has(id))
   if (!client || !current || !actor || !signal || busy.value || signal.aborted || !ids.length) return
   const previous = current
   const idSet = new Set(ids)
@@ -451,16 +518,20 @@ onUnmounted(() => {
         :unread-only="unreadOnly"
         :busy="busy"
         :loaded-count="visibleItems.length"
+        :unread-loaded-count="unreadVisibleCount"
         :selected-count="selectedIds.size"
         :all-loaded-selected="allLoadedSelected"
         @refresh="load()"
         @toggle-unread="toggleUnread"
         @select-all="selectAllLoaded"
+        @select-unread="selectUnreadLoaded"
         @clear-selection="clearSelection"
         @bulk-mark="bulkMark"
+        @export-csv="exportCsv"
+        @export-json="exportJson"
         @action="act"
       />
-      <div class="space-y-5 p-5">
+      <div class="space-y-5 p-3.5 sm:p-5">
         <div
           v-if="categories.length"
           role="group"

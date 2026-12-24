@@ -37,7 +37,7 @@ defineEmits<{
 
 <template>
   <header
-    class="flex items-center gap-1.5 border-b border-hairline/80 bg-surface/80 px-2.5 py-2 sm:gap-2 sm:p-3"
+    class="flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-hairline/80 bg-surface/80 px-2.5 py-2 sm:gap-2 sm:p-3"
   >
     <Button
       variant="ghost"
@@ -48,7 +48,7 @@ defineEmits<{
     >
       <ArrowLeft aria-hidden="true" />
     </Button>
-    <div class="min-w-0 flex-1">
+    <div class="min-w-36 flex-1 basis-0">
       <h2 class="truncate font-display text-sm font-semibold sm:text-base">{{ room.title }}</h2>
       <p class="truncate text-xs text-muted-foreground">
         {{ chatKinds[room.kind] }}{{ connected ? '' : ' · Live-Verbindung ausstehend'
@@ -56,7 +56,7 @@ defineEmits<{
       </p>
     </div>
 
-    <div class="flex shrink-0 items-center gap-0.5 sm:gap-1">
+    <div class="flex max-w-full flex-wrap items-center justify-end gap-0.5 sm:gap-1">
       <template v-if="anchor === undefined">
         <Button
           size="icon-sm"

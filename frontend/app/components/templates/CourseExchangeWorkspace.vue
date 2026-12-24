@@ -16,6 +16,7 @@ const CourseCatalogueExportDialog = defineAsyncComponent(
 import { exchangeAccess, type ExchangeContext } from '~/lib/course-exchange'
 import { exchangeError } from '~/lib/exchange-errors'
 import type { Access } from '~/lib/exchange-review'
+import { cachedRead } from '~/lib/query-cache'
 
 const portal = usePortal()
 const { session, permissions } = usePortalAuth()
@@ -27,6 +28,7 @@ const denied = ref(false)
 const opening = ref(false)
 const showExport = ref(!!(route.query.job || route.query.template || route.query.run))
 let scope = new AbortController()
+let activeUserKey = ''
 
 function context(signal?: AbortSignal): ExchangeContext {
   if (!portal || !session.value) throw new Error('session_changed')
@@ -41,23 +43,45 @@ function context(signal?: AbortSignal): ExchangeContext {
 
 const exportContext = computed(() => (access.value && showExport.value ? context() : undefined))
 
-async function initialize() {
+async function initialize(force = false) {
+  const userId = session.value?.user.id ?? ''
+  const userKey = [userId, ...permissions.value].sort().join(',')
+  const sameScope = activeUserKey === userKey && access.value !== undefined
+  activeUserKey = userKey
   scope.abort()
   scope = new AbortController()
-  access.value = undefined
-  initialCompany.value = ''
   denied.value = false
-  opening.value = true
+  if (!sameScope) {
+    access.value = undefined
+    initialCompany.value = ''
+    opening.value = true
+  }
   const signal = scope.signal
+  if (!portal || !session.value) {
+    opening.value = false
+    denied.value = true
+    return
+  }
   try {
-    const result = await exchangeAccess(context())
+    const result = await cachedRead(
+      {
+        userId,
+        key: `exchange:access:${userKey}`,
+        ttlMs: 30_000,
+        force,
+        signal,
+      },
+      (sharedSignal) => exchangeAccess(context(sharedSignal)),
+    )
     if (signal.aborted) return
     const preferred = result.companies.find((c) => c.id === route.query.company)
     initialCompany.value = preferred?.id ?? (result.companies.length === 1 ? result.companies[0]!.id : '')
     access.value = result
   } catch (error) {
     if (signal.aborted) return
-    denied.value = exchangeError(error, 'check').code === '42501'
+    if (!sameScope) {
+      denied.value = exchangeError(error, 'check').code === '42501'
+    }
   } finally {
     if (!signal.aborted) opening.value = false
   }
@@ -65,7 +89,7 @@ async function initialize() {
 
 watch(
   () => [session.value?.user.id ?? '', ...permissions.value].sort().join(','),
-  () => void initialize(),
+  () => void initialize(false),
   { immediate: true },
 )
 onScopeDispose(() => {

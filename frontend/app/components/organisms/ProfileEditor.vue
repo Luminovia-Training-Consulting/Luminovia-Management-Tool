@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { Save } from 'lucide-vue-next'
+import { computed, onScopeDispose, ref, watch } from 'vue'
+import { Check, Copy, Save } from 'lucide-vue-next'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
@@ -11,6 +11,22 @@ import { editableProfile, profilePatch, type Profile, type ProfileFields } from 
 const props = defineProps<{ profile: Profile; busy: boolean; notice: string; error: string }>()
 const emit = defineEmits<{ save: [fields: ProfileFields]; reload: []; edit: [] }>()
 const fields = ref(editableProfile(props.profile))
+const copiedId = ref(false)
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+onScopeDispose(() => clearTimeout(copiedTimer))
+async function copyUserId() {
+  if (!props.profile.luminovia_user_id) return
+  try {
+    await navigator.clipboard.writeText(props.profile.luminovia_user_id)
+    copiedId.value = true
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => {
+      copiedId.value = false
+    }, 1800)
+  } catch {
+    copiedId.value = false
+  }
+}
 watch(
   () => props.profile,
   (profile) => {
@@ -34,8 +50,24 @@ const zones = computed(() =>
   >
     <header>
       <h2 class="text-lg font-semibold">Mein Profil</h2>
-      <p v-if="profile.luminovia_user_id" class="text-sm text-muted-foreground">
-        Benutzer-ID <code>{{ profile.luminovia_user_id }}</code>
+      <p
+        v-if="profile.luminovia_user_id"
+        class="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground"
+      >
+        <span
+          >Benutzer-ID <code>{{ profile.luminovia_user_id }}</code></span
+        >
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          class="size-7 rounded-full"
+          aria-label="Benutzer-ID kopieren"
+          @click="copyUserId"
+        >
+          <Check v-if="copiedId" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+        </Button>
       </p>
     </header>
     <div class="space-y-2">

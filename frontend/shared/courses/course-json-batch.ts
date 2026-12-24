@@ -1,6 +1,6 @@
 /** Review portable course packages together while retaining one native transaction and receipt per file. */
 import { z } from 'zod'
-import { parseInstantPoint } from './dates'
+import { parseInstantPoint } from './instants'
 import { isCourseJsonSessionFailure } from './course-json-session'
 import { courseJsonContext, temporaryRpcFailure, temporaryUploadFailure } from './course-json-context'
 import type { CourseJsonExistingCandidate } from './course-json-batch-existing'
