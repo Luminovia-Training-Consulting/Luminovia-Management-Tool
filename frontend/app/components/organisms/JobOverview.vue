@@ -1,15 +1,72 @@
 <script setup lang="ts">
-import { CalendarDays, Clock, FileText, MapPin, Monitor, Receipt, Users, Building2 } from 'lucide-vue-next'
-import { computed } from 'vue'
+import {
+  Building2,
+  CalendarDays,
+  Check,
+  Clock,
+  Copy,
+  Download,
+  FileText,
+  MapPin,
+  Monitor,
+  Receipt,
+  Users,
+} from 'lucide-vue-next'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { calendarFile } from '../../../shared/calendar/ical'
 import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
-import type { Allocation } from '~/lib/orders'
+import Disclosure from '~/components/ui/Disclosure.vue'
+import { saveBlob } from '~/lib/document-download'
 import { money } from '~/lib/finance'
 import { featureAccent } from '~/lib/feature-accents'
 import { jobCustomer, jobMode, jobTime, jobTotal, type JobDetail } from '~/lib/jobs'
+import type { Allocation } from '~/lib/orders'
 import { cn } from '~/lib/utils'
 
-const props = defineProps<{ job: JobDetail; allocation?: Allocation; verified: boolean }>()
+export interface OfferDeliverySummary {
+  mode?: string | null
+  locations?: Array<{ city?: string | null; country?: string | null }>
+}
+
+const props = defineProps<{
+  job: JobDetail
+  allocation?: Allocation
+  verified: boolean
+  delivery?: OfferDeliverySummary | null
+  deliveryLoading?: boolean
+  deliveryError?: boolean
+}>()
+const emit = defineEmits<{
+  loadDelivery: []
+}>()
+
+const deliveryOpen = ref(false)
+const copied = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copyTimer))
+watch(
+  () => props.job.id,
+  () => {
+    deliveryOpen.value = false
+    copied.value = false
+  },
+)
+function onDeliveryToggle(open: boolean) {
+  deliveryOpen.value = open
+  if (open && props.delivery === undefined && !props.deliveryLoading) {
+    emit('loadDelivery')
+  }
+}
+
+const modeLabels: Record<string, string> = {
+  online: 'Online',
+  onsite: 'Vor Ort',
+  hybrid: 'Hybrid',
+  mixed: 'Gemischt',
+}
+
 const fee = computed(() =>
   props.allocation
     ? props.allocation.currency && props.allocation.total_amount !== undefined
@@ -49,6 +106,39 @@ const showTerms = computed(
     !props.job.dispatch_only &&
     !!(terms.value || (!props.allocation && props.job.requires_contract)),
 )
+function exportJobIcs() {
+  const events = slots.value
+    .filter((slot) => Date.parse(slot.ends_at) > Date.parse(slot.starts_at))
+    .map((slot) => ({
+      id: slot.id,
+      kind: 'assignment' as const,
+      title: props.job.title || 'Auftrag',
+      starts_at: slot.starts_at,
+      ends_at: slot.ends_at,
+      time_zone: props.job.time_zone || 'UTC',
+    }))
+  if (!events.length) return
+  const ics = calendarFile(events, props.job.title || 'Auftrag')
+  saveBlob(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), 'auftrag.ics')
+}
+async function copySummary() {
+  const lines = [
+    props.job.title,
+    jobCustomer(props.job) ? `Auftraggeber: ${jobCustomer(props.job)}` : '',
+    `Durchführung: ${[jobMode(props.job), !props.job.dispatch_only && props.job.location].filter(Boolean).join(' · ')}`,
+    props.verified && fee.value ? `Honorar: ${fee.value}${rate.value ? ` (${rate.value})` : ''}` : '',
+    span.value ? `Zeitraum: ${span.value} (${props.job.time_zone})` : '',
+    ...slots.value.map((slot) => `- ${jobTime(props.job.time_zone, slot.starts_at, slot.ends_at)}`),
+  ].filter(Boolean)
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'))
+    copied.value = true
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => (copied.value = false), 2000)
+  } catch {
+    copied.value = false
+  }
+}
 const facts = featureAccent('mint')
 const conditions = featureAccent('peach')
 const about = featureAccent('lilac')
@@ -61,10 +151,29 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
 <template>
   <div class="grid min-w-0 gap-5 text-sm wrap-anywhere">
     <Card accent="mint" class="grid gap-4 rounded-2xl">
-      <h3 :class="sectionTitle">
-        <span :class="cn(iconChip, facts.chip)"><Building2 class="size-4" aria-hidden="true" /></span>
-        Eckdaten
-      </h3>
+      <header class="flex flex-wrap items-center justify-between gap-2">
+        <h3 :class="sectionTitle">
+          <span :class="cn(iconChip, facts.chip)"><Building2 class="size-4" aria-hidden="true" /></span>
+          Eckdaten
+        </h3>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <Button variant="outline" size="sm" shape="pill" @click="copySummary">
+            <Check v-if="copied" class="size-3.5" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+            {{ copied ? 'Kopiert' : 'Zusammenfassung kopieren' }}
+          </Button>
+          <Button
+            v-if="verified && slots.length"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            @click="exportJobIcs"
+          >
+            <Download class="size-3.5" aria-hidden="true" />
+            .ics exportieren
+          </Button>
+        </div>
+      </header>
       <dl class="grid gap-4 sm:grid-cols-2">
         <div v-if="jobCustomer(job)" class="grid gap-1">
           <dt :class="label">Auftraggeber</dt>
@@ -97,6 +206,33 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
           </dd>
         </div>
       </dl>
+      <Disclosure
+        :open="deliveryOpen"
+        label="Durchführung & Orte"
+        class="rounded-xl text-sm"
+        content-class="grid gap-2 pt-2"
+        @toggle="onDeliveryToggle"
+      >
+        <p v-if="deliveryLoading" class="text-muted-foreground" role="status">
+          Durchführungsdetails werden geladen …
+        </p>
+        <p v-else-if="deliveryError" class="text-danger">
+          Durchführungsdetails konnten nicht geladen werden.
+        </p>
+        <template v-else-if="delivery">
+          <p v-if="delivery.mode" class="font-medium">
+            Modus: {{ modeLabels[delivery.mode] ?? delivery.mode }}
+          </p>
+          <ul v-if="delivery.locations?.length" class="grid gap-1 text-muted-foreground">
+            <li v-for="(loc, idx) in delivery.locations" :key="idx" class="inline-flex items-center gap-2">
+              <MapPin class="size-3.5 shrink-0" aria-hidden="true" />
+              {{ [loc.city, loc.country].filter(Boolean).join(', ') || 'Ort offen' }}
+            </li>
+          </ul>
+          <p v-else class="text-muted-foreground">Keine zusätzlichen Durchführungsorte hinterlegt.</p>
+        </template>
+        <p v-else class="text-muted-foreground">Keine Durchführungsdetails verfügbar.</p>
+      </Disclosure>
     </Card>
 
     <Card v-if="(verified && fee) || showTerms" accent="peach" class="grid gap-4 rounded-2xl">

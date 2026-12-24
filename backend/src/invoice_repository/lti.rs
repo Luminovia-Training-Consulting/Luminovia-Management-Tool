@@ -190,9 +190,8 @@ async fn grades(db: &mut PgConnection, input: Grades) -> Result<Value> {
         .collect::<Result<Vec<_>>>()?;
     let mut counts = std::collections::BTreeMap::<String, usize>::new();
     if !ids.is_empty() {
-        let mut grades = dao::graded(db, &ids);
-        while let Some(id) = std::future::poll_fn(|cx| grades.as_mut().poll_next(cx)).await {
-            *counts.entry(id?).or_default() += 1;
+        for (item_id, count) in dao::graded(db, &ids).await? {
+            counts.insert(item_id, usize::try_from(count.max(0)).unwrap_or(usize::MAX));
         }
     }
     // Keep the full count in Rust, but only load the first 100 results

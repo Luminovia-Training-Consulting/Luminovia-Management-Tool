@@ -436,6 +436,13 @@ export function hubRoutes(
   return items
 }
 
+const routeAliases: Readonly<Record<string, string>> = {
+  '/lms': '/learning',
+  '/finance/analytics/learning': '/analytics/learning',
+  '/admin/finance/analytics/learning': '/analytics/learning',
+  '/client/finance/analytics/learning': '/analytics/learning',
+}
+
 /** Parent navigation link for nested routes derived from sidebar `also`/prefix mappings. */
 export function parentRoute(
   path: string,
@@ -445,5 +452,8 @@ export function parentRoute(
   if (normalized === '/') return null
   const active = groups.flatMap((group) => group.items).find((item) => item.active)
   if (!active || active.to === '/' || active.to === normalized) return null
+  if (routeAliases[normalized] === active.to) return null
+  const currentTitle = routeTitle(normalized)
+  if (currentTitle && active.label === currentTitle) return null
   return { to: active.to, label: active.label }
 }

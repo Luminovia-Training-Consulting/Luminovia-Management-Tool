@@ -1,25 +1,59 @@
 <script setup lang="ts">
 import { GraduationCap } from 'lucide-vue-next'
-import { ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { readGrades, markText, changeGrade, exportGrades, type GradeChange } from '~/lib/course-gradebook'
 import type { CourseWorkspace } from '~/lib/course-workspace'
+import { downloadCsv } from '~/lib/csv-export'
 import CourseGradeRow from '~/components/organisms/CourseGradeRow.vue'
 import CourseGradePolicy from '~/components/organisms/CourseGradePolicy.vue'
-import CourseGradeHistory from './CourseGradeHistory.vue'
+const CourseGradeHistory = defineAsyncComponent(() => import('./CourseGradeHistory.vue'))
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Select from '~/components/ui/Select.vue'
 const props = defineProps<{ room: CourseWorkspace }>()
 const offset = ref(0)
 const open = ref(false)
+const search = ref('')
+const gradeFilter = ref<'all' | 'published' | 'open' | 'passed' | 'failed'>('all')
 const { value, status, reload, busy, notice, warning, save, transfer, transferError } = useCourseQuery(
-  () => (open.value ? String(offset.value) : ''),
+  () => (open.value ? `${props.room.id}:${String(offset.value)}` : ''),
   (ctx) => readGrades(ctx, props.room, offset.value),
 )
+const filteredLearners = computed(() => {
+  const list = value.value?.learners ?? []
+  const term = search.value.trim().toLocaleLowerCase('de')
+  return list.filter((person) => {
+    if (gradeFilter.value === 'published' && !person.grade) return false
+    if (gradeFilter.value === 'open' && person.grade) return false
+    if (gradeFilter.value === 'passed' && !person.best_attempt?.passed) return false
+    if (gradeFilter.value === 'failed' && (!person.best_attempt || person.best_attempt.passed)) return false
+    if (!term) return true
+    return [person.name, markText(person.grade), markText(person.preview)].some((text) =>
+      text.toLocaleLowerCase('de').includes(term),
+    )
+  })
+})
+function exportVisibleCsv() {
+  if (!filteredLearners.value.length) return
+  downloadCsv(
+    `luminovia-noten-ansicht-${props.room.id.slice(0, 8)}.csv`,
+    ['Name', 'Status', 'Bestversuch (%)', 'Bestanden', 'Vorschau', 'Veröffentlichte Note'],
+    filteredLearners.value.map((person) => [
+      person.name,
+      person.status === 'completed' ? 'Abgeschlossen' : 'Eingeschrieben',
+      person.best_attempt?.score ?? '',
+      person.best_attempt ? (person.best_attempt.passed ? 'Ja' : 'Nein') : '',
+      markText(person.preview),
+      person.grade ? markText(person.grade) : 'Offen',
+    ]),
+  )
+}
 function change(action: GradeChange) {
   void save((ctx, data) => changeGrade(ctx, props.room, data, action))
 }
@@ -46,20 +80,48 @@ function change(action: GradeChange) {
         <template v-if="room.access.staff">
           <p v-if="value.policy">Bewertungsschlüssel · Version {{ value.policy.version }}</p>
           <CourseGradePolicy v-if="value.can_manage && room.writable" :book="value" @change="change" />
-          <ExportButton
-            format="csv"
-            class="justify-self-start"
-            @click="transfer((ctx) => exportGrades(ctx, room))"
-            >Veröffentlichte Noten als CSV</ExportButton
-          >
+          <div class="flex flex-wrap items-center gap-2">
+            <ExportButton
+              format="csv"
+              class="justify-self-start"
+              @click="transfer((ctx) => exportGrades(ctx, room))"
+              >Veröffentlichte Noten als CSV</ExportButton
+            >
+            <ExportButton
+              v-if="value.learners.length"
+              format="csv"
+              :disabled="!filteredLearners.length"
+              @click="exportVisibleCsv"
+              >Ansicht als CSV</ExportButton
+            >
+          </div>
+          <div v-if="value.learners.length" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <SearchField
+              v-model="search"
+              label="Teilnehmende durchsuchen"
+              placeholder="Name oder Bewertung suchen"
+            />
+            <Select v-model="gradeFilter" aria-label="Bewertungsstatus filtern">
+              <option value="all">Alle ({{ value.learners.length }})</option>
+              <option value="published">Veröffentlicht</option>
+              <option value="open">Offen</option>
+              <option value="passed">Bestanden</option>
+              <option value="failed">Nicht bestanden</option>
+            </Select>
+          </div>
           <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>
           <AsyncState
             v-if="!value.learners.length"
             state="empty"
             message="Keine Teilnehmenden auf dieser Seite."
           />
+          <AsyncState
+            v-else-if="!filteredLearners.length"
+            state="empty"
+            message="Keine Teilnehmenden entsprechen den Filtern."
+          />
           <CourseGradeRow
-            v-for="person in value.learners"
+            v-for="person in filteredLearners"
             :key="person.user_id"
             :row="person"
             :policy="value.policy"

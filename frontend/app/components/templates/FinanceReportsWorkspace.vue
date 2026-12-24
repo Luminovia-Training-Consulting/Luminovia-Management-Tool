@@ -55,7 +55,7 @@ const sectionTitles = {
   learning: 'Lernbericht',
 } as const
 watch(
-  [session, authenticated, () => JSON.stringify(permissions.value), () => route.fullPath, retry],
+  [session, authenticated, () => JSON.stringify(permissions.value), () => route.path, retry],
   async (_, __, cleanup) => {
     current.value = undefined
     failure.value = undefined

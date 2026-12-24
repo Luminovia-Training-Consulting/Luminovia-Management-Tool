@@ -55,6 +55,9 @@ const emit = defineEmits<{
   remove: [ids: string[]]
   'archive-many': [ids: string[], archived: boolean]
   'mark-read-many': [ids: string[]]
+  'mark-unread-many': [ids: string[]]
+  'pin-many': [ids: string[], pinned: boolean]
+  'mute-many': [ids: string[], muted: boolean]
   'open-contacts': []
   refresh: []
   'toggle-filters': []
@@ -79,15 +82,21 @@ const sortedVisible = computed(() => {
   if (!lounge.length) return props.visible
   return [...lounge, ...props.visible.filter((room) => room.kind !== 'general')]
 })
+const pickedRooms = computed(() => props.rooms.filter((room) => picked.value.includes(room.id)))
 const archivablePicked = computed(() =>
   picked.value.filter((roomId) => {
     const item = props.rooms.find((room) => room.id === roomId)
     return item && (item.kind === 'dm' || item.kind === 'topic') && item.archived !== !archive.value
   }),
 )
-const unreadPicked = computed(() =>
-  picked.value.filter((roomId) => props.rooms.some((room) => room.id === roomId && room.unread)),
+const unreadPicked = computed(() => pickedRooms.value.filter((room) => room.unread).map((room) => room.id))
+const readPicked = computed(() => pickedRooms.value.filter((room) => !room.unread).map((room) => room.id))
+const pinnablePicked = computed(() => pickedRooms.value.filter((room) => !room.pinned).map((room) => room.id))
+const unpinnablePicked = computed(() =>
+  pickedRooms.value.filter((room) => room.pinned).map((room) => room.id),
 )
+const mutablePicked = computed(() => pickedRooms.value.filter((room) => !room.muted).map((room) => room.id))
+const unmutablePicked = computed(() => pickedRooms.value.filter((room) => room.muted).map((room) => room.id))
 function toggle(roomId: string) {
   picked.value = picked.value.includes(roomId)
     ? picked.value.filter((key) => key !== roomId)
@@ -116,7 +125,25 @@ function applyMarkRead() {
   stopSelecting()
   emit('mark-read-many', ids)
 }
-watch([search, archive], () => {
+function applyMarkUnread() {
+  const ids = readPicked.value
+  if (!ids.length) return
+  stopSelecting()
+  emit('mark-unread-many', ids)
+}
+function applyPin(pinned: boolean) {
+  const ids = pinned ? pinnablePicked.value : unpinnablePicked.value
+  if (!ids.length) return
+  stopSelecting()
+  emit('pin-many', ids, pinned)
+}
+function applyMute(muted: boolean) {
+  const ids = muted ? mutablePicked.value : unmutablePicked.value
+  if (!ids.length) return
+  stopSelecting()
+  emit('mute-many', ids, muted)
+}
+watch([search, archive, roomKind, unread, category, filterKey], () => {
   if (selecting.value && picked.value.length) picked.value = []
 })
 function confirm() {
@@ -242,6 +269,50 @@ function pendingTitle() {
               :disabled="!unreadPicked.length || actionBusy"
               @click="applyMarkRead"
               >Als gelesen markieren</Button
+            >
+            <Button
+              size="sm"
+              variant="outline"
+              shape="pill"
+              :disabled="!readPicked.length || actionBusy"
+              @click="applyMarkUnread"
+              >Als ungelesen</Button
+            >
+            <Button
+              v-if="pinnablePicked.length"
+              size="sm"
+              variant="outline"
+              shape="pill"
+              :disabled="actionBusy"
+              @click="applyPin(true)"
+              >Anpinnen</Button
+            >
+            <Button
+              v-if="unpinnablePicked.length"
+              size="sm"
+              variant="outline"
+              shape="pill"
+              :disabled="actionBusy"
+              @click="applyPin(false)"
+              >Lösen</Button
+            >
+            <Button
+              v-if="mutablePicked.length"
+              size="sm"
+              variant="outline"
+              shape="pill"
+              :disabled="actionBusy"
+              @click="applyMute(true)"
+              >Stummschalten</Button
+            >
+            <Button
+              v-if="unmutablePicked.length"
+              size="sm"
+              variant="outline"
+              shape="pill"
+              :disabled="actionBusy"
+              @click="applyMute(false)"
+              >Ton an</Button
             >
             <Button
               size="sm"

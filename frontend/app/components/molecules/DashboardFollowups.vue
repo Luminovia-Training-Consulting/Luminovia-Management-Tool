@@ -24,16 +24,25 @@ const statTones = ['tone-peach', 'tone-yellow', 'tone-pink'] as const
     <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-3">
       <div
         v-for="(row, index) in [
-          { label: 'Entwürfe', count: counts.drafts },
-          { label: 'Nächste 14 Tage', count: counts.upcoming },
-          { label: company ? 'Beginn verstrichen' : 'Frist abgelaufen', count: counts.expired },
+          { label: 'Entwürfe', count: counts.drafts, to: company ? '/courses' : '/job-board' },
+          { label: 'Nächste 14 Tage', count: counts.upcoming, to: '/calendar' },
+          {
+            label: company ? 'Beginn verstrichen' : 'Frist abgelaufen',
+            count: counts.expired,
+            to: company ? '/courses' : '/job-board',
+          },
         ]"
         :key="row.label"
         :class="statTones[index]"
-        class="flex items-center justify-between gap-2 rounded-xl border border-tone/25 surface-tone px-4 py-3"
+        class="rounded-xl border border-tone/25 surface-tone transition-colors hover:border-tone/50"
       >
-        <dt class="font-medium text-muted-foreground">{{ row.label }}</dt>
-        <dd class="font-display text-xl font-bold text-tone tabular-nums">{{ row.count }}</dd>
+        <NuxtLink
+          :to="row.to"
+          class="flex items-center justify-between gap-2 rounded-xl px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <dt class="font-medium text-muted-foreground">{{ row.label }}</dt>
+          <dd class="font-display text-xl font-bold text-tone tabular-nums">{{ row.count }}</dd>
+        </NuxtLink>
       </div>
     </dl>
   </Card>

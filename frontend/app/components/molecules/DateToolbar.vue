@@ -48,7 +48,7 @@ function show(month: boolean) {
       class="grid w-full grid-cols-2 gap-1 justify-self-center rounded-2xl border border-hairline bg-calendar/10 p-1 sm:w-fit lg:justify-self-end"
     >
       <Button
-        class="h-9 min-w-0 rounded-xl px-3 text-xs sm:text-sm"
+        class="h-auto min-h-9 min-w-0 rounded-xl px-3 py-1.5 text-xs whitespace-normal sm:text-sm sm:whitespace-nowrap"
         :variant="monthly ? 'default' : 'ghost'"
         :aria-pressed="!!monthly"
         aria-label="Monatsansicht"
@@ -56,7 +56,7 @@ function show(month: boolean) {
         ><CalendarDays aria-hidden="true" />Monat</Button
       >
       <Button
-        class="h-9 min-w-0 rounded-xl px-3 text-xs sm:text-sm"
+        class="h-auto min-h-9 min-w-0 rounded-xl px-3 py-1.5 text-xs whitespace-normal sm:text-sm sm:whitespace-nowrap"
         :variant="monthly ? 'ghost' : 'default'"
         :aria-pressed="!monthly"
         aria-label="Wochenansicht"
@@ -69,10 +69,10 @@ function show(month: boolean) {
     <div
       role="group"
       aria-label="Kalenderansicht"
-      class="inline-grid w-full max-w-full grid-cols-2 gap-1 rounded-2xl border border-hairline bg-card/70 p-1 sm:w-fit"
+      class="flex w-full max-w-full flex-wrap gap-1 rounded-2xl border border-hairline bg-card/70 p-1 sm:inline-flex sm:w-fit"
     >
       <Button
-        class="h-9 min-w-0 rounded-xl px-3 text-xs sm:text-sm"
+        class="h-auto min-h-9 min-w-0 flex-1 rounded-xl px-3 py-1.5 text-center text-xs leading-tight whitespace-normal sm:flex-none sm:text-sm sm:whitespace-nowrap"
         :class="shared ? '' : 'bg-calendar-mint text-background hover:bg-calendar-mint/90'"
         :variant="shared ? 'ghost' : 'default'"
         :aria-pressed="!shared"
@@ -80,7 +80,7 @@ function show(month: boolean) {
         >Meine Termine</Button
       >
       <Button
-        class="h-9 min-w-0 rounded-xl px-3 text-xs sm:text-sm"
+        class="h-auto min-h-9 min-w-0 flex-1 rounded-xl px-3 py-1.5 text-center text-xs leading-tight whitespace-normal sm:flex-none sm:text-sm sm:whitespace-nowrap"
         :class="shared ? 'bg-calendar-lilac text-background hover:bg-calendar-lilac/90' : ''"
         :variant="shared ? 'default' : 'ghost'"
         :aria-pressed="shared"

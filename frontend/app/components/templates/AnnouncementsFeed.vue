@@ -20,6 +20,7 @@ import {
   type AnnouncementCursor,
 } from '~/lib/announcements'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 
 const { request, failed, allowed, online, retry } = useNotices()
 const route = useRoute()
@@ -91,6 +92,30 @@ function exportCsv() {
       displayRange(item),
       item.acknowledged_at ? 'Bestätigt' : 'Offen',
     ]),
+  )
+}
+
+function exportJson() {
+  const targets = selectedRows.value.length ? selectedRows.value : activeRows.value
+  if (!targets.length) return
+  const payload = targets.map((item) => ({
+    id: item.id,
+    announcement_id: item.announcement_id,
+    revision: item.revision,
+    title_de: item.title_de,
+    title_en: item.title_en,
+    body_de: item.body_de,
+    body_en: item.body_en,
+    important: item.important,
+    starts_at: item.starts_at,
+    ends_at: item.ends_at,
+    time_zone: item.time_zone,
+    published_at: item.published_at,
+    acknowledged_at: item.acknowledged_at,
+  }))
+  saveBlob(
+    new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }),
+    'ankuendigungen-feed.json',
   )
 }
 
@@ -217,10 +242,16 @@ function confirmSelected() {
       description="Aktuelle Hinweise und wichtige Mitteilungen."
     >
       <template #actions>
-        <Button v-if="activeRows.length" type="button" variant="outline" shape="pill" @click="exportCsv">
-          <Download aria-hidden="true" />
-          {{ selectedRows.length ? `Auswahl als CSV (${selectedRows.length})` : 'CSV exportieren' }}
-        </Button>
+        <template v-if="activeRows.length">
+          <Button type="button" variant="outline" shape="pill" @click="exportCsv">
+            <Download aria-hidden="true" />
+            {{ selectedRows.length ? `Auswahl als CSV (${selectedRows.length})` : 'CSV exportieren' }}
+          </Button>
+          <Button type="button" variant="outline" shape="pill" @click="exportJson">
+            <Download aria-hidden="true" />
+            {{ selectedRows.length ? `Auswahl als JSON (${selectedRows.length})` : 'JSON exportieren' }}
+          </Button>
+        </template>
         <Button as-child variant="outline" shape="pill">
           <RouterLink to="/notifications"><Bell aria-hidden="true" />Benachrichtigungen</RouterLink>
         </Button>

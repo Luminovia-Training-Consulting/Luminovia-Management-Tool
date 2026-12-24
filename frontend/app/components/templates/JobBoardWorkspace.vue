@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
-import { Copy, Download, X } from 'lucide-vue-next'
+import { Copy, Download, SlidersHorizontal, X } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import JobBoardColumn from '~/components/organisms/JobBoardColumn.vue'
 import JobBoardHeader from '~/components/organisms/JobBoardHeader.vue'
-import JobWithdrawals from '~/components/organisms/JobWithdrawals.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
+import Popover from '~/components/ui/Popover.vue'
 import Select from '~/components/ui/Select.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
@@ -44,9 +44,10 @@ import {
 } from '~/lib/job-board'
 import { jobError, jobStatus, type JobError } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidateDomainCache } from '~/lib/query-cache'
 
 const JobMoveInspector = defineAsyncComponent(() => import('~/components/organisms/JobMoveInspector.vue'))
+const JobWithdrawals = defineAsyncComponent(() => import('~/components/organisms/JobWithdrawals.vue'))
 const JobAppeals = defineAsyncComponent(() => import('~/components/templates/JobAppeals.vue'))
 const JobBoardTarget = defineAsyncComponent(() => import('~/components/templates/JobBoardTarget.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
@@ -210,6 +211,7 @@ const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
 const nextShiftKey = ref(false)
 const lastSelectedId = ref('')
 const bulkDialog = shallowRef<'draft' | 'published' | 'archived' | undefined>()
+const bulkDuplicateOpen = ref(false)
 const bulkNotice = shallowRef<{ tone: 'success' | 'warning'; message: string }>()
 const bulkDeleteOpen = ref(false)
 const bulkDeleteLoading = ref(false)
@@ -537,8 +539,7 @@ async function decide(row: WithdrawalCase, approve: boolean, reason: string) {
   try {
     await decideWithdrawal(ctx, row, approve, reason, decision.key)
     if (ctx.signal.aborted) return
-    invalidateQueryCache('agenda')
-    invalidateQueryCache('course-')
+    invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     feedback.value = approve ? 'Rückgabe genehmigt.' : 'Rückgabe abgelehnt.'
     reload.value++
   } catch {
@@ -571,8 +572,7 @@ async function confirm() {
   try {
     await transition(ctx, selected)
     if (ctx.signal.aborted) return
-    invalidateQueryCache('agenda')
-    invalidateQueryCache('course-')
+    invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     feedback.value = selected.offer.title + ' · ' + jobStatus[selected.target]
     reload.value++
   } catch (error) {
@@ -625,8 +625,7 @@ async function duplicateOffer(card: Offer) {
     const nextId = z.uuid().parse(receipt)
     if (nextId === card.id) throw new Error('duplicate_conflict')
     if (ctx.signal.aborted) return
-    invalidateQueryCache('agenda')
-    invalidateQueryCache('course-')
+    invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     feedback.value = `${card.title} dupliziert.`
     reload.value++
   } catch {
@@ -647,8 +646,7 @@ function removeOffer(card: Offer) {
 function onSingleDeleted() {
   const label = deleteTarget.value?.title
   deleteTarget.value = undefined
-  invalidateQueryCache('agenda')
-  invalidateQueryCache('course-')
+  invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
   feedback.value = label ? `„${label}“ wurde endgültig gelöscht.` : 'Auftrag endgültig gelöscht.'
   reload.value++
 }
@@ -723,8 +721,7 @@ async function executeBulkDuplicate() {
     if (ctx.signal.aborted) return
     selectedIds.value = new Set()
     if (duplicated > 0) {
-      invalidateQueryCache('agenda')
-      invalidateQueryCache('course-')
+      invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     }
     if (failedCount === 0) {
       bulkNotice.value = {
@@ -751,7 +748,11 @@ function toggleSelect(id: string) {
     const a = ids.indexOf(lastSelectedId.value)
     const b = ids.indexOf(id)
     const [start, end] = a < b ? [a, b] : [b, a]
-    for (const itemId of ids.slice(start, end + 1)) next.add(itemId)
+    const shouldSelect = !next.has(id)
+    for (const itemId of ids.slice(start, end + 1)) {
+      if (shouldSelect) next.add(itemId)
+      else next.delete(itemId)
+    }
   } else if (next.has(id)) {
     next.delete(id)
   } else {
@@ -865,8 +866,7 @@ async function executeBulkDeleteJobs() {
     if (ctx.signal.aborted) return
     bulkDeleteItems.value = next
     if (deleted > 0) {
-      invalidateQueryCache('agenda')
-      invalidateQueryCache('course-')
+      invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     }
     if (failedCount === 0) {
       bulkDeleteOpen.value = false
@@ -941,8 +941,7 @@ async function executeBulkAction() {
       return
     }
     if (succeeded > 0) {
-      invalidateQueryCache('agenda')
-      invalidateQueryCache('course-')
+      invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
     }
     const targetLabel = jobStatus[target]
     if (failedCount === 0) {
@@ -1011,7 +1010,61 @@ onScopeDispose(() => {
       />
       <div v-if="!status" class="grid gap-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="sm:hidden">
+            <Popover align="start" class="grid w-72 gap-2.5">
+              <template #trigger>
+                <Button type="button" variant="outline" size="sm" shape="pill">
+                  <SlidersHorizontal class="size-3.5" aria-hidden="true" />
+                  Filter &amp; Sortierung
+                  <Badge v-if="activeFilters.length" variant="secondary" class="px-1.5 py-0 text-[0.65rem]">
+                    {{ activeFilters.length }}
+                  </Badge>
+                </Button>
+              </template>
+              <label
+                v-if="boardLecturers.length"
+                class="grid gap-1 text-xs font-medium text-muted-foreground"
+              >
+                Dozent
+                <Select v-model="selectedLecturer" aria-label="Dozent filtern (mobil)">
+                  <option value="all">Alle Dozenten</option>
+                  <option v-for="person in boardLecturers" :key="person.id" :value="person.id">
+                    {{ person.display_name }}
+                  </option>
+                </Select>
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Spalte
+                <Select v-model="statusFilter" aria-label="Spalte filtern (mobil)">
+                  <option value="all">Alle Spalten</option>
+                  <option v-for="column in columns" :key="column" :value="column">
+                    {{ jobStatus[column] }}
+                  </option>
+                </Select>
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Auslastung
+                <Select v-model="capacityFilter" aria-label="Auslastung filtern (mobil)">
+                  <option value="all">Alle Auslastungen</option>
+                  <option value="open">Offene Plätze</option>
+                  <option value="full">Voll belegt</option>
+                  <option value="empty">Unbesetzt</option>
+                </Select>
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Sortierung
+                <Select v-model="sortBy" aria-label="Sortierung (mobil)">
+                  <option value="newest">Neueste zuerst</option>
+                  <option value="oldest">Älteste zuerst</option>
+                  <option value="title-asc">Titel (A–Z)</option>
+                  <option value="title-desc">Titel (Z–A)</option>
+                  <option value="capacity">Kapazität</option>
+                  <option value="confirmed">Meiste Zusagen</option>
+                </Select>
+              </label>
+            </Popover>
+          </div>
+          <div class="hidden flex-wrap items-center gap-2 sm:flex">
             <Select v-if="boardLecturers.length" v-model="selectedLecturer" aria-label="Dozent filtern">
               <option value="all">Alle Dozenten</option>
               <option v-for="person in boardLecturers" :key="person.id" :value="person.id">
@@ -1127,7 +1180,7 @@ onScopeDispose(() => {
             size="sm"
             shape="pill"
             :disabled="busy || !selectedOffers.length"
-            @click="executeBulkDuplicate"
+            @click="bulkDuplicateOpen = true"
           >
             <Copy class="size-3.5" aria-hidden="true" />
             Duplizieren ({{ selectedOffers.length }})
@@ -1286,6 +1339,45 @@ onScopeDispose(() => {
                   ? 'Auf Entwurf setzen'
                   : 'Aufträge archivieren'
             }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+    <Dialog
+      :open="bulkDuplicateOpen"
+      title="Aufträge duplizieren"
+      :description="`${selectedOffers.length} ausgewählte Aufträge werden als Entwurf dupliziert.`"
+      @update:open="!$event && !busy && (bulkDuplicateOpen = false)"
+    >
+      <div class="space-y-3 text-sm">
+        <p>
+          <strong>{{ selectedOffers.length }}</strong>
+          {{ selectedOffers.length === 1 ? 'Auftrag wird' : 'Aufträge werden' }} dupliziert.
+        </p>
+        <ul
+          class="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-hairline/70 bg-surface-muted/40 p-3 text-xs"
+        >
+          <li v-for="offer in selectedOffers.slice(0, 8)" :key="offer.id" class="truncate">
+            {{ offer.title }}
+          </li>
+          <li v-if="selectedOffers.length > 8" class="text-muted-foreground">
+            + {{ selectedOffers.length - 8 }} weitere
+          </li>
+        </ul>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" :disabled="busy" @click="bulkDuplicateOpen = false">Abbrechen</Button>
+          <Button
+            :disabled="busy || !selectedOffers.length"
+            @click="
+              () => {
+                bulkDuplicateOpen = false
+                void executeBulkDuplicate()
+              }
+            "
+          >
+            Duplizieren bestätigen
           </Button>
         </div>
       </template>

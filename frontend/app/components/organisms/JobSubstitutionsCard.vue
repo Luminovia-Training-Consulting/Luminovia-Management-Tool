@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ArrowUpRight, RefreshCw, UserPlus } from 'lucide-vue-next'
+import { shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import {
   formatSubstitutionAmount,
   formatSubstitutionTime,
@@ -33,6 +35,16 @@ const emit = defineEmits<{
   decline: [item: JobSubstitution]
   withdraw: [item: JobSubstitution]
 }>()
+
+const pendingAction = shallowRef<{ item: JobSubstitution; kind: 'decline' | 'withdraw' }>()
+
+function confirmPending() {
+  const current = pendingAction.value
+  pendingAction.value = undefined
+  if (!current) return
+  if (current.kind === 'decline') emit('decline', current.item)
+  else emit('withdraw', current.item)
+}
 </script>
 
 <template>
@@ -154,7 +166,7 @@ const emit = defineEmits<{
                 shape="pill"
                 class="text-danger hover:border-danger/60 hover:bg-danger/10"
                 :disabled="busy || actingId === item.id"
-                @click="emit('decline', item)"
+                @click="pendingAction = { item, kind: 'decline' }"
               >
                 Ablehnen
               </Button>
@@ -166,7 +178,7 @@ const emit = defineEmits<{
               shape="pill"
               class="text-danger hover:bg-danger/10"
               :disabled="busy || actingId === item.id"
-              @click="emit('withdraw', item)"
+              @click="pendingAction = { item, kind: 'withdraw' }"
             >
               Zurückziehen
             </Button>
@@ -180,5 +192,33 @@ const emit = defineEmits<{
         </Card>
       </li>
     </ul>
+
+    <Dialog
+      v-if="pendingAction"
+      :open="!!pendingAction"
+      :title="
+        pendingAction.kind === 'decline' ? 'Vertretungsanfrage ablehnen' : 'Vertretungsanfrage zurückziehen'
+      "
+      :description="pendingAction.item.quote.title || 'Vertretungsanfrage'"
+      @update:open="!$event && (pendingAction = undefined)"
+    >
+      <p class="text-sm text-muted-foreground">
+        {{
+          pendingAction.kind === 'decline'
+            ? 'Möchtest du diese Vertretungsanfrage wirklich ablehnen?'
+            : 'Möchtest du diese Vertretungsanfrage wirklich zurückziehen?'
+        }}
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy" @click="pendingAction = undefined">
+            Abbrechen
+          </Button>
+          <Button variant="destructive" shape="pill" :disabled="busy" @click="confirmPending">
+            {{ pendingAction.kind === 'decline' ? 'Ablehnen bestätigen' : 'Zurückziehen bestätigen' }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
   </div>
 </template>

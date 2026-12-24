@@ -4,6 +4,7 @@ import { useRoute, useRouter } from '#app'
 import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import {
@@ -36,6 +37,12 @@ const queues = [
   { value: 'finished', label: 'Abgeschlossen' },
   { value: 'all', label: 'Alle Tickets' },
 ] as const
+const priorityRank: Record<keyof typeof priorities, number> = {
+  urgent: 4,
+  high: 3,
+  normal: 2,
+  low: 1,
+}
 const choices: Record<string, string> = props.ctx.staff
   ? { active: 'Aktiv', finished: 'Abgeschlossen', ...states }
   : states
@@ -52,6 +59,7 @@ const applied = ref({ search: initialSearch, status: initialStatus })
 const categoryFilter = ref('')
 const priorityFilter = ref('')
 const assigneeFilter = ref('')
+const sortBy = ref<'updated' | 'priority' | 'title'>('updated')
 const stack = shallowRef<NonNullable<Cursor>[]>([])
 const data = shallowRef<Inbox>()
 const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
@@ -88,7 +96,7 @@ const assigneeOptions = computed(() => {
 })
 const visibleItems = computed(() => {
   const items = data.value?.items ?? []
-  return items.filter((item) => {
+  const filteredRows = items.filter((item) => {
     if (categoryFilter.value && item.category !== categoryFilter.value) return false
     if (priorityFilter.value && item.priority !== priorityFilter.value) return false
     if (assigneeFilter.value === '__unassigned__' && item.assigned_name) return false
@@ -101,6 +109,19 @@ const visibleItems = computed(() => {
     }
     return true
   })
+  const sorted = [...filteredRows]
+  if (sortBy.value === 'priority') {
+    sorted.sort(
+      (a, b) =>
+        priorityRank[b.priority] - priorityRank[a.priority] ||
+        Date.parse(b.updated_at) - Date.parse(a.updated_at),
+    )
+  } else if (sortBy.value === 'title') {
+    sorted.sort((a, b) => a.title.localeCompare(b.title, 'de'))
+  } else {
+    sorted.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
+  }
+  return sorted
 })
 const selectedRows = computed(() => visibleItems.value.filter((item) => selectedIds.value.has(item.id)))
 const allSelected = computed(
@@ -156,6 +177,28 @@ function exportCsv() {
       item.version,
       item.updated_at,
     ]),
+  )
+}
+function exportJson() {
+  const targets = selectedRows.value.length ? selectedRows.value : visibleItems.value
+  if (!targets.length) return
+  const payload = targets.map((item) => ({
+    id: item.id,
+    title: item.title,
+    requester_name: item.requester_name,
+    category: item.category,
+    category_label: categories[item.category],
+    priority: item.priority,
+    priority_label: priorities[item.priority],
+    status: item.status,
+    status_label: states[item.status],
+    assigned_name: item.assigned_name ?? null,
+    version: item.version,
+    updated_at: item.updated_at,
+  }))
+  saveBlob(
+    new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }),
+    'support-tickets.json',
   )
 }
 function openBulk(mode: 'status' | 'priority' | 'assign' | 'reopen' | 'delete') {
@@ -368,7 +411,7 @@ function statusVariant(state: keyof typeof states) {
           maxlength="200"
           placeholder="Tickets suchen"
         />
-        <Select v-model="draft.status" aria-label="Status"
+        <Select v-model="draft.status" :class="ctx.staff ? 'hidden sm:block' : undefined" aria-label="Status"
           ><option value="">Alle Status</option>
           <option v-for="(label, key) in choices" :key="key" :value="key">{{ label }}</option></Select
         >
@@ -385,6 +428,11 @@ function statusVariant(state: keyof typeof states) {
           <option value="__unassigned__">Nicht zugewiesen</option>
           <option v-for="name in assigneeOptions" :key="name" :value="name">{{ name }}</option>
         </Select>
+        <Select v-model="sortBy" aria-label="Sortierung">
+          <option value="updated">Zuletzt aktualisiert</option>
+          <option value="priority">Priorität (höchste zuerst)</option>
+          <option value="title">Titel (A–Z)</option>
+        </Select>
         <Button
           v-if="filtered"
           type="button"
@@ -399,9 +447,12 @@ function statusVariant(state: keyof typeof states) {
       </div>
     </form>
     <div v-if="visibleItems.length" class="mt-3 flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="exportCsv"
-        >CSV-Export</Button
-      >
+      <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="exportCsv">{{
+        selectedIds.size ? `Auswahl als CSV (${selectedIds.size})` : 'CSV-Export'
+      }}</Button>
+      <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="exportJson">{{
+        selectedIds.size ? `Auswahl als JSON (${selectedIds.size})` : 'JSON-Export'
+      }}</Button>
       <template v-if="canBulkManage">
         <Button
           v-if="!allSelected"

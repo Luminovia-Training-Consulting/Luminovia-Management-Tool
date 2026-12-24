@@ -30,6 +30,7 @@ export function useScopedRead<T>(
   const { session, permissions } = usePortalAuth()
   const value = shallowRef<T>()
   const state = ref<'loading' | 'unavailable' | 'denied'>('loading')
+  const refreshError = ref(false)
   const revision = ref(0)
   const reload = () => revision.value++
   const readerId = options?.cacheKey ?? hashReader(read)
@@ -42,12 +43,17 @@ export function useScopedRead<T>(
   watch(
     [request, key, () => session.value?.user.id ?? '', () => permissions.value.join(','), revision],
     ([rpc, target, userId, permKey, currentRevision], _, cleanup) => {
-      const rpcRefreshed = previousRpc !== undefined && rpc !== previousRpc
-      previousRpc = rpc
-      const explicitReload = currentRevision !== previousRevision || rpcRefreshed
-      previousRevision = currentRevision
       const logicalKey = userId && target ? `sr:${readerId}:${permKey}:${target}` : ''
+      const rpcRefreshedOnSameEntry =
+        Boolean(logicalKey) &&
+        previousLogicalKey === logicalKey &&
+        previousRpc !== undefined &&
+        rpc !== previousRpc
+      previousRpc = rpc
+      const explicitReload = currentRevision !== previousRevision || rpcRefreshedOnSameEntry
+      previousRevision = currentRevision
       const entryKey = logicalKey ? scopedCacheKey(userId, logicalKey) : ''
+      refreshError.value = false
 
       const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
       if (!rpc || !userId || !target) {
@@ -94,6 +100,7 @@ export function useScopedRead<T>(
       let active = true
       let pending = false
       let timer: ReturnType<typeof setTimeout> | undefined
+      const controller = new AbortController()
 
       function scheduleNext() {
         if (!refreshMs || document.hidden || (typeof navigator !== 'undefined' && !navigator.onLine)) return
@@ -118,23 +125,29 @@ export function useScopedRead<T>(
               if (!active) return
               value.value = fresh
               state.value = 'loading'
+              refreshError.value = false
             },
+            controller.signal,
           )
           if (!active) return
           value.value = record
           state.value = 'loading'
+          refreshError.value = false
           scheduleNext()
         } catch (error) {
-          if (!active) return
+          if (!active || controller.signal.aborted) return
           if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            refreshError.value = value.value !== undefined
             state.value = value.value === undefined ? 'unavailable' : 'loading'
           } else if (accessDenied(error)) {
             invalidateQueryCacheForUser(userId, logicalKey)
             value.value = undefined
+            refreshError.value = false
             state.value = 'denied'
           } else if (value.value === undefined) {
             state.value = 'unavailable'
           } else {
+            refreshError.value = forceFresh
             scheduleNext()
           }
         } finally {
@@ -149,6 +162,7 @@ export function useScopedRead<T>(
       if (refreshMs) document.addEventListener('visibilitychange', visibility)
       cleanup(() => {
         active = false
+        controller.abort()
         if (timer) clearTimeout(timer)
         if (refreshMs) document.removeEventListener('visibilitychange', visibility)
       })
@@ -156,5 +170,5 @@ export function useScopedRead<T>(
     },
     { immediate: true, flush: 'sync' },
   )
-  return { value, state, reload }
+  return { value, state, refreshError, reload }
 }

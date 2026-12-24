@@ -7,9 +7,12 @@ mod dao;
 use crate::invoice_repository::write_limits::Capacity;
 pub(super) use dao::signatures;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveWorkTaskInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue"))]
     p_payload: Value,
     p_expected_version: i32,
     p_client_id: Option<String>,

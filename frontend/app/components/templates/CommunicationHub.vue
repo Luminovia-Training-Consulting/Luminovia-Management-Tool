@@ -74,6 +74,7 @@ const entries = computed<
           <NuxtLink to="/notifications">
             <Bell class="size-4" aria-hidden="true" />
             {{ word('Alle Benachrichtigungen', 'All notifications') }}
+            <Badge v-if="unreadCount > 0" variant="warning" class="tabular-nums">{{ unreadCount }}</Badge>
           </NuxtLink>
         </Button>
       </template>

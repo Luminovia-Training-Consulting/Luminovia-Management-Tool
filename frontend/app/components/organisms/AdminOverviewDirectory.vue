@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { academyLabels } from '~/lib/academy-admin'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
+import { deCollator } from '~/lib/format-cache'
 import type { AcademyAdministration, AcademyManagedAccount } from '~/lib/academy-schema'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -40,9 +42,12 @@ const emit = defineEmits<{
 }>()
 
 const selectedIds = shallowRef<string[]>([])
+const selectedOrgIds = shallowRef<string[]>([])
 const confirmBulk = ref<'activate' | 'deactivate' | null>(null)
 const roleFilter = ref('')
 const statusFilter = ref<'all' | 'active' | 'inactive' | 'pending'>('all')
+const accountSort = ref<'name_asc' | 'name_desc' | 'role_asc' | 'status'>('name_asc')
+const orgSort = ref<'name_asc' | 'name_desc' | 'zone_asc'>('name_asc')
 const copiedId = ref('')
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(copiedTimer))
@@ -61,29 +66,63 @@ const statusItems = computed<ToggleGroupChoice[]>(() => {
   ]
 })
 
-const filteredAccounts = computed(() =>
-  props.accounts.filter((row) => {
+const filteredAccounts = computed(() => {
+  const list = props.accounts.filter((row) => {
     if (roleFilter.value && row.role !== roleFilter.value) return false
     if (statusFilter.value === 'active') return row.active
     if (statusFilter.value === 'inactive') return !row.active
     if (statusFilter.value === 'pending') return row.active && !row.confirmed
     return true
+  })
+  return [...list].sort((a, b) => {
+    switch (accountSort.value) {
+      case 'name_desc':
+        return deCollator.compare(b.display_name, a.display_name)
+      case 'role_asc':
+        return (
+          deCollator.compare(academyLabels[a.role], academyLabels[b.role]) ||
+          deCollator.compare(a.display_name, b.display_name)
+        )
+      case 'status':
+        return Number(b.active) - Number(a.active) || deCollator.compare(a.display_name, b.display_name)
+      default:
+        return deCollator.compare(a.display_name, b.display_name)
+    }
+  })
+})
+
+const sortedOrganisations = computed(() =>
+  [...props.organisations].sort((a, b) => {
+    switch (orgSort.value) {
+      case 'name_desc':
+        return deCollator.compare(b.name, a.name)
+      case 'zone_asc':
+        return deCollator.compare(a.time_zone, b.time_zone) || deCollator.compare(a.name, b.name)
+      default:
+        return deCollator.compare(a.name, b.name)
+    }
   }),
 )
 
 watch([() => props.tab, () => props.query, roleFilter, statusFilter], () => {
   selectedIds.value = []
+  selectedOrgIds.value = []
 })
 
 const selectableAccounts = computed(() =>
   filteredAccounts.value.filter((row) => row.id !== props.currentUserId && row.can_set_active),
 )
 const selectedSet = computed(() => new Set(selectedIds.value))
+const selectedOrgSet = computed(() => new Set(selectedOrgIds.value))
+
+const activeSelectedCount = computed(() =>
+  props.tab === 'accounts' ? selectedIds.value.length : selectedOrgIds.value.length,
+)
 
 const counts = (key: 'accounts' | 'organisations') =>
   key === 'accounts' ? props.totalAccounts : props.totalOrganisations
 const visibleCount = () =>
-  props.tab === 'accounts' ? filteredAccounts.value.length : props.organisations.length
+  props.tab === 'accounts' ? filteredAccounts.value.length : sortedOrganisations.value.length
 
 function onStatusChange(value: unknown) {
   if (value === 'all' || value === 'active' || value === 'inactive' || value === 'pending') {
@@ -120,6 +159,22 @@ function clearSelection() {
   selectedIds.value = []
 }
 
+function toggleOrgSelect(id: string, checked: boolean) {
+  if (checked) {
+    if (!selectedOrgIds.value.includes(id)) selectedOrgIds.value = [...selectedOrgIds.value, id]
+  } else {
+    selectedOrgIds.value = selectedOrgIds.value.filter((item) => item !== id)
+  }
+}
+
+function selectAllOrgs() {
+  selectedOrgIds.value = sortedOrganisations.value.map((row) => row.id)
+}
+
+function clearOrgSelection() {
+  selectedOrgIds.value = []
+}
+
 function runBulkAction() {
   const mode = confirmBulk.value
   confirmBulk.value = null
@@ -148,11 +203,62 @@ function exportCsv() {
       ]),
     )
   } else {
-    if (!props.organisations.length) return
+    const selectedRows = selectedOrgIds.value.length
+      ? sortedOrganisations.value.filter((row) => selectedOrgSet.value.has(row.id))
+      : sortedOrganisations.value
+    if (!selectedRows.length) return
     downloadCsv(
       'luminovia-akademieorganisationen.csv',
       ['Name', 'Zeitzone', 'Organisations-ID'],
-      props.organisations.map((row) => [row.name, row.time_zone, row.id]),
+      selectedRows.map((row) => [row.name, row.time_zone, row.id]),
+    )
+  }
+}
+
+function exportJson() {
+  if (props.tab === 'accounts') {
+    const selectedRows = selectedIds.value.length
+      ? filteredAccounts.value.filter((row) => selectedSet.value.has(row.id))
+      : filteredAccounts.value
+    if (!selectedRows.length) return
+    saveBlob(
+      new Blob(
+        [
+          JSON.stringify(
+            {
+              exported_at: new Date().toISOString(),
+              count: selectedRows.length,
+              accounts: selectedRows,
+            },
+            null,
+            2,
+          ),
+        ],
+        { type: 'application/json' },
+      ),
+      'luminovia-akademiekonten.json',
+    )
+  } else {
+    const selectedRows = selectedOrgIds.value.length
+      ? sortedOrganisations.value.filter((row) => selectedOrgSet.value.has(row.id))
+      : sortedOrganisations.value
+    if (!selectedRows.length) return
+    saveBlob(
+      new Blob(
+        [
+          JSON.stringify(
+            {
+              exported_at: new Date().toISOString(),
+              count: selectedRows.length,
+              organisations: selectedRows,
+            },
+            null,
+            2,
+          ),
+        ],
+        { type: 'application/json' },
+      ),
+      'luminovia-akademieorganisationen.json',
     )
   }
 }
@@ -196,7 +302,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
       <Select
         v-if="tab === 'accounts'"
         v-model="roleFilter"
-        class="w-full sm:w-48"
+        class="w-full sm:w-44"
         aria-label="Akademierolle filtern"
         :disabled="busy"
       >
@@ -205,9 +311,36 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
           {{ roleLabel }}
         </option>
       </Select>
+      <Select
+        v-if="tab === 'accounts'"
+        v-model="accountSort"
+        class="w-full sm:w-44"
+        aria-label="Konten sortieren"
+        :disabled="busy"
+      >
+        <option value="name_asc">Name (A–Z)</option>
+        <option value="name_desc">Name (Z–A)</option>
+        <option value="role_asc">Rolle (A–Z)</option>
+        <option value="status">Status (Aktiv zuerst)</option>
+      </Select>
+      <Select
+        v-else
+        v-model="orgSort"
+        class="w-full sm:w-44"
+        aria-label="Organisationen sortieren"
+        :disabled="busy"
+      >
+        <option value="name_asc">Name (A–Z)</option>
+        <option value="name_desc">Name (Z–A)</option>
+        <option value="zone_asc">Zeitzone (A–Z)</option>
+      </Select>
       <Button variant="outline" shape="pill" :disabled="busy || !visibleCount()" @click="exportCsv">
         <Download class="size-4" aria-hidden="true" />
-        CSV exportieren
+        CSV exportieren{{ activeSelectedCount ? ` (${activeSelectedCount})` : '' }}
+      </Button>
+      <Button variant="outline" shape="pill" :disabled="busy || !visibleCount()" @click="exportJson">
+        <Download class="size-4" aria-hidden="true" />
+        JSON exportieren{{ activeSelectedCount ? ` (${activeSelectedCount})` : '' }}
       </Button>
       <Button
         v-if="writable && tab === 'accounts'"
@@ -273,6 +406,33 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
           Ausgewählte sperren
         </Button>
       </template>
+    </div>
+    <div
+      v-else-if="tab === 'organisations' && sortedOrganisations.length"
+      class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+      role="region"
+      aria-label="Auswahl für Organisationen"
+    >
+      <span class="font-medium tabular-nums">{{ selectedOrgIds.length }} ausgewählt</span>
+      <Button
+        size="sm"
+        variant="outline"
+        shape="pill"
+        :disabled="busy || selectedOrgIds.length === sortedOrganisations.length"
+        @click="selectAllOrgs"
+      >
+        Alle auswählen
+      </Button>
+      <Button
+        v-if="selectedOrgIds.length"
+        size="sm"
+        variant="ghost"
+        shape="pill"
+        :disabled="busy"
+        @click="clearOrgSelection"
+      >
+        Auswahl aufheben
+      </Button>
     </div>
     <p v-if="!visibleCount()" class="text-sm text-muted-foreground">Keine passenden Einträge.</p>
     <ul v-else-if="tab === 'accounts'" class="divide-y divide-hairline/80 text-sm">
@@ -342,13 +502,22 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
     </ul>
     <ul v-else class="divide-y divide-hairline/80 text-sm">
       <li
-        v-for="row in organisations.slice(0, limit)"
+        v-for="row in sortedOrganisations.slice(0, limit)"
         :key="row.id"
         class="list-row-virtual flex flex-wrap items-center justify-between gap-2 py-4"
       >
-        <div class="min-w-0">
-          <span class="font-medium wrap-anywhere">{{ row.name }}</span>
-          <span class="ml-2 text-xs text-muted-foreground font-mono break-all">{{ row.id }}</span>
+        <div class="flex min-w-0 items-center gap-3">
+          <Checkbox
+            class="shrink-0"
+            :model-value="selectedOrgSet.has(row.id)"
+            :disabled="busy"
+            :aria-label="row.name + ' auswählen'"
+            @update:model-value="toggleOrgSelect(row.id, Boolean($event))"
+          />
+          <div class="min-w-0">
+            <span class="font-medium wrap-anywhere">{{ row.name }}</span>
+            <span class="ml-2 text-xs text-muted-foreground font-mono break-all">{{ row.id }}</span>
+          </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-muted-foreground">{{ row.time_zone }}</span>

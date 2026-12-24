@@ -4,6 +4,8 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
+import { invalidateDomainCache } from '~/lib/query-cache'
 import {
   readTask,
   updateTask,
@@ -119,6 +121,15 @@ function exportCsv() {
   )
 }
 
+function exportJson() {
+  const rows = selectedRows.value.length ? selectedRows.value : visibleItems.value
+  if (!rows.length) return
+  saveBlob(
+    new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json;charset=utf-8' }),
+    'nachbereitung-aufgaben.json',
+  )
+}
+
 function stateVariant(value: keyof typeof states) {
   if (value === 'done') return 'success'
   if (value === 'cancelled') return 'destructive'
@@ -156,6 +167,7 @@ async function change(state: keyof typeof actions) {
   busy.value = true
   try {
     task.value = await updateTask(ctx, props.taskId, props.escalation, task.value, state)
+    invalidateDomainCache('dashboard', 'workbench')
     notice.value = 'Status gespeichert.'
   } catch (e) {
     error.value = adminFailure(e)
@@ -201,6 +213,7 @@ async function bulkChange(state: keyof typeof actions) {
         }),
       }
     }
+    if (updated) invalidateDomainCache('dashboard', 'workbench')
     clearSelection()
     if (updated) {
       notice.value = `${updated} Aufgabe(n) aktualisiert${skipped ? ` (${skipped} übersprungen)` : ''}.`
@@ -247,6 +260,17 @@ watch(
         >
           <Download aria-hidden="true" />
           {{ selectedRows.length ? `Auswahl als CSV (${selectedRows.length})` : 'CSV exportieren' }}
+        </Button>
+        <Button
+          v-if="!taskId && visibleItems.length"
+          type="button"
+          variant="outline"
+          shape="pill"
+          :disabled="busy"
+          @click="exportJson"
+        >
+          <Download aria-hidden="true" />
+          JSON
         </Button>
         <Button v-if="taskId" as-child variant="outline" shape="pill">
           <NuxtLink :to="escalation ? '/control-center' : '/workbench'">

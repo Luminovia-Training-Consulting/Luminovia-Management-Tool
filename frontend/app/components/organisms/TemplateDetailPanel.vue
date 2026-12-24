@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Building2, CalendarPlus, Copy, FileJson, ReceiptText, Trash2 } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { Building2, CalendarPlus, Check, Copy, FileJson, Link2, ReceiptText, Trash2 } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
 import { budgetUnits } from '~/lib/course-planning'
 import { formatCurrencyDe } from '~/lib/format-cache'
 import type { CourseTemplate } from '~/lib/template-library'
@@ -44,6 +44,21 @@ defineEmits<{
   preview: [row: CourseTemplate]
 }>()
 
+const copied = ref(false)
+async function copyTemplateLink() {
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const target = origin ? `${origin}/templates?template=${props.selected.id}` : props.selected.id
+  try {
+    await navigator.clipboard.writeText(target)
+    copied.value = true
+    setTimeout(() => {
+      copied.value = false
+    }, 2000)
+  } catch {
+    copied.value = false
+  }
+}
+
 const budgetText = computed(() => {
   if (!props.budget) return ''
   const unit = budgetUnits.find((item) => item.value === (props.budget?.rate_unit ?? 'fixed_total'))?.label
@@ -53,7 +68,7 @@ const budgetText = computed(() => {
 </script>
 
 <template>
-  <div v-if="showActions || !selected.archived_at" class="flex flex-wrap gap-2">
+  <div class="flex flex-wrap gap-2">
     <Button v-if="showActions" variant="outline" shape="pill" :disabled="saving" @click="$emit('edit')"
       >Vorlage bearbeiten</Button
     >
@@ -90,6 +105,11 @@ const budgetText = computed(() => {
         <CalendarPlus class="size-4" aria-hidden="true" />
         Kurse dieser Vorlage
       </NuxtLink>
+    </Button>
+    <Button type="button" variant="ghost" shape="pill" @click="copyTemplateLink">
+      <Check v-if="copied" class="size-4" aria-hidden="true" />
+      <Link2 v-else class="size-4" aria-hidden="true" />
+      {{ copied ? 'Kopiert' : 'Link kopieren' }}
     </Button>
   </div>
   <dl

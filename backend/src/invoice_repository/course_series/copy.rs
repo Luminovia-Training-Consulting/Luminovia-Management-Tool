@@ -3,10 +3,13 @@ use crate::invoice_repository::course_edit_dao::{CourseWrite, EditFields};
 mod wire_read_dao;
 pub use wire_read_dao::copy_template_hooks;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CopyTrainingCourseInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Input {
+pub(crate) struct Input {
     p_source_run_id: String,
     p_action: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue | null", optional))]
     p_options: Option<Value>,
     p_expected_revision: Option<String>,
     p_request_id: Option<String>,

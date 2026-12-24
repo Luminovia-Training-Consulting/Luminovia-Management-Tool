@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
+import { Check, Copy, Download, FilePlus2, FileText, Wallet } from 'lucide-vue-next'
+import { onBeforeUnmount, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { money } from '~/lib/finance'
-import { Download, FilePlus2, FileText, Wallet } from 'lucide-vue-next'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
-import Badge from '~/components/ui/Badge.vue'
+import { calendarFile } from '../../../shared/calendar/ical'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import type { Allocation, OrderFile } from '~/lib/orders'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
+import { saveBlob } from '~/lib/document-download'
+import { money } from '~/lib/finance'
 import { getDateTimeFormatter } from '~/lib/format-cache'
+import type { Allocation, OrderFile } from '~/lib/orders'
 
-defineProps<{
+const props = defineProps<{
   allocation: Allocation
+  title?: string
   files: OrderFile[] | undefined
   fileError: boolean
   pending: string
@@ -19,6 +23,49 @@ defineProps<{
 }>()
 defineEmits<{ download: [file: OrderFile]; retry: [] }>()
 const date = getDateTimeFormatter('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
+const copied = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copyTimer))
+
+function exportOrderIcs() {
+  const zone = date.resolvedOptions().timeZone || 'UTC'
+  const events = props.allocation.assignment_sessions
+    .filter((slot) => Date.parse(slot.ends_at) > Date.parse(slot.starts_at))
+    .map((slot) => ({
+      id: slot.id,
+      kind: 'assignment' as const,
+      title: props.title || 'Bestätigter Auftrag',
+      starts_at: slot.starts_at,
+      ends_at: slot.ends_at,
+      time_zone: zone,
+    }))
+  if (!events.length) return
+  saveBlob(
+    new Blob([calendarFile(events, props.title || 'Auftrag')], { type: 'text/calendar;charset=utf-8' }),
+    'auftrag.ics',
+  )
+}
+
+async function copyOrderSummary() {
+  const lines = [
+    props.title || 'Bestätigter Auftrag',
+    props.allocation.currency && props.allocation.total_amount !== undefined
+      ? `Gesamthonorar: ${money(props.allocation.total_amount, props.allocation.currency)}`
+      : '',
+    `Angenommen am: ${date.format(new Date(props.allocation.created_at))}`,
+    ...props.allocation.assignment_sessions.map(
+      (slot) => `- ${date.formatRange(new Date(slot.starts_at), new Date(slot.ends_at))}`,
+    ),
+  ].filter(Boolean)
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'))
+    copied.value = true
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => (copied.value = false), 2000)
+  } catch {
+    copied.value = false
+  }
+}
 </script>
 
 <template>
@@ -46,6 +93,20 @@ const date = getDateTimeFormatter('de-DE', { dateStyle: 'medium', timeStyle: 'sh
         <RouterLink :to="{ path: '/finance', query: { invoice: 'new', claim: allocation.id } }">
           <FilePlus2 aria-hidden="true" />Rechnung einreichen
         </RouterLink>
+      </Button>
+      <Button variant="outline" size="sm" @click="copyOrderSummary">
+        <Check v-if="copied" aria-hidden="true" />
+        <Copy v-else aria-hidden="true" />
+        {{ copied ? 'Kopiert' : 'Zusammenfassung kopieren' }}
+      </Button>
+      <Button
+        v-if="allocation.assignment_sessions.length"
+        variant="outline"
+        size="sm"
+        @click="exportOrderIcs"
+      >
+        <Download aria-hidden="true" />
+        .ics exportieren
       </Button>
     </div>
   </div>

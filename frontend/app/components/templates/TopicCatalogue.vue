@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download, FileJson, UserPlus, X } from 'lucide-vue-next'
+import { Check, Copy, Download, FileJson, SlidersHorizontal, UserPlus, X } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -12,12 +12,13 @@ import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
+import Popover from '~/components/ui/Popover.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { deletionAccess } from '~/lib/entity-removal'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidateDomainCache } from '~/lib/query-cache'
 import { readTopics } from '~/lib/profile'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import {
@@ -53,13 +54,22 @@ const deleting = shallowRef<TaxonomyTopic>()
 const deleteQueue = shallowRef<TaxonomyTopic[]>([])
 const deleteTotal = ref(0)
 const deleteDone = ref(0)
+const filterOpen = ref(false)
+const copiedId = ref('')
 let advancingDelete = false
 const activeDeleteTarget = computed(() => deleteQueue.value[0] ?? deleting.value)
-void deletionAccess(props.ctx)
-  .then((access) => {
-    if (!props.ctx.signal.aborted) canDelete.value = access.can_admin && access.kinds.includes('topic')
-  })
-  .catch(() => {})
+watch(
+  () => props.ctx,
+  (ctx) => {
+    canDelete.value = false
+    void deletionAccess(ctx)
+      .then((access) => {
+        if (!ctx.signal.aborted) canDelete.value = access.can_admin && access.kinds.includes('topic')
+      })
+      .catch(() => {})
+  },
+  { immediate: true },
+)
 const manage = computed(() => props.ctx.permissions.includes('taxonomy.manage'))
 const search = ref(''),
   kind = ref(''),
@@ -69,6 +79,15 @@ const search = ref(''),
   archived = ref(false),
   retry = ref(0),
   limit = ref(30)
+const popoverFilterCount = computed(() => {
+  let count = 0
+  if (kind.value) count++
+  if (hierarchy.value !== 'all') count++
+  if (usage.value !== 'all') count++
+  if (sortBy.value !== 'name-asc') count++
+  if (archived.value) count++
+  return count
+})
 const baseItems = shallowRef<TaxonomyTopic[]>([])
 const baseArchived = ref<boolean | null>(null)
 const baseComplete = ref(false)
@@ -213,7 +232,7 @@ function finishDeleteQueue(finished: number) {
   deleting.value = undefined
   advancingDelete = false
   if (finished > 0) {
-    invalidateQueryCache('taxonomy:')
+    invalidateDomainCache('taxonomy:')
     selectedIds.value = []
     lastSelectedId.value = ''
     notice.value = finished === 1 ? 'Thema endgültig gelöscht.' : `${finished} Themen endgültig gelöscht.`
@@ -247,7 +266,7 @@ function onTopicDeleted() {
     return
   }
   deleting.value = undefined
-  invalidateQueryCache('taxonomy:')
+  invalidateDomainCache('taxonomy:')
   selectedIds.value = []
   lastSelectedId.value = ''
   notice.value = 'Thema endgültig gelöscht.'
@@ -484,7 +503,7 @@ async function runBulkArchive() {
         failed++
       }
     }
-    invalidateQueryCache('taxonomy:')
+    invalidateDomainCache('taxonomy:')
     selectedIds.value = []
     lastSelectedId.value = ''
     notice.value = failed
@@ -517,6 +536,41 @@ async function show(row?: TaxonomyTopic, toggle = false) {
     busy.value = false
   }
 }
+async function duplicateTopic(row: TaxonomyTopic) {
+  if (busy.value) return
+  notice.value = ''
+  warning.value = ''
+  busy.value = true
+  try {
+    const base = topicDraft(row)
+    draft.value = {
+      ...base,
+      label_de: `${base.label_de} (Kopie)`.slice(0, 120),
+      label_en: `${base.label_en} (Copy)`.slice(0, 120),
+    }
+    parents.value = await readTopics(props.ctx.client, props.ctx.session, props.ctx.signal, true)
+    selected.value = undefined
+    archive.value = false
+    open.value = true
+  } catch (e) {
+    notice.value = topicError(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function copyTopicId(id: string) {
+  try {
+    await navigator.clipboard.writeText(id)
+    copiedId.value = id
+    setTimeout(() => {
+      if (copiedId.value === id) copiedId.value = ''
+    }, 2000)
+  } catch {
+    copiedId.value = ''
+  }
+}
+
 async function submit() {
   if (busy.value) return
   busy.value = true
@@ -526,6 +580,7 @@ async function submit() {
     else await saveTopic(props.ctx, selected.value, draft.value)
     open.value = false
     notice.value = 'Änderung gespeichert.'
+    invalidateDomainCache('taxonomy:')
     retry.value++
   } catch (e) {
     warning.value = topicError(e)
@@ -553,35 +608,85 @@ async function submit() {
         >
       </template>
     </PageHeader>
-    <div class="grid items-center gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto_auto]">
+    <div class="flex flex-wrap items-center gap-3">
       <SearchField
         v-model="search"
+        class="min-w-0 flex-1 basis-52"
         label="Katalog durchsuchen"
         placeholder="Name oder Alias"
         maxlength="120"
       />
-      <Select v-model="kind" aria-label="Art filtern"
-        ><option value="">Alle Arten</option>
-        <option v-for="(label, key) in topicLabels" :key="key" :value="key">{{ label }}</option></Select
-      >
-      <Select v-model="hierarchy" aria-label="Ebene filtern">
-        <option value="all">Alle Ebenen</option>
-        <option value="root">Nur Hauptthemen</option>
-        <option value="child">Nur Unterthemen</option>
-      </Select>
-      <Select v-model="usage" aria-label="Verwendung filtern">
-        <option value="all">Alle Verwendungen</option>
-        <option value="used">Mit Kursen</option>
-        <option value="unused">Ohne Kurse</option>
-      </Select>
-      <Select v-model="sortBy" aria-label="Sortierung">
-        <option value="name-asc">Name (A–Z)</option>
-        <option value="name-desc">Name (Z–A)</option>
-        <option value="kind">Art</option>
-        <option value="courses">Meiste Kurse</option>
-        <option value="status">Status</option>
-      </Select>
-      <Checkbox v-if="manage" v-model="archived">Mit Archiv</Checkbox>
+      <Popover v-model:open="filterOpen" align="end" class="w-80 sm:w-96">
+        <template #trigger>
+          <Button
+            type="button"
+            :variant="popoverFilterCount > 0 ? 'tinted' : 'outline'"
+            size="sm"
+            shape="pill"
+            class="shrink-0 gap-1.5"
+            :aria-expanded="filterOpen"
+          >
+            <SlidersHorizontal class="size-4" aria-hidden="true" />
+            Filter &amp; Sortierung
+            <Badge
+              v-if="popoverFilterCount > 0"
+              variant="info"
+              class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
+            >
+              {{ popoverFilterCount }}
+            </Badge>
+          </Button>
+        </template>
+        <div class="grid gap-3">
+          <div class="flex items-center justify-between">
+            <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
+            <Button
+              v-if="popoverFilterCount > 0"
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-auto px-2 py-1 text-xs"
+              @click="resetAllFilters"
+            >
+              Zurücksetzen
+            </Button>
+          </div>
+          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            Art
+            <Select v-model="kind" aria-label="Art filtern">
+              <option value="">Alle Arten</option>
+              <option v-for="(label, key) in topicLabels" :key="key" :value="key">{{ label }}</option>
+            </Select>
+          </label>
+          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            Ebene
+            <Select v-model="hierarchy" aria-label="Ebene filtern">
+              <option value="all">Alle Ebenen</option>
+              <option value="root">Nur Hauptthemen</option>
+              <option value="child">Nur Unterthemen</option>
+            </Select>
+          </label>
+          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            Verwendung
+            <Select v-model="usage" aria-label="Verwendung filtern">
+              <option value="all">Alle Verwendungen</option>
+              <option value="used">Mit Kursen</option>
+              <option value="unused">Ohne Kurse</option>
+            </Select>
+          </label>
+          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            Sortierung
+            <Select v-model="sortBy" aria-label="Sortierung">
+              <option value="name-asc">Name (A–Z)</option>
+              <option value="name-desc">Name (Z–A)</option>
+              <option value="kind">Art</option>
+              <option value="courses">Meiste Kurse</option>
+              <option value="status">Status</option>
+            </Select>
+          </label>
+          <Checkbox v-if="manage" v-model="archived">Mit Archiv</Checkbox>
+        </div>
+      </Popover>
     </div>
     <div v-if="activeFilters.length || refreshing" class="flex flex-wrap items-center gap-1.5">
       <Button
@@ -729,38 +834,55 @@ async function submit() {
         <p v-if="item.description_de || item.description_en">
           {{ item.description_de || item.description_en }}
         </p>
-        <NuxtLink
-          v-for="course in item.related_courses"
-          :key="course.id"
-          class="underline"
-          :to="{ path: '/courses', query: { template: course.id } }"
-          >{{ course.title }}</NuxtLink
-        >
-        <div v-if="manage" class="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="show(item)"
-            >Bearbeiten</Button
-          >
-          <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="show(item, true)">{{
-            item.archived_at ? 'Wiederherstellen' : 'Archivieren'
-          }}</Button>
+        <div v-if="item.related_courses.length" class="flex flex-wrap gap-1.5">
           <Button
-            v-if="canAssign && !item.archived_at"
-            variant="outline"
+            v-for="course in item.related_courses"
+            :key="course.id"
+            variant="secondary"
             size="sm"
             shape="pill"
-            :disabled="busy"
-            @click="assigningTopics = [item]"
-            >Dozent:in zuordnen</Button
+            class="h-7 px-2.5 text-xs"
+            as-child
           >
-          <Button
-            v-if="canDelete"
-            variant="destructive"
-            size="sm"
-            shape="pill"
-            :disabled="busy"
-            @click="((deleteQueue = []), (deleting = item))"
-            >Endgültig löschen</Button
-          >
+            <NuxtLink :to="{ path: '/courses', query: { template: course.id } }">{{ course.title }}</NuxtLink>
+          </Button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <template v-if="manage">
+            <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="show(item)"
+              >Bearbeiten</Button
+            >
+            <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="duplicateTopic(item)">
+              <Copy class="size-3.5" aria-hidden="true" />
+              Duplizieren
+            </Button>
+            <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="show(item, true)">{{
+              item.archived_at ? 'Wiederherstellen' : 'Archivieren'
+            }}</Button>
+            <Button
+              v-if="canAssign && !item.archived_at"
+              variant="outline"
+              size="sm"
+              shape="pill"
+              :disabled="busy"
+              @click="assigningTopics = [item]"
+              >Dozent:in zuordnen</Button
+            >
+            <Button
+              v-if="canDelete"
+              variant="destructive"
+              size="sm"
+              shape="pill"
+              :disabled="busy"
+              @click="((deleteQueue = []), (deleting = item))"
+              >Endgültig löschen</Button
+            >
+          </template>
+          <Button variant="ghost" size="sm" shape="pill" @click="copyTopicId(item.id)">
+            <Check v-if="copiedId === item.id" class="size-3.5" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+            {{ copiedId === item.id ? 'ID kopiert' : 'ID kopieren' }}
+          </Button>
         </div>
       </Card>
       <InfiniteSentinel v-if="displayedItems.length > limit" :key="limit" @visible="limit += 30" />

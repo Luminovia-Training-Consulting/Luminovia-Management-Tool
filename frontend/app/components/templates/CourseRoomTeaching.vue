@@ -7,8 +7,8 @@ const CourseProgress = defineAsyncComponent(() => import('./CourseProgress.vue')
 const CourseGradebook = defineAsyncComponent(() => import('./CourseGradebook.vue'))
 const CourseCloseout = defineAsyncComponent(() => import('./CourseCloseout.vue'))
 const CourseStudio = defineAsyncComponent(() => import('./CourseStudio.vue'))
-import CourseAssignments from './CourseAssignments.vue'
-import CourseSubmissions from './CourseSubmissions.vue'
+const CourseAssignments = defineAsyncComponent(() => import('./CourseAssignments.vue'))
+const CourseSubmissions = defineAsyncComponent(() => import('./CourseSubmissions.vue'))
 const AcademyPlanning = defineAsyncComponent(() => import('./AcademyPlanning.vue'))
 const CourseSeriesRevision = defineAsyncComponent(() => import('./CourseSeriesRevision.vue'))
 import Alert from '~/components/ui/Alert.vue'

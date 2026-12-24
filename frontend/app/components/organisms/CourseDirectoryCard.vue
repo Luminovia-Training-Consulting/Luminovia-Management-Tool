@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import {
   Archive,
+  Bookmark,
   CheckSquare,
   ChevronDown,
   Copy,
@@ -9,6 +10,7 @@ import {
   Eye,
   EyeOff,
   FileJson,
+  MoreHorizontal,
   RefreshCw,
   SlidersHorizontal,
   Trash2,
@@ -28,6 +30,7 @@ import {
   type CourseSortKey,
 } from '~/lib/course-library'
 import { downloadCsv } from '~/lib/csv-export'
+import type { FilterPreset } from '~/lib/saved-presets'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseRow from '~/components/molecules/CourseRow.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
@@ -37,6 +40,8 @@ import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
+import Input from '~/components/ui/Input.vue'
 import Popover from '~/components/ui/Popover.vue'
 import Select from '~/components/ui/Select.vue'
 
@@ -63,6 +68,7 @@ const props = defineProps<{
   selectedArchivedCount?: number
   selectedPublishableCount?: number
   selectedUnpublishableCount?: number
+  presets?: readonly FilterPreset<unknown>[]
 }>()
 
 const search = defineModel<string>('search', { required: true })
@@ -284,6 +290,80 @@ function updateSort(value: string | undefined) {
   }
 }
 
+const presetName = ref('')
+function submitPreset() {
+  const trimmed = presetName.value.trim()
+  if (!trimmed) return
+  emit('savePreset', trimmed)
+  presetName.value = ''
+}
+
+const bulkMenuItems = computed<MenuActionItem[]>(() => [
+  {
+    key: 'csv',
+    label: `Auswahl CSV (${selectedCount.value})`,
+    icon: Download,
+    disabled: Boolean(props.bulkBusy || !selectedCount.value),
+  },
+  {
+    key: 'json',
+    label: `Auswahl JSON (${selectedCount.value})`,
+    icon: FileJson,
+    disabled: Boolean(props.bulkBusy || !selectedCount.value),
+  },
+  {
+    key: 'publish',
+    label: `Veröffentlichen (${props.selectedPublishableCount ?? 0})`,
+    icon: Eye,
+    disabled: Boolean(props.bulkBusy || !props.selectedPublishableCount),
+    separatorBefore: true,
+  },
+  {
+    key: 'unpublish',
+    label: `Auf Entwurf (${props.selectedUnpublishableCount ?? 0})`,
+    icon: EyeOff,
+    disabled: Boolean(props.bulkBusy || !props.selectedUnpublishableCount),
+  },
+  {
+    key: 'duplicate',
+    label: `Duplizieren (${selectedCount.value})`,
+    icon: Copy,
+    disabled: Boolean(props.bulkBusy || !selectedCount.value),
+  },
+  {
+    key: 'archive',
+    label: `Archivieren (${props.selectedActiveCount ?? 0})`,
+    icon: Archive,
+    disabled: Boolean(props.bulkBusy || !props.canBulkArchive),
+    separatorBefore: true,
+  },
+  {
+    key: 'restore',
+    label: `Wiederherstellen (${props.selectedArchivedCount ?? 0})`,
+    icon: Archive,
+    disabled: Boolean(props.bulkBusy || !props.canBulkRestore),
+  },
+  {
+    key: 'delete',
+    label: `Endgültig löschen (${selectedCount.value > 10 ? 'max. 10' : selectedCount.value})`,
+    icon: Trash2,
+    destructive: true,
+    disabled: Boolean(props.bulkBusy || selectedCount.value === 0 || selectedCount.value > 10),
+    separatorBefore: true,
+  },
+])
+
+function handleBulkMenu(key: string) {
+  if (key === 'csv') exportCoursesCsv(true)
+  else if (key === 'json') emit('requestBulkJsonExport')
+  else if (key === 'publish') emit('requestBulkPublish', true)
+  else if (key === 'unpublish') emit('requestBulkPublish', false)
+  else if (key === 'duplicate') emit('requestBulkDuplicate')
+  else if (key === 'archive') emit('requestBulkArchive', 'archive')
+  else if (key === 'restore') emit('requestBulkArchive', 'restore')
+  else if (key === 'delete') emit('requestBulkDeletePreview')
+}
+
 const emit = defineEmits<{
   refresh: []
   select: [id: string]
@@ -302,6 +382,9 @@ const emit = defineEmits<{
   quickDuplicate: [id: string]
   quickPublish: [id: string, publish: boolean]
   quickArchive: [id: string, archive: boolean]
+  savePreset: [name: string]
+  applyPreset: [id: string]
+  deletePreset: [id: string]
 }>()
 </script>
 
@@ -383,10 +466,19 @@ const emit = defineEmits<{
         >
           Alle auswählen
         </Button>
+        <DropdownMenu :items="bulkMenuItems" label="Aktionen" @select="handleBulkMenu">
+          <template #trigger>
+            <Button variant="outline" size="sm" shape="pill" class="sm:hidden" :disabled="bulkBusy">
+              <MoreHorizontal aria-hidden="true" />
+              Aktionen
+            </Button>
+          </template>
+        </DropdownMenu>
         <Button
           variant="outline"
           size="sm"
           shape="pill"
+          class="max-sm:hidden"
           :disabled="bulkBusy || !selectedCount"
           @click="exportCoursesCsv(true)"
         >
@@ -397,6 +489,7 @@ const emit = defineEmits<{
           variant="outline"
           size="sm"
           shape="pill"
+          class="max-sm:hidden"
           :disabled="bulkBusy || !selectedCount"
           @click="emit('requestBulkJsonExport')"
         >
@@ -407,6 +500,7 @@ const emit = defineEmits<{
           variant="outline"
           size="sm"
           shape="pill"
+          class="max-sm:hidden"
           :disabled="bulkBusy || !selectedPublishableCount"
           @click="emit('requestBulkPublish', true)"
         >
@@ -417,6 +511,7 @@ const emit = defineEmits<{
           variant="outline"
           size="sm"
           shape="pill"
+          class="max-sm:hidden"
           :disabled="bulkBusy || !selectedUnpublishableCount"
           @click="emit('requestBulkPublish', false)"
         >
@@ -427,6 +522,7 @@ const emit = defineEmits<{
           variant="outline"
           size="sm"
           shape="pill"
+          class="max-sm:hidden"
           :disabled="bulkBusy || !selectedCount"
           @click="emit('requestBulkDuplicate')"
         >
@@ -437,6 +533,7 @@ const emit = defineEmits<{
           variant="outline"
           size="sm"
           shape="pill"
+          class="max-sm:hidden"
           :disabled="bulkBusy || !canBulkArchive"
           @click="emit('requestBulkArchive', 'archive')"
         >
@@ -447,6 +544,7 @@ const emit = defineEmits<{
           variant="outline"
           size="sm"
           shape="pill"
+          class="max-sm:hidden"
           :disabled="bulkBusy || !canBulkRestore"
           @click="emit('requestBulkArchive', 'restore')"
         >
@@ -457,7 +555,7 @@ const emit = defineEmits<{
           variant="outline"
           size="sm"
           shape="pill"
-          class="text-danger hover:border-danger/60 hover:bg-danger/10"
+          class="max-sm:hidden text-danger hover:border-danger/60 hover:bg-danger/10"
           :disabled="bulkBusy || selectedCount === 0 || selectedCount > 10"
           :title="selectedCount > 10 ? 'Maximal 10 Kurse gleichzeitig endgültig löschen' : undefined"
           @click="emit('requestBulkDeletePreview')"
@@ -579,6 +677,53 @@ const emit = defineEmits<{
                 <option value="status">Status</option>
               </Select>
             </label>
+            <div class="grid gap-2 border-t border-hairline/70 pt-3">
+              <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                <Bookmark class="size-3.5" aria-hidden="true" />
+                Gespeicherte Ansichten
+              </p>
+              <form class="flex items-center gap-1.5" @submit.prevent="submitPreset">
+                <Input
+                  v-model="presetName"
+                  placeholder="Name der Ansicht"
+                  maxlength="80"
+                  aria-label="Filteransicht benennen"
+                  class="h-8 min-w-0 flex-1 text-xs"
+                />
+                <Button type="submit" size="sm" variant="outline" shape="pill" :disabled="!presetName.trim()">
+                  Speichern
+                </Button>
+              </form>
+              <div v-if="presets?.length" class="flex flex-wrap gap-1.5">
+                <div
+                  v-for="preset in presets"
+                  :key="preset.id"
+                  class="inline-flex items-center gap-0.5 rounded-full border border-hairline bg-surface-muted/40 pl-2 pr-1 py-0.5"
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    shape="pill"
+                    class="h-6 px-1.5 text-xs"
+                    @click="emit('applyPreset', preset.id)"
+                  >
+                    {{ preset.name }}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    shape="pill"
+                    class="size-5"
+                    :aria-label="preset.name + ' löschen'"
+                    @click="emit('deletePreset', preset.id)"
+                  >
+                    <X class="size-3" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            </div>
           </div>
         </Popover>
       </div>

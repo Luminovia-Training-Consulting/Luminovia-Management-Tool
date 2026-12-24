@@ -32,7 +32,7 @@ import { meetingHref } from '~/lib/agenda-command'
 import { courseTime } from '~/lib/course-library'
 import { downloadCsv } from '~/lib/csv-export'
 import { invoiceDate } from '~/lib/finance'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidateDomainCache } from '~/lib/query-cache'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -41,7 +41,16 @@ import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import ProgressRing from '~/components/atoms/ProgressRing.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import { featureAccent } from '~/lib/feature-accents'
-import { CalendarDays, CheckCircle2, Download, ExternalLink, FolderOpen, RefreshCw } from 'lucide-vue-next'
+import {
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
+  FolderOpen,
+  RefreshCw,
+} from 'lucide-vue-next'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -128,9 +137,34 @@ onScopeDispose(() => {
 })
 
 function invalidateReadinessCaches() {
-  invalidateQueryCache('course-readiness-batch:')
-  invalidateQueryCache('cq:')
-  invalidateQueryCache('course-')
+  invalidateDomainCache('course-readiness-batch:', 'cq:', 'course-', 'dashboard')
+}
+
+const copiedSummary = ref(false)
+async function copyReadinessSummary() {
+  const current = row.value
+  if (!current) return
+  const openList = current.checks
+    .filter((item) => item.applicable && !item.complete)
+    .map((item) => `- ${checkLabels[item.code]} (${responsibilities[item.responsible]})`)
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const link = origin ? `${origin}/readiness/${current.id}` : `/readiness/${current.id}`
+  const summary = [
+    `${current.title} (${current.organisation_name})`,
+    `Status: ${progressLabels[current.status]} · ${current.percentage} % (${current.completed_count}/${current.applicable_count})`,
+    ...(current.starts_at ? [`Start: ${courseTime(current.starts_at, current.time_zone)}`] : []),
+    ...(openList.length ? ['Offene Prüfpunkte:', ...openList] : ['Alle Prüfpunkte erledigt.']),
+    `Link: ${link}`,
+  ].join('\n')
+  try {
+    await navigator.clipboard.writeText(summary)
+    copiedSummary.value = true
+    setTimeout(() => {
+      copiedSummary.value = false
+    }, 2000)
+  } catch {
+    copiedSummary.value = false
+  }
 }
 
 watch(
@@ -773,6 +807,11 @@ function formatDay(value: string) {
         <Button type="button" variant="outline" shape="pill" @click="exportChecklistCsv">
           <Download aria-hidden="true" />
           Checkliste CSV
+        </Button>
+        <Button type="button" variant="outline" shape="pill" @click="copyReadinessSummary">
+          <Check v-if="copiedSummary" aria-hidden="true" />
+          <Copy v-else aria-hidden="true" />
+          {{ copiedSummary ? 'Kopiert' : 'Zusammenfassung kopieren' }}
         </Button>
       </nav>
       <div

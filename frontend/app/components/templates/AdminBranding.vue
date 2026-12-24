@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check, Copy, ExternalLink } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { adminFailure, brandColorPresets, type AdminContext } from '~/lib/admin'
 import { type Brand, saveBrand } from '~/lib/admin-brand'
 import { useRuntimeConfig } from '#app'
@@ -33,16 +33,34 @@ const busy = ref(false)
 const { refresh, installation } = usePortalBrand()
 const asset = shallowRef<PublicLogo | null>()
 const selected = shallowRef<File>()
+const logoPreviewUrl = ref('')
 const config = useRuntimeConfig().public
 const links = shallowRef<Links>()
 const urls = ref({ support_url: '', terms_url: '', legal_url: '', privacy_url: '' })
 const icon = shallowRef<Icon>()
 const image = shallowRef<File>()
+const iconPreviewUrl = ref('')
 const packageName = ref(false)
 const remove = ref<'logo' | 'icon'>()
 const copiedUrlKey = ref('')
 let copiedUrlTimer: ReturnType<typeof setTimeout> | undefined
-onBeforeUnmount(() => clearTimeout(copiedUrlTimer))
+
+watch(selected, (file) => {
+  if (logoPreviewUrl.value) URL.revokeObjectURL(logoPreviewUrl.value)
+  logoPreviewUrl.value = file ? URL.createObjectURL(file) : ''
+})
+watch(image, (file) => {
+  if (iconPreviewUrl.value) URL.revokeObjectURL(iconPreviewUrl.value)
+  iconPreviewUrl.value = file ? URL.createObjectURL(file) : ''
+})
+
+onBeforeUnmount(() => {
+  clearTimeout(copiedUrlTimer)
+  if (logoPreviewUrl.value) URL.revokeObjectURL(logoPreviewUrl.value)
+  if (iconPreviewUrl.value) URL.revokeObjectURL(iconPreviewUrl.value)
+})
+
+const iconThumbnailUrl = computed(() => (icon.value ? `/icons/icon-192.png?v=${icon.value.version}` : ''))
 
 function safePublicUrl(raw: string): string {
   const trimmed = raw.trim()
@@ -82,55 +100,69 @@ const previewLabel = computed(() =>
 )
 
 async function updateImage(key: 'logo' | 'icon', clear = false) {
-  if (busy.value || (clear && remove.value !== key)) return
+  if (busy.value || props.ctx.signal.aborted || (clear && remove.value !== key)) return
   busy.value = true
   message.value = ''
   try {
     if (key === 'logo' && asset.value && clear) {
-      asset.value = await clearLogo(props.ctx, asset.value)
+      const next = await clearLogo(props.ctx, asset.value)
+      if (props.ctx.signal.aborted) return
+      asset.value = next
       selected.value = undefined
       await refresh(true)
     } else if (key === 'icon' && icon.value && (clear || image.value)) {
       const color = current.value?.theme_color || previewAccent.value
-      icon.value = await setIcon(props.ctx, config, icon.value, clear ? undefined : image.value, color)
+      const next = await setIcon(props.ctx, config, icon.value, clear ? undefined : image.value, color)
+      if (props.ctx.signal.aborted) return
+      icon.value = next
       image.value = undefined
       await refresh(true)
     } else return
+    if (props.ctx.signal.aborted) return
     message.value = 'Bild aktualisiert.'
     messageTone.value = 'success'
   } catch {
-    message.value = 'Änderung nicht bestätigt. Bitte Dateiformat und Version prüfen.'
-    messageTone.value = 'destructive'
+    if (!props.ctx.signal.aborted) {
+      message.value = 'Änderung nicht bestätigt. Bitte Dateiformat und Version prüfen.'
+      messageTone.value = 'destructive'
+    }
   } finally {
-    busy.value = false
-    remove.value = undefined
+    if (!props.ctx.signal.aborted) {
+      busy.value = false
+      remove.value = undefined
+    }
   }
 }
 async function saveLogo() {
-  if (!selected.value || busy.value || asset.value === undefined) return
+  if (!selected.value || busy.value || props.ctx.signal.aborted || asset.value === undefined) return
   busy.value = true
   message.value = ''
   try {
-    asset.value = await uploadLogo(
+    const next = await uploadLogo(
       props.ctx,
       config,
       asset.value?.version ?? 0,
       installation.value ?? current.value?.installation_id ?? asset.value?.installation_id,
       selected.value,
     )
+    if (props.ctx.signal.aborted) return
+    asset.value = next
     selected.value = undefined
     await refresh(true)
+    if (props.ctx.signal.aborted) return
     message.value = 'Logo gespeichert.'
     messageTone.value = 'success'
   } catch {
-    message.value = 'Logo nicht bestätigt. Bitte prüfe Format, Größe und aktuelle Version.'
-    messageTone.value = 'destructive'
+    if (!props.ctx.signal.aborted) {
+      message.value = 'Logo nicht bestätigt. Bitte prüfe Format, Größe und aktuelle Version.'
+      messageTone.value = 'destructive'
+    }
   } finally {
-    busy.value = false
+    if (!props.ctx.signal.aborted) busy.value = false
   }
 }
 async function load() {
-  if (busy.value) return
+  if (busy.value || props.ctx.signal.aborted) return
   busy.value = true
   failed.value = undefined
   remove.value = undefined
@@ -142,11 +174,13 @@ async function load() {
   messageTone.value = 'info'
   try {
     const snapshot = await readPublicBrand(props.ctx.client, props.ctx.signal, installation.value)
+    if (props.ctx.signal.aborted) return
     if (props.ctx.academy) {
       const [currentLinks, currentIcon] = await Promise.all([
         brandLinks(props.ctx.client, props.ctx.signal, props.ctx.academy.installationId),
         readIcon(props.ctx),
       ])
+      if (props.ctx.signal.aborted) return
       links.value = currentLinks
       for (const [key] of academyPublicLinkFields) urls.value[key] = currentLinks[key] ?? ''
       icon.value = currentIcon
@@ -161,14 +195,14 @@ async function load() {
       theme_color: result?.theme_color ?? '',
     }
   } catch (cause) {
-    failed.value = adminFailure(cause)
+    if (!props.ctx.signal.aborted) failed.value = adminFailure(cause)
   } finally {
-    busy.value = false
+    if (!props.ctx.signal.aborted) busy.value = false
   }
 }
 void load()
 async function save() {
-  if (busy.value || current.value === undefined) return
+  if (busy.value || props.ctx.signal.aborted || current.value === undefined) return
   busy.value = true
   message.value = ''
   try {
@@ -182,25 +216,34 @@ async function save() {
         links.value,
         packageName.value,
       )
+      if (props.ctx.signal.aborted) return
       current.value = saved.branding
       links.value = saved.links
-    } else
-      current.value = await saveBrand(
+    } else {
+      const saved = await saveBrand(
         props.ctx,
         current.value,
         fields.value,
         confirmation.value,
         installation.value,
       )
+      if (props.ctx.signal.aborted) return
+      current.value = saved
+    }
     await refresh(true)
+    if (props.ctx.signal.aborted) return
     message.value = 'Erscheinungsbild gespeichert.'
     messageTone.value = 'success'
   } catch {
-    message.value = 'Nicht bestätigt. Prüfe die Eingaben und lade bei Konflikten den aktuellen Stand.'
-    messageTone.value = 'destructive'
+    if (!props.ctx.signal.aborted) {
+      message.value = 'Nicht bestätigt. Prüfe die Eingaben und lade bei Konflikten den aktuellen Stand.'
+      messageTone.value = 'destructive'
+    }
   } finally {
-    confirmation.value = ''
-    busy.value = false
+    if (!props.ctx.signal.aborted) {
+      confirmation.value = ''
+      busy.value = false
+    }
   }
 }
 </script>
@@ -342,11 +385,12 @@ async function save() {
       >
         <h3 class="font-display font-semibold tabular-nums">Logo · Version {{ asset?.version ?? 0 }}</h3>
         <img
-          v-if="asset?.png_base64"
-          :src="'data:image/png;base64,' + asset.png_base64"
-          alt="Aktuelles Logo"
+          v-if="logoPreviewUrl || asset?.png_base64"
+          :src="logoPreviewUrl || 'data:image/png;base64,' + asset!.png_base64"
+          :alt="logoPreviewUrl ? 'Vorschau des neuen Logos' : 'Aktuelles Logo'"
           class="max-h-20 max-w-full object-contain"
         />
+        <p v-if="logoPreviewUrl" class="text-xs text-muted-foreground">Vorschau vor dem Speichern.</p>
         <FilePicker label="Logo auswählen" accept="image/png" :disabled="busy" @select="selected = $event" />
         <p class="text-sm text-muted-foreground wrap-anywhere">{{ selected?.name }} PNG bis 256 KiB</p>
         <div class="flex flex-wrap gap-2">
@@ -365,6 +409,13 @@ async function save() {
       </section>
       <section v-if="icon && !failed" class="grid min-w-0 gap-3 border-t border-hairline/80 pt-4">
         <h3 class="font-display font-semibold tabular-nums">App-Symbol · Version {{ icon.version }}</h3>
+        <img
+          v-if="iconPreviewUrl || iconThumbnailUrl"
+          :src="iconPreviewUrl || iconThumbnailUrl"
+          :alt="iconPreviewUrl ? 'Vorschau des neuen App-Symbols' : 'Aktuelles App-Symbol'"
+          class="size-16 rounded-xl border border-hairline bg-surface-muted/40 object-contain"
+        />
+        <p v-if="iconPreviewUrl" class="text-xs text-muted-foreground">Vorschau vor dem Veröffentlichen.</p>
         <p class="text-sm text-muted-foreground">
           {{ icon.custom ? 'Eigenes Symbol' : 'Paketsymbol' }} · PNG, 512 × 512 Pixel, bis 1 MB
         </p>

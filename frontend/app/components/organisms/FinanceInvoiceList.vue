@@ -52,23 +52,39 @@ const emit = defineEmits<{
   payments: [invoice: FinanceInvoice]
   retryPayments: [invoice: FinanceInvoice]
   loadMore: []
-  bulkReview: [invoices: FinanceInvoice[], status: 'approved' | 'rejected', note: string]
+  bulkReview: [invoices: FinanceInvoice[], status: 'approved' | 'rejected' | 'cancelled', note: string]
   bulkPay: [invoices: FinanceInvoice[], paidAt: string, reference: string]
+  bulkLabels: [invoices: FinanceInvoice[], labels: string]
 }>()
 
 const selectedIds = shallowRef<string[]>([])
 const selectedSet = computed(() => new Set(selectedIds.value))
 const dialogOpen = ref(false)
-const dialogStatus = ref<'approved' | 'rejected'>('approved')
+const dialogStatus = ref<'approved' | 'rejected' | 'cancelled'>('approved')
 const dialogNote = ref('')
 const payDialogOpen = ref(false)
 const payAt = ref(new Date().toISOString().slice(0, 16))
 const payReference = ref('')
+const labelDialogOpen = ref(false)
+const labelText = ref('')
 
 function isReviewable(invoice: FinanceInvoice): boolean {
   return (
     props.staff &&
     invoice.status !== 'paid' &&
+    invoice.status !== 'approved' &&
+    invoice.status !== 'rejected' &&
+    invoice.status !== 'cancelled' &&
+    invoice.paid_amount === 0 &&
+    Boolean(invoice.document_version_id)
+  )
+}
+
+function isCancellable(invoice: FinanceInvoice): boolean {
+  return (
+    props.staff &&
+    invoice.status !== 'paid' &&
+    invoice.status !== 'cancelled' &&
     invoice.paid_amount === 0 &&
     Boolean(invoice.document_version_id)
   )
@@ -87,6 +103,7 @@ const selectedAllInvoices = computed(() =>
   props.invoices.filter((invoice) => selectedSet.value.has(invoice.id)),
 )
 const selectedReviewableInvoices = computed(() => selectedAllInvoices.value.filter(isReviewable))
+const selectedCancellableInvoices = computed(() => selectedAllInvoices.value.filter(isCancellable))
 const selectedPayableInvoices = computed(() => selectedAllInvoices.value.filter(isPayable))
 const selectedCurrencyTotals = computed(() => {
   const byCurrency = new Map<FinanceInvoice['currency'], { total: bigint; paid: bigint; open: bigint }>()
@@ -108,15 +125,19 @@ const selectedCurrencyTotals = computed(() => {
     open: accountingAmount(sums.open),
   }))
 })
+const dialogTargets = computed(() =>
+  dialogStatus.value === 'cancelled' ? selectedCancellableInvoices.value : selectedReviewableInvoices.value,
+)
 const canConfirmBulk = computed(
   () =>
-    selectedReviewableInvoices.value.length > 0 &&
+    dialogTargets.value.length > 0 &&
     !props.bulkBusy &&
     (dialogStatus.value === 'approved' || dialogNote.value.trim().length > 0),
 )
 const canConfirmBulkPay = computed(
   () => selectedPayableInvoices.value.length > 0 && !props.bulkBusy && Boolean(payAt.value),
 )
+const canConfirmBulkLabels = computed(() => selectedAllInvoices.value.length > 0 && !props.bulkBusy)
 
 watch(
   () => props.invoices,
@@ -141,8 +162,10 @@ function clearSelection() {
   selectedIds.value = []
 }
 
-function openBulkDialog(nextStatus: 'approved' | 'rejected') {
-  if (!selectedReviewableInvoices.value.length || props.bulkBusy) return
+function openBulkDialog(nextStatus: 'approved' | 'rejected' | 'cancelled') {
+  const targets =
+    nextStatus === 'cancelled' ? selectedCancellableInvoices.value : selectedReviewableInvoices.value
+  if (!targets.length || props.bulkBusy) return
   dialogStatus.value = nextStatus
   dialogNote.value = ''
   dialogOpen.value = true
@@ -150,7 +173,7 @@ function openBulkDialog(nextStatus: 'approved' | 'rejected') {
 
 function confirmBulkReview() {
   if (!canConfirmBulk.value) return
-  emit('bulkReview', [...selectedReviewableInvoices.value], dialogStatus.value, dialogNote.value.trim())
+  emit('bulkReview', [...dialogTargets.value], dialogStatus.value, dialogNote.value.trim())
   dialogOpen.value = false
 }
 
@@ -166,6 +189,18 @@ function confirmBulkPay() {
   if (!canConfirmBulkPay.value) return
   emit('bulkPay', [...selectedPayableInvoices.value], payAt.value, payReference.value.trim())
   payDialogOpen.value = false
+}
+
+function openBulkLabelsDialog() {
+  if (!selectedAllInvoices.value.length || props.bulkBusy) return
+  labelText.value = ''
+  labelDialogOpen.value = true
+}
+
+function confirmBulkLabels() {
+  if (!canConfirmBulkLabels.value) return
+  emit('bulkLabels', [...selectedAllInvoices.value], labelText.value.trim())
+  labelDialogOpen.value = false
 }
 
 function exportInvoicesCsv() {
@@ -264,6 +299,26 @@ function exportInvoicesJson() {
           Ablehnen ({{ selectedReviewableInvoices.length }})
         </Button>
         <Button
+          v-if="staff && selectedCancellableInvoices.length"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="bulkBusy"
+          @click="openBulkDialog('cancelled')"
+        >
+          Stornieren ({{ selectedCancellableInvoices.length }})
+        </Button>
+        <Button
+          v-if="staff && selectedAllInvoices.length"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="bulkBusy"
+          @click="openBulkLabelsDialog"
+        >
+          Schlagwörter ({{ selectedAllInvoices.length }})
+        </Button>
+        <Button
           v-if="staff && selectedPayableInvoices.length"
           size="sm"
           variant="tinted"
@@ -304,7 +359,7 @@ function exportInvoicesJson() {
     <Alert v-if="bulkMessage" tone="success" class="m-3">{{ bulkMessage }}</Alert>
     <Alert v-if="bulkError" tone="destructive" class="m-3">{{ bulkError }}</Alert>
     <div class="divide-y" role="list">
-      <div v-for="item in invoices" :key="item.id" class="flex items-start gap-2 ps-4">
+      <div v-for="item in invoices" :key="item.id" role="listitem" class="flex items-start gap-2 ps-4">
         <div class="pt-4">
           <Checkbox
             :model-value="selectedSet.has(item.id)"
@@ -337,14 +392,20 @@ function exportInvoicesJson() {
 
     <Dialog
       :open="dialogOpen"
-      :title="dialogStatus === 'approved' ? 'Rechnungen freigeben' : 'Rechnungen ablehnen'"
-      :description="`${selectedReviewableInvoices.length} ausgewählte Rechnungen`"
+      :title="
+        dialogStatus === 'approved'
+          ? 'Rechnungen freigeben'
+          : dialogStatus === 'cancelled'
+            ? 'Rechnungen stornieren'
+            : 'Rechnungen ablehnen'
+      "
+      :description="`${dialogTargets.length} ausgewählte Rechnungen`"
       @update:open="!bulkBusy && (dialogOpen = $event)"
     >
       <div class="grid gap-3 text-sm">
         <label class="grid gap-1 font-medium">
-          {{ dialogStatus === 'rejected' ? 'Begründung (erforderlich)' : 'Prüfvermerk (optional)' }}
-          <Textarea v-model="dialogNote" maxlength="2000" :required="dialogStatus === 'rejected'" />
+          {{ dialogStatus === 'approved' ? 'Prüfvermerk (optional)' : 'Begründung (erforderlich)' }}
+          <Textarea v-model="dialogNote" maxlength="2000" :required="dialogStatus !== 'approved'" />
         </label>
       </div>
       <template #footer>
@@ -353,12 +414,47 @@ function exportInvoicesJson() {
             Abbrechen
           </Button>
           <Button
-            :variant="dialogStatus === 'rejected' ? 'destructive' : 'default'"
+            :variant="dialogStatus === 'approved' ? 'default' : 'destructive'"
             shape="pill"
             :disabled="!canConfirmBulk"
             @click="confirmBulkReview"
           >
-            {{ dialogStatus === 'approved' ? 'Jetzt freigeben' : 'Jetzt ablehnen' }}
+            {{
+              dialogStatus === 'approved'
+                ? 'Jetzt freigeben'
+                : dialogStatus === 'cancelled'
+                  ? 'Jetzt stornieren'
+                  : 'Jetzt ablehnen'
+            }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+
+    <Dialog
+      :open="labelDialogOpen"
+      title="Schlagwörter setzen"
+      :description="`${selectedAllInvoices.length} ausgewählte Rechnungen (kommagetrennt, ersetzt vorhandene Schlagwörter)`"
+      @update:open="!bulkBusy && (labelDialogOpen = $event)"
+    >
+      <div class="grid gap-3 text-sm">
+        <label class="grid gap-1 font-medium">
+          Schlagwörter
+          <Input
+            v-model="labelText"
+            maxlength="400"
+            placeholder="z. B. Q4, geprüft, Sammelzahlung"
+            :disabled="bulkBusy"
+          />
+        </label>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="bulkBusy" @click="labelDialogOpen = false">
+            Abbrechen
+          </Button>
+          <Button shape="pill" :disabled="!canConfirmBulkLabels" @click="confirmBulkLabels">
+            Speichern
           </Button>
         </div>
       </template>

@@ -15,6 +15,7 @@ import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
+import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { deletionAccess } from '~/lib/entity-removal'
 import { fileArchive } from '~/lib/file-batch'
 import {
@@ -69,6 +70,8 @@ const filters = ref({
   tag: '',
   mine: false,
 })
+const scopeFilter = ref('')
+const statusFilter = ref('')
 const sort = ref<FileSortOrder>('date_desc')
 const rows = shallowRef<LibraryFile[]>([])
 const more = shallowRef<DocumentCursor>()
@@ -85,19 +88,48 @@ let lastToggledId: string | undefined
 const localRevision = ref(0)
 const archiveDialogOpen = ref(false)
 const archiveTargets = shallowRef<LibraryFile[]>([])
+const archiveWasBulk = ref(false)
 const labelDialogOpen = ref(false)
 const applyFolder = ref(false)
 const applyTags = ref(false)
+const tagMode = ref<'replace' | 'merge'>('replace')
 const bulkFolder = ref('')
 const bulkTags = ref('')
 const deleteQueue = shallowRef<LibraryFile[]>([])
 const deleteTotal = ref(0)
 const deleteDone = ref(0)
+const dropDragging = ref(false)
+const dropQueue = shallowRef<File[]>([])
+const dropDialogOpen = ref(false)
 let advancingDelete = false
 let request: AbortController | undefined
 
+const folderSuggestions = computed(() => {
+  const unique = new Set<string>()
+  for (const item of rows.value) {
+    if (item.personal_folder?.trim()) unique.add(item.personal_folder.trim())
+    if (unique.size >= 8) break
+  }
+  return [...unique]
+})
+const tagSuggestions = computed(() => {
+  const unique = new Set<string>()
+  for (const item of rows.value) {
+    for (const tag of item.personal_tags ?? []) {
+      if (tag.trim()) unique.add(tag.trim())
+      if (unique.size >= 10) break
+    }
+    if (unique.size >= 10) break
+  }
+  return [...unique]
+})
+
 const sortedRows = computed(() => {
-  const list = [...rows.value]
+  const list = rows.value.filter((item) => {
+    if (scopeFilter.value && item.scope !== scopeFilter.value) return false
+    if (statusFilter.value && item.status !== statusFilter.value) return false
+    return true
+  })
   switch (sort.value) {
     case 'date_asc':
       return list.sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -118,7 +150,7 @@ const sortedRows = computed(() => {
   }
 })
 
-const selectedRows = computed(() => rows.value.filter((item) => selection.value.has(item.id)))
+const selectedRows = computed(() => sortedRows.value.filter((item) => selection.value.has(item.id)))
 const selectedSizeLabel = computed(() => {
   const bytes = selectedRows.value.reduce((total, item) => total + item.size_bytes, 0)
   return bytes > 0 ? fileSize(bytes) : ''
@@ -139,11 +171,8 @@ const archivableRows = computed(() =>
 const labelableRows = computed(() => selectedRows.value.filter((item) => item.personal_version !== undefined))
 const activeDeleteTarget = computed(() => deleteQueue.value[0])
 const archiveSkippedCount = computed(() => {
-  if (!archiveTargets.value.length) return 0
-  if (selecting.value && archiveTargets.value.length <= selectedRows.value.length) {
-    return selectedRows.value.length - archiveTargets.value.length
-  }
-  return 0
+  if (!archiveWasBulk.value || !archiveTargets.value.length) return 0
+  return Math.max(0, selectedRows.value.length - archiveTargets.value.length)
 })
 
 function ensureDeleteAccess() {
@@ -159,6 +188,8 @@ function ensureDeleteAccess() {
 }
 function resetFilters() {
   filters.value = { search: '', kind: '', folder: '', tag: '', mine: false }
+  scopeFilter.value = ''
+  statusFilter.value = ''
   sort.value = 'date_desc'
 }
 function startSelect() {
@@ -342,11 +373,13 @@ async function runArchive(targets: LibraryFile[]) {
 }
 function openBulkArchive() {
   if (!archivableRows.value.length || batch.value) return
+  archiveWasBulk.value = true
   archiveTargets.value = [...archivableRows.value]
   archiveDialogOpen.value = true
 }
 function openSingleArchive(item: LibraryFile) {
   if (!softDeletableIds.value.has(item.id) || batch.value) return
+  archiveWasBulk.value = false
   archiveTargets.value = [item]
   archiveDialogOpen.value = true
 }
@@ -359,6 +392,7 @@ function openLabelDialog() {
   bulkTags.value = ''
   applyFolder.value = false
   applyTags.value = false
+  tagMode.value = 'replace'
   labelDialogOpen.value = true
 }
 function onBulkFolderInput(value: string) {
@@ -391,7 +425,12 @@ async function confirmBulkLabels() {
     for (const item of targets) {
       if (signal.aborted) break
       const nextFolder = applyFolder.value ? bulkFolder.value : (item.personal_folder ?? '')
-      const nextTags = applyTags.value ? parsedTags : (item.personal_tags ?? [])
+      const existingTags = item.personal_tags ?? []
+      const nextTags = applyTags.value
+        ? tagMode.value === 'merge'
+          ? [...new Set([...existingTags, ...parsedTags])]
+          : parsedTags
+        : existingTags
       try {
         const saved = await saveLabels({ ...props.ctx, signal }, item, nextFolder, nextTags)
         updated.set(item.id, saved)
@@ -429,6 +468,78 @@ async function confirmBulkLabels() {
       }
       if (done) message.value = `Ordner/Tags für ${done} Datei(en) gespeichert.`
       if (failed) issue.value = `Ordner/Tags für ${failed} Datei(en) konnten nicht gespeichert werden.`
+    }
+  } finally {
+    if (batch.value === controller) {
+      batch.value = undefined
+      batchKind.value = undefined
+      batchTotal.value = 0
+    }
+  }
+}
+function onLibraryDragOver(event: DragEvent) {
+  if (batch.value || !event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  dropDragging.value = true
+}
+function onLibraryDragLeave(event: DragEvent) {
+  const current = event.currentTarget as HTMLElement | null
+  const related = event.relatedTarget as Node | null
+  if (current && related && current.contains(related)) return
+  dropDragging.value = false
+}
+function onLibraryDrop(event: DragEvent) {
+  dropDragging.value = false
+  if (batch.value) return
+  const files = Array.from(event.dataTransfer?.files ?? [])
+  if (!files.length) return
+  event.preventDefault()
+  dropQueue.value = files
+  dropDialogOpen.value = true
+}
+async function confirmDropUpload() {
+  const files = [...dropQueue.value]
+  if (!files.length || batch.value) return
+  dropDialogOpen.value = false
+  dropQueue.value = []
+  const controller = new AbortController()
+  batch.value = controller
+  batchKind.value = undefined
+  batchTotal.value = files.length
+  issue.value = message.value = ''
+  count.value = 0
+  const signal = AbortSignal.any([props.ctx.signal, controller.signal])
+  let done = 0
+  let failed = 0
+  let lastError = ''
+  try {
+    for (const file of files) {
+      if (signal.aborted) break
+      try {
+        await uploadDocument(
+          props.ctx.client,
+          props.ctx.session,
+          config,
+          { scope: 'personal', kind: 'material' },
+          file,
+          crypto.randomUUID(),
+          signal,
+        )
+        done++
+      } catch (cause) {
+        failed++
+        lastError = uploadFailure(cause)
+      }
+      if (!signal.aborted) count.value = done + failed
+    }
+    if (!signal.aborted) {
+      if (done) {
+        message.value = `${done} Datei(en) als persönliches Material hochgeladen.`
+        localRevision.value++
+      }
+      if (failed) {
+        issue.value = `${failed} Datei(en) konnten nicht hochgeladen werden${lastError ? `: ${lastError}` : '.'}`
+      }
     }
   } finally {
     if (batch.value === controller) {
@@ -520,6 +631,8 @@ watch(
   (id, prev) => {
     if (prev && prev !== id) {
       filters.value = { search: '', tag: '', folder: '', kind: '', mine: false }
+      scopeFilter.value = ''
+      statusFilter.value = ''
       sort.value = 'date_desc'
     }
   },
@@ -553,59 +666,96 @@ watch(
 </script>
 
 <template>
-  <FileFiltersBar
-    v-model:search="filters.search"
-    v-model:kind="filters.kind"
-    v-model:folder="filters.folder"
-    v-model:tag="filters.tag"
-    v-model:mine="filters.mine"
-    v-model:sort="sort"
-    :has-rows="!!rows.length"
-    :selecting="selecting"
-    :selected-count="selection.size"
-    :selected-size-label="selectedSizeLabel"
-    :zip-eligible-count="zipEligibleRows.length"
-    :can-archive-selected="!!archivableRows.length"
-    :can-label-selected="!!labelableRows.length"
-    :can-delete-docs="canDeleteDocs"
-    :batch-active="!!batch"
-    :batch-kind="batchKind"
-    :batch-count="count"
-    :batch-total="batchTotal"
-    @start-select="startSelect"
-    @select-all="selectAll"
-    @clear-selection="resetSelection"
-    @zip="zip"
-    @label-selected="openLabelDialog"
-    @archive-selected="openBulkArchive"
-    @delete-selected="startBulkDelete"
-    @export-csv="exportCsv"
-    @export-json="exportJson"
-    @cancel-select="clearSelection"
-    @reset-filters="resetFilters"
-  />
-  <p v-if="issue" role="alert" class="text-danger">{{ issue }}</p>
-  <p v-if="message" role="status">{{ message }}</p>
-  <FileList
-    v-if="sortedRows.length"
-    :rows="sortedRows"
-    :selecting="selecting"
-    :selection="selection"
-    :selected-id="selectedId"
-    :batch-active="!!batch"
-    selectable
-    :can-delete-docs="canDeleteDocs"
-    :soft-deletable-ids="softDeletableIds"
-    @toggle="toggle"
-    @toggle-all="toggleAll"
-    @inspect="$emit('inspect', $event)"
-    @soft-delete="openSingleArchive"
-    @permanent-delete="startSinglePermanentDelete"
-  />
-  <AsyncState v-if="loading" state="loading" />
-  <AsyncState v-else-if="error" :state="error" @retry="load" />
-  <AsyncState v-else-if="!rows.length" state="empty" message="Keine passenden Dateien gefunden." />
-  <InfiniteSentinel v-else-if="more" @visible="load" />
+  <div
+    class="grid min-w-0 gap-4 rounded-2xl transition-colors"
+    :class="dropDragging ? 'ring-2 ring-primary ring-offset-2' : ''"
+    @dragover="onLibraryDragOver"
+    @dragleave="onLibraryDragLeave"
+    @drop="onLibraryDrop"
+  >
+    <p
+      v-if="dropDragging"
+      role="status"
+      class="rounded-xl border border-dashed border-primary bg-accent/40 px-4 py-3 text-center text-sm font-medium"
+    >
+      Dateien hier ablegen, um sie als persönliches Material hochzuladen.
+    </p>
+    <FileFiltersBar
+      v-model:search="filters.search"
+      v-model:kind="filters.kind"
+      v-model:scope-filter="scopeFilter"
+      v-model:status-filter="statusFilter"
+      v-model:folder="filters.folder"
+      v-model:tag="filters.tag"
+      v-model:mine="filters.mine"
+      v-model:sort="sort"
+      :has-rows="!!rows.length"
+      :selecting="selecting"
+      :selected-count="selection.size"
+      :selected-size-label="selectedSizeLabel"
+      :zip-eligible-count="zipEligibleRows.length"
+      :can-archive-selected="!!archivableRows.length"
+      :can-label-selected="!!labelableRows.length"
+      :can-delete-docs="canDeleteDocs"
+      :batch-active="!!batch"
+      :batch-kind="batchKind"
+      :batch-count="count"
+      :batch-total="batchTotal"
+      :folder-suggestions="folderSuggestions"
+      :tag-suggestions="tagSuggestions"
+      @start-select="startSelect"
+      @select-all="selectAll"
+      @clear-selection="resetSelection"
+      @zip="zip"
+      @label-selected="openLabelDialog"
+      @archive-selected="openBulkArchive"
+      @delete-selected="startBulkDelete"
+      @export-csv="exportCsv"
+      @export-json="exportJson"
+      @cancel-select="clearSelection"
+      @reset-filters="resetFilters"
+    />
+    <p v-if="issue" role="alert" class="text-danger">{{ issue }}</p>
+    <p v-if="message" role="status">{{ message }}</p>
+    <FileList
+      v-if="sortedRows.length"
+      :rows="sortedRows"
+      :selecting="selecting"
+      :selection="selection"
+      :selected-id="selectedId"
+      :batch-active="!!batch"
+      selectable
+      :can-delete-docs="canDeleteDocs"
+      :soft-deletable-ids="softDeletableIds"
+      @toggle="toggle"
+      @toggle-all="toggleAll"
+      @inspect="$emit('inspect', $event)"
+      @soft-delete="openSingleArchive"
+      @permanent-delete="startSinglePermanentDelete"
+    />
+    <AsyncState v-if="loading" state="loading" />
+    <AsyncState v-else-if="error" :state="error" @retry="load" />
+    <AsyncState v-else-if="!sortedRows.length" state="empty" message="Keine passenden Dateien gefunden." />
+    <InfiniteSentinel v-else-if="more" @visible="load" />
+  </div>
+  <Dialog
+    :open="dropDialogOpen && dropQueue.length > 0"
+    title="Abgelegte Dateien hochladen?"
+    :description="`${dropQueue.length} Datei(en) als persönliches Material hochladen.`"
+    @update:open="(value: boolean) => !value && ((dropDialogOpen = false), (dropQueue = []))"
+  >
+    <ul class="grid gap-1 text-sm">
+      <li v-for="file in dropQueue" :key="file.name + file.size" class="wrap-anywhere">
+        {{ file.name }} ({{ fileSize(file.size) }})
+      </li>
+    </ul>
+    <template #footer>
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" @click="((dropDialogOpen = false), (dropQueue = []))">Abbrechen</Button>
+        <Button :disabled="!!batch" @click="confirmDropUpload">Hochladen</Button>
+      </div>
+    </template>
+  </Dialog>
   <Dialog
     :open="archiveDialogOpen && archiveTargets.length > 0"
     title="Dateien archivieren?"
@@ -639,7 +789,7 @@ watch(
   >
     <div class="grid gap-3 text-sm">
       <Checkbox v-model="applyFolder" :disabled="!!batch">Ordner aktualisieren</Checkbox>
-      <label class="grid gap-1">
+      <label class="grid gap-1 font-medium">
         Ordner (leer zum Entfernen)
         <Input
           :model-value="bulkFolder"
@@ -649,8 +799,30 @@ watch(
         />
       </label>
       <Checkbox v-model="applyTags" :disabled="!!batch">Tags aktualisieren</Checkbox>
-      <label class="grid gap-1">
-        Tags (einer pro Zeile, leer zum Entfernen)
+      <div v-if="applyTags" class="flex flex-wrap gap-2" role="group" aria-label="Tag-Modus">
+        <Button
+          type="button"
+          size="sm"
+          shape="pill"
+          :variant="tagMode === 'replace' ? 'default' : 'outline'"
+          :disabled="!!batch"
+          @click="tagMode = 'replace'"
+        >
+          Ersetzen
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          shape="pill"
+          :variant="tagMode === 'merge' ? 'default' : 'outline'"
+          :disabled="!!batch"
+          @click="tagMode = 'merge'"
+        >
+          Hinzufügen (Zusammenführen)
+        </Button>
+      </div>
+      <label class="grid gap-1 font-medium">
+        Tags (einer pro Zeile{{ tagMode === 'replace' ? ', leer zum Entfernen' : '' }})
         <Textarea
           :model-value="bulkTags"
           rows="4"

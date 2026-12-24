@@ -9,7 +9,7 @@ import { companyLimit } from '~/lib/company-directory'
 import { canManageTemplates, mayPlan, planCompanies } from '~/lib/course-planning'
 import { deCollator } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
-import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
+import { cachedRead, invalidateDomainCache } from '~/lib/query-cache'
 import { portableExport, saveJson } from '~/lib/exchange-export'
 import {
   readTemplates,
@@ -123,8 +123,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
   })
 
   function saved() {
-    invalidateQueryCache('course-')
-    invalidateQueryCache('templates:')
+    invalidateDomainCache('course-', 'templates:', 'dashboard')
     preserveOnReload = true
     success.value = 'Vorlage gespeichert.'
     retry.value++
@@ -330,8 +329,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       }
       if (selected.value?.id === result.id) select()
       rows.value = rows.value.filter((row) => row.id !== result.id)
-      invalidateQueryCache('course-')
-      invalidateQueryCache('templates:')
+      invalidateDomainCache('course-', 'templates:', 'dashboard')
       success.value = 'Die Kursvorlage wurde endgültig gelöscht.'
     } catch (error) {
       if (ctx.signal.aborted) return
@@ -362,8 +360,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       )
       if (ctx.signal.aborted || controller.signal.aborted) return false
       z.uuid().parse(raw)
-      invalidateQueryCache('course-')
-      invalidateQueryCache('templates:')
+      invalidateDomainCache('course-', 'templates:', 'dashboard')
       select()
       preserveOnReload = true
       success.value = 'Kursvorlage dupliziert.'
@@ -419,8 +416,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       }
       if (!ctx.signal.aborted && !controller.signal.aborted) {
         if (created > 0) {
-          invalidateQueryCache('course-')
-          invalidateQueryCache('templates:')
+          invalidateDomainCache('course-', 'templates:', 'dashboard')
           preserveOnReload = true
           success.value = created === 1 ? 'Kursvorlage dupliziert.' : `${created} Kursvorlagen dupliziert.`
           if (failed > 0) {
@@ -591,8 +587,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       }
       if (!ctx.signal.aborted) {
         if (updated > 0) {
-          invalidateQueryCache('course-')
-          invalidateQueryCache('templates:')
+          invalidateDomainCache('course-', 'templates:', 'dashboard')
           preserveOnReload = true
           success.value = archived
             ? `${updated} ${updated === 1 ? 'Vorlage' : 'Vorlagen'} archiviert.`
@@ -647,8 +642,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       if (!ctx.signal.aborted && deletedIds.size > 0) {
         rows.value = rows.value.filter((row) => !deletedIds.has(row.id))
         if (selected.value && deletedIds.has(selected.value.id)) select()
-        invalidateQueryCache('course-')
-        invalidateQueryCache('templates:')
+        invalidateDomainCache('course-', 'templates:', 'dashboard')
         success.value = `${deleted} ${deleted === 1 ? 'Kursvorlage' : 'Kursvorlagen'} endgültig gelöscht.`
       }
       return { deleted, failed, items: next }
@@ -657,7 +651,10 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     }
   }
 
+  const actorId = computed(() => session.value?.user.id ?? '')
+
   return {
+    actorId,
     permissions,
     roles,
     canPlan,

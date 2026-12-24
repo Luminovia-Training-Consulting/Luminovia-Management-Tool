@@ -243,7 +243,11 @@ export function swrRead<T>(
   ttlMs: number,
   loader: (signal: AbortSignal) => Promise<T>,
   onBackgroundUpdate?: (value: T) => void,
+  callerSignal?: AbortSignal,
 ): Promise<T> {
+  if (callerSignal?.aborted) {
+    return Promise.reject(abortReason(callerSignal))
+  }
   const { userId, logicalKey } = parseScopedKey(key)
   const now = Date.now()
   const cached = entries.get(key)
@@ -286,7 +290,7 @@ export function swrRead<T>(
   }
 
   const record = getOrStartInflight(key, userId, logicalKey, ttlMs, SWR_STALE_WINDOW_MS, loader)
-  return attachWaiter<T>(key, record)
+  return attachWaiter<T>(key, record, callerSignal)
 }
 
 export function invalidateQueryCache(prefix?: string): void {
@@ -297,6 +301,39 @@ export function invalidateQueryCache(prefix?: string): void {
   }
   for (const [cacheKey, record] of inflight) {
     if (!prefix || record.key.startsWith(prefix) || cacheKey.startsWith(prefix)) {
+      record.invalidated = true
+      inflight.delete(cacheKey)
+    }
+  }
+}
+
+/**
+ * Invalidate domain caches across direct keys, `sr:` (useScopedRead) keys, and `cq:` (useCourseQuery) keys.
+ */
+export function invalidateDomainCache(...prefixes: string[]): void {
+  if (!prefixes.length) {
+    invalidateQueryCache()
+    return
+  }
+  const matches = (key: string) =>
+    prefixes.some((prefix) => {
+      if (!prefix) return true
+      const normalized = prefix === 'dashboard' ? 'dashboard:' : prefix
+      return (
+        key.startsWith(prefix) ||
+        key.startsWith(normalized) ||
+        key.startsWith(`sr:${prefix}`) ||
+        key.startsWith(`sr:${normalized}`) ||
+        (key.startsWith('cq:') && key.includes(`:${prefix}`))
+      )
+    })
+  for (const [cacheKey, entry] of entries) {
+    if (matches(entry.key) || matches(cacheKey)) {
+      entries.delete(cacheKey)
+    }
+  }
+  for (const [cacheKey, record] of inflight) {
+    if (matches(record.key) || matches(cacheKey)) {
       record.invalidated = true
       inflight.delete(cacheKey)
     }

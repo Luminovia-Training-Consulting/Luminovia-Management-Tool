@@ -179,7 +179,7 @@ test('lecturer reviews the offer, confirms once and opens the accepted terms, at
   })
   await signIn(page)
   await page.goto('/jobs')
-  await page.getByRole('button', { name: new RegExp(title) }).click()
+  await page.locator('button[aria-expanded]').filter({ hasText: title }).click()
   const confirm = page.getByRole('button', { name: 'Auftrag verbindlich annehmen' })
   await expect(confirm).toBeDisabled()
   await page.getByRole('checkbox', { name: /Ich akzeptiere/ }).click()

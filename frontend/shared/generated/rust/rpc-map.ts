@@ -168,6 +168,7 @@ import type {
   ForumThreadsListInput,
   GlobalCalendarEventsInput,
   HideChatMessageInput,
+  ImportChatArchiveInput,
   ImportMyCalendarInput,
   InviteTopicMemberInput,
   InvoiceExceptionOptionsInput,
@@ -189,6 +190,7 @@ import type {
   PreviewCourseDeletionsInput,
   ProposeInvoiceSeriesCorrectionInput,
   ReactToMessageInput,
+  ReadChatArchiveInput,
   RecordInvoiceSeriesRepaymentInput,
   RegisterPushDeviceInput,
   RemoveLecturerAvailabilityInput,
@@ -247,12 +249,14 @@ import type {
   AcknowledgeCourseInstructionsInput,
   ArchiveCourseRunsInput,
   ArchivedPersonalMaterialsInput,
+  BulkWorkTaskStateInput,
   CompanyCourseDraftSnapshotInput,
   CompleteReadinessTaskInput,
   ConfirmCourseCloseoutInput,
   ConfirmCourseSessionsInput,
   ConfirmCourseWithoutExamInput,
   ControlCenterInput,
+  CopyTrainingCourseInput,
   CourseAssignmentActionInput,
   CourseAssignmentsInput,
   CourseCardReadinessInput,
@@ -302,6 +306,7 @@ import type {
   SaveTrainingDeliveryInput,
   SaveTrainingOperationalPresetInput,
   SaveTrainingVenueInput,
+  SaveWorkTaskInput,
   SetCourseAccessPreparedInput,
   SetCourseCompanyPlatformInput,
   SetCourseMeetingLinkInput,
@@ -319,6 +324,7 @@ import type {
   WorkOrganisationInput,
   WorkTaskKeyInput,
   WorkTasksPageInput,
+  WorkflowTaskIdInput,
 } from './courses'
 import type { AnalyticsReportInput, ForecastRequest, LearningAnalyticsReportInput } from './dashboard-finance'
 import type {
@@ -547,6 +553,7 @@ export interface NativeRpcRequestMap {
   attention_preferences: PreferencesEmptyInput
   attest_qualification: AttestQualificationInput
   authenticator_settings_available: CatalogueEmptyInput
+  bulk_work_task_state: BulkWorkTaskStateInput
   calendar_course_runs: CalendarCourseRunsInput
   calendar_invitation_recipients: CalendarInvitationRecipientsInput
   calendar_invitations: CalendarInvitationsInput
@@ -618,6 +625,7 @@ export interface NativeRpcRequestMap {
   contract_records: ContractRecordsInput
   contract_registration_candidates: ContractRegistrationCandidatesInput
   control_center: ControlCenterInput
+  copy_training_course: CopyTrainingCourseInput
   course_assignment_action: CourseAssignmentActionInput
   course_assignments: CourseAssignmentsInput
   course_card_readiness: CourseCardReadinessInput
@@ -710,6 +718,7 @@ export interface NativeRpcRequestMap {
   get_my_permissions: PortalEmptyInput
   global_calendar_events: GlobalCalendarEventsInput
   hide_chat_message: HideChatMessageInput
+  import_chat_archive: ImportChatArchiveInput
   import_course_json: ImportCourseJsonInput
   import_course_json_batch_item: ImportCourseJsonInput
   import_my_calendar: ImportMyCalendarInput
@@ -825,6 +834,7 @@ export interface NativeRpcRequestMap {
   qualification_review: QualificationReviewInput
   queue_mail_connection_test: QueueMailConnectionTestInput
   react_to_message: ReactToMessageInput
+  read_chat_archive: ReadChatArchiveInput
   recommended_jobs: JobsEmptyInput
   record_customer_invoice_payment: RecordCustomerInvoicePaymentInput
   record_customer_invoice_refund: RecordCustomerInvoiceRefundInput
@@ -926,6 +936,7 @@ export interface NativeRpcRequestMap {
   save_training_operational_preset: SaveTrainingOperationalPresetInput
   save_training_venue: SaveTrainingVenueInput
   save_ui_preferences: SaveUiPreferencesInput
+  save_work_task: SaveWorkTaskInput
   saved_job_views: JobsEmptyInput
   send_chat_reply: SendChatReplyInput
   send_message_with_mentions: SendMessageWithMentionsInput
@@ -1010,6 +1021,8 @@ export interface NativeRpcRequestMap {
   wiki_page: WikiPageInput
   withdraw_course_submission: WithdrawCourseSubmissionInput
   withdraw_invoice_series_correction: WithdrawInvoiceSeriesCorrectionInput
+  work_task_detail: WorkflowTaskIdInput
+  work_task_history: WorkflowTaskIdInput
   work_tasks: WorkTasksPageInput
 }
 

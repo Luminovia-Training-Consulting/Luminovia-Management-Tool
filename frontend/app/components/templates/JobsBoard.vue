@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
-import { ArrowLeft, Download, FolderOpen, Sparkles } from 'lucide-vue-next'
+import { ArrowLeft, Bookmark, Copy, Download, FolderOpen, Sparkles } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { z } from 'zod'
@@ -8,7 +8,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import FileList from '~/components/organisms/FileList.vue'
 import JobAcceptance from '~/components/organisms/JobAcceptance.vue'
 import JobBoardCard from '~/components/organisms/JobBoardCard.vue'
-import JobOverview from '~/components/organisms/JobOverview.vue'
+import JobOverview, { type OfferDeliverySummary } from '~/components/organisms/JobOverview.vue'
 const JobReplacementPanel = defineAsyncComponent(
   () => import('~/components/organisms/JobReplacementPanel.vue'),
 )
@@ -58,10 +58,24 @@ import {
   type ReplacementOffer,
   type ReplacementRequestInput,
 } from '~/lib/job-replacements'
-import { jobCustomer, jobMode, jobStatus, jobTime } from '~/lib/jobs'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { jobCustomer, jobMode, jobStatus, jobTime, type JobCard } from '~/lib/jobs'
+import { sessionRequest } from '~/lib/order-request'
+import { invalidateDomainCache } from '~/lib/query-cache'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import { hasJobStaffRole } from '../../../shared/auth/internal-capabilities'
+
+const offerDeliverySchema = z
+  .object({
+    mode: z.string().nullable().optional(),
+    locations: z
+      .array(z.object({ city: z.string().nullable().optional(), country: z.string().nullable().optional() }))
+      .optional(),
+  })
+  .nullable()
+const duplicateLifecycleSchema = z.object({
+  version: z.int().nonnegative(),
+  can_duplicate: z.boolean().optional(),
+})
 
 const jobDocumentSchema = z.object({
   id: z.uuid(),
@@ -184,6 +198,7 @@ function acceptReplacement(offer: ReplacementOffer) {
       const text = replacementClaimMessage(result.status)
       if (result.status === 'confirmed' || result.status === 'already_assigned') {
         replacementNotice.value = text
+        invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:')
         reload()
       } else {
         replacementAlert.value = text
@@ -217,6 +232,7 @@ const {
   items,
   cursor,
   loading,
+  refreshing,
   failure,
   detail,
   detailError,
@@ -236,6 +252,141 @@ const {
   toggleHistory,
   accept,
 } = useJobsBoard()
+
+const bookmarkedIds = shallowRef<ReadonlySet<string>>(new Set())
+const onlyBookmarked = ref(false)
+function bookmarkStorageKey(userId: string) {
+  return `luminovia:job-bookmarks:v1:${encodeURIComponent(userId)}`
+}
+function loadBookmarks(userId: string | undefined) {
+  if (!userId || typeof window === 'undefined') {
+    bookmarkedIds.value = new Set()
+    return
+  }
+  try {
+    const raw = window.localStorage.getItem(bookmarkStorageKey(userId))
+    const parsed = raw ? (JSON.parse(raw) as unknown) : []
+    bookmarkedIds.value = new Set(
+      Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [],
+    )
+  } catch {
+    bookmarkedIds.value = new Set()
+  }
+}
+function toggleBookmark(job: JobCard) {
+  const userId = authSession.value?.user.id
+  const next = new Set(bookmarkedIds.value)
+  if (next.has(job.id)) next.delete(job.id)
+  else next.add(job.id)
+  bookmarkedIds.value = next
+  if (userId && typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(bookmarkStorageKey(userId), JSON.stringify([...next].slice(0, 200)))
+    } catch {
+      // Ignore storage quota or privacy-mode errors.
+    }
+  }
+}
+watch(
+  () => authSession.value?.user.id,
+  (userId) => {
+    onlyBookmarked.value = false
+    loadBookmarks(userId)
+  },
+  { immediate: true },
+)
+const displayedItems = computed(() =>
+  onlyBookmarked.value ? items.value.filter((row) => bookmarkedIds.value.has(row.id)) : items.value,
+)
+
+const offerDelivery = shallowRef<OfferDeliverySummary | null | undefined>(undefined)
+const offerDeliveryLoading = ref(false)
+const offerDeliveryError = ref(false)
+let deliveryAbort: AbortController | undefined
+async function loadOfferDelivery(jobId: string) {
+  if (!portal || !authSession.value || offerDeliveryLoading.value) return
+  deliveryAbort?.abort()
+  const controller = new AbortController()
+  deliveryAbort = controller
+  offerDeliveryLoading.value = true
+  offerDeliveryError.value = false
+  try {
+    const raw = await sessionRequest(
+      portal,
+      authSession.value,
+      'training_offer_delivery',
+      { p_job_id: jobId },
+      controller.signal,
+    )
+    if (controller.signal.aborted) return
+    offerDelivery.value = offerDeliverySchema.parse(raw)
+  } catch {
+    if (!controller.signal.aborted) offerDeliveryError.value = true
+  } finally {
+    if (deliveryAbort === controller) {
+      deliveryAbort = undefined
+      offerDeliveryLoading.value = false
+    }
+  }
+}
+
+const duplicating = ref(false)
+const duplicateNotice = ref('')
+const duplicateError = ref('')
+let duplicateAbort: AbortController | undefined
+async function duplicateCurrentJob() {
+  const job = detail.value
+  const currentSession = authSession.value
+  if (!portal || !currentSession || !job || !permissions.value.includes('jobs.manage') || duplicating.value)
+    return
+  duplicateAbort?.abort()
+  const controller = new AbortController()
+  duplicateAbort = controller
+  duplicating.value = true
+  duplicateNotice.value = ''
+  duplicateError.value = ''
+  try {
+    const rawLifecycle = await sessionRequest(
+      portal,
+      currentSession,
+      'job_lifecycle',
+      { p_job_id: job.id },
+      controller.signal,
+    )
+    const lifecycle = duplicateLifecycleSchema.parse(rawLifecycle)
+    if (lifecycle.can_duplicate === false) {
+      duplicateError.value = 'Dieser Auftrag kann derzeit nicht dupliziert werden.'
+      return
+    }
+    const receipt = await sessionRequest(
+      portal,
+      currentSession,
+      'manage_job_offer',
+      {
+        p_job_id: job.id,
+        p_expected_version: lifecycle.version,
+        p_action: 'duplicate',
+        p_payload: {},
+        p_request_id: crypto.randomUUID(),
+      },
+      controller.signal,
+    )
+    const nextId = z.uuid().parse(receipt)
+    if (nextId === job.id) throw new Error('duplicate_conflict')
+    if (controller.signal.aborted) return
+    invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
+    duplicateNotice.value = 'Auftrag dupliziert.'
+    void load()
+    select(nextId)
+  } catch {
+    if (!controller.signal.aborted) duplicateError.value = 'Auftrag konnte nicht dupliziert werden.'
+  } finally {
+    if (duplicateAbort === controller) {
+      duplicateAbort = undefined
+      duplicating.value = false
+    }
+  }
+}
 
 function openFromHub(id: string) {
   personalHubOpen.value = false
@@ -283,7 +434,11 @@ watch(
   },
   { immediate: true },
 )
-onScopeDispose(() => companyAbort?.abort())
+onScopeDispose(() => {
+  companyAbort?.abort()
+  deliveryAbort?.abort()
+  duplicateAbort?.abort()
+})
 
 const {
   stateFor: decisionStateFor,
@@ -314,9 +469,16 @@ function resetJobFiles() {
   filesAbort?.abort()
   uploadAbort?.abort()
   downloadAbort?.abort()
+  deliveryAbort?.abort()
   filesAbort = undefined
   uploadAbort = undefined
   downloadAbort = undefined
+  deliveryAbort = undefined
+  offerDelivery.value = undefined
+  offerDeliveryLoading.value = false
+  offerDeliveryError.value = false
+  duplicateNotice.value = ''
+  duplicateError.value = ''
   filesOpen.value = false
   jobFiles.value = []
   filesLoading.value = false
@@ -332,8 +494,7 @@ onScopeDispose(resetJobFiles)
 
 function onJobDeleted() {
   deletionOpen.value = false
-  invalidateQueryCache('agenda')
-  invalidateQueryCache('course-')
+  invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
   select()
   void load()
 }
@@ -502,6 +663,18 @@ watch(inspectorOpen, (open, wasOpen) => {
       />
       <div class="flex flex-wrap items-center justify-end gap-2">
         <Button
+          v-if="bookmarkedIds.size || onlyBookmarked"
+          type="button"
+          :variant="onlyBookmarked ? 'tinted' : 'outline'"
+          size="sm"
+          shape="pill"
+          :aria-pressed="onlyBookmarked"
+          @click="onlyBookmarked = !onlyBookmarked"
+        >
+          <Bookmark aria-hidden="true" />
+          Nur gemerkte ({{ bookmarkedIds.size }})
+        </Button>
+        <Button
           type="button"
           variant="outline"
           size="sm"
@@ -547,14 +720,18 @@ watch(inspectorOpen, (open, wasOpen) => {
       />
       <JobBoardCard
         :history="history"
-        :items="items"
+        :items="displayedItems"
         :selected="selected"
         :loading="loading"
+        :refreshing="refreshing"
         :failure="failure"
-        :cursor="cursor"
+        :cursor="onlyBookmarked ? null : cursor"
+        :bookmarked-ids="bookmarkedIds"
+        show-bookmarks
         @select="select"
         @retry="load()"
         @load-more="load(true)"
+        @toggle-bookmark="toggleBookmark"
       />
     </section>
     <article
@@ -562,12 +739,25 @@ watch(inspectorOpen, (open, wasOpen) => {
       class="mx-auto grid w-full max-w-6xl min-w-0 gap-5"
       :aria-label="detail?.title || 'Auftragsdetails'"
     >
-      <div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <Button variant="ghost" class="-ml-2 rounded-full text-muted-foreground" @click="select()">
           <ArrowLeft aria-hidden="true" />
           Zurück zur Übersicht
         </Button>
+        <Button
+          v-if="detail && permissions.includes('jobs.manage')"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="duplicating"
+          @click="duplicateCurrentJob"
+        >
+          <Copy class="size-3.5" aria-hidden="true" />
+          {{ duplicating ? 'Wird dupliziert …' : 'Duplizieren' }}
+        </Button>
       </div>
+      <Alert v-if="duplicateNotice" tone="success">{{ duplicateNotice }}</Alert>
+      <Alert v-if="duplicateError" tone="destructive">{{ duplicateError }}</Alert>
       <template v-if="detail">
         <header
           class="grid gap-4 rounded-3xl border border-hairline/90 bg-linear-to-br from-primary/15 via-card to-card p-6 shadow-xs sm:p-8"
@@ -594,6 +784,10 @@ watch(inspectorOpen, (open, wasOpen) => {
             :job="detail"
             :allocation="review?.state === 'accepted' ? review.allocation : undefined"
             :verified="!!review || !!detail.dispatch_only"
+            :delivery="offerDelivery"
+            :delivery-loading="offerDeliveryLoading"
+            :delivery-error="offerDeliveryError"
+            @load-delivery="loadOfferDelivery(detail.id)"
           />
           <aside
             class="grid min-w-0 gap-5 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1"

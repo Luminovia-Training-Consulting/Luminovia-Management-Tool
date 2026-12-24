@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { Eye, FileText } from 'lucide-vue-next'
 import ProfileDocumentsCard from '~/components/organisms/ProfileDocumentsCard.vue'
 import ProfileQualificationsCard from '~/components/organisms/ProfileQualificationsCard.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -9,7 +10,7 @@ import Dialog from '~/components/ui/Dialog.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useProfileEvidence } from '~/composables/useProfileEvidence'
-import { downloadDocument } from '~/lib/document-download'
+import { downloadDocument, readDocument } from '~/lib/document-download'
 import {
   hasProfileDocuments,
   readProfileFiles,
@@ -51,7 +52,101 @@ const pendingDelete = shallowRef<ProfileFile>()
 const deleting = ref('')
 const deleteError = ref('')
 const deleteNotice = ref('')
+const previewOpen = ref(false)
+const previewTitle = ref('')
+const previewUrl = ref('')
+const previewImage = ref('')
+const previewBusy = ref(false)
+const previewError = ref('')
 let controller: AbortController | undefined
+let previewController: AbortController | undefined
+
+function previewMime(name: string): string | null {
+  const ext = name.toLowerCase().match(/\.[a-z0-9]+$/)?.[0] ?? ''
+  if (ext === '.pdf') return 'application/pdf'
+  if (ext === '.png') return 'image/png'
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg'
+  if (ext === '.webp') return 'image/webp'
+  if (ext === '.gif') return 'image/gif'
+  return null
+}
+
+const previewableFiles = computed(() => {
+  const all = [...(files.value.cv ?? []), ...(files.value.certificate ?? [])]
+  return all.filter(
+    (file) =>
+      file.status === 'clean' && Boolean(file.current_version_id) && Boolean(previewMime(file.original_name)),
+  )
+})
+
+function revokePreview() {
+  if (previewUrl.value) {
+    URL.revokeObjectURL(previewUrl.value)
+    previewUrl.value = ''
+  }
+  if (previewImage.value) {
+    URL.revokeObjectURL(previewImage.value)
+    previewImage.value = ''
+  }
+}
+
+async function openPreview(file: ProfileFile) {
+  if (!client || !session.value || !file.current_version_id || file.owner_id !== session.value.user.id) return
+  const mime = previewMime(file.original_name)
+  if (!mime) return
+  previewController?.abort()
+  const ctrl = new AbortController()
+  previewController = ctrl
+  revokePreview()
+  previewTitle.value = file.original_name
+  previewError.value = ''
+  previewBusy.value = true
+  previewOpen.value = true
+  try {
+    const signal = controller ? AbortSignal.any([controller.signal, ctrl.signal]) : ctrl.signal
+    const bytes = await readDocument({
+      client,
+      session: session.value,
+      config,
+      signal,
+      documentId: file.id,
+      expectedVersionId: file.current_version_id,
+      ownerId: file.owner_id,
+    })
+    if (ctrl.signal.aborted) return
+    if (mime === 'application/pdf') {
+      const header = await bytes.slice(0, 5).text()
+      if (header !== '%PDF-') {
+        previewError.value = 'Die Datei ist keine gültige PDF-Vorschau.'
+        return
+      }
+      if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
+        previewError.value = 'Dein Browser unterstützt keine eingebettete PDF-Vorschau.'
+        return
+      }
+      previewUrl.value = URL.createObjectURL(bytes.slice(0, bytes.size, 'application/pdf'))
+    } else {
+      previewImage.value = URL.createObjectURL(bytes.slice(0, bytes.size, mime))
+    }
+  } catch {
+    if (!ctrl.signal.aborted) previewError.value = 'Die Vorschau konnte nicht geladen werden.'
+  } finally {
+    if (previewController === ctrl) {
+      previewController = undefined
+      if (!ctrl.signal.aborted) previewBusy.value = false
+    }
+  }
+}
+
+function closePreview(open: boolean) {
+  previewOpen.value = open
+  if (!open) {
+    previewController?.abort()
+    previewController = undefined
+    previewBusy.value = false
+    revokePreview()
+  }
+}
 
 function clearUpload(kind: Kind) {
   uploadErrors.value[kind] = ''
@@ -115,7 +210,7 @@ async function confirmDeleteFile() {
     )
     if (signal.aborted) return
     pendingDelete.value = undefined
-    deleteNotice.value = `„${target.original_name}“ wurde gelöscht.`
+    deleteNotice.value = `„${target.original_name}“ wurde archiviert.`
     await loadFiles(target.kind)
     if (!signal.aborted && target.kind === 'certificate' && proof.topic) await evidence.open(proof.topic)
   } catch {
@@ -207,6 +302,9 @@ async function download(file: ProfileFile) {
 
 function init() {
   controller?.abort()
+  previewController?.abort()
+  revokePreview()
+  previewOpen.value = false
   evidence.reset()
   topics.value = []
   editingTopics.value = false
@@ -233,7 +331,11 @@ function init() {
 }
 
 watch([session, () => props.roles], init, { immediate: true, flush: 'sync' })
-onScopeDispose(() => controller?.abort())
+onScopeDispose(() => {
+  controller?.abort()
+  previewController?.abort()
+  revokePreview()
+})
 </script>
 
 <template>
@@ -264,7 +366,10 @@ onScopeDispose(() => controller?.abort())
       @retry-topics="retryTopics"
       @open-history="emit('open-history', $event)"
     />
-    <Alert v-if="deleteNotice" tone="success">{{ deleteNotice }}</Alert>
+    <Alert v-if="deleteNotice" tone="success">
+      {{ deleteNotice }}
+      <NuxtLink to="/files" class="ms-1 underline underline-offset-2">Zum Dateiarchiv</NuxtLink>
+    </Alert>
     <Alert v-if="deleteError && !pendingDelete" tone="destructive">{{ deleteError }}</Alert>
     <ProfileDocumentsCard
       v-for="(label, kind) in labels"
@@ -293,11 +398,71 @@ onScopeDispose(() => controller?.abort())
         }
       "
     />
+    <div
+      v-if="previewableFiles.length"
+      class="flex flex-wrap items-center gap-2 rounded-2xl border border-hairline/80 bg-surface-muted/35 p-3 text-sm"
+    >
+      <FileText class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span class="text-xs font-medium text-muted-foreground">Schnellvorschau:</span>
+      <Button
+        v-for="file in previewableFiles"
+        :key="'prev-' + file.id"
+        type="button"
+        size="sm"
+        variant="outline"
+        shape="pill"
+        @click="openPreview(file)"
+      >
+        <Eye aria-hidden="true" />{{ file.original_name }}
+      </Button>
+    </div>
+    <p class="text-xs text-muted-foreground">
+      Entfernte persönliche Dokumente können im
+      <NuxtLink to="/files" class="underline underline-offset-2">Dateiarchiv unter Dateien</NuxtLink>
+      wiederhergestellt werden.
+    </p>
+    <Dialog
+      v-if="previewOpen"
+      :open="previewOpen"
+      :title="previewTitle || 'Vorschau'"
+      class="max-h-[min(92dvh,56rem)] w-[min(72rem,calc(100%-2rem))]"
+      @update:open="closePreview"
+    >
+      <div class="grid gap-3">
+        <Alert v-if="previewError" tone="destructive">{{ previewError }}</Alert>
+        <p v-else-if="previewBusy" role="status" class="py-12 text-center text-sm text-muted-foreground">
+          Vorschau wird geladen …
+        </p>
+        <div
+          v-else-if="previewImage"
+          class="flex justify-center rounded-xl border border-hairline bg-surface-muted/40 p-3"
+        >
+          <img
+            :src="previewImage"
+            :alt="previewTitle"
+            class="max-h-[70dvh] max-w-full rounded-md object-contain"
+          />
+        </div>
+        <!-- Omit sandbox because browsers disable their native PDF viewer inside sandboxed iframes; only verified %PDF- blobs reach this frame. -->
+        <iframe
+          v-else-if="previewUrl"
+          :src="previewUrl"
+          :title="previewTitle"
+          referrerpolicy="no-referrer"
+          class="h-[72dvh] w-full rounded-xl border border-hairline bg-card"
+        />
+      </div>
+      <template #footer>
+        <div class="flex justify-end">
+          <Button @click="closePreview(false)">Schließen</Button>
+        </div>
+      </template>
+    </Dialog>
     <Dialog
       v-if="pendingDelete"
       :open="true"
-      title="Dokument löschen?"
-      :description="`Möchtest du „${pendingDelete.original_name}“ wirklich entfernen?`"
+      title="Dokument archivieren?"
+      :description="`Möchtest du „${pendingDelete.original_name}“ ins Dateiarchiv verschieben?`"
       @update:open="!deleting && !$event && (pendingDelete = undefined)"
     >
       <Alert v-if="deleteError" tone="destructive">{{ deleteError }}</Alert>
@@ -307,7 +472,7 @@ onScopeDispose(() => controller?.abort())
             Abbrechen
           </Button>
           <Button variant="destructive" shape="pill" :disabled="!!deleting" @click="confirmDeleteFile">
-            {{ deleting ? 'Wird gelöscht …' : 'Löschen bestätigen' }}
+            {{ deleting ? 'Wird archiviert …' : 'Archivieren bestätigen' }}
           </Button>
         </div>
       </template>

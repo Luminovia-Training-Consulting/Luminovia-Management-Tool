@@ -21,7 +21,7 @@ const PermanentDeletionDialog = defineAsyncComponent(
 )
 
 const props = defineProps<{ ctx: RequestContext }>()
-const emit = defineEmits<{ restored: [] }>()
+const emit = defineEmits<{ restored: []; deleted: [] }>()
 const controller = new AbortController()
 onScopeDispose(() => controller.abort())
 function activeCtx(): RequestContext {
@@ -42,7 +42,6 @@ const selecting = ref(false)
 const selectedIds = shallowRef<string[]>([])
 const selectedSet = computed(() => new Set(selectedIds.value))
 const canDeleteDocs = ref(false)
-const deleteAccessChecked = ref(false)
 const deleteQueue = shallowRef<ArchivedFile[]>([])
 const deleteTotal = ref(0)
 const deleteDone = ref(0)
@@ -76,6 +75,22 @@ watch(rows, (next) => {
   const valid = new Set(next.map((item) => item.id))
   selectedIds.value = selectedIds.value.filter((id) => valid.has(id))
 })
+
+watch(
+  () => props.ctx,
+  (nextCtx) => {
+    canDeleteDocs.value = false
+    const ctx = { ...nextCtx, signal: AbortSignal.any([controller.signal, nextCtx.signal]) }
+    void deletionAccess(ctx)
+      .then((access) => {
+        if (!ctx.signal.aborted && props.ctx === nextCtx) {
+          canDeleteDocs.value = access.kinds.includes('document')
+        }
+      })
+      .catch(() => {})
+  },
+  { immediate: true },
+)
 
 function toggleSelectionMode() {
   selecting.value = !selecting.value
@@ -161,33 +176,23 @@ async function restoreSelected() {
   }
 }
 
-async function requestPermanentDeleteSelected() {
+function requestPermanentDeleteSelected() {
   const targets = [...selectedRows.value]
-  const ctx = activeCtx()
-  if (!targets.length || busy.value || ctx.signal.aborted) return
+  if (!canDeleteDocs.value || !targets.length || busy.value) return
   error.value = notice.value = ''
-  if (!deleteAccessChecked.value) {
-    busy.value = true
-    try {
-      const access = await deletionAccess(ctx)
-      if (ctx.signal.aborted) return
-      deleteAccessChecked.value = true
-      canDeleteDocs.value = access.kinds.includes('document')
-    } catch {
-      if (!ctx.signal.aborted) error.value = 'Löschberechtigung konnte nicht geprüft werden.'
-      return
-    } finally {
-      busy.value = false
-    }
-  }
-  if (!canDeleteDocs.value) {
-    error.value = 'Keine Berechtigung zum endgültigen Löschen von Dokumenten.'
-    return
-  }
   deleteTotal.value = targets.length
   deleteDone.value = 0
   advancingDelete = false
   deleteQueue.value = targets
+}
+
+function requestSinglePermanentDelete(row: ArchivedFile) {
+  if (!canDeleteDocs.value || busy.value) return
+  error.value = notice.value = ''
+  deleteTotal.value = 1
+  deleteDone.value = 0
+  advancingDelete = false
+  deleteQueue.value = [row]
 }
 
 function onItemDeleted() {
@@ -197,7 +202,7 @@ function onItemDeleted() {
   deleteDone.value++
   rows.value = rows.value.filter((item) => item.id !== current.id)
   selectedIds.value = selectedIds.value.filter((id) => id !== current.id)
-  emit('restored')
+  emit('deleted')
   const rest = deleteQueue.value.slice(1)
   deleteQueue.value = rest
   if (!rest.length) {
@@ -301,7 +306,7 @@ void perform()
         Auswahl wiederherstellen ({{ selectedRows.length }})
       </Button>
       <Button
-        v-if="selectedRows.length"
+        v-if="canDeleteDocs && selectedRows.length"
         size="sm"
         variant="destructive"
         shape="pill"
@@ -340,9 +345,21 @@ void perform()
           >Abbrechen</Button
         >
       </div>
-      <Button v-else size="sm" variant="outline" shape="pill" :disabled="busy" @click="selected = row.id"
-        >Wiederherstellen</Button
-      >
+      <div v-else class="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="selected = row.id"
+          >Wiederherstellen</Button
+        >
+        <Button
+          v-if="canDeleteDocs"
+          size="sm"
+          variant="destructive"
+          shape="pill"
+          :disabled="busy"
+          @click="requestSinglePermanentDelete(row)"
+        >
+          Endgültig löschen
+        </Button>
+      </div>
     </article>
     <p v-if="busy" role="status" class="text-muted-foreground">Wird geladen …</p>
     <InfiniteSentinel v-else-if="more && !error" @visible="perform()" />

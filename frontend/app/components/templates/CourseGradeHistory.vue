@@ -10,7 +10,7 @@ const props = defineProps<{ room: CourseWorkspace; user: string | null }>()
 const before = ref<number | null>(null)
 const open = ref(false)
 const { value, status, reload } = useCourseQuery(
-  () => (open.value ? String(before.value) : ''),
+  () => (open.value ? `${props.room.id}:${props.user ?? 'self'}:${String(before.value)}` : ''),
   (ctx) => readHistory(ctx, props.room, props.user, before.value),
 )
 function toggle() {

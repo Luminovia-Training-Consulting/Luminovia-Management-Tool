@@ -12,6 +12,7 @@ import Card from '~/components/ui/Card.vue'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { invalidateDomainCache } from '~/lib/query-cache'
 import { commandFailure, requestKey, shortInstant } from '~/lib/review-command'
 import {
   choices,
@@ -26,6 +27,13 @@ import {
 } from '~/lib/enquiry-desk'
 
 const EnquiryDecision = defineAsyncComponent(() => import('~/components/organisms/EnquiryDecision.vue'))
+
+const cannedNotes = [
+  'Erstkontakt per E-Mail erfolgt.',
+  'Rückfrage zu Terminen und Teilnehmendenzahl gestellt.',
+  'Angebot in Vorbereitung.',
+  'Wartet auf Freigabe durch Unternehmen.',
+] as const
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -64,7 +72,7 @@ watch(
   },
   { flush: 'sync' },
 )
-function open(row: Enquiry, action: Decision['action']) {
+function open(row: Enquiry, action: Decision['action'], presetNote = '') {
   if (busy.value) return
   editing.value = row
   const value =
@@ -75,7 +83,7 @@ function open(row: Enquiry, action: Decision['action']) {
         : action === 'status'
           ? nextEnquiryStatuses(row.status)[0]
           : ''
-  form.value = { action, note: '', value: value ?? '' }
+  form.value = { action, note: presetNote, value: value ?? '' }
   notice.value = ''
   failure.value = undefined
 }
@@ -92,6 +100,7 @@ async function assignSelf() {
   try {
     await decideEnquiry(rpc, row, options, canPlan.value, input, key([row.id, row.version, input]))
     if (rpc !== request.value) return
+    invalidateDomainCache('enquiries:inbox')
     refresh()
     notice.value = 'Anfrage dir zugewiesen.'
   } catch (error) {
@@ -160,6 +169,7 @@ async function submit() {
       key([row.id, row.version, input]),
     )
     if (rpc !== request.value || row !== editing.value) return
+    invalidateDomainCache('enquiries:inbox')
     if (path) await router.push(path)
     else {
       refresh()
@@ -221,6 +231,24 @@ async function submit() {
             @click="open(item, action)"
             >{{ choices[action] }}</Button
           >
+          <div class="mt-2 grid gap-1.5 border-t border-hairline/70 pt-3">
+            <span class="text-xs font-medium text-muted-foreground">Notiz-Vorlagen</span>
+            <div class="flex flex-wrap gap-1.5">
+              <Button
+                v-for="preset in cannedNotes"
+                :key="preset"
+                type="button"
+                size="sm"
+                shape="pill"
+                variant="ghost"
+                class="h-auto justify-start px-2.5 py-1 text-left text-xs whitespace-normal"
+                :disabled="busy"
+                @click="open(item, 'note', preset)"
+              >
+                {{ preset }}
+              </Button>
+            </div>
+          </div>
         </Card>
       </div>
       <EnquiryDecision

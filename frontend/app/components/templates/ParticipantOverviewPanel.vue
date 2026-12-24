@@ -203,24 +203,39 @@ const shortcuts = computed<Shortcut[]>(() => {
       </Alert>
       <template v-else>
         <div class="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Lernkennzahlen">
-          <Card accent="mint" surface="tile" class="grid gap-1 p-4">
-            <span class="text-xs font-medium text-muted-foreground">Aktive Kurse</span>
-            <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
-              value.items.length
-            }}</strong>
-          </Card>
-          <Card accent="blue" surface="tile" class="grid gap-1 p-4">
-            <span class="text-xs font-medium text-muted-foreground">Vergangene Termine</span>
-            <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
-              elapsedSessions
-            }}</strong>
-          </Card>
-          <Card accent="lilac" surface="tile" class="col-span-2 grid gap-1 p-4 sm:col-span-1">
-            <span class="text-xs font-medium text-muted-foreground">Termine gesamt</span>
-            <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
-              totalSessions
-            }}</strong>
-          </Card>
+          <NuxtLink
+            to="/lms"
+            class="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Card accent="mint" surface="tile" interactive class="grid gap-1 p-4">
+              <span class="text-xs font-medium text-muted-foreground">Aktive Kurse</span>
+              <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
+                value.items.length
+              }}</strong>
+            </Card>
+          </NuxtLink>
+          <NuxtLink
+            to="/calendar?scope=courses"
+            class="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Card accent="blue" surface="tile" interactive class="grid gap-1 p-4">
+              <span class="text-xs font-medium text-muted-foreground">Vergangene Termine</span>
+              <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
+                elapsedSessions
+              }}</strong>
+            </Card>
+          </NuxtLink>
+          <NuxtLink
+            to="/calendar?scope=courses"
+            class="col-span-2 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:col-span-1"
+          >
+            <Card accent="lilac" surface="tile" interactive class="grid gap-1 p-4">
+              <span class="text-xs font-medium text-muted-foreground">Termine gesamt</span>
+              <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
+                totalSessions
+              }}</strong>
+            </Card>
+          </NuxtLink>
         </div>
 
         <AsyncState

@@ -1,46 +1,59 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import { pickText, type AppLocale } from '~/lib/i18n'
 
-const props = defineProps<{
-  open: boolean
-  chordTargets?: Readonly<Record<string, string>>
-}>()
+const props = withDefaults(
+  defineProps<{
+    open: boolean
+    chordTargets?: Readonly<Record<string, string>>
+    locale?: AppLocale
+  }>(),
+  { locale: 'de' },
+)
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
-type ShortcutRow = { keys: readonly string[]; label: string }
+type ShortcutRow = { keys: readonly string[]; altKeys?: readonly string[]; label: string }
 
-const generalShortcuts: readonly ShortcutRow[] = [
-  { keys: ['Strg/⌘', 'K'], label: 'Schnellsuche öffnen' },
-  { keys: ['['], label: 'Seitenleiste ein-/ausklappen' },
-  { keys: ['?'], label: 'Tastaturkürzel anzeigen' },
-  { keys: ['Esc'], label: 'Dialog oder Menü schließen' },
-]
+const generalShortcuts = computed<readonly ShortcutRow[]>(() => [
+  { keys: ['Strg/⌘', 'K'], label: pickText(props.locale, 'Schnellsuche öffnen', 'Open quick search') },
+  {
+    keys: ['['],
+    altKeys: [pickText(props.locale, 'Strg/⌘', 'Ctrl/⌘'), 'B'],
+    label: pickText(props.locale, 'Seitenleiste ein-/ausklappen', 'Toggle sidebar'),
+  },
+  { keys: ['?'], label: pickText(props.locale, 'Tastaturkürzel anzeigen', 'Show keyboard shortcuts') },
+  { keys: ['Esc'], label: pickText(props.locale, 'Dialog oder Menü schließen', 'Close dialog or menu') },
+])
 
 function labelForTarget(chord: string, destination: string): string {
   switch (chord) {
     case 'o':
-      return 'Übersicht'
+      return pickText(props.locale, 'Übersicht', 'Overview')
     case 'c':
-      return destination === '/learning' ? 'Meine Kurse' : 'Kurse'
+      return destination === '/learning'
+        ? pickText(props.locale, 'Meine Kurse', 'My courses')
+        : pickText(props.locale, 'Kurse', 'Courses')
     case 'k':
-      return destination === '/timetable' ? 'Stundenplan' : 'Kalender'
+      return destination === '/timetable'
+        ? pickText(props.locale, 'Stundenplan', 'Timetable')
+        : pickText(props.locale, 'Kalender', 'Calendar')
     case 'j':
-      return 'Stellenbörse'
+      return pickText(props.locale, 'Stellenbörse', 'Job board')
     case 'm':
-      return 'Chats'
+      return pickText(props.locale, 'Chats', 'Chats')
     case 'f':
       return destination === '/admin/finance'
-        ? 'Finanzverwaltung'
+        ? pickText(props.locale, 'Finanzverwaltung', 'Finance administration')
         : destination === '/client/finance'
-          ? 'Unternehmensfinanzen'
-          : 'Finanzen'
+          ? pickText(props.locale, 'Unternehmensfinanzen', 'Company finance')
+          : pickText(props.locale, 'Finanzen', 'Finance')
     case 'n':
-      return 'Benachrichtigungen'
+      return pickText(props.locale, 'Benachrichtigungen', 'Notifications')
     case 's':
-      return 'Einstellungen'
+      return pickText(props.locale, 'Einstellungen', 'Settings')
     case 'p':
-      return 'Mein Profil'
+      return pickText(props.locale, 'Mein Profil', 'My profile')
     default:
       return destination
   }
@@ -51,15 +64,15 @@ const chordOrder = ['o', 'c', 'k', 'j', 'm', 'f', 'n', 's', 'p'] as const
 const navigationShortcuts = computed<readonly ShortcutRow[]>(() => {
   if (!props.chordTargets) {
     return [
-      { keys: ['g', 'o'], label: 'Übersicht' },
-      { keys: ['g', 'c'], label: 'Kurse' },
-      { keys: ['g', 'k'], label: 'Kalender' },
-      { keys: ['g', 'j'], label: 'Stellenbörse' },
-      { keys: ['g', 'm'], label: 'Chats' },
-      { keys: ['g', 'f'], label: 'Finanzen' },
-      { keys: ['g', 'n'], label: 'Benachrichtigungen' },
-      { keys: ['g', 's'], label: 'Einstellungen' },
-      { keys: ['g', 'p'], label: 'Mein Profil' },
+      { keys: ['g', 'o'], label: pickText(props.locale, 'Übersicht', 'Overview') },
+      { keys: ['g', 'c'], label: pickText(props.locale, 'Kurse', 'Courses') },
+      { keys: ['g', 'k'], label: pickText(props.locale, 'Kalender', 'Calendar') },
+      { keys: ['g', 'j'], label: pickText(props.locale, 'Stellenbörse', 'Job board') },
+      { keys: ['g', 'm'], label: pickText(props.locale, 'Chats', 'Chats') },
+      { keys: ['g', 'f'], label: pickText(props.locale, 'Finanzen', 'Finance') },
+      { keys: ['g', 'n'], label: pickText(props.locale, 'Benachrichtigungen', 'Notifications') },
+      { keys: ['g', 's'], label: pickText(props.locale, 'Einstellungen', 'Settings') },
+      { keys: ['g', 'p'], label: pickText(props.locale, 'Mein Profil', 'My profile') },
     ]
   }
   const rows: ShortcutRow[] = []
@@ -74,14 +87,22 @@ const navigationShortcuts = computed<readonly ShortcutRow[]>(() => {
 <template>
   <Dialog
     :open="open"
-    title="Tastaturkürzel"
-    description="Schnellbefehle für Suche, Dialoge und direkte Seitennavigation."
+    :title="pickText(locale, 'Tastaturkürzel', 'Keyboard shortcuts')"
+    :description="
+      pickText(
+        locale,
+        'Schnellbefehle für Suche, Dialoge und direkte Seitennavigation.',
+        'Quick commands for search, dialogs and direct page navigation.',
+      )
+    "
     class="w-[min(30rem,calc(100%-2rem))]"
     @update:open="emit('update:open', $event)"
   >
     <div class="grid gap-5 text-sm">
-      <section aria-label="Allgemeine Kürzel" class="grid gap-2">
-        <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Allgemein</h3>
+      <section :aria-label="pickText(locale, 'Allgemeine Kürzel', 'General shortcuts')" class="grid gap-2">
+        <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+          {{ pickText(locale, 'Allgemein', 'General') }}
+        </h3>
         <ul class="grid gap-1.5">
           <li
             v-for="item in generalShortcuts"
@@ -97,14 +118,28 @@ const navigationShortcuts = computed<readonly ShortcutRow[]>(() => {
               >
                 {{ key }}
               </kbd>
+              <template v-if="item.altKeys?.length">
+                <span class="text-xs text-muted-foreground" aria-hidden="true">/</span>
+                <kbd
+                  v-for="key in item.altKeys"
+                  :key="key"
+                  class="rounded border border-hairline bg-card px-1.5 py-0.5 font-sans text-xs font-medium text-muted-foreground"
+                >
+                  {{ key }}
+                </kbd>
+              </template>
             </span>
           </li>
         </ul>
       </section>
 
-      <section v-if="navigationShortcuts.length" aria-label="Navigation" class="grid gap-2">
+      <section
+        v-if="navigationShortcuts.length"
+        :aria-label="pickText(locale, 'Navigation', 'Navigation')"
+        class="grid gap-2"
+      >
         <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-          Navigation (nacheinander drücken)
+          {{ pickText(locale, 'Navigation (nacheinander drücken)', 'Navigation (press in sequence)') }}
         </h3>
         <ul class="grid gap-1.5">
           <li
@@ -129,7 +164,13 @@ const navigationShortcuts = computed<readonly ShortcutRow[]>(() => {
     </div>
     <template #footer>
       <p class="text-xs text-muted-foreground">
-        Kürzel sind in Textfeldern und geöffneten Dialogen deaktiviert.
+        {{
+          pickText(
+            locale,
+            'Kürzel sind in Textfeldern und geöffneten Dialogen deaktiviert.',
+            'Shortcuts are disabled inside text fields and open dialogs.',
+          )
+        }}
       </p>
     </template>
   </Dialog>

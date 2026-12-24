@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { AdminContext } from '~/lib/admin'
 import { adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import {
@@ -84,17 +85,20 @@ const visibleFailures = computed(() => {
   })
 })
 const retryableVisible = computed(() => visibleFailures.value.filter((item) => mayRetry(props.ctx, item)))
+const selectedVisible = computed(() =>
+  visibleFailures.value.filter((item) => selectedKeys.value.has(deliveryKey(item))),
+)
 const selectedRetryable = computed(() =>
   retryableVisible.value.filter((item) => selectedKeys.value.has(deliveryKey(item))),
 )
 const allSelected = computed(
   () =>
-    retryableVisible.value.length > 0 &&
-    retryableVisible.value.every((item) => selectedKeys.value.has(deliveryKey(item))),
+    visibleFailures.value.length > 0 &&
+    visibleFailures.value.every((item) => selectedKeys.value.has(deliveryKey(item))),
 )
 
 watch([kindFilter, failureSearch], () => {
-  const valid = new Set(retryableVisible.value.map(deliveryKey))
+  const valid = new Set(visibleFailures.value.map(deliveryKey))
   const next = new Set([...selectedKeys.value].filter((k) => valid.has(k)))
   if (next.size !== selectedKeys.value.size) selectedKeys.value = next
 })
@@ -114,6 +118,10 @@ function toggleSelect(item: Delivery) {
   selectedKeys.value = next
 }
 
+function selectAllVisible() {
+  selectedKeys.value = new Set(visibleFailures.value.map(deliveryKey))
+}
+
 function selectAllRetryable() {
   selectedKeys.value = new Set(retryableVisible.value.map(deliveryKey))
 }
@@ -122,10 +130,12 @@ function clearSelection() {
   selectedKeys.value = new Set()
 }
 
+function exportTargets() {
+  return selectedVisible.value.length ? selectedVisible.value : visibleFailures.value
+}
+
 function exportFailuresCsv() {
-  const selectedRows = selectedKeys.value.size
-    ? visibleFailures.value.filter((item) => selectedKeys.value.has(deliveryKey(item)))
-    : visibleFailures.value
+  const selectedRows = exportTargets()
   if (!selectedRows.length) return
   downloadCsv(
     'luminovia-zustellprobleme.csv',
@@ -139,6 +149,28 @@ function exportFailuresCsv() {
       item.error_code ?? '',
       mayRetry(props.ctx, item) ? 'Ja' : 'Nein',
     ]),
+  )
+}
+
+function exportFailuresJson() {
+  const selectedRows = exportTargets()
+  if (!selectedRows.length) return
+  saveBlob(
+    new Blob(
+      [
+        JSON.stringify(
+          {
+            exported_at: new Date().toISOString(),
+            count: selectedRows.length,
+            failures: selectedRows.map((item) => ({ ...item, retryable: mayRetry(props.ctx, item) })),
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+    'luminovia-zustellprobleme.json',
   )
 }
 
@@ -354,12 +386,12 @@ function cancel() {
             {{ config[name].last_test.error_code }}
           </p>
           <p v-if="!readOnly" class="text-xs text-muted-foreground">
-            „Verbindungstest senden“ reiht eine Hintergrundprüfung ein; „Verbindung prüfen“ und „Test-E-Mail“
-            werden sofort ausgeführt.
+            Hintergrundprüfung reiht einen Worker-Test ein; Sofortprüfung und Test-E-Mail laufen direkt.
           </p>
           <div v-if="!readOnly" class="flex flex-wrap gap-2">
             <Button
               variant="tinted"
+              size="sm"
               shape="pill"
               :disabled="
                 !config[name].enabled ||
@@ -371,22 +403,24 @@ function cancel() {
                 !!retry
               "
               @click="queueConnectionTest(name)"
-              >{{ queueBusy === name ? 'Wird eingereiht …' : 'Verbindungstest senden' }}</Button
+              >{{ queueBusy === name ? 'Wird eingereiht …' : 'Hintergrundtest' }}</Button
             >
             <Button
               variant="outline"
+              size="sm"
               shape="pill"
               :disabled="!config[name].enabled || busy || bulkBusy || !!queueBusy || !!protocol || !!retry"
               @click="protocol = name"
-              >Verbindung prüfen</Button
+              >Sofort prüfen</Button
             >
             <Button
               v-if="name === 'smtp'"
               variant="outline"
+              size="sm"
               shape="pill"
               :disabled="!config[name].enabled || busy || bulkBusy || !!queueBusy || !!protocol || !!retry"
               @click="((protocol = name), (sendToSelf = true))"
-              >Test-E-Mail an mich senden</Button
+              >Test-E-Mail senden</Button
             >
           </div>
         </Card>
@@ -451,17 +485,38 @@ function cancel() {
             @click="exportFailuresCsv"
           >
             <Download class="size-4" aria-hidden="true" />
-            CSV exportieren
+            CSV{{ selectedVisible.length ? ` (${selectedVisible.length})` : '' }}
+          </Button>
+          <Button
+            v-if="visibleFailures.length"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy || bulkBusy"
+            @click="exportFailuresJson"
+          >
+            <Download class="size-4" aria-hidden="true" />
+            JSON{{ selectedVisible.length ? ` (${selectedVisible.length})` : '' }}
           </Button>
         </div>
       </div>
       <div
-        v-if="retryableVisible.length"
+        v-if="visibleFailures.length"
         class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
       >
-        <span class="font-medium tabular-nums">{{ selectedRetryable.length }} ausgewählt</span>
+        <span class="font-medium tabular-nums">{{ selectedVisible.length }} ausgewählt</span>
         <Button
           v-if="!allSelected"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="busy || bulkBusy"
+          @click="selectAllVisible"
+        >
+          Alle auswählen
+        </Button>
+        <Button
+          v-if="retryableVisible.length && selectedRetryable.length < retryableVisible.length"
           size="sm"
           variant="outline"
           shape="pill"
@@ -471,7 +526,7 @@ function cancel() {
           Alle wiederholbaren auswählen
         </Button>
         <Button
-          v-if="selectedRetryable.length"
+          v-if="selectedVisible.length"
           size="sm"
           variant="ghost"
           shape="pill"
@@ -504,7 +559,6 @@ function cancel() {
         >
           <div class="flex flex-wrap items-start gap-2.5">
             <Checkbox
-              v-if="mayRetry(ctx, item)"
               :model-value="selectedKeys.has(deliveryKey(item))"
               :disabled="busy || bulkBusy"
               :aria-label="'Zustellung auswählen: ' + (item.recipient || 'Kursnachricht')"

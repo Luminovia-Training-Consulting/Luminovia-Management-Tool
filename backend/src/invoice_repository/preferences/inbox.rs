@@ -156,7 +156,13 @@ pub(super) async fn page(db: &mut PgConnection, p: Page) -> Result<Value> {
         before,
         unread: p.p_unread_only,
     };
+    const MAX_INBOX_SCAN_PAGES: usize = 40;
+    let mut pages_scanned = 0_usize;
     loop {
+        if pages_scanned >= MAX_INBOX_SCAN_PAGES {
+            break;
+        }
+        pages_scanned += 1;
         // Use a small first batch for the bell and stop reading already-seen
         // history once the requested page is full.
         let size = if scan.unread {

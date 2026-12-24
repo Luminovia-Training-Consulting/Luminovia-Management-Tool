@@ -12,6 +12,7 @@ import {
 } from 'vue'
 import { type AdminContext, adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import { isDeletableKind, type DeletableKind } from '~/lib/entity-removal'
 import { deCollator } from '~/lib/format-cache'
 import { kindNames, deletionStatus, deletionResources, type ResourcePage } from '~/lib/admin-deletions'
@@ -184,6 +185,28 @@ function exportLogCsv() {
   )
 }
 
+function exportLogJson() {
+  const items = filteredLog.value
+  if (!items.length) return
+  saveBlob(
+    new Blob(
+      [
+        JSON.stringify(
+          {
+            exported_at: new Date().toISOString(),
+            count: items.length,
+            operations: items,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+    'luminovia-loeschvorgaenge.json',
+  )
+}
+
 function exportSearchCsv() {
   const targets = selectedIds.value.length
     ? searchItems.value.filter((item) => selectedSet.value.has(item.id))
@@ -199,6 +222,30 @@ function exportSearchCsv() {
       item.id,
       item.can_delete ? 'Ja' : 'Nein',
     ]),
+  )
+}
+
+function exportSearchJson() {
+  const targets = selectedIds.value.length
+    ? searchItems.value.filter((item) => selectedSet.value.has(item.id))
+    : searchItems.value
+  if (!targets.length) return
+  saveBlob(
+    new Blob(
+      [
+        JSON.stringify(
+          {
+            exported_at: new Date().toISOString(),
+            count: targets.length,
+            items: targets,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+    'luminovia-loeschkandidaten.json',
   )
 }
 
@@ -260,6 +307,10 @@ function done() {
   const finished = removing.value
   if (finished) {
     selectedIds.value = selectedIds.value.filter((id) => id !== finished.id)
+    searchPages.value = searchPages.value.map((snapshot) => ({
+      ...snapshot,
+      items: snapshot.items.filter((item) => item.id !== finished.id),
+    }))
   }
   if (queue.value.length) {
     deletedInQueue++
@@ -275,7 +326,6 @@ function done() {
     return
   }
   removing.value = undefined
-  clearSearch()
   void refresh()
 }
 function onDialogOpen(value: boolean) {
@@ -375,6 +425,9 @@ onUnmounted(() => {
           <div class="flex flex-wrap gap-2">
             <ExportButton format="csv" :disabled="!filteredLog.length" @click="exportLogCsv">
               CSV exportieren
+            </ExportButton>
+            <ExportButton format="json" :disabled="!filteredLog.length" @click="exportLogJson">
+              JSON exportieren
             </ExportButton>
             <Button variant="outline" shape="pill" :disabled="refreshBusy" @click="refresh"
               >Aktualisieren</Button
@@ -476,7 +529,15 @@ onUnmounted(() => {
                 :disabled="searchBusy"
                 @click="exportSearchCsv"
               >
-                CSV exportieren
+                CSV exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
+              </ExportButton>
+              <ExportButton
+                v-if="searchItems.length"
+                format="json"
+                :disabled="searchBusy"
+                @click="exportSearchJson"
+              >
+                JSON exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
               </ExportButton>
               <template v-if="searchPages.length > 1">
                 <Button

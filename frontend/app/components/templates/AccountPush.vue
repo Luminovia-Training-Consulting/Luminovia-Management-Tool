@@ -31,19 +31,26 @@ async function request(action: 'load' | 'subscribe' | Device) {
       message.value = 'Geräteeinstellung bestätigt.'
     }
   } catch (error) {
-    message.value =
-      error instanceof Error && error.message === 'cleanup'
-        ? 'Gerät entfernt. Bitte lösche die lokale Berechtigung in den Browsereinstellungen.'
-        : 'Einstellung nicht bestätigt. Bitte prüfe die Browserberechtigung und Verbindung.'
+    if (!ctx.signal.aborted) {
+      message.value =
+        error instanceof Error && error.message === 'cleanup'
+          ? 'Gerät entfernt. Bitte lösche die lokale Berechtigung in den Browsereinstellungen.'
+          : 'Einstellung nicht bestätigt. Bitte prüfe die Browserberechtigung und Verbindung.'
+    }
   } finally {
     try {
-      state.value = await readDevices(ctx)
+      const next = await readDevices(ctx)
+      if (!ctx.signal.aborted) state.value = next
     } catch {
-      state.value = undefined
-      message.value = 'Geräte konnten nicht geladen werden.'
+      if (!ctx.signal.aborted) {
+        state.value = undefined
+        message.value = 'Geräte konnten nicht geladen werden.'
+      }
     }
-    capability.value = pushCapability()
-    busy.value = false
+    if (!ctx.signal.aborted) {
+      capability.value = pushCapability()
+      busy.value = false
+    }
   }
 }
 onMounted(() => {
@@ -80,7 +87,7 @@ onMounted(() => {
       </p>
       <p v-else-if="capability !== 'ready'">Dieser Browser unterstützt keine Push-Benachrichtigungen.</p>
       <form v-else class="grid gap-2" @submit.prevent="request('subscribe')">
-        <label class="grid gap-1"
+        <label class="grid gap-1 text-sm font-medium"
           >Gerätename (optional)<Input
             v-model="label"
             maxlength="80"

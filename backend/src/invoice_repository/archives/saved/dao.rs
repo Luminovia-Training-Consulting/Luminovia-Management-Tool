@@ -1,6 +1,6 @@
 //! Queries for saved archives. All operations use the caller's connection.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement};
 use sqlx::PgConnection;
 pub(super) type Summary = (String, String, String, String);
 
@@ -16,13 +16,15 @@ pub(super) async fn remove(db: &mut PgConnection, id: &str) -> Result<u64, sqlx:
         .rows_affected())
 }
 
-pub(super) async fn counts(db: &mut PgConnection) -> Result<Vec<String>, sqlx::Error> {
+pub(super) async fn counts(db: &mut PgConnection) -> Result<Vec<(String, i64)>, sqlx::Error> {
     let (sql, args) = statement(
         Query::select()
             .expr(text("archive_id"))
-            .from(("private", "archives_entries")),
+            .expr(Func::count(Expr::col("archive_id")).cast_as("bigint"))
+            .from(("private", "archives_entries"))
+            .group_by_col("archive_id"),
     );
-    sqlx::query_scalar_with(sql, args).fetch_all(db).await
+    sqlx::query_as_with(sql, args).fetch_all(db).await
 }
 
 pub(super) async fn list(db: &mut PgConnection) -> Result<Vec<Summary>, sqlx::Error> {
@@ -39,6 +41,7 @@ fn list_query() -> SelectStatement {
         .from(("private", "archives_owned"))
         .order_by(("archives_owned", "imported_at"), Order::Desc)
         .order_by(("archives_owned", "id"), Order::Asc)
+        .limit(200)
         .to_owned()
 }
 

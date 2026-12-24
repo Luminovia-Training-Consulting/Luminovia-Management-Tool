@@ -22,7 +22,7 @@ import {
 } from '~/lib/company-contracts'
 import type { CompanyContext } from '~/lib/company-directory'
 import { downloadCsv } from '~/lib/csv-export'
-import { downloadContract } from '~/lib/document-download'
+import { downloadContract, saveBlob } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { formatDateDe } from '~/lib/format-cache'
 const props = defineProps<{
@@ -32,8 +32,16 @@ const props = defineProps<{
   autoOpen?: boolean
 }>()
 const config = useRuntimeConfig().public
-const controller = new AbortController()
-const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
+let controller = new AbortController()
+let ctx: CompanyContext = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
+watch(
+  () => props.ctx,
+  (nextCtx) => {
+    controller.abort()
+    controller = new AbortController()
+    ctx = { ...nextCtx, signal: AbortSignal.any([controller.signal, nextCtx.signal]) }
+  },
+)
 onScopeDispose(() => controller.abort())
 const open = ref(false)
 const loaded = ref(false)
@@ -49,6 +57,7 @@ const expiry = ref('')
 const search = ref('')
 const statusFilter = ref<'all' | 'active' | 'expired' | 'pending'>('all')
 const selectedIds = shallowRef<string[]>([])
+const lastSelectedId = ref('')
 const bulkDialog = ref<'approve' | 'revoke' | null>(null)
 const bulkExpiry = ref('')
 
@@ -76,6 +85,14 @@ const filteredRows = computed(() => {
   })
 })
 
+const hasActiveFilters = computed(() => Boolean(search.value.trim()) || statusFilter.value !== 'all')
+
+function resetFilters() {
+  search.value = ''
+  statusFilter.value = 'all'
+  lastSelectedId.value = ''
+}
+
 watch([search, statusFilter], () => {
   const allowed = new Set(filteredRows.value.map((row) => row.id))
   const pruned = selectedIds.value.filter((id) => allowed.has(id))
@@ -88,7 +105,32 @@ function onStatusFilterChange(value: unknown) {
   }
 }
 
+let lastClickShift = false
+function onCheckboxPointer(event: MouseEvent) {
+  lastClickShift = event.shiftKey
+}
+
 function toggleSelect(id: string, checked: boolean) {
+  if (lastClickShift && lastSelectedId.value && lastSelectedId.value !== id) {
+    lastClickShift = false
+    const ids = filteredRows.value.map((row) => row.id)
+    const from = ids.indexOf(lastSelectedId.value)
+    const to = ids.indexOf(id)
+    if (from >= 0 && to >= 0) {
+      const [start, end] = from < to ? [from, to] : [to, from]
+      const range = ids.slice(start, end + 1)
+      const next = new Set(selectedIds.value)
+      for (const item of range) {
+        if (checked) next.add(item)
+        else next.delete(item)
+      }
+      selectedIds.value = [...next]
+      lastSelectedId.value = id
+      return
+    }
+  }
+  lastClickShift = false
+  lastSelectedId.value = id
   if (checked) {
     if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
   } else {
@@ -102,6 +144,7 @@ function selectAllVisible() {
 
 function clearSelection() {
   selectedIds.value = []
+  lastSelectedId.value = ''
 }
 
 function openBulkDialog(mode: 'approve' | 'revoke') {
@@ -115,13 +158,23 @@ function runBulkDecision() {
   if (!mode || !review.value || !selectedIds.value.length) return
   const approved = mode === 'approve'
   const idSet = new Set(selectedIds.value)
-  const targets = filteredRows.value.filter((row) => idSet.has(row.id))
-  if (!targets.length) return
+  const selectedRows = filteredRows.value.filter((row) => idSet.has(row.id))
+  if (!selectedRows.length) return
   const until = approved ? bulkExpiry.value : ''
+  const eligible = selectedRows.filter((row) =>
+    approved ? !row.approved || (row.valid_until ?? '') !== until : row.approved,
+  )
+  const skipped = selectedRows.length - eligible.length
+  if (!eligible.length) {
+    notice.value = approved
+      ? `${skipped} Vertrag/Verträge waren bereits entsprechend freigegeben.`
+      : `${skipped} Vertrag/Verträge waren bereits nicht freigegeben.`
+    return
+  }
   void run(async () => {
     let ok = 0
     let failedCount = 0
-    for (const item of targets) {
+    for (const item of eligible) {
       if (ctx.signal.aborted) return
       try {
         await reviewContract(ctx, props.company, item, approved, until)
@@ -136,7 +189,10 @@ function runBulkDecision() {
       error.value = `${failedCount} Vertrag/Verträge konnten nicht aktualisiert werden.`
     }
     if (ok) {
-      notice.value = approved ? `${ok} Vertrag/Verträge freigegeben.` : `${ok} Freigabe(n) aufgehoben.`
+      const base = approved ? `${ok} Vertrag/Verträge freigegeben` : `${ok} Freigabe(n) aufgehoben`
+      notice.value = skipped ? `${base}, ${skipped} übersprungen.` : `${base}.`
+    } else if (skipped) {
+      notice.value = `${skipped} Vertrag/Verträge übersprungen.`
     }
   })
 }
@@ -255,6 +311,37 @@ function exportContractsCsv() {
     ]),
   )
 }
+function exportContractsJson() {
+  const idSet = new Set(selectedIds.value)
+  const targets = selectedIds.value.length
+    ? filteredRows.value.filter((row) => idSet.has(row.id))
+    : filteredRows.value
+  if (!targets.length) return
+  saveBlob(
+    new Blob(
+      [
+        JSON.stringify(
+          {
+            company_id: props.company.id,
+            company_name: props.company.name,
+            exported_at: new Date().toISOString(),
+            count: targets.length,
+            contracts: targets,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+    `rahmenvertraege-${
+      props.company.name
+        .toLocaleLowerCase('de')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'unternehmen'
+    }.json`,
+  )
+}
 onMounted(() => {
   if (props.autoOpen && !open.value) {
     open.value = true
@@ -283,7 +370,18 @@ onMounted(() => {
         @click="exportContractsCsv"
       >
         <Download class="size-4" aria-hidden="true" />
-        CSV exportieren
+        CSV exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
+      </Button>
+      <Button
+        v-if="open && filteredRows.length"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="exportContractsJson"
+      >
+        <Download class="size-4" aria-hidden="true" />
+        JSON exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
       </Button>
     </div>
     <div v-else class="flex flex-wrap items-center justify-between gap-2">
@@ -298,7 +396,18 @@ onMounted(() => {
           @click="exportContractsCsv"
         >
           <Download class="size-4" aria-hidden="true" />
-          CSV exportieren
+          CSV exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
+        </Button>
+        <Button
+          v-if="open && filteredRows.length"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="busy"
+          @click="exportContractsJson"
+        >
+          <Download class="size-4" aria-hidden="true" />
+          JSON exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
         </Button>
         <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="run(() => load(true))">
           Liste aktualisieren
@@ -325,6 +434,16 @@ onMounted(() => {
             :disabled="busy"
             @update:model-value="onStatusFilterChange"
           />
+          <Button
+            v-if="hasActiveFilters"
+            size="sm"
+            variant="ghost"
+            shape="pill"
+            :disabled="busy"
+            @click="resetFilters"
+          >
+            Filter zurücksetzen
+          </Button>
         </div>
         <div
           v-if="review && !company.archived_at && filteredRows.length"
@@ -389,6 +508,7 @@ onMounted(() => {
               :disabled="busy"
               :aria-label="'Vertrag auswählen: ' + row.file_name"
               class="shrink-0"
+              @click.capture="onCheckboxPointer"
               @update:model-value="toggleSelect(row.id, Boolean($event))"
             />
             <Button

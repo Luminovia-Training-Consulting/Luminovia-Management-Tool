@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { featureAccent } from '~/lib/feature-accents'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import CourseDeliveryFacts from '~/components/molecules/CourseDeliveryFacts.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseDeliveryForm from '~/components/organisms/CourseDeliveryForm.vue'
-import CourseVenueForm from '~/components/organisms/CourseVenueForm.vue'
+const CourseVenueForm = defineAsyncComponent(() => import('~/components/organisms/CourseVenueForm.vue'))
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { dateTimeRange } from '../../../shared/courses/dates'

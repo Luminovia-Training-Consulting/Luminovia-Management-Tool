@@ -695,3 +695,16 @@ export type DeleteChatArchiveInput = {
   p_room_id: string
   p_archive_id: string
 }
+
+export type ReadChatArchiveInput = {
+  p_room_id: string
+  p_archive_id: string
+  p_before_position: number | null
+}
+
+export type ImportChatArchiveInput = {
+  p_room_id: string
+  p_archive: JsonValue
+  p_request_id: string
+  p_apply: boolean
+}

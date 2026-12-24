@@ -19,6 +19,8 @@ const shapes = {
       job_id: z.uuid(),
       title: z.string().nullable().optional(),
       course_run_id: z.uuid().nullable().optional(),
+      organisation_id: z.uuid().nullish(),
+      organisation_name: z.string().nullish(),
     }),
   }),
 }
@@ -224,7 +226,10 @@ export async function assignmentRows(
   const ids = [
     ...new Set(
       rows.flatMap((row) =>
-        row.job && (!row.title || row.title === FALLBACK_ASSIGNMENT_TITLE) ? [row.job] : [],
+        row.job &&
+        (!row.title || row.title === FALLBACK_ASSIGNMENT_TITLE || (row.customer === undefined && !row.run))
+          ? [row.job]
+          : [],
       ),
     ),
   ]
@@ -248,14 +253,15 @@ export async function assignmentRows(
   }
   return rows.map((row) => {
     const job = row.job && jobs.get(row.job)
-    return job
-      ? {
-          ...row,
-          title: job.title || row.title,
-          run: job.course_run_id ?? row.run,
-          ...(job.organisation_id || job.organisation_name ? { customer: true } : {}),
-        }
-      : row
+    if (!job) return row
+    const orgName = job.organisation_name?.trim()
+    return {
+      ...row,
+      title: job.title || row.title,
+      run: job.course_run_id ?? row.run,
+      ...(orgName ? { context: orgName } : {}),
+      ...(job.organisation_id || orgName ? { customer: true } : {}),
+    }
   })
 }
 
@@ -368,6 +374,12 @@ export async function windowRows(
               title: item.job_claims.title?.trim() || FALLBACK_ASSIGNMENT_TITLE,
               job: item.job_claims.job_id,
               ...(item.job_claims.course_run_id ? { run: item.job_claims.course_run_id } : {}),
+              ...(item.job_claims.organisation_name?.trim()
+                ? { context: item.job_claims.organisation_name.trim() }
+                : {}),
+              ...(item.job_claims.organisation_id || item.job_claims.organisation_name?.trim()
+                ? { customer: true }
+                : {}),
               description: '',
             }),
       })

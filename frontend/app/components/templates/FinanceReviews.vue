@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import FinanceReviewDecisionForm from '~/components/organisms/FinanceReviewDecisionForm.vue'
-import FinanceReviewQueue from '~/components/organisms/FinanceReviewQueue.vue'
+const FinanceReviewDecisionForm = defineAsyncComponent(
+  () => import('~/components/organisms/FinanceReviewDecisionForm.vue'),
+)
+const FinanceReviewQueue = defineAsyncComponent(() => import('~/components/organisms/FinanceReviewQueue.vue'))
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'

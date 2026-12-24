@@ -49,20 +49,25 @@ pub(super) async fn read(db: &mut PgConnection, p: Query) -> Result<Value> {
     )?;
     let mut sum = 0_i64;
     let mut count = 0_i64;
-    let mut rating = Value::Null;
+    let mut own_ids = Vec::new();
+    let mut own_meta = Vec::new();
     for row in &scores {
         let score = row.try_get::<i32, _>("score")?;
         if flag(row, "mine")? && Some(text(row, "run_id")?) == course.as_deref() {
-            let comment = wire_read_dao::own_comment(db, text(row, "id")?)
-                .await?
-                .ok_or(STALE)?;
-            rating =
-                json!({"score":score,"comment":comment,"version":row.try_get::<i32,_>("version")?});
+            let row_id = text(row, "id")?;
+            own_ids.push(row_id);
+            own_meta.push((score, row.try_get::<i32, _>("version")?));
         }
         if flag(row, "available_via_dispatch")? || flag(row, "premium")? {
             sum += i64::from(score);
             count += 1;
         }
+    }
+    let mut comments_by_id = wire_read_dao::own_comments(db, &own_ids).await?;
+    let mut rating = Value::Null;
+    for (row_id, (score, version)) in own_ids.into_iter().zip(own_meta) {
+        let comment = comments_by_id.remove(row_id).ok_or(STALE)?;
+        rating = json!({"score":score,"comment":comment,"version":version});
     }
     let avg = (count > 0).then(|| ((sum * 100 + count / 2) / count) as f64 / 100.0);
     let rows = operations_dao::ratings(db, &class, after.as_deref()).await?;

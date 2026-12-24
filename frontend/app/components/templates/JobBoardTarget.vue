@@ -8,16 +8,16 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { boardTarget, decideWithdrawal, type WithdrawalCase } from '~/lib/job-board'
 import { jobId } from '~/lib/jobs'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidateDomainCache } from '~/lib/query-cache'
 const JobStaffing = defineAsyncComponent(() => import('~/components/templates/JobStaffing.vue'))
 const JobPublication = defineAsyncComponent(() => import('~/components/templates/JobPublication.vue'))
 const JobRequirements = defineAsyncComponent(() => import('~/components/templates/JobRequirements.vue'))
 const JobBriefing = defineAsyncComponent(() => import('~/components/templates/JobBriefing.vue'))
+const JobWithdrawals = defineAsyncComponent(() => import('~/components/organisms/JobWithdrawals.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
 import JobOverview from '~/components/organisms/JobOverview.vue'
-import JobWithdrawals from '~/components/organisms/JobWithdrawals.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -61,15 +61,13 @@ function close() {
   if (!busy.value) open.value = false
 }
 function changed(job: string) {
-  invalidateQueryCache('agenda')
-  invalidateQueryCache('course-')
+  invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
   if (job !== id.value) void router.push({ path: '/job-board', query: { job } })
   else retry.value++
 }
 function onDeleted() {
   deletionOpen.value = false
-  invalidateQueryCache('agenda')
-  invalidateQueryCache('course-')
+  invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
   void router.push('/job-board')
 }
 function decide(item: WithdrawalCase, approve: boolean, reason: string) {
@@ -79,8 +77,7 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
       decideWithdrawal(current.ctx, item, approve, reason, key([item.id, approve, reason.trim()])),
     () => {
       saved.value = approve ? 'Rückgabe genehmigt.' : 'Rückgabe abgelehnt.'
-      invalidateQueryCache('agenda')
-      invalidateQueryCache('course-')
+      invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
       retry.value++
     },
   )

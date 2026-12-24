@@ -1,12 +1,21 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
+import ExportButton from '~/components/atoms/ExportButton.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import AssignmentSelectorBar from '~/components/molecules/AssignmentSelectorBar.vue'
 import AssignmentStatusHeader from '~/components/molecules/AssignmentStatusHeader.vue'
-import CourseAssignmentEditor from '~/components/organisms/CourseAssignmentEditor.vue'
-import CourseAssignmentDetail from '~/components/templates/CourseAssignmentDetail.vue'
+const CourseAssignmentEditor = defineAsyncComponent(
+  () => import('~/components/organisms/CourseAssignmentEditor.vue'),
+)
+const CourseAssignmentDetail = defineAsyncComponent(
+  () => import('~/components/templates/CourseAssignmentDetail.vue'),
+)
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Select from '~/components/ui/Select.vue'
 import { useCourseAssignments } from '~/composables/courses/useCourseAssignments'
+import { courseTime } from '~/lib/course-library'
+import { downloadCsv } from '~/lib/csv-export'
 import type { CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
 
 const props = withDefaults(
@@ -51,6 +60,31 @@ const {
   disabled: computed(() => Boolean(props.disabled)),
   eager: computed(() => props.eager),
 })
+
+const search = ref('')
+const statusFilter = ref<'all' | 'published' | 'draft'>('all')
+const filteredAssignments = computed(() => {
+  const list = projection.value?.assignments ?? []
+  const term = search.value.trim().toLocaleLowerCase('de')
+  return list.filter((item) => {
+    if (statusFilter.value === 'published' && item.published_version === null) return false
+    if (statusFilter.value === 'draft' && item.published_version !== null) return false
+    return !term || item.title.toLocaleLowerCase('de').includes(term)
+  })
+})
+function exportAssignmentsCsv() {
+  if (!filteredAssignments.value.length) return
+  downloadCsv(
+    `luminovia-aufgaben-${props.room.id.slice(0, 8)}.csv`,
+    ['Titel', 'Frist', 'Status', 'Version'],
+    filteredAssignments.value.map((item) => [
+      item.title,
+      courseTime(item.due_at, effectiveZone.value),
+      item.published_version !== null ? 'Veröffentlicht' : 'Entwurf',
+      item.published_version ?? '',
+    ]),
+  )
+}
 </script>
 
 <template>
@@ -77,8 +111,22 @@ const {
       @show-all="chooseAssignment('')"
     />
     <template v-if="projection">
+      <div
+        v-if="projection.assignments.length"
+        class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center"
+      >
+        <SearchField v-model="search" label="Aufgaben durchsuchen" placeholder="Aufgabentitel suchen" />
+        <Select v-model="statusFilter" aria-label="Aufgabenstatus filtern">
+          <option value="all">Alle ({{ projection.assignments.length }})</option>
+          <option value="published">Veröffentlicht</option>
+          <option value="draft">Entwurf</option>
+        </Select>
+        <ExportButton format="csv" :disabled="!filteredAssignments.length" @click="exportAssignmentsCsv">
+          CSV
+        </ExportButton>
+      </div>
       <AssignmentSelectorBar
-        :assignments="projection.assignments"
+        :assignments="filteredAssignments"
         :selected="selected"
         :creating="creating"
         :can-manage="canManage"

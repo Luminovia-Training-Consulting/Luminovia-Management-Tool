@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
-import { FilePlus2, Plus } from 'lucide-vue-next'
+import { FilePlus2, Plus, Printer } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceLedgerRow from '~/components/molecules/FinanceLedgerRow.vue'
@@ -43,14 +44,29 @@ const {
   selectAllLoaded,
   clearSelection,
   exportSelection,
+  exportDatev,
   pdf,
 } = useFinanceLedger(props)
+
+function printSummary() {
+  window.print()
+}
 </script>
 <template>
   <section class="space-y-4" :aria-label="exportsOnly ? 'Rechnungen exportieren' : 'Rechnungsbuch'">
-    <h3 class="font-display text-lg font-semibold tracking-tight">
-      {{ exportsOnly ? 'Rechnungen exportieren' : 'Rechnungsbuch' }}
-    </h3>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-display text-lg font-semibold tracking-tight">
+        {{ exportsOnly ? 'Rechnungen exportieren' : 'Rechnungsbuch' }}
+      </h3>
+      <div class="flex flex-wrap items-center gap-2 print:hidden">
+        <ExportButton format="csv" :disabled="busy || !filteredRows.length" @click="exportDatev">
+          DATEV CSV
+        </ExportButton>
+        <Button type="button" variant="outline" size="sm" shape="pill" @click="printSummary">
+          <Printer aria-hidden="true" />Drucken
+        </Button>
+      </div>
+    </div>
     <AsyncState v-if="linked && busy" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="load()" />
     <template v-else>

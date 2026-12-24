@@ -79,3 +79,125 @@ export function downloadAccounting(snapshot: AccountingExport, format: 'json' | 
     `luminovia-accounting-${validated.id}.${format}`,
   )
 }
+
+export interface DatevEntry {
+  amount: string | number
+  debitCredit?: 'S' | 'H'
+  currency?: string
+  documentDate: string
+  reference?: string
+  bookingText: string
+  account?: string
+  contraAccount?: string
+}
+
+export interface DatevMeta {
+  consultantNumber?: string
+  clientNumber?: string
+  fiscalYearStart?: string
+  periodStart?: string
+  periodEnd?: string
+  description?: string
+}
+
+function datevAmount(value: string | number): string {
+  const num = typeof value === 'number' ? value : Number(String(value).replace(',', '.'))
+  if (!Number.isFinite(num)) return '0,00'
+  return Math.abs(num).toFixed(2).replace('.', ',')
+}
+
+function datevDayMonth(isoDate: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate.trim())
+  return m ? `${m[3]}${m[2]}` : ''
+}
+
+function datevCompactDate(isoDate: string | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((isoDate ?? '').trim())
+  return m ? `${m[1]}${m[2]}${m[3]}` : ''
+}
+
+function datevCell(value: string | number | undefined): string {
+  const text = String(value ?? '').replace(/[\r\n]+/g, ' ')
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
+  if (/[;"\n\r]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`
+  return safe
+}
+
+/** Build a DATEV Buchungsstapel EXTF CSV (UTF-8 BOM, `;` delimiter, German decimal comma). */
+export function datevCsv(rows: readonly DatevEntry[], meta: DatevMeta = {}): string {
+  const now = new Date()
+  const stamp = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}000000000`
+  const fyStart = datevCompactDate(meta.fiscalYearStart) || `${now.getUTCFullYear()}0101`
+  const pStart = datevCompactDate(meta.periodStart) || fyStart
+  const pEnd = datevCompactDate(meta.periodEnd) || `${now.getUTCFullYear()}1231`
+  const headerMeta = [
+    'EXTF',
+    700,
+    21,
+    'Buchungsstapel',
+    12,
+    stamp,
+    '',
+    'RE',
+    '',
+    '',
+    meta.consultantNumber ?? '',
+    meta.clientNumber ?? '',
+    fyStart,
+    4,
+    pStart,
+    pEnd,
+    meta.description ?? 'Luminovia Export',
+    '',
+    1,
+    0,
+    0,
+    'EUR',
+  ]
+  const columns = [
+    'Umsatz (ohne Soll/Haben-Kz)',
+    'Soll/Haben-Kennzeichen',
+    'WKZ Umsatz',
+    'Kurs',
+    'Basis-Umsatz',
+    'WKZ Basis-Umsatz',
+    'Konto',
+    'Gegenkonto (ohne BU-Schlüssel)',
+    'BU-Schlüssel',
+    'Belegdatum',
+    'Belegfeld 1',
+    'Belegfeld 2',
+    'Skonto',
+    'Buchungstext',
+  ]
+  const lines = [
+    headerMeta.map(datevCell).join(';'),
+    columns.map(datevCell).join(';'),
+    ...rows.map((row) =>
+      [
+        datevAmount(row.amount),
+        row.debitCredit ?? 'S',
+        (row.currency || 'EUR').toUpperCase(),
+        '',
+        '',
+        '',
+        row.account ?? '8400',
+        row.contraAccount ?? '10000',
+        '',
+        datevDayMonth(row.documentDate),
+        (row.reference ?? '').slice(0, 36),
+        '',
+        '',
+        row.bookingText.slice(0, 60),
+      ]
+        .map(datevCell)
+        .join(';'),
+    ),
+  ]
+  return `\uFEFF${lines.join('\r\n')}\r\n`
+}
+
+export function downloadDatevCsv(filename: string, rows: readonly DatevEntry[], meta: DatevMeta = {}) {
+  const safeName = filename.endsWith('.csv') ? filename : `${filename}.csv`
+  saveBlob(new Blob([datevCsv(rows, meta)], { type: 'text/csv;charset=utf-8' }), safeName)
+}

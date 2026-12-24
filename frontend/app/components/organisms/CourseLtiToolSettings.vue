@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Check, Copy } from 'lucide-vue-next'
-import { reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
 import KeyValue from '~/components/atoms/KeyValue.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import StatusNotice from '~/components/atoms/StatusNotice.vue'
-import LtiToolForm from '~/components/organisms/LtiToolForm.vue'
+const LtiToolForm = defineAsyncComponent(() => import('~/components/organisms/LtiToolForm.vue'))
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -14,6 +16,8 @@ import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
 import Label from '~/components/ui/Label.vue'
 import Textarea from '~/components/ui/Textarea.vue'
+import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import type {
   LtiAgsGradeLineItem,
@@ -22,6 +26,11 @@ import type {
   XapiDeliveryMonitor,
   XapiStatementsResult,
 } from '~/lib/lti'
+
+function toLocalDatetimeInput(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 
 const manageOpen = defineModel<boolean>('manageOpen', { required: true })
 
@@ -35,6 +44,7 @@ const props = defineProps<{
   formError: string
   platformConfig?: { issuer: string; oidcUrl: string; jwksUrl: string }
   gradesByTool?: Record<string, LtiAgsGradeLineItem[] | undefined>
+  gradesHasMore?: Record<string, boolean | undefined>
   gradesLoading?: Record<string, boolean | undefined>
   xapiMonitor?: XapiDeliveryMonitor | null
   xapiMonitorLoading?: boolean
@@ -63,9 +73,133 @@ const jwkDrafts = reactive<Record<string, string>>({})
 const nrpsDrafts = reactive<Record<string, boolean>>({})
 const deepLinkDrafts = reactive<Record<string, string>>({})
 const localErrors = reactive<Record<string, string>>({})
-const xapiFrom = ref(new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 16))
-const xapiUntil = ref(new Date().toISOString().slice(0, 16))
+const xapiFrom = ref(toLocalDatetimeInput(new Date(Date.now() - 7 * 86_400_000)))
+const xapiUntil = ref(toLocalDatetimeInput(new Date()))
 const xapiError = ref('')
+const xapiFilter = ref('')
+
+const xapiPresets = [
+  { label: '24 Std.', hours: 24 },
+  { label: '7 Tage', hours: 24 * 7 },
+  { label: '30 Tage', hours: 24 * 30 },
+] as const
+
+function applyXapiPreset(hours: number) {
+  const now = new Date()
+  xapiUntil.value = toLocalDatetimeInput(now)
+  xapiFrom.value = toLocalDatetimeInput(new Date(now.getTime() - hours * 3_600_000))
+  xapiError.value = ''
+}
+
+function statementText(statement: unknown): {
+  id: string
+  timestamp: string
+  actor: string
+  verb: string
+  object: string
+} {
+  if (!statement || typeof statement !== 'object') {
+    return { id: '', timestamp: '', actor: '', verb: '', object: '' }
+  }
+  const s = statement as Record<string, unknown>
+  const actorObj = s.actor && typeof s.actor === 'object' ? (s.actor as Record<string, unknown>) : null
+  const verbObj = s.verb && typeof s.verb === 'object' ? (s.verb as Record<string, unknown>) : null
+  const verbDisplay =
+    verbObj?.display && typeof verbObj.display === 'object'
+      ? (verbObj.display as Record<string, unknown>)
+      : null
+  const obj = s.object && typeof s.object === 'object' ? (s.object as Record<string, unknown>) : null
+  const def =
+    obj?.definition && typeof obj.definition === 'object' ? (obj.definition as Record<string, unknown>) : null
+  const defName = def?.name && typeof def.name === 'object' ? (def.name as Record<string, unknown>) : null
+  const actor = String(
+    actorObj?.name ??
+      actorObj?.mbox ??
+      (actorObj?.account && typeof actorObj.account === 'object'
+        ? (actorObj.account as Record<string, unknown>).name
+        : '') ??
+      '',
+  )
+  const verb = String(verbDisplay?.de ?? verbDisplay?.en ?? verbDisplay?.['en-US'] ?? verbObj?.id ?? '')
+  const objectLabel = String(defName?.de ?? defName?.en ?? defName?.['en-US'] ?? obj?.id ?? '')
+  return {
+    id: typeof s.id === 'string' ? s.id : '',
+    timestamp: typeof s.timestamp === 'string' ? s.timestamp : '',
+    actor,
+    verb,
+    object: objectLabel,
+  }
+}
+
+const filteredXapiStatements = computed(() => {
+  const list = props.xapiStatements?.statements ?? []
+  const term = xapiFilter.value.trim().toLocaleLowerCase('de')
+  if (!term) return list
+  return list.filter((item) => {
+    const meta = statementText(item)
+    return [meta.actor, meta.verb, meta.object, meta.id].some((field) =>
+      field.toLocaleLowerCase('de').includes(term),
+    )
+  })
+})
+
+const filteredXapiPreview = computed<XapiStatementsResult | undefined>(() => {
+  if (!props.xapiStatements) return undefined
+  return {
+    ...props.xapiStatements,
+    statements: filteredXapiStatements.value,
+  }
+})
+
+function exportXapiJson() {
+  if (!filteredXapiPreview.value) return
+  saveBlob(
+    new Blob([JSON.stringify(filteredXapiPreview.value, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    }),
+    'luminovia-xapi-statements.json',
+  )
+}
+
+function exportXapiCsv() {
+  if (!filteredXapiStatements.value.length) return
+  downloadCsv(
+    'luminovia-xapi-statements.csv',
+    ['ID', 'Zeitstempel', 'Akteur', 'Verb', 'Objekt'],
+    filteredXapiStatements.value.map((item) => {
+      const meta = statementText(item)
+      return [meta.id, meta.timestamp, meta.actor, meta.verb, meta.object]
+    }),
+  )
+}
+
+function exportAgsCsv(tool: LtiTool) {
+  const items = props.gradesByTool?.[tool.id] ?? []
+  if (!items.length) return
+  const rows: (string | number | null)[][] = []
+  for (const item of items) {
+    if (!item.results.length) {
+      rows.push([item.label, item.maximum, item.graded, '', '', '', ''])
+      continue
+    }
+    for (const res of item.results) {
+      rows.push([
+        item.label,
+        item.maximum,
+        item.graded,
+        res.name,
+        res.score,
+        res.grading_progress,
+        res.comment,
+      ])
+    }
+  }
+  downloadCsv(
+    `luminovia-ags-${tool.id.slice(0, 8)}.csv`,
+    ['Eintrag', 'Maximalpunkte', 'Bewertet', 'Teilnehmende:r', 'Punkte', 'Fortschritt', 'Kommentar'],
+    rows,
+  )
+}
 
 watch(
   () => props.tools,
@@ -397,7 +531,7 @@ function submitXapiWindow() {
                     {{ gradesLoading?.[tool.id] ? 'Lädt …' : 'Bewertungen laden' }}
                   </Button>
                   <Button
-                    v-if="gradesByTool?.[tool.id]?.length"
+                    v-if="gradesHasMore?.[tool.id] && gradesByTool?.[tool.id]?.length"
                     type="button"
                     size="sm"
                     variant="ghost"
@@ -412,6 +546,13 @@ function submitXapiWindow() {
                   >
                     Weitere laden
                   </Button>
+                  <ExportButton
+                    v-if="gradesByTool?.[tool.id]?.length"
+                    format="csv"
+                    @click="exportAgsCsv(tool)"
+                  >
+                    CSV
+                  </ExportButton>
                 </div>
               </div>
               <p
@@ -481,10 +622,22 @@ function submitXapiWindow() {
           <KeyValue label="Fehler" :value="xapiMonitor.failure || 'Keiner'" />
         </dl>
 
-        <form
-          class="grid gap-2 border-t border-hairline pt-3 sm:grid-cols-3 sm:items-end"
-          @submit.prevent="submitXapiWindow"
-        >
+        <div class="flex flex-wrap items-center gap-1.5 border-t border-hairline pt-3">
+          <span class="text-xs text-muted-foreground">Zeitraum:</span>
+          <Button
+            v-for="preset in xapiPresets"
+            :key="preset.label"
+            type="button"
+            size="sm"
+            variant="outline"
+            shape="pill"
+            class="h-7 px-2.5 text-xs"
+            @click="applyXapiPreset(preset.hours)"
+          >
+            {{ preset.label }}
+          </Button>
+        </div>
+        <form class="grid gap-2 sm:grid-cols-3 sm:items-end" @submit.prevent="submitXapiWindow">
           <div class="grid gap-1">
             <Label for="xapi-from">Von (lokale Zeit)</Label>
             <Input id="xapi-from" v-model="xapiFrom" type="datetime-local" required />
@@ -498,11 +651,27 @@ function submitXapiWindow() {
           </Button>
         </form>
         <StatusNotice v-if="xapiError" tone="destructive" role="alert">{{ xapiError }}</StatusNotice>
-        <JsonPreview
-          v-if="xapiStatements"
-          :label="`xAPI ${xapiStatements.xapi_version} (${xapiStatements.statements.length} Statements)`"
-          :value="xapiStatements"
-        />
+        <template v-if="xapiStatements && filteredXapiPreview">
+          <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+            <SearchField
+              v-model="xapiFilter"
+              label="xAPI-Statements filtern"
+              placeholder="Akteur, Verb, Objekt oder ID"
+            />
+            <div class="flex flex-wrap gap-2">
+              <ExportButton format="csv" :disabled="!filteredXapiStatements.length" @click="exportXapiCsv">
+                CSV
+              </ExportButton>
+              <ExportButton format="json" :disabled="!filteredXapiStatements.length" @click="exportXapiJson">
+                JSON
+              </ExportButton>
+            </div>
+          </div>
+          <JsonPreview
+            :label="`xAPI ${filteredXapiPreview.xapi_version} (${filteredXapiPreview.statements.length} von ${xapiStatements.statements.length} Statements)`"
+            :value="filteredXapiPreview"
+          />
+        </template>
       </Card>
     </div>
   </Disclosure>

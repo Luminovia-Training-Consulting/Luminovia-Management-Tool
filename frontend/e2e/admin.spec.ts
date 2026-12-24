@@ -92,7 +92,7 @@ test('role-limited administration hub, audit filters, mail diagnostics and LMS r
   await expect.poll(() => searches.at(-1)).toBe('Testkonto')
   await page.goto('/admin/mail')
   await expect(page.getByText(/Relay konfiguriert/)).toBeVisible()
-  await page.getByRole('button', { name: 'Verbindung prüfen' }).first().click()
+  await page.getByRole('button', { name: 'Sofort prüfen' }).first().click()
   await page.getByRole('button', { name: 'Abbrechen' }).click()
   await page.goto('/admin/platform/lms')
   await page.getByRole('button', { name: 'LMS deaktivieren' }).click()

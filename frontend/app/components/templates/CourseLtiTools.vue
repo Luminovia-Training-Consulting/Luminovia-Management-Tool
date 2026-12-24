@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
 import StatusNotice from '~/components/atoms/StatusNotice.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseLtiLaunchList from '~/components/organisms/CourseLtiLaunchList.vue'
-import CourseLtiToolSettings from '~/components/organisms/CourseLtiToolSettings.vue'
+const CourseLtiToolSettings = defineAsyncComponent(
+  () => import('~/components/organisms/CourseLtiToolSettings.vue'),
+)
 import Button from '~/components/ui/Button.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import { usePortal } from '~/composables/usePortal'
@@ -27,6 +29,8 @@ import {
   type XapiDeliveryMonitor,
   type XapiStatementsResult,
 } from '~/lib/lti'
+
+const agsPageLimit = 10
 
 const props = defineProps<{
   run: string
@@ -53,6 +57,7 @@ const actionError = ref('')
 const actionNotice = ref('')
 const confirmingWithdraw = shallowRef<{ id: string; title: string }>()
 const gradesByTool = reactive<Record<string, LtiAgsGradeLineItem[] | undefined>>({})
+const gradesHasMore = reactive<Record<string, boolean | undefined>>({})
 const gradesLoading = reactive<Record<string, boolean | undefined>>({})
 const xapiMonitor = shallowRef<XapiDeliveryMonitor | null | undefined>(undefined)
 const xapiMonitorLoading = ref(false)
@@ -94,28 +99,29 @@ function resetTransient() {
   for (const key of Object.keys(gradesByTool)) {
     gradesByTool[key] = undefined
   }
+  for (const key of Object.keys(gradesHasMore)) {
+    gradesHasMore[key] = undefined
+  }
 }
 
 watch(
   [() => props.run, () => session.value?.access_token, () => session.value?.user.id, retry],
-  (_, old, cleanup) => {
+  (next, old, cleanup) => {
     const controller = new AbortController()
     activeController = controller
     cleanup(() => controller.abort())
-    if (
-      !old ||
-      old[0] !== props.run ||
-      old[1] !== session.value?.access_token ||
-      old[2] !== session.value?.user.id
-    ) {
+    const scopeChanged = !old || old[0] !== next[0] || old[1] !== next[1] || old[2] !== next[2]
+    const keepCurrent = !scopeChanged && toolList.value !== null
+    if (scopeChanged) {
       resetTransient()
+      toolList.value = null
+      state.value = 'loading'
     }
-    toolList.value = null
     if (!client || !session.value) {
+      toolList.value = null
       state.value = 'denied'
       return
     }
-    state.value = 'loading'
     void loadCourseLtiTools(client, props.run, controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return
@@ -123,7 +129,14 @@ watch(
         state.value = 'ready'
       })
       .catch((error) => {
-        if (!controller.signal.aborted) state.value = courseFailure(error)
+        if (controller.signal.aborted) return
+        const failure = courseFailure(error)
+        if (failure === 'denied' || !keepCurrent) {
+          toolList.value = null
+          state.value = failure
+        } else {
+          actionError.value = 'Aktualisierung fehlgeschlagen. Bestehende Werkzeuge bleiben sichtbar.'
+        }
       })
   },
   { immediate: true, flush: 'sync' },
@@ -286,11 +299,15 @@ async function loadGrades(payload: { toolId: string; after?: string | null }) {
   try {
     const page = await loadCourseLtiAgsGrades(
       client,
-      { registrationId: payload.toolId, after: payload.after ?? null, limit: 10 },
+      { registrationId: payload.toolId, after: payload.after ?? null, limit: agsPageLimit + 1 },
       signal,
     )
     if (signal?.aborted) return
-    gradesByTool[payload.toolId] = payload.after ? [...(gradesByTool[payload.toolId] ?? []), ...page] : page
+    gradesHasMore[payload.toolId] = page.length > agsPageLimit
+    const trimmed = page.slice(0, agsPageLimit)
+    gradesByTool[payload.toolId] = payload.after
+      ? [...(gradesByTool[payload.toolId] ?? []), ...trimmed]
+      : trimmed
   } catch {
     if (!signal?.aborted) actionError.value = 'AGS-Bewertungen konnten nicht geladen werden.'
   } finally {
@@ -361,6 +378,7 @@ async function loadXapiStatements(payload: { from: string; until: string }) {
         :form-error="formError"
         :platform-config="platformConfig"
         :grades-by-tool="gradesByTool"
+        :grades-has-more="gradesHasMore"
         :grades-loading="gradesLoading"
         :xapi-monitor="xapiMonitor"
         :xapi-monitor-loading="xapiMonitorLoading"

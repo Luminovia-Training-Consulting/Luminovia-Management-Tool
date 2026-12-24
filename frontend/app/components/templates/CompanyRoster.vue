@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { Check, Copy, Download } from 'lucide-vue-next'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import {
   isBlockConflict,
   readRoster,
@@ -39,6 +40,7 @@ const roster = shallowRef<Roster>(),
   list = shallowRef<Restrictions>()
 const selected = shallowRef<CompanyLecturerBlock>(),
   candidate = ref(''),
+  selectedCandidateIds = shallowRef<string[]>([]),
   poolSearch = ref(''),
   selectedMemberIds = shallowRef<string[]>([]),
   confirmBulkRemovePool = ref(false),
@@ -92,7 +94,18 @@ watch(poolSearch, () => {
   const allowed = new Set(filteredMembers.value.map((row) => row.id))
   const pruned = selectedMemberIds.value.filter((id) => allowed.has(id))
   if (pruned.length !== selectedMemberIds.value.length) selectedMemberIds.value = pruned
+  const allowedCand = new Set(filteredCandidates.value.map((row) => row.id))
+  const prunedCand = selectedCandidateIds.value.filter((id) => allowedCand.has(id))
+  if (prunedCand.length !== selectedCandidateIds.value.length) selectedCandidateIds.value = prunedCand
 })
+function toggleCandidateSelect(id: string, checked: boolean) {
+  if (checked) {
+    if (!selectedCandidateIds.value.includes(id))
+      selectedCandidateIds.value = [...selectedCandidateIds.value, id]
+  } else {
+    selectedCandidateIds.value = selectedCandidateIds.value.filter((item) => item !== id)
+  }
+}
 function toggleMemberSelect(id: string, checked: boolean) {
   if (checked) {
     if (!selectedMemberIds.value.includes(id)) selectedMemberIds.value = [...selectedMemberIds.value, id]
@@ -116,6 +129,32 @@ function exportPoolCsv() {
     `luminovia-dozentenpool-${props.company.id.slice(0, 8)}.csv`,
     ['Unternehmen', 'Lehrkraft', 'Lehrkraft-ID'],
     targets.map((row) => [props.company.name, row.display_name, row.id]),
+  )
+}
+function exportPoolJson() {
+  const idSet = new Set(selectedMemberIds.value)
+  const targets = selectedMemberIds.value.length
+    ? filteredMembers.value.filter((row) => idSet.has(row.id))
+    : filteredMembers.value
+  if (!targets.length) return
+  saveBlob(
+    new Blob(
+      [
+        JSON.stringify(
+          {
+            company_id: props.company.id,
+            company_name: props.company.name,
+            exported_at: new Date().toISOString(),
+            count: targets.length,
+            members: targets,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+    `luminovia-dozentenpool-${props.company.id.slice(0, 8)}.json`,
   )
 }
 const memberIds = computed(() => new Set((roster.value?.members ?? []).map((row) => row.id)))
@@ -164,6 +203,32 @@ function exportBlocksCsv() {
       memberIds.value.has(row.lecturer_id) ? 'Ja' : 'Nein',
       row.lecturer_id,
     ]),
+  )
+}
+function exportBlocksJson() {
+  const idSet = new Set(selectedIds.value)
+  const targets = selectedIds.value.length
+    ? visibleRows.value.filter((row) => idSet.has(row.lecturer_id))
+    : visibleRows.value
+  if (!targets.length) return
+  saveBlob(
+    new Blob(
+      [
+        JSON.stringify(
+          {
+            company_id: props.company.id,
+            company_name: props.company.name,
+            exported_at: new Date().toISOString(),
+            count: targets.length,
+            blocks: targets.map((row) => ({ ...row, in_pool: memberIds.value.has(row.lecturer_id) })),
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+    `luminovia-dozentensperren-${props.company.id.slice(0, 8)}.json`,
   )
 }
 function toggleSelect(lecturerId: string, checked: boolean) {
@@ -216,6 +281,7 @@ async function request(action: () => Promise<void>, mutation = false, onConflict
 async function loadRoster() {
   roster.value = await readRoster(ctx, props.company)
   selectedMemberIds.value = []
+  selectedCandidateIds.value = []
 }
 async function loadList(preserveApplied = false) {
   if (!preserveApplied) applied.value = search.value
@@ -235,6 +301,45 @@ function assign(id: string, remove: boolean) {
     await changeRoster(ctx, props.company, previous, id, remove)
     await reloadBoth()
   }, true)
+}
+async function runBulkAddPool() {
+  const previous = roster.value
+  if (!previous || !previous.can_add || busy.value || !selectedCandidateIds.value.length) return
+  const idSet = new Set(selectedCandidateIds.value)
+  const targets = previous.candidates.filter((row) => idSet.has(row.id))
+  if (!targets.length) return
+  busy.value = true
+  notice.value = ''
+  let ok = 0
+  let failed = 0
+  try {
+    for (const entry of targets) {
+      if (ctx.signal.aborted) return
+      try {
+        await changeRoster(ctx, props.company, previous, entry.id, false)
+        ok++
+      } catch {
+        failed++
+      }
+    }
+    if (ctx.signal.aborted) return
+    await reloadBoth()
+    if (ok && !failed) {
+      notice.value = `${ok} Lehrkraft/Lehrkräfte dem Pool zugeordnet.`
+      noticeTone.value = 'success'
+    } else if (ok && failed) {
+      notice.value = `${ok} zugeordnet, ${failed} konnten nicht zugeordnet werden. Liste wurde aktualisiert.`
+      noticeTone.value = 'info'
+    } else {
+      notice.value = `${failed} Zuordnung(en) konnten nicht bestätigt werden.`
+      noticeTone.value = 'destructive'
+    }
+  } finally {
+    if (!ctx.signal.aborted) {
+      busy.value = false
+      selectedCandidateIds.value = []
+    }
+  }
 }
 async function runBulkRemovePool() {
   confirmBulkRemovePool.value = false
@@ -379,6 +484,17 @@ onMounted(() => {
             <Download class="size-3.5" aria-hidden="true" />
             CSV exportieren
           </Button>
+          <Button
+            v-if="roster && filteredMembers.length"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy"
+            @click="exportPoolJson"
+          >
+            <Download class="size-3.5" aria-hidden="true" />
+            JSON exportieren
+          </Button>
           <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="request(loadRoster)">{{
             roster ? 'Liste aktualisieren' : 'Lehrkräfte anzeigen'
           }}</Button>
@@ -482,24 +598,76 @@ onMounted(() => {
             </Button>
           </li>
         </ul>
-        <div v-if="roster.can_add && roster.candidates.length" class="grid gap-2">
-          <label class="grid gap-1 text-sm font-medium">
-            <span>Lehrkraft auswählen</span>
-            <Select v-model="candidate" :disabled="busy">
-              <option value="">Bitte auswählen</option>
-              <option v-for="row in filteredCandidates" :key="row.id" :value="row.id">
-                {{ row.display_name }}
-              </option>
-            </Select>
-          </label>
-          <Button
-            shape="pill"
-            class="justify-self-start"
-            :disabled="busy || !candidate"
-            @click="assign(candidate, false)"
+        <div v-if="roster.can_add && roster.candidates.length" class="grid gap-3">
+          <div class="grid gap-2">
+            <label class="grid gap-1 text-sm font-medium">
+              <span>Lehrkraft auswählen</span>
+              <Select v-model="candidate" :disabled="busy">
+                <option value="">Bitte auswählen</option>
+                <option v-for="row in filteredCandidates" :key="row.id" :value="row.id">
+                  {{ row.display_name }}
+                </option>
+              </Select>
+            </label>
+            <Button
+              shape="pill"
+              class="justify-self-start"
+              :disabled="busy || !candidate"
+              @click="assign(candidate, false)"
+            >
+              Zuordnen
+            </Button>
+          </div>
+          <div
+            v-if="filteredCandidates.length > 1"
+            class="grid gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 p-3"
           >
-            Zuordnen
-          </Button>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="font-medium">Mehrere Lehrkräfte gleichzeitig zuordnen</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  shape="pill"
+                  :disabled="busy || selectedCandidateIds.length === filteredCandidates.length"
+                  @click="selectedCandidateIds = filteredCandidates.map((row) => row.id)"
+                >
+                  Alle markieren
+                </Button>
+                <Button
+                  v-if="selectedCandidateIds.length"
+                  size="sm"
+                  variant="ghost"
+                  shape="pill"
+                  :disabled="busy"
+                  @click="selectedCandidateIds = []"
+                >
+                  Auswahl leeren
+                </Button>
+              </div>
+            </div>
+            <ul class="grid max-h-48 gap-1.5 overflow-y-auto text-xs sm:grid-cols-2">
+              <li v-for="row in filteredCandidates" :key="'cand-' + row.id">
+                <Checkbox
+                  :model-value="selectedCandidateIds.includes(row.id)"
+                  :disabled="busy"
+                  :aria-label="'Kandidat auswählen: ' + row.display_name"
+                  @update:model-value="toggleCandidateSelect(row.id, Boolean($event))"
+                >
+                  <span class="wrap-anywhere">{{ row.display_name }}</span>
+                </Checkbox>
+              </li>
+            </ul>
+            <Button
+              size="sm"
+              shape="pill"
+              class="justify-self-start"
+              :disabled="busy || !selectedCandidateIds.length"
+              @click="runBulkAddPool"
+            >
+              Auswahl zuordnen ({{ selectedCandidateIds.length }})
+            </Button>
+          </div>
         </div>
       </template>
     </div>
@@ -518,6 +686,17 @@ onMounted(() => {
           >
             <Download class="size-3.5" aria-hidden="true" />
             CSV exportieren
+          </Button>
+          <Button
+            v-if="visibleRows.length"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy"
+            @click="exportBlocksJson"
+          >
+            <Download class="size-3.5" aria-hidden="true" />
+            JSON exportieren
           </Button>
           <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="request(loadList)">{{
             list ? 'Sperren aktualisieren' : 'Sperren laden'

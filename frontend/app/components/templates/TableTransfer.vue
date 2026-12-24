@@ -50,6 +50,7 @@ const previewSearch = ref('')
 const selectedKeys = shallowRef<string[]>([])
 const confirmedKeys = shallowRef<ReadonlySet<string>>(new Set())
 const skippedKeys = shallowRef<ReadonlySet<string>>(new Set())
+const skipInvalidOnBatch = ref(false)
 const errorKey = ref('')
 const busy = ref(false),
   notice = ref(''),
@@ -58,6 +59,21 @@ const busy = ref(false),
 const confirmedCount = computed(() => confirmedKeys.value.size)
 const skippedCount = computed(() => skippedKeys.value.size)
 const selectedSet = computed(() => new Set(selectedKeys.value))
+
+const duplicateKeys = computed(() => {
+  const counts = new Map<string, number>()
+  const sigByKey = new Map<string, string>()
+  for (const row of preview.value) {
+    const sig = JSON.stringify(row.columns)
+    sigByKey.set(row.key, sig)
+    counts.set(sig, (counts.get(sig) ?? 0) + 1)
+  }
+  const dupes = new Set<string>()
+  for (const [key, sig] of sigByKey) {
+    if ((counts.get(sig) ?? 0) > 1) dupes.add(key)
+  }
+  return dupes
+})
 
 const filteredPreview = computed(() => {
   const term = previewSearch.value.trim().toLocaleLowerCase('de')
@@ -150,6 +166,13 @@ function apply() {
           next.add(row.key)
           confirmedKeys.value = next
         } catch (error) {
+          if (skipInvalidOnBatch.value) {
+            const nextSkipped = new Set(skippedKeys.value)
+            nextSkipped.add(row.key)
+            skippedKeys.value = nextSkipped
+            selectedKeys.value = selectedKeys.value.filter((item) => item !== row.key)
+            continue
+          }
           errorKey.value = row.key
           throw error
         }
@@ -217,8 +240,8 @@ function download(format: TableFormat, pending = false) {
       <p role="status" class="tabular-nums">
         {{ confirmedCount }} von {{ preview.length }} bestätigt<template v-if="skippedCount">
           · {{ skippedCount }} übersprungen</template
-        >
-        · {{ pendingRows.length }} ausgewählt. Jede Zeile wird einzeln gespeichert.
+        ><template v-if="duplicateKeys.size"> · {{ duplicateKeys.size }} mögliche Duplikate</template> ·
+        {{ pendingRows.length }} ausgewählt. Jede Zeile wird einzeln gespeichert.
       </p>
       <div class="flex flex-wrap items-center gap-2">
         <SearchField
@@ -248,6 +271,7 @@ function download(format: TableFormat, pending = false) {
           Auswahl aufheben
         </Button>
       </div>
+      <Checkbox v-model="skipInvalidOnBatch" :disabled="busy"> Fehlerhafte Zeilen überspringen </Checkbox>
       <DataTable v-if="filteredPreview.length" caption="Importvorschau" class="max-h-72 overflow-y-auto">
         <thead>
           <tr>
@@ -275,10 +299,13 @@ function download(format: TableFormat, pending = false) {
             </td>
             <td class="px-3 py-2 font-mono tabular-nums">{{ row.rowNumber }}</td>
             <td class="px-3 py-2 whitespace-nowrap">
-              <Badge v-if="confirmedKeys.has(row.key)" variant="success">Bestätigt</Badge>
-              <Badge v-else-if="skippedKeys.has(row.key)" variant="secondary">Übersprungen</Badge>
-              <Badge v-else-if="errorKey === row.key" variant="destructive">Fehler</Badge>
-              <Badge v-else variant="outline">Offen</Badge>
+              <div class="flex flex-wrap items-center gap-1">
+                <Badge v-if="confirmedKeys.has(row.key)" variant="success">Bestätigt</Badge>
+                <Badge v-else-if="skippedKeys.has(row.key)" variant="secondary">Übersprungen</Badge>
+                <Badge v-else-if="errorKey === row.key" variant="destructive">Fehler</Badge>
+                <Badge v-else variant="outline">Offen</Badge>
+                <Badge v-if="duplicateKeys.has(row.key)" variant="warning">Duplikat</Badge>
+              </div>
             </td>
             <td
               v-for="(header, i) in headers"

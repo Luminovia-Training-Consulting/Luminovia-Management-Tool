@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check, Copy } from 'lucide-vue-next'
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import EmptyHint from '~/components/atoms/EmptyHint.vue'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
@@ -25,11 +25,13 @@ import { deCollator } from '~/lib/format-cache'
 const props = withDefaults(
   defineProps<{
     operations: readonly ApiOperation[]
+    baseUrl?: string
     interactive?: boolean
     busy?: Record<string, boolean | undefined>
     result?: Record<string, ExplorerExecutionResult | undefined>
   }>(),
   {
+    baseUrl: '',
     interactive: false,
     busy: () => ({}),
     result: () => ({}),
@@ -40,6 +42,19 @@ const emit = defineEmits<{
   execute: [payload: { operation: ApiOperation; query: Record<string, string>; body: string }]
 }>()
 
+const resolvedBaseUrl = computed(() => {
+  const browserOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://PORTAL_HOST'
+  const configured = props.baseUrl.trim()
+  if (!configured) return browserOrigin
+  try {
+    return new URL(configured, browserOrigin).href.replace(/\/+$/, '')
+  } catch {
+    return browserOrigin
+  }
+})
+
+const PAGE_SIZE = 40
+const visibleLimit = ref(PAGE_SIZE)
 const search = ref('')
 const selectedTag = ref('')
 const selectedMethod = ref('')
@@ -49,6 +64,23 @@ const extraQueryDrafts = reactive<Record<string, string>>({})
 const bodyDrafts = reactive<Record<string, string>>({})
 const localErrors = reactive<Record<string, string>>({})
 const copiedState = ref('')
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copyTimer))
+
+watch([search, selectedTag, selectedMethod], () => {
+  visibleLimit.value = PAGE_SIZE
+})
+
+const hasActiveFilters = computed(
+  () => Boolean(search.value.trim()) || Boolean(selectedTag.value) || Boolean(selectedMethod.value),
+)
+
+function resetFilters() {
+  search.value = ''
+  selectedTag.value = ''
+  selectedMethod.value = ''
+  visibleLimit.value = PAGE_SIZE
+}
 
 const tags = computed(() =>
   [...new Set(props.operations.map((op) => op.tag))].sort((a, b) => deCollator.compare(a, b)),
@@ -70,6 +102,8 @@ const filtered = computed(() => {
     )
   })
 })
+
+const visibleOperations = computed(() => filtered.value.slice(0, visibleLimit.value))
 
 function pathParameters(operation: ApiOperation) {
   return operation.parameters.filter((param) => param.in === 'path')
@@ -118,6 +152,49 @@ function setBodyDraft(operationId: string, value: string | undefined) {
   bodyDrafts[operationId] = value ?? ''
 }
 
+function buildSchemaSample(schema: unknown, depth = 0): unknown {
+  if (!schema || typeof schema !== 'object' || depth > 3) return null
+  const record = schema as Record<string, unknown>
+  if ('example' in record && record.example !== undefined) return record.example
+  if (Array.isArray(record.enum) && record.enum.length) return record.enum[0]
+  if (record.type === 'object' || (record.properties && typeof record.properties === 'object')) {
+    const out: Record<string, unknown> = {}
+    const propsObj =
+      record.properties && typeof record.properties === 'object'
+        ? (record.properties as Record<string, unknown>)
+        : {}
+    for (const [key, propSchema] of Object.entries(propsObj)) {
+      out[key] = buildSchemaSample(propSchema, depth + 1)
+    }
+    return out
+  }
+  if (record.type === 'array') return [buildSchemaSample(record.items, depth + 1)]
+  if (record.type === 'integer' || record.type === 'number') return 0
+  if (record.type === 'boolean') return false
+  if (record.type === 'string') return ''
+  return null
+}
+
+function generateBodySample(operation: ApiOperation) {
+  let sample: unknown = {}
+  const body = operation.requestBody
+  if (body && typeof body === 'object') {
+    const content = (body as Record<string, unknown>).content
+    if (content && typeof content === 'object') {
+      const jsonMedia = (content as Record<string, unknown>)['application/json']
+      if (jsonMedia && typeof jsonMedia === 'object') {
+        const mediaRecord = jsonMedia as Record<string, unknown>
+        if ('example' in mediaRecord && mediaRecord.example !== undefined) {
+          sample = mediaRecord.example
+        } else if (mediaRecord.schema) {
+          sample = buildSchemaSample(mediaRecord.schema) ?? {}
+        }
+      }
+    }
+  }
+  bodyDrafts[operation.id] = JSON.stringify(sample, null, 2)
+}
+
 function buildQuery(operation: ApiOperation): Record<string, string> {
   const query: Record<string, string> = {}
   const documented = queryFields[operation.id]
@@ -135,33 +212,31 @@ function buildQuery(operation: ApiOperation): Record<string, string> {
 
 function buildRequestUrl(operation: ApiOperation, query: Record<string, string>) {
   const sub = substitutePathTemplate(operation.path, pathFields[operation.id] ?? {})
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://PORTAL_HOST'
   const searchParams = new URLSearchParams(query)
   const suffix = searchParams.toString()
-  return `${origin}/backend${sub.path}${suffix ? `?${suffix}` : ''}`
+  return `${resolvedBaseUrl.value}${sub.path}${suffix ? `?${suffix}` : ''}`
 }
 
-function buildCurl(operation: ApiOperation) {
-  return buildApiCurlSnippet(
-    buildRequestUrl(operation, buildQuery(operation)),
-    operation.method,
-    supportsBody(operation) ? (bodyDrafts[operation.id] ?? '') : '',
-  )
-}
-
-function buildFetch(operation: ApiOperation) {
-  return buildApiFetchSnippet(
-    buildRequestUrl(operation, buildQuery(operation)),
-    operation.method,
-    supportsBody(operation) ? (bodyDrafts[operation.id] ?? '') : '',
-  )
-}
+const operationSnippets = computed(() => {
+  const map = new Map<string, { url: string; curl: string; fetch: string }>()
+  for (const operation of visibleOperations.value) {
+    const url = buildRequestUrl(operation, buildQuery(operation))
+    const body = supportsBody(operation) ? (bodyDrafts[operation.id] ?? '') : ''
+    map.set(operation.id, {
+      url,
+      curl: buildApiCurlSnippet(url, operation.method, body),
+      fetch: buildApiFetchSnippet(url, operation.method, body),
+    })
+  }
+  return map
+})
 
 async function copyText(key: string, text: string) {
   try {
     await navigator.clipboard.writeText(text)
     copiedState.value = key
-    setTimeout(() => {
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
       if (copiedState.value === key) copiedState.value = ''
     }, 2000)
   } catch {
@@ -227,22 +302,40 @@ function resultSummary(entry: ExplorerExecutionResult) {
           </option>
         </Select>
       </FieldLabel>
+      <Button
+        v-if="hasActiveFilters"
+        type="button"
+        size="sm"
+        variant="ghost"
+        shape="pill"
+        @click="resetFilters"
+      >
+        Filter zurücksetzen
+      </Button>
     </div>
 
     <p class="text-xs text-muted-foreground tabular-nums" aria-live="polite">
-      {{ filtered.length }} von {{ operations.length }} Operationen
+      <template v-if="visibleOperations.length === filtered.length">
+        {{ filtered.length }} von {{ operations.length }} Operationen
+      </template>
+      <template v-else>
+        {{ visibleOperations.length }} von {{ filtered.length }} Operationen angezeigt ({{
+          operations.length
+        }}
+        gesamt)
+      </template>
     </p>
 
     <EmptyHint v-if="!filtered.length" message="Keine passenden API-Operationen gefunden." />
 
     <div v-else class="grid min-w-0 gap-3">
       <ApiOperationRow
-        v-for="operation in filtered"
+        v-for="operation in visibleOperations"
         :key="operation.id"
         :operation="operation"
-        :endpoint-url="buildRequestUrl(operation, buildQuery(operation))"
-        :curl-snippet="buildCurl(operation)"
-        :fetch-snippet="buildFetch(operation)"
+        :endpoint-url="operationSnippets.get(operation.id)?.url ?? ''"
+        :curl-snippet="operationSnippets.get(operation.id)?.curl ?? ''"
+        :fetch-snippet="operationSnippets.get(operation.id)?.fetch ?? ''"
       >
         <template v-if="interactive" #try>
           <form class="grid min-w-0 gap-3" @submit.prevent="submit(operation)">
@@ -284,14 +377,27 @@ function resultSummary(entry: ExplorerExecutionResult) {
               />
             </FieldLabel>
 
-            <FieldLabel v-if="supportsBody(operation)" label="JSON-Body" hint="Optionaler JSON-Anfragekörper">
+            <div v-if="supportsBody(operation)" class="grid gap-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-sm font-medium">JSON-Body</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  shape="pill"
+                  @click="generateBodySample(operation)"
+                >
+                  Beispiel generieren
+                </Button>
+              </div>
               <Textarea
                 :model-value="getBodyDraft(operation.id)"
                 placeholder="{}"
+                aria-label="JSON-Body"
                 class="font-mono text-xs"
                 @update:model-value="setBodyDraft(operation.id, $event)"
               />
-            </FieldLabel>
+            </div>
 
             <StatusNotice v-if="localErrors[operation.id]" tone="destructive" role="alert">
               {{ localErrors[operation.id] }}
@@ -363,6 +469,11 @@ function resultSummary(entry: ExplorerExecutionResult) {
           </form>
         </template>
       </ApiOperationRow>
+      <div v-if="filtered.length > visibleLimit" class="flex justify-center pt-2">
+        <Button type="button" variant="outline" shape="pill" @click="visibleLimit += PAGE_SIZE">
+          Weitere anzeigen ({{ filtered.length - visibleLimit }} verbleibend)
+        </Button>
+      </div>
     </div>
   </section>
 </template>

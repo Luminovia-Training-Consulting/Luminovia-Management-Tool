@@ -1,33 +1,205 @@
+<script lang="ts">
+const pendingBulkQueue: { ids: string[]; lastId: string; expiresAt: number } = {
+  ids: [],
+  lastId: '',
+  expiresAt: 0,
+}
+</script>
 <script setup lang="ts">
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import type { Draft } from '~/lib/course-creator'
+import SearchField from '~/components/atoms/SearchField.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Select from '~/components/ui/Select.vue'
 
-defineProps<{
+const props = defineProps<{
   entries: Draft[]
   busy: boolean
 }>()
 
 const discard = defineModel<string>('discard', { required: true })
 
-defineEmits<{
+const emit = defineEmits<{
   start: []
   openCourse: [runId: string]
   continue: [draftId: string]
   duplicate: [row: Draft]
   discardConfirm: [row: Draft]
 }>()
+
+const search = ref('')
+const statusFilter = ref<'all' | 'editing' | 'converted'>('all')
+const selectedIds = shallowRef<string[]>([])
+const bulkConfirmOpen = ref(false)
+const bulkNotice = ref('')
+
+const filteredEntries = computed(() => {
+  const term = search.value.trim().toLocaleLowerCase('de')
+  return props.entries.filter((row) => {
+    const isConverted = Boolean(row.course_run_id)
+    if (statusFilter.value === 'editing' && (isConverted || row.state !== 'editing')) return false
+    if (statusFilter.value === 'converted' && !isConverted) return false
+    if (!term) return true
+    return (row.title || 'Ohne Titel').toLocaleLowerCase('de').includes(term)
+  })
+})
+
+const selectableEditing = computed(() =>
+  filteredEntries.value.filter((row) => !row.course_run_id && row.state === 'editing'),
+)
+const selectedEditingRows = computed(() => {
+  const set = new Set(selectedIds.value)
+  return props.entries.filter((row) => set.has(row.id) && !row.course_run_id && row.state === 'editing')
+})
+
+function toggleSelect(id: string, checked: boolean) {
+  selectedIds.value = checked
+    ? selectedIds.value.includes(id)
+      ? selectedIds.value
+      : [...selectedIds.value, id]
+    : selectedIds.value.filter((item) => item !== id)
+  bulkConfirmOpen.value = false
+}
+
+function selectAllEditing() {
+  selectedIds.value = selectableEditing.value.map((row) => row.id)
+  bulkConfirmOpen.value = false
+}
+
+function clearSelection() {
+  selectedIds.value = []
+  bulkConfirmOpen.value = false
+  pendingBulkQueue.ids = []
+  pendingBulkQueue.lastId = ''
+  pendingBulkQueue.expiresAt = 0
+}
+
+function startBulkDiscard() {
+  const targets = selectedEditingRows.value
+  if (!targets.length || props.busy) return
+  bulkConfirmOpen.value = false
+  bulkNotice.value = ''
+  const [first, ...rest] = targets
+  if (!first) return
+  pendingBulkQueue.ids = rest.map((row) => row.id)
+  pendingBulkQueue.lastId = first.id
+  pendingBulkQueue.expiresAt = Date.now() + 30_000
+  emit('discardConfirm', first)
+}
+
+onMounted(() => {
+  if (!pendingBulkQueue.ids.length || Date.now() > pendingBulkQueue.expiresAt) {
+    pendingBulkQueue.ids = []
+    pendingBulkQueue.lastId = ''
+    pendingBulkQueue.expiresAt = 0
+    return
+  }
+  const previousStillEditing = props.entries.some(
+    (row) => row.id === pendingBulkQueue.lastId && row.state === 'editing' && !row.course_run_id,
+  )
+  if (previousStillEditing) {
+    bulkNotice.value = 'Sammel-Verwerfen gestoppt: Ein Entwurf konnte nicht entfernt werden.'
+    pendingBulkQueue.ids = []
+    pendingBulkQueue.lastId = ''
+    pendingBulkQueue.expiresAt = 0
+    return
+  }
+  const nextRow = props.entries.find(
+    (row) => pendingBulkQueue.ids.includes(row.id) && row.state === 'editing' && !row.course_run_id,
+  )
+  if (!nextRow) {
+    pendingBulkQueue.ids = []
+    pendingBulkQueue.lastId = ''
+    pendingBulkQueue.expiresAt = 0
+    return
+  }
+  pendingBulkQueue.ids = pendingBulkQueue.ids.filter((id) => id !== nextRow.id)
+  pendingBulkQueue.lastId = nextRow.id
+  pendingBulkQueue.expiresAt = Date.now() + 30_000
+  emit('discardConfirm', nextRow)
+})
 </script>
 
 <template>
   <div class="grid gap-4 text-sm">
-    <Button shape="pill" :disabled="busy" @click="$emit('start')">Neuen Kurs erstellen</Button>
+    <div class="flex flex-wrap items-center gap-2">
+      <Button shape="pill" :disabled="busy" @click="$emit('start')">Neuen Kurs erstellen</Button>
+      <Button
+        v-if="selectableEditing.length"
+        size="sm"
+        variant="outline"
+        shape="pill"
+        :disabled="busy"
+        @click="selectAllEditing"
+      >
+        Alle Entwürfe wählen ({{ selectableEditing.length }})
+      </Button>
+    </div>
+    <div v-if="entries.length" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <SearchField v-model="search" label="Entwürfe durchsuchen" placeholder="Titel suchen" />
+      <Select v-model="statusFilter" aria-label="Entwurfsstatus filtern">
+        <option value="all">Alle ({{ entries.length }})</option>
+        <option value="editing">In Bearbeitung</option>
+        <option value="converted">Umgewandelt</option>
+      </Select>
+    </div>
+    <div
+      v-if="selectedEditingRows.length"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-surface-muted/40 px-3 py-2 text-xs"
+      role="region"
+      aria-label="Sammelaktionen für Entwürfe"
+    >
+      <span class="font-medium tabular-nums">{{ selectedEditingRows.length }} ausgewählt</span>
+      <div class="flex flex-wrap gap-2">
+        <Button size="sm" variant="destructive" shape="pill" :disabled="busy" @click="bulkConfirmOpen = true">
+          Auswahl verwerfen ({{ selectedEditingRows.length }})
+        </Button>
+        <Button size="sm" variant="ghost" shape="pill" :disabled="busy" @click="clearSelection">
+          Auswahl aufheben
+        </Button>
+      </div>
+    </div>
+    <Alert v-if="bulkConfirmOpen && selectedEditingRows.length" tone="destructive" class="grid gap-2">
+      <p>{{ selectedEditingRows.length }} ausgewählte Entwürfe dauerhaft verwerfen?</p>
+      <div class="flex flex-wrap gap-2">
+        <Button size="sm" variant="destructive" shape="pill" :disabled="busy" @click="startBulkDiscard">
+          Endgültig verwerfen ({{ selectedEditingRows.length }})
+        </Button>
+        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="bulkConfirmOpen = false">
+          Abbrechen
+        </Button>
+      </div>
+    </Alert>
+    <Alert v-if="bulkNotice" tone="warning">{{ bulkNotice }}</Alert>
     <p v-if="!entries.length" class="text-muted-foreground">Keine gespeicherten Entwürfe.</p>
-    <article v-for="row in entries" :key="row.id" class="grid gap-2 border-t border-hairline/80 pt-3">
-      <h3 class="wrap-anywhere font-semibold">{{ row.title || 'Ohne Titel' }}</h3>
-      <p class="text-xs text-muted-foreground tabular-nums">
-        {{ row.from_enquiry ? 'Anfrage · ' : '' }}{{ new Date(row.updated_at).toLocaleString('de-DE') }}
-      </p>
+    <p v-else-if="!filteredEntries.length" class="text-muted-foreground">
+      Keine Entwürfe entsprechen den Filtern.
+    </p>
+    <article v-for="row in filteredEntries" :key="row.id" class="grid gap-2 border-t border-hairline/80 pt-3">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="flex min-w-0 items-start gap-2">
+          <Checkbox
+            v-if="!row.course_run_id && row.state === 'editing'"
+            class="mt-0.5 shrink-0"
+            :model-value="selectedIds.includes(row.id)"
+            :disabled="busy"
+            :aria-label="(row.title || 'Ohne Titel') + ' auswählen'"
+            @update:model-value="toggleSelect(row.id, Boolean($event))"
+          />
+          <div class="min-w-0">
+            <h3 class="wrap-anywhere font-semibold">{{ row.title || 'Ohne Titel' }}</h3>
+            <p class="text-xs text-muted-foreground tabular-nums">
+              {{ row.from_enquiry ? 'Anfrage · ' : '' }}{{ new Date(row.updated_at).toLocaleString('de-DE') }}
+            </p>
+          </div>
+        </div>
+        <Badge :variant="row.course_run_id ? 'success' : 'secondary'">
+          {{ row.course_run_id ? 'Umgewandelt' : 'In Bearbeitung' }}
+        </Badge>
+      </div>
       <div class="flex flex-wrap gap-2">
         <Button
           v-if="row.course_run_id"

@@ -18,6 +18,8 @@ import {
   type ParticipantClassOption,
 } from '~/lib/company-participants'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
+import { deCollator } from '~/lib/format-cache'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -53,12 +55,14 @@ const bulkCourseSearch = ref('')
 const bulkCourses = shallowRef<AssignableCourse[]>([])
 const bulkCoursesMore = ref(false)
 const bulkCoursesLoading = ref(false)
+const bulkCoursesOffset = ref(0)
 const bulkSelectedRuns = shallowRef<string[]>([])
 const confirmBulkRemove = ref(false)
 const open = ref(false)
 const failed = ref<'unavailable' | 'denied'>()
 const search = ref('')
 const classFilter = ref('')
+const sortBy = ref<'name_asc' | 'name_desc' | 'joined_desc' | 'class_asc'>('name_asc')
 const limit = ref(25)
 const busy = ref(false)
 const notice = ref('')
@@ -66,7 +70,7 @@ const actionError = ref('')
 
 const visible = computed(() => {
   const term = search.value.trim().toLocaleLowerCase('de')
-  return (rows.value ?? []).filter((row) => {
+  const filtered = (rows.value ?? []).filter((row) => {
     if (classFilter.value === '__none__' && row.class_id) return false
     if (classFilter.value && classFilter.value !== '__none__' && row.class_id !== classFilter.value) {
       return false
@@ -77,6 +81,21 @@ const visible = computed(() => {
         value?.toLocaleLowerCase('de').includes(term),
       )
     )
+  })
+  return [...filtered].sort((a, b) => {
+    switch (sortBy.value) {
+      case 'name_desc':
+        return deCollator.compare(b.display_name, a.display_name)
+      case 'joined_desc':
+        return b.joined_at.localeCompare(a.joined_at) || deCollator.compare(a.display_name, b.display_name)
+      case 'class_asc':
+        return (
+          deCollator.compare(a.class_name ?? '', b.class_name ?? '') ||
+          deCollator.compare(a.display_name, b.display_name)
+        )
+      default:
+        return deCollator.compare(a.display_name, b.display_name)
+    }
   })
 })
 
@@ -105,6 +124,29 @@ function exportParticipantsCsv() {
       row.joined_at,
       row.user_id,
     ]),
+  )
+}
+
+function exportParticipantsJson() {
+  const targets = selectedParticipants.value.length ? selectedParticipants.value : visible.value
+  if (!targets.length) return
+  saveBlob(
+    new Blob(
+      [
+        JSON.stringify(
+          {
+            company_id: props.company.id,
+            exported_at: new Date().toISOString(),
+            count: targets.length,
+            participants: targets,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+    `luminovia-teilnehmende-${props.company.id.slice(0, 8)}.json`,
   )
 }
 
@@ -243,23 +285,34 @@ function applyBulkClass() {
 }
 
 async function loadBulkCourses(query = bulkCourseSearch.value, append = false) {
-  const first = selectedParticipants.value[0]
-  if (!first || bulkCoursesLoading.value) return
+  const targets = selectedParticipants.value
+  if (!targets.length || bulkCoursesLoading.value) return
   bulkCoursesLoading.value = true
   actionError.value = ''
-  const offset = append ? bulkCourses.value.length : 0
+  const nextOffset = append ? bulkCoursesOffset.value : 0
   const signal = AbortSignal.any([controller?.signal ?? new AbortController().signal, props.ctx.signal])
   try {
-    const page = await readAssignableCourses(
-      { ...props.ctx, signal },
-      props.company,
-      first.user_id,
-      query,
-      offset,
+    const pages = await Promise.all(
+      targets.map((person) =>
+        readAssignableCourses({ ...props.ctx, signal }, props.company, person.user_id, query, nextOffset),
+      ),
     )
     if (signal.aborted) return
-    bulkCourses.value = append ? [...bulkCourses.value, ...page.items] : page.items
-    bulkCoursesMore.value = page.has_more
+    const merged = new Map<string, AssignableCourse>()
+    if (append) {
+      for (const item of bulkCourses.value) merged.set(item.run_id, item)
+    }
+    let anyMore = false
+    for (const page of pages) {
+      if (page.has_more) anyMore = true
+      for (const item of page.items) {
+        if (!merged.has(item.run_id)) merged.set(item.run_id, item)
+      }
+    }
+    bulkCourses.value = [...merged.values()].sort((a, b) => deCollator.compare(a.title, b.title))
+    bulkCoursesMore.value = anyMore
+    const step = pages.reduce((max, p) => Math.max(max, p.items.length), 0)
+    bulkCoursesOffset.value = nextOffset + step
   } catch (error) {
     if (!signal.aborted) actionError.value = errorText(classifyParticipantError(error))
   } finally {
@@ -274,6 +327,7 @@ function openBulkCourses() {
   bulkSelectedRuns.value = []
   bulkCourses.value = []
   bulkCoursesMore.value = false
+  bulkCoursesOffset.value = 0
   void loadBulkCourses('', false)
 }
 
@@ -439,7 +493,18 @@ onMounted(() => {
         @click="exportParticipantsCsv"
       >
         <Download class="size-4" aria-hidden="true" />
-        CSV exportieren
+        CSV exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
+      </Button>
+      <Button
+        v-if="open && visible.length"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="exportParticipantsJson"
+      >
+        <Download class="size-4" aria-hidden="true" />
+        JSON exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
       </Button>
     </div>
 
@@ -473,6 +538,17 @@ onMounted(() => {
             <option v-for="option in classes" :key="option.id" :value="option.id">
               {{ option.name }}
             </option>
+          </Select>
+          <Select
+            v-model="sortBy"
+            class="w-full sm:w-44"
+            aria-label="Teilnehmende sortieren"
+            :disabled="busy"
+          >
+            <option value="name_asc">Name (A–Z)</option>
+            <option value="name_desc">Name (Z–A)</option>
+            <option value="joined_desc">Neueste zuerst</option>
+            <option value="class_asc">Klasse (A–Z)</option>
           </Select>
         </div>
         <p role="status" class="text-xs text-muted-foreground">
@@ -558,6 +634,7 @@ onMounted(() => {
           <div
             v-for="person in visible.slice(0, limit)"
             :key="person.user_id"
+            role="listitem"
             class="flex min-w-0 items-start gap-2"
           >
             <Checkbox

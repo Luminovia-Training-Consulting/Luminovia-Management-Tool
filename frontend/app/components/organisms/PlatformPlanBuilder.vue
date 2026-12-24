@@ -76,6 +76,18 @@ const filteredGroups = computed(() => {
         placeholder="Ressource suchen"
         :disabled="busy"
       />
+      <Button
+        v-if="resourceSearch.trim()"
+        type="button"
+        size="sm"
+        variant="ghost"
+        shape="pill"
+        class="justify-self-start"
+        :disabled="busy"
+        @click="resourceSearch = ''"
+      >
+        Filter zurücksetzen
+      </Button>
       <label class="grid min-w-0 gap-1 text-sm"
         >Bereich<Select v-model="kind" class="min-w-0 truncate" :disabled="busy">
           <optgroup v-for="item in filteredGroups" :key="item.group" :label="item.label">

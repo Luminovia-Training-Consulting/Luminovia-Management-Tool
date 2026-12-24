@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 mod dao;
 mod drafts;
 mod export;
-mod import;
+pub(crate) mod import;
 pub(crate) mod saved;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;

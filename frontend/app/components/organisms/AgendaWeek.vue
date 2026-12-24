@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { DateTime } from 'luxon'
 import { dayKey, type Appointment } from '~/lib/agenda'
 import { tone, tones, type Palette } from '~/lib/agenda-display'
@@ -10,9 +10,39 @@ const props = defineProps<{
   rows: Map<string, Appointment[]>
   zone?: string
   palette?: Palette
+  query?: Record<string, string | undefined>
 }>()
 defineEmits<{ select: [item: Appointment] }>()
 const today = dayKey(new Date())
+const locationSearch = ref(typeof window === 'undefined' ? '' : window.location.search)
+function syncSearch() {
+  if (typeof window !== 'undefined') locationSearch.value = window.location.search
+}
+onMounted(() => {
+  syncSearch()
+  window.addEventListener('popstate', syncSearch)
+})
+onUnmounted(() => {
+  if (typeof window !== 'undefined') window.removeEventListener('popstate', syncSearch)
+})
+watch([() => props.days, () => props.rows], syncSearch)
+function dayLink(key: string) {
+  const merged: Record<string, string> = {}
+  if (locationSearch.value) {
+    for (const [k, v] of new URLSearchParams(locationSearch.value)) {
+      if (v) merged[k] = v
+    }
+  }
+  if (props.query) {
+    for (const [k, v] of Object.entries(props.query)) {
+      if (v === undefined) delete merged[k]
+      else merged[k] = v
+    }
+  }
+  merged.day = key
+  merged.view = 'week'
+  return { path: '/calendar', query: merged }
+}
 const time = computed(() => getDateTimeFormatter('de-DE', { timeStyle: 'short', timeZone: props.zone }))
 const columns = computed(() =>
   props.days.map((key) => {
@@ -44,7 +74,7 @@ const columns = computed(() =>
         "
       >
         <NuxtLink
-          :to="{ path: '/calendar', query: { day: column.key, view: 'week' } }"
+          :to="dayLink(column.key)"
           class="grid justify-items-center gap-1 rounded-lg pb-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:pointer-events-none"
           :aria-label="
             column.key +
@@ -52,6 +82,8 @@ const columns = computed(() =>
             column.items.length +
             (column.items.length === 1 ? ' Termin' : ' Termine')
           "
+          @focus="syncSearch"
+          @pointerdown="syncSearch"
         >
           <span
             class="text-[0.7rem] font-semibold tracking-wider uppercase"

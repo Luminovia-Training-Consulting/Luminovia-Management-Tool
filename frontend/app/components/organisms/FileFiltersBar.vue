@@ -7,7 +7,7 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
-import { kinds } from '~/lib/files'
+import { kinds, scopes, statuses } from '~/lib/files'
 
 export type FileBatchKind = 'zip' | 'archive' | 'labels'
 export type FileSortOrder = 'date_desc' | 'date_asc' | 'name_asc' | 'name_desc' | 'size_desc' | 'size_asc'
@@ -25,10 +25,14 @@ defineProps<{
   batchKind?: FileBatchKind
   batchCount: number
   batchTotal: number
+  folderSuggestions?: string[]
+  tagSuggestions?: string[]
 }>()
 
 const search = defineModel<string>('search', { required: true })
 const kind = defineModel<string>('kind', { required: true })
+const scopeFilter = defineModel<string>('scopeFilter', { default: '' })
+const statusFilter = defineModel<string>('statusFilter', { default: '' })
 const folder = defineModel<string>('folder', { required: true })
 const tag = defineModel<string>('tag', { required: true })
 const mine = defineModel<boolean>('mine', { required: true })
@@ -53,6 +57,8 @@ const hasActiveFilters = computed(
     !!(
       search.value.trim() ||
       kind.value ||
+      scopeFilter.value ||
+      statusFilter.value ||
       folder.value.trim() ||
       tag.value.trim() ||
       mine.value ||
@@ -69,6 +75,14 @@ const hasActiveFilters = computed(
         <option value="">Alle Kategorien</option>
         <option v-for="(label, id) in kinds" :key="id" :value="id">{{ label }}</option>
       </Select>
+      <Select v-model="scopeFilter" aria-label="Bereich">
+        <option value="">Alle Bereiche</option>
+        <option v-for="(label, id) in scopes" :key="id" :value="id">{{ label }}</option>
+      </Select>
+      <Select v-model="statusFilter" aria-label="Prüfstatus">
+        <option value="">Alle Status</option>
+        <option v-for="(label, id) in statuses" :key="id" :value="id">{{ label }}</option>
+      </Select>
       <Select v-model="sort" aria-label="Sortierung">
         <option value="date_desc">Datum: Neueste zuerst</option>
         <option value="date_asc">Datum: Älteste zuerst</option>
@@ -79,6 +93,33 @@ const hasActiveFilters = computed(
       </Select>
       <Input v-model="folder" aria-label="Ordner" placeholder="Ordner" maxlength="80" />
       <Input v-model="tag" aria-label="Tag" placeholder="Tag" maxlength="60" />
+    </div>
+    <div
+      v-if="folderSuggestions?.length || tagSuggestions?.length"
+      class="flex flex-wrap items-center gap-1.5"
+    >
+      <Button
+        v-for="item in folderSuggestions"
+        :key="'f-' + item"
+        type="button"
+        size="sm"
+        shape="pill"
+        :variant="folder === item ? 'secondary' : 'ghost'"
+        @click="folder = folder === item ? '' : item"
+      >
+        Ordner: {{ item }}
+      </Button>
+      <Button
+        v-for="item in tagSuggestions"
+        :key="'t-' + item"
+        type="button"
+        size="sm"
+        shape="pill"
+        :variant="tag === item ? 'secondary' : 'ghost'"
+        @click="tag = tag === item ? '' : item"
+      >
+        #{{ item }}
+      </Button>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <Button

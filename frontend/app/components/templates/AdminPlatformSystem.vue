@@ -45,14 +45,20 @@ const loading = ref(false)
 const failure = ref<'denied' | 'unavailable'>()
 const retryTick = ref(0)
 const copiedKey = ref('')
-const probing = ref(false)
-const probeResult = shallowRef<{ ok: boolean; status: number; durationMs: number; message: string }>()
+const probingTarget = ref<'live' | 'ready'>()
+const probeResults = shallowRef<
+  Partial<Record<'live' | 'ready', { ok: boolean; status: number; durationMs: number; message: string }>>
+>({})
+const storageSortKey = ref<'label' | 'document_count' | 'total_bytes' | 'share'>('total_bytes')
+const storageSortDir = ref<'asc' | 'desc'>('desc')
 
 let controller: AbortController | undefined
 let probeController: AbortController | undefined
+let copyTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => {
   controller?.abort()
   probeController?.abort()
+  clearTimeout(copyTimer)
 })
 
 async function copyField(key: string, value: string | null) {
@@ -60,7 +66,8 @@ async function copyField(key: string, value: string | null) {
   try {
     await navigator.clipboard.writeText(value)
     copiedKey.value = key
-    setTimeout(() => {
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
       if (copiedKey.value === key) copiedKey.value = ''
     }, 2000)
   } catch {
@@ -68,14 +75,20 @@ async function copyField(key: string, value: string | null) {
   }
 }
 
-async function runHealthProbe() {
-  const path = overview.value?.runtime_guidance.health_live_path
-  if (!path || probing.value) return
+async function runHealthProbe(target: 'live' | 'ready') {
+  const path =
+    target === 'live'
+      ? overview.value?.runtime_guidance.health_live_path
+      : overview.value?.runtime_guidance.health_ready_path
+  const label = target === 'live' ? 'Live-Probe' : 'Ready-Probe'
+  if (!path || probingTarget.value) return
   probeController?.abort()
   const current = new AbortController()
   probeController = current
-  probing.value = true
-  probeResult.value = undefined
+  probingTarget.value = target
+  const nextResults = { ...probeResults.value }
+  delete nextResults[target]
+  probeResults.value = nextResults
   const started = performance.now()
   try {
     const response = await fetch(path, {
@@ -85,26 +98,41 @@ async function runHealthProbe() {
     })
     const durationMs = Math.round(performance.now() - started)
     if (current.signal.aborted) return
-    probeResult.value = {
-      ok: response.ok,
-      status: response.status,
-      durationMs,
-      message: response.ok
-        ? `Live-Probe erfolgreich: HTTP ${response.status} in ${durationMs} ms.`
-        : `Live-Probe meldet HTTP ${response.status} (${durationMs} ms).`,
+    probeResults.value = {
+      ...probeResults.value,
+      [target]: {
+        ok: response.ok,
+        status: response.status,
+        durationMs,
+        message: response.ok
+          ? `${label} erfolgreich: HTTP ${response.status} in ${durationMs} ms.`
+          : `${label} meldet HTTP ${response.status} (${durationMs} ms).`,
+      },
     }
   } catch {
     if (!current.signal.aborted) {
       const durationMs = Math.round(performance.now() - started)
-      probeResult.value = {
-        ok: false,
-        status: 0,
-        durationMs,
-        message: `Live-Probe unter ${path} nicht erreichbar (${durationMs} ms).`,
+      probeResults.value = {
+        ...probeResults.value,
+        [target]: {
+          ok: false,
+          status: 0,
+          durationMs,
+          message: `${label} unter ${path} nicht erreichbar (${durationMs} ms).`,
+        },
       }
     }
   } finally {
-    if (!current.signal.aborted) probing.value = false
+    if (!current.signal.aborted) probingTarget.value = undefined
+  }
+}
+
+function toggleStorageSort(key: 'label' | 'document_count' | 'total_bytes' | 'share') {
+  if (storageSortKey.value === key) {
+    storageSortDir.value = storageSortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    storageSortKey.value = key
+    storageSortDir.value = key === 'label' ? 'asc' : 'desc'
   }
 }
 
@@ -195,11 +223,16 @@ const statusSeries = computed(() => [
 
 const kindRows = computed(() => {
   const totalBytes = overview.value?.storage.total_bytes ?? 0
-  return (overview.value?.storage.by_kind ?? []).map((entry) => ({
+  const list = (overview.value?.storage.by_kind ?? []).map((entry) => ({
     ...entry,
     label: documentKindLabel(entry.kind),
     share: totalBytes > 0 ? Math.round((entry.total_bytes / totalBytes) * 1000) / 10 : 0,
   }))
+  const dir = storageSortDir.value === 'asc' ? 1 : -1
+  return [...list].sort((a, b) => {
+    if (storageSortKey.value === 'label') return dir * a.label.localeCompare(b.label, 'de')
+    return dir * (a[storageSortKey.value] - b[storageSortKey.value])
+  })
 })
 
 const formatDateTime = (value: string | null) =>
@@ -339,10 +372,66 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
         <DataTable v-else caption="Speicheraufschlüsselung nach Dokumenttyp">
           <thead>
             <tr>
-              <th class="px-4 py-2.5">Dokumenttyp</th>
-              <th class="px-4 py-2.5 text-right">Anzahl</th>
-              <th class="px-4 py-2.5 text-right">Volumen</th>
-              <th class="px-4 py-2.5 text-right">Anteil</th>
+              <th
+                class="px-4 py-2.5"
+                :aria-sort="
+                  storageSortKey === 'label'
+                    ? storageSortDir === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : 'none'
+                "
+              >
+                <Button type="button" size="sm" variant="ghost" @click="toggleStorageSort('label')">
+                  Dokumenttyp{{ storageSortKey === 'label' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : '' }}
+                </Button>
+              </th>
+              <th
+                class="px-4 py-2.5 text-right"
+                :aria-sort="
+                  storageSortKey === 'document_count'
+                    ? storageSortDir === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : 'none'
+                "
+              >
+                <Button type="button" size="sm" variant="ghost" @click="toggleStorageSort('document_count')">
+                  Anzahl{{
+                    storageSortKey === 'document_count' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : ''
+                  }}
+                </Button>
+              </th>
+              <th
+                class="px-4 py-2.5 text-right"
+                :aria-sort="
+                  storageSortKey === 'total_bytes'
+                    ? storageSortDir === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : 'none'
+                "
+              >
+                <Button type="button" size="sm" variant="ghost" @click="toggleStorageSort('total_bytes')">
+                  Volumen{{
+                    storageSortKey === 'total_bytes' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : ''
+                  }}
+                </Button>
+              </th>
+              <th
+                class="px-4 py-2.5 text-right"
+                :aria-sort="
+                  storageSortKey === 'share'
+                    ? storageSortDir === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : 'none'
+                "
+              >
+                <Button type="button" size="sm" variant="ghost" @click="toggleStorageSort('share')">
+                  Anteil{{ storageSortKey === 'share' ? (storageSortDir === 'asc' ? ' ↑' : ' ↓') : '' }}
+                </Button>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -534,11 +623,30 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
             variant="outline"
             size="sm"
             shape="pill"
-            :disabled="probing"
-            @click="runHealthProbe"
+            :disabled="Boolean(probingTarget)"
+            @click="runHealthProbe('live')"
           >
             <Activity class="size-4" aria-hidden="true" />
-            {{ probing ? 'Prüfe …' : `Live-Probe (${overview.runtime_guidance.health_live_path})` }}
+            {{
+              probingTarget === 'live'
+                ? 'Prüfe …'
+                : `Live-Probe (${overview.runtime_guidance.health_live_path})`
+            }}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="Boolean(probingTarget)"
+            @click="runHealthProbe('ready')"
+          >
+            <Activity class="size-4" aria-hidden="true" />
+            {{
+              probingTarget === 'ready'
+                ? 'Prüfe …'
+                : `Ready-Probe (${overview.runtime_guidance.health_ready_path})`
+            }}
           </Button>
           <Button
             type="button"
@@ -564,8 +672,11 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
           </Button>
         </div>
 
-        <Alert v-if="probeResult" :tone="probeResult.ok ? 'success' : 'destructive'">
-          {{ probeResult.message }}
+        <Alert v-if="probeResults.live" :tone="probeResults.live.ok ? 'success' : 'destructive'">
+          {{ probeResults.live.message }}
+        </Alert>
+        <Alert v-if="probeResults.ready" :tone="probeResults.ready.ok ? 'success' : 'destructive'">
+          {{ probeResults.ready.message }}
         </Alert>
 
         <Alert tone="info">

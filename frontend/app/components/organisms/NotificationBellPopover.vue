@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bell, Check, CheckCheck, Clock, Mail, MailOpen } from 'lucide-vue-next'
+import { Bell, Check, CheckCheck, Clock, Mail, MailOpen, Settings2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import Badge from '~/components/ui/Badge.vue'
@@ -245,9 +245,19 @@ function closePopover() {
 
       <Separator />
 
-      <div class="p-2">
-        <Button as-child variant="ghost" size="sm" class="w-full justify-center rounded-xl font-medium">
+      <div class="flex items-center gap-1 p-2">
+        <Button as-child variant="ghost" size="sm" class="flex-1 justify-center rounded-xl font-medium">
           <RouterLink to="/notifications" @click="closePopover">{{ viewAllText }}</RouterLink>
+        </Button>
+        <Button as-child variant="ghost" size="icon-sm" class="shrink-0 rounded-xl text-muted-foreground">
+          <RouterLink
+            to="/settings"
+            :aria-label="pickText(locale, 'Benachrichtigungseinstellungen', 'Notification settings')"
+            :title="pickText(locale, 'Einstellungen', 'Settings')"
+            @click="closePopover"
+          >
+            <Settings2 class="size-4" aria-hidden="true" />
+          </RouterLink>
         </Button>
       </div>
     </div>

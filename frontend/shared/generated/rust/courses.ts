@@ -473,6 +473,14 @@ export type ReviseCourseSeriesInput = {
   p_changes: Array<JsonValue>
 }
 
+export type CopyTrainingCourseInput = {
+  p_source_run_id: string
+  p_action: string
+  p_options?: JsonValue | null
+  p_expected_revision: string | null
+  p_request_id: string | null
+}
+
 export type CourseAssignmentActionInput = {
   p_run_id: string
   p_assignment_id: string
@@ -500,6 +508,20 @@ export type SetCourseSubmissionsInput = {
 export type WithdrawCourseSubmissionInput = {
   p_run_id: string
   p_version_id: string
+}
+
+export type WorkflowTaskIdInput = { p_id: string | null }
+
+export type BulkWorkTaskStateInput = {
+  p_items: JsonValue
+  p_state: string | null
+}
+
+export type SaveWorkTaskInput = {
+  p_id: string | null
+  p_payload: JsonValue
+  p_expected_version: number
+  p_client_id: string | null
 }
 
 export type CourseWorkflowTaskStateInput = {

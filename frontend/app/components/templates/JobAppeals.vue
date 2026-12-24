@@ -1,22 +1,36 @@
 <script setup lang="ts">
-import { ArrowLeft } from 'lucide-vue-next'
-import { ref, watch } from 'vue'
+import { ArrowLeft, Download } from 'lucide-vue-next'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { useInstallation } from '~/composables/useInstallation'
+import { downloadCsv } from '~/lib/csv-export'
 import { readAppeals, reviewAppeal } from '~/lib/job-appeals'
 import { formatDateTimeDe } from '~/lib/format-cache'
+import { invalidateDomainCache } from '~/lib/query-cache'
 const { capabilities } = useInstallation()
 const pending = ref(true)
+const search = ref('')
+const statusFilter = ref<'all' | 'open' | 'approved' | 'rejected'>('open')
+watch(statusFilter, (next) => {
+  const wantPending = next === 'open'
+  if (pending.value !== wantPending) pending.value = wantPending
+})
+watch(pending, (isPending) => {
+  if (isPending && statusFilter.value !== 'open') statusFilter.value = 'open'
+  else if (!isPending && statusFilter.value === 'open') statusFilter.value = 'all'
+})
 const { state, data, error, retry, busy, run } = useScopedAction(
   () => (capabilities.value?.edition === 'internal' ? String(pending.value) : undefined),
   (rpc, ctx) => {
@@ -24,6 +38,36 @@ const { state, data, error, retry, busy, run } = useScopedAction(
     return readAppeals(rpc, pending.value)
   },
 )
+const filteredItems = computed(() => {
+  const rows = data.value?.items ?? []
+  const term = search.value.trim().toLocaleLowerCase('de')
+  return rows.filter((item) => {
+    if (statusFilter.value === 'open' && item.decision !== null) return false
+    if (statusFilter.value === 'approved' && item.decision !== true) return false
+    if (statusFilter.value === 'rejected' && item.decision !== false) return false
+    if (!term) return true
+    return [item.title, item.display_name, item.reason, item.removal_reason ?? '', item.decision_reason ?? '']
+      .join(' ')
+      .toLocaleLowerCase('de')
+      .includes(term)
+  })
+})
+function exportAppealsCsv() {
+  if (!filteredItems.value.length) return
+  downloadCsv(
+    'luminovia-einsprueche.csv',
+    ['Auftrag', 'Person', 'Erstellt am', 'Status', 'Entfernungsgrund', 'Einspruch', 'Entscheidung'],
+    filteredItems.value.map((item) => [
+      item.title,
+      item.display_name,
+      formatDateTimeDe(item.created_at),
+      item.decision === null ? 'Offen' : item.decision ? 'Angenommen' : 'Abgelehnt',
+      item.removal_reason ?? '',
+      item.reason,
+      item.decision_reason ?? '',
+    ]),
+  )
+}
 const selection = ref(''),
   reason = ref(''),
   review = ref<boolean>()
@@ -47,7 +91,10 @@ function confirm() {
   if (approve === undefined) return
   void run(
     (rpc, current) => reviewAppeal(rpc, current, selection.value, approve, reason.value),
-    () => retry.value++,
+    () => {
+      invalidateDomainCache('orders:', 'agenda', 'dashboard', 'cq:')
+      retry.value++
+    },
   )
 }
 </script>
@@ -65,6 +112,16 @@ function confirm() {
           <RouterLink to="/job-board"><ArrowLeft aria-hidden="true" />Zur Auftragsverwaltung</RouterLink>
         </Button>
         <Button
+          v-if="filteredItems.length"
+          variant="outline"
+          shape="pill"
+          :disabled="busy"
+          @click="exportAppealsCsv"
+        >
+          <Download aria-hidden="true" />
+          CSV exportieren
+        </Button>
+        <Button
           variant="tinted"
           shape="pill"
           :aria-pressed="pending"
@@ -77,13 +134,27 @@ function confirm() {
     </PageHeader>
     <AsyncState
       v-if="!data"
-      :state="capabilities?.edition === 'internal' ? state : 'denied'"
+      :state="!capabilities ? 'loading' : capabilities.edition === 'internal' ? state : 'denied'"
       @retry="retry++"
     />
     <template v-else>
-      <AsyncState v-if="!data.items.length" state="empty" />
+      <div class="flex flex-wrap items-center gap-2">
+        <SearchField
+          v-model="search"
+          class="min-w-48 flex-1"
+          label="Einsprüche durchsuchen"
+          placeholder="Auftrag, Person oder Begründung suchen …"
+        />
+        <Select v-model="statusFilter" aria-label="Status filtern" class="w-auto min-w-40">
+          <option value="open">Nur offene</option>
+          <option value="all">Alle Status</option>
+          <option value="approved">Angenommen</option>
+          <option value="rejected">Abgelehnt</option>
+        </Select>
+      </div>
+      <AsyncState v-if="!filteredItems.length" state="empty" />
       <Card
-        v-for="item in data.items"
+        v-for="item in filteredItems"
         :key="item.claim_id"
         :accent="item.decision === null ? 'yellow' : item.decision ? 'mint' : 'pink'"
         class="list-row-virtual space-y-3 rounded-2xl wrap-anywhere"

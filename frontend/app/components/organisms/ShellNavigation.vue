@@ -1,34 +1,58 @@
 <script setup lang="ts">
 import { LogOut } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import ThemePicker from '~/components/atoms/ThemePicker.vue'
 import NavigationGroup, { type NavigationGroupData } from '~/components/molecules/NavigationGroup.vue'
 import Button from '~/components/ui/Button.vue'
+import { pickText, type AppLocale } from '~/lib/i18n'
 import { toneAt } from '~/lib/tones'
 import { cn } from '~/lib/utils'
 
-const props = defineProps<{
-  groups: readonly NavigationGroupData[]
-  collapsed?: boolean
-  build: string | number
-  theme: 'light' | 'dark' | 'system'
-  /** Rendered on the navy desktop rail: leaves room for the decorative colour drops. */
-  rail?: boolean
-  showSignOut?: boolean
-  signingOut?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    groups: readonly NavigationGroupData[]
+    collapsed?: boolean
+    build: string | number
+    theme: 'light' | 'dark' | 'system'
+    locale?: AppLocale
+    /** Rendered on the navy desktop rail: leaves room for the decorative colour drops. */
+    rail?: boolean
+    showSignOut?: boolean
+    signingOut?: boolean
+  }>(),
+  { locale: 'de' },
+)
 const emit = defineEmits<{
   'update:theme': [value: 'light' | 'dark' | 'system']
   follow: [to: string]
   signOut: []
 }>()
+const navRef = ref<HTMLElement>()
 const visible = computed(() => props.groups.filter((group) => group.items.length))
+const activeTo = computed(
+  () => visible.value.flatMap((group) => group.items).find((item) => item.active)?.to ?? '',
+)
+
+async function revealActiveLink() {
+  if (!activeTo.value) return
+  await nextTick()
+  navRef.value?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
+}
+
+watch(activeTo, () => {
+  void revealActiveLink()
+})
+
+onMounted(() => {
+  void revealActiveLink()
+})
 </script>
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
     <nav
-      aria-label="Hauptnavigation"
+      ref="navRef"
+      :aria-label="pickText(locale, 'Hauptnavigation', 'Main navigation')"
       :class="
         cn(
           'flex-1 space-y-5 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:px-3 lg:py-4',
@@ -76,7 +100,7 @@ const visible = computed(() => props.groups.filter((group) => group.items.length
         @click="emit('signOut')"
       >
         <LogOut aria-hidden="true" />
-        Abmelden
+        {{ pickText(locale, 'Abmelden', 'Sign out') }}
       </Button>
     </footer>
   </div>

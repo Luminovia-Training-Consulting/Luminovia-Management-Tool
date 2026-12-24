@@ -100,7 +100,7 @@ function confirmDiscardTab() {
   if (next) void load(next)
 }
 async function load(key: Key) {
-  if (busy.value) return
+  if (busy.value || ctx.signal.aborted) return
   selected.value = key
   busy.value = true
   message.value = ''
@@ -111,19 +111,41 @@ async function load(key: Key) {
   alerts.value = undefined
   delivery.value = undefined
   try {
-    if (key === 'notification_channel_preferences') channels.value = await readPreference(ctx, key)
-    else if (key === 'attention_preferences') quiet.value = await readPreference(ctx, key)
-    else if (key === 'notification_preferences') alerts.value = await readPreference(ctx, key)
-    else {
-      delivery.value = await readPreference(ctx, key)
-      start.value = delivery.value.quiet_start ?? ''
-      end.value = delivery.value.quiet_end ?? ''
+    if (key === 'notification_channel_preferences') {
+      const next = await readPreference(ctx, key)
+      if (!ctx.signal.aborted) channels.value = next
+    } else if (key === 'attention_preferences') {
+      const next = await readPreference(ctx, key)
+      if (!ctx.signal.aborted) quiet.value = next
+    } else if (key === 'notification_preferences') {
+      const next = await readPreference(ctx, key)
+      if (!ctx.signal.aborted) alerts.value = next
+    } else {
+      const next = await readPreference(ctx, key)
+      if (!ctx.signal.aborted) {
+        delivery.value = next
+        start.value = next.quiet_start ?? ''
+        end.value = next.quiet_end ?? ''
+      }
     }
-    savedSnapshot.value = currentSnapshot()
+    if (!ctx.signal.aborted) savedSnapshot.value = currentSnapshot()
   } catch {
-    failed.value = true
+    if (!ctx.signal.aborted) failed.value = true
   } finally {
-    busy.value = false
+    if (!ctx.signal.aborted) busy.value = false
+  }
+}
+function applyBrowserTimeZone() {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (!zone) return
+    if (delivery.value) delivery.value = { ...delivery.value, time_zone: zone }
+    else if (quiet.value) quiet.value = { ...quiet.value, time_zone: zone }
+    messageTone.value = 'info'
+    message.value = `Browser-Zeitzone (${zone}) übernommen. Zum Speichern bestätigen.`
+  } catch {
+    messageTone.value = 'destructive'
+    message.value = 'Browser-Zeitzone konnte nicht ermittelt werden.'
   }
 }
 onMounted(() => {
@@ -190,30 +212,42 @@ function exportJson() {
   saveBlob(blob, `${selected.value}.json`)
 }
 async function save() {
-  if (busy.value || !ctx.writable) return
+  if (busy.value || !ctx.writable || ctx.signal.aborted) return
   busy.value = true
   message.value = ''
   try {
     if (!navigator.onLine) throw new Error('offline')
-    if (delivery.value)
-      delivery.value = await savePreference(ctx, 'delivery_preferences', {
+    if (delivery.value) {
+      const next = await savePreference(ctx, 'delivery_preferences', {
         ...delivery.value,
         quiet_start: start.value || null,
         quiet_end: end.value || null,
       })
-    else if (quiet.value) quiet.value = await savePreference(ctx, 'attention_preferences', quiet.value)
-    else if (alerts.value) alerts.value = await savePreference(ctx, 'notification_preferences', alerts.value)
-    else if (channels.value)
-      channels.value = await savePreference(ctx, 'notification_channel_preferences', channels.value)
-    else return
+      if (ctx.signal.aborted) return
+      delivery.value = next
+    } else if (quiet.value) {
+      const next = await savePreference(ctx, 'attention_preferences', quiet.value)
+      if (ctx.signal.aborted) return
+      quiet.value = next
+    } else if (alerts.value) {
+      const next = await savePreference(ctx, 'notification_preferences', alerts.value)
+      if (ctx.signal.aborted) return
+      alerts.value = next
+    } else if (channels.value) {
+      const next = await savePreference(ctx, 'notification_channel_preferences', channels.value)
+      if (ctx.signal.aborted) return
+      channels.value = next
+    } else return
     savedSnapshot.value = currentSnapshot()
     messageTone.value = 'success'
     message.value = 'Einstellungen gespeichert.'
   } catch {
-    messageTone.value = 'destructive'
-    message.value = 'Nicht bestätigt. Prüfe deine Eingaben oder lade die Einstellungen neu.'
+    if (!ctx.signal.aborted) {
+      messageTone.value = 'destructive'
+      message.value = 'Nicht bestätigt. Prüfe deine Eingaben oder lade die Einstellungen neu.'
+    }
   } finally {
-    busy.value = false
+    if (!ctx.signal.aborted) busy.value = false
   }
 }
 </script>
@@ -243,18 +277,23 @@ async function save() {
         <fieldset :disabled="busy || !ctx.writable" class="grid min-w-0 gap-3">
           <template v-if="delivery">
             <Checkbox v-model="delivery.email_enabled">Per E-Mail benachrichtigen</Checkbox>
-            <label class="grid gap-1"
-              >Zeitzone<Select v-model="delivery.time_zone" required>
-                <option v-for="zone in zoneOptions(delivery.time_zone)" :key="zone" :value="zone">
-                  {{ zone }}
-                </option>
-              </Select></label
-            >
+            <div class="grid gap-1.5 sm:grid-cols-[1fr_auto] sm:items-end">
+              <label class="grid gap-1 text-sm font-medium"
+                >Zeitzone<Select v-model="delivery.time_zone" required>
+                  <option v-for="zone in zoneOptions(delivery.time_zone)" :key="zone" :value="zone">
+                    {{ zone }}
+                  </option>
+                </Select></label
+              >
+              <Button type="button" variant="outline" size="sm" shape="pill" @click="applyBrowserTimeZone">
+                Browser-Zeitzone übernehmen
+              </Button>
+            </div>
             <div class="grid gap-3 sm:grid-cols-2">
-              <label class="grid gap-1"
+              <label class="grid gap-1 text-sm font-medium"
                 >Ruhezeit ab<Input v-model="start" type="time" :required="!!end"
               /></label>
-              <label class="grid gap-1"
+              <label class="grid gap-1 text-sm font-medium"
                 >Ruhezeit bis<Input v-model="end" type="time" :required="!!start"
               /></label>
             </div>
@@ -264,18 +303,25 @@ async function save() {
           </template>
           <template v-else-if="quiet">
             <Checkbox v-model="quiet.enabled">Tägliche Ruhezeit aktivieren</Checkbox>
-            <label class="grid gap-1"
-              >Zeitzone<Select v-model="quiet.time_zone" required>
-                <option v-for="zone in zoneOptions(quiet.time_zone)" :key="zone" :value="zone">
-                  {{ zone }}
-                </option>
-              </Select></label
-            >
+            <div class="grid gap-1.5 sm:grid-cols-[1fr_auto] sm:items-end">
+              <label class="grid gap-1 text-sm font-medium"
+                >Zeitzone<Select v-model="quiet.time_zone" required>
+                  <option v-for="zone in zoneOptions(quiet.time_zone)" :key="zone" :value="zone">
+                    {{ zone }}
+                  </option>
+                </Select></label
+              >
+              <Button type="button" variant="outline" size="sm" shape="pill" @click="applyBrowserTimeZone">
+                Browser-Zeitzone übernehmen
+              </Button>
+            </div>
             <div class="grid gap-3 sm:grid-cols-2">
-              <label class="grid gap-1"
+              <label class="grid gap-1 text-sm font-medium"
                 >Beginn<Input v-model="quiet.start_time" type="time" required
               /></label>
-              <label class="grid gap-1">Ende<Input v-model="quiet.end_time" type="time" required /></label>
+              <label class="grid gap-1 text-sm font-medium"
+                >Ende<Input v-model="quiet.end_time" type="time" required
+              /></label>
             </div>
           </template>
           <div v-else-if="alerts" class="grid gap-3">

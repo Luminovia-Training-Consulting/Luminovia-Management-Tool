@@ -47,9 +47,10 @@ const router = useRouter()
 const id = computed(() => String(route.params.id || ''))
 const { permissions } = usePortalAuth()
 const permitted = computed(() => permissions.value.includes('organisations.manage'))
+const invalidId = computed(() => Boolean(id.value && !z.uuid().safeParse(id.value).success))
 const { request, online, refresh } = useScopedRpc(() => permitted.value && !id.value)
 const term = ref('')
-const status = ref('')
+const sortBy = ref<'newest' | 'oldest' | 'updated' | 'company'>('newest')
 const unassignedOnly = ref(false)
 const filter = shallowRef({ term: '', status: '', pages: [null] as Cursor[] })
 const page = computed(() => filter.value.pages.length)
@@ -67,7 +68,8 @@ const bulkError = ref('')
 watch(
   request,
   () => {
-    term.value = status.value = ''
+    term.value = ''
+    sortBy.value = 'newest'
     unassignedOnly.value = false
     filter.value = { term: '', status: '', pages: [null] }
     selectedIds.value = []
@@ -92,14 +94,27 @@ const {
       status: filter.value.status,
       cursor: filter.value.pages.at(-1) ?? null,
     }),
+  0,
+  { cacheKey: 'enquiries:inbox' },
 )
 
 const unassignedCount = computed(
   () => (inbox.value?.items ?? []).filter((row) => !row.responsible_name).length,
 )
-const visibleItems = computed(() =>
-  (inbox.value?.items ?? []).filter((row) => !unassignedOnly.value || !row.responsible_name),
-)
+const visibleItems = computed(() => {
+  const rows = (inbox.value?.items ?? []).filter((row) => !unassignedOnly.value || !row.responsible_name)
+  const sorted = [...rows]
+  if (sortBy.value === 'oldest') {
+    sorted.sort((a, b) => Date.parse(a.received_at) - Date.parse(b.received_at))
+  } else if (sortBy.value === 'updated') {
+    sorted.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
+  } else if (sortBy.value === 'company') {
+    sorted.sort((a, b) => a.company_name.localeCompare(b.company_name, 'de'))
+  } else {
+    sorted.sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at))
+  }
+  return sorted
+})
 
 watch(inbox, () => {
   selectedIds.value = []
@@ -112,15 +127,14 @@ watch(visibleItems, (items) => {
   if (next.length !== selectedIds.value.length) selectedIds.value = next
 })
 
-function search() {
-  const next = { term: term.value.trim(), status: status.value, pages: [null] }
+function search(nextStatus = filter.value.status) {
+  const next = { term: term.value.trim(), status: nextStatus, pages: [null] }
   if (JSON.stringify(next) === JSON.stringify(filter.value)) reload()
   else filter.value = next
 }
 
 function selectStatusChip(value: string) {
-  status.value = value
-  search()
+  search(value)
 }
 
 function turn(next: boolean) {
@@ -316,7 +330,7 @@ function statusVariant(value: keyof typeof statuses) {
 </script>
 
 <template>
-  <AsyncState v-if="!permitted || (id && !z.uuid().safeParse(id).success)" state="denied" />
+  <AsyncState v-if="!permitted || invalidId" state="denied" />
   <EnquiryDetail v-else-if="id" :id="id" />
   <div v-else class="grid gap-4">
     <PageHeader
@@ -379,15 +393,17 @@ function statusVariant(value: keyof typeof statuses) {
       <form
         role="search"
         class="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)_auto]"
-        @submit.prevent="search"
+        @submit.prevent="search()"
       >
         <FieldLabel label="Unternehmen oder Thema">
           <SearchField v-model="term" label="Unternehmen oder Thema" maxlength="200" autocomplete="off" />
         </FieldLabel>
-        <FieldLabel label="Status">
-          <Select v-model="status">
-            <option value="">Alle Anfragen</option>
-            <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
+        <FieldLabel label="Sortierung">
+          <Select v-model="sortBy" aria-label="Sortierung">
+            <option value="newest">Neueste zuerst</option>
+            <option value="oldest">Älteste zuerst</option>
+            <option value="updated">Zuletzt aktualisiert</option>
+            <option value="company">Unternehmen (A–Z)</option>
           </Select>
         </FieldLabel>
         <Button type="submit" shape="pill" :disabled="!request"><Filter aria-hidden="true" />Filtern</Button>

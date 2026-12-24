@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { DateTime } from 'luxon'
+import { Printer } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import { adminFailure, type AdminContext } from '~/lib/admin'
@@ -12,6 +13,7 @@ import {
   type ControlCenter,
 } from '~/lib/control'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import { toneAt } from '~/lib/tones'
 import { exportForecast } from '~/lib/finance-forecast'
@@ -78,6 +80,7 @@ const report = shallowRef<ControlCenter>(),
   finance = shallowRef<Awaited<ReturnType<typeof confirmedFinance>>>()
 const error = ref<'unavailable' | 'denied'>(),
   financeError = ref(false),
+  refreshing = ref(false),
   training = ref(false),
   exporting = ref(false)
 const groups = computed(() => (report.value ? queueGroups(report.value, props.ctx.permissions) : []))
@@ -128,30 +131,62 @@ function exportOverviewCsv() {
   ]
   downloadCsv('luminovia-leitstand.csv', ['Bereich', 'Eintrag', 'Detail', 'Link'], rows)
 }
+function exportOverviewJson() {
+  if (!report.value) return
+  saveBlob(
+    new Blob(
+      [
+        JSON.stringify(
+          {
+            exported_at: new Date().toISOString(),
+            period: period.value,
+            requests: showRequestsSection.value ? requests.value : [],
+            groups: filteredGroups.value.map(({ group }) => ({
+              title: group.title,
+              items: group.items,
+            })),
+            finance: finance.value ?? null,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+    'luminovia-leitstand.json',
+  )
+}
+function printOverview() {
+  if (typeof window !== 'undefined') window.print()
+}
 let controller: AbortController | undefined
 onScopeDispose(() => controller?.abort())
 async function refresh() {
   if (!validPeriod(draft.value) || exporting.value) return
   controller?.abort()
-  controller = new AbortController()
-  const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
+  const current = new AbortController()
+  controller = current
+  const ctx = { ...props.ctx, signal: AbortSignal.any([current.signal, props.ctx.signal]) }
   period.value = { ...draft.value }
-  search.value = ''
+  refreshing.value = true
   error.value = undefined
   financeError.value = false
-  report.value = undefined
-  finance.value = undefined
   try {
-    report.value = await controlReport(ctx, period.value)
+    const nextReport = await controlReport(ctx, period.value)
+    if (ctx.signal.aborted) return
+    report.value = nextReport
     if (has('finance.manage')) {
       try {
-        finance.value = await confirmedFinance(ctx, period.value)
+        const nextFinance = await confirmedFinance(ctx, period.value)
+        if (!ctx.signal.aborted) finance.value = nextFinance
       } catch {
         if (!ctx.signal.aborted) financeError.value = true
       }
     }
   } catch (e) {
     if (!ctx.signal.aborted) error.value = adminFailure(e)
+  } finally {
+    if (controller === current && !ctx.signal.aborted) refreshing.value = false
   }
 }
 async function download() {
@@ -163,7 +198,7 @@ async function download() {
     signal.throwIfAborted()
     exportForecast(latest)
   } catch {
-    financeError.value = true
+    if (!signal.aborted) financeError.value = true
   } finally {
     exporting.value = false
   }
@@ -179,6 +214,11 @@ void refresh()
     >
       <template #actions>
         <ExportButton format="csv" :disabled="!report" @click="exportOverviewCsv">CSV-Export</ExportButton>
+        <ExportButton format="json" :disabled="!report" @click="exportOverviewJson">JSON-Export</ExportButton>
+        <Button type="button" variant="outline" size="sm" shape="pill" @click="printOverview">
+          <Printer class="size-4" aria-hidden="true" />
+          Drucken
+        </Button>
         <Button variant="outline" shape="pill" as-child>
           <NuxtLink to="/changes">Änderungsanträge</NuxtLink>
         </Button>
@@ -214,11 +254,15 @@ void refresh()
     <Alert v-if="!validPeriod(draft)" tone="warning" role="alert">
       Bitte einen Zeitraum von 1 bis 93 Tagen wählen.
     </Alert>
-    <AsyncState v-if="error" :state="error" @retry="refresh" />
+    <AsyncState v-if="error && !report" :state="error" @retry="refresh" />
     <AsyncState v-else-if="!report" state="loading" />
     <template v-else>
+      <Alert v-if="error" tone="destructive">
+        Aktualisierung fehlgeschlagen. Der zuletzt geladene Stand bleibt sichtbar.
+      </Alert>
       <p class="text-sm text-muted-foreground">
-        {{ invoiceDate(report.from) }} bis vor {{ invoiceDate(report.until) }} · {{ report.time_zone }}
+        {{ invoiceDate(report.from) }} bis vor {{ invoiceDate(report.until) }} · {{ report.time_zone
+        }}<span v-if="refreshing"> · Aktualisiere …</span>
       </p>
       <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Kennzahlenübersicht">
         <FinanceKpi tone="peach" label="Offene Anfragen" :value="String(report.requests.length)" />

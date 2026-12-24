@@ -49,6 +49,7 @@ const clearing = ref(false)
 const clearError = ref('')
 let activeController: AbortController | undefined
 let activeKind: 'silent' | 'user' | 'export' | undefined
+let copyResourceTimer: ReturnType<typeof setTimeout> | undefined
 
 const CHANGED_FIELD_LABELS: Record<string, string> = {
   title: 'Titel',
@@ -113,7 +114,8 @@ async function copyResourceId(id: string) {
   try {
     await navigator.clipboard.writeText(id)
     copiedResourceId.value = id
-    setTimeout(() => {
+    clearTimeout(copyResourceTimer)
+    copyResourceTimer = setTimeout(() => {
       if (copiedResourceId.value === id) copiedResourceId.value = ''
     }, 2000)
   } catch {
@@ -126,7 +128,10 @@ function abortActive() {
   activeController = undefined
   activeKind = undefined
 }
-onScopeDispose(abortActive)
+onScopeDispose(() => {
+  abortActive()
+  clearTimeout(copyResourceTimer)
+})
 
 const auditTimeFormatter = computed(() =>
   getDateTimeFormatter('de-DE', {
@@ -314,9 +319,16 @@ async function download(format: 'json' | 'csv') {
   try {
     const result = await auditExport({ ...props.ctx, signal }, auditRange(applied.value))
     if (signal.aborted) return
+    const filteredItems = result.items.filter((item) => {
+      if (actorFilter.value && (item.actor_name || '') !== actorFilter.value) return false
+      if (resourceKindFilter.value && (item.resource_kind || '') !== resourceKindFilter.value) return false
+      return true
+    })
     if (format === 'json') {
       saveBlob(
-        new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }),
+        new Blob([JSON.stringify({ ...result, items: filteredItems }, null, 2)], {
+          type: 'application/json',
+        }),
         `Aktivitaeten-${applied.value.from}-bis-${applied.value.to}.json`,
       )
     } else {
@@ -334,7 +346,7 @@ async function download(format: 'json' | 'csv') {
           'Betrag',
           'Währung',
         ],
-        result.items.map((item) => {
+        filteredItems.map((item) => {
           const meta = formatAuditAction(item.action)
           return [
             formatTimestamp(item.created_at),
@@ -476,13 +488,13 @@ async function download(format: 'json' | 'csv') {
           </Badge>
           <ExportButton
             format="json"
-            :disabled="busy || clearing || !data?.items.length"
+            :disabled="busy || clearing || !visibleItems.length"
             @click="download('json')"
             >Gefiltertes JSON laden</ExportButton
           >
           <ExportButton
             format="csv"
-            :disabled="busy || clearing || !data?.items.length"
+            :disabled="busy || clearing || !visibleItems.length"
             @click="download('csv')"
             >CSV exportieren</ExportButton
           >

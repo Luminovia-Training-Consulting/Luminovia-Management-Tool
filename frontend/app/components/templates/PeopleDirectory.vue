@@ -12,11 +12,13 @@ import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
 import { usePeopleDirectory } from '~/composables/people/usePeopleDirectory'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import { accountLimit, peopleLimit, type Person } from '~/lib/people-directory'
 import {
   accountCompanies,
   accountRoles,
   canEditRoles,
+  roleChange,
   roleNames,
   type AccountCompany,
 } from '~/lib/people-management'
@@ -89,9 +91,26 @@ const {
 
 const confirmBulkAction = ref<'activate' | 'deactivate' | null>(null)
 const exportBusy = ref(false)
+const sortBy = ref<'name_asc' | 'name_desc' | 'recent_signin' | 'role_asc'>('name_asc')
 const copiedBulk = ref('')
 let copiedBulkTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(copiedBulkTimer))
+
+const sortedRows = computed(() => {
+  const list = [...filteredRows.value]
+  switch (sortBy.value) {
+    case 'name_desc':
+      return list.sort((a, b) => (b.display_name || '').localeCompare(a.display_name || '', 'de'))
+    case 'recent_signin':
+      return list.sort((a, b) =>
+        (b.account?.last_sign_in_at ?? '').localeCompare(a.account?.last_sign_in_at ?? ''),
+      )
+    case 'role_asc':
+      return list.sort((a, b) => (a.account?.roles[0] ?? '').localeCompare(b.account?.roles[0] ?? '', 'de'))
+    default:
+      return list.sort((a, b) => (a.display_name || '').localeCompare(b.display_name || '', 'de'))
+  }
+})
 
 // Bulk Permanent Delete Queue
 const deleteQueue = shallowRef<Person[]>([])
@@ -105,21 +124,21 @@ const bulkRoleOpen = ref(false)
 const bulkRoleLoading = ref(false)
 const bulkRoleOptions = shallowRef<string[]>([])
 const bulkRoleSelected = ref('')
-const bulkRoleMode = ref<'add' | 'replace'>('add')
+const bulkRoleMode = ref<'add' | 'replace' | 'remove'>('add')
 const bulkRoleCompanies = shallowRef<AccountCompany[]>([])
 const bulkRoleOrg = ref('')
 const bulkRoleError = ref('')
 
 const selectableCount = computed(
   () =>
-    filteredRows.value.filter((person) =>
+    sortedRows.value.filter((person) =>
       accounts.value ? person.id !== actor.value && Boolean(person.account) : true,
     ).length,
 )
 
 const selectedRows = computed(() => {
   const idSet = new Set(selectedIds.value)
-  return filteredRows.value.filter((person) => idSet.has(person.id))
+  return sortedRows.value.filter((person) => idSet.has(person.id))
 })
 
 const selectedEmails = computed(() =>
@@ -145,7 +164,7 @@ async function copyBulk(kind: 'emails' | 'ids') {
 }
 
 async function exportDirectoryCsv() {
-  if (!filteredRows.value.length || exportBusy.value) return
+  if (!sortedRows.value.length || exportBusy.value) return
   const selection = selectedRows.value
   if (accounts.value) {
     exportBusy.value = true
@@ -188,7 +207,7 @@ async function exportDirectoryCsv() {
       exportBusy.value = false
     }
   } else {
-    const targetRows = selection.length ? selection : filteredRows.value
+    const targetRows = selection.length ? selection : sortedRows.value
     downloadCsv(
       'luminovia-personen.csv',
       ['Name', 'Benutzer-ID', 'Interne ID', 'Land', 'Zeitzone', 'Sprachen', 'Themen', 'Kurzprofil'],
@@ -209,6 +228,35 @@ async function exportDirectoryCsv() {
   }
 }
 
+async function exportDirectoryJson() {
+  if (!sortedRows.value.length || exportBusy.value) return
+  const selection = selectedRows.value
+  if (accounts.value && !selection.length) {
+    exportBusy.value = true
+    try {
+      const result = await loadAllAccountsForCsv()
+      if (!result.rows.length) return
+      saveBlob(
+        new Blob([JSON.stringify(result.rows, null, 2)], { type: 'application/json;charset=utf-8' }),
+        'luminovia-accounts.json',
+      )
+      if (result.capped) {
+        bulkNotice.value = 'Export auf die ersten 1.000 Konten begrenzt. Bitte Suche eingrenzen.'
+      }
+    } catch {
+      bulkError.value = 'Vollständiger JSON-Export fehlgeschlagen. Bitte erneut versuchen.'
+    } finally {
+      exportBusy.value = false
+    }
+    return
+  }
+  const targetRows = selection.length ? selection : sortedRows.value
+  saveBlob(
+    new Blob([JSON.stringify(targetRows, null, 2)], { type: 'application/json;charset=utf-8' }),
+    accounts.value ? 'luminovia-accounts.json' : 'luminovia-personen.json',
+  )
+}
+
 async function executeBulkActivation() {
   const action = confirmBulkAction.value
   confirmBulkAction.value = null
@@ -219,7 +267,7 @@ async function executeBulkActivation() {
 function startBulkDelete() {
   if (!canDeleteAccounts.value || !selectedIds.value.length || blocked.value) return
   const idSet = new Set(selectedIds.value)
-  const targets = filteredRows.value.filter((person) => idSet.has(person.id) && person.id !== actor.value)
+  const targets = sortedRows.value.filter((person) => idSet.has(person.id) && person.id !== actor.value)
   if (!targets.length) return
   deletingAccount.value = undefined
   deleteTotal.value = targets.length
@@ -300,7 +348,7 @@ async function openBulkRoleDialog() {
 
 async function confirmBulkRole() {
   if (!bulkRoleSelected.value || bulkBusy.value) return
-  if (bulkRoleSelected.value === 'client' && !bulkRoleOrg.value) {
+  if (bulkRoleSelected.value === 'client' && bulkRoleMode.value !== 'remove' && !bulkRoleOrg.value) {
     bulkRoleError.value = 'Bitte ein Unternehmen für die Rolle „Unternehmen“ auswählen.'
     return
   }
@@ -308,6 +356,58 @@ async function confirmBulkRole() {
   const mode = bulkRoleMode.value
   const org = bulkRoleOrg.value
   bulkRoleOpen.value = false
+  if (mode === 'remove') {
+    const context = ctx.value
+    if (!context || !accounts.value || !selectedIds.value.length) return
+    const idSet = new Set(selectedIds.value)
+    const targets = sortedRows.value.filter(
+      (person) =>
+        idSet.has(person.id) &&
+        person.id !== actor.value &&
+        person.account &&
+        person.account.can_assign_roles,
+    )
+    if (!targets.length) {
+      bulkNotice.value = ''
+      bulkError.value = 'Keine auswählbaren Konten für Rollenänderungen markiert.'
+      return
+    }
+    bulkBusy.value = true
+    bulkNotice.value = ''
+    bulkError.value = ''
+    let succeeded = 0
+    let skipped = 0
+    let failed = 0
+    try {
+      for (const person of targets) {
+        if (context.signal.aborted) return
+        const currentRoles = person.account!.roles
+        const nextRoles = currentRoles.filter((item) => item !== role)
+        if (nextRoles.length === currentRoles.length || !nextRoles.length) {
+          skipped++
+          continue
+        }
+        try {
+          await roleChange(context, person, nextRoles, '')
+          succeeded++
+        } catch {
+          failed++
+        }
+      }
+      if (context.signal.aborted) return
+      await load({ keepNotice: true, keepStatus: true })
+      if (succeeded) {
+        const suffix = skipped ? ` (${skipped} übersprungen)` : ''
+        bulkNotice.value = `Rolle für ${succeeded} Konto/Konten entfernt${suffix}.`
+      } else if (skipped && !failed) {
+        bulkNotice.value = `${skipped} Konto/Konten unverändert (Rolle nicht vorhanden oder einzige Rolle).`
+      }
+      if (failed) bulkError.value = `${failed} Rollenänderung(en) fehlgeschlagen.`
+    } finally {
+      if (!context.signal.aborted) bulkBusy.value = false
+    }
+    return
+  }
   await bulkAssignRole(role, mode, org)
 }
 </script>
@@ -320,6 +420,7 @@ async function confirmBulkRole() {
       v-model:role-filter="roleFilter"
       v-model:confirmation-filter="confirmationFilter"
       v-model:topic-filter="topicFilter"
+      v-model:sort-by="sortBy"
       :topic-options="topicOptions"
       :accounts="accounts"
       :feedback="access.feedback"
@@ -344,12 +445,14 @@ async function confirmBulkRole() {
       :inspect="inspect"
       :has-readiness="rows.some((person) => person.readiness)"
       :show-export="!access.feedback || accounts"
-      :export-disabled="!filteredRows.length || exportBusy"
+      :export-disabled="!sortedRows.length || exportBusy"
+      :selected-count="selectedRows.length"
       @refresh="refresh"
       @change-view="changeView"
       @toggle-invite="editing = 'invite'"
       @open-blocked="openBlockedAccounts"
       @export-csv="exportDirectoryCsv"
+      @export-json="exportDirectoryJson"
     />
     <Alert v-if="notice" :tone="noticeTone" class="mx-5 mt-4">{{ notice }}</Alert>
     <Alert v-if="bulkNotice" tone="success" class="mx-5 mt-4">{{ bulkNotice }}</Alert>
@@ -358,7 +461,7 @@ async function confirmBulkRole() {
       Es wurden die ersten 1.000 Konten durchsucht. Bitte grenze die Suche ein, um weitere Einträge zu prüfen.
     </Alert>
     <div
-      v-if="(!access.feedback || (accounts && canManage)) && !loading && !failure && filteredRows.length"
+      v-if="(!access.feedback || (accounts && canManage)) && !loading && !failure && sortedRows.length"
       class="flex flex-wrap items-center gap-2 border-b border-hairline/80 bg-surface-muted/35 px-5 py-3 text-sm"
       role="region"
       aria-label="Sammelaktionen"
@@ -458,13 +561,13 @@ async function confirmBulkRole() {
     <PeopleFeedback v-else-if="ctx && access.feedback && !accounts" :ctx="ctx" :search="search" />
     <AsyncState v-else-if="!rows.length" state="empty" />
     <AsyncState
-      v-else-if="!filteredRows.length"
+      v-else-if="!sortedRows.length"
       state="empty"
       message="Keine Konten für diesen Filter gefunden."
     />
     <PeopleResultsList
       v-else
-      :rows="filteredRows"
+      :rows="sortedRows"
       :ctx="ctx"
       :inspect="inspect"
       :can-resend-allowed="access.resend"
@@ -517,7 +620,7 @@ async function confirmBulkRole() {
     <Dialog
       v-if="bulkRoleOpen"
       :open="bulkRoleOpen"
-      title="Rolle für ausgewählte Konten zuweisen"
+      title="Rollen für ausgewählte Konten anpassen"
       :description="`${selectedIds.length} ausgewählte Konten (eigenes Konto ausgenommen).`"
       @update:open="!$event && !bulkBusy && (bulkRoleOpen = false)"
     >
@@ -537,9 +640,13 @@ async function confirmBulkRole() {
           <Select v-model="bulkRoleMode" :disabled="bulkBusy">
             <option value="add">Rolle hinzufügen</option>
             <option value="replace">Vorhandene Rollen ersetzen</option>
+            <option value="remove">Einzelne Rolle entfernen</option>
           </Select>
         </label>
-        <label v-if="bulkRoleSelected === 'client'" class="grid gap-1 font-medium">
+        <label
+          v-if="bulkRoleSelected === 'client' && bulkRoleMode !== 'remove'"
+          class="grid gap-1 font-medium"
+        >
           Unternehmen (für neue Kundenkonten)
           <Select v-model="bulkRoleOrg" required :disabled="bulkBusy">
             <option value="">Bitte auswählen</option>

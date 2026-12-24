@@ -221,11 +221,15 @@ fn modules(cfg: &Config) -> Result<Vec<ModuleSpec>, String> {
                 DeclEntry::of::<readiness::confirmations::Access>(cfg)?,
                 DeclEntry::of::<course_series::revise::Read>(cfg)?,
                 DeclEntry::of::<course_series::revise::Input>(cfg)?,
+                DeclEntry::of::<course_series::copy::Input>(cfg)?,
                 DeclEntry::of::<coursework::actions::Input>(cfg)?,
                 DeclEntry::of::<coursework::assignments::Read>(cfg)?,
                 DeclEntry::of::<coursework::submissions::Read>(cfg)?,
                 DeclEntry::of::<coursework::submissions::Settings>(cfg)?,
                 DeclEntry::of::<coursework::submissions::Withdraw>(cfg)?,
+                DeclEntry::of::<workflow::tasks::Key>(cfg)?,
+                DeclEntry::of::<workflow::tasks::Bulk>(cfg)?,
+                DeclEntry::of::<readiness::work_edit::Save>(cfg)?,
                 DeclEntry::of::<workflow::tasks::State>(cfg)?,
                 DeclEntry::of::<attendance::register::Session>(cfg)?,
                 DeclEntry::of::<attendance::lessons::List>(cfg)?,
@@ -669,6 +673,8 @@ fn modules(cfg: &Config) -> Result<Vec<ModuleSpec>, String> {
                 DeclEntry::of::<wiki::Key>(cfg)?,
                 DeclEntry::of::<archives::Room>(cfg)?,
                 DeclEntry::of::<archives::saved::Delete>(cfg)?,
+                DeclEntry::of::<archives::saved::Read>(cfg)?,
+                DeclEntry::of::<archives::import::Upload>(cfg)?,
             ],
         },
     ])
@@ -1614,6 +1620,13 @@ pub const RPC_MAP: &[(&str, &str)] = &[
         "TrainingOfferCreatorDraftsInput",
     ),
     ("work_tasks", "WorkTasksPageInput"),
+    ("bulk_work_task_state", "BulkWorkTaskStateInput"),
+    ("copy_training_course", "CopyTrainingCourseInput"),
+    ("import_chat_archive", "ImportChatArchiveInput"),
+    ("read_chat_archive", "ReadChatArchiveInput"),
+    ("save_work_task", "SaveWorkTaskInput"),
+    ("work_task_detail", "WorkflowTaskIdInput"),
+    ("work_task_history", "WorkflowTaskIdInput"),
 ];
 
 pub fn render_all() -> Result<BTreeMap<String, String>, String> {

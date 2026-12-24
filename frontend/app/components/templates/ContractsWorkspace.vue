@@ -34,7 +34,23 @@ import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { deletionAccess } from '~/lib/entity-removal'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { readProfileRoles } from '~/lib/profile'
+import {
+  deleteFilterPreset,
+  loadFilterPresets,
+  saveFilterPreset,
+  type FilterPreset,
+} from '~/lib/saved-presets'
 import { scopedRpc } from '~/lib/scoped-rpc'
+import Input from '~/components/ui/Input.vue'
+
+interface ContractFilterPreset {
+  query: string
+  statusFilter: 'all' | 'active' | 'expiring' | 'inactive' | 'expired'
+  kindFilter: 'all' | 'master' | 'addendum'
+  ackFilter: 'all' | 'acknowledged' | 'pending'
+  sortBy: 'newest' | 'oldest' | 'title' | 'expiry' | 'person'
+  mine: boolean
+}
 
 const CompanyContracts = defineAsyncComponent(() => import('~/components/templates/CompanyContracts.vue'))
 const ContractRegistration = defineAsyncComponent(
@@ -82,6 +98,8 @@ let advancingDelete = false
 let activeScopeKey = ''
 const activeDeleteTarget = computed(() => deleteQueue.value[0])
 const selectedIds = shallowRef<string[]>([])
+const nextShiftKey = ref(false)
+const lastSelectedId = ref('')
 const confirmBulk = ref<'activate' | 'deactivate' | 'acknowledge' | null>(null)
 const query = ref('')
 const statusFilter = ref<'all' | 'active' | 'expiring' | 'inactive' | 'expired'>('all')
@@ -90,6 +108,8 @@ const ackFilter = ref<'all' | 'acknowledged' | 'pending'>('all')
 const sortBy = ref<'newest' | 'oldest' | 'title' | 'expiry' | 'person'>('newest')
 const limit = ref(25)
 const mine = ref(false)
+const presets = shallowRef<FilterPreset<ContractFilterPreset>[]>([])
+const presetName = ref('')
 const confirm = ref('')
 const error = ref('')
 const notice = ref('')
@@ -97,6 +117,42 @@ const retry = ref(0)
 let nextNotice = ''
 const receipts = new Map<string, string>()
 const statusLabel = (status: string) => statusLabels[status] ?? status
+
+const presetScope = computed(() => (manager.value ? 'contracts-manager' : 'contracts-self'))
+watch(
+  [() => session.value?.user.id ?? '', presetScope],
+  ([userId, scopeName]) => {
+    presets.value = userId ? loadFilterPresets<ContractFilterPreset>(scopeName, userId) : []
+  },
+  { immediate: true },
+)
+function saveCurrentPreset() {
+  const userId = session.value?.user.id
+  const name = presetName.value.trim()
+  if (!userId || !name) return
+  presets.value = saveFilterPreset<ContractFilterPreset>(presetScope.value, userId, name, {
+    query: query.value,
+    statusFilter: statusFilter.value,
+    kindFilter: kindFilter.value,
+    ackFilter: ackFilter.value,
+    sortBy: sortBy.value,
+    mine: mine.value,
+  })
+  presetName.value = ''
+}
+function applyPreset(preset: FilterPreset<ContractFilterPreset>) {
+  query.value = preset.filters.query
+  statusFilter.value = preset.filters.statusFilter
+  kindFilter.value = preset.filters.kindFilter
+  ackFilter.value = preset.filters.ackFilter
+  sortBy.value = preset.filters.sortBy
+  mine.value = preset.filters.mine
+}
+function removePreset(id: string) {
+  const userId = session.value?.user.id
+  if (!userId) return
+  presets.value = deleteFilterPreset<ContractFilterPreset>(presetScope.value, userId, id)
+}
 
 function isExpiringSoon(row: Contract, now = Date.now()): boolean {
   if (row.status !== 'active' || !row.expires_at) return false
@@ -246,17 +302,13 @@ watch([query, mine, statusFilter, kindFilter, ackFilter, records], () => {
   if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
 })
 watch(
-  [session, permissions, () => route.fullPath, retry],
-  async ([currentSession, , fullPath, currentRetry], previousValues, cleanup) => {
+  [() => session.value?.user.id ?? '', permissions, () => route.fullPath, retry],
+  async ([userId, , fullPath, currentRetry], previousValues, cleanup) => {
+    const currentSession = session.value
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())
     const signal = ctrl.signal
-    const scopeKey = JSON.stringify([
-      currentSession?.user.id ?? '',
-      fullPath,
-      manager.value,
-      target.value ?? '',
-    ])
+    const scopeKey = JSON.stringify([userId, fullPath, manager.value, target.value ?? ''])
     const isRetryOnly =
       previousValues !== undefined &&
       activeScopeKey === scopeKey &&
@@ -273,6 +325,7 @@ watch(
       records.value = files.value = undefined
       companies.value = []
       selectedIds.value = []
+      lastSelectedId.value = ''
       failure.value = undefined
       registration.value =
         busy.value =
@@ -299,7 +352,7 @@ watch(
       filesFailed.value = false
       companyFailed.value = false
     }
-    if (!client || !currentSession) {
+    if (!client || !currentSession || !userId) {
       records.value = undefined
       refreshing.value = false
       failure.value = 'denied'
@@ -379,11 +432,33 @@ async function run(action: (ctx: CompanyContext) => Promise<void>) {
   }
 }
 function toggleSelect(contractId: string, checked: boolean) {
-  if (checked) {
-    if (!selectedIds.value.includes(contractId)) selectedIds.value = [...selectedIds.value, contractId]
+  const shift = nextShiftKey.value
+  nextShiftKey.value = false
+  const selectableIds = filtered.value
+    .slice(0, limit.value)
+    .filter((row) => (manager.value && !mine.value) || canAcknowledge(row))
+    .map((row) => row.id)
+  const next = new Set(selectedIds.value)
+  if (
+    shift &&
+    lastSelectedId.value &&
+    selectableIds.includes(lastSelectedId.value) &&
+    selectableIds.includes(contractId)
+  ) {
+    const a = selectableIds.indexOf(lastSelectedId.value)
+    const b = selectableIds.indexOf(contractId)
+    const [start, end] = a < b ? [a, b] : [b, a]
+    for (const itemId of selectableIds.slice(start, end + 1)) {
+      if (checked) next.add(itemId)
+      else next.delete(itemId)
+    }
+  } else if (checked) {
+    next.add(contractId)
   } else {
-    selectedIds.value = selectedIds.value.filter((item) => item !== contractId)
+    next.delete(contractId)
   }
+  lastSelectedId.value = contractId
+  selectedIds.value = [...next]
 }
 function selectAllVisible() {
   if (manager.value && !mine.value) {
@@ -663,15 +738,52 @@ function onDeleteDialogOpen(open: boolean) {
       </template>
     </PageHeader>
     <Card accent="mint" class="grid min-w-0 gap-3 rounded-2xl">
-      <div class="flex flex-wrap items-center gap-2" aria-label="Vertragskennzahlen">
-        <Badge variant="outline" class="tabular-nums">Gesamt: {{ kpis.total }}</Badge>
-        <Badge variant="success" class="tabular-nums">Aktiv: {{ kpis.active }}</Badge>
-        <Badge :variant="kpis.expiring ? 'warning' : 'neutral'" class="tabular-nums">
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Vertragskennzahlen">
+        <Button
+          size="sm"
+          shape="pill"
+          class="h-7 px-2.5 text-xs tabular-nums"
+          :variant="statusFilter === 'all' && ackFilter === 'all' ? 'default' : 'outline'"
+          :aria-pressed="statusFilter === 'all' && ackFilter === 'all'"
+          @click="
+            () => {
+              statusFilter = 'all'
+              ackFilter = 'all'
+            }
+          "
+        >
+          Gesamt: {{ kpis.total }}
+        </Button>
+        <Button
+          size="sm"
+          shape="pill"
+          class="h-7 px-2.5 text-xs tabular-nums"
+          :variant="statusFilter === 'active' ? 'tinted' : 'outline'"
+          :aria-pressed="statusFilter === 'active'"
+          @click="statusFilter = statusFilter === 'active' ? 'all' : 'active'"
+        >
+          Aktiv: {{ kpis.active }}
+        </Button>
+        <Button
+          size="sm"
+          shape="pill"
+          class="h-7 px-2.5 text-xs tabular-nums"
+          :variant="statusFilter === 'expiring' ? 'tinted' : 'outline'"
+          :aria-pressed="statusFilter === 'expiring'"
+          @click="statusFilter = statusFilter === 'expiring' ? 'all' : 'expiring'"
+        >
           Bald ablaufend (≤ 30 Tage): {{ kpis.expiring }}
-        </Badge>
-        <Badge :variant="kpis.pendingAck ? 'info' : 'neutral'" class="tabular-nums">
+        </Button>
+        <Button
+          size="sm"
+          shape="pill"
+          class="h-7 px-2.5 text-xs tabular-nums"
+          :variant="ackFilter === 'pending' ? 'tinted' : 'outline'"
+          :aria-pressed="ackFilter === 'pending'"
+          @click="ackFilter = ackFilter === 'pending' ? 'all' : 'pending'"
+        >
           Bestätigung offen: {{ kpis.pendingAck }}
-        </Badge>
+        </Button>
         <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
       </div>
       <ContractToolbar
@@ -710,6 +822,43 @@ function onDeleteDialogOpen(open: boolean) {
           <option value="expiry">Ablaufdatum</option>
           <option value="person">Person (A–Z)</option>
         </Select>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <form class="flex flex-wrap items-center gap-1.5" @submit.prevent="saveCurrentPreset">
+          <Input
+            v-model="presetName"
+            placeholder="Filteransicht speichern …"
+            aria-label="Name der Filteransicht"
+            maxlength="80"
+            class="h-8 w-48"
+          />
+          <Button type="submit" size="sm" variant="outline" shape="pill" :disabled="!presetName.trim()">
+            Speichern
+          </Button>
+        </form>
+        <div
+          v-for="preset in presets"
+          :key="preset.id"
+          class="inline-flex items-center overflow-hidden rounded-full border border-hairline bg-surface-muted/40"
+        >
+          <Button
+            size="sm"
+            variant="ghost"
+            class="h-7 rounded-none px-2.5 text-xs"
+            @click="applyPreset(preset)"
+          >
+            {{ preset.name }}
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            class="size-7 rounded-none px-1.5 text-muted-foreground hover:text-danger"
+            :aria-label="`Filteransicht ${preset.name} löschen`"
+            @click="removePreset(preset.id)"
+          >
+            <X class="size-3" aria-hidden="true" />
+          </Button>
+        </div>
       </div>
       <div v-if="activeFilters.length" class="flex flex-wrap items-center gap-1.5">
         <Button
@@ -829,24 +978,30 @@ function onDeleteDialogOpen(open: boolean) {
       state="empty"
       message="Keine registrierten Verträge gefunden."
     />
-    <ContractCard
-      v-for="row in filtered.slice(0, limit)"
-      :key="row.id"
-      :contract="row"
-      :manager="manager"
-      :mine="mine"
-      :is-own="row.user_id === session?.user.id"
-      :busy="busy"
-      :confirm-key="confirm"
-      :deletable="canDeleteContract && !mine"
-      :selectable="(manager && !mine) || canAcknowledge(row)"
-      :selected="selectedIds.includes(row.id)"
-      @download="download"
-      @update="update"
-      @cancel-confirm="confirm = ''"
-      @remove="openContractDeletion"
-      @toggle-select="toggleSelect"
-    />
+    <div
+      v-if="filtered.length"
+      class="grid min-w-0 gap-4"
+      @pointerdown.capture="nextShiftKey = $event.shiftKey"
+    >
+      <ContractCard
+        v-for="row in filtered.slice(0, limit)"
+        :key="row.id"
+        :contract="row"
+        :manager="manager"
+        :mine="mine"
+        :is-own="row.user_id === session?.user.id"
+        :busy="busy"
+        :confirm-key="confirm"
+        :deletable="canDeleteContract && !mine"
+        :selectable="(manager && !mine) || canAcknowledge(row)"
+        :selected="selectedIds.includes(row.id)"
+        @download="download"
+        @update="update"
+        @cancel-confirm="confirm = ''"
+        @remove="openContractDeletion"
+        @toggle-select="toggleSelect"
+      />
+    </div>
     <InfiniteSentinel v-if="filtered.length > limit" @visible="limit += 25" />
     <Dialog
       v-if="manager && registration"

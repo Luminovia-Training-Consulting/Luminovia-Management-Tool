@@ -33,13 +33,6 @@ const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
 
-const statusChips = [
-  { value: '', label: 'Alle' },
-  { value: 'draft', label: 'Entwurf' },
-  { value: 'published', label: 'Veröffentlicht' },
-  { value: 'archived', label: 'Archiviert' },
-] as const
-
 const client = usePortal()
 const { session } = usePortalAuth()
 const { request, online, failed, allowed, retry } = useNotices(true)
@@ -124,11 +117,6 @@ function selectAll() {
 
 function clearSelection() {
   selectedIds.value = new Set()
-}
-
-function selectStatusChip(value: string) {
-  selected.value = value
-  go(0)
 }
 
 function exportTargets() {
@@ -436,11 +424,21 @@ async function submit(change: NoticeChange) {
         <Button as-child variant="outline" shape="pill"
           ><RouterLink to="/announcements">Lesen</RouterLink></Button
         >
-        <Button v-if="visibleRows.length" variant="outline" shape="pill" :disabled="busy" @click="exportCsv"
-          >CSV-Export</Button
+        <Button
+          v-if="visibleRows.length"
+          variant="outline"
+          shape="pill"
+          :disabled="busy"
+          @click="exportCsv"
+          >{{ selectedIds.size ? `Auswahl als CSV (${selectedIds.size})` : 'CSV-Export' }}</Button
         >
-        <Button v-if="visibleRows.length" variant="outline" shape="pill" :disabled="busy" @click="exportJson"
-          >JSON-Export</Button
+        <Button
+          v-if="visibleRows.length"
+          variant="outline"
+          shape="pill"
+          :disabled="busy"
+          @click="exportJson"
+          >{{ selectedIds.size ? `Auswahl als JSON (${selectedIds.size})` : 'JSON-Export' }}</Button
         >
         <Button v-if="page" variant="brand" shape="pill" :disabled="busy" @click="open('save')"
           >Neuer Entwurf</Button
@@ -455,19 +453,7 @@ async function submit(change: NoticeChange) {
         :busy="busy"
         @filter="go(0)"
       />
-      <div role="group" aria-label="Status schnell filtern" class="flex flex-wrap items-center gap-2">
-        <Button
-          v-for="chip in statusChips"
-          :key="chip.value || 'all'"
-          type="button"
-          size="sm"
-          shape="pill"
-          :variant="state === chip.value ? 'tinted' : 'outline'"
-          :aria-pressed="state === chip.value"
-          :disabled="busy"
-          @click="selectStatusChip(chip.value)"
-          >{{ chip.label }}</Button
-        >
+      <div class="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           size="sm"

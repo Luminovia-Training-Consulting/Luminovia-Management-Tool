@@ -1,12 +1,12 @@
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
-import { computed, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadCsv } from '~/lib/csv-export'
 import { downloadVersion, saveBlob } from '~/lib/document-download'
 import { financeError, type FinanceError } from '~/lib/finance'
 import { requestKey, type Attempt } from '~/lib/finance-actions'
-import { downloadAccounting } from '~/lib/finance-csv'
+import { downloadAccounting, downloadDatevCsv } from '~/lib/finance-csv'
 import { ledgerExport, ledgerPage, ledgerSources } from '~/lib/finance-ledger'
 import {
   accountingAccessSchema,
@@ -86,7 +86,13 @@ export function useFinanceLedger(props: {
 
   const selectedRows = computed(() => {
     const set = new Set(selected.value)
-    return rows.value.filter((row) => set.has(row.id))
+    return filteredRows.value.filter((row) => set.has(row.id))
+  })
+
+  watch(filteredRows, (next) => {
+    const valid = new Set(next.map((row) => row.id))
+    const pruned = selected.value.filter((id) => valid.has(id))
+    if (pruned.length !== selected.value.length) selected.value = pruned
   })
 
   const selectedCurrencyTotals = computed(() => {
@@ -304,6 +310,25 @@ export function useFinanceLedger(props: {
     }
   }
 
+  function exportDatev() {
+    const targets = selectedRows.value.length ? selectedRows.value : filteredRows.value
+    if (!targets.length) return
+    downloadDatevCsv(
+      'luminovia-rechnungsbuch-datev.csv',
+      targets.map((row) => ({
+        amount: row.recorded_total,
+        debitCredit: row.kind === 'customer_invoice' ? 'S' : 'H',
+        currency: row.currency,
+        documentDate: row.issued_on,
+        reference: row.number,
+        bookingText: `${row.number} ${row.organisation_name ?? ''}`.trim(),
+        account: row.kind === 'customer_invoice' ? '8400' : '4900',
+        contraAccount: row.kind === 'customer_invoice' ? '10000' : '70000',
+      })),
+      { description: 'Rechnungsbuch' },
+    )
+  }
+
   onMounted(() => load())
 
   return {
@@ -335,6 +360,7 @@ export function useFinanceLedger(props: {
     selectAllLoaded,
     clearSelection,
     exportSelection,
+    exportDatev,
     pdf,
   }
 }

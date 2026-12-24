@@ -908,7 +908,7 @@ pub(super) async fn confirmation_receipt(
 
 pub(crate) mod tasks;
 pub(crate) mod teaching;
-mod work_edit;
+pub(crate) mod work_edit;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;

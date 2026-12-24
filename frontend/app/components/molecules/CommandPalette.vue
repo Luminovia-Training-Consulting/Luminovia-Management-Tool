@@ -27,8 +27,8 @@ import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
-import type { AppLocale } from '~/lib/i18n'
 import type { HubRouteEntry } from '~/lib/navigation'
+import { pickText, type AppLocale } from '~/lib/i18n'
 import { categories, type SearchItem } from '~/lib/portal-search'
 import { cn } from '~/lib/utils'
 
@@ -90,7 +90,14 @@ let debounceTimer: ReturnType<typeof setTimeout> | undefined
 let liveController: AbortController | undefined
 
 const trimmedQuery = computed(() => query.value.trim())
-const normalizedQuery = computed(() => trimmedQuery.value.toLocaleLowerCase('de'))
+const normalizedQuery = computed(() => trimmedQuery.value.toLocaleLowerCase(props.locale))
+
+const textRecent = computed(() => pickText(props.locale, 'Zuletzt besucht', 'Recently visited'))
+const textQuick = computed(() => pickText(props.locale, 'Schnellzugriffe', 'Quick access'))
+const textActions = computed(() => pickText(props.locale, 'Aktionen', 'Actions'))
+const textResults = computed(() => pickText(props.locale, 'Suchergebnisse', 'Search results'))
+const textActiveBadge = computed(() => pickText(props.locale, 'Aktiv', 'Active'))
+const textRecentBadge = computed(() => pickText(props.locale, 'Zuletzt', 'Recent'))
 
 const permittedPaths = computed(() => {
   const allowed = new Set(props.groups.flatMap((group) => group.items.map((i) => i.to)))
@@ -100,9 +107,13 @@ const permittedPaths = computed(() => {
 
 const labelByPath = computed(() => {
   const map = new Map<string, { label: string; icon: Component }>()
-  map.set(props.homeTo || '/', { label: 'Startseite', icon: House })
-  map.set('/notifications', { label: 'Benachrichtigungen', icon: Bell })
-  if (props.searchEnabled) map.set('/search', { label: 'Suche', icon: Search })
+  map.set(props.homeTo || '/', { label: pickText(props.locale, 'Startseite', 'Home'), icon: House })
+  map.set('/notifications', {
+    label: pickText(props.locale, 'Benachrichtigungen', 'Notifications'),
+    icon: Bell,
+  })
+  if (props.searchEnabled)
+    map.set('/search', { label: pickText(props.locale, 'Suche', 'Search'), icon: Search })
   for (const group of props.groups) {
     for (const item of group.items) map.set(item.to, { label: item.label, icon: item.icon ?? Circle })
   }
@@ -125,11 +136,11 @@ const recentItems = computed<readonly PaletteItem[]>(() => {
     list.push({
       id: `recent:${path}`,
       label: meta.label,
-      group: 'Zuletzt besucht',
+      group: textRecent.value,
       kind: 'route',
       to: path,
       icon: Clock,
-      badge: 'Zuletzt',
+      badge: textRecentBadge.value,
     })
     if (list.length >= 4) break
   }
@@ -143,8 +154,8 @@ const quickLinks = computed<readonly PaletteItem[]>(() => {
   if (allowed.has(homePath) || props.groups.length > 0) {
     items.push({
       id: 'quick:/',
-      label: 'Startseite',
-      group: 'Schnellzugriffe',
+      label: pickText(props.locale, 'Startseite', 'Home'),
+      group: textQuick.value,
       kind: 'quick',
       to: homePath,
       icon: House,
@@ -153,8 +164,8 @@ const quickLinks = computed<readonly PaletteItem[]>(() => {
   if (props.searchEnabled) {
     items.push({
       id: 'quick:/search',
-      label: 'Suche',
-      group: 'Schnellzugriffe',
+      label: pickText(props.locale, 'Suche', 'Search'),
+      group: textQuick.value,
       kind: 'quick',
       to: '/search',
       icon: Search,
@@ -163,8 +174,8 @@ const quickLinks = computed<readonly PaletteItem[]>(() => {
   if (allowed.has('/calendar')) {
     items.push({
       id: 'quick:/calendar',
-      label: 'Kalender',
-      group: 'Schnellzugriffe',
+      label: pickText(props.locale, 'Kalender', 'Calendar'),
+      group: textQuick.value,
       kind: 'quick',
       to: '/calendar',
       icon: CalendarDays,
@@ -173,8 +184,8 @@ const quickLinks = computed<readonly PaletteItem[]>(() => {
   if (allowed.has('/courses')) {
     items.push({
       id: 'quick:/courses',
-      label: 'Kurse',
-      group: 'Schnellzugriffe',
+      label: pickText(props.locale, 'Kurse', 'Courses'),
+      group: textQuick.value,
       kind: 'quick',
       to: '/courses',
       icon: BookOpen,
@@ -184,7 +195,7 @@ const quickLinks = computed<readonly PaletteItem[]>(() => {
     items.push({
       id: 'quick:/chat',
       label: 'Chats',
-      group: 'Schnellzugriffe',
+      group: textQuick.value,
       kind: 'quick',
       to: '/chat',
       icon: MessageSquare,
@@ -192,8 +203,8 @@ const quickLinks = computed<readonly PaletteItem[]>(() => {
   }
   items.push({
     id: 'quick:/notifications',
-    label: 'Benachrichtigungen',
-    group: 'Schnellzugriffe',
+    label: pickText(props.locale, 'Benachrichtigungen', 'Notifications'),
+    group: textQuick.value,
     kind: 'quick',
     to: '/notifications',
     icon: Bell,
@@ -201,8 +212,8 @@ const quickLinks = computed<readonly PaletteItem[]>(() => {
   if (allowed.has('/profile')) {
     items.push({
       id: 'quick:/profile',
-      label: 'Profil',
-      group: 'Schnellzugriffe',
+      label: pickText(props.locale, 'Profil', 'Profile'),
+      group: textQuick.value,
       kind: 'quick',
       to: '/profile',
       icon: UserRound,
@@ -211,8 +222,8 @@ const quickLinks = computed<readonly PaletteItem[]>(() => {
   if (allowed.has('/settings')) {
     items.push({
       id: 'quick:/settings',
-      label: 'Einstellungen',
-      group: 'Schnellzugriffe',
+      label: pickText(props.locale, 'Einstellungen', 'Settings'),
+      group: textQuick.value,
       kind: 'quick',
       to: '/settings',
       icon: Settings2,
@@ -224,61 +235,63 @@ const quickLinks = computed<readonly PaletteItem[]>(() => {
 const quickCommands = computed<readonly PaletteItem[]>(() => [
   {
     id: 'cmd:theme:light',
-    label: 'Farbschema: Hell',
-    group: 'Aktionen',
+    label: pickText(props.locale, 'Farbschema: Hell', 'Colour scheme: Light'),
+    group: textActions.value,
     kind: 'action',
     icon: Sun,
-    badge: props.theme === 'light' ? 'Aktiv' : undefined,
+    badge: props.theme === 'light' ? textActiveBadge.value : undefined,
     run: () => emit('update:theme', 'light'),
   },
   {
     id: 'cmd:theme:dark',
-    label: 'Farbschema: Dunkel',
-    group: 'Aktionen',
+    label: pickText(props.locale, 'Farbschema: Dunkel', 'Colour scheme: Dark'),
+    group: textActions.value,
     kind: 'action',
     icon: Moon,
-    badge: props.theme === 'dark' ? 'Aktiv' : undefined,
+    badge: props.theme === 'dark' ? textActiveBadge.value : undefined,
     run: () => emit('update:theme', 'dark'),
   },
   {
     id: 'cmd:theme:system',
-    label: 'Farbschema: System',
-    group: 'Aktionen',
+    label: pickText(props.locale, 'Farbschema: System', 'Colour scheme: System'),
+    group: textActions.value,
     kind: 'action',
     icon: Monitor,
-    badge: props.theme === 'system' ? 'Aktiv' : undefined,
+    badge: props.theme === 'system' ? textActiveBadge.value : undefined,
     run: () => emit('update:theme', 'system'),
   },
   {
     id: 'cmd:locale:de',
-    label: 'Sprache: Deutsch (DE)',
-    group: 'Aktionen',
+    label: pickText(props.locale, 'Sprache: Deutsch (DE)', 'Language: German (DE)'),
+    group: textActions.value,
     kind: 'action',
     icon: Languages,
-    badge: props.locale === 'de' ? 'Aktiv' : undefined,
+    badge: props.locale === 'de' ? textActiveBadge.value : undefined,
     run: () => emit('update:locale', 'de'),
   },
   {
     id: 'cmd:locale:en',
-    label: 'Sprache: English (EN)',
-    group: 'Aktionen',
+    label: pickText(props.locale, 'Sprache: English (EN)', 'Language: English (EN)'),
+    group: textActions.value,
     kind: 'action',
     icon: Languages,
-    badge: props.locale === 'en' ? 'Aktiv' : undefined,
+    badge: props.locale === 'en' ? textActiveBadge.value : undefined,
     run: () => emit('update:locale', 'en'),
   },
   {
     id: 'cmd:sidebar',
-    label: props.collapsed ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen',
-    group: 'Aktionen',
+    label: props.collapsed
+      ? pickText(props.locale, 'Seitenleiste ausklappen', 'Expand sidebar')
+      : pickText(props.locale, 'Seitenleiste einklappen', 'Collapse sidebar'),
+    group: textActions.value,
     kind: 'action',
     icon: props.collapsed ? PanelLeftOpen : PanelLeftClose,
     run: () => emit('toggleSidebar'),
   },
   {
     id: 'cmd:shortcuts',
-    label: 'Tastaturkürzel anzeigen',
-    group: 'Aktionen',
+    label: pickText(props.locale, 'Tastaturkürzel anzeigen', 'Show keyboard shortcuts'),
+    group: textActions.value,
     kind: 'action',
     icon: Keyboard,
     run: () => emit('showShortcuts'),
@@ -299,7 +312,11 @@ const routeEntries = computed<readonly PaletteItem[]>(() => {
         kind: 'route',
         to: item.to,
         icon: item.icon ?? Circle,
-        badge: item.active ? 'Aktiv' : recentSet.has(item.to) ? 'Zuletzt' : undefined,
+        badge: item.active
+          ? textActiveBadge.value
+          : recentSet.has(item.to)
+            ? textRecentBadge.value
+            : undefined,
       })
     }
   }
@@ -313,7 +330,7 @@ const routeEntries = computed<readonly PaletteItem[]>(() => {
       kind: 'route',
       to: hub.to,
       icon: Compass,
-      badge: recentSet.has(hub.to) ? 'Zuletzt' : undefined,
+      badge: recentSet.has(hub.to) ? textRecentBadge.value : undefined,
     })
   }
   return entries
@@ -324,7 +341,7 @@ const liveEntries = computed<readonly PaletteItem[]>(() =>
     id: `live:${item.kind}:${item.id}`,
     label: item.title,
     subtitle: item.detail || undefined,
-    group: 'Suchergebnisse',
+    group: textResults.value,
     kind: 'live',
     to: item.url,
     icon: Search,
@@ -336,19 +353,27 @@ const matchesQuery = (item: PaletteItem) => {
   const needle = normalizedQuery.value
   if (!needle) return true
   return (
-    item.label.toLocaleLowerCase('de').includes(needle) ||
-    item.group.toLocaleLowerCase('de').includes(needle) ||
-    (item.to?.toLocaleLowerCase('de').includes(needle) ?? false)
+    item.label.toLocaleLowerCase(props.locale).includes(needle) ||
+    item.group.toLocaleLowerCase(props.locale).includes(needle) ||
+    (item.to?.toLocaleLowerCase(props.locale).includes(needle) ?? false)
   )
 }
 
 const filteredQuick = computed(() => quickLinks.value.filter(matchesQuery))
 const filteredCommands = computed(() => quickCommands.value.filter(matchesQuery))
 const filteredRoutes = computed(() => {
-  const seenQuick = new Set(filteredQuick.value.map((item) => item.to))
+  const excluded = new Set<string>()
+  for (const item of filteredQuick.value) {
+    if (item.to) excluded.add(item.to)
+  }
+  if (!normalizedQuery.value) {
+    for (const item of recentItems.value) {
+      if (item.to) excluded.add(item.to)
+    }
+  }
   return routeEntries.value.filter((item) => {
     if (!matchesQuery(item)) return false
-    return !normalizedQuery.value || !seenQuick.has(item.to)
+    return !item.to || !excluded.has(item.to)
   })
 })
 
@@ -366,8 +391,8 @@ const searchEntry = computed<PaletteItem | undefined>(() => {
   if (!props.searchEnabled) return undefined
   return {
     id: 'action:search',
-    label: 'Im gesamten Portal suchen',
-    group: 'Volltextsuche',
+    label: pickText(props.locale, 'Im gesamten Portal suchen', 'Search the entire portal'),
+    group: pickText(props.locale, 'Volltextsuche', 'Full-text search'),
     kind: 'search',
     icon: Search,
     badge: trimmedQuery.value ? trimmedQuery.value : undefined,
@@ -506,8 +531,14 @@ function activateCurrent() {
 <template>
   <Dialog
     :open="props.open"
-    title="Schnellsuche"
-    description="Zu Bereichen springen, Aktionen ausführen oder das Portal durchsuchen."
+    :title="pickText(locale, 'Schnellsuche', 'Quick search')"
+    :description="
+      pickText(
+        locale,
+        'Zu Bereichen springen, Aktionen ausführen oder das Portal durchsuchen.',
+        'Jump to sections, run actions or search the portal.',
+      )
+    "
     class="w-[min(38rem,calc(100%-2rem))]"
     @update:open="emit('update:open', $event)"
   >
@@ -522,8 +553,10 @@ function activateCurrent() {
           type="search"
           maxlength="100"
           autocomplete="off"
-          placeholder="Bereich, Aktion oder Inhalt suchen …"
-          aria-label="Befehle und Bereiche filtern"
+          :placeholder="
+            pickText(locale, 'Bereich, Aktion oder Inhalt suchen …', 'Search section, action or content …')
+          "
+          :aria-label="pickText(locale, 'Befehle und Bereiche filtern', 'Filter commands and sections')"
           class="pl-10"
           @keydown.down.prevent="move(1)"
           @keydown.up.prevent="move(-1)"
@@ -535,11 +568,11 @@ function activateCurrent() {
         ref="listHost"
         class="grid max-h-[60vh] gap-4 overflow-y-auto pr-1"
         role="listbox"
-        aria-label="Suchvorschläge"
+        :aria-label="pickText(locale, 'Suchvorschläge', 'Search suggestions')"
       >
-        <section v-if="recentItems.length" class="grid gap-1" aria-label="Zuletzt besucht">
+        <section v-if="recentItems.length" class="grid gap-1" :aria-label="textRecent">
           <h3 class="px-2 text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-            Zuletzt besucht
+            {{ textRecent }}
           </h3>
           <Button
             v-for="item in recentItems"
@@ -573,9 +606,9 @@ function activateCurrent() {
           </Button>
         </section>
 
-        <section v-if="filteredQuick.length" class="grid gap-1.5" aria-label="Schnellzugriffe">
+        <section v-if="filteredQuick.length" class="grid gap-1.5" :aria-label="textQuick">
           <h3 class="px-2 text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-            Schnellzugriffe
+            {{ textQuick }}
           </h3>
           <div class="grid gap-1 sm:grid-cols-2">
             <Button
@@ -610,13 +643,17 @@ function activateCurrent() {
           </div>
         </section>
 
-        <section v-if="liveLoading || liveEntries.length" class="grid gap-1" aria-label="Live-Suchergebnisse">
+        <section
+          v-if="liveLoading || liveEntries.length"
+          class="grid gap-1"
+          :aria-label="pickText(locale, 'Live-Suchergebnisse', 'Live search results')"
+        >
           <div class="flex items-center justify-between px-2">
             <h3 class="text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-              Suchergebnisse
+              {{ textResults }}
             </h3>
             <span v-if="liveLoading" role="status" class="text-[0.6875rem] text-muted-foreground">
-              Suche läuft …
+              {{ pickText(locale, 'Suche läuft …', 'Searching …') }}
             </span>
           </div>
           <Button
@@ -693,7 +730,7 @@ function activateCurrent() {
                 <component :is="item.icon" class="size-4" />
               </span>
               <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
-              <Badge v-if="item.badge" :variant="item.badge === 'Aktiv' ? 'default' : 'secondary'">
+              <Badge v-if="item.badge" :variant="item.badge === textActiveBadge ? 'default' : 'secondary'">
                 {{ item.badge }}
               </Badge>
               <ArrowRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -701,9 +738,9 @@ function activateCurrent() {
           </Button>
         </section>
 
-        <section v-if="filteredCommands.length" class="grid gap-1" aria-label="Aktionen">
+        <section v-if="filteredCommands.length" class="grid gap-1" :aria-label="textActions">
           <h3 class="px-2 text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-            Aktionen
+            {{ textActions }}
           </h3>
           <Button
             v-for="item in filteredCommands"
@@ -744,7 +781,7 @@ function activateCurrent() {
           "
           class="rounded-xl border border-hairline bg-surface-muted/40 px-4 py-3 text-sm text-muted-foreground"
         >
-          Kein passender Bereich gefunden.
+          {{ pickText(locale, 'Kein passender Bereich gefunden.', 'No matching section found.') }}
         </p>
 
         <div v-if="searchEntry" class="border-t border-hairline pt-3">
@@ -777,8 +814,8 @@ function activateCurrent() {
 
     <template #footer>
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span>↑↓ Navigieren · ↵ Öffnen</span>
-        <span>Esc Schließen</span>
+        <span>{{ pickText(locale, '↑↓ Navigieren · ↵ Öffnen', '↑↓ Navigate · ↵ Open') }}</span>
+        <span>{{ pickText(locale, 'Esc Schließen', 'Esc Close') }}</span>
       </div>
     </template>
   </Dialog>

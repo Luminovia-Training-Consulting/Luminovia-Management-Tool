@@ -2,8 +2,11 @@
 import {
   Banknote,
   Building2,
+  CalendarArrowDown,
   CalendarRange,
+  Check,
   ClipboardCheck,
+  Copy,
   ExternalLink,
   Globe,
   ListChecks,
@@ -12,7 +15,7 @@ import {
   Monitor,
   UserRound,
 } from 'lucide-vue-next'
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import { compareScheduleInstants, dateTimeRange } from '../../../shared/courses/dates'
@@ -20,9 +23,11 @@ import {
   courseLecturers,
   courseOfferBadge,
   courseStatus,
+  courseTitle,
   showCourseStatusBadge,
   type CourseDetail,
 } from '~/lib/course-library'
+import { saveBlob } from '~/lib/document-download'
 import { featureAccent } from '~/lib/feature-accents'
 import { cn } from '~/lib/utils'
 import { useInstallation } from '~/composables/useInstallation'
@@ -34,6 +39,7 @@ const CourseLecturerFeedbackCard = defineAsyncComponent(
 const props = defineProps<{ course: CourseDetail; canOpenJob: boolean; feeSummary?: string | null }>()
 defineEmits<{ openJobs: [] }>()
 const { capabilities } = useInstallation()
+const copiedSummary = ref(false)
 const lmsAvailable = computed(
   () => !capabilities.value || capabilities.value.academy || capabilities.value.lms,
 )
@@ -70,6 +76,101 @@ const deliveryLabel = computed(() =>
       ? 'Vor Ort'
       : 'Nicht festgelegt',
 )
+
+function escapeIcsText(value: string): string {
+  return value
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+}
+
+function foldIcsLine(line: string): string {
+  let result = ''
+  let bytes = 0
+  for (const char of line) {
+    const point = char.codePointAt(0)!
+    const size = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4
+    if (bytes + size > 75) {
+      result += '\r\n '
+      bytes = 1
+    }
+    result += char
+    bytes += size
+  }
+  return result
+}
+
+function formatIcsUtc(iso: string): string | null {
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return null
+  return new Date(ms)
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, 'Z')
+}
+
+function exportCourseIcs() {
+  const sessions = props.course.course_sessions
+  if (!sessions.length) return
+  const title = courseTitle(props.course)
+  const stamp = formatIcsUtc(new Date().toISOString()) ?? ''
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Luminovia//Portal Course//DE',
+    'CALSCALE:GREGORIAN',
+    `X-WR-CALNAME:${escapeIcsText(title)}`,
+  ]
+  for (const slot of sessions) {
+    const start = formatIcsUtc(slot.starts_at)
+    const end = formatIcsUtc(slot.ends_at)
+    if (!start || !end || Date.parse(slot.ends_at) <= Date.parse(slot.starts_at)) continue
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:course.${props.course.id}.${slot.id}@luminovia.org`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART:${start}`,
+      `DTEND:${end}`,
+      `SUMMARY:${escapeIcsText(title)}`,
+      ...(props.course.venue ? [`LOCATION:${escapeIcsText(props.course.venue)}`] : []),
+      ...(props.course.time_zone ? [`X-LUMINOVIA-TIME-ZONE:${escapeIcsText(props.course.time_zone)}`] : []),
+      'END:VEVENT',
+    )
+  }
+  lines.push('END:VCALENDAR', '')
+  const ics = lines.map(foldIcsLine).join('\r\n')
+  saveBlob(
+    new Blob([ics], { type: 'text/calendar;charset=utf-8' }),
+    `luminovia-kurs-${props.course.id.slice(0, 8)}.ics`,
+  )
+}
+
+async function copyCourseSummary() {
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const link = origin ? `${origin}/courses?run=${props.course.id}` : `/courses?run=${props.course.id}`
+  const summary = [
+    courseTitle(props.course),
+    props.course.organisations?.name ? `Unternehmen: ${props.course.organisations.name}` : '',
+    sessionSpan.value ? `Zeitraum: ${sessionSpan.value}` : '',
+    `Durchführung: ${deliveryLabel.value}`,
+    props.course.venue ? `Ort: ${props.course.venue}` : '',
+    `Link: ${link}`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+  try {
+    await navigator.clipboard.writeText(summary)
+    copiedSummary.value = true
+    setTimeout(() => {
+      copiedSummary.value = false
+    }, 2000)
+  } catch {
+    copiedSummary.value = false
+  }
+}
 </script>
 
 <template>
@@ -186,6 +287,21 @@ const deliveryLabel = computed(() =>
           <MessageSquare class="size-4" aria-hidden="true" />
           Bewertungen &amp; Rückmeldungen
         </NuxtLink>
+      </Button>
+      <Button
+        v-if="course.course_sessions.length"
+        type="button"
+        variant="outline"
+        shape="pill"
+        @click="exportCourseIcs"
+      >
+        <CalendarArrowDown class="size-4" aria-hidden="true" />
+        Termine als ICS
+      </Button>
+      <Button type="button" variant="outline" shape="pill" @click="copyCourseSummary">
+        <Check v-if="copiedSummary" class="size-4" aria-hidden="true" />
+        <Copy v-else class="size-4" aria-hidden="true" />
+        {{ copiedSummary ? 'Kopiert' : 'Zusammenfassung kopieren' }}
       </Button>
     </div>
     <section v-if="course.jobs.length" class="space-y-2 rounded-xl border border-hairline/80 p-4">

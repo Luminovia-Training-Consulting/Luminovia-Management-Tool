@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { jobPricing, priceQuote, initialPrice, savePrice, type PriceDraft } from '~/lib/job-commission'
 import type { JobDetail } from '~/lib/jobs'
 import { money } from '~/lib/finance'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import JobSplitCorrection from '~/components/templates/JobSplitCorrection.vue'
+const JobSplitCorrection = defineAsyncComponent(() => import('~/components/templates/JobSplitCorrection.vue'))
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'

@@ -108,6 +108,9 @@ async fn update(
     placement: Option<String>,
     class: Option<String>,
 ) -> Result<Value> {
+    if roles.len() > 32 {
+        return Err(BAD);
+    }
     let user = id(target)?;
     let a = lock(db, &user).await?;
     if !a.grants

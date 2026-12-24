@@ -50,7 +50,7 @@ onMounted(() => request())
         Diese Vorgabe gilt für alle Chats ohne eigene Frist. Ältere Nachrichten können dauerhaft gelöscht
         werden.
       </p>
-      <label class="grid gap-1"
+      <label class="grid gap-1 text-sm font-medium"
         >Standardfrist<Select
           v-model="hours"
           :disabled="busy || !current.can_edit"

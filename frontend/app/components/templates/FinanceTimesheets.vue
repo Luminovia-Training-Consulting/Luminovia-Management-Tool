@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { DateTime } from 'luxon'
 import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
-import { Clock, History, Plus } from 'lucide-vue-next'
+import { Clock, History, Plus, Printer } from 'lucide-vue-next'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -51,7 +51,7 @@ const { session, permissions, authenticated } = usePortalAuth()
 const actorId = computed(() => session.value?.user.id ?? '')
 const period = reactive(defaultTimesheetPeriod())
 const applied = shallowRef({ from: period.from, until: period.until })
-const showAll = ref(false)
+const showAll = ref(props.mode === 'staff')
 const canReview = ref(false)
 const timeZone = ref('UTC')
 const items = shallowRef<Timesheet[]>([])
@@ -64,6 +64,7 @@ const errorText = ref('')
 const loadedOnce = ref(false)
 
 const search = ref('')
+const sortBy = ref<'date_desc' | 'date_asc' | 'minutes_desc' | 'title_asc'>('date_desc')
 const stateFilter = ref<'' | TimesheetState>('')
 const selectedIds = shallowRef<string[]>([])
 const selectedSet = computed(() => new Set(selectedIds.value))
@@ -72,6 +73,9 @@ const periodValid = computed(() => isValidTimesheetPeriod(period.from, period.un
 
 const sortedItems = computed(() =>
   [...items.value].sort((a, b) => {
+    if (sortBy.value === 'date_asc') return Date.parse(a.starts_at) - Date.parse(b.starts_at)
+    if (sortBy.value === 'minutes_desc') return b.minutes - a.minutes
+    if (sortBy.value === 'title_asc') return deCollator.compare(a.title, b.title)
     const byTime = Date.parse(b.starts_at) - Date.parse(a.starts_at)
     if (byTime !== 0) return byTime
     return deCollator.compare(a.title, b.title)
@@ -475,6 +479,10 @@ function exportJson() {
   )
 }
 
+function printSummary() {
+  window.print()
+}
+
 watch(filteredItems, (next) => {
   const valid = new Set(next.map((item) => item.id))
   selectedIds.value = selectedIds.value.filter((id) => valid.has(id))
@@ -482,14 +490,15 @@ watch(filteredItems, (next) => {
 
 watch(
   () => props.mode,
-  () => {
-    showAll.value = false
-    void load(false)
+  (nextMode) => {
+    const nextAll = nextMode === 'staff'
+    showAll.value = nextAll
+    void load(nextAll)
   },
 )
 
 onMounted(() => {
-  void load(false)
+  void load(props.mode === 'staff')
 })
 </script>
 
@@ -501,7 +510,7 @@ onMounted(() => {
           <Clock class="size-5 text-tone" aria-hidden="true" />
           <h2 class="font-display text-lg font-semibold tracking-tight">Stundennachweise</h2>
         </div>
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2 print:hidden">
           <Button
             v-if="editableSessions.length"
             size="sm"
@@ -517,6 +526,9 @@ onMounted(() => {
           <ExportButton format="json" :disabled="!filteredItems.length || busy" @click="exportJson">
             {{ selectedItems.length ? `JSON exportieren (${selectedItems.length})` : 'JSON exportieren' }}
           </ExportButton>
+          <Button type="button" variant="outline" size="sm" shape="pill" @click="printSummary">
+            <Printer aria-hidden="true" />Drucken
+          </Button>
         </div>
       </div>
 
@@ -628,6 +640,12 @@ onMounted(() => {
             maxlength="120"
             class="min-w-44 flex-1 basis-52"
           />
+          <Select v-model="sortBy" aria-label="Sortierung" class="max-w-44" :disabled="loading || busy">
+            <option value="date_desc">Neueste zuerst</option>
+            <option value="date_asc">Älteste zuerst</option>
+            <option value="minutes_desc">Meiste Minuten</option>
+            <option value="title_asc">Titel A–Z</option>
+          </Select>
           <div class="flex flex-wrap gap-1.5" role="group" aria-label="Statusfilter">
             <Button
               type="button"

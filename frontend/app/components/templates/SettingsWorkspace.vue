@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { shallowRef, watch, ref } from 'vue'
+import { defineAsyncComponent, shallowRef, watch, ref } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useInstallation } from '~/composables/useInstallation'
 import type { SettingsContext } from '~/lib/account-settings'
 import AccountPanel from '~/components/templates/AccountPanel.vue'
-import AccountAuthenticator from '~/components/templates/AccountAuthenticator.vue'
-import AccountLayout from '~/components/templates/AccountLayout.vue'
-import AccountPush from '~/components/templates/AccountPush.vue'
 import AccountDelivery from '~/components/templates/AccountDelivery.vue'
-import AccountRetention from '~/components/templates/AccountRetention.vue'
+const AccountAuthenticator = defineAsyncComponent(
+  () => import('~/components/templates/AccountAuthenticator.vue'),
+)
+const AccountLayout = defineAsyncComponent(() => import('~/components/templates/AccountLayout.vue'))
+const AccountPush = defineAsyncComponent(() => import('~/components/templates/AccountPush.vue'))
+const AccountRetention = defineAsyncComponent(() => import('~/components/templates/AccountRetention.vue'))
 import { UserRound } from 'lucide-vue-next'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -21,6 +23,7 @@ const { session, permissions } = usePortalAuth()
 const { capabilities } = useInstallation()
 const ctx = shallowRef<SettingsContext>()
 const revision = ref(0)
+const factorCount = ref<number>()
 watch(
   [
     () => session.value?.user.id,
@@ -31,6 +34,7 @@ watch(
   ([, , academy, writable], _, cleanup) => {
     const actor = session.value
     ctx.value = undefined
+    factorCount.value = undefined
     if (!actor || !client || academy === undefined || writable === undefined) return
     const controller = new AbortController()
     cleanup(() => controller.abort())
@@ -64,8 +68,8 @@ watch(
       </template>
     </PageHeader>
     <Alert v-if="!ctx.writable" tone="info">Die Einstellungen sind momentan schreibgeschützt.</Alert>
-    <AccountPanel :ctx="ctx" />
-    <AccountAuthenticator v-if="ctx.writable" :ctx="ctx" />
+    <AccountPanel :ctx="ctx" :factor-count="factorCount" />
+    <AccountAuthenticator v-if="ctx.writable" :ctx="ctx" @factors-changed="factorCount = $event" />
     <AccountLayout v-if="!ctx.academy" :ctx="ctx" />
     <AccountDelivery :ctx="ctx" />
     <AccountPush v-if="!ctx.academy" :ctx="ctx" />

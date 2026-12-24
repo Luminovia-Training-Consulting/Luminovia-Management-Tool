@@ -470,6 +470,120 @@ async function markReadMany(ids: string[]) {
     if (!signal.aborted) removing.value = false
   }
 }
+async function markUnreadMany(ids: string[]) {
+  const owner = session.value
+  if (!client || !owner || removing.value) return
+  const targets = rooms.value.filter((item) => ids.includes(item.id) && !item.unread)
+  if (!targets.length) return
+  removing.value = true
+  notice.value = ''
+  const signal = deleteAbort.signal
+  try {
+    const results = await Promise.allSettled(
+      targets.map((room) =>
+        sessionRequest(client, owner, 'mark_chat_unread', { p_room_id: room.id }, signal),
+      ),
+    )
+    if (signal.aborted) return
+    const updated = new Set<string>()
+    let failed = 0
+    results.forEach((result, index) => {
+      const target = targets[index]
+      if (!target) return
+      if (result.status === 'fulfilled') updated.add(target.id)
+      else failed++
+    })
+    if (updated.size) {
+      rooms.value = rooms.value.map((item) =>
+        updated.has(item.id) ? { ...item, manual_unread: true, unread: true } : item,
+      )
+    }
+    if (failed) notice.value = failed + ' Chat(s) konnten nicht als ungelesen markiert werden.'
+    void refresh()
+  } finally {
+    if (!signal.aborted) removing.value = false
+  }
+}
+async function pinMany(ids: string[], targetPinned: boolean) {
+  const owner = session.value
+  if (!client || !owner || removing.value) return
+  const targets = rooms.value.filter((item) => ids.includes(item.id) && item.pinned !== targetPinned)
+  if (!targets.length) return
+  removing.value = true
+  notice.value = ''
+  const signal = deleteAbort.signal
+  try {
+    const results = await Promise.allSettled(
+      targets.map((room) =>
+        sessionRequest(client, owner, 'set_chat_pin', { p_room_id: room.id, p_pinned: targetPinned }, signal),
+      ),
+    )
+    if (signal.aborted) return
+    const updated = new Set<string>()
+    let failed = 0
+    results.forEach((result, index) => {
+      const target = targets[index]
+      if (!target) return
+      if (result.status === 'fulfilled') updated.add(target.id)
+      else failed++
+    })
+    if (updated.size) {
+      rooms.value = rooms.value.map((item) =>
+        updated.has(item.id) ? { ...item, pinned: targetPinned } : item,
+      )
+    }
+    if (failed) {
+      notice.value = targetPinned
+        ? failed + ' Chat(s) konnten nicht angepinnt werden.'
+        : failed + ' Chat(s) konnten nicht gelöst werden.'
+    }
+    void refresh()
+  } finally {
+    if (!signal.aborted) removing.value = false
+  }
+}
+async function muteMany(ids: string[], targetMuted: boolean) {
+  const owner = session.value
+  if (!client || !owner || removing.value) return
+  const targets = rooms.value.filter((item) => ids.includes(item.id) && item.muted !== targetMuted)
+  if (!targets.length) return
+  removing.value = true
+  notice.value = ''
+  const signal = deleteAbort.signal
+  try {
+    const results = await Promise.allSettled(
+      targets.map((room) =>
+        sessionRequest(
+          client,
+          owner,
+          'mark_chat_read',
+          { p_room_id: room.id, p_message_id: null, p_muted: targetMuted },
+          signal,
+        ),
+      ),
+    )
+    if (signal.aborted) return
+    const updated = new Set<string>()
+    let failed = 0
+    results.forEach((result, index) => {
+      const target = targets[index]
+      if (!target) return
+      if (result.status === 'fulfilled') updated.add(target.id)
+      else failed++
+    })
+    if (updated.size) {
+      rooms.value = rooms.value.map((item) => (updated.has(item.id) ? { ...item, muted: targetMuted } : item))
+    }
+    if (failed) {
+      notice.value = targetMuted
+        ? failed + ' Chat(s) konnten nicht stummgeschaltet werden.'
+        : failed + ' Stummschaltung für ' + failed + ' Chat(s) konnte nicht aufgehoben werden.'
+    }
+    void refresh()
+  } finally {
+    if (!signal.aborted) removing.value = false
+  }
+}
 
 async function refresh() {
   directory?.abort()
@@ -677,16 +791,20 @@ async function loadOlderSearchHits() {
     if (!controller.signal.aborted) searchLoadingMore.value = false
   }
 }
+function safeRoomSlug(room: ChatRoom): string {
+  return (
+    room.title
+      .toLowerCase()
+      .replace(/[^a-z0-9äöüß-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || room.id.slice(0, 8)
+  )
+}
 function exportSearchCsv() {
   const room = selected.value
   if (!room || !searchResults.value.length) return
-  const safe = room.title
-    .toLowerCase()
-    .replace(/[^a-z0-9äöüß-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40)
   downloadCsv(
-    `chat-suche-${safe || room.id.slice(0, 8)}.csv`,
+    `chat-suche-${safeRoomSlug(room)}.csv`,
     ['Datum', 'Absender', 'Nachricht', 'Nachrichten-ID'],
     searchResults.value.map((hit) => [
       hit.created_at,
@@ -695,6 +813,85 @@ function exportSearchCsv() {
       hit.id,
     ]),
   )
+}
+function exportSearchJson() {
+  const room = selected.value
+  if (!room || !searchResults.value.length) return
+  saveBlob(
+    new Blob([JSON.stringify(searchResults.value, null, 2)], { type: 'application/json;charset=utf-8' }),
+    `chat-suche-${safeRoomSlug(room)}.json`,
+  )
+}
+async function exportTranscript(format: 'md' | 'csv') {
+  const owner = session.value
+  const room = selected.value
+  if (!client || !owner || !room || archiveBusy.value) return
+  archiveBusy.value = `transcript-${format}`
+  archiveFeedback.value = undefined
+  const signal = deleteAbort.signal
+  try {
+    const messages: ChatMessage[] = []
+    let cursor: ChatMessage | undefined
+    for (let page = 0; page < 10; page++) {
+      const raw = await sessionRequest(
+        client,
+        owner,
+        'chat_history_page',
+        {
+          p_room_id: room.id,
+          p_before_at: cursor?.created_at ?? null,
+          p_before_id: cursor?.id ?? null,
+          p_search: '',
+        },
+        signal,
+      )
+      if (signal.aborted || selected.value?.id !== room.id) return
+      const chunk = chatPage(raw, room.id, cursor)
+      messages.push(...chunk.filter((item) => !item.deleted_at))
+      if (chunk.length < historySize) break
+      cursor = chunk.at(-1)
+      if (!cursor) break
+    }
+    const ordered = messages.reverse()
+    if (format === 'csv') {
+      downloadCsv(
+        `chat-transkript-${safeRoomSlug(room)}.csv`,
+        ['Datum', 'Absender', 'Nachricht', 'Nachrichten-ID'],
+        ordered.map((item) => [item.created_at, item.sender_name, formatChatBodyPreview(item.body), item.id]),
+      )
+    } else {
+      const lines = [
+        `# ${room.title}`,
+        '',
+        ...ordered.map(
+          (item) =>
+            `### ${item.sender_name} (${formatDateTimeDe(item.created_at)})\n\n${formatChatBodyPreview(item.body)}\n`,
+        ),
+      ]
+      saveBlob(
+        new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' }),
+        `chat-transkript-${safeRoomSlug(room)}.md`,
+      )
+    }
+    archiveFeedback.value = {
+      tone: 'success',
+      text: `Transkript (${ordered.length} Nachrichten) als ${format === 'csv' ? 'CSV' : 'Markdown'} heruntergeladen.`,
+    }
+  } catch (error) {
+    if (!signal.aborted) {
+      archiveFeedback.value = {
+        tone: 'destructive',
+        text:
+          chatError(error) === 'denied'
+            ? 'Keine Berechtigung für den Verlauf dieses Gesprächs.'
+            : 'Transkript konnte nicht erstellt werden.',
+      }
+    }
+  } finally {
+    if (!signal.aborted && selected.value?.id === room.id && archiveBusy.value === `transcript-${format}`) {
+      archiveBusy.value = ''
+    }
+  }
 }
 watch([anchor], () => (directoryToolOpen.value = false))
 
@@ -748,6 +945,9 @@ onScopeDispose(() => {
       @remove="removeMany"
       @archive-many="archiveMany"
       @mark-read-many="markReadMany"
+      @mark-unread-many="markUnreadMany"
+      @pin-many="pinMany"
+      @mute-many="muteMany"
       @refresh="refresh"
       @toggle-filters="toggleFilters"
       @retry-filters="retryFilters++"
@@ -818,7 +1018,10 @@ onScopeDispose(() => {
         <template v-else>
           <div class="flex flex-wrap items-center justify-between gap-2 px-2 pb-1.5">
             <Badge variant="tone" class="tabular-nums">{{ searchResults.length }} Treffer</Badge>
-            <ExportButton format="csv" size="sm" @click="exportSearchCsv">CSV</ExportButton>
+            <div class="flex flex-wrap gap-1.5">
+              <ExportButton format="csv" size="sm" @click="exportSearchCsv">CSV</ExportButton>
+              <ExportButton format="json" size="sm" @click="exportSearchJson">JSON</ExportButton>
+            </div>
           </div>
           <ul class="divide-y divide-hairline/80">
             <li v-for="hit in searchResults" :key="hit.id" class="list-row-virtual py-1">
@@ -895,16 +1098,36 @@ onScopeDispose(() => {
         <p class="text-sm text-muted-foreground">
           Exportiert maximal 2.000 Nachrichten (bis 8 MiB) als signierte JSON-Datei.
         </p>
-        <Button
-          variant="brand"
-          shape="pill"
-          size="sm"
-          :disabled="!!archiveBusy || archiveLoading"
-          @click="exportChatArchive"
-        >
-          <Download aria-hidden="true" />
-          {{ archiveBusy === 'export' ? 'Wird erstellt …' : 'Archiv exportieren (JSON)' }}
-        </Button>
+        <div class="flex flex-wrap gap-1.5">
+          <ExportButton
+            format="csv"
+            size="sm"
+            :disabled="!!archiveBusy || archiveLoading"
+            @click="exportTranscript('csv')"
+          >
+            {{ archiveBusy === 'transcript-csv' ? 'Wird erstellt …' : 'Transkript (CSV)' }}
+          </ExportButton>
+          <Button
+            variant="outline"
+            shape="pill"
+            size="sm"
+            :disabled="!!archiveBusy || archiveLoading"
+            @click="exportTranscript('md')"
+          >
+            <Download aria-hidden="true" />
+            {{ archiveBusy === 'transcript-md' ? 'Wird erstellt …' : 'Transkript (Markdown)' }}
+          </Button>
+          <Button
+            variant="brand"
+            shape="pill"
+            size="sm"
+            :disabled="!!archiveBusy || archiveLoading"
+            @click="exportChatArchive"
+          >
+            <Download aria-hidden="true" />
+            {{ archiveBusy === 'export' ? 'Wird erstellt …' : 'Archiv exportieren (JSON)' }}
+          </Button>
+        </div>
       </div>
       <div class="grid min-w-0 gap-2">
         <div class="flex items-center justify-between gap-2">

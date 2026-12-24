@@ -11,8 +11,8 @@ import Alert from '~/components/ui/Alert.vue'
 const { title } = defineProps<{ title: string }>()
 useHead({ title })
 const client = usePortal()
-const { session, permissions } = usePortalAuth()
-const { capabilities } = useInstallation()
+const { ready: authReady, session, permissions } = usePortalAuth()
+const { capabilities, state: installState, refresh: refreshInstall } = useInstallation()
 const installationId = useRuntimeConfig().public.installationId
 const ctx = shallowRef<AdminContext>()
 const revision = ref(0)
@@ -51,5 +51,7 @@ watch(
     </Alert>
     <slot :ctx="ctx" />
   </section>
+  <AsyncState v-else-if="!authReady || installState === 'loading' || !capabilities" state="loading" />
+  <AsyncState v-else-if="installState === 'unavailable'" state="unavailable" @retry="refreshInstall" />
   <AsyncState v-else state="denied" />
 </template>

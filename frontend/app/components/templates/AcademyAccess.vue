@@ -135,9 +135,10 @@ function resetDetail() {
 }
 onUnmounted(resetDetail)
 async function load() {
+  const keepStale = list.value !== undefined && !error.value
   busy.value = true
   error.value = undefined
-  list.value = undefined
+  if (!keepStale) list.value = undefined
   revoke.value = ''
   selectedIds.value = []
   confirmingBulkRevoke.value = false
@@ -147,7 +148,13 @@ async function load() {
     if (result.action !== 'list') throw new Error('changed')
     list.value = result
   } catch (cause) {
-    error.value = adminFailure(cause)
+    const kind = adminFailure(cause)
+    if (kind === 'denied' || !keepStale) {
+      list.value = undefined
+      error.value = kind
+    } else {
+      message.value = 'Aktualisierung fehlgeschlagen. Bestehende Freigaben bleiben sichtbar.'
+    }
   } finally {
     busy.value = false
   }

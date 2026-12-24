@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Download, Trash2 } from 'lucide-vue-next'
-import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import CompanyListCard from '~/components/organisms/CompanyListCard.vue'
@@ -9,10 +9,13 @@ import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import Select from '~/components/ui/Select.vue'
 import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import { useCompanyDirectory } from '~/composables/company/useCompanyDirectory'
 import type { Company } from '~/lib/company-directory'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
+import { deCollator } from '~/lib/format-cache'
 import { invalidateQueryCache } from '~/lib/query-cache'
 
 const CompanyEdit = defineAsyncComponent(() => import('~/components/templates/CompanyEdit.vue'))
@@ -65,12 +68,13 @@ const {
   toggleCompanyBlock,
   bulkSetArchived,
   toggleSelect,
-  selectAllVisible,
   clearSelection,
   setup,
   bulkSetup,
 } = useCompanyDirectory()
 
+const industryFilter = ref('')
+const sortBy = ref<'name_asc' | 'name_desc' | 'city_asc' | 'status'>('name_asc')
 const confirmBulk = ref<'block' | 'unblock' | null>(null)
 const deleteQueue = shallowRef<Company[]>([])
 const deleteTotal = ref(0)
@@ -81,6 +85,54 @@ const deleteCtx = computed(() => directory.value)
 
 onScopeDispose(() => {
   deleteQueue.value = []
+})
+
+const industries = computed(() => {
+  const unique = new Set<string>()
+  for (const row of page.value.rows) {
+    const val = row.industry?.trim()
+    if (val) unique.add(val)
+  }
+  return [...unique].sort((a, b) => deCollator.compare(a, b))
+})
+
+const displayedRows = computed(() => {
+  const ind = industryFilter.value
+  const list = ind
+    ? filtered.value.filter((row) => (row.industry?.trim() ?? '') === ind)
+    : [...filtered.value]
+  return list.sort((a, b) => {
+    switch (sortBy.value) {
+      case 'name_desc':
+        return deCollator.compare(b.name, a.name)
+      case 'city_asc':
+        return deCollator.compare(a.city ?? '', b.city ?? '') || deCollator.compare(a.name, b.name)
+      case 'status':
+        return (
+          Number(Boolean(a.archived_at)) - Number(Boolean(b.archived_at)) ||
+          deCollator.compare(a.name, b.name)
+        )
+      default:
+        return deCollator.compare(a.name, b.name)
+    }
+  })
+})
+
+watch(industryFilter, () => {
+  const allowed = new Set(displayedRows.value.map((row) => row.id))
+  const pruned = selectedIds.value.filter((id) => allowed.has(id))
+  if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
+})
+
+function selectAllDisplayed() {
+  selectedIds.value = displayedRows.value.map((row) => row.id)
+}
+
+const exportTargets = computed(() => {
+  const idSet = new Set(selectedIds.value)
+  return selectedIds.value.length
+    ? displayedRows.value.filter((row) => idSet.has(row.id))
+    : displayedRows.value
 })
 
 const statusItems = computed<ToggleGroupChoice[]>(() => [
@@ -94,10 +146,7 @@ function onStatusChange(value: unknown) {
 }
 
 function exportCompaniesCsv() {
-  const idSet = new Set(selectedIds.value)
-  const targets = selectedIds.value.length
-    ? filtered.value.filter((row) => idSet.has(row.id))
-    : filtered.value
+  const targets = exportTargets.value
   if (!targets.length) return
   downloadCsv(
     'luminovia-unternehmen.csv',
@@ -114,6 +163,28 @@ function exportCompaniesCsv() {
   )
 }
 
+function exportCompaniesJson() {
+  const targets = exportTargets.value
+  if (!targets.length) return
+  saveBlob(
+    new Blob(
+      [
+        JSON.stringify(
+          {
+            exported_at: new Date().toISOString(),
+            count: targets.length,
+            companies: targets,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+    'luminovia-unternehmen.json',
+  )
+}
+
 async function runBulkBlock() {
   const action = confirmBulk.value
   confirmBulk.value = null
@@ -124,7 +195,7 @@ async function runBulkBlock() {
 function startBulkDelete() {
   if (!canDeleteCompanies.value || !selectedIds.value.length || bulkBusy.value || blocking.value) return
   const idSet = new Set(selectedIds.value)
-  const targets = filtered.value.filter((row) => idSet.has(row.id))
+  const targets = displayedRows.value.filter((row) => idSet.has(row.id))
   if (!targets.length) return
   notice.value = ''
   blockError.value = ''
@@ -179,16 +250,28 @@ function onDeleteDialogOpen(open: boolean) {
         description="Kundenorganisationen durchsuchen, bearbeiten und Kontakte verwalten."
       >
         <template #actions>
-          <Button
-            variant="outline"
-            size="sm"
-            shape="pill"
-            :disabled="page.loading || !filtered.length"
-            @click="exportCompaniesCsv"
-          >
-            <Download class="size-4" aria-hidden="true" />
-            CSV exportieren
-          </Button>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              shape="pill"
+              :disabled="page.loading || !displayedRows.length"
+              @click="exportCompaniesCsv"
+            >
+              <Download class="size-4" aria-hidden="true" />
+              CSV exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              shape="pill"
+              :disabled="page.loading || !displayedRows.length"
+              @click="exportCompaniesJson"
+            >
+              <Download class="size-4" aria-hidden="true" />
+              JSON exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
+            </Button>
+          </div>
         </template>
       </PageHeader>
       <Card accent="mint" class="flex flex-wrap items-center gap-3 rounded-2xl p-4">
@@ -198,6 +281,23 @@ function onDeleteDialogOpen(open: boolean) {
           label="Geladene Unternehmen durchsuchen"
           placeholder="Name, Ort oder Branche"
         />
+        <Select
+          v-if="industries.length"
+          v-model="industryFilter"
+          class="w-full sm:w-44"
+          aria-label="Nach Branche filtern"
+        >
+          <option value="">Alle Branchen</option>
+          <option v-for="industry in industries" :key="industry" :value="industry">
+            {{ industry }}
+          </option>
+        </Select>
+        <Select v-model="sortBy" class="w-full sm:w-44" aria-label="Unternehmen sortieren">
+          <option value="name_asc">Name (A–Z)</option>
+          <option value="name_desc">Name (Z–A)</option>
+          <option value="city_asc">Stadt (A–Z)</option>
+          <option value="status">Status (Aktiv zuerst)</option>
+        </Select>
         <ToggleGroup
           :model-value="statusFilter"
           :items="statusItems"
@@ -206,11 +306,11 @@ function onDeleteDialogOpen(open: boolean) {
         />
       </Card>
       <CompanyListCard
-        :filtered="filtered"
+        :filtered="displayedRows"
         :total-loaded="page.rows.length"
         :selected-id="selected?.id"
         :selected-ids="selectedIds"
-        :selectable="filtered.length > 0"
+        :selectable="displayedRows.length > 0"
         :busy="blocking || bulkBusy"
         :loading="page.loading"
         :failure="page.failure"
@@ -231,7 +331,7 @@ function onDeleteDialogOpen(open: boolean) {
             <CompanyTransfer v-if="directory" :ctx="directory" @changed="saved()" />
           </div>
           <div
-            v-if="filtered.length"
+            v-if="displayedRows.length"
             class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
             role="region"
             aria-label="Sammelaktionen für Unternehmen"
@@ -241,8 +341,8 @@ function onDeleteDialogOpen(open: boolean) {
               size="sm"
               variant="outline"
               shape="pill"
-              :disabled="blocking || bulkBusy || selectedIds.length === filtered.length"
-              @click="selectAllVisible"
+              :disabled="blocking || bulkBusy || selectedIds.length === displayedRows.length"
+              @click="selectAllDisplayed"
             >
               Alle auswählen
             </Button>

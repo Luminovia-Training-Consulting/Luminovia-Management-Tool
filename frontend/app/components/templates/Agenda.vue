@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from '#app'
-import { CalendarClock } from 'lucide-vue-next'
+import { CalendarClock, Download } from 'lucide-vue-next'
 import { z } from 'zod'
 import { DateTime } from 'luxon'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import {
   cachedRead,
-  invalidateQueryCache,
+  invalidateDomainCache,
   invalidateQueryCacheForUser,
   peekCached,
   scopedCacheKey,
@@ -42,7 +42,7 @@ import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import DateToolbar from '~/components/molecules/DateToolbar.vue'
-import AgendaSearchBar from '~/components/molecules/AgendaSearchBar.vue'
+import AgendaSearchBar, { type AgendaCategoryFilter } from '~/components/molecules/AgendaSearchBar.vue'
 import AgendaCompactHeader from '~/components/molecules/AgendaCompactHeader.vue'
 import AgendaResults from '~/components/organisms/AgendaResults.vue'
 import AgendaDetailPanel from '~/components/organisms/AgendaDetailPanel.vue'
@@ -67,12 +67,37 @@ let actionController: AbortController | undefined
 function onViewportResize() {
   isDesktop.value = Boolean(desktopQuery?.matches)
 }
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return Boolean(
+    target.closest(
+      'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="textbox"], [role="combobox"], [role="menu"], [role="listbox"]',
+    ),
+  )
+}
+function onCalendarKeydown(event: KeyboardEvent) {
+  if (props.compact || editor.value || availabilityOpen.value) return
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+  if (isInteractiveTarget(event.target)) return
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    move(-1)
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    move(1)
+  } else if (event.key === 't' || event.key === 'T') {
+    event.preventDefault()
+    move(0)
+  }
+}
 onMounted(() => {
   onViewportResize()
   desktopQuery?.addEventListener('change', onViewportResize)
+  window.addEventListener('keydown', onCalendarKeydown)
 })
 onUnmounted(() => {
   desktopQuery?.removeEventListener('change', onViewportResize)
+  window.removeEventListener('keydown', onCalendarKeydown)
   actionController?.abort()
 })
 const day = computed(() =>
@@ -154,6 +179,7 @@ watch(
 const activeDay = computed(() =>
   !props.compact && calendarDate(pendingDay.value) ? pendingDay.value : day.value,
 )
+const activeDate = computed(() => calendarDate(activeDay.value) ?? first.value)
 function navigate(value: string, courses = shared.value, focus = run.value) {
   if (!calendarDate(value) || props.compact) return
   pendingDay.value = value
@@ -162,6 +188,7 @@ function navigate(value: string, courses = shared.value, focus = run.value) {
   })
 }
 const search = ref('')
+const categoryFilter = ref<AgendaCategoryFilter>('all')
 const editor = shallowRef<{ item?: Appointment }>()
 const saved = ref(false)
 const actionBusy = ref(false)
@@ -173,7 +200,7 @@ function edit(item?: Appointment) {
   actionError.value = ''
 }
 function completed(date: string) {
-  invalidateQueryCache('agenda')
+  invalidateDomainCache('agenda', 'dashboard')
   editor.value = undefined
   saved.value = true
   actionError.value = ''
@@ -182,14 +209,27 @@ function completed(date: string) {
   refresh.value++
 }
 function toolsChanged() {
-  invalidateQueryCache('agenda')
+  invalidateDomainCache('agenda', 'dashboard')
   refresh.value++
 }
 const message = ref<string>()
 const selected = shallowRef<Appointment>()
 const meeting = computed(() => meetingHref(selected.value?.personal?.meeting ?? ''))
 const items = shallowRef<Appointment[]>([])
-const visible = computed(() => deduplicateAgendaRows(filterAgenda(items.value, search.value, run.value)))
+function matchesCategory(row: Appointment, category: AgendaCategoryFilter) {
+  if (category === 'all') return true
+  if (category === 'personal') return Boolean(row.personal)
+  if (category === 'assignment') return Boolean(row.job)
+  if (category === 'course') return Boolean(row.run && !row.job)
+  return Boolean(row.published)
+}
+const visible = computed(() =>
+  deduplicateAgendaRows(
+    filterAgenda(items.value, search.value, run.value).filter((row) =>
+      matchesCategory(row, categoryFilter.value),
+    ),
+  ),
+)
 const monthRows = computed(() => monthlyAppointments(days.value, zone.value, visible.value))
 const weekRows = computed(() =>
   monthly.value ? undefined : monthlyAppointments(weekDays.value, zone.value, visible.value),
@@ -232,7 +272,7 @@ const dayLabelFormatter = getDateTimeFormatter('de-DE', {
   month: 'long',
   year: 'numeric',
 })
-const selectedDayLabel = computed(() => dayLabelFormatter.format(first.value))
+const selectedDayLabel = computed(() => dayLabelFormatter.format(activeDate.value))
 const display = computed(() => {
   if (!monthly.value) return visible.value
   const dayItems = selectedDayItems.value
@@ -282,6 +322,27 @@ function saveEvent(target?: Appointment) {
   const fileName = item.run ? 'kurs.ics' : item.job ? 'auftrag.ics' : 'termin.ics'
   saveBlob(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), fileName)
 }
+function exportVisibleIcs() {
+  const safeZone = zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  const valid = visible.value
+    .filter((item) => Date.parse(item.end) > Date.parse(item.start))
+    .map((item) => {
+      const rawId = item.id.replace(/^course-/, '')
+      const safeId = z.uuid().safeParse(rawId).success ? rawId : crypto.randomUUID()
+      return {
+        id: safeId,
+        kind: (item.personal ? 'private' : 'assignment') as 'private' | 'assignment',
+        title: item.title || 'Termin',
+        starts_at: item.start,
+        ends_at: item.end,
+        time_zone: item.event?.time_zone || safeZone,
+      }
+    })
+  if (!valid.length) return
+  const ics = calendarFile(valid, shared.value ? 'Kurse & Veranstaltungen' : 'Meine Termine')
+  const fileName = shared.value ? 'kalender-kurse.ics' : 'kalender-termine.ics'
+  saveBlob(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), fileName)
+}
 async function runPersonalAction(item: Appointment, mode: 'delete' | 'duplicate') {
   const current = session.value
   if (!client || !current || !item.personal?.version || actionBusy.value) return
@@ -292,7 +353,7 @@ async function runPersonalAction(item: Appointment, mode: 'delete' | 'duplicate'
   actionError.value = ''
   saved.value = false
   try {
-    const draft = appointmentDraft(first.value, item)
+    const draft = appointmentDraft(activeDate.value, item)
     const operation =
       mode === 'delete'
         ? appointmentOperation(current.user.id, draft, item, true)
@@ -302,7 +363,7 @@ async function runPersonalAction(item: Appointment, mode: 'delete' | 'duplicate'
           })
     await saveAppointment(client, current, operation, crypto.randomUUID(), controller.signal)
     if (controller.signal.aborted) return
-    invalidateQueryCache('agenda')
+    invalidateDomainCache('agenda', 'dashboard')
     selected.value = undefined
     saved.value = true
     refresh.value++
@@ -327,21 +388,34 @@ function move(n: number) {
   }
   navigate(dayKey(n ? localDay(first.value, 7 * n) : new Date()))
 }
-watch([range, shared, () => session.value?.user.id], ([, , nextUser], prev) => {
+watch([range, shared, () => session.value?.user.id], ([, nextShared, nextUser], prev) => {
   search.value = ''
   editor.value = undefined
   actionError.value = ''
+  if (prev && (nextShared !== prev[1] || nextUser !== prev[2])) categoryFilter.value = 'all'
   if (prev && nextUser !== prev[2]) saved.value = false
 })
 watch(
   [range, () => (authenticated.value ? session.value?.user.id : undefined), shared, refresh],
-  async ([{ start: from, end: to }, actor, courses, currentRefresh], _, cleanup) => {
+  async ([{ start: from, end: to }, actor, courses, currentRefresh], prev, cleanup) => {
     const force = currentRefresh > 0 && currentRefresh !== lastRefresh
+    const isRefreshOnly =
+      force &&
+      prev !== undefined &&
+      prev[0]?.start.getTime() === from.getTime() &&
+      prev[0]?.end.getTime() === to.getTime() &&
+      prev[1] === actor &&
+      prev[2] === courses &&
+      items.value.length > 0
     lastRefresh = currentRefresh
-    selected.value = undefined
     message.value = undefined
-    items.value = []
+    if (!isRefreshOnly) {
+      selected.value = undefined
+      items.value = []
+    }
     if (!actor || !client) {
+      items.value = []
+      selected.value = undefined
       status.value = 'denied'
       return
     }
@@ -362,18 +436,29 @@ watch(
             { name: 'personal', load: (s) => windowRows(client, actor, 'personal', from, to, s) },
             { name: 'assignments', load: (s) => assignmentRows(client, actor, from, to, s) },
           ]
-    // Show one source while the other is still loading. Never append an obsolete week.
+    const nextRows: Appointment[] = []
+    // Show one source while the other is still loading on cold loads; swap atomically on SWR refresh.
     const results = await Promise.allSettled(
       sources.map(async (source) => {
         const key = `agenda-src:${scope}:${source.name}:${fromIso}:${toIso}`
         const batch = await cachedRead({ userId: actor, key, ttlMs: 30_000, force, signal }, source.load)
         if (!signal.aborted && batch.length) {
-          items.value = items.value.concat(batch).sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+          if (isRefreshOnly) {
+            nextRows.push(...batch)
+          } else {
+            items.value = items.value.concat(batch).sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+          }
         }
       }),
     )
     if (signal.aborted) return
     const failures = results.filter((r) => r.status === 'rejected')
+    if (isRefreshOnly && failures.length < results.length) {
+      items.value = nextRows.sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+    } else if (isRefreshOnly && failures.every((r) => r.reason?.code === '42501')) {
+      items.value = []
+      selected.value = undefined
+    }
     if (failures.length) {
       status.value = failures.every((r) => r.reason?.code === '42501') ? 'denied' : 'unavailable'
       if (failures.length === 1) {
@@ -416,6 +501,7 @@ watch(
         />
         <AgendaSearchBar
           v-model:search="search"
+          v-model:category="categoryFilter"
           :monthly="monthly"
           :shared="shared"
           :loading="status === 'loading'"
@@ -425,6 +511,16 @@ watch(
           @refresh="refresh++"
           @clear-run="navigate(day, true, '')"
         >
+          <Button
+            variant="outline"
+            shape="pill"
+            class="shrink-0"
+            :disabled="!visible.length"
+            @click="exportVisibleIcs"
+          >
+            <Download class="size-4" aria-hidden="true" />
+            .ics exportieren
+          </Button>
           <Button variant="outline" shape="pill" class="shrink-0" @click="availabilityOpen = true">
             <CalendarClock class="size-4" aria-hidden="true" />
             Verfügbarkeit &amp; Team
@@ -439,7 +535,7 @@ watch(
             @changed="toolsChanged"
           />
         </AgendaSearchBar>
-        <p class="text-xs text-muted-foreground">Zeitzone · {{ zone }}</p>
+        <p class="text-xs text-muted-foreground">Zeitzone · {{ zone }} · Kürzel: ←/→ Zeitraum, T Heute</p>
         <Alert v-if="saved" tone="success">Kalender aktualisiert.</Alert>
         <Alert v-if="actionError" tone="destructive" role="alert">{{ actionError }}</Alert>
       </div>
@@ -449,7 +545,7 @@ watch(
         :monthly="monthly"
         :compact="props.compact"
         :hide-list="dayPanelOpen"
-        :day="day"
+        :day="activeDay"
         :days="days"
         :week-days="weekDays"
         :zone="zone"
@@ -485,7 +581,7 @@ watch(
     />
     <AppointmentEditor
       v-if="editor"
-      :day="first"
+      :day="activeDate"
       :item="editor.item"
       @close="editor = undefined"
       @saved="completed"

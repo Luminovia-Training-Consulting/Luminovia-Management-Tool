@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useRouter, useState } from '#app'
-import { SlidersHorizontal, Wallet } from 'lucide-vue-next'
+import { Bell, SlidersHorizontal, Wallet } from 'lucide-vue-next'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
-import { getDateTimeFormatter } from '~/lib/format-cache'
+import { useUnreadNotifications } from '~/composables/useUnreadNotifications'
+import { formatCurrencyDe, getDateTimeFormatter } from '~/lib/format-cache'
 import { hasAdminAccess } from '~/lib/navigation'
 import { readProfile } from '~/lib/profile'
 import { peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import { accessDenied } from '~/lib/scoped-rpc'
 import {
   assignmentPreview,
   displayedPanels,
@@ -19,9 +21,11 @@ import {
   missingFees,
   readDashboard,
   readFees,
+  readFinancialSummary,
   readLayout,
   readNextStep,
   readScope,
+  type DashboardFinancialSummaryRow,
 } from '~/lib/dashboard'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AssignmentPreview from '~/components/organisms/AssignmentPreview.vue'
@@ -41,15 +45,14 @@ const ParticipantOverviewPanel = defineAsyncComponent(
 const TeachingDayPanel = defineAsyncComponent(() => import('~/components/templates/TeachingDayPanel.vue'))
 const PersonalMonthPanel = defineAsyncComponent(() => import('./PersonalMonthPanel.vue'))
 const showMonth = ref(true)
+const showFinance = ref(false)
+const financeRows = shallowRef<DashboardFinancialSummaryRow[]>()
+const financeState = ref<'idle' | 'loading' | 'unavailable' | 'denied'>('idle')
 const client = usePortal()
 const { capabilities } = useInstallation()
 const { session, permissions } = usePortalAuth()
-const {
-  roles,
-  loaded: rolesLoaded,
-  error: rolesError,
-  retry: retryRoles,
-} = useSessionRoles(() => !hasAdminAccess(permissions.value))
+const { unreadCount } = useUnreadNotifications()
+const { roles, loaded: rolesLoaded, error: rolesError, retry: retryRoles } = useSessionRoles(() => true)
 const actor = computed(() => session.value?.user.id ?? '')
 const metaDisplayName = computed(() => {
   const meta = session.value?.user.user_metadata
@@ -127,6 +130,39 @@ watch(
   },
   { flush: 'sync' },
 )
+const financeKindLabels: Record<DashboardFinancialSummaryRow['kind'], string> = {
+  platform: 'Plattform',
+  client: 'Unternehmen',
+  lecturer: 'Dozenten',
+}
+async function loadFinancialOverview(force = false) {
+  const rpc = request.value
+  const uid = actor.value
+  if (!rpc || !uid || (!scope.value?.staff && !hasAdminAccess(permissions.value))) return
+  if (!force && financeRows.value !== undefined) return
+  financeState.value = 'loading'
+  try {
+    const rows = await readFinancialSummary(rpc, uid, (fresh) => {
+      if (actor.value === uid) financeRows.value = fresh
+    })
+    if (actor.value === uid) {
+      financeRows.value = rows
+      financeState.value = 'idle'
+    }
+  } catch (err) {
+    if (actor.value === uid) {
+      financeState.value = accessDenied(err) ? 'denied' : 'unavailable'
+    }
+  }
+}
+watch(showFinance, (open) => {
+  if (open) void loadFinancialOverview()
+})
+watch(actor, () => {
+  showFinance.value = false
+  financeRows.value = undefined
+  financeState.value = 'idle'
+})
 const panels = computed(() => (scope.value && layout.value ? displayedPanels(scope.value, layout.value) : []))
 const {
   value: summary,
@@ -138,7 +174,7 @@ const {
     const s = scope.value
     return s?.summary ? [actor.value, s.teaching, s.company, s.manage].join('/') : ''
   },
-  (rpc) => readDashboard(rpc, scope.value!, actor.value),
+  (rpc) => readDashboard(rpc, scope.value!),
   60_000,
   { cacheKey: 'dashboard:summary' },
 )
@@ -168,7 +204,7 @@ const {
 } = useScopedRead(
   request,
   () => (scope.value?.teaching ? summary.value?.next_assignments[0]?.job.id || '' : ''),
-  (rpc, jobId) => readNextStep(rpc, jobId, actor.value),
+  (rpc, jobId) => readNextStep(rpc, jobId),
   60_000,
   { cacheKey: 'dashboard:next' },
 )
@@ -179,6 +215,9 @@ function retryStep() {
 const dates = computed(() => (summary.value ? assignmentPreview(summary.value, feeMap.value) : []))
 const hasSide = computed(() =>
   Boolean(summary.value && scope.value && (dates.value.length || summary.value.suggestions.length)),
+)
+const showStaffFinance = computed(() =>
+  Boolean(request.value && actor.value && (scope.value?.staff || hasAdminAccess(permissions.value))),
 )
 const showParticipantOverview = computed(() => Boolean(roles.value.includes('participant')))
 const router = useRouter()
@@ -200,6 +239,12 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
       description="Kurse, Aufträge und Zusammenarbeit – dein Überblick für heute."
     >
       <template #actions>
+        <Button v-if="unreadCount > 0" variant="outline" shape="pill" size="sm" as-child>
+          <NuxtLink to="/notifications"
+            ><Bell aria-hidden="true" /><span class="tabular-nums">{{ unreadCount }}</span>
+            ungelesen</NuxtLink
+          >
+        </Button>
         <Button variant="tinted" shape="pill" size="sm" as-child
           ><NuxtLink to="/settings"
             ><SlidersHorizontal aria-hidden="true" />Ansicht anpassen</NuxtLink
@@ -232,9 +277,10 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
     <OverviewMetrics v-else-if="summary" :company="scope.company" :summary="summary" />
     <AsyncState v-else-if="scope.summary" :state="summaryState" @retry="retrySummary" />
     <DashboardQuickActions
-      v-if="scope && (scope.company || scope.teaching)"
+      v-if="scope && (scope.company || scope.teaching || scope.manage || scope.staff)"
       :company="scope.company"
       :teaching="scope.teaching"
+      :manage="scope.manage || scope.staff"
       :lms="Boolean(capabilities?.lms)"
     />
     <ParticipantOverviewPanel v-if="showParticipantOverview" />
@@ -250,6 +296,38 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
       <Disclosure v-model:open="showMonth" label="Mein Monat · Stunden und Honorare">
         <template #icon><Wallet aria-hidden="true" class="text-tone" /></template>
         <PersonalMonthPanel v-if="showMonth" :request="request" />
+      </Disclosure>
+    </Card>
+    <Card v-if="showStaffFinance" accent="mint" surface="tile" class="p-4">
+      <Disclosure v-model:open="showFinance" label="Finanzüberblick">
+        <template #icon><Wallet aria-hidden="true" class="text-tone" /></template>
+        <AsyncState
+          v-if="financeState === 'loading' || financeState === 'denied' || financeState === 'unavailable'"
+          :state="financeState"
+          @retry="loadFinancialOverview(true)"
+        />
+        <AsyncState
+          v-else-if="financeRows && !financeRows.length"
+          state="empty"
+          message="Keine Finanzdaten vorhanden."
+        />
+        <dl v-else-if="financeRows?.length" class="mt-2 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          <div
+            v-for="(row, index) in financeRows"
+            :key="`${row.kind}-${row.currency}-${row.organisation_id ?? index}`"
+            class="grid gap-0.5 rounded-xl border border-hairline/80 bg-surface-muted/40 px-3.5 py-2.5"
+          >
+            <dt class="truncate text-xs text-muted-foreground">
+              {{ row.organisation_name || financeKindLabels[row.kind] }} · {{ row.currency }}
+            </dt>
+            <dd class="font-display text-lg font-semibold tabular-nums">
+              {{ formatCurrencyDe(row.amount, row.currency) }}
+            </dd>
+            <dd v-if="row.accepted_gross !== null" class="text-xs text-muted-foreground tabular-nums">
+              Akzeptiert brutto: {{ formatCurrencyDe(row.accepted_gross, row.currency) }}
+            </dd>
+          </div>
+        </dl>
       </Disclosure>
     </Card>
     <div
@@ -269,6 +347,7 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
       </div>
       <AssignmentPreview
         v-if="summary && scope && hasSide"
+        class="xl:sticky xl:top-20"
         :dates="dates"
         :summary="summary"
         :scope="scope"

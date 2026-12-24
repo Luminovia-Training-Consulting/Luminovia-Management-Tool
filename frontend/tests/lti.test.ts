@@ -198,18 +198,23 @@ describe('CourseLtiTools', () => {
     expect(view.get('button[aria-label="GeoGebra Lab öffnen"]').text()).toBe('GeoGebra Lab')
     expect(view.get('button[aria-label="Geometrie Modul 1 öffnen"]').text()).toBe('Geometrie Modul 1')
 
-    const manageTrigger = view.findAll('button').find((b) => b.text().includes('Lernwerkzeuge verwalten'))
-    expect(manageTrigger).toBeDefined()
-    await manageTrigger!.trigger('click')
+    const manageTrigger = await vi.waitFor(() => {
+      const btn = view.findAll('button').find((b) => b.text().includes('Lernwerkzeuge verwalten'))
+      expect(btn).toBeDefined()
+      return btn!
+    })
+    await manageTrigger.trigger('click')
     await flushPromises()
 
     const addBtn = view.findAll('button').find((b) => b.text().includes('Lernwerkzeug registrieren'))
     expect(addBtn).toBeDefined()
     await addBtn!.trigger('click')
-    await flushPromises()
-    const createClientInput = document.body.querySelector<HTMLInputElement>('input[name="client_id"]')
-    expect(createClientInput).not.toBeNull()
-    expect(createClientInput?.getAttribute('readonly')).toBeNull()
+    const createClientInput = await vi.waitFor(() => {
+      const el = document.body.querySelector<HTMLInputElement>('input[name="client_id"]')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(createClientInput.getAttribute('readonly')).toBeNull()
 
     const closeCreate = Array.from(document.body.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Abbrechen'),

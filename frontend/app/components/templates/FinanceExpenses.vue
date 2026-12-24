@@ -11,6 +11,8 @@ const FinanceExpenseEditor = defineAsyncComponent(
 )
 import FinanceExpenseFilterBar from '~/components/organisms/FinanceExpenseFilterBar.vue'
 import FinanceExpenseList, { type BulkExpenseAction } from '~/components/organisms/FinanceExpenseList.vue'
+import Textarea from '~/components/ui/Textarea.vue'
+import Select from '~/components/ui/Select.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -19,6 +21,8 @@ import { downloadExpenseReceipt, saveBlob } from '~/lib/document-download'
 import { uploadDocument } from '~/lib/document-upload'
 import { invoiceDate, type FinanceMode } from '~/lib/finance'
 import { financeGuard } from '~/lib/finance-actions'
+import { downloadDatevCsv } from '~/lib/finance-csv'
+import { accountingCents } from '~/lib/finance-ledger-schema'
 import {
   expenseActions,
   expenseCsv,
@@ -37,6 +41,9 @@ const props = defineProps<{ mode: FinanceMode }>()
 const config = useRuntimeConfig().public
 const visible = ref(false)
 const limit = ref(25)
+const sortBy = ref<'date_desc' | 'date_asc' | 'amount_desc' | 'title_asc'>('date_desc')
+const correctionOpen = ref(false)
+const correctionNote = ref('')
 const editor = ref<ExpenseEditor>()
 const saved = ref('')
 const actionError = ref('')
@@ -145,6 +152,23 @@ const filtersMatchApplied = computed(() => JSON.stringify(form) === JSON.stringi
 const exportTargets = computed(() =>
   selectedExportRows.value.length ? selectedExportRows.value : (data.value?.report.items ?? []),
 )
+const sortedItems = computed(() => {
+  const list = data.value?.report.items ?? []
+  return [...list].sort((a, b) => {
+    if (sortBy.value === 'date_asc') return a.spent_on.localeCompare(b.spent_on)
+    if (sortBy.value === 'amount_desc') {
+      const diff = accountingCents(b.requested_amount) - accountingCents(a.requested_amount)
+      return diff > 0n ? 1 : diff < 0n ? -1 : 0
+    }
+    if (sortBy.value === 'title_asc') return a.title.localeCompare(b.title, 'de')
+    return b.spent_on.localeCompare(a.spent_on)
+  })
+})
+const correctionTargets = computed(() => {
+  const actor = data.value?.actor ?? ''
+  if (props.mode !== 'staff' || !actor) return []
+  return selectedExportRows.value.filter((row) => expenseActions('staff', actor, row).includes('correction'))
+})
 
 function apply() {
   if (!valid.value || busy.value) return
@@ -227,6 +251,25 @@ function exportCsv() {
     (text) => saveBlob(new Blob([text], { type: 'text/csv;charset=utf-8' }), 'lecturer-expenses.csv'),
   )
 }
+function exportDatev() {
+  if (!data.value || !filtersMatchApplied.value) return
+  const targets = exportTargets.value
+  if (!targets.length) return
+  downloadDatevCsv(
+    'lecturer-expenses-datev.csv',
+    targets.map((row) => ({
+      amount: row.approved_amount ?? row.requested_amount,
+      debitCredit: 'S',
+      currency: row.currency,
+      documentDate: row.spent_on,
+      reference: row.invoice_number ?? row.payment_reference ?? row.id.slice(0, 8),
+      bookingText: `${row.title} ${row.lecturer_name}`.trim(),
+      account: '4660',
+      contraAccount: '70000',
+    })),
+    { periodStart: form.p_from, periodEnd: form.p_through, description: 'Auslagen' },
+  )
+}
 function exportJson() {
   if (!data.value || !filtersMatchApplied.value) return
   const targets = exportTargets.value
@@ -252,8 +295,14 @@ function save() {
     },
   )
 }
-function bulkAction(payload: BulkExpenseAction) {
-  if (props.mode !== 'staff' || !payload.rows.length || busy.value) return
+function runBulkExpense(
+  action: 'approve' | 'rejected' | 'reimburse' | 'correction',
+  rows: Expense[],
+  note: string,
+  paidOn = '',
+  reference = '',
+) {
+  if (props.mode !== 'staff' || !rows.length || busy.value) return
   saved.value = ''
   actionError.value = ''
   void run(
@@ -261,10 +310,10 @@ function bulkAction(payload: BulkExpenseAction) {
       await financeGuard(ctx, mode, false)
       let succeeded = 0
       const failed: string[] = []
-      for (const row of payload.rows) {
+      for (const row of rows) {
         if (ctx.signal.aborted) break
         const actions = expenseActions(mode, actor, row)
-        if (!actions.includes(payload.action)) {
+        if (!actions.includes(action)) {
           failed.push(row.title)
           continue
         }
@@ -274,20 +323,20 @@ function bulkAction(payload: BulkExpenseAction) {
           options: [],
           invoices: [],
           draft: {
-            action: payload.action,
+            action,
             claim: row.claim_id,
             session: row.session_id ?? '',
             category: row.category,
             spent: row.spent_on,
             currency: row.currency,
             description: row.description,
-            amount: payload.action === 'approve' ? row.requested_amount : '',
+            amount: action === 'approve' ? row.requested_amount : '',
             receipt: row.receipt_version_id ?? '',
             name: row.receipt_name ?? '',
-            note: payload.action === 'reimburse' ? '' : payload.note,
+            note: action === 'reimburse' ? '' : note,
             invoice: '',
-            paid: payload.action === 'reimburse' ? payload.paidOn : '',
-            reference: payload.action === 'reimburse' ? payload.reference : '',
+            paid: action === 'reimburse' ? paidOn : '',
+            reference: action === 'reimburse' ? reference : '',
           },
         }
         try {
@@ -301,16 +350,38 @@ function bulkAction(payload: BulkExpenseAction) {
     },
     ({ succeeded, failed }) => {
       const label =
-        payload.action === 'approve'
+        action === 'approve'
           ? 'freigegeben'
-          : payload.action === 'rejected'
+          : action === 'rejected'
             ? 'abgelehnt'
-            : 'als erstattet markiert'
+            : action === 'correction'
+              ? 'zur Korrektur angefordert'
+              : 'als erstattet markiert'
       if (succeeded > 0) saved.value = `${succeeded} Auslage(n) ${label}.`
       if (failed.length) actionError.value = `Nicht aktualisiert: ${failed.join(', ')}.`
       retry.value++
     },
   )
+}
+function bulkAction(payload: BulkExpenseAction) {
+  runBulkExpense(
+    payload.action,
+    payload.rows,
+    payload.action === 'reimburse' ? '' : payload.note,
+    payload.action === 'reimburse' ? payload.paidOn : '',
+    payload.action === 'reimburse' ? payload.reference : '',
+  )
+}
+function openCorrectionDialog() {
+  if (!correctionTargets.value.length || busy.value) return
+  correctionNote.value = ''
+  correctionOpen.value = true
+}
+function confirmBulkCorrection() {
+  const note = correctionNote.value.trim()
+  if (!correctionTargets.value.length || !note || busy.value) return
+  correctionOpen.value = false
+  runBulkExpense('correction', [...correctionTargets.value], note)
 }
 function close() {
   if (!busy.value) {
@@ -336,9 +407,25 @@ function close() {
         <h2 class="me-auto font-display text-lg font-semibold tracking-tight">
           {{ mode === 'staff' ? 'Auslagen prüfen' : 'Meine Auslagen' }}
         </h2>
+        <Select v-if="data" v-model="sortBy" aria-label="Sortierung" class="max-w-44" :disabled="busy">
+          <option value="date_desc">Neueste zuerst</option>
+          <option value="date_asc">Älteste zuerst</option>
+          <option value="amount_desc">Höchster Betrag</option>
+          <option value="title_asc">Titel A–Z</option>
+        </Select>
         <Button v-if="data && mode === 'personal'" shape="pill" :disabled="busy" @click="edit()"
           ><Plus aria-hidden="true" />Auslage einreichen</Button
         >
+        <Button
+          v-if="data && mode === 'staff' && correctionTargets.length"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="busy"
+          @click="openCorrectionDialog"
+        >
+          Korrektur anfordern ({{ correctionTargets.length }})
+        </Button>
         <ExportButton
           v-if="data"
           format="csv"
@@ -347,6 +434,16 @@ function close() {
           @click="exportCsv"
           >{{
             selectedExportRows.length ? `CSV (${selectedExportRows.length})` : 'Auslagen als CSV'
+          }}</ExportButton
+        >
+        <ExportButton
+          v-if="data"
+          format="csv"
+          class="rounded-full"
+          :disabled="busy || !filtersMatchApplied || !exportTargets.length"
+          @click="exportDatev"
+          >{{
+            selectedExportRows.length ? `DATEV CSV (${selectedExportRows.length})` : 'DATEV CSV'
           }}</ExportButton
         >
         <ExportButton
@@ -377,7 +474,7 @@ function close() {
         :mode="mode"
         :actor="data.actor"
         :totals="data.report.totals"
-        :items="data.report.items"
+        :items="sortedItems"
         :limit="limit"
         :busy="busy"
         @download="download"
@@ -401,6 +498,33 @@ function close() {
           @upload="upload"
           @save="save"
         />
+      </Dialog>
+      <Dialog
+        :open="correctionOpen"
+        title="Korrektur anfordern"
+        :description="`${correctionTargets.length} ausgewählte Auslage(n)`"
+        @update:open="!busy && (correctionOpen = $event)"
+      >
+        <div class="grid gap-3 text-sm">
+          <label class="grid gap-1 font-medium">
+            Hinweis zur Korrektur (erforderlich)
+            <Textarea v-model="correctionNote" maxlength="1000" required :disabled="busy" />
+          </label>
+        </div>
+        <template #footer>
+          <div class="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" shape="pill" :disabled="busy" @click="correctionOpen = false">
+              Abbrechen
+            </Button>
+            <Button
+              shape="pill"
+              :disabled="busy || !correctionNote.trim() || !correctionTargets.length"
+              @click="confirmBulkCorrection"
+            >
+              Korrektur anfordern
+            </Button>
+          </div>
+        </template>
       </Dialog>
     </Card>
   </section>

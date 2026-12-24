@@ -10,6 +10,7 @@ import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
 import Input from '~/components/ui/Input.vue'
 const { ctx } = defineProps<{ ctx: SettingsContext }>()
+const emit = defineEmits<{ 'factors-changed': [count: number] }>()
 const { verifyOptional } = usePortalAuth()
 const allowed = ref(false),
   busy = ref(false),
@@ -28,6 +29,7 @@ async function loadFactors() {
   devices.value = result.data.totp
     .filter((item) => item.status === 'verified')
     .map((item, i) => ({ id: item.id, label: item.friendly_name || 'Authenticator ' + (i + 1) }))
+  emit('factors-changed', devices.value.length)
   if (!enrollment.value) {
     factor.value = devices.value.some((item) => item.id === factor.value)
       ? factor.value
@@ -43,6 +45,37 @@ onMounted(async () => {
     allowed.value = false
   }
 })
+async function startEnroll() {
+  if (!allowed.value || !ctx.writable || busy.value || ctx.signal.aborted) return
+  busy.value = true
+  message.value = ''
+  try {
+    if (!navigator.onLine || !(await authenticatorAvailable(ctx))) throw new Error('denied')
+    const setup = await enrollAuthenticator(ctx.client, ctx.session)
+    ctx.signal.throwIfAborted()
+    enrollment.value = setup
+    factor.value = setup.id
+  } catch {
+    if (!ctx.signal.aborted) {
+      messageTone.value = 'destructive'
+      message.value = 'Einrichtung fehlgeschlagen. Prüfe deinen Zugriff und versuche es erneut.'
+    }
+  } finally {
+    if (!ctx.signal.aborted) busy.value = false
+  }
+}
+async function cancelEnroll() {
+  const pending = enrollment.value
+  enrollment.value = undefined
+  code.value = ''
+  factor.value = devices.value[0]?.id ?? ''
+  if (!pending || ctx.signal.aborted) return
+  try {
+    await ctx.client.auth.mfa.unenroll({ factorId: pending.id })
+  } catch {
+    /* Best-effort cleanup of unverified factor. */
+  }
+}
 async function removeFactor(id: string) {
   if (!allowed.value || !ctx.writable || busy.value || ctx.signal.aborted || confirmRemove.value !== id)
     return
@@ -57,36 +90,37 @@ async function removeFactor(id: string) {
     messageTone.value = 'success'
     message.value = 'Authenticator-Gerät entfernt.'
   } catch {
-    messageTone.value = 'destructive'
-    message.value = 'Entfernen fehlgeschlagen. Prüfe deinen Zugriff und versuche es erneut.'
+    if (!ctx.signal.aborted) {
+      messageTone.value = 'destructive'
+      message.value = 'Entfernen fehlgeschlagen. Prüfe deinen Zugriff und versuche es erneut.'
+    }
   } finally {
-    busy.value = false
+    if (!ctx.signal.aborted) busy.value = false
   }
 }
 async function run() {
   if (!allowed.value || !ctx.writable || busy.value || ctx.signal.aborted) return
+  if (!factor.value) {
+    await startEnroll()
+    return
+  }
   busy.value = true
   message.value = ''
   try {
     if (!navigator.onLine || !(await authenticatorAvailable(ctx))) throw new Error('denied')
-    if (!factor.value) {
-      const setup = await enrollAuthenticator(ctx.client, ctx.session)
-      ctx.signal.throwIfAborted()
-      enrollment.value = setup
-      factor.value = setup.id
-    } else {
-      await verifyOptional(ctx.session, factor.value, code.value)
-      enrollment.value = undefined
-      await loadFactors()
-      messageTone.value = 'success'
-      message.value = 'Authenticator bestätigt.'
-    }
+    await verifyOptional(ctx.session, factor.value, code.value)
+    enrollment.value = undefined
+    await loadFactors()
+    messageTone.value = 'success'
+    message.value = 'Authenticator bestätigt.'
   } catch {
-    messageTone.value = 'destructive'
-    message.value = 'Bestätigung fehlgeschlagen. Prüfe deinen Zugriff und den aktuellen Code.'
+    if (!ctx.signal.aborted) {
+      messageTone.value = 'destructive'
+      message.value = 'Bestätigung fehlgeschlagen. Prüfe deinen Zugriff und den aktuellen Code.'
+    }
   } finally {
     code.value = ''
-    busy.value = false
+    if (!ctx.signal.aborted) busy.value = false
   }
 }
 </script>
@@ -124,14 +158,14 @@ async function run() {
     </ul>
     <AuthenticatorSetup v-if="enrollment" :enrollment="enrollment" />
     <form class="grid gap-3" @submit.prevent="run">
-      <label v-if="devices.length > 1" class="grid gap-1"
+      <label v-if="!enrollment && devices.length > 1" class="grid gap-1 text-sm font-medium"
         >Gerät<Select v-model="factor" :disabled="busy" @update:model-value="code = ''"
           ><option v-for="device in devices" :key="device.id" :value="device.id">
             {{ device.label }}
           </option></Select
         ></label
       >
-      <label v-if="factor" class="grid gap-1"
+      <label v-if="factor" class="grid gap-1 text-sm font-medium"
         >Sicherheitscode<Input
           v-model="code"
           autocomplete="one-time-code"
@@ -141,9 +175,23 @@ async function run() {
           required
           :disabled="busy"
       /></label>
-      <Button class="justify-self-start" variant="outline" type="submit" :disabled="busy || !ctx.writable">{{
-        factor ? 'Code prüfen' : 'Authenticator verbinden'
-      }}</Button>
+      <div class="flex flex-wrap gap-2">
+        <Button variant="outline" type="submit" :disabled="busy || !ctx.writable">{{
+          factor ? 'Code prüfen' : 'Authenticator verbinden'
+        }}</Button>
+        <Button
+          v-if="!enrollment && devices.length > 0"
+          type="button"
+          variant="ghost"
+          :disabled="busy || !ctx.writable"
+          @click="startEnroll"
+        >
+          Weiteres Gerät verbinden
+        </Button>
+        <Button v-if="enrollment" type="button" variant="ghost" :disabled="busy" @click="cancelEnroll">
+          Abbrechen
+        </Button>
+      </div>
     </form>
     <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
   </Card>

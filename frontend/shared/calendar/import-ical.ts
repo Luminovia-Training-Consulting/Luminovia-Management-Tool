@@ -1,23 +1,20 @@
 /** Parse local ICS snapshots; recurring events are materialised only in the reviewed date window. */
 import ICAL from 'ical.js'
-import { DateTime } from 'luxon'
-import { firstLocalInstant } from '../courses/dates'
-import { validZone } from '../courses/instants'
+import {
+  addCalendarDays,
+  diffCalendarDays,
+  formatUtcIso,
+  parseIsoOffsetEpochMs,
+  startOfLocalDayEpochMs,
+  validZone,
+  zonedWallClockToFirstEpochMs,
+} from '../courses/instants'
 
 const calendarJsonLimit = 8_000_000
-const isoOffsetPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/i
 const eventKeys = ['uid', 'title', 'description', 'starts_at', 'ends_at', 'time_zone'] as const
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isIsoInstantWithOffset(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    isoOffsetPattern.test(value) &&
-    DateTime.fromISO(value, { setZone: true }).isValid
-  )
 }
 
 export function parseCalendarImportJsonPayload(source: string): { p_events: ImportedAppointment[] } | null {
@@ -47,8 +44,10 @@ export function parseCalendarImportJsonPayload(source: string): { p_events: Impo
     if (typeof description !== 'string' || description.length > 10000 || description.includes('\0')) {
       return null
     }
-    if (!isIsoInstantWithOffset(starts_at) || !isIsoInstantWithOffset(ends_at)) return null
-    if (!(Date.parse(starts_at) < Date.parse(ends_at))) return null
+    if (typeof starts_at !== 'string' || typeof ends_at !== 'string') return null
+    const startMs = parseIsoOffsetEpochMs(starts_at)
+    const endMs = parseIsoOffsetEpochMs(ends_at)
+    if (startMs === null || endMs === null || !(startMs < endMs)) return null
     if (typeof time_zone !== 'string' || time_zone.length < 1 || time_zone.length > 100) return null
     if (!validZone(time_zone)) return null
     seenUids.add(uid)
@@ -81,30 +80,22 @@ export function parseCalendarImport(
 ): ImportedAppointment[] {
   if (!validZone(zone) || source.length > (json ? calendarJsonLimit : 2_000_000))
     throw new Error('invalid_file')
-  const dateOnly = /^\d{4}-\d{2}-\d{2}$/
-  if (!dateOnly.test(from) || !dateOnly.test(until)) throw new Error('invalid_window')
+  const windowStart = startOfLocalDayEpochMs(from, zone)
+  const dayCount = diffCalendarDays(from, until) + 1
+  if (windowStart === null || !Number.isFinite(dayCount) || dayCount < 1 || dayCount > 732)
+    throw new Error('invalid_window')
   // Advance the civil date before applying its zone, so a midnight DST gap
   // cannot carry a shifted hour into the following day's boundary.
-  const firstDay = DateTime.fromISO(from, { zone: 'UTC' })
-  const lastDay = DateTime.fromISO(until, { zone: 'UTC' })
-  const afterLastDay = lastDay.plus({ days: 1 })
-  if (
-    !firstDay.isValid ||
-    !lastDay.isValid ||
-    lastDay < firstDay ||
-    afterLastDay.diff(firstDay, 'days').days > 732
-  )
-    throw new Error('invalid_window')
-  const startOfLocalDay = (day: DateTime) => firstLocalInstant(day.setZone(zone, { keepLocalTime: true }))
-  const windowStart = startOfLocalDay(firstDay)
-  const windowEnd = startOfLocalDay(afterLastDay)
-  const inWindow = (start: DateTime) => start >= windowStart && start < windowEnd
+  const windowEnd = startOfLocalDayEpochMs(addCalendarDays(until, 1), zone)
+  if (windowEnd === null) throw new Error('invalid_window')
+  const inWindow = (startMs: number) => startMs >= windowStart && startMs < windowEnd
   if (json) {
     const parsed = parseCalendarImportJsonPayload(source)
     if (!parsed) throw new Error('invalid_json')
-    const events = parsed.p_events.filter((item) =>
-      inWindow(DateTime.fromISO(item.starts_at, { setZone: true })),
-    )
+    const events = parsed.p_events.filter((item) => {
+      const startMs = parseIsoOffsetEpochMs(item.starts_at)
+      return startMs !== null && inWindow(startMs)
+    })
     if (!events.length) throw new Error('empty_window')
     return events.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
   }
@@ -122,7 +113,7 @@ export function parseCalendarImport(
       if (!validZone(timeZone)) throw new Error('unsupported_zone')
       validatedZones.add(timeZone)
     }
-    const value = DateTime.fromObject(
+    const value = zonedWallClockToFirstEpochMs(
       {
         year: time.year,
         month: time.month,
@@ -131,10 +122,10 @@ export function parseCalendarImport(
         minute: time.minute,
         second: time.second,
       },
-      { zone: timeZone },
+      timeZone,
     )
-    if (!value.isValid) throw new Error('invalid_time')
-    return { value: firstLocalInstant(value), zone: timeZone }
+    if (value === null) throw new Error('invalid_time')
+    return { value, zone: timeZone }
   }
 
   // ICAL's implicit exception discovery does not match series UIDs.
@@ -161,8 +152,8 @@ export function parseCalendarImport(
     const append = (begins: ReturnType<typeof instant>, end: ICAL.Time, item: ICAL.Event) => {
       const finishes = instant(end, item.component, 'dtend', begins.zone)
       if (finishes.value <= begins.value) throw new Error('invalid_time')
-      const starts = begins.value.toUTC().toISO()!
-      const ends = finishes.value.toUTC().toISO()!
+      const starts = formatUtcIso(begins.value)
+      const ends = formatUtcIso(finishes.value)
       const occurrenceUid = `${uid}\n${starts}`
       const title = item.summary || untitled
       const description = [item.description, item.location].filter(Boolean).join('\n\n')
@@ -198,9 +189,7 @@ export function parseCalendarImport(
         const adjusted = instant(exception.startDate, exception.component, 'dtstart').value
         if (inWindow(adjusted) && original > horizon) horizon = original
         if (exception.modifiesFuture() && adjusted < windowEnd) {
-          const shiftedEnd = windowEnd.plus({
-            milliseconds: Math.max(0, original.toMillis() - adjusted.toMillis()),
-          })
+          const shiftedEnd = windowEnd + Math.max(0, original - adjusted)
           if (shiftedEnd > horizon) horizon = shiftedEnd
         }
       }

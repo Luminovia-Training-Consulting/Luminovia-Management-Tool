@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
-import { computed, ref, shallowRef, onScopeDispose } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import type { AdminContext } from '~/lib/admin'
+import { downloadCsv } from '~/lib/csv-export'
 import { getNumberFormatter } from '~/lib/format-cache'
+import { invalidateDomainCache } from '~/lib/query-cache'
 import {
   trainingReport,
   assignees,
@@ -14,7 +16,9 @@ import {
   type TrainingIssue,
   type Staff,
 } from '~/lib/control'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -25,13 +29,14 @@ import Textarea from '~/components/ui/Textarea.vue'
 import Input from '~/components/ui/Input.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 const props = defineProps<{ ctx: AdminContext; period: Period }>()
-const controller = new AbortController()
-onScopeDispose(() => controller.abort())
-const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
+let activeController: AbortController | undefined
+onScopeDispose(() => activeController?.abort())
 const report = shallowRef<Training>(),
   staff = shallowRef<Staff>([])
 const filters = ref({ organisation: '', topic: '' })
-const draft = ref({ assignee: ctx.session.user.id, reason: '', deadline: '' })
+const issueSearch = ref('')
+const issueStatus = ref<'all' | 'acknowledged' | 'unacknowledged' | 'open' | 'doing' | 'done'>('all')
+const draft = ref({ assignee: props.ctx.session.user.id, reason: '', deadline: '' })
 const busy = ref(false),
   error = ref(false),
   warning = ref(''),
@@ -53,31 +58,76 @@ const labels = {
   preparation: 'Vorbereitung',
 }
 const states = { open: 'Offen', doing: 'In Bearbeitung', done: 'Erledigt' }
-const issues = computed(
-  () =>
-    report.value?.operations?.issues.filter(
-      (i) => show.value || !i.acknowledged || (i.escalation && i.escalation.state !== 'done'),
-    ) ?? [],
-)
+const issues = computed(() => {
+  const term = issueSearch.value.trim().toLocaleLowerCase('de')
+  return (
+    report.value?.operations?.issues.filter((i) => {
+      if (!(show.value || !i.acknowledged || (i.escalation && i.escalation.state !== 'done'))) return false
+      if (issueStatus.value === 'acknowledged' && !i.acknowledged) return false
+      if (issueStatus.value === 'unacknowledged' && i.acknowledged) return false
+      if (
+        (issueStatus.value === 'open' || issueStatus.value === 'doing' || issueStatus.value === 'done') &&
+        i.escalation?.state !== issueStatus.value
+      ) {
+        return false
+      }
+      if (!term) return true
+      return [i.title, labels[i.code], i.escalation?.assignee ?? ''].some((text) =>
+        text.toLocaleLowerCase('de').includes(term),
+      )
+    }) ?? []
+  )
+})
+function exportIssuesCsv() {
+  if (!report.value || !issues.value.length) return
+  const zone = report.value.time_zone
+  downloadCsv(
+    `luminovia-trainingssteuerung-${props.period.from}-${props.period.until}.csv`,
+    ['Kurs', 'Hinweis', 'Start', 'Bestätigt', 'Eskalation', 'Zuständig', 'Frist'],
+    issues.value.map((i) => [
+      i.title,
+      labels[i.code],
+      dateTime(i.starts_at, 'de', zone),
+      i.acknowledged ? 'Ja' : 'Nein',
+      i.escalation ? states[i.escalation.state] : '',
+      i.escalation?.assignee ?? '',
+      i.escalation?.due_at ? dateTime(i.escalation.due_at, 'de', zone) : '',
+    ]),
+  )
+}
 async function load(change?: () => Promise<unknown>) {
-  if (busy.value) return
+  activeController?.abort()
+  const controller = new AbortController()
+  activeController = controller
+  const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
   busy.value = true
   error.value = false
   warning.value = ''
   try {
-    if (change) await change()
+    if (change) {
+      await change()
+      invalidateDomainCache('course-', 'dashboard')
+    }
+    if (ctx.signal.aborted) return
     selected.value = undefined
     report.value = await trainingReport(ctx, props.period, filters.value)
   } catch (e) {
+    if (ctx.signal.aborted) return
     if (e instanceof Error && e.message === 'deadline')
       warning.value =
         'Zuständigkeit und Frist prüfen. Die Frist muss in der Zukunft und spätestens am Kursstart liegen.'
     else error.value = true
   } finally {
-    busy.value = false
+    if (activeController === controller) busy.value = false
   }
 }
 async function start(issue: TrainingIssue) {
+  const ctx = {
+    ...props.ctx,
+    signal: activeController
+      ? AbortSignal.any([activeController.signal, props.ctx.signal])
+      : props.ctx.signal,
+  }
   busy.value = true
   try {
     staff.value = await assignees(ctx)
@@ -98,13 +148,31 @@ function submit() {
   const row = selected.value,
     data = report.value
   if (!row || !data) return
-  void load(() => escalate(ctx, row, props.period, filters.value, data.time_zone, staff.value, draft.value))
+  void load(() =>
+    escalate(props.ctx, row, props.period, filters.value, data.time_zone, staff.value, draft.value),
+  )
 }
-void load()
+watch(
+  [() => props.period.from, () => props.period.until],
+  () => {
+    void load()
+  },
+  { immediate: true },
+)
 </script>
 <template>
   <Card accent="lilac" class="grid gap-4 rounded-2xl p-5 text-sm">
-    <h2 class="font-display text-lg font-semibold tracking-tight">Trainingssteuerung</h2>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="font-display text-lg font-semibold tracking-tight">Trainingssteuerung</h2>
+      <ExportButton
+        v-if="report?.operations?.issues.length"
+        format="csv"
+        :disabled="!issues.length"
+        @click="exportIssuesCsv"
+      >
+        CSV
+      </ExportButton>
+    </div>
     <AsyncState v-if="error" state="unavailable" @retry="load()" />
     <AsyncState v-else-if="!report" state="loading" />
     <template v-else>
@@ -160,7 +228,25 @@ void load()
             :hint="formatHoursHint(report.operations.unassigned_minutes)"
           />
         </div>
+        <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <SearchField
+            v-model="issueSearch"
+            label="Hinweise durchsuchen"
+            placeholder="Kurs, Hinweisart oder zuständige Person"
+          />
+          <Select v-model="issueStatus" aria-label="Hinweisstatus filtern">
+            <option value="all">Alle Hinweise</option>
+            <option value="unacknowledged">Nicht bestätigt</option>
+            <option value="acknowledged">Bestätigt</option>
+            <option value="open">Eskalation: Offen</option>
+            <option value="doing">Eskalation: In Bearbeitung</option>
+            <option value="done">Eskalation: Erledigt</option>
+          </Select>
+        </div>
         <Checkbox v-model="show">Bestätigte Hinweise anzeigen</Checkbox>
+        <p v-if="!issues.length" class="text-xs text-muted-foreground">
+          Keine Hinweise für die aktuelle Filterung.
+        </p>
         <div
           v-for="issue in issues"
           :key="issue.run_id + issue.code"
@@ -198,7 +284,7 @@ void load()
               variant="outline"
               shape="pill"
               :disabled="busy"
-              @click="load(() => acknowledge(ctx, issue))"
+              @click="load(() => acknowledge(props.ctx, issue))"
               >{{ issue.acknowledged ? 'Bestätigung zurücknehmen' : 'Hinweis bestätigen' }}</Button
             >
             <Button

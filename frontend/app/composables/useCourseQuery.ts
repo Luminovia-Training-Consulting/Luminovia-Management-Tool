@@ -33,6 +33,7 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
   let previousRetry = 0
   let previousUserId = ''
   let previousLogicalKey = ''
+  let pendingLoad: Promise<void> = Promise.resolve()
 
   watch(
     [key, () => session.value?.user.id ?? '', () => permissions.value.join(','), retry],
@@ -53,12 +54,14 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
         previousUserId = ''
         previousLogicalKey = ''
         status.value = 'denied'
+        pendingLoad = Promise.resolve()
         return
       }
       if (!target) {
         value.value = undefined
         previousUserId = userId
         previousLogicalKey = ''
+        pendingLoad = Promise.resolve()
         return
       }
       const logicalKey = `cq:${readerId}:${permKey}:${target}`
@@ -82,7 +85,7 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
 
       const signal = controller.signal
       current = { client, session: actor, signal }
-      void swrRead(
+      pendingLoad = swrRead(
         entryKey,
         COURSE_QUERY_TTL_MS,
         (sharedSignal) => {
@@ -98,6 +101,7 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
             status.value = 'loading'
           }
         },
+        signal,
       )
         .then((result) => {
           if (!signal.aborted) {
@@ -128,13 +132,19 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
     return { client: ctx.client, session: latest, signal: ctx.signal }
   }
 
+  async function reloadAndWait() {
+    retry.value++
+    await pendingLoad
+  }
+
   async function save(
     write: (ctx: TemplateContext, record: T) => Promise<unknown>,
     message = 'Änderung gespeichert.',
   ) {
     const ctx = freshContext()
-    if (!ctx || busy.value || warning.value || value.value === undefined) return
+    if (!ctx || busy.value || value.value === undefined) return
     busy.value = true
+    warning.value = ''
     notice.value = ''
     try {
       await write(ctx, value.value)
@@ -156,8 +166,9 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
     failure = 'Dateiübertragung fehlgeschlagen. Bitte prüfen und erneut versuchen.',
   ) {
     const ctx = freshContext()
-    if (!ctx || busy.value || warning.value || value.value === undefined) return
+    if (!ctx || busy.value || value.value === undefined) return
     busy.value = true
+    warning.value = ''
     transferError.value = notice.value = ''
     try {
       await operation(ctx, value.value)
@@ -168,5 +179,16 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
       if (!ctx.signal.aborted) busy.value = false
     }
   }
-  return { value, status, reload: () => retry.value++, busy, warning, notice, save, transfer, transferError }
+  return {
+    value,
+    status,
+    reload: () => retry.value++,
+    reloadAndWait,
+    busy,
+    warning,
+    notice,
+    save,
+    transfer,
+    transferError,
+  }
 }

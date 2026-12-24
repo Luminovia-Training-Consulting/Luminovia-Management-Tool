@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { shallowRef, defineAsyncComponent, watch } from 'vue'
+import { shallowRef, watch } from 'vue'
 import { useRuntimeConfig } from '#imports'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import type { AdminContext } from '~/lib/admin'
 import Button from '~/components/ui/Button.vue'
-const AdminBranding = defineAsyncComponent(() => import('./AdminBranding.vue'))
+import AdminBranding from './AdminBranding.vue'
 const props = defineProps<{ client: SupabaseClient; session: Session }>()
 const config = useRuntimeConfig().public
 const ctx = shallowRef<AdminContext>()
 let controller: AbortController | undefined
 watch(
-  () => props.session,
+  () => props.session.user.id,
   (_, __, cleanup) => {
     ctx.value = undefined
     cleanup(() => controller?.abort())

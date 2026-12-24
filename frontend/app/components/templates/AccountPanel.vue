@@ -18,7 +18,8 @@ import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-const { ctx } = defineProps<{ ctx: SettingsContext }>()
+const props = defineProps<{ ctx: SettingsContext; factorCount?: number }>()
+const { ctx } = props
 const config = useRuntimeConfig().public
 const appearance = ref<Appearance>(),
   theme = useThemePreference(),
@@ -32,6 +33,8 @@ const message = ref(''),
   messageTone = ref<'success' | 'info' | 'destructive'>('success'),
   active = ref(''),
   copiedEmail = ref(false)
+const signOutMessage = ref('')
+const signOutTone = ref<'success' | 'destructive'>('success')
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 onScopeDispose(() => clearTimeout(copiedTimer))
 async function copyEmail() {
@@ -80,14 +83,44 @@ watch(locale, (value) => {
   }
 })
 async function chooseTheme(value: Appearance['theme']) {
-  if (!appearance.value) return
+  if (!appearance.value || busy.value) return
   appearance.value = { ...appearance.value, theme: value }
   hydrateTheme(value, { force: true })
   if (!ctx.writable || ctx.signal.aborted) return
+  busy.value = true
+  active.value = 'appearance'
+  message.value = ''
   try {
     await saveAppearance(ctx, appearance.value)
+    if (ctx.signal.aborted) return
+    messageTone.value = 'success'
+    message.value = 'Farbschema gespeichert.'
   } catch {
-    /* Best effort: the choice already applies locally and persists in this browser. */
+    if (!ctx.signal.aborted) {
+      messageTone.value = 'info'
+      message.value = 'Farbschema lokal übernommen; Synchronisierung nicht bestätigt.'
+    }
+  } finally {
+    if (!ctx.signal.aborted) busy.value = false
+  }
+}
+async function signOutOthers() {
+  if (busy.value || ctx.signal.aborted) return
+  busy.value = true
+  signOutMessage.value = ''
+  try {
+    const { error } = await ctx.client.auth.signOut({ scope: 'others' })
+    if (ctx.signal.aborted) return
+    if (error) throw error
+    signOutTone.value = 'success'
+    signOutMessage.value = 'Alle anderen Sitzungen wurden abgemeldet.'
+  } catch {
+    if (!ctx.signal.aborted) {
+      signOutTone.value = 'destructive'
+      signOutMessage.value = 'Abmelden der anderen Geräte nicht bestätigt. Bitte erneut versuchen.'
+    }
+  } finally {
+    if (!ctx.signal.aborted) busy.value = false
   }
 }
 async function save(key: 'name' | 'appearance' | 'email') {
@@ -159,17 +192,24 @@ async function save(key: 'name' | 'appearance' | 'email') {
           <Copy v-else class="size-3.5" aria-hidden="true" />
         </Button>
       </div>
-      <p v-if="ctx.session.user.factors" class="text-sm text-muted-foreground">
+      <p
+        v-if="props.factorCount !== undefined || ctx.session.user.factors"
+        class="text-sm text-muted-foreground"
+      >
         {{
-          ctx.session.user.factors.some(
-            (factor) => factor.factor_type === 'totp' && factor.status === 'verified',
-          )
-            ? 'Eine Authenticator-App ist bestätigt.'
-            : 'Keine bestätigte Authenticator-App hinterlegt.'
+          props.factorCount !== undefined
+            ? props.factorCount > 0
+              ? `${props.factorCount} Authenticator-App${props.factorCount === 1 ? '' : 's'} bestätigt.`
+              : 'Keine bestätigte Authenticator-App hinterlegt.'
+            : ctx.session.user.factors?.some(
+                  (factor) => factor.factor_type === 'totp' && factor.status === 'verified',
+                )
+              ? 'Eine Authenticator-App ist bestätigt.'
+              : 'Keine bestätigte Authenticator-App hinterlegt.'
         }}
       </p>
       <form v-if="ctx.writable" class="grid gap-2" @submit.prevent="save('email')">
-        <label class="grid gap-1"
+        <label class="grid gap-1 text-sm font-medium"
           >Neue E-Mail-Adresse<Input
             v-model="email"
             type="email"
@@ -195,14 +235,18 @@ async function save(key: 'name' | 'appearance' | 'email') {
         <Button v-if="!ctx.academy" as-child variant="tinted" shape="pill"
           ><NuxtLink to="/profile">Profil bearbeiten</NuxtLink></Button
         >
+        <Button type="button" variant="outline" shape="pill" :disabled="busy" @click="signOutOthers">
+          Auf allen anderen Geräten abmelden
+        </Button>
       </div>
+      <Alert v-if="signOutMessage" :tone="signOutTone">{{ signOutMessage }}</Alert>
     </Card>
     <Card accent="lilac" class="grid gap-4 rounded-2xl p-5">
       <h2 class="font-display text-lg font-semibold tracking-tight">Darstellung und Sprache</h2>
       <AsyncState v-if="!appearance" :state="failed ? 'unavailable' : 'loading'" @retry="load" />
       <template v-else>
         <form v-if="ctx.academy" class="grid gap-2" @submit.prevent="save('name')">
-          <label class="grid gap-1"
+          <label class="grid gap-1 text-sm font-medium"
             >Anzeigename<Input v-model="name" maxlength="120" required :disabled="busy || !ctx.writable"
           /></label>
           <Button type="submit" class="justify-self-start" variant="outline" :disabled="busy || !ctx.writable"
@@ -210,7 +254,7 @@ async function save(key: 'name' | 'appearance' | 'email') {
           >
           <Alert v-if="active === 'name' && message" :tone="messageTone">{{ message }}</Alert>
         </form>
-        <label class="grid gap-1"
+        <label class="grid gap-1 text-sm font-medium"
           >Farbschema<Select
             :model-value="appearance.theme"
             :disabled="busy"
@@ -220,7 +264,7 @@ async function save(key: 'name' | 'appearance' | 'email') {
             <option value="light">Hell</option></Select
           ></label
         >
-        <label class="grid gap-1"
+        <label class="grid gap-1 text-sm font-medium"
           >Kontosprache<Select v-model="appearance.language" :disabled="busy || !ctx.writable"
             ><option value="de">Deutsch</option>
             <option value="en">English</option></Select

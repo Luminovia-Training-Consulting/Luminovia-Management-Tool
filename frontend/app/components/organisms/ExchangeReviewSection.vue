@@ -61,7 +61,7 @@ const emit = defineEmits<{
   updateCompany: [key: string, value: string]
   updateAssignee: [key: string, value: ExchangeAssignee | null]
   updateBulkAssignee: [value: ExchangeAssignee | null]
-  applyBulkAssignee: []
+  applyBulkAssignee: [targetKeys?: ReadonlySet<string>]
   applyBulkAction: []
   searchLecturers: []
   preview: [key: string]
@@ -77,7 +77,9 @@ const localFeedback = ref('')
 watch(
   () => props.rows,
   (nextRows) => {
-    const valid = new Set(nextRows.map((row) => row.key))
+    const valid = new Set(
+      nextRows.filter((row) => props.outcomes[row.key]?.status !== 'imported').map((row) => row.key),
+    )
     const pruned = selectedKeys.value.filter((key) => valid.has(key))
     if (pruned.length !== selectedKeys.value.length) selectedKeys.value = pruned
   },
@@ -113,15 +115,24 @@ const filteredRows = computed(() => {
     if (statusFilter.value === 'imported' && outcome !== 'imported') return false
     if (statusFilter.value === 'failed' && outcome !== 'failed') return false
     if (!term) return true
-    return [row.title, row.name, row.companyName ?? row.sourceCompany ?? '', row.person ?? '', row.key].some(
-      (text) => text.toLocaleLowerCase('de').includes(term),
-    )
+    return [
+      row.title,
+      row.name,
+      row.companyName ?? row.sourceCompany ?? '',
+      row.effectiveAssigneeName ?? row.person ?? '',
+      row.key,
+    ].some((text) => text.toLocaleLowerCase('de').includes(term))
   })
 })
 
-const hasEnabledRows = computed(() => props.rows.some((row) => props.enabledKeys.has(row.key)))
+const hasEnabledRows = computed(() =>
+  props.rows.some((row) => props.enabledKeys.has(row.key) && props.outcomes[row.key]?.status !== 'imported'),
+)
 const hasAssignableRows = computed(() =>
-  props.rows.some((row) => props.enabledKeys.has(row.key) && row.canAssign),
+  props.rows.some(
+    (row) =>
+      props.enabledKeys.has(row.key) && props.outcomes[row.key]?.status !== 'imported' && row.canAssign,
+  ),
 )
 const bulkLecturerOptions = computed(() => {
   const chosen = props.bulkAssignee
@@ -141,7 +152,7 @@ function toggleRowSelection(key: string, checked: boolean) {
 
 function selectAllVisible() {
   selectedKeys.value = filteredRows.value
-    .filter((row) => props.enabledKeys.has(row.key))
+    .filter((row) => props.enabledKeys.has(row.key) && props.outcomes[row.key]?.status !== 'imported')
     .map((row) => row.key)
   localFeedback.value = ''
 }
@@ -157,13 +168,17 @@ function resetReviewFilters() {
 }
 
 function exportReviewCsv() {
-  const list = filteredRows.value
+  const list = selectedKeys.value.length
+    ? filteredRows.value.filter((row) => selectedSet.value.has(row.key))
+    : filteredRows.value
   if (!list.length) return
   downloadCsv(
-    'luminovia-import-pruefung.csv',
-    ['Titel', 'Datei', 'Unternehmen', 'Aktion', 'Bereit', 'Hinweise', 'Ergebnis'],
+    selectedKeys.value.length ? 'luminovia-import-pruefung-auswahl.csv' : 'luminovia-import-pruefung.csv',
+    ['Titel', 'Datei', 'Unternehmen', 'Dozent', 'Aktion', 'Bereit', 'Hinweise', 'Ergebnis', 'Diagnose'],
     list.map((row) => {
-      const outcome = props.outcomes[row.key]?.status ?? ''
+      const state = props.outcomes[row.key]
+      const outcome = state?.status ?? ''
+      const diagnostic = state?.issue?.message ?? row.issue?.message ?? ''
       const notes = [
         row.matches.length ? `${row.matches.length} Duplikat(e)` : '',
         row.parallel ? 'Parallel' : '',
@@ -175,10 +190,12 @@ function exportReviewCsv() {
         row.title,
         row.name,
         row.companyName ?? row.sourceCompany ?? props.globalCompanyName ?? '',
+        row.effectiveAssigneeName ?? row.person ?? '',
         props.actions[row.key] ?? 'skip',
         props.enabledKeys.has(row.key) ? 'Ja' : 'Nein',
         notes,
         outcome,
+        diagnostic,
       ]
     }),
   )
@@ -201,23 +218,12 @@ function onBulkActionChange(value: string | undefined) {
 
 function runBulkAssignee() {
   if (!props.bulkAssignee) return
+  localFeedback.value = ''
   if (!selectedKeys.value.length) {
-    localFeedback.value = ''
     emit('applyBulkAssignee')
     return
   }
-  let applied = 0
-  for (const row of props.rows) {
-    if (!selectedSet.value.has(row.key) || !props.enabledKeys.has(row.key) || !row.canAssign) continue
-    emit('updateAssignee', row.key, props.bulkAssignee)
-    applied++
-  }
-  localFeedback.value =
-    applied === 0
-      ? 'Keine passenden markierten Kurse für die Dozentenzuweisung.'
-      : applied === 1
-        ? `1 markierter Kurs auf ${props.bulkAssignee.display_name} gesetzt.`
-        : `${applied} markierte Kurse auf ${props.bulkAssignee.display_name} gesetzt.`
+  emit('applyBulkAssignee', new Set(selectedKeys.value))
 }
 
 function runBulkAction() {
@@ -231,7 +237,7 @@ function runBulkAction() {
   let skipped = 0
   for (const row of props.rows) {
     if (!selectedSet.value.has(row.key)) continue
-    if (!props.enabledKeys.has(row.key)) {
+    if (!props.enabledKeys.has(row.key) || props.outcomes[row.key]?.status === 'imported') {
       skipped++
       continue
     }
@@ -254,13 +260,17 @@ function runBulkAction() {
         skipped++
         continue
       }
-      if (!row.person && props.bulkAssignee) {
+      const currentOverride = row.selectedAssignee ?? null
+      const effectiveName = currentOverride?.display_name ?? row.person ?? props.bulkAssignee?.display_name
+      if (!effectiveName) {
+        skipped++
+        continue
+      }
+      if (!currentOverride && !row.person && props.bulkAssignee) {
         emit('updateAssignee', row.key, props.bulkAssignee)
       }
-      if (row.person || props.bulkAssignee) {
-        emit('updateAction', row.key, 'assign')
-        applied++
-      } else skipped++
+      emit('updateAction', row.key, 'assign')
+      applied++
     }
   }
   localFeedback.value = `${applied} markierte ${applied === 1 ? 'Kurs' : 'Kurse'} aktualisiert${skipped ? ` · ${skipped} nicht passend` : ''}.`
@@ -291,7 +301,13 @@ function runBulkAction() {
         @click="exportReviewCsv"
       >
         <Download class="size-3.5" aria-hidden="true" />
-        {{ kpis.imported || kpis.failed ? 'Ergebnis CSV' : 'Übersicht CSV' }}
+        {{
+          selectedKeys.length
+            ? `Auswahl CSV (${selectedKeys.length})`
+            : kpis.imported || kpis.failed
+              ? 'Ergebnis CSV'
+              : 'Übersicht CSV'
+        }}
       </Button>
     </div>
     <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -436,7 +452,13 @@ function runBulkAction() {
 
   <div v-for="row in filteredRows" :key="row.key" class="flex min-w-0 items-start gap-2">
     <Checkbox
-      v-if="staff && matches !== null && enabledKeys.has(row.key) && !locked"
+      v-if="
+        staff &&
+        matches !== null &&
+        enabledKeys.has(row.key) &&
+        outcomes[row.key]?.status !== 'imported' &&
+        !locked
+      "
       class="mt-3 shrink-0"
       :model-value="selectedSet.has(row.key)"
       :aria-label="row.title + ' für Stapelaktion auswählen'"
@@ -447,9 +469,9 @@ function runBulkAction() {
         :row="row"
         :state="outcomes[row.key]"
         :staff="staff"
-        :enabled="enabledKeys.has(row.key)"
+        :enabled="enabledKeys.has(row.key) && outcomes[row.key]?.status !== 'imported'"
         :reviewed="matches !== null"
-        :locked="locked"
+        :locked="locked || outcomes[row.key]?.status === 'imported'"
         :company-options="companyOptions"
         :company-override="companyOverrides[row.key] ?? ''"
         :global-company-name="globalCompanyName"

@@ -222,6 +222,7 @@ onBeforeUnmount(() => {
       <ApiCatalogueBrowser
         v-else
         :operations="operations"
+        :base-url="String(runtimeConfig.public.supabaseUrl ?? '')"
         :interactive="interactive"
         :busy="busy"
         :result="result"

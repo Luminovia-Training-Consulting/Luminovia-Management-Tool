@@ -13,6 +13,7 @@ import {
   pageSize,
 } from '~/lib/company-transfer'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Dialog from '~/components/ui/Dialog.vue'
@@ -41,6 +42,28 @@ function exportContactsCsv() {
       row.phone ?? '',
       row.id,
     ]),
+  )
+}
+function exportAllContactsJson() {
+  if (!activeContacts.value.length || !props.company) return
+  saveBlob(
+    new Blob(
+      [
+        JSON.stringify(
+          {
+            company_id: props.company.id,
+            company_name: props.company.name,
+            exported_at: new Date().toISOString(),
+            count: activeContacts.value.length,
+            contacts: activeContacts.value,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+    `luminovia-kontakte-${props.company.id.slice(0, 8)}.json`,
   )
 }
 async function open() {
@@ -88,8 +111,8 @@ async function open() {
         >
           <template v-if="company">
             <p class="text-sm text-muted-foreground">
-              Der Export enthält interne Notizen. Für Kontakte werden nur geladene, aktive Personen dieses
-              Unternehmens einbezogen.
+              Der Export enthält interne Notizen (bei geteilten JSON-Paketen). Für Kontakte werden nur
+              geladene, aktive Personen dieses Unternehmens einbezogen.
             </p>
             <div class="flex flex-wrap gap-2">
               <Button
@@ -106,6 +129,14 @@ async function open() {
                 :disabled="working"
                 @click="exportContactsCsv"
                 >Kontakte als CSV</Button
+              >
+              <Button
+                v-if="activeContacts.length"
+                variant="outline"
+                shape="pill"
+                :disabled="working"
+                @click="exportAllContactsJson"
+                >Alle Kontakte als JSON</Button
               >
               <Button
                 v-for="part in Math.ceil(active.length / pageSize)"

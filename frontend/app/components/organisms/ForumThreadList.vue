@@ -8,12 +8,14 @@ import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
-import type { ForumContext, readForum } from '~/lib/forum'
+import type { ForumContext, ForumThread, readForum } from '~/lib/forum'
 
-type QuickFilter = 'all' | 'unsolved' | 'solved' | 'pinned' | 'mine'
+type QuickFilter = 'all' | 'unsolved' | 'solved' | 'pinned' | 'subscribed' | 'locked' | 'mine'
 type SortKey = 'activity' | 'newest' | 'posts' | 'title'
 
 const props = defineProps<{
@@ -22,6 +24,7 @@ const props = defineProps<{
   actor?: string
   unavailable: boolean
   moderator: boolean
+  canDelete?: boolean
   archive: boolean
   busy?: boolean
   directory: LocationQueryRaw
@@ -34,11 +37,13 @@ const emit = defineEmits<{
   filter: []
   'toggle-archive': []
   'bulk-moderate': [payload: { ids: string[]; field: 'pinned' | 'locked' | 'archived'; value: boolean }]
+  'bulk-delete': [rows: ForumThread[]]
 }>()
 
 const quickFilter = ref<QuickFilter>('all')
 const sortBy = ref<SortKey>('activity')
 const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+const confirmBulkDelete = ref(false)
 
 const filterChips = computed<{ id: QuickFilter; label: string; count: number }[]>(() => {
   const chips: { id: QuickFilter; label: string; count: number }[] = [
@@ -46,6 +51,8 @@ const filterChips = computed<{ id: QuickFilter; label: string; count: number }[]
     { id: 'unsolved', label: 'Ungelöst', count: props.list.filter((item) => !item.accepted_post_id).length },
     { id: 'solved', label: 'Gelöst', count: props.list.filter((item) => !!item.accepted_post_id).length },
     { id: 'pinned', label: 'Angeheftet', count: props.list.filter((item) => item.pinned).length },
+    { id: 'subscribed', label: 'Abonniert', count: props.list.filter((item) => item.subscribed).length },
+    { id: 'locked', label: 'Gesperrt', count: props.list.filter((item) => item.locked).length },
   ]
   if (props.actor) {
     chips.push({
@@ -62,6 +69,8 @@ const displayedList = computed(() => {
     if (quickFilter.value === 'unsolved') return !item.accepted_post_id
     if (quickFilter.value === 'solved') return !!item.accepted_post_id
     if (quickFilter.value === 'pinned') return item.pinned
+    if (quickFilter.value === 'subscribed') return item.subscribed
+    if (quickFilter.value === 'locked') return item.locked
     if (quickFilter.value === 'mine') return !!props.actor && item.owner_id === props.actor
     return true
   })
@@ -129,6 +138,7 @@ function exportCsv() {
       'Angeheftet',
       'Gesperrt',
       'Gelöst',
+      'Abonniert',
       'Letzte Aktivität',
     ],
     rows.map((item) => [
@@ -140,8 +150,33 @@ function exportCsv() {
       item.pinned ? 'Ja' : 'Nein',
       item.locked ? 'Ja' : 'Nein',
       item.accepted_post_id ? 'Ja' : 'Nein',
+      item.subscribed ? 'Ja' : 'Nein',
       formatDateTimeDe(item.updated_at),
     ]),
+  )
+}
+
+function exportJson() {
+  const rows = selectedRows.value.length ? selectedRows.value : displayedList.value
+  if (!rows.length) return
+  const payload = rows.map((item) => ({
+    id: item.id,
+    title: item.title,
+    category_id: item.category_id,
+    category_label_de: item.category_label_de,
+    owner_name: item.owner_name || 'Mitglied',
+    post_count: item.post_count,
+    archived: item.archived,
+    pinned: item.pinned,
+    locked: item.locked,
+    subscribed: item.subscribed,
+    accepted_post_id: item.accepted_post_id,
+    created_at: item.created_at,
+    updated_at: item.updated_at,
+  }))
+  saveBlob(
+    new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }),
+    'forum-themen.json',
   )
 }
 
@@ -154,6 +189,15 @@ function bulk(field: 'pinned' | 'locked' | 'archived', value: boolean) {
   clearSelection()
   emit('bulk-moderate', { ids, field, value })
 }
+
+function confirmDeleteSelection() {
+  const rows = [...selectedRows.value]
+  confirmBulkDelete.value = false
+  if (!rows.length) return
+  clearSelection()
+  emit('bulk-delete', rows)
+}
+
 function onCategoryChange(value: string) {
   category.value = value
   emit('filter')
@@ -209,15 +253,25 @@ function onCategoryChange(value: string) {
       <span class="text-xs opacity-75 tabular-nums">{{ chip.count }}</span>
     </Button>
   </div>
-  <div v-if="moderator && displayedList.length" class="flex flex-wrap items-center gap-2">
-    <Button v-if="!allSelected" variant="outline" size="sm" shape="pill" :disabled="busy" @click="selectAll"
+  <div v-if="displayedList.length" class="flex flex-wrap items-center gap-2">
+    <Button
+      v-if="moderator && !allSelected"
+      variant="outline"
+      size="sm"
+      shape="pill"
+      :disabled="busy"
+      @click="selectAll"
       >Alle auswählen</Button
     >
     <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="exportCsv">
       <Download class="size-3.5" aria-hidden="true" />
       {{ selectedIds.size ? `Auswahl als CSV (${selectedIds.size})` : 'CSV exportieren' }}
     </Button>
-    <template v-if="selectedIds.size">
+    <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="exportJson">
+      <Download class="size-3.5" aria-hidden="true" />
+      {{ selectedIds.size ? `Auswahl als JSON (${selectedIds.size})` : 'JSON exportieren' }}
+    </Button>
+    <template v-if="moderator && selectedIds.size">
       <span class="text-sm text-muted-foreground tabular-nums">{{ selectedIds.size }} ausgewählt</span>
       <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="bulk('pinned', true)"
         >Anheften</Button
@@ -248,6 +302,15 @@ function onCategoryChange(value: string) {
         :disabled="busy"
         @click="bulk('archived', false)"
         >Wiederherstellen</Button
+      >
+      <Button
+        v-if="canDelete"
+        variant="destructive"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="confirmBulkDelete = true"
+        >Endgültig löschen</Button
       >
       <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="clearSelection"
         >Auswahl leeren</Button
@@ -294,4 +357,19 @@ function onCategoryChange(value: string) {
       </Card>
     </RouterLink>
   </div>
+  <Dialog
+    :open="confirmBulkDelete"
+    title="Ausgewählte Themen endgültig löschen?"
+    :description="`${selectedRows.length} Thema/Themen werden schrittweise zur endgültigen Löschung geöffnet.`"
+    @update:open="(value: boolean) => !value && (confirmBulkDelete = false)"
+  >
+    <template #footer>
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" :disabled="busy" @click="confirmBulkDelete = false">Abbrechen</Button>
+        <Button variant="destructive" :disabled="busy || !selectedRows.length" @click="confirmDeleteSelection"
+          >Fortfahren</Button
+        >
+      </div>
+    </template>
+  </Dialog>
 </template>

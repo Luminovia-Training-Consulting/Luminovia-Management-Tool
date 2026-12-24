@@ -8,12 +8,18 @@ import {
   BriefcaseBusiness,
   Building2,
   CalendarDays,
+  ChartColumn,
+  Columns3,
   FileJson,
   FileSignature,
+  Inbox,
+  LifeBuoy,
   ListChecks,
   ReceiptText,
+  ServerCog,
   SlidersHorizontal,
   Star,
+  UserCog,
   UserRound,
   Users,
   Wallet,
@@ -34,9 +40,10 @@ const props = withDefaults(
   defineProps<{
     company: boolean
     teaching: boolean
+    manage?: boolean
     lms?: boolean
   }>(),
-  { lms: true },
+  { manage: false, lms: true },
 )
 
 const companyActions = computed<QuickAction[]>(() => {
@@ -149,12 +156,65 @@ const teachingActions = computed<QuickAction[]>(() => [
   },
 ])
 
+const staffActions = computed<QuickAction[]>(() => [
+  {
+    to: '/admin',
+    label: 'Verwaltungsübersicht',
+    shortLabel: 'Verwaltung',
+    description: 'Zentrale Steuerung für Betrieb und Verzeichnis',
+    icon: SlidersHorizontal,
+  },
+  {
+    to: '/job-board',
+    label: 'Auftragsverwaltung',
+    shortLabel: 'Aufträge',
+    description: 'Offene, geplante und überfällige Aufträge steuern',
+    icon: Columns3,
+  },
+  {
+    to: '/enquiries',
+    label: 'Kundenanfragen',
+    shortLabel: 'Anfragen',
+    description: 'Neue Schulungsanfragen sichten und zuweisen',
+    icon: Inbox,
+  },
+  {
+    to: '/admin/accounts',
+    label: 'Benutzerkonten',
+    shortLabel: 'Konten',
+    description: 'Rollen, Einladungen und Zugriffe pflegen',
+    icon: UserCog,
+  },
+  {
+    to: '/admin/finance',
+    label: 'Finanzverwaltung',
+    shortLabel: 'Finanzen',
+    description: 'Rechnungen, Auszahlungen und Berichte prüfen',
+    icon: ChartColumn,
+  },
+  {
+    to: '/admin/platform/support',
+    label: 'Support-Posteingang',
+    shortLabel: 'Support',
+    description: 'Support-Tickets bearbeiten und zuweisen',
+    icon: LifeBuoy,
+  },
+  {
+    to: '/admin/platform',
+    label: 'Plattform & E-Mail',
+    shortLabel: 'Plattform',
+    description: 'Zustellung, Branding und Systemstatus',
+    icon: ServerCog,
+  },
+])
+
 const actions = computed<QuickAction[]>(() => {
   const seen = new Set<string>()
   const list: QuickAction[] = []
   const sources = [
     ...(props.company ? companyActions.value : []),
     ...(props.teaching ? teachingActions.value : []),
+    ...(props.manage ? staffActions.value : []),
   ]
   for (const item of sources) {
     if (seen.has(item.to)) continue

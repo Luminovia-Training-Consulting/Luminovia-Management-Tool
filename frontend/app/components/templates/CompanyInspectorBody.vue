@@ -3,7 +3,7 @@ import { Ban, CheckCircle2, MapPin, Plus } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompanyContacts from '~/components/molecules/CompanyContacts.vue'
-import CourseVenueForm from '~/components/organisms/CourseVenueForm.vue'
+const CourseVenueForm = defineAsyncComponent(() => import('~/components/organisms/CourseVenueForm.vue'))
 const CompanyMembers = defineAsyncComponent(() => import('~/components/organisms/CompanyMembers.vue'))
 const CompanyContracts = defineAsyncComponent(() => import('~/components/templates/CompanyContracts.vue'))
 const CompanyDispatch = defineAsyncComponent(() => import('~/components/templates/CompanyDispatch.vue'))
@@ -36,6 +36,7 @@ import {
   type CompanyEmployee,
   type CompanySetup,
 } from '~/lib/company-directory'
+import { freshFields, saveCompanyFields } from '~/lib/company-edits'
 import { deliveryError, locationLabel, venueDraft, type VenueDraft } from '~/lib/course-delivery'
 import { presetVenues } from '~/lib/course-presets'
 import { courseRpc } from '~/lib/course-request'
@@ -105,6 +106,98 @@ const defaultContactId = ref<string | null>(null)
 const defaultContactSource = ref<'company_default' | 'company_single' | 'none' | null>(null)
 const defaultContactReady = ref(false)
 const defaultContactBusy = ref(false)
+const contactBulkBusy = ref(false)
+const contactBulkNotice = ref('')
+const contactBulkError = ref('')
+const contactDeleteQueue = shallowRef<CompanyContact[]>([])
+const contactDeleteTotal = ref(0)
+const contactDeleteDone = ref(0)
+let advancingContactDelete = false
+const activeContactDelete = computed(() => contactDeleteQueue.value[0])
+
+async function bulkArchiveContacts(targets: CompanyContact[]) {
+  const ctx = props.detail
+  if (!ctx || contactBulkBusy.value || !targets.length) return
+  contactBulkBusy.value = true
+  contactBulkNotice.value = ''
+  contactBulkError.value = ''
+  let ok = 0
+  let skipped = 0
+  let failed = 0
+  try {
+    for (const target of targets) {
+      if (ctx.signal.aborted) return
+      if (target.archived_at) {
+        skipped++
+        continue
+      }
+      try {
+        const snapshot = await freshFields(ctx, props.selected, target)
+        if (snapshot.archived) {
+          skipped++
+          continue
+        }
+        await saveCompanyFields(ctx, { ...snapshot, archived: true }, snapshot, props.selected, target)
+        ok++
+      } catch {
+        failed++
+      }
+    }
+    if (ctx.signal.aborted) return
+    if (ok) {
+      emit('refresh-contacts')
+      void dispatchRef.value?.refresh()
+      contactBulkNotice.value = skipped
+        ? `${ok} Kontakt(e) archiviert, ${skipped} übersprungen.`
+        : `${ok} Kontakt(e) archiviert.`
+    } else if (skipped && !failed) {
+      contactBulkNotice.value = `${skipped} Kontakt(e) bereits archiviert.`
+    }
+    if (failed) {
+      contactBulkError.value = `${failed} Kontakt(e) konnten nicht archiviert werden.`
+    }
+  } finally {
+    if (!ctx.signal.aborted) contactBulkBusy.value = false
+  }
+}
+
+function startBulkDeleteContacts(targets: CompanyContact[]) {
+  if (!props.detail || !deletable.value.includes('organisation_contact') || !targets.length) return
+  contactBulkNotice.value = ''
+  contactBulkError.value = ''
+  contactDeleteTotal.value = targets.length
+  contactDeleteDone.value = 0
+  advancingContactDelete = false
+  contactDeleteQueue.value = [...targets]
+}
+
+function finishBulkDeleteContacts(finished: number) {
+  contactDeleteQueue.value = []
+  contactDeleteTotal.value = 0
+  contactDeleteDone.value = 0
+  if (!finished) return
+  emit('refresh-contacts')
+  void dispatchRef.value?.refresh()
+  contactBulkNotice.value = `${finished} Kontakt(e) endgültig gelöscht.`
+}
+
+function onContactQueueDeleted() {
+  if (!contactDeleteQueue.value[0]) return
+  advancingContactDelete = true
+  contactDeleteDone.value++
+  const rest = contactDeleteQueue.value.slice(1)
+  contactDeleteQueue.value = rest
+  if (!rest.length) finishBulkDeleteContacts(contactDeleteDone.value)
+}
+
+function onContactQueueOpen(open: boolean) {
+  if (open) return
+  if (advancingContactDelete) {
+    advancingContactDelete = false
+    return
+  }
+  finishBulkDeleteContacts(contactDeleteDone.value)
+}
 
 watch(
   () => props.dispatchTick,
@@ -163,7 +256,10 @@ onMounted(async () => {
     deletable.value = []
   }
 })
-onScopeDispose(() => venueController?.abort())
+onScopeDispose(() => {
+  venueController?.abort()
+  contactDeleteQueue.value = []
+})
 
 function resetDefaultContact() {
   defaultContactId.value = null
@@ -419,6 +515,12 @@ watch(
     unlinkBusy.value = ''
     unlinkNotice.value = ''
     unlinkError.value = ''
+    contactBulkBusy.value = false
+    contactBulkNotice.value = ''
+    contactBulkError.value = ''
+    contactDeleteQueue.value = []
+    contactDeleteTotal.value = 0
+    contactDeleteDone.value = 0
     resetDefaultContact()
     venues.value = []
     venuesLoaded.value = false
@@ -556,16 +658,26 @@ function confirmBlock() {
           @changed="$emit('refresh-contacts')"
           @default-contact="onDefaultContact"
         />
+        <Alert v-if="contactBulkNotice" tone="success">{{ contactBulkNotice }}</Alert>
+        <Alert v-if="contactBulkError" tone="destructive">{{ contactBulkError }}</Alert>
+        <Alert v-if="activeContactDelete && contactDeleteTotal > 1" tone="info" role="status">
+          Löschfortschritt: {{ contactDeleteDone }} / {{ contactDeleteTotal }} Kontakte abgeschlossen.
+        </Alert>
         <CompanyContacts
           v-bind="contactsState"
           :can-delete="deletable.includes('organisation_contact')"
+          :can-archive="
+            Boolean(detail && !selected.archived_at && permissions.includes('organisations.manage'))
+          "
           :default-contact-id="defaultContactId"
           :default-contact-source="defaultContactSource"
           :can-set-default="Boolean(detail && !selected.archived_at && defaultContactReady)"
-          :default-busy="defaultContactBusy"
+          :default-busy="defaultContactBusy || contactBulkBusy"
           @load="$emit('load-contacts')"
           @edit="$emit('edit-contact', $event)"
           @set-default="setDefaultContact"
+          @bulk-archive="bulkArchiveContacts"
+          @bulk-delete="startBulkDeleteContacts"
           @remove="
             removal = { kind: 'organisation_contact', id: $event.id, label: $event.name || 'Ohne Namen' }
           "
@@ -757,6 +869,22 @@ function confirmBlock() {
         }
       "
       @deleted="removed"
+    />
+
+    <PermanentDeletionDialog
+      v-if="detail && activeContactDelete"
+      :key="activeContactDelete.id"
+      :open="true"
+      :ctx="detail"
+      kind="organisation_contact"
+      :target-id="activeContactDelete.id"
+      :target-label="
+        contactDeleteTotal > 1
+          ? `${contactDeleteDone + 1} / ${contactDeleteTotal}: ${activeContactDelete.name || 'Ohne Namen'}`
+          : activeContactDelete.name || 'Ohne Namen'
+      "
+      @update:open="onContactQueueOpen"
+      @deleted="onContactQueueDeleted"
     />
   </template>
 </template>

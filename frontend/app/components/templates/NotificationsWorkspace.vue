@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { Megaphone } from 'lucide-vue-next'
+import { Megaphone, Settings2 } from 'lucide-vue-next'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -68,6 +68,22 @@ const failure = ref<'denied' | 'unavailable'>()
 const confirm = ref(false)
 const actionError = ref('')
 let request: AbortController | undefined
+const actionControllers = new Set<AbortController>()
+
+function startActionController(): AbortController {
+  const controller = new AbortController()
+  actionControllers.add(controller)
+  return controller
+}
+
+function finishActionController(controller: AbortController) {
+  actionControllers.delete(controller)
+}
+
+function abortAllActions() {
+  for (const controller of actionControllers) controller.abort()
+  actionControllers.clear()
+}
 
 const categories = computed(() => {
   const current = inbox.value
@@ -104,13 +120,25 @@ const visibleItems = computed(() => {
   if (!current) return []
   const text = query.value.trim().toLocaleLowerCase('de')
   return current.items.filter((item) => {
-    if (activeCategory.value !== 'all' && classifyKind(item.kind) !== activeCategory.value) return false
+    const category = classifyKind(item.kind)
+    if (activeCategory.value !== 'all' && category !== activeCategory.value) return false
     if (unreadOnly.value && item.read_at !== null) return false
-    return !text || item.title.toLocaleLowerCase('de').includes(text)
+    if (!text) return true
+    return (
+      item.title.toLocaleLowerCase('de').includes(text) ||
+      categoryLabels[category].toLocaleLowerCase('de').includes(text) ||
+      (item.kind ?? '').toLocaleLowerCase('de').includes(text)
+    )
   })
 })
 
 const unreadVisibleCount = computed(() => visibleItems.value.filter((item) => item.read_at === null).length)
+const unreadCategoryIds = computed(() => {
+  if (activeCategory.value === 'all' || !inbox.value) return []
+  return inbox.value.items
+    .filter((item) => classifyKind(item.kind) === activeCategory.value && item.read_at === null)
+    .map((item) => item.id)
+})
 
 const groups = computed(() => {
   const current = inbox.value
@@ -225,13 +253,12 @@ function applyItemReadState(current: Inbox, id: string, read: boolean, stamp: st
   }
 }
 
-async function bulkMark(read: boolean) {
+async function markIds(ids: readonly string[], read: boolean) {
   const current = inbox.value
   const actor = session.value
-  const signal = request?.signal
-  const visibleIds = new Set(visibleItems.value.map((item) => item.id))
-  const ids = [...selectedIds.value].filter((id) => visibleIds.has(id))
-  if (!client || !current || !actor || !signal || busy.value || signal.aborted || !ids.length) return
+  if (!client || !current || !actor || busy.value || !ids.length) return
+  const controller = startActionController()
+  const { signal } = controller
   const previous = current
   const idSet = new Set(ids)
   const stamp = new Date().toISOString()
@@ -284,8 +311,20 @@ async function bulkMark(read: boolean) {
       actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
     }
   } finally {
+    finishActionController(controller)
     if (!signal.aborted) busy.value = false
   }
+}
+
+async function bulkMark(read: boolean) {
+  const visibleIds = new Set(visibleItems.value.map((item) => item.id))
+  const ids = [...selectedIds.value].filter((id) => visibleIds.has(id))
+  await markIds(ids, read)
+}
+
+async function markCategoryRead() {
+  if (!unreadCategoryIds.value.length) return
+  await markIds(unreadCategoryIds.value, true)
 }
 
 async function markOnOpen(id: string) {
@@ -315,13 +354,17 @@ async function markOnOpen(id: string) {
 async function act(change: NotificationAction) {
   const current = inbox.value
   const actor = session.value
-  const signal = request?.signal
-  if (!client || !current || !actor || !signal || busy.value || signal.aborted) return
+  if (!client || !current || !actor || busy.value) return
+  const controller = startActionController()
+  const { signal } = controller
   actionError.value = ''
 
   if (change.action === 'mark') {
     const target = current.items.find((item) => item.id === change.id)
-    if (!target) return
+    if (!target) {
+      finishActionController(controller)
+      return
+    }
     const nextRead = !target.read_at
     const stamp = new Date().toISOString()
     const previous = current
@@ -349,6 +392,8 @@ async function act(change: NotificationAction) {
         unreadStore.syncItemReadState(change.id, target.read_at)
         actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
       }
+    } finally {
+      finishActionController(controller)
     }
     return
   }
@@ -387,6 +432,7 @@ async function act(change: NotificationAction) {
         actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
       }
     } finally {
+      finishActionController(controller)
       if (!signal.aborted) busy.value = false
     }
     return
@@ -411,6 +457,7 @@ async function act(change: NotificationAction) {
       failure.value = 'denied'
     } else actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
   } finally {
+    finishActionController(controller)
     if (!signal.aborted) busy.value = false
   }
 }
@@ -481,6 +528,7 @@ async function load(append = false) {
 watch(
   [() => session.value?.user.id ?? '', () => permissions.value.join(',')],
   () => {
+    abortAllActions()
     query.value = ''
     activeCategory.value = 'all'
     unreadOnly.value = false
@@ -492,20 +540,23 @@ watch(
 onMounted(() => window.addEventListener('offline', offline))
 onUnmounted(() => {
   request?.abort()
+  abortAllActions()
   window.removeEventListener('offline', offline)
 })
 </script>
 <template>
   <div class="space-y-4">
-    <nav
-      v-if="!capabilities?.academy"
-      aria-label="Mitteilungen"
-      class="flex flex-wrap items-center justify-end gap-2"
-    >
-      <Button variant="outline" shape="pill" as-child>
+    <nav aria-label="Mitteilungen" class="flex flex-wrap items-center justify-end gap-2">
+      <Button v-if="!capabilities?.academy" variant="outline" shape="pill" as-child>
         <NuxtLink to="/announcements">
           <Megaphone aria-hidden="true" />
           Ankündigungen
+        </NuxtLink>
+      </Button>
+      <Button variant="outline" shape="pill" as-child>
+        <NuxtLink to="/settings">
+          <Settings2 aria-hidden="true" />
+          Einstellungen
         </NuxtLink>
       </Button>
     </nav>
@@ -536,7 +587,7 @@ onUnmounted(() => {
           v-if="categories.length"
           role="group"
           aria-label="Kategorien filtern"
-          class="flex flex-wrap gap-2"
+          class="flex flex-wrap items-center gap-2"
         >
           <Button
             v-for="chip in categories"
@@ -550,6 +601,17 @@ onUnmounted(() => {
           >
             {{ chip.label }}
             <span class="text-xs opacity-75 tabular-nums">{{ chip.count }}</span>
+          </Button>
+          <Button
+            v-if="activeCategory !== 'all' && unreadCategoryIds.length"
+            type="button"
+            size="sm"
+            shape="pill"
+            variant="secondary"
+            :disabled="busy"
+            @click="markCategoryRead"
+          >
+            Kategorie als gelesen markieren ({{ unreadCategoryIds.length }})
           </Button>
         </div>
         <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>

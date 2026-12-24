@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import ExportButton from '~/components/atoms/ExportButton.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import CourseSubmissionForm from '~/components/molecules/CourseSubmissionForm.vue'
 import CourseSubmissionWithdrawDialog from '~/components/molecules/CourseSubmissionWithdrawDialog.vue'
 import CourseSubmissionList from '~/components/organisms/CourseSubmissionList.vue'
@@ -7,6 +9,8 @@ import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { useCourseSubmissions } from '~/composables/courses/useCourseSubmissions'
+import { courseTime } from '~/lib/course-library'
+import { downloadCsv } from '~/lib/csv-export'
 import type { CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
 
 const props = withDefaults(
@@ -45,6 +49,29 @@ const {
   disabled: computed(() => Boolean(props.disabled)),
   eager: computed(() => props.eager),
 })
+
+const search = ref('')
+const filteredEntries = computed(() => {
+  const list = page.value?.entries ?? []
+  const term = search.value.trim().toLocaleLowerCase('de')
+  if (!term) return list
+  return list.filter((entry) =>
+    [entry.name, entry.participant ?? ''].some((text) => text.toLocaleLowerCase('de').includes(term)),
+  )
+})
+function exportSubmissionsCsv() {
+  if (!filteredEntries.value.length) return
+  downloadCsv(
+    `luminovia-abgaben-${props.room.id.slice(0, 8)}.csv`,
+    ['Datei', 'Teilnehmende:r', 'Größe (Bytes)', 'Eingereicht am'],
+    filteredEntries.value.map((entry) => [
+      entry.name,
+      entry.participant ?? '',
+      entry.size_bytes,
+      courseTime(entry.submitted_at, effectiveZone.value),
+    ]),
+  )
+}
 </script>
 
 <template>
@@ -99,8 +126,18 @@ const {
         @select="selectFile"
         @submit="sendUpload"
       />
+      <div v-if="page.entries.length" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <SearchField
+          v-model="search"
+          label="Abgaben durchsuchen"
+          placeholder="Dateiname oder Teilnehmende:r suchen"
+        />
+        <ExportButton format="csv" :disabled="!filteredEntries.length" @click="exportSubmissionsCsv">
+          CSV
+        </ExportButton>
+      </div>
       <CourseSubmissionList
-        :entries="page.entries"
+        :entries="filteredEntries"
         :zone="effectiveZone"
         :writable="room.writable"
         :disabled="busy || disabled"

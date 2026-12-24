@@ -58,6 +58,7 @@ const filter = reactive({
 const currency = ref<AnalyticsCurrency>('EUR')
 const orgs = shallowRef<{ id: string; name: string }[]>([])
 const busy = ref(false)
+const exporting = ref(false)
 const failure = ref<FinanceError>()
 const page = ref(1)
 const active = ref('')
@@ -113,10 +114,13 @@ function updateFilter(patch: Partial<typeof filter>) {
 async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
   if (format && (!props.allowExport || modified.value || !report.value || next !== page.value)) return
   downloadFailed.value = false
-  if (busy.value || !valid.value || controller.signal.aborted) return
-  busy.value = true
-  failure.value = undefined
-  if (!format) report.value = undefined
+  if (busy.value || exporting.value || !valid.value || controller.signal.aborted) return
+  if (format) exporting.value = true
+  else {
+    busy.value = true
+    failure.value = undefined
+    report.value = undefined
+  }
   try {
     const access = await getCachedAccess(
       props.request,
@@ -190,7 +194,7 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
           }
           if (controller.signal.aborted) return
           if (!book) {
-            busy.value = false
+            exporting.value = false
             await nextTick()
             if (controller.signal.aborted) return
           }
@@ -215,9 +219,15 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
       }
     }
   } catch (error) {
-    if (!controller.signal.aborted) failure.value = financeError(error)
+    if (!controller.signal.aborted) {
+      if (format) downloadFailed.value = true
+      else failure.value = financeError(error)
+    }
   } finally {
-    if (!controller.signal.aborted) busy.value = false
+    if (!controller.signal.aborted) {
+      busy.value = false
+      exporting.value = false
+    }
   }
 }
 
@@ -237,13 +247,17 @@ onMounted(() => load())
       v-model:currency="currency"
       :scope="scope"
       :learning="learning"
-      :busy="busy"
+      :busy="busy || exporting"
       :valid="valid"
       :show-form="failure !== 'denied'"
       :show-export="allowExport"
       :modified="modified"
       :can-export="
-        allowExport && !modified && !busy && Boolean(report?.analytics || report?.learning?.courses.length)
+        allowExport &&
+        !modified &&
+        !busy &&
+        !exporting &&
+        Boolean(report?.analytics || report?.learning?.courses.length)
       "
       :orgs="orgs"
       :filter="filter"
@@ -259,39 +273,41 @@ onMounted(() => load())
       Bitte einen gültigen Zeitraum mit höchstens 731 Tagen auswählen.
     </Alert>
     <AsyncState v-else-if="busy || failure" :state="failure ?? 'loading'" @retry="load()" />
-    <Alert v-else-if="modified" tone="info">Bitte den Bericht für die neuen Filter laden.</Alert>
-    <FinanceAnalyticsLearningResults
-      v-else-if="report?.learning"
-      :report="report.learning"
-      :page="page"
-      @page="load($event)"
-    />
-    <template v-else-if="report?.analytics">
-      <FinanceForecast
-        v-if="
-          scope === 'staff' &&
-          !filter.organisation &&
-          report.analytics.can_model_pipeline &&
-          permissions.includes('finance.manage')
-        "
-        :request="request"
-        :permissions="permissions"
-        :from="filter.from"
-        :until="reportUntil(filter.from, filter.through) ?? ''"
-        :zone="report.analytics.time_zone"
+    <template v-else>
+      <Alert v-if="modified" tone="info">Bitte den Bericht für die neuen Filter laden.</Alert>
+      <FinanceAnalyticsLearningResults
+        v-if="report?.learning"
+        :report="report.learning"
+        :page="page"
+        @page="load($event)"
       />
-      <FinanceAnalyticsCharts :months="report.analytics.months" :currency="currency" :scope="scope" />
-      <FinancePersonalScenario
-        v-if="scope === 'personal'"
-        :report="report.analytics"
-        :period="{ from: filter.from, through: filter.through }"
-        :currency="currency"
-      />
-      <FinanceAnalyticsMonthGrid
-        :months="months"
-        :time-zone="report.analytics.time_zone"
-        :currency="currency"
-      />
+      <template v-else-if="report?.analytics">
+        <FinanceForecast
+          v-if="
+            scope === 'staff' &&
+            !filter.organisation &&
+            report.analytics.can_model_pipeline &&
+            permissions.includes('finance.manage')
+          "
+          :request="request"
+          :permissions="permissions"
+          :from="filter.from"
+          :until="reportUntil(filter.from, filter.through) ?? ''"
+          :zone="report.analytics.time_zone"
+        />
+        <FinanceAnalyticsCharts :months="report.analytics.months" :currency="currency" :scope="scope" />
+        <FinancePersonalScenario
+          v-if="scope === 'personal'"
+          :report="report.analytics"
+          :period="{ from: filter.from, through: filter.through }"
+          :currency="currency"
+        />
+        <FinanceAnalyticsMonthGrid
+          :months="months"
+          :time-zone="report.analytics.time_zone"
+          :currency="currency"
+        />
+      </template>
     </template>
     <Card v-if="canViewCommission" accent="mint" class="space-y-4 rounded-2xl">
       <h3 class="font-display text-base font-semibold tracking-tight">Provisionen &amp; Umsatzübersicht</h3>

@@ -2,9 +2,12 @@ mod wire_read_dao;
 use super::*;
 use jiff::{SignedDuration, Timestamp};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ImportChatArchiveInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Upload {
+pub(crate) struct Upload {
     p_room_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue"))]
     p_archive: Value,
     p_request_id: String,
     #[serde(default)]

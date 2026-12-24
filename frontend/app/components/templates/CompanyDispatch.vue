@@ -12,6 +12,7 @@ import {
   type DispatchAction,
   type ClassDraft,
 } from '~/lib/company-dispatch'
+import SearchField from '~/components/atoms/SearchField.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -40,6 +41,7 @@ const current = shallowRef<Dispatch>(),
   editing = ref<ClassDraft>(),
   adding = ref(false)
 const contact = ref(''),
+  classSearch = ref(''),
   newContact = ref({ name: '', phone: '', email: '' }),
   busy = ref(false),
   notice = ref(''),
@@ -47,6 +49,15 @@ const contact = ref(''),
   copiedClassId = ref('')
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(copyTimer))
+
+const filteredClasses = computed(() => {
+  const rows = current.value?.classes ?? []
+  const term = classSearch.value.trim().toLocaleLowerCase('de')
+  if (!term) return rows
+  return rows.filter((row) =>
+    [row.name, row.meeting_url ?? ''].some((val) => val.toLocaleLowerCase('de').includes(term)),
+  )
+})
 
 async function copyMeetingUrl(classId: string, url: string) {
   if (!url) return
@@ -95,12 +106,14 @@ async function load(action?: DispatchAction) {
   } catch (error) {
     if (ctx.signal.aborted) return
     noticeTone.value = 'destructive'
-    if (error instanceof Error && error.message === 'meeting')
+    if (error instanceof Error && error.message === 'meeting') {
       notice.value = 'Bitte einen gültigen HTTPS-Link zur Teilnahme eingeben.'
-    else {
+    } else if (!action) {
       current.value = undefined
       emit('default-contact', { contactId: null, source: null, ready: false })
       notice.value = 'Keine Bestätigung. Bitte den aktuellen Stand erneut abrufen.'
+    } else {
+      notice.value = 'Speichern nicht bestätigt. Der zuletzt geladene Stand bleibt erhalten.'
     }
   } finally {
     if (!ctx.signal.aborted) busy.value = false
@@ -202,9 +215,16 @@ onMounted(() => {
               Klasse anlegen
             </Button>
           </div>
-          <ul v-if="current.classes.length" class="divide-y">
+          <SearchField
+            v-if="current.classes.length"
+            v-model="classSearch"
+            label="Klassen durchsuchen"
+            placeholder="Klassenname oder Link"
+            :disabled="busy"
+          />
+          <ul v-if="filteredClasses.length" class="divide-y">
             <li
-              v-for="row in current.classes"
+              v-for="row in filteredClasses"
               :key="row.id"
               class="flex flex-wrap items-center justify-between gap-2 py-2.5 wrap-anywhere"
             >

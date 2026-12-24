@@ -30,7 +30,7 @@ import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Toast from '~/components/ui/Toast.vue'
 import { useToast } from '~/composables/useToast'
-import type { AppLocale } from '~/lib/i18n'
+import { pickText, type AppLocale } from '~/lib/i18n'
 import type { HubRouteEntry } from '~/lib/navigation'
 import type { SearchItem } from '~/lib/portal-search'
 import { cn } from '~/lib/utils'
@@ -109,7 +109,10 @@ let reconnectTimer: ReturnType<typeof setTimeout> | undefined
 watch(
   paletteOpen,
   (open) => {
-    if (open) paletteLoaded.value = true
+    if (open) {
+      paletteLoaded.value = true
+      shortcutsOpen.value = false
+    }
   },
   { flush: 'sync' },
 )
@@ -117,6 +120,7 @@ const navigation = computed(() => ({
   groups: props.groups,
   build: props.build,
   theme: props.theme,
+  locale: props.locale,
   showSignOut: props.showSignOut,
   signingOut: props.signingOut,
 }))
@@ -137,20 +141,20 @@ const bottomNavPriority = [
   '/settings',
 ] as const
 
-const bottomNavShortLabels: Record<string, string> = {
-  '/': 'Start',
-  '/learning': 'Kurse',
-  '/calendar': 'Kalender',
-  '/timetable': 'Plan',
-  '/courses': 'Kurse',
-  '/jobs': 'Jobs',
-  '/lms': 'Lernen',
-  '/communication': 'Chats',
-  '/analytics/learning': 'Fortschritt',
-  '/finance': 'Finanzen',
-  '/client/finance': 'Finanzen',
-  '/admin/finance': 'Finanzen',
-  '/settings': 'Konto',
+const bottomNavShortLabels: Record<string, readonly [string, string]> = {
+  '/': ['Start', 'Home'],
+  '/learning': ['Kurse', 'Courses'],
+  '/calendar': ['Kalender', 'Calendar'],
+  '/timetable': ['Plan', 'Schedule'],
+  '/courses': ['Kurse', 'Courses'],
+  '/jobs': ['Jobs', 'Jobs'],
+  '/lms': ['Lernen', 'Learn'],
+  '/communication': ['Chats', 'Chats'],
+  '/analytics/learning': ['Fortschritt', 'Progress'],
+  '/finance': ['Finanzen', 'Finance'],
+  '/client/finance': ['Finanzen', 'Finance'],
+  '/admin/finance': ['Finanzen', 'Finance'],
+  '/settings': ['Konto', 'Account'],
 }
 
 const mobileBottomItems = computed<readonly (NavigationItem & { shortLabel: string })[]>(() => {
@@ -162,9 +166,10 @@ const mobileBottomItems = computed<readonly (NavigationItem & { shortLabel: stri
   for (const candidate of bottomNavPriority) {
     const match = byPath.get(candidate)
     if (match) {
+      const pair = bottomNavShortLabels[match.to]
       picked.push({
         ...match,
-        shortLabel: bottomNavShortLabels[match.to] ?? match.label,
+        shortLabel: pair ? pickText(props.locale, pair[0], pair[1]) : match.label,
       })
     }
     if (picked.length >= 5) break
@@ -211,6 +216,22 @@ function clearChord() {
 function toggleShortcuts() {
   shortcutsLoaded.value = true
   shortcutsOpen.value = !shortcutsOpen.value
+}
+
+function openShortcutsFromPalette() {
+  paletteOpen.value = false
+  void nextTick(() => {
+    shortcutsLoaded.value = true
+    shortcutsOpen.value = true
+  })
+}
+
+function openPaletteFromDrawer() {
+  emit('update:mobileOpen', false)
+  void nextTick(() => {
+    shortcutsOpen.value = false
+    paletteOpen.value = true
+  })
 }
 
 function toggleSidebar() {
@@ -284,8 +305,47 @@ function onGlobalKeydown(event: KeyboardEvent) {
     paletteOpen.value = !paletteOpen.value
     return
   }
+  if (
+    !event.altKey &&
+    !event.shiftKey &&
+    (event.metaKey || event.ctrlKey) &&
+    event.key.toLowerCase() === 'b'
+  ) {
+    if (
+      isEditableTarget(event.target) ||
+      paletteOpen.value ||
+      shortcutsOpen.value ||
+      props.mobileOpen ||
+      document.querySelector('[role="dialog"]')
+    ) {
+      return
+    }
+    clearChord()
+    event.preventDefault()
+    toggleSidebar()
+    return
+  }
   if (event.key === 'Escape') {
     clearChord()
+    return
+  }
+  if (
+    event.key === '[' &&
+    !isEditableTarget(event.target) &&
+    !event.metaKey &&
+    (!event.ctrlKey || event.altKey)
+  ) {
+    if (
+      paletteOpen.value ||
+      shortcutsOpen.value ||
+      props.mobileOpen ||
+      document.querySelector('[role="dialog"]')
+    ) {
+      return
+    }
+    clearChord()
+    event.preventDefault()
+    toggleSidebar()
     return
   }
   if (isEditableTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) {
@@ -302,20 +362,6 @@ function onGlobalKeydown(event: KeyboardEvent) {
     clearChord()
     event.preventDefault()
     toggleShortcuts()
-    return
-  }
-  if (event.key === '[') {
-    if (
-      paletteOpen.value ||
-      shortcutsOpen.value ||
-      props.mobileOpen ||
-      document.querySelector('[role="dialog"]')
-    ) {
-      return
-    }
-    clearChord()
-    event.preventDefault()
-    toggleSidebar()
     return
   }
   if (
@@ -391,7 +437,9 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       as-child
       class="portal-shell-chrome fixed start-3 top-3 z-50 -translate-y-24 focus-visible:translate-y-0"
     >
-      <a href="#main-content" @click.prevent="main?.focus()">Zum Inhalt springen</a>
+      <a href="#main-content" @click.prevent="main?.focus({ preventScroll: true })">{{
+        pickText(locale, 'Zum Inhalt springen', 'Skip to content')
+      }}</a>
     </Button>
     <aside
       id="desktop-navigation"
@@ -430,11 +478,19 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           variant="ghost"
           size="icon"
           class="shrink-0 rounded-xl text-muted-foreground"
-          :title="collapsed ? 'Navigation ausklappen ([)' : 'Navigation einklappen ([)'"
+          :title="
+            collapsed
+              ? pickText(locale, 'Navigation ausklappen ([ / Strg+B)', 'Expand navigation ([ / Ctrl+B)')
+              : pickText(locale, 'Navigation einklappen ([ / Strg+B)', 'Collapse navigation ([ / Ctrl+B)')
+          "
           aria-controls="desktop-navigation"
           :aria-expanded="!collapsed"
-          aria-keyshortcuts="["
-          :aria-label="collapsed ? 'Navigation ausklappen' : 'Navigation einklappen'"
+          aria-keyshortcuts="[ Control+B Meta+B"
+          :aria-label="
+            collapsed
+              ? pickText(locale, 'Navigation ausklappen', 'Expand navigation')
+              : pickText(locale, 'Navigation einklappen', 'Collapse navigation')
+          "
           @click="toggleSidebar"
         >
           <component :is="collapsed ? PanelLeftOpen : PanelLeftClose" class="size-5" aria-hidden="true" />
@@ -452,7 +508,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
     <PanelDrawer
       :open="mobileOpen"
       :title="brand"
-      description="Hauptnavigation"
+      :description="pickText(locale, 'Hauptnavigation', 'Main navigation')"
       side="left"
       @update:open="emit('update:mobileOpen', $event)"
     >
@@ -461,6 +517,19 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           <img :src="brandLogo" class="size-7 shrink-0 object-contain" alt="" />
         </slot>
       </template>
+      <div class="mb-4">
+        <Button
+          type="button"
+          variant="outline"
+          shape="pill"
+          class="w-full justify-start gap-2.5 text-muted-foreground hover:text-foreground"
+          :aria-label="pickText(locale, 'Schnellsuche öffnen', 'Open quick search')"
+          @click="openPaletteFromDrawer"
+        >
+          <Search class="size-4 shrink-0" aria-hidden="true" />
+          <span class="truncate">{{ pickText(locale, 'Schnellsuche', 'Quick search') }}</span>
+        </Button>
+      </div>
       <ShellNavigation
         v-bind="navigation"
         @follow="onFollow($event)"
@@ -480,7 +549,11 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             size="icon"
             class="shrink-0 rounded-xl bg-transparent text-foreground [&_svg]:size-5"
           >
-            <RouterLink :to="homeTo" aria-label="Startseite" title="Startseite">
+            <RouterLink
+              :to="homeTo"
+              :aria-label="pickText(locale, 'Startseite', 'Home')"
+              :title="pickText(locale, 'Startseite', 'Home')"
+            >
               <House aria-hidden="true" />
             </RouterLink>
           </Button>
@@ -513,11 +586,15 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             v-if="search"
             as-child
             variant="outline"
-            size="icon-sm"
+            size="icon"
             shape="pill"
             class="shrink-0 text-muted-foreground hover:text-foreground lg:hidden"
           >
-            <RouterLink to="/search" aria-label="Portal durchsuchen" title="Portal durchsuchen">
+            <RouterLink
+              to="/search"
+              :aria-label="pickText(locale, 'Portal durchsuchen', 'Search portal')"
+              :title="pickText(locale, 'Portal durchsuchen', 'Search portal')"
+            >
               <Search class="size-4" aria-hidden="true" />
             </RouterLink>
           </Button>
@@ -527,13 +604,13 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             size="sm"
             shape="pill"
             class="hidden shrink-0 gap-2 text-muted-foreground hover:text-foreground sm:inline-flex"
-            aria-label="Schnellsuche öffnen"
+            :aria-label="pickText(locale, 'Schnellsuche öffnen', 'Open quick search')"
             aria-keyshortcuts="Control+K Meta+K"
-            title="Schnellsuche (Strg+K / ⌘K)"
+            :title="pickText(locale, 'Schnellsuche (Strg+K / ⌘K)', 'Quick search (Ctrl+K / ⌘K)')"
             @click="paletteOpen = true"
           >
             <Search class="size-4" aria-hidden="true" />
-            <span class="hidden sm:inline">Schnellsuche</span>
+            <span class="hidden sm:inline">{{ pickText(locale, 'Schnellsuche', 'Quick search') }}</span>
             <kbd
               class="hidden rounded border border-hairline bg-surface-muted px-1.5 py-0.5 font-sans text-[0.65rem] font-medium text-muted-foreground md:inline"
             >
@@ -546,9 +623,9 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             size="icon-sm"
             shape="pill"
             class="hidden shrink-0 text-muted-foreground hover:text-foreground sm:inline-flex"
-            aria-label="Tastaturkürzel anzeigen"
+            :aria-label="pickText(locale, 'Tastaturkürzel anzeigen', 'Show keyboard shortcuts')"
             aria-keyshortcuts="?"
-            title="Tastaturkürzel (?)"
+            :title="pickText(locale, 'Tastaturkürzel (?)', 'Keyboard shortcuts (?)')"
             @click="toggleShortcuts"
           >
             <Keyboard class="size-4" aria-hidden="true" />
@@ -563,12 +640,12 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             <slot name="user" />
           </div>
           <Button
+            id="mobile-navigation-trigger"
             type="button"
             variant="ghost"
             size="icon"
             class="shrink-0 rounded-xl text-foreground lg:hidden"
-            id="mobile-navigation-trigger"
-            aria-label="Navigation öffnen"
+            :aria-label="pickText(locale, 'Navigation öffnen', 'Open navigation')"
             aria-haspopup="dialog"
             :aria-expanded="mobileOpen"
             @click="emit('update:mobileOpen', true)"
@@ -588,7 +665,13 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           class="flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs font-medium text-foreground"
         >
           <WifiOff class="size-4 shrink-0 text-warning" aria-hidden="true" />
-          <span>Keine Internetverbindung – gespeicherte Inhalte bleiben sichtbar.</span>
+          <span>{{
+            pickText(
+              locale,
+              'Keine Internetverbindung – gespeicherte Inhalte bleiben sichtbar.',
+              'No internet connection – cached content remains visible.',
+            )
+          }}</span>
         </div>
         <div
           v-else-if="reconnected"
@@ -596,7 +679,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           class="flex items-center gap-2 rounded-xl border border-success/40 bg-success/10 px-3 py-2 text-xs font-medium text-foreground"
         >
           <Wifi class="size-4 shrink-0 text-success" aria-hidden="true" />
-          <span>Verbindung wiederhergestellt.</span>
+          <span>{{ pickText(locale, 'Verbindung wiederhergestellt.', 'Connection restored.') }}</span>
         </div>
         <Alert v-if="authNotice" tone="warning" class="py-2 text-xs">
           {{ authNotice }}
@@ -610,7 +693,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           ref="main"
           id="main-content"
           tabindex="-1"
-          class="min-w-0 flex-1 scroll-mt-20 pb-20 focus:outline-none lg:pb-8 [&_:focus-visible]:scroll-mt-20"
+          class="min-w-0 flex-1 scroll-mt-20 pb-[calc(5rem+env(safe-area-inset-bottom))] focus:outline-none lg:pb-8 [&_:focus-visible]:scroll-mt-20"
         >
           <slot />
         </main>
@@ -620,7 +703,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
 
     <nav
       v-if="mobileBottomItems.length"
-      aria-label="Schnellnavigation"
+      :aria-label="pickText(locale, 'Schnellnavigation', 'Quick navigation')"
       class="portal-shell-chrome fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-surface/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
     >
       <ul class="grid auto-cols-fr grid-flow-col">
@@ -677,8 +760,13 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       @update:theme="emit('update:theme', $event)"
       @update:locale="emit('update:locale', $event)"
       @toggle-sidebar="toggleSidebar"
-      @show-shortcuts="toggleShortcuts"
+      @show-shortcuts="openShortcutsFromPalette"
     />
-    <ShortcutsDialog v-if="shortcutsLoaded" v-model:open="shortcutsOpen" :chord-targets="chordTargets" />
+    <ShortcutsDialog
+      v-if="shortcutsLoaded"
+      v-model:open="shortcutsOpen"
+      :chord-targets="chordTargets"
+      :locale="locale"
+    />
   </div>
 </template>

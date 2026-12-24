@@ -62,6 +62,32 @@ const hookSearch = ref('')
 const hookFilter = ref<'all' | 'active' | 'inactive'>('all')
 const selectedHookIds = shallowRef<ReadonlySet<string>>(new Set())
 const confirmingBulkRevokeHooks = ref(false)
+const deliveryStatusFilter = ref<'all' | 'delivered' | 'failed' | 'pending'>('all')
+
+function failedDeliveriesCount(hook: CompanyWebhook) {
+  return hook.deliveries.filter((d) => d.state === 'failed').length
+}
+
+function filteredDeliveries(hook: CompanyWebhook) {
+  const mode = deliveryStatusFilter.value
+  if (mode === 'all') return hook.deliveries
+  if (mode === 'delivered')
+    return hook.deliveries.filter((d) => d.state === 'delivered' || d.state === 'sent')
+  return hook.deliveries.filter((d) => d.state === mode)
+}
+
+function onDeliveryFilterChange(value: unknown) {
+  if (value === 'all' || value === 'delivered' || value === 'failed' || value === 'pending') {
+    deliveryStatusFilter.value = value
+  }
+}
+
+const deliveryFilterChoices: ToggleGroupChoice[] = [
+  { value: 'all', label: 'Alle' },
+  { value: 'delivered', label: 'Zugestellt' },
+  { value: 'failed', label: 'Fehlgeschlagen' },
+  { value: 'pending', label: 'Ausstehend' },
+]
 
 // One-time revealed secret card
 const revealedSecret = shallowRef<{ kind: 'api_key' | 'webhook_secret'; label: string; value: string }>()
@@ -239,54 +265,67 @@ function clearHookSelection() {
   selectedHookIds.value = new Set()
 }
 
-function exportIntegrationsCsv() {
-  if (!filteredKeys.value.length && !filteredHooks.value.length) return
-  if (filteredKeys.value.length) {
-    downloadCsv(
-      'luminovia-api-schluessel.csv',
-      [
-        'ID',
-        'Bezeichnung',
-        'Umfang',
-        'Status',
-        'Webhook-fähig',
-        'Erstellt',
-        'Gültig bis',
-        'Zuletzt genutzt',
-        'Version',
-      ],
-      filteredKeys.value.map((item) => [
-        item.id,
-        item.label,
-        item.scope,
-        item.revoked_at ? 'Widerrufen' : 'Aktiv',
-        item.webhook_eligible ? 'Ja' : 'Nein',
-        formatDateTimeDe(item.created_at),
-        item.expires_at ? formatDateTimeDe(item.expires_at) : 'Unbefristet',
-        item.last_used_at ? formatDateTimeDe(item.last_used_at) : '',
-        item.version,
-      ]),
-    )
-  }
-  if (filteredHooks.value.length) {
-    downloadCsv(
-      'luminovia-webhooks.csv',
-      ['ID', 'Zielalias', 'Status', 'Buchhaltung', 'Premium', 'API-Schlüssel', 'Erstellt', 'Zustellungen'],
-      filteredHooks.value.map((hook) => [
-        hook.id,
-        hook.destination,
-        hook.active ? 'Aktiv' : 'Inaktiv',
-        hook.accounting_events ? 'Ja' : 'Nein',
-        hook.premium_events ? 'Ja' : 'Nein',
-        hook.integration_label,
-        formatDateTimeDe(hook.created_at),
-        hook.deliveries.length,
-      ]),
-    )
-  }
+const exportKeyTargets = computed(() =>
+  selectedActiveKeys.value.length ? selectedActiveKeys.value : filteredKeys.value,
+)
+const exportHookTargets = computed(() =>
+  selectedActiveHooks.value.length ? selectedActiveHooks.value : filteredHooks.value,
+)
+
+function exportKeysCsv() {
+  const targets = exportKeyTargets.value
+  if (!targets.length) return
+  downloadCsv(
+    'luminovia-api-schluessel.csv',
+    [
+      'ID',
+      'Bezeichnung',
+      'Umfang',
+      'Status',
+      'Webhook-fähig',
+      'Erstellt',
+      'Gültig bis',
+      'Zuletzt genutzt',
+      'Version',
+    ],
+    targets.map((item) => [
+      item.id,
+      item.label,
+      item.scope,
+      item.revoked_at ? 'Widerrufen' : 'Aktiv',
+      item.webhook_eligible ? 'Ja' : 'Nein',
+      formatDateTimeDe(item.created_at),
+      item.expires_at ? formatDateTimeDe(item.expires_at) : 'Unbefristet',
+      item.last_used_at ? formatDateTimeDe(item.last_used_at) : '',
+      item.version,
+    ]),
+  )
+}
+
+function exportWebhooksCsv() {
+  const targets = exportHookTargets.value
+  if (!targets.length) return
+  downloadCsv(
+    'luminovia-webhooks.csv',
+    ['ID', 'Zielalias', 'Status', 'Buchhaltung', 'Premium', 'API-Schlüssel', 'Erstellt', 'Zustellungen'],
+    targets.map((hook) => [
+      hook.id,
+      hook.destination,
+      hook.active ? 'Aktiv' : 'Inaktiv',
+      hook.accounting_events ? 'Ja' : 'Nein',
+      hook.premium_events ? 'Ja' : 'Nein',
+      hook.integration_label,
+      formatDateTimeDe(hook.created_at),
+      hook.deliveries.length,
+    ]),
+  )
 }
 
 function exportIntegrationsJson() {
+  const hasSelection = selectedActiveKeys.value.length > 0 || selectedActiveHooks.value.length > 0
+  const apiKeys = hasSelection ? selectedActiveKeys.value : filteredKeys.value
+  const hooks = hasSelection ? selectedActiveHooks.value : filteredHooks.value
+  if (!apiKeys.length && !hooks.length) return
   saveBlob(
     new Blob(
       [
@@ -294,8 +333,8 @@ function exportIntegrationsJson() {
           {
             company_id: props.company.id,
             exported_at: new Date().toISOString(),
-            api_keys: filteredKeys.value,
-            webhooks: filteredHooks.value,
+            api_keys: apiKeys,
+            webhooks: hooks,
           },
           null,
           2,
@@ -620,15 +659,26 @@ onMounted(() => void load())
       <h3 class="font-display font-semibold">Integrationen &amp; Webhooks</h3>
       <div class="flex flex-wrap items-center gap-2">
         <Button
-          v-if="keys.length || webhooks.length"
+          v-if="filteredKeys.length"
           variant="outline"
           size="sm"
           shape="pill"
           :disabled="loading || busy"
-          @click="exportIntegrationsCsv"
+          @click="exportKeysCsv"
         >
           <Download class="size-3.5" aria-hidden="true" />
-          CSV
+          Schlüssel CSV{{ selectedActiveKeys.length ? ` (${selectedActiveKeys.length})` : '' }}
+        </Button>
+        <Button
+          v-if="filteredHooks.length"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="loading || busy"
+          @click="exportWebhooksCsv"
+        >
+          <Download class="size-3.5" aria-hidden="true" />
+          Webhooks CSV{{ selectedActiveHooks.length ? ` (${selectedActiveHooks.length})` : '' }}
         </Button>
         <Button
           v-if="keys.length || webhooks.length"
@@ -639,7 +689,11 @@ onMounted(() => void load())
           @click="exportIntegrationsJson"
         >
           <Download class="size-3.5" aria-hidden="true" />
-          JSON
+          JSON{{
+            selectedActiveKeys.length || selectedActiveHooks.length
+              ? ` (${selectedActiveKeys.length + selectedActiveHooks.length})`
+              : ''
+          }}
         </Button>
         <Button variant="outline" size="sm" shape="pill" :disabled="loading || busy" @click="load">
           <RefreshCw class="size-4" aria-hidden="true" />
@@ -1043,24 +1097,41 @@ onMounted(() => void load())
               </p>
               <Disclosure
                 v-if="hook.deliveries.length"
-                :label="`Letzte Zustellungen (${hook.deliveries.length})`"
+                :label="
+                  failedDeliveriesCount(hook)
+                    ? `Letzte Zustellungen (${hook.deliveries.length}) · ${failedDeliveriesCount(hook)} fehlgeschlagen`
+                    : `Letzte Zustellungen (${hook.deliveries.length})`
+                "
               >
-                <ul class="mt-2 divide-y divide-hairline/70 text-xs">
-                  <li
-                    v-for="delivery in hook.deliveries"
-                    :key="delivery.id"
-                    class="flex flex-wrap items-center justify-between gap-2 py-1.5"
-                  >
-                    <span class="font-mono wrap-anywhere">{{ delivery.event_type }}</span>
-                    <div class="flex flex-wrap items-center gap-2 tabular-nums">
-                      <Badge :variant="deliveryVariant(delivery.state)">
-                        {{ deliveryLabel(delivery.state) }}
-                      </Badge>
-                      <span class="text-muted-foreground">Versuche: {{ delivery.attempts }}</span>
-                      <span class="text-muted-foreground">{{ formatDateTimeDe(delivery.occurred_at) }}</span>
-                    </div>
-                  </li>
-                </ul>
+                <div class="grid gap-2 pt-2">
+                  <ToggleGroup
+                    :model-value="deliveryStatusFilter"
+                    :items="deliveryFilterChoices"
+                    label="Zustellungen nach Status filtern"
+                    @update:model-value="onDeliveryFilterChange"
+                  />
+                  <ul v-if="filteredDeliveries(hook).length" class="divide-y divide-hairline/70 text-xs">
+                    <li
+                      v-for="delivery in filteredDeliveries(hook)"
+                      :key="delivery.id"
+                      class="flex flex-wrap items-center justify-between gap-2 py-1.5"
+                    >
+                      <span class="font-mono wrap-anywhere">{{ delivery.event_type }}</span>
+                      <div class="flex flex-wrap items-center gap-2 tabular-nums">
+                        <Badge :variant="deliveryVariant(delivery.state)">
+                          {{ deliveryLabel(delivery.state) }}
+                        </Badge>
+                        <span class="text-muted-foreground">Versuche: {{ delivery.attempts }}</span>
+                        <span class="text-muted-foreground">{{
+                          formatDateTimeDe(delivery.occurred_at)
+                        }}</span>
+                      </div>
+                    </li>
+                  </ul>
+                  <p v-else class="text-xs text-muted-foreground">
+                    Keine Zustellungen für diesen Statusfilter.
+                  </p>
+                </div>
               </Disclosure>
             </li>
           </ul>

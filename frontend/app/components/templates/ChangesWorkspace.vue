@@ -10,13 +10,10 @@ import { changeScope } from '~/lib/assignment-changes'
 const route = useRoute()
 const id = computed(() => String(route.params.id || ''))
 const scope = computed(() => changeScope(route.query.job, route.query.claim))
+const invalidId = computed(() => Boolean(id.value && !z.uuid().safeParse(id.value).success))
 </script>
 <template>
-  <AsyncState
-    v-if="!scope || (id && !z.uuid().safeParse(id).success)"
-    state="denied"
-    message="Dieser Änderungslink ist ungültig."
-  />
+  <AsyncState v-if="!scope || invalidId" state="denied" message="Dieser Änderungslink ist ungültig." />
   <AssignmentAmendment v-else-if="id" :id="id" />
   <AssignmentChanges
     v-else

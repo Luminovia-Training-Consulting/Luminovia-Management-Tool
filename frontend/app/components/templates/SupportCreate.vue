@@ -71,7 +71,7 @@ onScopeDispose(() => ctrl.abort())
 
 const storageKey = computed(() => `${DRAFT_KEY_PREFIX}${props.ctx.session.user.id}`)
 const totalQueueBytes = computed(() => queue.value.reduce((sum, item) => sum + item.file.size, 0))
-const hasDraftContent = computed(() => !isEmptyDraft(draft.value))
+const hasDraftContent = computed(() => !isEmptyDraft(draft.value) || queue.value.length > 0)
 let restoring = false
 
 function readStoredDraft(key: string): Draft | null {
@@ -119,6 +119,7 @@ function clearStoredDraft(key: string) {
 function discardDraft() {
   if (busy.value || createdId.value) return
   draft.value = emptyDraft()
+  queue.value = []
   recoveredDraft.value = false
   error.value = ''
   clearStoredDraft(storageKey.value)

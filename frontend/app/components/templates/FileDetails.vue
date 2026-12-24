@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { defineAsyncComponent, ref, shallowRef, onScopeDispose, computed } from 'vue'
-import { Download, Link } from 'lucide-vue-next'
+import { Check, Copy, Download, Eye, Link } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { downloadDocument, downloadVersion, readDocument } from '~/lib/document-download'
@@ -57,16 +59,32 @@ const message = ref('')
 const error = ref('')
 const image = ref('')
 const previewUrl = ref('')
+const mediaUrl = ref('')
+const mediaKind = ref<'audio' | 'video'>()
+const mediaOpen = ref(false)
 const text = ref<string>()
 const previewOpen = ref(false)
 const previewError = ref('')
 const previewMessage = ref('')
+const copiedSha = ref('')
+let copiedShaTimer: ReturnType<typeof setTimeout> | undefined
+
+const imageMimes = new Set(['image/jpeg', 'image/webp', 'image/png', 'image/gif', 'image/svg+xml'])
+const textMimes = new Set(['text/plain', 'text/csv', 'text/markdown', 'application/json'])
+const isAudio = computed(() => item.mime_type.startsWith('audio/'))
+const isVideo = computed(() => item.mime_type.startsWith('video/'))
+const isText = computed(() => textMimes.has(item.mime_type))
 const previewable =
   item.size_bytes <= 8 * 1024 * 1024 &&
-  (['image/jpeg', 'image/webp', 'image/png', 'application/pdf'].includes(item.mime_type) ||
-    (item.mime_type === 'text/plain' && item.size_bytes <= 256 * 1024))
+  (imageMimes.has(item.mime_type) ||
+    item.mime_type === 'application/pdf' ||
+    item.mime_type.startsWith('audio/') ||
+    item.mime_type.startsWith('video/') ||
+    (textMimes.has(item.mime_type) && item.size_bytes <= 256 * 1024))
 const transferable = computed(() => item.status === 'clean' && !!item.current_version_id)
-const hasLoadedPreview = computed(() => !!image.value || !!previewUrl.value || text.value !== undefined)
+const hasLoadedPreview = computed(
+  () => !!image.value || !!previewUrl.value || !!mediaUrl.value || text.value !== undefined,
+)
 void deletionAccess(ctx)
   .then((access) => {
     if (!ctx.signal.aborted) canDelete.value = access.kinds.includes('document')
@@ -76,10 +94,26 @@ function deleted() {
   deleting.value = false
   emit('saved', 'delete')
 }
+function revokePreviews() {
+  if (image.value) {
+    URL.revokeObjectURL(image.value)
+    image.value = ''
+  }
+  if (previewUrl.value) {
+    URL.revokeObjectURL(previewUrl.value)
+    previewUrl.value = ''
+  }
+  if (mediaUrl.value) {
+    URL.revokeObjectURL(mediaUrl.value)
+    mediaUrl.value = ''
+  }
+  text.value = undefined
+  mediaKind.value = undefined
+}
 onScopeDispose(() => {
   controller.abort()
-  if (image.value) URL.revokeObjectURL(image.value)
-  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  clearTimeout(copiedShaTimer)
+  revokePreviews()
 })
 async function run(action: () => Promise<void>) {
   if (busy.value || ctx.signal.aborted) return
@@ -94,10 +128,52 @@ async function run(action: () => Promise<void>) {
     busy.value = false
   }
 }
+async function renderPreviewBlob(bytes: Blob, mimeType: string) {
+  revokePreviews()
+  if (textMimes.has(mimeType)) {
+    const raw = await bytes.text()
+    ctx.signal.throwIfAborted()
+    if (mimeType === 'application/json') {
+      try {
+        text.value = JSON.stringify(JSON.parse(raw), null, 2)
+      } catch {
+        text.value = raw
+      }
+    } else {
+      text.value = raw
+    }
+    previewOpen.value = true
+  } else if (mimeType === 'application/pdf') {
+    const header = await bytes.slice(0, 5).text()
+    ctx.signal.throwIfAborted()
+    if (header !== '%PDF-') {
+      previewError.value = 'Die PDF-Vorschau ist nicht verfügbar.'
+      previewOpen.value = true
+      return
+    }
+    if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
+      previewMessage.value =
+        'Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter.'
+      previewOpen.value = true
+      return
+    }
+    previewUrl.value = URL.createObjectURL(bytes.slice(0, bytes.size, 'application/pdf'))
+    previewOpen.value = true
+  } else if (mimeType.startsWith('audio/') || mimeType.startsWith('video/')) {
+    mediaKind.value = mimeType.startsWith('audio/') ? 'audio' : 'video'
+    mediaUrl.value = URL.createObjectURL(bytes.slice(0, bytes.size, mimeType))
+    mediaOpen.value = true
+  } else if (imageMimes.has(mimeType)) {
+    // Render all images (including image/svg+xml) exclusively through <img> so scripts never execute.
+    image.value = URL.createObjectURL(bytes.slice(0, bytes.size, mimeType))
+    previewOpen.value = true
+  }
+}
 function transfer(preview = false) {
   if (preview && hasLoadedPreview.value) {
     previewError.value = previewMessage.value = ''
-    previewOpen.value = true
+    if (isAudio.value || isVideo.value) mediaOpen.value = true
+    else previewOpen.value = true
     return Promise.resolve()
   }
   return run(async () => {
@@ -113,35 +189,55 @@ function transfer(preview = false) {
     if (!preview) return downloadDocument(options)
     if (!previewable) return
     previewError.value = previewMessage.value = ''
-    previewOpen.value = true
+    if (isAudio.value || isVideo.value) mediaOpen.value = true
+    else previewOpen.value = true
     try {
       const bytes = await readDocument(options)
       ctx.signal.throwIfAborted()
-      if (item.mime_type === 'text/plain') {
-        text.value = await bytes.text()
-      } else if (item.mime_type === 'application/pdf') {
-        const header = await bytes.slice(0, 5).text()
-        ctx.signal.throwIfAborted()
-        if (header !== '%PDF-') {
-          previewError.value = 'Die PDF-Vorschau ist nicht verfügbar.'
-          return
-        }
-        if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
-          previewMessage.value =
-            'Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter.'
-          return
-        }
-        previewUrl.value = URL.createObjectURL(bytes.slice(0, bytes.size, 'application/pdf'))
-      } else {
-        image.value = URL.createObjectURL(bytes.slice(0, bytes.size, item.mime_type))
-      }
-    } catch (cause) {
+      await renderPreviewBlob(bytes, item.mime_type)
+    } catch {
       if (!ctx.signal.aborted) {
         previewError.value = 'Die Vorschau konnte nicht geladen werden.'
       }
-      throw cause
     }
   })
+}
+function previewVersion(version: FileVersion) {
+  return run(async () => {
+    if (!previewable) return
+    previewError.value = previewMessage.value = ''
+    if (isAudio.value || isVideo.value) mediaOpen.value = true
+    else previewOpen.value = true
+    try {
+      const target = await pinnedVersion(ctx, item, version)
+      const bytes = await readDocument({
+        ...ctx,
+        config,
+        documentId: target.documentId,
+        expectedVersionId: target.versionId,
+        roomId: item.room_id ?? undefined,
+        ownerId: item.owner_id,
+      })
+      ctx.signal.throwIfAborted()
+      await renderPreviewBlob(bytes, item.mime_type)
+    } catch {
+      if (!ctx.signal.aborted) {
+        previewError.value = 'Die Versionsvorschau konnte nicht geladen werden.'
+      }
+    }
+  })
+}
+async function copySha(sha: string) {
+  try {
+    await navigator.clipboard.writeText(sha)
+    copiedSha.value = sha
+    clearTimeout(copiedShaTimer)
+    copiedShaTimer = setTimeout(() => {
+      if (copiedSha.value === sha) copiedSha.value = ''
+    }, 1800)
+  } catch {
+    copiedSha.value = ''
+  }
 }
 function copy() {
   return run(async () => {
@@ -202,7 +298,7 @@ function save() {
       :item="item"
       :image="image"
       :preview-url="previewUrl"
-      :text="text"
+      :text="isText || text !== undefined ? text : undefined"
       :error="previewError"
       :message="previewMessage"
       :busy="busy"
@@ -210,6 +306,36 @@ function save() {
       @update:open="(value: boolean) => (previewOpen = value)"
       @download="transfer()"
     />
+    <Dialog
+      v-if="mediaOpen"
+      :open="mediaOpen"
+      :title="item.original_name"
+      :description="`${item.mime_type} · ${fileSize(item.size_bytes)}`"
+      class="max-h-[min(92dvh,56rem)] w-[min(60rem,calc(100%-2rem))]"
+      @update:open="(value: boolean) => (mediaOpen = value)"
+    >
+      <div class="grid gap-3">
+        <Alert v-if="previewError" tone="destructive">{{ previewError }}</Alert>
+        <p v-else-if="busy && !mediaUrl" role="status" class="py-8 text-center text-muted-foreground">
+          Vorschau wird geladen …
+        </p>
+        <audio v-else-if="mediaKind === 'audio' && mediaUrl" controls :src="mediaUrl" class="w-full" />
+        <video
+          v-else-if="mediaKind === 'video' && mediaUrl"
+          controls
+          :src="mediaUrl"
+          class="max-h-[70dvh] w-full rounded-xl border border-hairline"
+        />
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button v-if="transferable" variant="outline" :disabled="busy" @click="transfer()">
+            <Download aria-hidden="true" />Herunterladen
+          </Button>
+          <Button @click="mediaOpen = false">Schließen</Button>
+        </div>
+      </template>
+    </Dialog>
     <PermanentDeletionDialog
       v-if="canDelete && deleting"
       :open="deleting"
@@ -231,7 +357,7 @@ function save() {
           ><Link aria-hidden="true" />Link kopieren</Button
         >
         <Button v-if="previewable && transferable" variant="outline" :disabled="busy" @click="transfer(true)"
-          >Vorschau</Button
+          ><Eye aria-hidden="true" />Vorschau</Button
         >
         <Button
           v-if="item.personal_version !== undefined"
@@ -266,19 +392,37 @@ function save() {
         <article
           v-for="entry in history"
           :key="entry.id"
-          class="list-row-virtual grid min-w-0 gap-1 border-t pt-2 wrap-anywhere"
+          class="list-row-virtual grid min-w-0 gap-1.5 border-t pt-2 wrap-anywhere"
         >
           <span>Version {{ entry.version }} · {{ statuses[entry.status] ?? entry.status }}</span>
           <span>{{ entry.original_name }} · {{ formatDateTimeDe(entry.created_at) }}</span>
-          <small v-if="entry.sha256">SHA-256 {{ entry.sha256 }}</small>
-          <Button
-            v-if="entry.status === 'clean' && entry.sha256"
-            variant="outline"
-            size="sm"
-            :disabled="busy"
-            @click="downloadOld(entry)"
-            >Version {{ entry.version }} laden</Button
-          >
+          <div v-if="entry.sha256" class="flex flex-wrap items-center gap-1.5">
+            <small class="font-mono text-xs text-muted-foreground">SHA-256 {{ entry.sha256 }}</small>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="size-6 shrink-0 rounded-full"
+              :aria-label="'SHA-256 für Version ' + entry.version + ' kopieren'"
+              @click="copySha(entry.sha256)"
+            >
+              <Check v-if="copiedSha === entry.sha256" class="size-3" aria-hidden="true" />
+              <Copy v-else class="size-3" aria-hidden="true" />
+            </Button>
+          </div>
+          <div v-if="entry.status === 'clean' && entry.sha256" class="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" :disabled="busy" @click="downloadOld(entry)"
+              >Version {{ entry.version }} laden</Button
+            >
+            <Button
+              v-if="previewable"
+              variant="outline"
+              size="sm"
+              :disabled="busy"
+              @click="previewVersion(entry)"
+              ><Eye aria-hidden="true" />Vorschau</Button
+            >
+          </div>
         </article>
         <InfiniteSentinel v-if="more && !busy && !error" @visible="loadVersions" />
         <Button v-else-if="more && error" variant="outline" :disabled="busy" @click="loadVersions"
@@ -295,10 +439,16 @@ function save() {
         @saved="emit('saved', 'update')"
       />
       <template v-else-if="mode === 'labels'">
-        <label>Mein Ordner<Input v-model="folder" maxlength="80" /></label>
-        <label>Meine Tags (einer pro Zeile)<Textarea v-model="tags" rows="4" /></label>
+        <label class="grid gap-1 text-sm font-medium"
+          >Mein Ordner<Input v-model="folder" maxlength="80"
+        /></label>
+        <label class="grid gap-1 text-sm font-medium"
+          >Meine Tags (einer pro Zeile)<Textarea v-model="tags" rows="4"
+        /></label>
       </template>
-      <label v-else-if="mode === 'rename'">Dateiname<Input v-model="name" maxlength="200" /></label>
+      <label v-else-if="mode === 'rename'" class="grid gap-1 text-sm font-medium"
+        >Dateiname<Input v-model="name" maxlength="200"
+      /></label>
       <p v-else>
         Diese Datei wird archiviert und aus der aktiven Dateibibliothek entfernt. Persönliche Materialien
         können im Archiv wiederhergestellt werden.

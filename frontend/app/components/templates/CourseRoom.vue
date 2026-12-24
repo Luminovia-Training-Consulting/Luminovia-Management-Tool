@@ -50,18 +50,22 @@ const error = ref('')
 
 watch(
   [() => props.run, () => session.value?.user.id, () => permissions.value.join(','), retry],
-  (_, old, cleanup) => {
+  (next, old, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
+    const scopeChanged = !old || old[0] !== next[0] || old[1] !== next[1] || old[2] !== next[2]
+    const keepCurrent = !scopeChanged && workspace.value !== undefined
     ctx = undefined
-    workspace.value = undefined
     error.value = ''
-    if (old[0] !== props.run || old[1] !== session.value?.user.id || old[2] !== permissions.value.join(','))
+    if (scopeChanged) {
+      workspace.value = undefined
       notice.value = ''
+      state.value = 'loading'
+    }
     busy.value = false
     locked.value = false
-    state.value = 'loading'
     if (!client || !session.value) {
+      workspace.value = undefined
       state.value = 'denied'
       return
     }
@@ -72,8 +76,14 @@ watch(
         if (!signal.aborted) workspace.value = data
       })
       .catch((err) => {
-        if (!signal.aborted)
-          state.value = err instanceof Error && err.message === 'denied' ? 'denied' : courseFailure(err)
+        if (signal.aborted) return
+        const failure = err instanceof Error && err.message === 'denied' ? 'denied' : courseFailure(err)
+        if (failure === 'denied' || !keepCurrent) {
+          workspace.value = undefined
+          state.value = failure
+        } else {
+          error.value = 'Aktualisierung fehlgeschlagen. Der bisherige Stand bleibt sichtbar.'
+        }
       })
   },
   { immediate: true, flush: 'sync' },

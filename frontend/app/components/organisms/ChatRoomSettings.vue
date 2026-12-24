@@ -127,8 +127,12 @@ function saveRetention() {
         class="grid gap-3"
         @submit.prevent="emit('apply', { action: 'save', title, description })"
       >
-        <label>Name<Input v-model="title" maxlength="120" required /></label>
-        <label>Beschreibung<Textarea v-model="description" maxlength="2000" /></label>
+        <label class="grid gap-1 text-sm font-medium"
+          >Name<Input v-model="title" maxlength="120" required
+        /></label>
+        <label class="grid gap-1 text-sm font-medium"
+          >Beschreibung<Textarea v-model="description" maxlength="2000"
+        /></label>
         <Button :disabled="busy || !title.trim()" type="submit">Gruppe speichern</Button>
       </form>
       <p v-else class="whitespace-pre-wrap">{{ details.settings.description }}</p>
@@ -245,7 +249,7 @@ function saveRetention() {
         label="Verfügbare Personen filtern"
         placeholder="Person suchen"
       />
-      <label
+      <label class="grid gap-1 text-sm font-medium"
         >Person auswählen<Select v-model="target"
           ><option value="">Bitte auswählen</option>
           <option v-for="person in filteredAvailable" :key="person.id" :value="person.id">

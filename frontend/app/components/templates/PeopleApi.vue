@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Check, Copy } from 'lucide-vue-next'
+import { useRuntimeConfig } from '#app'
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import {
   accountApi,
@@ -25,6 +26,7 @@ const { ctx, person, inDialog } = defineProps<{
   inDialog?: boolean
 }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
+const runtimeConfig = useRuntimeConfig()
 const current = shallowRef<AccountApi>(),
   draft = ref<AccountApiScope[]>([]),
   grants = ref<AccountApiScope[]>([])
@@ -40,6 +42,8 @@ const tokenFilter = ref<'all' | 'active' | 'revoked'>('all')
 const selectedTokenIds = shallowRef<string[]>([])
 const copiedToken = ref(false)
 const copiedCurl = ref(false)
+let copyTokenTimer: ReturnType<typeof setTimeout> | undefined
+let copyCurlTimer: ReturnType<typeof setTimeout> | undefined
 const names = { 'planning.read': 'Planung lesen', 'planning.write': 'Planung bearbeiten' }
 const activeTokens = computed(() => (current.value?.tokens ?? []).filter((item) => !item.revoked_at))
 const revokedTokens = computed(() => (current.value?.tokens ?? []).filter((item) => Boolean(item.revoked_at)))
@@ -60,9 +64,18 @@ const selectedActiveTokens = computed(() => {
   return activeFilteredTokens.value.filter((item) => idSet.has(item.id))
 })
 const curlSnippet = computed(() => {
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://PORTAL_HOST'
+  const browserOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://PORTAL_HOST'
+  const configured = String(runtimeConfig.public.supabaseUrl ?? '').trim()
+  let baseUrl = browserOrigin
+  if (configured) {
+    try {
+      baseUrl = new URL(configured, browserOrigin).href.replace(/\/+$/, '')
+    } catch {
+      baseUrl = browserOrigin
+    }
+  }
   const tokenPlaceholder = credential.value || '$LUMINOVIA_PLANNING_TOKEN'
-  return `curl -sS -H "Authorization: Bearer ${tokenPlaceholder}" "${origin}/backend/functions/v1/planning-api/v1/schedule"`
+  return `curl -sS -H "Authorization: Bearer ${tokenPlaceholder}" "${baseUrl}/functions/v1/planning-api/v1/schedule"`
 })
 function onTokenFilterChange(value: unknown) {
   if (value === 'all' || value === 'active' || value === 'revoked') {
@@ -89,9 +102,17 @@ async function copyText(text: string, which: 'token' | 'curl') {
   try {
     await navigator.clipboard.writeText(text)
     targetRef.value = true
-    setTimeout(() => {
-      targetRef.value = false
-    }, 2000)
+    if (which === 'token') {
+      clearTimeout(copyTokenTimer)
+      copyTokenTimer = setTimeout(() => {
+        copiedToken.value = false
+      }, 2000)
+    } else {
+      clearTimeout(copyCurlTimer)
+      copyCurlTimer = setTimeout(() => {
+        copiedCurl.value = false
+      }, 2000)
+    }
   } catch {
     targetRef.value = false
   }
@@ -195,6 +216,8 @@ onMounted(() => {
 })
 onUnmounted(() => {
   document.removeEventListener('visibilitychange', clear)
+  clearTimeout(copyTokenTimer)
+  clearTimeout(copyCurlTimer)
   clear()
 })
 </script>

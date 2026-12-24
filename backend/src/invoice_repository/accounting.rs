@@ -184,17 +184,7 @@ fn pattern(s: &str) -> Result<String> {
     if s.chars().count() > 100 || s.contains('\0') {
         return Err(BAD);
     }
-    // Bind one pattern. PostgreSQL uses backslash by default for ILIKE.
-    let mut pattern = String::with_capacity(s.len() + 2);
-    pattern.push('%');
-    for c in s.chars() {
-        if matches!(c, '%' | '_' | '\\') {
-            pattern.push('\\');
-        }
-        pattern.push(c);
-    }
-    pattern.push('%');
-    Ok(pattern)
+    Ok(crate::invoice_repository::builder::literal_pattern(s))
 }
 #[cfg(test)]
 #[test]

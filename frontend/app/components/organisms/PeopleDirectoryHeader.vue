@@ -40,6 +40,7 @@ const props = defineProps<{
   topicOptions?: { id: string; label: string }[]
   showExport?: boolean
   exportDisabled?: boolean
+  selectedCount?: number
 }>()
 
 const search = defineModel<string>('search', { required: true })
@@ -48,6 +49,9 @@ const roleFilter = defineModel<string>('roleFilter', { default: '' })
 const statusFilter = defineModel<'all' | 'active' | 'blocked'>('statusFilter', { default: 'all' })
 const confirmationFilter = defineModel<'all' | 'confirmed' | 'pending' | 'failed'>('confirmationFilter', {
   default: 'all',
+})
+const sortBy = defineModel<'name_asc' | 'name_desc' | 'recent_signin' | 'role_asc'>('sortBy', {
+  default: 'name_asc',
 })
 
 const roleOptions = computed(() => Object.entries(roleNames))
@@ -58,6 +62,7 @@ defineEmits<{
   'toggle-invite': []
   'open-blocked': []
   'export-csv': []
+  'export-json': []
 }>()
 
 const statusItems = computed<ToggleGroupChoice[]>(() => [
@@ -137,7 +142,19 @@ function onConfirmationChange(value: unknown) {
           @click="$emit('export-csv')"
         >
           <Download aria-hidden="true" />
-          CSV exportieren
+          {{ selectedCount ? `CSV exportieren (${selectedCount})` : 'CSV exportieren' }}
+        </Button>
+        <Button
+          v-if="showExport"
+          variant="outline"
+          shape="pill"
+          size="sm"
+          type="button"
+          :disabled="loading || blocked || exportDisabled"
+          @click="$emit('export-json')"
+        >
+          <Download aria-hidden="true" />
+          {{ selectedCount ? `JSON exportieren (${selectedCount})` : 'JSON exportieren' }}
         </Button>
         <Button
           v-if="canManage"
@@ -179,6 +196,12 @@ function onConfirmationChange(value: unknown) {
         "
         :disabled="blocked"
       />
+      <Select v-model="sortBy" class="w-full sm:w-44" aria-label="Sortierung" :disabled="blocked">
+        <option value="name_asc">Name A–Z</option>
+        <option value="name_desc">Name Z–A</option>
+        <option v-if="accounts" value="recent_signin">Zuletzt aktiv</option>
+        <option v-if="accounts" value="role_asc">Rolle A–Z</option>
+      </Select>
       <Select
         v-if="accounts"
         v-model="roleFilter"

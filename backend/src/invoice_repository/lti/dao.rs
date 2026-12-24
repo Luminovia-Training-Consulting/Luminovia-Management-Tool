@@ -22,18 +22,20 @@ pub(super) async fn columns(
     let (s, a) = statement(&q);
     sqlx::query_with(s, a).fetch_all(db).await
 }
-pub(super) fn graded<'a>(
-    db: &'a mut PgConnection,
+pub(super) async fn graded(
+    db: &mut PgConnection,
     ids: &[&str],
-) -> BoxStream<'a, Result<String, Error>> {
+) -> Result<Vec<(String, i64)>, Error> {
     let (s, a) = statement(
         Query::select()
             .expr(text("line_item_id"))
+            .expr(Func::count(Expr::col("score_ratio")).cast_as("bigint"))
             .from(("private", "placement_scores"))
             .and_where(uuid_set("line_item_id", ids))
-            .and_where(Expr::col("score_ratio").is_not_null()),
+            .and_where(Expr::col("score_ratio").is_not_null())
+            .group_by_col("line_item_id"),
     );
-    sqlx::query_scalar_with(s, a).fetch(db)
+    sqlx::query_as_with(s, a).fetch_all(db).await
 }
 pub(super) fn scores<'a>(
     db: &'a mut PgConnection,

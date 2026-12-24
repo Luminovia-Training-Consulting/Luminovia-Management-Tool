@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
-import { Archive, CheckSquare, Copy, Download, FileJson, Plus, Trash2, X } from 'lucide-vue-next'
+import {
+  Archive,
+  Bookmark,
+  CheckSquare,
+  Copy,
+  Download,
+  FileJson,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -17,7 +28,9 @@ import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import Input from '~/components/ui/Input.vue'
+import Popover from '~/components/ui/Popover.vue'
 import Select from '~/components/ui/Select.vue'
 import {
   useTemplateDirectory,
@@ -25,11 +38,18 @@ import {
 } from '~/composables/templates/useTemplateDirectory'
 import { downloadCsv } from '~/lib/csv-export'
 import { jobId } from '~/lib/jobs'
+import {
+  deleteFilterPreset,
+  loadFilterPresets,
+  saveFilterPreset,
+  type FilterPreset,
+} from '~/lib/saved-presets'
 import { templateName, type CourseTemplate } from '~/lib/template-library'
 
 const route = useRoute()
 
 const {
+  actorId,
   canPlan,
   canManage,
   canBulkManage,
@@ -83,6 +103,53 @@ const statusFilter = ref<'all' | 'active' | 'archived'>('all')
 const examFilter = ref<'all' | 'required' | 'optional'>('all')
 const ownerFilter = ref('all')
 const sortBy = ref<'title' | 'status' | 'owner'>('title')
+
+type TemplateFilterPreset = {
+  search: string
+  status: 'all' | 'active' | 'archived'
+  exam: 'all' | 'required' | 'optional'
+  owner: string
+  sort: 'title' | 'status' | 'owner'
+}
+const presetScope = 'template-directory'
+const filterPresets = shallowRef<FilterPreset<TemplateFilterPreset>[]>([])
+const presetName = ref('')
+const presetOpen = ref(false)
+
+watch(
+  actorId,
+  (id) => {
+    filterPresets.value = id ? loadFilterPresets<TemplateFilterPreset>(presetScope, id) : []
+  },
+  { immediate: true },
+)
+
+function saveCurrentPreset() {
+  const trimmed = presetName.value.trim()
+  if (!trimmed || !actorId.value) return
+  filterPresets.value = saveFilterPreset<TemplateFilterPreset>(presetScope, actorId.value, trimmed, {
+    search: search.value,
+    status: statusFilter.value,
+    exam: examFilter.value,
+    owner: ownerFilter.value,
+    sort: sortBy.value,
+  })
+  presetName.value = ''
+}
+
+function applyPreset(preset: FilterPreset<TemplateFilterPreset>) {
+  search.value = preset.filters.search
+  statusFilter.value = preset.filters.status
+  examFilter.value = preset.filters.exam
+  ownerFilter.value = preset.filters.owner
+  sortBy.value = preset.filters.sort
+  presetOpen.value = false
+}
+
+function removePreset(id: string) {
+  if (!actorId.value) return
+  filterPresets.value = deleteFilterPreset<TemplateFilterPreset>(presetScope, actorId.value, id)
+}
 
 const ownerOptions = computed(() => {
   const seen = new Map<string, string>()
@@ -402,6 +469,65 @@ async function executeBulkDelete() {
     bulkNotice.value = `${result.deleted} gelöscht, ${result.failed} fehlgeschlagen.`
   }
 }
+
+const bulkMenuItems = computed<MenuActionItem[]>(() => [
+  {
+    key: 'duplicate',
+    label: `Duplizieren (${selectedIds.value.size})`,
+    icon: Copy,
+    disabled: Boolean(saving.value || duplicating.value || !selectedIds.value.size),
+  },
+  {
+    key: 'json',
+    label: `Auswahl JSON (${selectedIds.value.size})`,
+    icon: FileJson,
+    disabled: Boolean(saving.value || exporting.value || !selectedIds.value.size),
+  },
+  {
+    key: 'csv',
+    label: `Auswahl CSV (${selectedIds.value.size})`,
+    icon: Download,
+    disabled: Boolean(saving.value || !selectedIds.value.size),
+  },
+  {
+    key: 'archive',
+    label: `Archivieren (${selectedActiveTemplates.value.length})`,
+    icon: Archive,
+    disabled: Boolean(saving.value || !selectedActiveTemplates.value.length),
+    separatorBefore: true,
+  },
+  ...(selectedArchivedTemplates.value.length
+    ? [
+        {
+          key: 'restore',
+          label: `Wiederherstellen (${selectedArchivedTemplates.value.length})`,
+          icon: Archive,
+          disabled: Boolean(saving.value),
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  ...(selectedRemovableTargets.value.length || selectedIds.value.size === 0
+    ? [
+        {
+          key: 'delete',
+          label: `Endgültig löschen (${selectedRemovableTargets.value.length})`,
+          icon: Trash2,
+          destructive: true,
+          disabled: Boolean(saving.value || !selectedRemovableTargets.value.length),
+          separatorBefore: true,
+        } satisfies MenuActionItem,
+      ]
+    : []),
+])
+
+function handleBulkMenu(key: string) {
+  if (key === 'duplicate') void runBulkDuplicate()
+  else if (key === 'json') void runBulkJsonExport()
+  else if (key === 'csv') exportTemplatesCsv(true)
+  else if (key === 'archive') requestBulkArchive(true)
+  else if (key === 'restore') requestBulkArchive(false)
+  else if (key === 'delete') void openBulkDelete()
+}
 </script>
 
 <template>
@@ -448,6 +574,68 @@ async function executeBulkDelete() {
             <Download aria-hidden="true" />
             CSV-Export
           </Button>
+          <Popover v-if="actorId" v-model:open="presetOpen" align="end" class="w-80">
+            <template #trigger>
+              <Button variant="outline" size="sm" shape="pill" :aria-expanded="presetOpen">
+                <Bookmark class="size-4" aria-hidden="true" />
+                Ansichten
+                <Badge
+                  v-if="filterPresets.length"
+                  variant="secondary"
+                  class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
+                >
+                  {{ filterPresets.length }}
+                </Badge>
+              </Button>
+            </template>
+            <div class="grid gap-3 text-sm">
+              <p class="font-semibold">Gespeicherte Ansichten</p>
+              <form class="flex items-center gap-1.5" @submit.prevent="saveCurrentPreset">
+                <Input
+                  v-model="presetName"
+                  placeholder="Name der Ansicht"
+                  maxlength="80"
+                  aria-label="Filteransicht benennen"
+                  class="h-8 min-w-0 flex-1 text-xs"
+                />
+                <Button type="submit" size="sm" variant="outline" shape="pill" :disabled="!presetName.trim()">
+                  Speichern
+                </Button>
+              </form>
+              <p v-if="!filterPresets.length" class="text-xs text-muted-foreground">
+                Noch keine gespeicherten Filteransichten.
+              </p>
+              <div v-else class="flex flex-wrap gap-1.5">
+                <div
+                  v-for="preset in filterPresets"
+                  :key="preset.id"
+                  class="inline-flex items-center gap-0.5 rounded-full border border-hairline bg-surface-muted/40 py-0.5 pl-2 pr-1"
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    shape="pill"
+                    class="h-6 px-1.5 text-xs"
+                    @click="applyPreset(preset)"
+                  >
+                    {{ preset.name }}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    shape="pill"
+                    class="size-5"
+                    :aria-label="preset.name + ' löschen'"
+                    @click="removePreset(preset.id)"
+                  >
+                    <X class="size-3" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </Popover>
         </template>
       </PageHeader>
       <div
@@ -536,10 +724,19 @@ async function executeBulkDelete() {
           >
             Alle auswählen
           </Button>
+          <DropdownMenu :items="bulkMenuItems" label="Aktionen" @select="handleBulkMenu">
+            <template #trigger>
+              <Button variant="outline" size="sm" shape="pill" class="sm:hidden" :disabled="saving">
+                <MoreHorizontal aria-hidden="true" />
+                Aktionen
+              </Button>
+            </template>
+          </DropdownMenu>
           <Button
             variant="outline"
             size="sm"
             shape="pill"
+            class="max-sm:hidden"
             :disabled="saving || duplicating || !selectedIds.size"
             @click="runBulkDuplicate"
           >
@@ -550,6 +747,7 @@ async function executeBulkDelete() {
             variant="outline"
             size="sm"
             shape="pill"
+            class="max-sm:hidden"
             :disabled="saving || exporting || !selectedIds.size"
             @click="runBulkJsonExport"
           >
@@ -560,6 +758,7 @@ async function executeBulkDelete() {
             variant="outline"
             size="sm"
             shape="pill"
+            class="max-sm:hidden"
             :disabled="saving || !selectedIds.size"
             @click="exportTemplatesCsv(true)"
           >
@@ -570,6 +769,7 @@ async function executeBulkDelete() {
             variant="outline"
             size="sm"
             shape="pill"
+            class="max-sm:hidden"
             :disabled="saving || !selectedActiveTemplates.length"
             @click="requestBulkArchive(true)"
           >
@@ -581,6 +781,7 @@ async function executeBulkDelete() {
             variant="outline"
             size="sm"
             shape="pill"
+            class="max-sm:hidden"
             :disabled="saving"
             @click="requestBulkArchive(false)"
           >
@@ -592,7 +793,7 @@ async function executeBulkDelete() {
             variant="outline"
             size="sm"
             shape="pill"
-            class="text-danger hover:border-danger/60 hover:bg-danger/10"
+            class="max-sm:hidden text-danger hover:border-danger/60 hover:bg-danger/10"
             :disabled="saving || !selectedRemovableTargets.length"
             @click="openBulkDelete"
           >

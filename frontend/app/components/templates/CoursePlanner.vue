@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import CourseClassSelector from '~/components/organisms/CourseClassSelector.vue'
 import CoursePlanForm from '~/components/organisms/CoursePlanForm.vue'
-import CourseSeriesReview from '~/components/organisms/CourseSeriesReview.vue'
+const CourseSeriesReview = defineAsyncComponent(() => import('~/components/organisms/CourseSeriesReview.vue'))
 import CoursePresetPicker from '~/components/templates/CoursePresetPicker.vue'
 import Button from '~/components/ui/Button.vue'
 import { useCoursePlanner } from '~/composables/courses/useCoursePlanner'

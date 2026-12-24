@@ -11,6 +11,7 @@ const { value, state, reload } = useScopedRead(
   () => 'month',
   (rpc) => readPersonalMonth(rpc),
   300_000,
+  { cacheKey: 'dashboard:personal-month' },
 )
 </script>
 <template>

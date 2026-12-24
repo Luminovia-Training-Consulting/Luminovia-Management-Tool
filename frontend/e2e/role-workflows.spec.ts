@@ -284,7 +284,7 @@ test('participant overview panel and modernized tabbed LMS course room', async (
 
   await page.goto('/lms')
   await expect(page.getByText('1 Kurs auf dieser Seite')).toBeVisible()
-  await expect(page.getByText('LMS aktiv')).toHaveCount(2)
+  await expect(page.locator('span').filter({ hasText: /^LMS aktiv$/ })).toHaveCount(2)
   await checkNoOverflow(page)
 
   await page.getByRole('link', { name: 'Unterricht', exact: true }).click()

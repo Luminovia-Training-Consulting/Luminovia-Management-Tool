@@ -97,7 +97,7 @@ test('mixed roles keep company exports and learning separate from staff intake d
   expect((await reportDownload).suggestedFilename()).toContain('luminovia-finance-analytics-company-')
   await page.getByRole('link', { name: 'Lernbericht' }).click()
   await expect(page).toHaveURL(/\/client\/finance\/analytics\/learning(?:$|\?)/)
-  await expect(page.getByText(/0 Kurse/)).toBeVisible()
+  await expect(page.getByLabel('Lernanalyse-Kennzahlen')).toContainText(/Kurse\s*0/)
   expect(reports).toEqual([
     expect.objectContaining({ p_scope: 'company', p_organisation_id: company, p_page: 1 }),
   ])

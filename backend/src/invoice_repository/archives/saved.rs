@@ -9,8 +9,10 @@ pub(crate) struct Delete {
     p_archive_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReadChatArchiveInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Read {
+pub(crate) struct Read {
     p_room_id: String,
     p_archive_id: String,
     p_before_position: Option<i32>,
@@ -41,8 +43,8 @@ fn summary(row: &dao::Summary, count: usize) -> Result<Value> {
 pub(super) async fn list(db: &mut PgConnection, q: Room) -> Result<Value> {
     Scope::load(db, &q.p_room_id).await?;
     let mut counts = HashMap::<String, usize>::new();
-    for id in dao::counts(db).await? {
-        *counts.entry(id).or_default() += 1;
+    for (id, count) in dao::counts(db).await? {
+        counts.insert(id, usize::try_from(count.max(0)).unwrap_or(usize::MAX));
     }
     let mut items = Vec::new();
     for r in dao::list(db).await? {

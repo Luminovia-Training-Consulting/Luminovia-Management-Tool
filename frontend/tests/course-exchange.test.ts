@@ -409,4 +409,50 @@ describe('nuxt course import and durable file references', () => {
       entries: [{ status: 'invalid', diagnostic: { path: '$', code: 'SIZE' } }],
     })
   })
+  it('unwraps course runs and templates JSON bundles inside readCourseJsonBatch', async () => {
+    const first = structuredClone(courseJsonExample('course'))
+    first.course.title = 'Bundle Run 1'
+    const second = structuredClone(courseJsonExample('course'))
+    second.course.title = 'Bundle Run 2'
+    const runsBundle = {
+      format: 'luminovia-course-runs-bundle-v1',
+      exported_at: '2026-12-24T00:00:00.000Z',
+      items: [first, second, first],
+    }
+    const runsEntries = await readCourseJsonBatch([
+      new File([JSON.stringify(runsBundle)], 'luminovia-kurse-auswahl.json', { type: 'application/json' }),
+    ])
+    expect(runsEntries).toHaveLength(3)
+    expect(runsEntries[0]?.status).toBe('ready')
+    expect(runsEntries[1]?.status).toBe('ready')
+    expect(runsEntries[2]?.status).toBe('duplicate')
+    expect(runsEntries[0]?.name).toBe('luminovia-kurse-auswahl.json #1')
+
+    const tpl = structuredClone(courseJsonExample('template'))
+    tpl.course.title = 'Bundle Template'
+    const templatesBundle = {
+      format: 'luminovia-course-templates-bundle-v1',
+      exported_at: '2026-12-24T00:00:00.000Z',
+      items: [tpl, { format: 'wrong' }],
+    }
+    const tplEntries = await readCourseJsonBatch([
+      new File([JSON.stringify(templatesBundle)], 'luminovia-kursvorlagen-auswahl.json', {
+        type: 'application/json',
+      }),
+    ])
+    expect(tplEntries).toHaveLength(2)
+    expect(tplEntries[0]?.status).toBe('ready')
+    expect(tplEntries[1]?.status).toBe('invalid')
+
+    const emptyBundle = {
+      format: 'luminovia-course-runs-bundle-v1',
+      exported_at: '2026-12-24T00:00:00.000Z',
+      items: [],
+    }
+    const emptyEntries = await readCourseJsonBatch([
+      new File([JSON.stringify(emptyBundle)], 'empty-bundle.json', { type: 'application/json' }),
+    ])
+    expect(emptyEntries).toHaveLength(1)
+    expect(emptyEntries[0]?.status).toBe('invalid')
+  })
 })

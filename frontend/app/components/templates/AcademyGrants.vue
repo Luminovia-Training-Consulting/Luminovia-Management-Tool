@@ -14,7 +14,7 @@ import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 const props = defineProps<{ directory: AcademyAdministration; id: string }>()
 const emit = defineEmits<{ changed: [] }>()
 const { capabilities } = useInstallation()
-const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
+const { value, status, reload, reloadAndWait, save, busy, notice, warning } = useCourseQuery(
   () => props.id,
   (ctx) => readGrants({ ...ctx, directory: props.directory, flags: capabilities.value }, props.id),
 )
@@ -92,6 +92,7 @@ async function executeBulkRevoke() {
   let revokedCount = 0
   for (const grant of targets) {
     if (!value.value || value.value.roles.length <= 1) break
+    if (!assigned(value.value, grant)) continue
     await save((ctx, grants) =>
       changeGrant(
         { ...ctx, directory: props.directory, flags: capabilities.value },
@@ -103,6 +104,7 @@ async function executeBulkRevoke() {
     )
     if (warning.value || !notice.value) break
     revokedCount++
+    await reloadAndWait()
   }
   selectedKeys.value = []
   if (revokedCount > 0) emit('changed')

@@ -56,8 +56,12 @@ function download(kind: 'csv' | 'json' | 'earnings') {
     </header>
     <template v-if="mode === 'staff'">
       <div class="flex flex-wrap items-end gap-2 text-sm">
-        <label>Abrechnung von<Input type="date" v-model="p_from" :disabled="busy" /></label>
-        <label>Abrechnung bis<Input type="date" v-model="p_through" :disabled="busy" /></label>
+        <label class="grid gap-1 text-sm font-medium"
+          >Abrechnung von<Input type="date" v-model="p_from" :disabled="busy"
+        /></label>
+        <label class="grid gap-1 text-sm font-medium"
+          >Abrechnung bis<Input type="date" v-model="p_through" :disabled="busy"
+        /></label>
         <ExportButton
           format="csv"
           variant="default"

@@ -23,6 +23,16 @@ let subscribers = 0
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let activeController: AbortController | undefined
 let listenersAttached = false
+let activeRefresh: ((options?: { force?: boolean; unreadOnly?: boolean }) => Promise<void>) | undefined
+
+function handleGlobalVisibility() {
+  if (document.hidden) clearTimer()
+  else void activeRefresh?.()
+}
+
+function handleGlobalOnline() {
+  void activeRefresh?.({ force: true })
+}
 
 function clearTimer() {
   if (pollTimer !== undefined) {
@@ -145,6 +155,8 @@ export function useUnreadNotifications() {
     if (!target) return
     const wasUnread = target.read_at === null
     if (wasUnread === !read) return
+    activeController?.abort()
+    activeController = undefined
     const nextReadAt = read ? new Date().toISOString() : null
     items.value =
       read && unreadOnly.value
@@ -171,6 +183,8 @@ export function useUnreadNotifications() {
   async function markAllRead() {
     const actor = session.value
     if (!client || !authenticated.value || !actor || busy.value || unreadCount.value === 0) return
+    activeController?.abort()
+    activeController = undefined
     const cutoff = asOf.value || new Date().toISOString()
     const previousItems = items.value
     const previousCount = unreadCount.value
@@ -225,18 +239,12 @@ export function useUnreadNotifications() {
   }
 
   function startPolling() {
-    const onVisibility = () => {
-      if (document.hidden) clearTimer()
-      else void refresh()
-    }
-    const onOnline = () => {
-      void refresh({ force: true })
-    }
+    activeRefresh = refresh
     subscribers++
     if (!listenersAttached && typeof window !== 'undefined' && typeof document !== 'undefined') {
       listenersAttached = true
-      document.addEventListener('visibilitychange', onVisibility)
-      window.addEventListener('online', onOnline)
+      document.addEventListener('visibilitychange', handleGlobalVisibility)
+      window.addEventListener('online', handleGlobalOnline)
     }
     watch(
       [authenticated, () => session.value?.user.id ?? ''],
@@ -252,13 +260,14 @@ export function useUnreadNotifications() {
     onScopeDispose(() => {
       subscribers = Math.max(0, subscribers - 1)
       if (subscribers === 0) {
+        activeRefresh = undefined
         clearTimer()
         activeController?.abort()
         activeController = undefined
         if (listenersAttached && typeof window !== 'undefined' && typeof document !== 'undefined') {
           listenersAttached = false
-          document.removeEventListener('visibilitychange', onVisibility)
-          window.removeEventListener('online', onOnline)
+          document.removeEventListener('visibilitychange', handleGlobalVisibility)
+          window.removeEventListener('online', handleGlobalOnline)
         }
       }
     })

@@ -13,7 +13,7 @@ import {
   type CourseFailure,
   type PriceView,
 } from '~/lib/course-library'
-import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
+import { cachedRead, invalidateDomainCache } from '~/lib/query-cache'
 import type { RunPlan } from '~/lib/template-removal'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseInspectorActions from '~/components/organisms/CourseInspectorActions.vue'
@@ -126,20 +126,30 @@ async function inspect(force = false) {
 }
 
 function reloadFresh() {
-  invalidateQueryCache(`course-detail:${props.selected}`)
-  invalidateQueryCache('course-job-fee:')
-  invalidateQueryCache('course-own-fees:')
-  invalidateQueryCache('course-commission:')
-  invalidateQueryCache('agenda')
+  invalidateDomainCache(
+    `course-detail:${props.selected}`,
+    'course-list:',
+    'course-job-fee:',
+    'course-own-fees:',
+    'course-commission:',
+    'agenda',
+    'orders:',
+    'dashboard',
+  )
+  emit('refresh')
   void inspect(true)
 }
 
 function onAdminSaved() {
-  invalidateQueryCache('course-')
-  invalidateQueryCache('course-job-fee:')
-  invalidateQueryCache('course-own-fees:')
-  invalidateQueryCache('course-commission:')
-  invalidateQueryCache('agenda')
+  invalidateDomainCache(
+    'course-',
+    'course-job-fee:',
+    'course-own-fees:',
+    'course-commission:',
+    'agenda',
+    'orders:',
+    'dashboard',
+  )
   emit('refresh')
 }
 

@@ -15,7 +15,8 @@ import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
-import AgendaInvites from './AgendaInvites.vue'
+import Dialog from '~/components/ui/Dialog.vue'
+const AgendaInvites = defineAsyncComponent(() => import('./AgendaInvites.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
@@ -109,6 +110,14 @@ const bulkUnpublishable = computed(() =>
 )
 const bulkArchivable = computed(() => selectedRows.value.filter((row) => !row.archived_at))
 const bulkRecoverable = computed(() => selectedRows.value.filter((row) => Boolean(row.archived_at)))
+const confirmBulkAction = ref<'archive' | 'unpublish' | null>(null)
+const confirmBulkTargets = computed(() =>
+  confirmBulkAction.value === 'unpublish'
+    ? bulkUnpublishable.value
+    : confirmBulkAction.value === 'archive'
+      ? bulkArchivable.value
+      : [],
+)
 watch(filteredItems, (visible) => {
   const valid = new Set(visible.map((row) => row.id))
   const pruned = selectedIds.value.filter((id) => valid.has(id))
@@ -387,7 +396,7 @@ function replay() {
               variant="outline"
               shape="pill"
               :disabled="!bulkUnpublishable.length"
-              @click="runBulk('unpublish')"
+              @click="confirmBulkAction = 'unpublish'"
             >
               Zurücknehmen ({{ bulkUnpublishable.length }})
             </Button>
@@ -396,7 +405,7 @@ function replay() {
               variant="outline"
               shape="pill"
               :disabled="!bulkArchivable.length"
-              @click="runBulk('archive')"
+              @click="confirmBulkAction = 'archive'"
             >
               Archivieren ({{ bulkArchivable.length }})
             </Button>
@@ -469,6 +478,56 @@ function replay() {
         >
       </template>
     </fieldset>
+    <Dialog
+      v-if="confirmBulkAction"
+      :open="!!confirmBulkAction"
+      :title="
+        confirmBulkAction === 'unpublish' ? 'Veröffentlichung zurücknehmen' : 'Veranstaltungen archivieren'
+      "
+      :description="`${confirmBulkTargets.length} ausgewählte Veranstaltung(en).`"
+      @update:open="!$event && (confirmBulkAction = null)"
+    >
+      <div class="grid gap-3 text-sm">
+        <p>
+          {{
+            confirmBulkAction === 'unpublish'
+              ? `Möchtest du die Veröffentlichung für ${confirmBulkTargets.length} Veranstaltung(en) zurücknehmen?`
+              : `Möchtest du ${confirmBulkTargets.length} Veranstaltung(en) archivieren?`
+          }}
+        </p>
+        <ul
+          class="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-hairline/70 bg-surface-muted/40 p-2.5 text-xs"
+        >
+          <li v-for="row in confirmBulkTargets.slice(0, 8)" :key="row.id" class="truncate">
+            {{ row.title }}
+          </li>
+          <li v-if="confirmBulkTargets.length > 8" class="text-muted-foreground">
+            + {{ confirmBulkTargets.length - 8 }} weitere
+          </li>
+        </ul>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulkAction = null">
+            Abbrechen
+          </Button>
+          <Button
+            :variant="confirmBulkAction === 'archive' ? 'destructive' : 'default'"
+            shape="pill"
+            :disabled="busy || !confirmBulkTargets.length"
+            @click="
+              () => {
+                const action = confirmBulkAction
+                confirmBulkAction = null
+                if (action) void runBulk(action)
+              }
+            "
+          >
+            {{ confirmBulkAction === 'unpublish' ? 'Zurücknehmen bestätigen' : 'Archivieren bestätigen' }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
     <PermanentDeletionDialog
       v-if="deleteTarget && deletionCtx"
       :open="!!deleteTarget"

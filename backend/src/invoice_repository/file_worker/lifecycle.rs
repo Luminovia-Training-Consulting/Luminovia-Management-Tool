@@ -10,6 +10,7 @@ pub(super) struct Target {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct LeaseTarget {
     p_document_id: String,
     p_version_id: String,

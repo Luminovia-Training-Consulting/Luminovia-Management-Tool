@@ -30,6 +30,30 @@ function mark(row: AttendanceRow, change: RegisterEdit) {
     'Anwesenheit gespeichert.',
   )
 }
+function markAllPresent(rows: AttendanceRow[]) {
+  if (!rows.length) return
+  void save(async (ctx, data) => {
+    let saved = 0
+    let failed = 0
+    for (const row of rows) {
+      if (ctx.signal.aborted) return
+      try {
+        await markRegister(ctx, props.room, id.value, data, row, {
+          status: 'present',
+          arrival: '',
+          departure: '',
+          note: row.note,
+          reason: '',
+        })
+        saved++
+      } catch {
+        failed++
+      }
+    }
+    if (saved === 0 && failed > 0) throw new Error('bulk_failed')
+    if (failed > 0) throw new Error('bulk_partial')
+  }, `${rows.length} offene Teilnehmende als anwesend markiert.`)
+}
 function download(format: 'pdf' | 'csv') {
   void transfer((ctx, data) =>
     downloadCourseDocument({
@@ -78,7 +102,13 @@ function evidence(key: string) {
     <template v-if="id">
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
       <AsyncState v-if="!value" :state="status" @retry="reload" />
-      <CourseRoster v-else :data="value" :disabled="busy || !!warning || !room.writable" @save="mark" />
+      <CourseRoster
+        v-else
+        :data="value"
+        :disabled="busy || !!warning || !room.writable"
+        @save="mark"
+        @bulk-mark-present="markAllPresent"
+      />
       <Disclosure v-if="value?.evidence.length" label="Nachweise">
         <div v-for="entry in value.evidence" :key="entry.id" class="grid min-w-0 gap-2 pt-2 wrap-anywhere">
           <p>{{ entry.name }} · {{ courseTime(entry.attached_at, value.time_zone) }}</p>

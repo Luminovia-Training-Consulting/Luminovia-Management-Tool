@@ -12,6 +12,7 @@ import Checkbox from '~/components/ui/Checkbox.vue'
 import DataTable from '~/components/ui/DataTable.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
+import { downloadDatevCsv } from '~/lib/finance-csv'
 import { financeCurrencies, invoiceDate, money } from '~/lib/finance'
 import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
 import {
@@ -37,7 +38,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   load: []
-  export: [filter: SettlementJournalFilter, file: SettlementJournalFile]
+  export: [filter: SettlementJournalFilter, file: SettlementJournalFile, itemKeys: string[], search: string]
 }>()
 
 const kindLabels: Record<SettlementJournal['items'][number]['kind'], string> = {
@@ -157,7 +158,30 @@ function clearSelection() {
 }
 
 function emitExport(file: SettlementJournalFile) {
-  emit('export', { ...filters }, file)
+  emit('export', { ...filters }, file, selectedItems.value.map(itemKey), search.value.trim())
+}
+
+function exportDatev() {
+  const targets = selectedItems.value.length ? selectedItems.value : filteredItems.value
+  if (!targets.length) return
+  downloadDatevCsv(
+    `luminovia-abrechnungsjournal-datev-${from.value}-${to.value}.csv`,
+    targets.map((item) => ({
+      amount: item.amount,
+      debitCredit: item.reverses_id ? 'H' : 'S',
+      currency: item.currency,
+      documentDate: item.effective_on,
+      reference: item.reference,
+      bookingText: `${kindLabels[item.kind]} ${item.reference}`.trim(),
+      account: item.kind === 'expense_reimbursement' ? '4660' : '8400',
+      contraAccount: item.kind === 'customer_credit' || item.kind === 'customer_refund' ? '10000' : '70000',
+    })),
+    {
+      periodStart: from.value,
+      periodEnd: to.value,
+      description: 'Abrechnungsjournal',
+    },
+  )
 }
 </script>
 
@@ -174,10 +198,17 @@ function emitExport(file: SettlementJournalFile) {
       <div class="flex flex-wrap items-center gap-2">
         <ExportButton
           format="csv"
-          :disabled="!report || !scopedReport?.items.length || loading"
+          :disabled="!report || !filteredItems.length || loading"
           @click="emitExport('csv')"
         >
-          CSV exportieren
+          {{ selectedItems.length ? `CSV exportieren (${selectedItems.length})` : 'CSV exportieren' }}
+        </ExportButton>
+        <ExportButton
+          format="csv"
+          :disabled="!report || !filteredItems.length || loading"
+          @click="exportDatev"
+        >
+          {{ selectedItems.length ? `DATEV CSV (${selectedItems.length})` : 'DATEV CSV' }}
         </ExportButton>
         <ExportButton
           format="csv"
@@ -188,10 +219,10 @@ function emitExport(file: SettlementJournalFile) {
         </ExportButton>
         <ExportButton
           format="json"
-          :disabled="!report || !scopedReport?.items.length || loading"
+          :disabled="!report || !filteredItems.length || loading"
           @click="emitExport('json')"
         >
-          JSON exportieren
+          {{ selectedItems.length ? `JSON exportieren (${selectedItems.length})` : 'JSON exportieren' }}
         </ExportButton>
       </div>
     </header>

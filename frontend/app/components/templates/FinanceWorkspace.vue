@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { ReceiptText } from 'lucide-vue-next'
+import { Printer, ReceiptText } from 'lucide-vue-next'
 import { z } from 'zod'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceWorkspaceHeader from '~/components/molecules/FinanceWorkspaceHeader.vue'
@@ -29,13 +30,16 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { saveBlob } from '~/lib/document-download'
 import { financeCurrencies, financeError, money, type FinanceError, type FinanceInvoice } from '~/lib/finance'
-import { paymentRequest, recordPayment, requestKey, reviewInvoice } from '~/lib/finance-actions'
+import { paymentRequest, recordPayment, requestKey, reviewInvoice, saveLabels } from '~/lib/finance-actions'
+import { downloadDatevCsv } from '~/lib/finance-csv'
 import { journalDownload, readJournal } from '~/lib/finance-journal'
+import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
 import { sessionRequest } from '~/lib/order-request'
 import { scopedRpc, type ScopedRpc } from '~/lib/scoped-rpc'
-import type {
-  SettlementJournalFile,
-  SettlementJournalFilter,
+import {
+  filterSettlementJournal,
+  type SettlementJournalFile,
+  type SettlementJournalFilter,
 } from '../../../shared/finance/settlement-journal'
 import {
   settlementJournalPeriodSchema,
@@ -177,16 +181,61 @@ async function loadJournal() {
   }
 }
 
-function selectTab(next: 'overview' | 'timesheets' | 'journal') {
+const tablistRef = ref<HTMLElement>()
+type FinanceTabId = 'overview' | 'timesheets' | 'journal'
+const tabOrder = computed<FinanceTabId[]>(() =>
+  canViewSettlementJournal.value ? ['overview', 'timesheets', 'journal'] : ['overview', 'timesheets'],
+)
+
+function selectTab(next: FinanceTabId, focus = false) {
   activeTab.value = next
   if (next === 'journal' && !journalReport.value && !journalLoading.value) {
     void loadJournal()
   }
+  if (focus) {
+    tablistRef.value?.querySelector<HTMLElement>(`#finance-tab-${next}`)?.focus()
+  }
+}
+
+function onTabKeydown(event: KeyboardEvent) {
+  const order = tabOrder.value
+  const index = order.indexOf(activeTab.value)
+  if (index < 0) return
+  let nextIndex = index
+  if (event.key === 'ArrowRight') nextIndex = (index + 1) % order.length
+  else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + order.length) % order.length
+  else if (event.key === 'Home') nextIndex = 0
+  else if (event.key === 'End') nextIndex = order.length - 1
+  else return
+  event.preventDefault()
+  selectTab(order[nextIndex]!, true)
+}
+
+function exportInvoicesDatev() {
+  if (!invoices.value.length) return
+  downloadDatevCsv(
+    `luminovia-rechnungen-datev-${todayIso}.csv`,
+    invoices.value.map((inv) => ({
+      amount: inv.total_amount.toFixed(2),
+      debitCredit: mode.value === 'personal' ? 'S' : 'H',
+      currency: inv.currency,
+      documentDate: inv.issued_on,
+      reference: inv.number,
+      bookingText: `${inv.number} ${inv.user_name}`.trim(),
+      account: mode.value === 'personal' ? '8400' : '4900',
+      contraAccount: mode.value === 'personal' ? '10000' : '70000',
+    })),
+    { description: 'Luminovia Rechnungen' },
+  )
+}
+
+function printSummary() {
+  window.print()
 }
 
 async function handleBulkInvoiceReview(
   targets: FinanceInvoice[],
-  nextStatus: 'approved' | 'rejected',
+  nextStatus: 'approved' | 'rejected' | 'cancelled',
   note: string,
 ) {
   if (!portal || !session.value || mode.value !== 'staff' || !targets.length || bulkBusy.value) return
@@ -219,11 +268,51 @@ async function handleBulkInvoiceReview(
       bulkMessage.value =
         nextStatus === 'approved'
           ? `${okCount} Rechnung(en) freigegeben.`
-          : `${okCount} Rechnung(en) abgelehnt.`
+          : nextStatus === 'cancelled'
+            ? `${okCount} Rechnung(en) storniert.`
+            : `${okCount} Rechnung(en) abgelehnt.`
     }
     if (failedNumbers.length) {
       bulkError.value = `Nicht aktualisiert: ${failedNumbers.join(', ')}.`
     }
+    await refresh(mode.value)
+  } finally {
+    if (bulkController === ctrl) {
+      bulkController = undefined
+      if (!ctrl.signal.aborted) bulkBusy.value = false
+    }
+  }
+}
+
+async function handleBulkInvoiceLabels(targets: FinanceInvoice[], labelsText: string) {
+  if (!portal || !session.value || mode.value !== 'staff' || !targets.length || bulkBusy.value) return
+  bulkController?.abort()
+  const ctrl = new AbortController()
+  bulkController = ctrl
+  bulkBusy.value = true
+  bulkMessage.value = ''
+  bulkError.value = ''
+  const ctx = {
+    client: portal,
+    session: session.value,
+    permissions: permissions.value,
+    signal: ctrl.signal,
+  }
+  let okCount = 0
+  const failedNumbers: string[] = []
+  try {
+    for (const invoice of targets) {
+      if (ctrl.signal.aborted) return
+      try {
+        await saveLabels(ctx, mode.value, invoice, labelsText)
+        okCount++
+      } catch {
+        failedNumbers.push(invoice.number)
+      }
+    }
+    if (ctrl.signal.aborted) return
+    if (okCount > 0) bulkMessage.value = `Schlagwörter für ${okCount} Rechnung(en) gespeichert.`
+    if (failedNumbers.length) bulkError.value = `Nicht aktualisiert: ${failedNumbers.join(', ')}.`
     await refresh(mode.value)
   } finally {
     if (bulkController === ctrl) {
@@ -252,9 +341,10 @@ async function handleBulkInvoicePay(targets: FinanceInvoice[], paidAt: string, r
   try {
     for (const invoice of targets) {
       if (ctrl.signal.aborted) return
-      const openCents = Math.round(invoice.total_amount * 100) - Math.round(invoice.paid_amount * 100)
-      if (openCents <= 0) continue
-      const amount = (openCents / 100).toFixed(2)
+      const openCents =
+        accountingCents(invoice.total_amount.toFixed(2)) - accountingCents(invoice.paid_amount.toFixed(2))
+      if (openCents <= 0n) continue
+      const amount = accountingAmount(openCents)
       try {
         const attempt = requestKey(paymentRequest(invoice, amount, paidAt, reference), undefined)
         await recordPayment(ctx, invoice, amount, paidAt, reference, attempt)
@@ -275,9 +365,78 @@ async function handleBulkInvoicePay(targets: FinanceInvoice[], paidAt: string, r
   }
 }
 
-function exportJournal(filter: SettlementJournalFilter, file: SettlementJournalFile) {
+const journalKindLabels: Record<SettlementJournal['items'][number]['kind'], string> = {
+  customer_credit: 'Kundengutschrift',
+  customer_refund: 'Kundenerstattung',
+  lecturer_repayment: 'Honorarrückzahlung',
+  expense_reimbursement: 'Auslagenerstattung',
+}
+
+function journalItemKey(item: SettlementJournal['items'][number]) {
+  return `${item.kind}:${item.id}:${item.reverses_id ?? 'orig'}`
+}
+
+function exportJournal(
+  filter: SettlementJournalFilter,
+  file: SettlementJournalFile,
+  itemKeys: string[] = [],
+  searchQuery = '',
+) {
   if (!journalReport.value) return
-  const { name, blob } = journalDownload(journalReport.value, filter, file)
+  let scoped = filterSettlementJournal(journalReport.value, filter)
+  const trimmedSearch = searchQuery.trim().toLocaleLowerCase('de')
+  const keySet = new Set(itemKeys)
+  if (keySet.size > 0 || trimmedSearch) {
+    const items = scoped.items.filter((item) => {
+      if (keySet.size > 0) return keySet.has(journalItemKey(item))
+      const haystack = [
+        journalKindLabels[item.kind],
+        item.reference,
+        item.currency,
+        item.amount,
+        item.effective_on,
+        item.id,
+        item.reverses_id ? 'storniert' : 'erfasst',
+      ]
+        .join(' ')
+        .toLocaleLowerCase('de')
+      return haystack.includes(trimmedSearch)
+    })
+    const grouped = new Map<
+      string,
+      {
+        kind: SettlementJournal['items'][number]['kind']
+        currency: SettlementJournal['items'][number]['currency']
+        recorded: bigint
+        reversed: bigint
+      }
+    >()
+    for (const item of items) {
+      const bucketKey = `${item.kind}:${item.currency}`
+      const entry = grouped.get(bucketKey) ?? {
+        kind: item.kind,
+        currency: item.currency,
+        recorded: 0n,
+        reversed: 0n,
+      }
+      const cents = accountingCents(item.amount)
+      if (item.reverses_id) entry.reversed += cents
+      else entry.recorded += cents
+      grouped.set(bucketKey, entry)
+    }
+    const totals = [...grouped.values()].map((entry) => {
+      const net = entry.recorded - entry.reversed
+      return {
+        kind: entry.kind,
+        currency: entry.currency,
+        recorded: accountingAmount(entry.recorded),
+        reversed: accountingAmount(entry.reversed),
+        net: net < 0n ? `-${accountingAmount(-net)}` : accountingAmount(net),
+      }
+    })
+    scoped = { ...scoped, items, totals }
+  }
+  const { name, blob } = journalDownload(scoped, { kind: '', currency: '', posting: '' }, file)
   saveBlob(blob, name)
 }
 
@@ -404,55 +563,66 @@ onScopeDispose(() => {
         @retry="reconciling && openReconciliation(reconciling)"
       />
     </PanelDrawer>
-    <div
-      class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-hairline bg-surface-muted/80 p-1.5"
-      role="tablist"
-      aria-label="Finanzansicht"
-    >
-      <Button
-        id="finance-tab-overview"
-        type="button"
-        role="tab"
-        size="sm"
-        shape="pill"
-        :variant="activeTab === 'overview' ? 'default' : 'ghost'"
-        :aria-selected="activeTab === 'overview'"
-        aria-controls="finance-panel-overview"
-        @click="selectTab('overview')"
-        @keydown.right.prevent="selectTab('timesheets')"
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div
+        ref="tablistRef"
+        class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-hairline bg-surface-muted/80 p-1.5"
+        role="tablist"
+        aria-label="Finanzansicht"
+        @keydown="onTabKeydown"
       >
-        Übersicht & Rechnungen
-      </Button>
-      <Button
-        id="finance-tab-timesheets"
-        type="button"
-        role="tab"
-        size="sm"
-        shape="pill"
-        :variant="activeTab === 'timesheets' ? 'default' : 'ghost'"
-        :aria-selected="activeTab === 'timesheets'"
-        aria-controls="finance-panel-timesheets"
-        @click="selectTab('timesheets')"
-        @keydown.left.prevent="selectTab('overview')"
-        @keydown.right.prevent="canViewSettlementJournal ? selectTab('journal') : selectTab('overview')"
-      >
-        Stundennachweise
-      </Button>
-      <Button
-        v-if="canViewSettlementJournal"
-        id="finance-tab-journal"
-        type="button"
-        role="tab"
-        size="sm"
-        shape="pill"
-        :variant="activeTab === 'journal' ? 'default' : 'ghost'"
-        :aria-selected="activeTab === 'journal'"
-        aria-controls="finance-panel-journal"
-        @click="selectTab('journal')"
-        @keydown.left.prevent="selectTab('timesheets')"
-      >
-        Abrechnungsjournal
-      </Button>
+        <Button
+          id="finance-tab-overview"
+          type="button"
+          role="tab"
+          size="sm"
+          shape="pill"
+          :tabindex="activeTab === 'overview' ? 0 : -1"
+          :variant="activeTab === 'overview' ? 'default' : 'ghost'"
+          :aria-selected="activeTab === 'overview'"
+          aria-controls="finance-panel-overview"
+          @click="selectTab('overview')"
+        >
+          Übersicht & Rechnungen
+        </Button>
+        <Button
+          id="finance-tab-timesheets"
+          type="button"
+          role="tab"
+          size="sm"
+          shape="pill"
+          :tabindex="activeTab === 'timesheets' ? 0 : -1"
+          :variant="activeTab === 'timesheets' ? 'default' : 'ghost'"
+          :aria-selected="activeTab === 'timesheets'"
+          aria-controls="finance-panel-timesheets"
+          @click="selectTab('timesheets')"
+        >
+          Stundennachweise
+        </Button>
+        <Button
+          v-if="canViewSettlementJournal"
+          id="finance-tab-journal"
+          type="button"
+          role="tab"
+          size="sm"
+          shape="pill"
+          :tabindex="activeTab === 'journal' ? 0 : -1"
+          :variant="activeTab === 'journal' ? 'default' : 'ghost'"
+          :aria-selected="activeTab === 'journal'"
+          aria-controls="finance-panel-journal"
+          @click="selectTab('journal')"
+        >
+          Abrechnungsjournal
+        </Button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 print:hidden">
+        <ExportButton format="csv" :disabled="!invoices.length" @click="exportInvoicesDatev">
+          DATEV CSV
+        </ExportButton>
+        <Button type="button" variant="outline" size="sm" shape="pill" @click="printSummary">
+          <Printer aria-hidden="true" />Drucken
+        </Button>
+      </div>
     </div>
     <div
       v-if="activeTab === 'overview'"
@@ -571,6 +741,7 @@ onScopeDispose(() => {
         @load-more="loadHistory(true)"
         @bulk-review="handleBulkInvoiceReview"
         @bulk-pay="handleBulkInvoicePay"
+        @bulk-labels="handleBulkInvoiceLabels"
       />
     </div>
     <div

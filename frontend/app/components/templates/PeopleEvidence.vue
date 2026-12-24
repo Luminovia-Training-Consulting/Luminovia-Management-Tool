@@ -36,6 +36,7 @@ const props = defineProps<{
   person: Person
   hideHeading?: boolean
   hideDocuments?: boolean
+  reloadKey?: number
 }>()
 const emit = defineEmits<{ loaded: [details: PersonDetails] }>()
 const config = useRuntimeConfig().public
@@ -116,7 +117,7 @@ async function refresh(kind: Kind) {
 }
 
 watch(
-  [() => props.ctx, () => props.person, retry],
+  [() => props.ctx, () => props.person, retry, () => props.reloadKey],
   async (_, __, cleanup) => {
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())

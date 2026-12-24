@@ -16,7 +16,7 @@ import {
 } from '../../shared/settings/personal-schema'
 import { dashboardNextCoursePreparationSchema } from './course-readiness'
 import { financeCurrencies } from './finance'
-import { invalidateQueryCacheForUser, scopedCacheKey, swrRead } from './query-cache'
+import { invalidateDomainCache, scopedCacheKey, swrRead } from './query-cache'
 import { type ScopedRpc } from './scoped-rpc'
 
 export type Dashboard = z.infer<typeof jobDashboardSchema>
@@ -80,6 +80,7 @@ export function displayedPanels(scope: DashboardScope, layout: DashboardPreferen
 
 // The same route has distinct server projections for teachers, managers and company users.
 // Counts cover the full authorised set even if there are no suggestions or just five dates.
+// Optional actor keeps standalone direct callers (and dashboard.test.ts) cached; useScopedRead callers omit actor.
 export async function readDashboard(
   rpc: ScopedRpc,
   scope: DashboardScope,
@@ -122,37 +123,20 @@ export function missingFees(value: Dashboard | undefined) {
     ...new Set(value?.next_assignments.filter((s) => s.accepted_fee === undefined).map((s) => s.job.id)),
   ].sort()
 }
-export async function readFees(
-  rpc: ScopedRpc,
-  actor: string,
-  ids: string[],
-  onBackgroundUpdate?: (
-    value: Map<string, NonNullable<Dashboard['next_assignments'][number]['accepted_fee']>>,
-  ) => void,
-) {
+export async function readFees(rpc: ScopedRpc, actor: string, ids: string[]) {
   if (!ids.length)
     return new Map<string, NonNullable<Dashboard['next_assignments'][number]['accepted_fee']>>()
   const validActor = z.uuid().parse(actor)
   const valid = z.array(z.uuid()).max(5).parse(ids)
-  const key = scopedCacheKey(validActor, `dashboard:my_assignment_fees:${[...valid].sort().join(',')}`)
-  return swrRead(
-    key,
-    DASHBOARD_SWR_TTL_MS,
-    async () => {
-      const lookup = new Map<string, NonNullable<Dashboard['next_assignments'][number]['accepted_fee']>>()
-      const seen = new Set<string>()
-      for (const row of fees.parse(
-        await rpc('my_assignment_fees', { p_actor: validActor, p_job_ids: valid }),
-      )) {
-        if (!valid.includes(row.job_id) || seen.has(row.job_id)) throw new Error('fee_scope')
-        seen.add(row.job_id)
-        if (row.total_amount !== null)
-          lookup.set(row.job_id, { total_amount: row.total_amount, currency: row.currency })
-      }
-      return lookup
-    },
-    onBackgroundUpdate,
-  )
+  const lookup = new Map<string, NonNullable<Dashboard['next_assignments'][number]['accepted_fee']>>()
+  const seen = new Set<string>()
+  for (const row of fees.parse(await rpc('my_assignment_fees', { p_actor: validActor, p_job_ids: valid }))) {
+    if (!valid.includes(row.job_id) || seen.has(row.job_id)) throw new Error('fee_scope')
+    seen.add(row.job_id)
+    if (row.total_amount !== null)
+      lookup.set(row.job_id, { total_amount: row.total_amount, currency: row.currency })
+  }
+  return lookup
 }
 export function assignmentPreview(value: Dashboard, supplemental?: Awaited<ReturnType<typeof readFees>>) {
   return value.next_assignments.map(({ id, job, starts_at, ends_at, accepted_fee }) => ({
@@ -163,20 +147,11 @@ export function assignmentPreview(value: Dashboard, supplemental?: Awaited<Retur
     fee: accepted_fee === undefined ? supplemental?.get(job.id) : accepted_fee,
   }))
 }
-export async function readNextStep(
-  rpc: ScopedRpc,
-  id: string,
-  actor?: string,
-  onBackgroundUpdate?: (value: DashboardStep) => void,
-) {
+export async function readNextStep(rpc: ScopedRpc, id: string) {
   const validId = z.uuid().parse(id)
-  const load = async () =>
-    dashboardNextCoursePreparationSchema.parse(
-      await rpc('dashboard_next_course_preparation', { p_job_id: validId }),
-    )
-  if (!actor) return load()
-  const key = scopedCacheKey(actor, `dashboard:next_course_preparation:${validId}`)
-  return swrRead(key, DASHBOARD_SWR_TTL_MS, load, onBackgroundUpdate)
+  return dashboardNextCoursePreparationSchema.parse(
+    await rpc('dashboard_next_course_preparation', { p_job_id: validId }),
+  )
 }
 export async function readTeachingDay(rpc: ScopedRpc) {
   return teachingDaySchema.parse(await rpc('teaching_day', {}))
@@ -214,9 +189,6 @@ export function invalidateDashboardCache(
   actor: string,
   target: 'summary' | 'fees' | 'next' | 'teaching-day',
 ): void {
-  if (!actor) return
-  if (target === 'summary') invalidateQueryCacheForUser(actor, 'dashboard:job_dashboard:')
-  else if (target === 'fees') invalidateQueryCacheForUser(actor, 'dashboard:my_assignment_fees:')
-  else if (target === 'next') invalidateQueryCacheForUser(actor, 'dashboard:next_course_preparation:')
-  else invalidateQueryCacheForUser(actor, 'sr:dashboard:teaching-day:')
+  if (!actor || !target) return
+  invalidateDomainCache('dashboard')
 }

@@ -107,6 +107,16 @@ function exportJson() {
   )
 }
 
+const hasActiveFilters = computed(
+  () => Boolean(search.value.trim()) || statusFilter.value !== 'all' || sort.value !== 'date_desc',
+)
+
+function resetFilters() {
+  search.value = ''
+  statusFilter.value = 'all'
+  sort.value = 'date_desc'
+}
+
 function review(course: OwnReview, change: ReviewChange) {
   void save(
     async (ctx, rows) => {
@@ -159,26 +169,39 @@ function review(course: OwnReview, change: ReviewChange) {
             <option value="rating_desc">Bewertung: Höchste zuerst</option>
           </Select>
         </div>
-        <div class="flex flex-wrap gap-1.5" role="group" aria-label="Bewertungsstatus">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-1.5" role="group" aria-label="Bewertungsstatus">
+            <Button
+              v-for="pill in filterPills"
+              :key="pill.value"
+              type="button"
+              size="sm"
+              shape="pill"
+              :variant="statusFilter === pill.value ? 'default' : 'outline'"
+              :aria-pressed="statusFilter === pill.value"
+              @click="statusFilter = pill.value"
+            >
+              {{ pill.label }}
+            </Button>
+          </div>
           <Button
-            v-for="pill in filterPills"
-            :key="pill.value"
+            v-if="hasActiveFilters"
             type="button"
             size="sm"
+            variant="ghost"
             shape="pill"
-            :variant="statusFilter === pill.value ? 'default' : 'outline'"
-            :aria-pressed="statusFilter === pill.value"
-            @click="statusFilter = pill.value"
+            @click="resetFilters"
           >
-            {{ pill.label }}
+            Filter zurücksetzen
           </Button>
         </div>
       </Card>
-      <AsyncState
-        v-if="!filteredRows.length"
-        state="empty"
-        message="Keine Kurse entsprechen den aktuellen Filtern."
-      />
+      <div v-if="!filteredRows.length" class="grid justify-items-center gap-2">
+        <AsyncState state="empty" message="Keine Kurse entsprechen den aktuellen Filtern." />
+        <Button type="button" size="sm" variant="outline" shape="pill" @click="resetFilters">
+          Filter zurücksetzen
+        </Button>
+      </div>
       <div v-else class="grid gap-4 lg:grid-cols-2">
         <CourseRating
           v-for="row in filteredRows"

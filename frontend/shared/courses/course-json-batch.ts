@@ -204,6 +204,37 @@ async function batchRequestId(
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-${variant}${hash.slice(17, 20)}-${hash.slice(20, 32)}`
 }
 
+const courseJsonBundleFormats = new Set([
+  'luminovia-course-runs-bundle-v1',
+  'luminovia-course-templates-bundle-v1',
+])
+
+function tryUnwrapCourseJsonBundle(text: string): unknown[] | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    !('format' in parsed) ||
+    typeof parsed.format !== 'string' ||
+    !courseJsonBundleFormats.has(parsed.format) ||
+    !('items' in parsed) ||
+    !Array.isArray(parsed.items)
+  ) {
+    return null
+  }
+  return parsed.items
+}
+
+function serializeBundleItem(item: unknown, index: number): File {
+  const serialized = JSON.stringify(item)
+  return new File([serialized ?? ''], `bundle-item-${index + 1}.json`, { type: 'application/json' })
+}
+
 /** Read and verify every file before exposing any selections for import. */
 export async function readCourseJsonBatch(
   files: readonly File[],
@@ -259,15 +290,50 @@ export async function readCourseJsonBatch(
     }
   }
 
+  async function reviewBundle(name: string, items: unknown[]) {
+    if (items.length > maxCourseJsonBatchFiles || courseCount + items.length > maxCourseJsonBatchFiles) {
+      throw new CourseJsonBatchLimitError('course_json_batch_file_count')
+    }
+    if (!items.length) {
+      entries.push({
+        key: String(entries.length),
+        name,
+        status: 'invalid',
+        error: new Error('course_json_archive_empty'),
+      })
+      return
+    }
+    for (const [index, item] of items.entries()) {
+      signal?.throwIfAborted()
+      const itemFile = serializeBundleItem(item, index)
+      await review(`${name} #${index + 1}`, () => readCourseJsonPackage(itemFile))
+    }
+  }
+
   for (const file of files) {
     signal?.throwIfAborted()
     if (/\.zip$/i.test(file.name)) {
       hasArchive = true
-      for await (const { name, bytes } of archiveJsonEntries(file, reserveBytes, signal))
-        await review(name, () => readArchivedCourseJsonPackage(bytes))
+      const decoder = new TextDecoder()
+      for await (const { name, bytes } of archiveJsonEntries(file, reserveBytes, signal)) {
+        const bundleItems = tryUnwrapCourseJsonBundle(decoder.decode(bytes))
+        if (bundleItems) {
+          await reviewBundle(name, bundleItems)
+        } else {
+          await review(name, () => readArchivedCourseJsonPackage(bytes))
+        }
+      }
     } else {
       reserveBytes(file.size)
-      await review(file.name, () => readCourseJsonPackage(file))
+      const bundleItems =
+        file.size > 0 && file.size <= maximumCourseJsonPackageBytes
+          ? tryUnwrapCourseJsonBundle(await file.text().catch(() => ''))
+          : null
+      if (bundleItems) {
+        await reviewBundle(file.name, bundleItems)
+      } else {
+        await review(file.name, () => readCourseJsonPackage(file))
+      }
     }
   }
   signal?.throwIfAborted()

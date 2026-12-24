@@ -308,6 +308,22 @@ async function openPreview(item: SupportTicket['attachments'][number]) {
       const text = (await blob.text()).slice(0, 100_000)
       preview.value = { id: match.id, name: match.name, kind: 'text', text }
     } else if (lower.endsWith('.pdf')) {
+      const header = new Uint8Array(await blob.slice(0, 5).arrayBuffer())
+      const isPdf =
+        header.length === 5 &&
+        header[0] === 0x25 &&
+        header[1] === 0x50 &&
+        header[2] === 0x44 &&
+        header[3] === 0x46 &&
+        header[4] === 0x2d
+      if (!isPdf) {
+        message.value = 'PDF-Vorschau nicht verfügbar (ungültiges Dateiformat). Bitte herunterladen.'
+        return
+      }
+      if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
+        message.value = 'PDF-Vorschau wird von diesem Browser nicht unterstützt. Bitte herunterladen.'
+        return
+      }
       const pdfBlob = new Blob([blob], { type: 'application/pdf' })
       preview.value = {
         id: match.id,
@@ -320,7 +336,15 @@ async function openPreview(item: SupportTicket['attachments'][number]) {
         ? 'image/png'
         : lower.endsWith('.webp')
           ? 'image/webp'
-          : 'image/jpeg'
+          : lower.endsWith('.jpg') || lower.endsWith('.jpeg')
+            ? 'image/jpeg'
+            : lower.endsWith('.gif')
+              ? 'image/gif'
+              : null
+      if (!mime) {
+        message.value = 'Für dieses Dateiformat ist keine Vorschau verfügbar. Bitte herunterladen.'
+        return
+      }
       const imageBlob = new Blob([blob], { type: mime })
       preview.value = {
         id: match.id,

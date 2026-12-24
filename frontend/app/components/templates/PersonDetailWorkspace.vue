@@ -82,6 +82,7 @@ const canDeleteAccount = ref(false)
 const deleteDialogOpen = ref(false)
 const profileDialogOpen = ref(false)
 const profileBusy = ref(false)
+const evidenceReloadKey = ref(0)
 const ratingOpen = ref(false)
 const ratingLoaded = ref(false)
 const ratingLoading = ref(false)
@@ -400,6 +401,7 @@ function onProfileDialogToggle(open: boolean) {
 
 async function onProfileSaved() {
   profileDialogOpen.value = false
+  evidenceReloadKey.value++
   const active = ctx.value
   const targetId = user.value
   if (!active || !targetId || !client || active.signal.aborted) return
@@ -464,7 +466,14 @@ function onAccountDeleted() {
       silent-denied
     />
     <Card accent="mint" class="overflow-hidden rounded-2xl p-0">
-      <PeopleEvidence :ctx="ctx" :person="person" hide-heading hide-documents @loaded="onLoaded" />
+      <PeopleEvidence
+        :ctx="ctx"
+        :person="person"
+        :reload-key="evidenceReloadKey"
+        hide-heading
+        hide-documents
+        @loaded="onLoaded"
+      />
     </Card>
     <div v-if="loadedDetails && !accountPerson" class="grid min-w-0 gap-4 md:grid-cols-2">
       <Card accent="mint" class="grid min-w-0 content-start gap-3 rounded-2xl p-5">
@@ -522,7 +531,7 @@ function onAccountDeleted() {
       <div class="border-b border-hairline px-5 py-4">
         <h3 class="font-display font-semibold">Dokumente &amp; Qualifikationsnachweise</h3>
       </div>
-      <PeopleEvidence :ctx="ctx" :person="accountPerson" hide-heading />
+      <PeopleEvidence :ctx="ctx" :person="accountPerson" :reload-key="evidenceReloadKey" hide-heading />
     </Card>
     <Disclosure
       v-if="canShowRating"

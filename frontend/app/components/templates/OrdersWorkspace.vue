@@ -45,6 +45,8 @@ import { useOrdersWorkspace } from '~/composables/useOrdersWorkspace'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
+import { calendarFile } from '../../../shared/calendar/ical'
 import {
   jobCustomer,
   jobError,
@@ -62,7 +64,7 @@ import {
   type JobSubstitution,
 } from '~/lib/job-substitutions'
 import { sessionRequest } from '~/lib/order-request'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidateDomainCache } from '~/lib/query-cache'
 
 const candidateListSchema = z.array(z.object({ id: z.uuid(), display_name: z.string() })).max(50)
 const respondResultSchema = z.object({ status: z.string(), claim_id: z.uuid().optional() })
@@ -95,11 +97,14 @@ const substitutionActingId = ref('')
 const substitutionNotice = ref('')
 const substitutionError = ref('')
 const csvBusy = ref(false)
+const csvNotice = ref('')
+const icsBusy = ref(false)
 const substitutionRequestKeys = new Map<string, string>()
 let substitutionsController: AbortController | undefined
 let substitutionActionController: AbortController | undefined
 let candidateController: AbortController | undefined
 let csvController: AbortController | undefined
+let icsController: AbortController | undefined
 
 const acceptTarget = shallowRef<JobSubstitution>()
 const acceptTerms = ref(false)
@@ -120,6 +125,7 @@ onScopeDispose(() => {
   substitutionActionController?.abort()
   candidateController?.abort()
   csvController?.abort()
+  icsController?.abort()
   if (proposeSearchTimer) clearTimeout(proposeSearchTimer)
 })
 
@@ -170,6 +176,8 @@ watch(
     substitutionActionController?.abort()
     candidateController?.abort()
     csvController?.abort()
+    icsController?.abort()
+    csvNotice.value = ''
     substitutionRequestKeys.clear()
     substitutions.value = []
     substitutionsLoaded.value = false
@@ -238,7 +246,13 @@ const {
 } = useOrdersWorkspace()
 
 const sortBy = ref<'default' | 'title-asc' | 'title-desc' | 'lecturer'>('default')
+const selectMode = ref(false)
 const selectedOrderIds = shallowRef<string[]>([])
+const nextShiftKey = ref(false)
+const lastSelectedOrderId = ref('')
+watch(selectMode, (enabled) => {
+  if (!enabled) clearOrderSelection()
+})
 
 const sortedOrders = computed(() => {
   const list = [...filtered.value]
@@ -268,13 +282,30 @@ watch(sortedOrders, (visible) => {
 })
 
 function toggleOrderSelect(orderId: string, checked: boolean) {
-  if (checked) {
-    if (!selectedOrderIds.value.includes(orderId)) {
-      selectedOrderIds.value = [...selectedOrderIds.value, orderId]
+  const shift = nextShiftKey.value
+  nextShiftKey.value = false
+  const ids = sortedOrders.value.map((order) => order.id)
+  const next = new Set(selectedOrderIds.value)
+  if (
+    shift &&
+    lastSelectedOrderId.value &&
+    ids.includes(lastSelectedOrderId.value) &&
+    ids.includes(orderId)
+  ) {
+    const a = ids.indexOf(lastSelectedOrderId.value)
+    const b = ids.indexOf(orderId)
+    const [start, end] = a < b ? [a, b] : [b, a]
+    for (const itemId of ids.slice(start, end + 1)) {
+      if (checked) next.add(itemId)
+      else next.delete(itemId)
     }
+  } else if (checked) {
+    next.add(orderId)
   } else {
-    selectedOrderIds.value = selectedOrderIds.value.filter((id) => id !== orderId)
+    next.delete(orderId)
   }
+  lastSelectedOrderId.value = orderId
+  selectedOrderIds.value = [...next]
 }
 
 function selectAllOrders() {
@@ -283,6 +314,7 @@ function selectAllOrders() {
 
 function clearOrderSelection() {
   selectedOrderIds.value = []
+  lastSelectedOrderId.value = ''
 }
 
 const activeOrderFilters = computed(() => {
@@ -363,8 +395,7 @@ watch(selected, () => {
 })
 
 function released() {
-  invalidateQueryCache('agenda')
-  invalidateQueryCache('course-')
+  invalidateDomainCache('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
   sickDayNotice.value = 'Krankmeldung erfasst. Die freigegebenen Termine stehen als Vertretung bereit.'
   refresh.value++
   retry.value++
@@ -381,37 +412,95 @@ function summarizeJobHours(detail: JobDetail): string {
   return (Math.round((totalMs / 3_600_000) * 100) / 100).toString()
 }
 
-async function exportOrdersCsv(onlySelected = false) {
-  const source = onlySelected ? selectedOrders.value : sortedOrders.value
-  if (!source.length || csvBusy.value) return
-  const ordersToExport = [...source]
+const MAX_EXPORT_HYDRATE = 200
+
+async function hydrateOrderDetails(orders: readonly { id: string }[], signal: AbortSignal) {
   const detailsById = new Map<string, JobDetail>()
   if (selectedJobDetail.value) detailsById.set(selectedJobDetail.value.id, selectedJobDetail.value)
   const actor = session.value
-  if (client && actor) {
-    csvController?.abort()
-    const controller = new AbortController()
-    csvController = controller
-    csvBusy.value = true
-    try {
-      const missing = ordersToExport.filter((order) => !detailsById.has(order.id)).slice(0, 50)
-      for (let i = 0; i < missing.length; i += 5) {
-        if (controller.signal.aborted) return
-        const chunk = missing.slice(i, i + 5)
-        const results = await Promise.allSettled(
-          chunk.map((order) => readJob(client, actor, order.id, controller.signal)),
-        )
-        for (const result of results) {
-          if (result.status === 'fulfilled') detailsById.set(result.value.id, result.value)
-        }
-      }
-      if (controller.signal.aborted) return
-    } finally {
-      if (csvController === controller) {
-        csvController = undefined
-        csvBusy.value = false
-      }
+  if (!client || !actor) return { detailsById, truncated: 0 }
+  const allMissing = orders.filter((order) => !detailsById.has(order.id))
+  const truncated = Math.max(0, allMissing.length - MAX_EXPORT_HYDRATE)
+  const missing = allMissing.slice(0, MAX_EXPORT_HYDRATE)
+  for (let i = 0; i < missing.length; i += 10) {
+    if (signal.aborted) return { detailsById, truncated }
+    const chunk = missing.slice(i, i + 10)
+    const results = await Promise.allSettled(chunk.map((order) => readJob(client, actor, order.id, signal)))
+    for (const result of results) {
+      if (result.status === 'fulfilled') detailsById.set(result.value.id, result.value)
     }
+  }
+  return { detailsById, truncated }
+}
+
+async function exportOrdersIcs(onlySelected = false) {
+  const source = onlySelected ? selectedOrders.value : sortedOrders.value
+  if (!source.length || icsBusy.value) return
+  csvNotice.value = ''
+  icsController?.abort()
+  const controller = new AbortController()
+  icsController = controller
+  icsBusy.value = true
+  try {
+    const { detailsById, truncated } = await hydrateOrderDetails(source, controller.signal)
+    if (controller.signal.aborted) return
+    const events = source.flatMap((order) => {
+      const detail = detailsById.get(order.id)
+      if (!detail) return []
+      return detail.job_sessions
+        .filter((slot) => Date.parse(slot.ends_at) > Date.parse(slot.starts_at))
+        .map((slot) => ({
+          id: slot.id,
+          kind: 'assignment' as const,
+          title: detail.title || order.title || 'Bestätigter Auftrag',
+          starts_at: slot.starts_at,
+          ends_at: slot.ends_at,
+          time_zone: detail.time_zone || localZone || 'UTC',
+        }))
+    })
+    if (truncated > 0) {
+      csvNotice.value = `Hinweis: Für ${MAX_EXPORT_HYDRATE} Aufträge wurden Termine geladen (${truncated} weitere nicht enthalten).`
+    }
+    if (!events.length) {
+      csvNotice.value = 'Keine Termine für den ICS-Export verfügbar.'
+      return
+    }
+    saveBlob(
+      new Blob([calendarFile(events, 'Bestätigte Aufträge')], { type: 'text/calendar;charset=utf-8' }),
+      onlySelected ? 'luminovia-auftraege-auswahl.ics' : 'luminovia-auftraege.ics',
+    )
+  } finally {
+    if (icsController === controller) {
+      icsController = undefined
+      icsBusy.value = false
+    }
+  }
+}
+
+async function exportOrdersCsv(onlySelected = false) {
+  const source = onlySelected ? selectedOrders.value : sortedOrders.value
+  if (!source.length || csvBusy.value) return
+  csvNotice.value = ''
+  const ordersToExport = [...source]
+  let detailsById = new Map<string, JobDetail>()
+  let truncated = 0
+  csvController?.abort()
+  const controller = new AbortController()
+  csvController = controller
+  csvBusy.value = true
+  try {
+    const hydrated = await hydrateOrderDetails(ordersToExport, controller.signal)
+    if (controller.signal.aborted) return
+    detailsById = hydrated.detailsById
+    truncated = hydrated.truncated
+  } finally {
+    if (csvController === controller) {
+      csvController = undefined
+      csvBusy.value = false
+    }
+  }
+  if (truncated > 0) {
+    csvNotice.value = `Hinweis: Für ${MAX_EXPORT_HYDRATE} Aufträge wurden Details geladen (${truncated} weitere ohne Termin-/Betragsdetails exportiert).`
   }
   const header =
     orderView.value === 'all'
@@ -511,8 +600,7 @@ async function respondSubstitution(
       substitutionError.value = label
     }
     if (result.status === 'confirmed') {
-      invalidateQueryCache('agenda')
-      invalidateQueryCache('course-')
+      invalidateDomainCache('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
       refresh.value++
       retry.value++
     }
@@ -734,10 +822,20 @@ async function submitProposal() {
                 <option value="title-desc">Titel (Z–A)</option>
                 <option v-if="orderView === 'all'" value="lecturer">Lehrkraft (A–Z)</option>
               </Select>
+              <Button
+                v-if="sortedOrders.length"
+                size="sm"
+                :variant="selectMode ? 'tinted' : 'outline'"
+                shape="pill"
+                :aria-pressed="selectMode"
+                @click="selectMode = !selectMode"
+              >
+                {{ selectMode ? 'Auswahl beenden' : 'Auswählen' }}
+              </Button>
               <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
             </div>
             <div
-              v-if="sortedOrders.length"
+              v-if="sortedOrders.length && selectMode"
               class="flex flex-wrap items-center gap-2 text-xs"
               role="region"
               aria-label="Mehrfachauswahl für Aufträge"
@@ -768,6 +866,17 @@ async function submitProposal() {
                 <Download class="size-3.5" aria-hidden="true" />
                 Auswahl CSV ({{ selectedOrderIds.length }})
               </Button>
+              <Button
+                v-if="selectedOrderIds.length"
+                size="sm"
+                variant="outline"
+                shape="pill"
+                :disabled="icsBusy"
+                @click="exportOrdersIcs(true)"
+              >
+                <Download class="size-3.5" aria-hidden="true" />
+                {{ icsBusy ? 'ICS lädt …' : `Auswahl ICS (${selectedOrderIds.length})` }}
+              </Button>
             </div>
           </div>
           <div v-if="activeOrderFilters.length" class="flex flex-wrap items-center gap-1.5">
@@ -794,6 +903,7 @@ async function submitProposal() {
               Filter zurücksetzen
             </Button>
           </div>
+          <Alert v-if="csvNotice" tone="info">{{ csvNotice }}</Alert>
           <Alert v-if="listError" tone="destructive">{{ listError }}</Alert>
         </div>
         <AsyncState v-if="status" :state="status" @retry="refresh++" />
@@ -802,9 +912,10 @@ async function submitProposal() {
           state="empty"
           message="Keine bestätigten Aufträge für diese Auswahl."
         />
-        <ul v-else class="divide-y divide-hairline/80">
+        <ul v-else class="divide-y divide-hairline/80" @pointerdown.capture="nextShiftKey = $event.shiftKey">
           <li v-for="order in sortedOrders" :key="order.id" class="list-row-virtual flex items-center ps-3">
             <Checkbox
+              v-if="selectMode"
               class="shrink-0"
               :model-value="selectedOrderIds.includes(order.id)"
               :aria-label="order.title + ' auswählen'"
@@ -885,6 +996,7 @@ async function submitProposal() {
         <template v-else-if="allocation">
           <OrderDetails
             :allocation="allocation"
+            :title="selected?.title"
             :files="files"
             :file-error="fileError"
             :pending="pending"

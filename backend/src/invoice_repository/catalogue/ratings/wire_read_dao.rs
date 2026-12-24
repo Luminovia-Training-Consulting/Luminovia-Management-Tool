@@ -1,4 +1,4 @@
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, LockType, Query, SelectStatement};
 use sqlx::{Error, PgConnection};
 
@@ -30,11 +30,12 @@ pub(super) fn scope(class: &str) -> SelectStatement {
     q
 }
 
-fn comment(id: &str) -> SelectStatement {
+fn comments_by_ids(ids: &[&str]) -> SelectStatement {
     let mut q = Query::select();
-    q.column("comment")
+    q.expr(text("id"))
+        .column("comment")
         .from(("private", "class_ratings"))
-        .and_where(Expr::col("id").eq(uuid(id)))
+        .and_where(uuid_set("id", ids))
         .and_where(Expr::col("mine"));
     q
 }
@@ -57,9 +58,16 @@ pub(super) async fn last_slot(
     let (sql, args) = statement(&ends(claim));
     crate::invoice_repository::period::final_end(db, sqlx::query_with(sql, args)).await
 }
-pub(super) async fn own_comment(db: &mut PgConnection, id: &str) -> Result<Option<String>, Error> {
-    let (sql, args) = statement(&comment(id));
-    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
+pub(super) async fn own_comments(
+    db: &mut PgConnection,
+    ids: &[&str],
+) -> Result<std::collections::HashMap<String, String>, Error> {
+    if ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let (sql, args) = statement(&comments_by_ids(ids));
+    let rows: Vec<(String, String)> = sqlx::query_as_with(sql, args).fetch_all(db).await?;
+    Ok(rows.into_iter().collect())
 }
 
 pub(super) enum VoteLock {

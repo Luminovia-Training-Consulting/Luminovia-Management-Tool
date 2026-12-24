@@ -9,7 +9,7 @@ import { readBoardPage, type BoardLecturer } from '~/lib/job-board'
 import { jobError, jobId, readJob, type JobDetail, type JobError } from '~/lib/jobs'
 import { inspectOrder, requestWithdrawal, withdrawalLabels } from '~/lib/order-inspector'
 import { sessionRequest } from '~/lib/order-request'
-import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
+import { cachedRead, invalidateDomainCache } from '~/lib/query-cache'
 import {
   assignmentHistory,
   orderDownload,
@@ -373,20 +373,29 @@ export function useOrdersWorkspace() {
 
   watch(
     [linked, retry, currentUserId, orderView, ready],
-    async ([orderId, , , view, isReady], _, cleanup) => {
+    async ([orderId, , userId, view, isReady], prev, cleanup) => {
       const controller = new AbortController()
       cleanup(() => controller.abort())
       const { signal } = controller
       detailSignal = signal
-      activity.value = prior = undefined
-      withdrawalError.value = false
-      allocation.value = undefined
-      selectedJobDetail.value = undefined
+      const isRetryOnly =
+        prev !== undefined &&
+        prev[0] === orderId &&
+        prev[2] === userId &&
+        prev[3] === view &&
+        prev[4] === isReady &&
+        Boolean(allocation.value || selectedJobDetail.value)
+      if (!isRetryOnly) {
+        activity.value = prior = undefined
+        withdrawalError.value = false
+        allocation.value = undefined
+        selectedJobDetail.value = undefined
+        files.value = undefined
+      }
       const order = orderId
         ? (rows.value.find((row) => row.id === orderId) ?? { id: orderId, title: 'Bestätigter Auftrag' })
         : undefined
-      selectedCourseRunId.value = order?.course_run_id ?? null
-      files.value = undefined
+      if (!isRetryOnly) selectedCourseRunId.value = order?.course_run_id ?? null
       detailError.value = undefined
       fileError.value = false
       pending.value = ''
@@ -400,6 +409,7 @@ export function useOrdersWorkspace() {
           const own = await ownAllocation(client, currentSession, order.id, signal)
           if (signal.aborted) return
           if (!own) {
+            allocation.value = undefined
             await loadJobDetailFallback(currentSession, order, signal)
             return
           }
@@ -412,6 +422,7 @@ export function useOrdersWorkspace() {
           } catch (error) {
             if (signal.aborted) return
             if (canManageJobs.value) {
+              allocation.value = undefined
               await loadJobDetailFallback(currentSession, order, signal)
               return
             }
@@ -430,8 +441,13 @@ export function useOrdersWorkspace() {
         if (!signal.aborted) files.value = list
       } catch (error) {
         if (signal.aborted) return
-        if (allocation.value) fileError.value = true
-        else detailError.value = jobError(error)
+        if (allocation.value && !isRetryOnly) fileError.value = true
+        else if (allocation.value && isRetryOnly && jobError(error) !== 'denied') fileError.value = true
+        else {
+          allocation.value = undefined
+          selectedJobDetail.value = undefined
+          detailError.value = jobError(error)
+        }
       }
     },
     { immediate: true, flush: 'sync' },
@@ -464,9 +480,7 @@ export function useOrdersWorkspace() {
         prior.key,
       )
       if (signal.aborted) return
-      invalidateQueryCache('agenda')
-      invalidateQueryCache('course-')
-      invalidateQueryCache('orders:')
+      invalidateDomainCache('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
       receipt.value = 'Rückgabe · ' + withdrawalLabels[result.status]
       await router.replace({ query: { ...route.query, job: undefined } })
       refresh.value++

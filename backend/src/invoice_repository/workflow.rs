@@ -15,8 +15,10 @@ pub(crate) mod tasks {
     use sqlx::PgConnection;
 
     #[derive(Deserialize)]
+    #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+    #[cfg_attr(feature = "ts-bindings", ts(rename = "WorkflowTaskIdInput"))]
     #[serde(deny_unknown_fields)]
-    pub(super) struct Key {
+    pub(crate) struct Key {
         p_id: Option<String>,
     }
 
@@ -31,8 +33,11 @@ pub(crate) mod tasks {
     }
 
     #[derive(Deserialize)]
+    #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+    #[cfg_attr(feature = "ts-bindings", ts(rename = "BulkWorkTaskStateInput"))]
     #[serde(deny_unknown_fields)]
-    pub(super) struct Bulk {
+    pub(crate) struct Bulk {
+        #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue"))]
         p_items: Value,
         p_state: Option<String>,
     }

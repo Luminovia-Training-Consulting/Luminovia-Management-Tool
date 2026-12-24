@@ -52,6 +52,8 @@ test('Forum redirects a legacy link, renders activity, replies with a quote and 
         return reply(['admin'])
       case 'knowledge_access':
         return reply({ can_author: true, can_moderate_forum: true })
+      case 'access':
+        return reply({ can_admin: false, kinds: [] })
       case 'knowledge_categories':
         return reply([
           {

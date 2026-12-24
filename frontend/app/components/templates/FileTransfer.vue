@@ -117,8 +117,11 @@ function formatSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-watch([uploadMode, scope, kind, job, courseId], () => {
+watch([uploadMode, scope, job, courseId], () => {
   queue.value = []
+  error.value = ''
+})
+watch(kind, () => {
   error.value = ''
 })
 
@@ -293,10 +296,9 @@ async function submit() {
       }
     }
     if (!ctx.signal.aborted) {
+      if (succeeded > 0) emit('saved')
       if (failed > 0) {
         error.value = `${failed} von ${pendingItems.length} Datei(en) konnten nicht hochgeladen werden.`
-      } else if (succeeded > 0) {
-        emit('saved')
       }
     }
   } catch (cause) {

@@ -6,7 +6,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { acceptOffer, claimConsent, claimMessages, inspectOffer, type ClaimCheck } from '~/lib/job-claim'
 import type { SavedJobView } from '~/lib/job-management'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidateDomainCache } from '~/lib/query-cache'
 import {
   defaultJobFilters,
   discoverJobs,
@@ -50,7 +50,9 @@ export function useJobsBoard() {
   const items = shallowRef<JobCard[]>([])
   const cursor = shallowRef<JobCursor | null>(null)
   const loading = ref(false)
+  const refreshing = ref(false)
   const failure = ref<JobError>()
+  let lastScopeKey = ''
   let request: AbortController | undefined
 
   function select(id?: string) {
@@ -63,39 +65,58 @@ export function useJobsBoard() {
     request?.abort()
     request = new AbortController()
     const { signal } = request
+    const sameScope = lastScopeKey === scope.value
+    lastScopeKey = scope.value
+    const keepStale = !append && sameScope && items.value.length > 0
     if (!append) {
-      items.value = []
-      cursor.value = null
+      if (!keepStale) {
+        items.value = []
+        cursor.value = null
+      }
       query.value = search.value.trim()
       applied = { ...filters.value }
     }
     failure.value = undefined
-    loading.value = true
+    if (keepStale) {
+      refreshing.value = true
+      loading.value = false
+    } else {
+      loading.value = true
+      refreshing.value = false
+    }
     try {
       if (!client || !actor.value || !session.value) {
+        items.value = []
+        cursor.value = null
         failure.value = 'denied'
         return
       }
+      const existing = keepStale ? [] : items.value
       const page = await discoverJobs(
         client,
         session.value,
         query.value,
         history.value,
-        cursor.value,
-        items.value,
+        keepStale ? null : cursor.value,
+        existing,
         signal,
         applied,
       )
       if (signal.aborted) return
-      items.value = [...items.value, ...page.items]
+      items.value = keepStale ? page.items : [...items.value, ...page.items]
       cursor.value = page.next_cursor
     } catch (error) {
       if (signal.aborted) return
       failure.value = jobError(error)
-      cursor.value = null
+      if (!keepStale || failure.value === 'denied') {
+        cursor.value = null
+      }
       if (failure.value === 'denied') items.value = []
     } finally {
-      if (!signal.aborted) loading.value = false
+      if (!signal.aborted) {
+        loading.value = false
+        refreshing.value = false
+      }
     }
   }
 
@@ -124,14 +145,12 @@ export function useJobsBoard() {
     refresh.value++
   }
   function staffingChanged(id: string) {
-    invalidateQueryCache('agenda')
-    invalidateQueryCache('course-')
+    invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
     if (id !== selected.value) select(id)
     reload()
   }
   function released() {
-    invalidateQueryCache('agenda')
-    invalidateQueryCache('course-')
+    invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
     notice.value = 'Krankmeldung erfasst. Die freigegebenen Termine stehen als Vertretung bereit.'
     reload()
   }
@@ -192,8 +211,7 @@ export function useJobsBoard() {
       agreed.value = false
       if (result === 'confirmed' || result === 'already_assigned') {
         attempt = undefined
-        invalidateQueryCache('agenda')
-        invalidateQueryCache('course-')
+        invalidateDomainCache('agenda', 'orders:', 'dashboard', 'cq:', 'course-')
         void load()
         refresh.value++
       } else review.value = { state: result === 'conflict' ? 'conflict' : 'closed' }
@@ -215,13 +233,24 @@ export function useJobsBoard() {
   )
   watch(
     [scope, selected, refresh, actor],
-    async ([, id], _, cleanup) => {
-      detail.value = undefined
-      review.value = undefined
+    async ([scopeKey, id, , actorId], prev, cleanup) => {
+      const isRefreshOnly =
+        prev !== undefined &&
+        prev[0] === scopeKey &&
+        prev[1] === id &&
+        prev[3] === actorId &&
+        Boolean(detail.value && detail.value.id === id)
+      if (!isRefreshOnly) {
+        detail.value = undefined
+        review.value = undefined
+        agreed.value = false
+      }
       reviewError.value = undefined
-      agreed.value = busy.value = false
+      busy.value = false
       detailError.value = undefined
       if (!id || !client || !actor.value || !session.value) {
+        detail.value = undefined
+        review.value = undefined
         detailError.value = 'denied'
         return
       }
@@ -250,7 +279,11 @@ export function useJobsBoard() {
           if (!controller.signal.aborted) reviewError.value = jobError(error)
         }
       } catch (error) {
-        if (!controller.signal.aborted) detailError.value = jobError(error)
+        if (!controller.signal.aborted) {
+          const mapped = jobError(error)
+          if (mapped === 'denied' || !isRefreshOnly) detail.value = undefined
+          detailError.value = mapped
+        }
       }
     },
     { immediate: true, flush: 'sync' },
@@ -268,6 +301,7 @@ export function useJobsBoard() {
     items,
     cursor,
     loading,
+    refreshing,
     failure,
     detail,
     detailError,

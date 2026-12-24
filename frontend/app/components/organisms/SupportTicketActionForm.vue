@@ -43,8 +43,25 @@ watch([() => props.action, () => props.reviewed.version], () => {
   deleteConfirmed.value = false
 })
 
+const staffReplyPresets = [
+  'Vielen Dank für deine Nachricht. Wir prüfen das Anliegen und melden uns kurzfristig.',
+  'Wir benötigen noch einen Screenshot oder die betroffene Kurs-ID, um weiterzuhelfen.',
+  'Das Problem wurde behoben. Bitte prüfe, ob nun alles wie erwartet funktioniert.',
+] as const
+
+const internalNotePresets = [
+  'Rückmeldung vom Fachbereich angefragt.',
+  'Mit Verlauf abgeglichen, weiter in Beobachtung.',
+] as const
+
 function patch(update: Partial<TicketEdit>) {
   emit('update:edit', { ...props.edit, ...update })
+}
+
+function insertPreset(text: string) {
+  const current = props.edit.body.trimEnd()
+  const next = current ? `${current}\n\n${text}` : text
+  if (next.length <= 12000) patch({ body: next })
 }
 
 function patchRelation(key: (typeof relations)[number][0], value: string | undefined) {
@@ -60,18 +77,41 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
       Das Ticket hat sich geändert. Sichere deinen Entwurf und öffne die Aktion nach Prüfung des neuen Stands
       erneut.
     </p>
-    <label v-if="action === 'reply' || action === 'internal_note'"
-      >{{ action === 'reply' ? 'Öffentliche Antwort' : 'Nur für das Supportteam'
-      }}<Textarea
-        :model-value="edit.body"
-        required
-        maxlength="12000"
-        rows="5"
-        :disabled="busy"
-        @update:model-value="patch({ body: $event ?? '' })"
-    /></label>
+    <template v-if="action === 'reply' || action === 'internal_note'">
+      <div
+        v-if="(action === 'reply' && staff) || action === 'internal_note'"
+        class="flex flex-wrap items-center gap-1.5"
+        role="group"
+        aria-label="Textbausteine"
+      >
+        <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
+        <Button
+          v-for="preset in action === 'reply' ? staffReplyPresets : internalNotePresets"
+          :key="preset"
+          type="button"
+          size="sm"
+          shape="pill"
+          variant="outline"
+          class="h-auto px-2.5 py-1 text-left text-xs whitespace-normal"
+          :disabled="busy"
+          @click="insertPreset(preset)"
+        >
+          {{ preset }}
+        </Button>
+      </div>
+      <label class="grid gap-1 text-sm font-medium"
+        >{{ action === 'reply' ? 'Öffentliche Antwort' : 'Nur für das Supportteam'
+        }}<Textarea
+          :model-value="edit.body"
+          required
+          maxlength="12000"
+          rows="5"
+          :disabled="busy"
+          @update:model-value="patch({ body: $event ?? '' })"
+      /></label>
+    </template>
     <template v-if="action === 'status' || action === 'reopen'">
-      <label v-if="action === 'status'"
+      <label v-if="action === 'status'" class="grid gap-1 text-sm font-medium"
         >Neuer Status<Select
           :model-value="edit.status"
           :disabled="busy"
@@ -81,7 +121,7 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
           </option></Select
         ></label
       >
-      <label
+      <label class="grid gap-1 text-sm font-medium"
         >Begründung<Textarea
           :model-value="edit.reason"
           maxlength="2000"
@@ -90,7 +130,7 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
           @update:model-value="patch({ reason: $event ?? '' })"
       /></label>
     </template>
-    <label v-if="action === 'assign'"
+    <label v-if="action === 'assign'" class="grid gap-1 text-sm font-medium"
       >Zuständig<Select
         :model-value="edit.assignee"
         :disabled="busy"
@@ -101,7 +141,7 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
         </option></Select
       ></label
     >
-    <label v-if="action === 'priority'"
+    <label v-if="action === 'priority'" class="grid gap-1 text-sm font-medium"
       >Priorität<Select
         :model-value="edit.priority"
         :disabled="busy"
@@ -110,7 +150,7 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
       ></label
     >
     <template v-if="action === 'links'"
-      ><label v-for="[key, source, label] in relations" :key="key"
+      ><label v-for="[key, source, label] in relations" :key="key" class="grid gap-1 text-sm font-medium"
         >{{ label
         }}<Select :model-value="edit[key]" :disabled="busy" @update:model-value="patchRelation(key, $event)"
           ><option value="">Keine Verknüpfung</option>
@@ -146,7 +186,7 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
         Das Ticket sowie alle zugehörigen Nachrichten, Anhänge und Verlaufsdaten werden unwiderruflich
         gelöscht. Es gibt keinen Papierkorb.
       </Alert>
-      <label
+      <label class="grid gap-1 text-sm font-medium"
         >Begründung (mindestens 5 Zeichen)<Textarea
           :model-value="edit.reason"
           minlength="5"

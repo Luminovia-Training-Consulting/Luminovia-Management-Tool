@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import {
   type AttendanceRegister,
   type AttendanceRow,
@@ -17,7 +17,11 @@ import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 const props = defineProps<{ data: AttendanceRegister; disabled: boolean }>()
-const emit = defineEmits<{ save: [row: AttendanceRow, edit: RegisterEdit] }>()
+const emit = defineEmits<{
+  save: [row: AttendanceRow, edit: RegisterEdit]
+  bulkMarkPresent: [rows: AttendanceRow[]]
+}>()
+type StatusFilter = 'all' | 'open' | 'present' | 'excused' | 'absent'
 const labels = { present: 'Anwesend', absent: 'Abwesend', excused: 'Entschuldigt' }
 function statusVariant(value: AttendanceRow['status']) {
   if (value === 'present') return 'success'
@@ -27,9 +31,45 @@ function statusVariant(value: AttendanceRow['status']) {
 }
 const current = ref('')
 const search = ref('')
+const statusFilter = ref<StatusFilter>('all')
 const invalid = ref(false)
 const edit = ref<RegisterEdit>()
-const started = Date.parse(props.data.starts_at) <= Date.now()
+const started = computed(() => Date.parse(props.data.starts_at) <= Date.now())
+const openRows = computed(() => props.data.rows.filter((row) => !row.status && row.version === 0))
+const filterCounts = computed(() => {
+  let open = 0
+  let present = 0
+  let excused = 0
+  let absent = 0
+  for (const row of props.data.rows) {
+    if (!row.status) open++
+    else if (row.status === 'present') present++
+    else if (row.status === 'excused') excused++
+    else if (row.status === 'absent') absent++
+  }
+  return { all: props.data.rows.length, open, present, excused, absent }
+})
+const filterPills = computed<{ value: StatusFilter; label: string; count: number }[]>(() => [
+  { value: 'all', label: 'Alle', count: filterCounts.value.all },
+  { value: 'open', label: 'Offen', count: filterCounts.value.open },
+  { value: 'present', label: 'Anwesend', count: filterCounts.value.present },
+  { value: 'excused', label: 'Entschuldigt', count: filterCounts.value.excused },
+  { value: 'absent', label: 'Abwesend', count: filterCounts.value.absent },
+])
+const filteredRows = computed(() => {
+  const term = search.value.trim().toLowerCase()
+  return props.data.rows.filter((person) => {
+    if (statusFilter.value === 'open' && person.status !== null) return false
+    if (
+      statusFilter.value !== 'all' &&
+      statusFilter.value !== 'open' &&
+      person.status !== statusFilter.value
+    ) {
+      return false
+    }
+    return !term || person.name.toLowerCase().includes(term)
+  })
+})
 function start(row: AttendanceRow) {
   current.value = row.user_id
   invalid.value = false
@@ -55,15 +95,42 @@ function save(row: AttendanceRow) {
 </script>
 <template>
   <fieldset class="grid min-w-0 gap-3" :disabled="disabled">
-    <p>{{ data.rows.length }} Teilnehmende · {{ data.rows.filter((row) => row.status).length }} erfasst</p>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <p>{{ data.rows.length }} Teilnehmende · {{ data.rows.filter((row) => row.status).length }} erfasst</p>
+      <Button
+        v-if="started && openRows.length"
+        size="sm"
+        variant="tinted"
+        shape="pill"
+        :disabled="disabled"
+        @click="emit('bulkMarkPresent', openRows)"
+      >
+        Alle offenen als anwesend markieren ({{ openRows.length }})
+      </Button>
+    </div>
     <p v-if="!started" class="text-xs text-muted-foreground">
       Ab Terminbeginn erfassbar. Dann bitte aktualisieren.
     </p>
+    <div v-if="data.rows.length" class="flex flex-wrap gap-1.5" role="group" aria-label="Anwesenheitsstatus">
+      <Button
+        v-for="pill in filterPills"
+        :key="pill.value"
+        size="sm"
+        shape="pill"
+        class="tabular-nums"
+        :variant="statusFilter === pill.value ? 'default' : 'outline'"
+        :aria-pressed="statusFilter === pill.value"
+        @click="statusFilter = pill.value"
+      >
+        {{ pill.label }} ({{ pill.count }})
+      </Button>
+    </div>
     <SearchField v-if="data.rows.length > 5" label="Namenssuche" placeholder="Name suchen" v-model="search" />
+    <p v-if="data.rows.length && !filteredRows.length" class="text-xs text-muted-foreground">
+      Keine Teilnehmenden für die aktuelle Filterung gefunden.
+    </p>
     <div
-      v-for="row in data.rows.filter((person) =>
-        person.name.toLowerCase().includes(search.trim().toLowerCase()),
-      )"
+      v-for="row in filteredRows"
       :key="row.user_id"
       class="grid min-w-0 gap-2 border-t border-hairline pt-2"
     >

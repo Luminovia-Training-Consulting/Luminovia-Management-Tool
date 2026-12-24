@@ -22,7 +22,7 @@ import {
   type ExchangeAssignee,
   type RowState,
 } from '~/lib/exchange-review'
-import { invalidateQueryCache } from '~/lib/query-cache'
+import { invalidateDomainCache } from '~/lib/query-cache'
 import {
   applyCourseJsonBatch,
   createCourseJsonBatchPlan,
@@ -69,6 +69,7 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
   let checkTimer: ReturnType<typeof setTimeout> | undefined
   let lecturerTimer: ReturnType<typeof setTimeout> | undefined
   let lastCheckedCompanyKey = ''
+  let lastCheckedRowCompanies = new Map<string, string | null>()
 
   const review = computed(() =>
     localReview(entries.value, opts.access.value, company.value || null, companies.value, assignees.value),
@@ -82,6 +83,7 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
   const selected = computed(() =>
     rows.value.filter(
       (row) =>
+        outcomes.value[row.key]?.status !== 'imported' &&
         actions.value[row.key] &&
         actions.value[row.key] !== 'skip' &&
         ((!row.matches.length && !row.parallel) || copies.value[row.key]),
@@ -165,6 +167,7 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     issue.value = undefined
     busy.value = ''
     lastCheckedCompanyKey = ''
+    lastCheckedRowCompanies = new Map()
   }
 
   function start(name: 'check' | 'read' | 'import') {
@@ -206,25 +209,41 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     lecturerActive?.abort()
   })
 
+  function clearFailedOutcome(key: string) {
+    if (outcomes.value[key]?.status === 'failed') {
+      const next = { ...outcomes.value }
+      delete next[key]
+      outcomes.value = next
+    }
+  }
+
   function setAction(key: string, value: string) {
+    if (outcomes.value[key]?.status === 'imported') return
     actions.value = { ...actions.value, [key]: value }
+    clearFailedOutcome(key)
     bulkFeedback.value = ''
   }
 
   function setCopy(key: string, value: boolean) {
+    if (outcomes.value[key]?.status === 'imported') return
     copies.value = { ...copies.value, [key]: value }
+    clearFailedOutcome(key)
   }
 
   function setRowCompany(key: string, value: string) {
+    if (outcomes.value[key]?.status === 'imported') return
     const next = { ...companies.value }
     if (!value) delete next[key]
     else next[key] = value
     companies.value = next
+    clearFailedOutcome(key)
     bulkFeedback.value = ''
   }
 
   function setRowAssignee(key: string, value: ExchangeAssignee | null) {
+    if (outcomes.value[key]?.status === 'imported') return
     assignees.value = { ...assignees.value, [key]: value }
+    clearFailedOutcome(key)
     bulkFeedback.value = ''
     if (!value && actions.value[key] === 'assign') {
       const row = rows.value.find((item) => item.key === key)
@@ -256,6 +275,7 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     let applied = 0
     for (const row of rows.value) {
       if (targetKeys && targetKeys.size > 0 && !targetKeys.has(row.key)) continue
+      if (outcomes.value[row.key]?.status === 'imported') continue
       if (!enabledKeys.value.has(row.key) || !row.canAssign) continue
       next[row.key] = bulkAssignee.value
       applied++
@@ -280,6 +300,7 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     let skipped = 0
     for (const row of rows.value) {
       if (targetKeys && targetKeys.size > 0 && !targetKeys.has(row.key)) continue
+      if (outcomes.value[row.key]?.status === 'imported') continue
       if (!enabledKeys.value.has(row.key)) {
         skipped++
         continue
@@ -422,11 +443,15 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     lastCheckedCompanyKey = companySignature()
     const signal = start('check')
     const ctx = opts.makeContext(signal)
-    actions.value = {}
-    copies.value = {}
-    matches.value = null
-    approved.value = false
+    const prevActions = { ...actions.value }
+    const prevCopies = { ...copies.value }
+    const prevRowCompanies = lastCheckedRowCompanies
     const snapshot = review.value
+    const nextRowCompanies = new Map<string, string | null>()
+    for (const row of snapshot.rows) {
+      nextRowCompanies.set(row.key, resolveRowCompany(row.key, companies.value, company.value))
+    }
+    approved.value = false
     try {
       const result = await reviewDestination(
         ctx,
@@ -437,18 +462,34 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
       const nextActions: Record<string, string> = {}
       const nextCopies: Record<string, boolean> = {}
       for (const row of matchReview(snapshot, result)) {
-        nextActions[row.key] =
-          !snapshot.inputs.has(row.key) ||
-          row.requiredAssignment ||
-          row.parallel ||
-          row.matches.length ||
-          row.companyMismatch
-            ? 'skip'
-            : 'draft'
-        nextCopies[row.key] = false
+        const isImported = outcomes.value[row.key]?.status === 'imported'
+        const prevCompany = prevRowCompanies.get(row.key)
+        const nextCompany = nextRowCompanies.get(row.key) ?? null
+        const isEnabled = snapshot.inputs.has(row.key)
+        const companyUnchanged = prevRowCompanies.has(row.key) && prevCompany === nextCompany
+        const prevAction = prevActions[row.key]
+        const prevActionValid =
+          prevAction === 'skip' ||
+          (prevAction === 'draft' && !row.requiredAssignment) ||
+          (prevAction === 'publish' && Boolean(row.canPublish)) ||
+          (prevAction === 'assign' && Boolean(row.canAssign && (row.effectiveAssigneeName || row.person)))
+        if (isImported) {
+          nextActions[row.key] = 'skip'
+          nextCopies[row.key] = false
+        } else if (companyUnchanged && isEnabled && prevAction && prevActionValid) {
+          nextActions[row.key] = prevAction
+          nextCopies[row.key] = row.matches.length || row.parallel ? Boolean(prevCopies[row.key]) : false
+        } else {
+          nextActions[row.key] =
+            !isEnabled || row.requiredAssignment || row.parallel || row.matches.length || row.companyMismatch
+              ? 'skip'
+              : 'draft'
+          nextCopies[row.key] = false
+        }
       }
       actions.value = nextActions
       copies.value = nextCopies
+      lastCheckedRowCompanies = nextRowCompanies
     } catch (e) {
       if (!ctx.signal.aborted) issue.value = exchangeError(e, 'check')
     } finally {
@@ -475,7 +516,7 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
             throw new Error('course_json_batch_destination')
           const rowCompanyId = resolveRowCompany(row.key, companies.value, company.value)
           const rowAssignee = assignees.value[row.key] ?? null
-          return reviewedAction(
+          const selection = reviewedAction(
             row,
             source,
             rowCompanyId,
@@ -484,14 +525,23 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
             !!copies.value[row.key],
             rowAssignee,
           )
+          if (
+            selection.parallelBaseKey !== undefined &&
+            outcomes.value[selection.parallelBaseKey]?.status === 'imported'
+          ) {
+            const copy = { ...selection }
+            delete copy.parallelBaseKey
+            return copy
+          }
+          return selection
         })
         const prepared = await createCourseJsonBatchPlan(selections, ctx.session.user.id, account)
         ctx.signal.throwIfAborted()
         plan.value = prepared
       }
-      const done = plan.value
-        .filter((item) => outcomes.value[item.key]?.status === 'imported')
-        .map((item) => item.key)
+      const done = Object.entries(outcomes.value)
+        .filter(([, item]) => item.status === 'imported')
+        .map(([key]) => key)
       const pending = plan.value.filter((item) => !done.includes(item.key))
       for (const item of pending) setOutcome(item.key, { status: 'pending', requestId: item.requestId })
       await applyCourseJsonBatch(
@@ -514,12 +564,19 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
                 : { status: 'imported', receipt: outcome.receipt, requestId },
             )
             if (outcome.status !== 'failed') {
-              invalidateQueryCache('course-')
-              invalidateQueryCache('agenda')
+              invalidateDomainCache('course-', 'agenda', 'templates:', 'orders:', 'dashboard')
             }
           },
         },
       )
+      if (!ctx.signal.aborted) {
+        const hasFailed = plan.value.some((item) => outcomes.value[item.key]?.status === 'failed')
+        const hasUnattempted = plan.value.some((item) => outcomes.value[item.key]?.status === 'pending')
+        if (hasFailed && !hasUnattempted) {
+          plan.value = []
+          approved.value = false
+        }
+      }
     } catch (e) {
       if (!ctx.signal.aborted) issue.value = exchangeError(e)
     } finally {

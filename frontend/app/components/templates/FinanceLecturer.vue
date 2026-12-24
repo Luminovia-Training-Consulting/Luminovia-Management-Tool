@@ -14,6 +14,7 @@ import { saveLecturerFinance } from '~/lib/finance-lecturer-export'
 import type { FinanceRequest } from '~/lib/finance-routes'
 import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
 import { reportUntil } from '~/lib/finance-reports'
+import { Printer } from 'lucide-vue-next'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -137,6 +138,20 @@ function applyPreset(preset: LecturerPreset) {
     period,
     lecturerPeriod(preset, DateTime.now().setZone(visible.value?.report.time_zone ?? 'UTC')),
   )
+  if (valid.value) void load()
+}
+function exportVisible(format: 'csv' | 'json') {
+  if (!visible.value) return
+  const targets = selectedAssignments.value.length ? selectedAssignments.value : filteredAssignments.value
+  saveLecturerFinance(
+    visible.value.report,
+    { ...visible.value.assignments, items: targets },
+    { ...period },
+    format,
+  )
+}
+function printSummary() {
+  window.print()
 }
 async function find() {
   abortActive()
@@ -161,7 +176,7 @@ async function find() {
     }
   }
 }
-async function load(command: 'load' | 'more' | 'csv' | 'json' = 'load') {
+async function load(command: 'load' | 'more' = 'load') {
   if (
     !valid.value ||
     busy.value ||
@@ -170,24 +185,15 @@ async function load(command: 'load' | 'more' | 'csv' | 'json' = 'load') {
   )
     return
   const previous = command === 'more' ? visible.value?.assignments : undefined
-  const download = command === 'csv' || command === 'json'
   abortActive()
   const ctrl = new AbortController()
   requestController = ctrl
   busy.value = true
   failure.value = undefined
-  if (!download) result.value = undefined
+  if (command === 'load') result.value = undefined
   try {
-    const current = await lecturerDetails(
-      props.request,
-      selected.value,
-      period,
-      props.gross,
-      download,
-      previous,
-    )
+    const current = await lecturerDetails(props.request, selected.value, period, props.gross, false, previous)
     if (ctrl.signal.aborted) return
-    if (download) saveLecturerFinance(current.report, current.assignments, { ...period }, command)
     result.value = current
     active.value = selection.value
   } catch (error) {
@@ -275,9 +281,23 @@ onMounted(() => {
             {{ visible.report.totals.teaching_minutes }} Minuten
           </p>
         </div>
-        <div class="flex gap-2">
-          <ExportButton format="csv" class="rounded-full" @click="load('csv')">CSV</ExportButton>
-          <ExportButton format="json" class="rounded-full" @click="load('json')">JSON</ExportButton>
+        <div class="flex flex-wrap gap-2">
+          <ExportButton format="csv" class="rounded-full" @click="exportVisible('csv')">
+            {{ selectedAssignments.length ? `CSV (${selectedAssignments.length})` : 'CSV' }}
+          </ExportButton>
+          <ExportButton format="json" class="rounded-full" @click="exportVisible('json')">
+            {{ selectedAssignments.length ? `JSON (${selectedAssignments.length})` : 'JSON' }}
+          </ExportButton>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            class="print:hidden"
+            @click="printSummary"
+          >
+            <Printer aria-hidden="true" />Drucken
+          </Button>
         </div>
       </div>
       <FinanceLecturerReport :report="visible.report" />

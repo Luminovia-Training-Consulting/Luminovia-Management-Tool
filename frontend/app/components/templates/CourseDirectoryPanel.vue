@@ -30,7 +30,13 @@ import {
 } from '~/lib/entity-removal'
 import { deCollator, getNumberFormatter } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
-import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
+import { cachedRead, invalidateDomainCache } from '~/lib/query-cache'
+import {
+  deleteFilterPreset,
+  loadFilterPresets,
+  saveFilterPreset,
+  type FilterPreset,
+} from '~/lib/saved-presets'
 import {
   courseCardReadinessLimit,
   courseCardReadinessListSchema,
@@ -168,8 +174,56 @@ const facets = computed(() => {
     companies: [...new Set(serverFacets.value.companies.map((row) => row.name))].sort(deCollator.compare),
   }
 })
+type CourseFilterPreset = {
+  search: string
+  status: string
+  offer: string
+  lecturer: string
+  company: string
+  phase: string
+  mine: boolean
+  sort: CourseSortKey
+}
+const filterPresetScope = 'courses-directory'
+const filterPresets = shallowRef<FilterPreset<CourseFilterPreset>[]>([])
+
+function loadPresetsForActor(actorId?: string) {
+  filterPresets.value = actorId ? loadFilterPresets<CourseFilterPreset>(filterPresetScope, actorId) : []
+}
+function saveCurrentPreset(name: string) {
+  if (!props.actor) return
+  filterPresets.value = saveFilterPreset<CourseFilterPreset>(filterPresetScope, props.actor, name, {
+    search: search.value,
+    status: status.value,
+    offer: offer.value,
+    lecturer: lecturer.value,
+    company: company.value,
+    phase: phase.value,
+    mine: mine.value,
+    sort: sort.value,
+  })
+}
+function applyFilterPreset(id: string) {
+  const found = filterPresets.value.find((item) => item.id === id)
+  if (!found) return
+  const f = found.filters
+  search.value = f.search
+  status.value = f.status
+  offer.value = f.offer
+  lecturer.value = f.lecturer
+  company.value = f.company
+  phase.value = f.phase
+  mine.value = f.mine
+  sort.value = f.sort
+}
+function removeFilterPreset(id: string) {
+  if (!props.actor) return
+  filterPresets.value = deleteFilterPreset<CourseFilterPreset>(filterPresetScope, props.actor, id)
+}
+
 const loading = ref(false)
 const more = ref(false)
+const lastLoadAppend = ref(false)
 const failure = ref<CourseFailure>()
 let listRequest: AbortController | undefined
 let facetsRequest: AbortController | undefined
@@ -256,6 +310,7 @@ async function load(append = false, force = false) {
   listRequest?.abort()
   listRequest = new AbortController()
   const { signal } = listRequest
+  lastLoadAppend.value = append
   failure.value = undefined
   if (!portal || !props.actor) {
     entries.value = []
@@ -361,6 +416,7 @@ watch(
     mine.value = false
     sort.value = 'date'
     lastFilterKey = JSON.stringify([null, null, ''])
+    loadPresetsForActor(props.actor)
     void loadFacets()
     void load()
   },
@@ -373,7 +429,7 @@ watch(
     readinessRequest = undefined
     baseComplete.value = false
     serverFilterActive.value = false
-    invalidateQueryCache('course-')
+    invalidateDomainCache('course-')
     void loadFacets(true)
     void load(false, true)
   },
@@ -412,8 +468,16 @@ onScopeDispose(() => bulkAbort?.abort())
 const selectedRows = computed(() => rows.value.filter((row) => selectedIds.value.has(row.id)))
 const selectedActiveRows = computed(() => selectedRows.value.filter((row) => !row.archived_at))
 const selectedArchivedRows = computed(() => selectedRows.value.filter((row) => !!row.archived_at))
-const selectedPublishableRows = computed(() => selectedActiveRows.value.filter((row) => !row.published))
-const selectedUnpublishableRows = computed(() => selectedActiveRows.value.filter((row) => row.published))
+const selectedPublishableRows = computed(() =>
+  selectedActiveRows.value.filter(
+    (row) => !row.published && Boolean(row.template_id) && row.jobs.length === 0,
+  ),
+)
+const selectedUnpublishableRows = computed(() =>
+  selectedActiveRows.value.filter(
+    (row) => row.published && Boolean(row.template_id) && row.jobs.length === 0,
+  ),
+)
 const dependencyNames: Record<string, string> = {
   'public.course_runs': 'Kurse',
   'public.course_sessions': 'Termine',
@@ -562,7 +626,7 @@ async function executeBulkArchive() {
       await applyArchive(ctx, items, archive)
     }
     if (controller.signal.aborted) return
-    invalidateQueryCache('course-')
+    invalidateDomainCache('course-', 'agenda', 'orders:', 'dashboard')
     bulkArchiveDialog.value = undefined
     selectedIds.value = new Set()
     lastSelectedId.value = ''
@@ -688,8 +752,7 @@ async function publishCourseRuns(targets: readonly CourseSummary[], publish: boo
       message: parts.join(' · ') + '.',
     }
     if (updated > 0) {
-      invalidateQueryCache('course-')
-      invalidateQueryCache('agenda')
+      invalidateDomainCache('course-', 'agenda', 'orders:', 'dashboard')
       selectedIds.value = new Set()
       emit('refresh')
     }
@@ -736,8 +799,7 @@ async function duplicateCourseRuns(targets: readonly CourseSummary[]) {
           : `${duplicated} dupliziert, ${failed} fehlgeschlagen.`,
     }
     if (duplicated > 0) {
-      invalidateQueryCache('course-')
-      invalidateQueryCache('agenda')
+      invalidateDomainCache('course-', 'agenda', 'orders:', 'dashboard')
       selectedIds.value = new Set()
       emit('refresh')
     }
@@ -900,8 +962,7 @@ async function executeBulkDelete() {
       bulkDeleteError.value = `${deletedCount} gelöscht, ${failedCount} fehlgeschlagen oder ausstehend. Der Dialog bleibt zur Prüfung geöffnet.`
     }
     if (deletedCount > 0) {
-      invalidateQueryCache('course-')
-      invalidateQueryCache('agenda')
+      invalidateDomainCache('course-', 'agenda', 'orders:', 'dashboard')
       emit('refresh')
     }
   } finally {
@@ -945,6 +1006,7 @@ async function executeBulkDelete() {
     :selected-archived-count="selectedArchivedRows.length"
     :selected-publishable-count="selectedPublishableRows.length"
     :selected-unpublishable-count="selectedUnpublishableRows.length"
+    :presets="filterPresets"
     @refresh="emit('refresh')"
     @select="emit('select', $event)"
     @clear-template="emit('clearTemplate')"
@@ -962,7 +1024,10 @@ async function executeBulkDelete() {
     @quick-duplicate="onQuickDuplicate"
     @quick-publish="onQuickPublish"
     @quick-archive="onQuickArchive"
-    @retry="load(more)"
+    @save-preset="saveCurrentPreset"
+    @apply-preset="applyFilterPreset"
+    @delete-preset="removeFilterPreset"
+    @retry="load(lastLoadAppend)"
     @load-more="load(true)"
   >
     <template #removal>

@@ -8,6 +8,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadCsv } from '~/lib/csv-export'
 import { documentEndpoint, downloadIntakePdf, saveBlob } from '~/lib/document-download'
 import { requestKey, type Attempt } from '~/lib/finance-actions'
+import { downloadDatevCsv } from '~/lib/finance-csv'
 import { financeError, invoiceDate, type FinanceError, money } from '~/lib/finance'
 import { intakeDecisionAllowed, reviewIntake } from '~/lib/finance-ledger'
 import {
@@ -37,10 +38,12 @@ const client = usePortal(),
   { session } = usePortalAuth(),
   config = useRuntimeConfig().public
 const controller = new AbortController()
+let previewController: AbortController | undefined
 const copiedId = ref('')
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 onScopeDispose(() => {
   controller.abort()
+  previewController?.abort()
   clearTimeout(copiedTimer)
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
 })
@@ -51,6 +54,7 @@ type IntakeFilter = (typeof filterOptions)[number]
 const status = ref<IntakeFilter>('pending')
 const onlyDifferences = ref(false)
 const search = ref('')
+const sortBy = ref<'date_desc' | 'date_asc' | 'amount_desc' | 'org_asc'>('date_desc')
 const labels: Record<IntakeFilter, string> = {
   all: 'Alle',
   pending: 'Offen',
@@ -98,13 +102,24 @@ async function copyNumber(row: IntakeRow) {
 
 const filteredRows = computed(() => {
   const term = search.value.trim().toLocaleLowerCase('de')
-  return rows.value.filter((row) => {
+  const matched = rows.value.filter((row) => {
     if (onlyDifferences.value && rowDiffCents(row) === 0n) return false
     if (!term) return true
     return [row.organisation_name, row.number, row.difference_reason ?? '', row.review_reason ?? '']
       .join(' ')
       .toLocaleLowerCase('de')
       .includes(term)
+  })
+  return [...matched].sort((a, b) => {
+    if (sortBy.value === 'date_asc') return a.issued_on.localeCompare(b.issued_on)
+    if (sortBy.value === 'amount_desc') {
+      const diff = accountingCents(b.total_amount) - accountingCents(a.total_amount)
+      return diff > 0n ? 1 : diff < 0n ? -1 : 0
+    }
+    if (sortBy.value === 'org_asc') {
+      return a.organisation_name.localeCompare(b.organisation_name, 'de')
+    }
+    return b.issued_on.localeCompare(a.issued_on)
   })
 })
 const selectedAllRows = computed(() => filteredRows.value.filter((row) => selectedSet.value.has(row.id)))
@@ -191,6 +206,24 @@ function exportRowsCsv() {
     ]),
   )
 }
+function exportRowsDatev() {
+  const targets = selectedAllRows.value.length ? selectedAllRows.value : filteredRows.value
+  if (!targets.length) return
+  downloadDatevCsv(
+    'luminovia-eingangspruefung-datev.csv',
+    targets.map((row) => ({
+      amount: row.total_amount,
+      debitCredit: 'H',
+      currency: row.currency,
+      documentDate: row.issued_on,
+      reference: row.number,
+      bookingText: `${row.organisation_name} ${row.number}`.trim(),
+      account: '4900',
+      contraAccount: '70000',
+    })),
+    { description: 'Eingangsrechnungen' },
+  )
+}
 function exportRowsJson() {
   const targets = selectedAllRows.value.length ? selectedAllRows.value : filteredRows.value
   if (!targets.length) return
@@ -200,7 +233,10 @@ function exportRowsJson() {
   )
 }
 async function openPreview(row: IntakeRow) {
-  if (!client || !session.value || !row.document_id || !row.document_version_id || previewBusy.value) return
+  if (!client || !session.value || !row.document_id || !row.document_version_id) return
+  previewController?.abort()
+  const ctrl = new AbortController()
+  previewController = ctrl
   if (previewUrl.value) {
     URL.revokeObjectURL(previewUrl.value)
     previewUrl.value = ''
@@ -216,7 +252,7 @@ async function openPreview(row: IntakeRow) {
       cache: 'no-store',
       credentials: 'omit',
       redirect: 'error',
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
+      signal: AbortSignal.any([ctrl.signal, controller.signal, AbortSignal.timeout(120_000)]),
       headers: {
         'Content-Type': 'application/json',
         apikey: config.supabasePublishableKey,
@@ -232,30 +268,40 @@ async function openPreview(row: IntakeRow) {
     const bytes = await response.blob()
     const header = await bytes.slice(0, 5).text()
     if (header !== '%PDF-') {
-      previewError.value = 'Die Datei ist keine gültige PDF-Vorschau.'
+      if (!ctrl.signal.aborted) previewError.value = 'Die Datei ist keine gültige PDF-Vorschau.'
       return
     }
     if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
-      previewError.value =
-        'Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter.'
+      if (!ctrl.signal.aborted) {
+        previewError.value =
+          'Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter.'
+      }
       return
     }
-    if (!controller.signal.aborted) {
+    if (!ctrl.signal.aborted && !controller.signal.aborted) {
       previewUrl.value = URL.createObjectURL(bytes.slice(0, bytes.size, 'application/pdf'))
     }
   } catch {
-    if (!controller.signal.aborted) {
+    if (!ctrl.signal.aborted && !controller.signal.aborted) {
       previewError.value = 'Die PDF-Vorschau konnte nicht geladen werden.'
     }
   } finally {
-    if (!controller.signal.aborted) previewBusy.value = false
+    if (previewController === ctrl) {
+      previewController = undefined
+      if (!ctrl.signal.aborted) previewBusy.value = false
+    }
   }
 }
 function closePreview(open: boolean) {
   previewOpen.value = open
-  if (!open && previewUrl.value) {
-    URL.revokeObjectURL(previewUrl.value)
-    previewUrl.value = ''
+  if (!open) {
+    previewController?.abort()
+    previewController = undefined
+    previewBusy.value = false
+    if (previewUrl.value) {
+      URL.revokeObjectURL(previewUrl.value)
+      previewUrl.value = ''
+    }
   }
 }
 async function load(append = false) {
@@ -450,42 +496,12 @@ onMounted(() => load())
             {{ labels[item] }}
           </option></Select
         >
-        <ExportButton
-          format="csv"
-          class="rounded-full"
-          :disabled="!filteredRows.length"
-          @click="exportRowsCsv"
-        >
-          {{ selectedAllRows.length ? `CSV (${selectedAllRows.length})` : 'CSV' }}
-        </ExportButton>
-        <ExportButton
-          format="json"
-          class="rounded-full"
-          :disabled="!filteredRows.length"
-          @click="exportRowsJson"
-        >
-          {{ selectedAllRows.length ? `JSON (${selectedAllRows.length})` : 'JSON' }}
-        </ExportButton>
-        <Button variant="tinted" shape="pill" :disabled="busy" @click="load()">Aktualisieren</Button>
-      </div>
-      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Schnellfilter">
-        <Button
-          v-for="item in filterOptions"
-          :key="item"
-          type="button"
-          size="sm"
-          shape="pill"
-          :disabled="busy"
-          :variant="status === item && !onlyDifferences ? 'default' : 'outline'"
-          @click="
-            () => {
-              onlyDifferences = false
-              switchStatus(item)
-            }
-          "
-        >
-          {{ labels[item] }}
-        </Button>
+        <Select v-model="sortBy" class="max-w-44" aria-label="Sortierung" :disabled="busy">
+          <option value="date_desc">Neueste zuerst</option>
+          <option value="date_asc">Älteste zuerst</option>
+          <option value="amount_desc">Höchster Betrag</option>
+          <option value="org_asc">Unternehmen A–Z</option>
+        </Select>
         <Button
           type="button"
           size="sm"
@@ -497,6 +513,31 @@ onMounted(() => load())
         >
           Nur Abweichungen
         </Button>
+        <ExportButton
+          format="csv"
+          class="rounded-full"
+          :disabled="!filteredRows.length"
+          @click="exportRowsCsv"
+        >
+          {{ selectedAllRows.length ? `CSV (${selectedAllRows.length})` : 'CSV' }}
+        </ExportButton>
+        <ExportButton
+          format="csv"
+          class="rounded-full"
+          :disabled="!filteredRows.length"
+          @click="exportRowsDatev"
+        >
+          {{ selectedAllRows.length ? `DATEV CSV (${selectedAllRows.length})` : 'DATEV CSV' }}
+        </ExportButton>
+        <ExportButton
+          format="json"
+          class="rounded-full"
+          :disabled="!filteredRows.length"
+          @click="exportRowsJson"
+        >
+          {{ selectedAllRows.length ? `JSON (${selectedAllRows.length})` : 'JSON' }}
+        </ExportButton>
+        <Button variant="tinted" shape="pill" :disabled="busy" @click="load()">Aktualisieren</Button>
       </div>
       <div
         v-if="filteredRows.length"
