@@ -1,25 +1,74 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import Dialog from '~/components/ui/Dialog.vue'
 
-defineProps<{ open: boolean }>()
+const props = defineProps<{
+  open: boolean
+  chordTargets?: Readonly<Record<string, string>>
+}>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 type ShortcutRow = { keys: readonly string[]; label: string }
 
 const generalShortcuts: readonly ShortcutRow[] = [
   { keys: ['Strg/⌘', 'K'], label: 'Schnellsuche öffnen' },
+  { keys: ['['], label: 'Seitenleiste ein-/ausklappen' },
   { keys: ['?'], label: 'Tastaturkürzel anzeigen' },
   { keys: ['Esc'], label: 'Dialog oder Menü schließen' },
 ]
 
-const navigationShortcuts: readonly ShortcutRow[] = [
-  { keys: ['g', 'o'], label: 'Übersicht' },
-  { keys: ['g', 'c'], label: 'Kurse' },
-  { keys: ['g', 'k'], label: 'Kalender' },
-  { keys: ['g', 'j'], label: 'Stellenbörse' },
-  { keys: ['g', 'm'], label: 'Chats' },
-  { keys: ['g', 'f'], label: 'Finanzen' },
-]
+function labelForTarget(chord: string, destination: string): string {
+  switch (chord) {
+    case 'o':
+      return 'Übersicht'
+    case 'c':
+      return destination === '/learning' ? 'Meine Kurse' : 'Kurse'
+    case 'k':
+      return destination === '/timetable' ? 'Stundenplan' : 'Kalender'
+    case 'j':
+      return 'Stellenbörse'
+    case 'm':
+      return 'Chats'
+    case 'f':
+      return destination === '/admin/finance'
+        ? 'Finanzverwaltung'
+        : destination === '/client/finance'
+          ? 'Unternehmensfinanzen'
+          : 'Finanzen'
+    case 'n':
+      return 'Benachrichtigungen'
+    case 's':
+      return 'Einstellungen'
+    case 'p':
+      return 'Mein Profil'
+    default:
+      return destination
+  }
+}
+
+const chordOrder = ['o', 'c', 'k', 'j', 'm', 'f', 'n', 's', 'p'] as const
+
+const navigationShortcuts = computed<readonly ShortcutRow[]>(() => {
+  if (!props.chordTargets) {
+    return [
+      { keys: ['g', 'o'], label: 'Übersicht' },
+      { keys: ['g', 'c'], label: 'Kurse' },
+      { keys: ['g', 'k'], label: 'Kalender' },
+      { keys: ['g', 'j'], label: 'Stellenbörse' },
+      { keys: ['g', 'm'], label: 'Chats' },
+      { keys: ['g', 'f'], label: 'Finanzen' },
+      { keys: ['g', 'n'], label: 'Benachrichtigungen' },
+      { keys: ['g', 's'], label: 'Einstellungen' },
+      { keys: ['g', 'p'], label: 'Mein Profil' },
+    ]
+  }
+  const rows: ShortcutRow[] = []
+  for (const key of chordOrder) {
+    const destination = props.chordTargets[key]
+    if (destination) rows.push({ keys: ['g', key], label: labelForTarget(key, destination) })
+  }
+  return rows
+})
 </script>
 
 <template>
@@ -53,7 +102,7 @@ const navigationShortcuts: readonly ShortcutRow[] = [
         </ul>
       </section>
 
-      <section aria-label="Navigation" class="grid gap-2">
+      <section v-if="navigationShortcuts.length" aria-label="Navigation" class="grid gap-2">
         <h3 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
           Navigation (nacheinander drücken)
         </h3>

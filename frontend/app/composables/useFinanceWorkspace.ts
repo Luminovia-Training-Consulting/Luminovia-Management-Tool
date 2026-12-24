@@ -118,7 +118,7 @@ export function useFinanceWorkspace() {
     else void refresh(mode.value)
   }
   watch(
-    [scope, session],
+    [scope, () => session.value?.user.id],
     () => {
       saved.value = ''
     },
@@ -239,7 +239,7 @@ export function useFinanceWorkspace() {
   watch(
     [
       scope,
-      session,
+      () => session.value?.user.id,
       () => route.path,
       () => route.query.series,
       () => route.query.mode,

@@ -5,72 +5,138 @@ import {
   BookOpen,
   CalendarDays,
   Circle,
+  Clock,
+  Compass,
   House,
+  Keyboard,
+  Languages,
   MessageSquare,
+  Monitor,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings2,
+  Sun,
   UserRound,
 } from 'lucide-vue-next'
-import { computed, nextTick, onMounted, ref, shallowRef, watch, type Component } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { NavigationGroupData } from '~/components/molecules/NavigationGroup.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
+import type { AppLocale } from '~/lib/i18n'
+import type { HubRouteEntry } from '~/lib/navigation'
+import { categories, type SearchItem } from '~/lib/portal-search'
 import { cn } from '~/lib/utils'
+
+type Theme = 'light' | 'dark' | 'system'
 
 interface PaletteItem {
   id: string
   label: string
   group: string
-  kind: 'quick' | 'route' | 'search'
+  kind: 'quick' | 'route' | 'action' | 'live' | 'search'
   to?: string
   icon: Component
   badge?: string
+  subtitle?: string
+  run?: () => void
 }
 
 const props = withDefaults(
   defineProps<{
     open: boolean
     groups: readonly NavigationGroupData[]
+    hubRoutes?: readonly HubRouteEntry[]
+    recentRoutes?: readonly string[]
     homeTo?: string
     searchEnabled?: boolean
+    theme?: Theme
+    locale?: AppLocale
+    collapsed?: boolean
+    searchLive?: (term: string, signal: AbortSignal) => Promise<readonly SearchItem[]>
   }>(),
   {
+    hubRoutes: () => [],
+    recentRoutes: () => [],
     homeTo: '/',
     searchEnabled: false,
+    theme: 'system',
+    locale: 'de',
+    collapsed: false,
   },
 )
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
-  navigate: [to: string]
+  'update:theme': [value: Theme]
+  'update:locale': [value: AppLocale]
+  follow: [to: string]
   search: [term: string]
+  toggleSidebar: []
+  showShortcuts: []
 }>()
 
 const query = ref('')
 const activeIndex = ref(0)
-const recentRoutes = shallowRef<readonly string[]>([])
 const inputHost = shallowRef<HTMLElement | null>(null)
 const listHost = shallowRef<HTMLElement | null>(null)
+const liveResults = shallowRef<readonly SearchItem[]>([])
+const liveLoading = ref(false)
+let debounceTimer: ReturnType<typeof setTimeout> | undefined
+let liveController: AbortController | undefined
 
 const trimmedQuery = computed(() => query.value.trim())
 const normalizedQuery = computed(() => trimmedQuery.value.toLocaleLowerCase('de'))
 
-const permittedPaths = computed(() => new Set(props.groups.flatMap((group) => group.items.map((i) => i.to))))
+const permittedPaths = computed(() => {
+  const allowed = new Set(props.groups.flatMap((group) => group.items.map((i) => i.to)))
+  for (const hub of props.hubRoutes) allowed.add(hub.to)
+  return allowed
+})
 
-watch(
-  permittedPaths,
-  (allowed) => {
-    recentRoutes.value = recentRoutes.value.filter(
-      (path) => path === props.homeTo || path === '/notifications' || allowed.has(path),
-    )
-  },
-  { flush: 'sync' },
-)
+const labelByPath = computed(() => {
+  const map = new Map<string, { label: string; icon: Component }>()
+  map.set(props.homeTo || '/', { label: 'Startseite', icon: House })
+  map.set('/notifications', { label: 'Benachrichtigungen', icon: Bell })
+  if (props.searchEnabled) map.set('/search', { label: 'Suche', icon: Search })
+  for (const group of props.groups) {
+    for (const item of group.items) map.set(item.to, { label: item.label, icon: item.icon ?? Circle })
+  }
+  for (const hub of props.hubRoutes) {
+    if (!map.has(hub.to)) map.set(hub.to, { label: hub.label, icon: Compass })
+  }
+  return map
+})
 
-const quickActions = computed<readonly PaletteItem[]>(() => {
+const recentItems = computed<readonly PaletteItem[]>(() => {
+  if (normalizedQuery.value) return []
+  const allowed = permittedPaths.value
+  const list: PaletteItem[] = []
+  for (const path of props.recentRoutes) {
+    if (path !== props.homeTo && path !== '/notifications' && path !== '/search' && !allowed.has(path)) {
+      continue
+    }
+    const meta = labelByPath.value.get(path)
+    if (!meta) continue
+    list.push({
+      id: `recent:${path}`,
+      label: meta.label,
+      group: 'Zuletzt besucht',
+      kind: 'route',
+      to: path,
+      icon: Clock,
+      badge: 'Zuletzt',
+    })
+    if (list.length >= 4) break
+  }
+  return list
+})
+
+const quickLinks = computed<readonly PaletteItem[]>(() => {
   const allowed = permittedPaths.value
   const homePath = props.homeTo || '/'
   const items: PaletteItem[] = []
@@ -155,20 +221,116 @@ const quickActions = computed<readonly PaletteItem[]>(() => {
   return items
 })
 
+const quickCommands = computed<readonly PaletteItem[]>(() => [
+  {
+    id: 'cmd:theme:light',
+    label: 'Farbschema: Hell',
+    group: 'Aktionen',
+    kind: 'action',
+    icon: Sun,
+    badge: props.theme === 'light' ? 'Aktiv' : undefined,
+    run: () => emit('update:theme', 'light'),
+  },
+  {
+    id: 'cmd:theme:dark',
+    label: 'Farbschema: Dunkel',
+    group: 'Aktionen',
+    kind: 'action',
+    icon: Moon,
+    badge: props.theme === 'dark' ? 'Aktiv' : undefined,
+    run: () => emit('update:theme', 'dark'),
+  },
+  {
+    id: 'cmd:theme:system',
+    label: 'Farbschema: System',
+    group: 'Aktionen',
+    kind: 'action',
+    icon: Monitor,
+    badge: props.theme === 'system' ? 'Aktiv' : undefined,
+    run: () => emit('update:theme', 'system'),
+  },
+  {
+    id: 'cmd:locale:de',
+    label: 'Sprache: Deutsch (DE)',
+    group: 'Aktionen',
+    kind: 'action',
+    icon: Languages,
+    badge: props.locale === 'de' ? 'Aktiv' : undefined,
+    run: () => emit('update:locale', 'de'),
+  },
+  {
+    id: 'cmd:locale:en',
+    label: 'Sprache: English (EN)',
+    group: 'Aktionen',
+    kind: 'action',
+    icon: Languages,
+    badge: props.locale === 'en' ? 'Aktiv' : undefined,
+    run: () => emit('update:locale', 'en'),
+  },
+  {
+    id: 'cmd:sidebar',
+    label: props.collapsed ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen',
+    group: 'Aktionen',
+    kind: 'action',
+    icon: props.collapsed ? PanelLeftOpen : PanelLeftClose,
+    run: () => emit('toggleSidebar'),
+  },
+  {
+    id: 'cmd:shortcuts',
+    label: 'Tastaturkürzel anzeigen',
+    group: 'Aktionen',
+    kind: 'action',
+    icon: Keyboard,
+    run: () => emit('showShortcuts'),
+  },
+])
+
 const routeEntries = computed<readonly PaletteItem[]>(() => {
-  const recentSet = new Set(recentRoutes.value)
-  return props.groups.flatMap((group) =>
-    group.items.map((item) => ({
-      id: `route:${item.to}`,
-      label: item.label,
-      group: group.label,
-      kind: 'route' as const,
-      to: item.to,
-      icon: item.icon ?? Circle,
-      badge: item.active ? 'Aktiv' : recentSet.has(item.to) ? 'Zuletzt' : undefined,
-    })),
-  )
+  const recentSet = new Set(props.recentRoutes)
+  const seen = new Set<string>()
+  const entries: PaletteItem[] = []
+  for (const group of props.groups) {
+    for (const item of group.items) {
+      seen.add(item.to)
+      entries.push({
+        id: `route:${item.to}`,
+        label: item.label,
+        group: group.label,
+        kind: 'route',
+        to: item.to,
+        icon: item.icon ?? Circle,
+        badge: item.active ? 'Aktiv' : recentSet.has(item.to) ? 'Zuletzt' : undefined,
+      })
+    }
+  }
+  for (const hub of props.hubRoutes) {
+    if (seen.has(hub.to)) continue
+    seen.add(hub.to)
+    entries.push({
+      id: `hub:${hub.to}`,
+      label: hub.label,
+      group: hub.group,
+      kind: 'route',
+      to: hub.to,
+      icon: Compass,
+      badge: recentSet.has(hub.to) ? 'Zuletzt' : undefined,
+    })
+  }
+  return entries
 })
+
+const liveEntries = computed<readonly PaletteItem[]>(() =>
+  liveResults.value.slice(0, 6).map((item) => ({
+    id: `live:${item.kind}:${item.id}`,
+    label: item.title,
+    subtitle: item.detail || undefined,
+    group: 'Suchergebnisse',
+    kind: 'live',
+    to: item.url,
+    icon: Search,
+    badge: categories[item.kind],
+  })),
+)
 
 const matchesQuery = (item: PaletteItem) => {
   const needle = normalizedQuery.value
@@ -180,7 +342,8 @@ const matchesQuery = (item: PaletteItem) => {
   )
 }
 
-const filteredQuick = computed(() => quickActions.value.filter(matchesQuery))
+const filteredQuick = computed(() => quickLinks.value.filter(matchesQuery))
+const filteredCommands = computed(() => quickCommands.value.filter(matchesQuery))
 const filteredRoutes = computed(() => {
   const seenQuick = new Set(filteredQuick.value.map((item) => item.to))
   return routeEntries.value.filter((item) => {
@@ -212,7 +375,13 @@ const searchEntry = computed<PaletteItem | undefined>(() => {
 })
 
 const flatItems = computed<readonly PaletteItem[]>(() => {
-  const list: PaletteItem[] = [...filteredQuick.value, ...filteredRoutes.value]
+  const list: PaletteItem[] = [
+    ...recentItems.value,
+    ...filteredQuick.value,
+    ...liveEntries.value,
+    ...filteredRoutes.value,
+    ...filteredCommands.value,
+  ]
   if (searchEntry.value) list.push(searchEntry.value)
   return list
 })
@@ -223,9 +392,50 @@ const indexById = computed(() => {
   return map
 })
 
+function cancelLiveSearch() {
+  if (debounceTimer !== undefined) {
+    clearTimeout(debounceTimer)
+    debounceTimer = undefined
+  }
+  liveController?.abort()
+  liveController = undefined
+  liveLoading.value = false
+}
+
+watch([trimmedQuery, () => props.open], ([term, open]) => {
+  cancelLiveSearch()
+  if (!open || !props.searchEnabled || !props.searchLive || Array.from(term).length < 2) {
+    liveResults.value = []
+    return
+  }
+  debounceTimer = setTimeout(() => {
+    const controller = new AbortController()
+    liveController = controller
+    liveLoading.value = true
+    void props
+      .searchLive?.(term, controller.signal)
+      .then((rows) => {
+        if (controller.signal.aborted) return
+        liveResults.value = rows
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return
+        liveResults.value = []
+      })
+      .finally(() => {
+        if (liveController === controller) {
+          liveController = undefined
+          liveLoading.value = false
+        }
+      })
+  }, 220)
+})
+
 async function focusInput() {
   query.value = ''
   activeIndex.value = 0
+  liveResults.value = []
+  cancelLiveSearch()
   await nextTick()
   if (!props.open) return
   inputHost.value?.querySelector('input')?.focus({ preventScroll: true })
@@ -235,10 +445,15 @@ onMounted(() => {
   if (props.open) void focusInput()
 })
 
+onBeforeUnmount(() => {
+  cancelLiveSearch()
+})
+
 watch(
   () => props.open,
   (open) => {
     if (open) void focusInput()
+    else cancelLiveSearch()
   },
 )
 
@@ -262,15 +477,15 @@ function move(delta: number) {
   })
 }
 
-function recordRecent(to: string) {
-  recentRoutes.value = [to, ...recentRoutes.value.filter((entry) => entry !== to)].slice(0, 4)
-}
-
 function onLinkClick(event: MouseEvent, to?: string) {
   if (!to || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
-  recordRecent(to)
   emit('update:open', false)
-  emit('navigate', to)
+  emit('follow', to)
+}
+
+function runCommand(item: PaletteItem) {
+  emit('update:open', false)
+  item.run?.()
 }
 
 function executeSearch() {
@@ -292,7 +507,7 @@ function activateCurrent() {
   <Dialog
     :open="props.open"
     title="Schnellsuche"
-    description="Zu Bereichen springen oder das gesamte Portal durchsuchen."
+    description="Zu Bereichen springen, Aktionen ausführen oder das Portal durchsuchen."
     class="w-[min(38rem,calc(100%-2rem))]"
     @update:open="emit('update:open', $event)"
   >
@@ -307,7 +522,7 @@ function activateCurrent() {
           type="search"
           maxlength="100"
           autocomplete="off"
-          placeholder="Bereich oder Schnellzugriff suchen …"
+          placeholder="Bereich, Aktion oder Inhalt suchen …"
           aria-label="Befehle und Bereiche filtern"
           class="pl-10"
           @keydown.down.prevent="move(1)"
@@ -316,7 +531,48 @@ function activateCurrent() {
         />
       </div>
 
-      <div ref="listHost" class="grid gap-4" role="listbox" aria-label="Suchvorschläge">
+      <div
+        ref="listHost"
+        class="grid max-h-[60vh] gap-4 overflow-y-auto pr-1"
+        role="listbox"
+        aria-label="Suchvorschläge"
+      >
+        <section v-if="recentItems.length" class="grid gap-1" aria-label="Zuletzt besucht">
+          <h3 class="px-2 text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+            Zuletzt besucht
+          </h3>
+          <Button
+            v-for="item in recentItems"
+            :key="item.id"
+            as-child
+            variant="ghost"
+            :class="
+              cn(
+                'h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium',
+                activeIndex === indexById.get(item.id) && 'bg-accent text-accent-foreground',
+              )
+            "
+          >
+            <RouterLink
+              :to="item.to ?? homeTo"
+              role="option"
+              :aria-selected="activeIndex === indexById.get(item.id)"
+              :data-palette-index="indexById.get(item.id)"
+              @mouseenter="activeIndex = indexById.get(item.id) ?? 0"
+              @click="onLinkClick($event, item.to)"
+            >
+              <span
+                class="grid size-7 shrink-0 place-items-center rounded-lg bg-surface-muted text-muted-foreground"
+                aria-hidden="true"
+              >
+                <component :is="item.icon" class="size-4" />
+              </span>
+              <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+              <ArrowRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </RouterLink>
+          </Button>
+        </section>
+
         <section v-if="filteredQuick.length" class="grid gap-1.5" aria-label="Schnellzugriffe">
           <h3 class="px-2 text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
             Schnellzugriffe
@@ -352,6 +608,53 @@ function activateCurrent() {
               </RouterLink>
             </Button>
           </div>
+        </section>
+
+        <section v-if="liveLoading || liveEntries.length" class="grid gap-1" aria-label="Live-Suchergebnisse">
+          <div class="flex items-center justify-between px-2">
+            <h3 class="text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+              Suchergebnisse
+            </h3>
+            <span v-if="liveLoading" role="status" class="text-[0.6875rem] text-muted-foreground">
+              Suche läuft …
+            </span>
+          </div>
+          <Button
+            v-for="item in liveEntries"
+            :key="item.id"
+            as-child
+            variant="ghost"
+            :class="
+              cn(
+                'h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium',
+                activeIndex === indexById.get(item.id) && 'bg-accent text-accent-foreground',
+              )
+            "
+          >
+            <RouterLink
+              :to="item.to ?? '/search'"
+              role="option"
+              :aria-selected="activeIndex === indexById.get(item.id)"
+              :data-palette-index="indexById.get(item.id)"
+              @mouseenter="activeIndex = indexById.get(item.id) ?? 0"
+              @click="onLinkClick($event, item.to)"
+            >
+              <span
+                class="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"
+                aria-hidden="true"
+              >
+                <component :is="item.icon" class="size-4" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate">{{ item.label }}</span>
+                <span v-if="item.subtitle" class="block truncate text-xs font-normal text-muted-foreground">
+                  {{ item.subtitle }}
+                </span>
+              </span>
+              <Badge v-if="item.badge" variant="secondary">{{ item.badge }}</Badge>
+              <ArrowRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </RouterLink>
+          </Button>
         </section>
 
         <section
@@ -398,8 +701,47 @@ function activateCurrent() {
           </Button>
         </section>
 
+        <section v-if="filteredCommands.length" class="grid gap-1" aria-label="Aktionen">
+          <h3 class="px-2 text-[0.6875rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+            Aktionen
+          </h3>
+          <Button
+            v-for="item in filteredCommands"
+            :key="item.id"
+            type="button"
+            variant="ghost"
+            role="option"
+            :aria-selected="activeIndex === indexById.get(item.id)"
+            :data-palette-index="indexById.get(item.id)"
+            :class="
+              cn(
+                'h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium',
+                activeIndex === indexById.get(item.id) && 'bg-accent text-accent-foreground',
+              )
+            "
+            @mouseenter="activeIndex = indexById.get(item.id) ?? 0"
+            @click="runCommand(item)"
+          >
+            <span
+              class="grid size-7 shrink-0 place-items-center rounded-lg bg-surface-muted text-muted-foreground"
+              aria-hidden="true"
+            >
+              <component :is="item.icon" class="size-4" />
+            </span>
+            <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+            <Badge v-if="item.badge" variant="default">{{ item.badge }}</Badge>
+          </Button>
+        </section>
+
         <p
-          v-if="!filteredQuick.length && !filteredRoutes.length"
+          v-if="
+            !recentItems.length &&
+            !filteredQuick.length &&
+            !filteredRoutes.length &&
+            !filteredCommands.length &&
+            !liveEntries.length &&
+            !liveLoading
+          "
           class="rounded-xl border border-hairline bg-surface-muted/40 px-4 py-3 text-sm text-muted-foreground"
         >
           Kein passender Bereich gefunden.

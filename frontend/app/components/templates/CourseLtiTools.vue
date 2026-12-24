@@ -4,22 +4,34 @@ import StatusNotice from '~/components/atoms/StatusNotice.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseLtiLaunchList from '~/components/organisms/CourseLtiLaunchList.vue'
 import CourseLtiToolSettings from '~/components/organisms/CourseLtiToolSettings.vue'
+import Button from '~/components/ui/Button.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { courseFailure } from '~/lib/course-library'
 import {
   beginLtiLaunch,
+  configureCourseLtiAdvantage,
+  configureCourseLtiAgs,
+  configureCourseLtiDeepLink,
+  loadCourseLtiAgsGrades,
   loadCourseLtiTools,
+  loadCourseXapiDeliveryMonitor,
+  loadCourseXapiStatements,
   reviewLtiSelection,
   saveCourseLtiTool,
+  type LtiAgsGradeLineItem,
   type LtiTool,
   type LtiToolDraft,
   type LtiToolList,
+  type XapiDeliveryMonitor,
+  type XapiStatementsResult,
 } from '~/lib/lti'
 
 const props = defineProps<{
   run: string
   readOnly?: boolean
+  apiBase?: string
 }>()
 
 const failedMessage =
@@ -38,6 +50,14 @@ const saving = ref(false)
 const busy = ref(false)
 const formError = ref('')
 const actionError = ref('')
+const actionNotice = ref('')
+const confirmingWithdraw = shallowRef<{ id: string; title: string }>()
+const gradesByTool = reactive<Record<string, LtiAgsGradeLineItem[] | undefined>>({})
+const gradesLoading = reactive<Record<string, boolean | undefined>>({})
+const xapiMonitor = shallowRef<XapiDeliveryMonitor | null | undefined>(undefined)
+const xapiMonitorLoading = ref(false)
+const xapiStatements = shallowRef<XapiStatementsResult | undefined>(undefined)
+const xapiStatementsLoading = ref(false)
 let activeController: AbortController | undefined
 
 const canManage = computed(() => Boolean(toolList.value?.can_manage) && !props.readOnly)
@@ -45,16 +65,34 @@ const launchable = computed(() =>
   toolList.value?.can_launch ? toolList.value.tools.filter((tool) => tool.active) : [],
 )
 
+const platformConfig = computed(() => {
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const configuredApi = (props.apiBase ?? '').trim().replace(/\/+$/, '')
+  const apiBase = configuredApi || (origin ? `${origin}/backend` : '')
+  return {
+    issuer: apiBase,
+    oidcUrl: origin ? `${origin}/lti/authorize` : '/lti/authorize',
+    jwksUrl: apiBase ? `${apiBase}/functions/v1/learning-lti/jwks` : '',
+  }
+})
+
 function resetTransient() {
   editing.value = undefined
   editingId.value = ''
   formError.value = ''
   actionError.value = ''
+  actionNotice.value = ''
+  confirmingWithdraw.value = undefined
   saving.value = false
   busy.value = false
   manageOpen.value = false
+  xapiMonitor.value = undefined
+  xapiStatements.value = undefined
   for (const key of Object.keys(openTools)) {
     openTools[key] = false
+  }
+  for (const key of Object.keys(gradesByTool)) {
+    gradesByTool[key] = undefined
   }
 }
 
@@ -110,8 +148,10 @@ function closeForm() {
 async function saveTool(draft: LtiToolDraft) {
   if (!client || !session.value || saving.value || !canManage.value || editing.value === undefined) return
   const signal = activeController?.signal
+  const isEdit = editing.value !== null
   saving.value = true
   formError.value = ''
+  actionNotice.value = ''
   try {
     await saveCourseLtiTool(client, {
       id: editingId.value,
@@ -121,6 +161,7 @@ async function saveTool(draft: LtiToolDraft) {
     })
     if (signal?.aborted) return
     closeForm()
+    actionNotice.value = isEdit ? 'Lernwerkzeug aktualisiert.' : 'Lernwerkzeug registriert.'
     retry.value++
   } catch {
     if (!signal?.aborted) formError.value = failedMessage
@@ -143,14 +184,23 @@ async function launchTool(registration: string, resource?: string, mode?: 'selec
   }
 }
 
-async function withdrawLink(id: string) {
-  if (!client || !session.value || busy.value || !canManage.value) return
+function requestWithdrawLink(link: { id: string; title: string }) {
+  if (!canManage.value || busy.value) return
+  confirmingWithdraw.value = link
+}
+
+async function confirmWithdrawLink() {
+  const target = confirmingWithdraw.value
+  if (!target || !client || !session.value || busy.value || !canManage.value) return
+  confirmingWithdraw.value = undefined
   const signal = activeController?.signal
   busy.value = true
   actionError.value = ''
+  actionNotice.value = ''
   try {
-    await reviewLtiSelection(client, id, 'withdraw')
+    await reviewLtiSelection(client, target.id, 'withdraw')
     if (signal?.aborted) return
+    actionNotice.value = `Verknüpfung „${target.title}“ ausgeblendet.`
     retry.value++
   } catch {
     if (!signal?.aborted) actionError.value = failedMessage
@@ -158,11 +208,137 @@ async function withdrawLink(id: string) {
     if (!signal?.aborted) busy.value = false
   }
 }
+
+async function saveAdvantage(payload: { tool: LtiTool; publicKey: JsonWebKey | null; nrps: boolean }) {
+  if (!client || !session.value || busy.value || !canManage.value) return
+  const signal = activeController?.signal
+  busy.value = true
+  actionError.value = ''
+  actionNotice.value = ''
+  try {
+    await configureCourseLtiAdvantage(client, {
+      registrationId: payload.tool.id,
+      expectedVersion: payload.tool.version,
+      publicKey: payload.publicKey,
+      nrps: payload.nrps,
+    })
+    if (signal?.aborted) return
+    actionNotice.value = `LTI Advantage für „${payload.tool.title}“ gespeichert.`
+    retry.value++
+  } catch {
+    if (!signal?.aborted) actionError.value = failedMessage
+  } finally {
+    if (!signal?.aborted) busy.value = false
+  }
+}
+
+async function saveAgs(payload: { tool: LtiTool; ags: boolean }) {
+  if (!client || !session.value || busy.value || !canManage.value) return
+  const signal = activeController?.signal
+  busy.value = true
+  actionError.value = ''
+  actionNotice.value = ''
+  try {
+    await configureCourseLtiAgs(client, {
+      registrationId: payload.tool.id,
+      expectedVersion: payload.tool.version,
+      ags: payload.ags,
+    })
+    if (signal?.aborted) return
+    actionNotice.value = payload.ags
+      ? `Notensynchronisation (AGS) für „${payload.tool.title}“ aktiviert.`
+      : `Notensynchronisation (AGS) für „${payload.tool.title}“ deaktiviert.`
+    retry.value++
+  } catch {
+    if (!signal?.aborted) actionError.value = failedMessage
+  } finally {
+    if (!signal?.aborted) busy.value = false
+  }
+}
+
+async function saveDeepLink(payload: { tool: LtiTool; selectorUri: string | null }) {
+  if (!client || !session.value || busy.value || !canManage.value) return
+  const signal = activeController?.signal
+  busy.value = true
+  actionError.value = ''
+  actionNotice.value = ''
+  try {
+    await configureCourseLtiDeepLink(client, {
+      registrationId: payload.tool.id,
+      expectedVersion: payload.tool.version,
+      selectorUri: payload.selectorUri,
+    })
+    if (signal?.aborted) return
+    actionNotice.value = `Deep-Linking-URL für „${payload.tool.title}“ gespeichert.`
+    retry.value++
+  } catch {
+    if (!signal?.aborted) actionError.value = failedMessage
+  } finally {
+    if (!signal?.aborted) busy.value = false
+  }
+}
+
+async function loadGrades(payload: { toolId: string; after?: string | null }) {
+  if (!client || !session.value) return
+  const signal = activeController?.signal
+  gradesLoading[payload.toolId] = true
+  actionError.value = ''
+  try {
+    const page = await loadCourseLtiAgsGrades(
+      client,
+      { registrationId: payload.toolId, after: payload.after ?? null, limit: 10 },
+      signal,
+    )
+    if (signal?.aborted) return
+    gradesByTool[payload.toolId] = payload.after ? [...(gradesByTool[payload.toolId] ?? []), ...page] : page
+  } catch {
+    if (!signal?.aborted) actionError.value = 'AGS-Bewertungen konnten nicht geladen werden.'
+  } finally {
+    if (!signal?.aborted) gradesLoading[payload.toolId] = false
+  }
+}
+
+async function loadXapiMonitor() {
+  if (!client || !session.value) return
+  const signal = activeController?.signal
+  xapiMonitorLoading.value = true
+  actionError.value = ''
+  try {
+    const snapshot = await loadCourseXapiDeliveryMonitor(client, props.run, signal)
+    if (!signal?.aborted) xapiMonitor.value = snapshot
+  } catch {
+    if (!signal?.aborted) actionError.value = 'xAPI-Zustellstatus konnte nicht geladen werden.'
+  } finally {
+    if (!signal?.aborted) xapiMonitorLoading.value = false
+  }
+}
+
+async function loadXapiStatements(payload: { from: string; until: string }) {
+  if (!client || !session.value) return
+  const signal = activeController?.signal
+  xapiStatementsLoading.value = true
+  actionError.value = ''
+  try {
+    const data = await loadCourseXapiStatements(
+      client,
+      { runId: props.run, from: payload.from, until: payload.until },
+      signal,
+    )
+    if (!signal?.aborted) xapiStatements.value = data
+  } catch {
+    if (!signal?.aborted)
+      actionError.value =
+        'xAPI-Statements konnten nicht geladen werden (prüfe Zeitraum, max. 366 Tage / 2.000 Einträge).'
+  } finally {
+    if (!signal?.aborted) xapiStatementsLoading.value = false
+  }
+}
 </script>
 
 <template>
   <section class="min-w-0 space-y-4" aria-label="Externe Lernwerkzeuge">
     <h2 class="text-lg font-semibold tracking-tight">Externe Lernwerkzeuge</h2>
+    <StatusNotice v-if="actionNotice" tone="success">{{ actionNotice }}</StatusNotice>
     <AsyncState v-if="state === 'loading'" state="loading" />
     <AsyncState v-else-if="state === 'denied'" state="denied" />
     <AsyncState
@@ -183,18 +359,53 @@ async function withdrawLink(id: string) {
         :saving="saving"
         :busy="busy"
         :form-error="formError"
+        :platform-config="platformConfig"
+        :grades-by-tool="gradesByTool"
+        :grades-loading="gradesLoading"
+        :xapi-monitor="xapiMonitor"
+        :xapi-monitor-loading="xapiMonitorLoading"
+        :xapi-statements="xapiStatements"
+        :xapi-statements-loading="xapiStatementsLoading"
         @open-new="openNewTool"
         @open-edit="openEditTool"
         @toggle-tool="(id, open) => (openTools[id] = open)"
         @save="saveTool"
         @cancel="closeForm"
         @select="(toolId) => launchTool(toolId, undefined, 'select')"
-        @withdraw="withdrawLink"
+        @withdraw="requestWithdrawLink"
+        @save-advantage="saveAdvantage"
+        @save-ags="saveAgs"
+        @save-deep-link="saveDeepLink"
+        @load-grades="loadGrades"
+        @load-xapi-monitor="loadXapiMonitor"
+        @load-xapi-statements="loadXapiStatements"
       />
       <StatusNotice v-if="readOnly && toolList.can_manage" tone="info">
         Für archivierte Kurse können Werkzeuge nicht geändert werden.
       </StatusNotice>
     </template>
     <StatusNotice v-if="actionError" tone="destructive">{{ actionError }}</StatusNotice>
+
+    <Dialog
+      v-if="confirmingWithdraw"
+      :open="!!confirmingWithdraw"
+      title="Verknüpfung ausblenden"
+      :description="confirmingWithdraw.title"
+      @update:open="!$event && !busy && (confirmingWithdraw = undefined)"
+    >
+      <p class="text-sm text-muted-foreground">
+        Die ausgewählte Deep-Link-Verknüpfung wird für diesen Kurs ausgeblendet.
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmingWithdraw = undefined">
+            Abbrechen
+          </Button>
+          <Button variant="destructive" shape="pill" :disabled="busy" @click="confirmWithdrawLink">
+            Ausblenden bestätigen
+          </Button>
+        </div>
+      </template>
+    </Dialog>
   </section>
 </template>

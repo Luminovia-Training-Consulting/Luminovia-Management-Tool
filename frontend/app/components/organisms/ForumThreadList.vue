@@ -32,6 +32,9 @@ const emit = defineEmits<{
 }>()
 
 const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+const selectedRows = computed(() => props.list.filter((item) => selectedIds.value.has(item.id)))
+const hasSelectedActive = computed(() => selectedRows.value.some((item) => !item.archived))
+const hasSelectedArchived = computed(() => selectedRows.value.some((item) => item.archived))
 const allSelected = computed(
   () => props.list.length > 0 && props.list.every((item) => selectedIds.value.has(item.id)),
 )
@@ -61,10 +64,17 @@ function clearSelection() {
 }
 
 function bulk(field: 'pinned' | 'locked' | 'archived', value: boolean) {
-  const ids = [...selectedIds.value]
+  const ids =
+    field === 'archived'
+      ? selectedRows.value.filter((item) => item.archived !== value).map((item) => item.id)
+      : [...selectedIds.value]
   if (!ids.length) return
   clearSelection()
   emit('bulk-moderate', { ids, field, value })
+}
+function onCategoryChange(value: string) {
+  category.value = value
+  emit('filter')
 }
 </script>
 
@@ -77,7 +87,12 @@ function bulk(field: 'pinned' | 'locked' | 'archived', value: boolean) {
       placeholder="Themen suchen"
       maxlength="200"
     />
-    <Select v-model="category" class="md:w-48" aria-label="Kategorie">
+    <Select
+      :model-value="category"
+      class="md:w-48"
+      aria-label="Kategorie"
+      @update:model-value="onCategoryChange(String($event))"
+    >
       <option value="">Alle Kategorien</option>
       <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.label_de }}</option>
     </Select>
@@ -109,9 +124,24 @@ function bulk(field: 'pinned' | 'locked' | 'archived', value: boolean) {
       <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="bulk('locked', false)"
         >Entsperren</Button
       >
-      <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="bulk('archived', !archive)">{{
-        archive ? 'Wiederherstellen' : 'Archivieren'
-      }}</Button>
+      <Button
+        v-if="hasSelectedActive"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="bulk('archived', true)"
+        >Archivieren</Button
+      >
+      <Button
+        v-if="hasSelectedArchived"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="bulk('archived', false)"
+        >Wiederherstellen</Button
+      >
       <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="clearSelection"
         >Auswahl leeren</Button
       >

@@ -7,7 +7,8 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { boardTarget, decideWithdrawal, type WithdrawalCase } from '~/lib/job-board'
-import { jobCustomer, jobId } from '~/lib/jobs'
+import { jobId } from '~/lib/jobs'
+import { invalidateQueryCache } from '~/lib/query-cache'
 const JobStaffing = defineAsyncComponent(() => import('~/components/templates/JobStaffing.vue'))
 const JobPublication = defineAsyncComponent(() => import('~/components/templates/JobPublication.vue'))
 const JobRequirements = defineAsyncComponent(() => import('~/components/templates/JobRequirements.vue'))
@@ -60,11 +61,15 @@ function close() {
   if (!busy.value) open.value = false
 }
 function changed(job: string) {
+  invalidateQueryCache('agenda')
+  invalidateQueryCache('course-')
   if (job !== id.value) void router.push({ path: '/job-board', query: { job } })
   else retry.value++
 }
 function onDeleted() {
   deletionOpen.value = false
+  invalidateQueryCache('agenda')
+  invalidateQueryCache('course-')
   void router.push('/job-board')
 }
 function decide(item: WithdrawalCase, approve: boolean, reason: string) {
@@ -74,6 +79,8 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
       decideWithdrawal(current.ctx, item, approve, reason, key([item.id, approve, reason.trim()])),
     () => {
       saved.value = approve ? 'Rückgabe genehmigt.' : 'Rückgabe abgelehnt.'
+      invalidateQueryCache('agenda')
+      invalidateQueryCache('course-')
       retry.value++
     },
   )
@@ -125,7 +132,7 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
           :ctx="deletionCtx"
           kind="job"
           :target-id="data.detail.id"
-          :target-label="jobCustomer(data.detail) || 'Auftrag'"
+          :target-label="data.detail.title || 'Auftrag'"
           @update:open="deletionOpen = $event"
           @deleted="onDeleted"
         />

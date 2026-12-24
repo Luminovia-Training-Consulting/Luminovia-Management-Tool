@@ -21,12 +21,16 @@ import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
+import Select from '~/components/ui/Select.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const portal = usePortal()
 const { session } = usePortalAuth()
 const past = ref(false)
 const own = ref(false)
 const search = ref('')
+const statusFilter = ref<'all' | 'ready' | 'attention_required' | 'blocked' | 'completed'>('all')
+const companyFilter = ref('all')
+const sortBy = ref<'deadline' | 'date' | 'percentage' | 'title'>('deadline')
 const { value, status, reload } = useCourseQuery(
   () => String(past.value),
   (ctx) => readinessOverview(ctx, past.value),
@@ -39,7 +43,7 @@ const fallbackLoading = ref(false)
 let fallbackController: AbortController | undefined
 
 watch(
-  [needsFallback, isClient, () => session.value?.user.id, () => session.value?.access_token],
+  [needsFallback, isClient, () => session.value?.user.id],
   async ([empty, client, userId]) => {
     fallbackController?.abort()
     fallbackController = undefined
@@ -65,16 +69,38 @@ watch(
 )
 onScopeDispose(() => fallbackController?.abort())
 
-const rows = computed(() =>
-  value.value?.filter(
+const companies = computed(() => {
+  const names = new Set<string>()
+  for (const item of value.value ?? []) {
+    if (item.organisation_name) names.add(item.organisation_name)
+  }
+  return [...names].sort((a, b) => a.localeCompare(b, 'de'))
+})
+
+const rows = computed(() => {
+  const list = value.value
+  if (!list) return undefined
+  const needle = search.value.trim().toLowerCase()
+  const filtered = list.filter(
     (item) =>
       (!own.value || item.is_mine) &&
-      [item.title, item.organisation_name]
-        .join(' ')
-        .toLowerCase()
-        .includes(search.value.trim().toLowerCase()),
-  ),
-)
+      (statusFilter.value === 'all' || item.status === statusFilter.value) &&
+      (companyFilter.value === 'all' || item.organisation_name === companyFilter.value) &&
+      [item.title, item.organisation_name].join(' ').toLowerCase().includes(needle),
+  )
+  return [...filtered].sort((a, b) => {
+    if (sortBy.value === 'percentage') return a.percentage - b.percentage
+    if (sortBy.value === 'title') return a.title.localeCompare(b.title, 'de')
+    if (sortBy.value === 'date') {
+      const ta = a.starts_at ? Date.parse(a.starts_at) : Number.POSITIVE_INFINITY
+      const tb = b.starts_at ? Date.parse(b.starts_at) : Number.POSITIVE_INFINITY
+      return ta - tb
+    }
+    const da = a.preparation_deadline ? Date.parse(a.preparation_deadline) : Number.POSITIVE_INFINITY
+    const db = b.preparation_deadline ? Date.parse(b.preparation_deadline) : Number.POSITIVE_INFINITY
+    return da - db
+  })
+})
 const filteredFallbackRuns = computed(() => {
   const needle = search.value.trim().toLowerCase()
   return fallbackRuns.value.filter((run) =>
@@ -142,8 +168,26 @@ function openChecks(row: ReadinessOverviewItem) {
       class="min-w-40 flex-1"
       label="Kurs oder Firma"
       placeholder="Kurs oder Firma suchen"
-    /><Checkbox v-model="own">Meine Kurse</Checkbox
-    ><Checkbox v-model="past">Vergangene einschließen</Checkbox>
+    />
+    <Select v-model="statusFilter" aria-label="Status filtern">
+      <option value="all">Alle Status</option>
+      <option value="ready">Bereit</option>
+      <option value="attention_required">Prüfen</option>
+      <option value="blocked">Blockiert</option>
+      <option value="completed">Abgeschlossen</option>
+    </Select>
+    <Select v-if="companies.length > 1" v-model="companyFilter" aria-label="Unternehmen filtern">
+      <option value="all">Alle Unternehmen</option>
+      <option v-for="company in companies" :key="company" :value="company">{{ company }}</option>
+    </Select>
+    <Select v-model="sortBy" aria-label="Sortierung">
+      <option value="deadline">Frist</option>
+      <option value="date">Starttermin</option>
+      <option value="percentage">Fortschritt (%)</option>
+      <option value="title">Titel (A–Z)</option>
+    </Select>
+    <Checkbox v-model="own">Meine Kurse</Checkbox>
+    <Checkbox v-model="past">Vergangene einschließen</Checkbox>
     <Button
       variant="outline"
       size="sm"

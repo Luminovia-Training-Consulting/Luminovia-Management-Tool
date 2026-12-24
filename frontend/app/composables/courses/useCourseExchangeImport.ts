@@ -22,6 +22,7 @@ import {
   type ExchangeAssignee,
   type RowState,
 } from '~/lib/exchange-review'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import {
   applyCourseJsonBatch,
   createCourseJsonBatchPlan,
@@ -504,6 +505,10 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
                 ? { status: 'failed', issue: exchangeError(outcome.error), requestId }
                 : { status: 'imported', receipt: outcome.receipt, requestId },
             )
+            if (outcome.status !== 'failed') {
+              invalidateQueryCache('course-')
+              invalidateQueryCache('agenda')
+            }
           },
         },
       )

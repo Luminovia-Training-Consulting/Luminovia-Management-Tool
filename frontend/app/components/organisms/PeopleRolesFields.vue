@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { RefreshCw } from 'lucide-vue-next'
+import { Check, Copy, Eye, EyeOff, RefreshCw } from 'lucide-vue-next'
+import { ref } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
@@ -38,13 +39,29 @@ const emit = defineEmits<{
   cancel: []
 }>()
 
+const showPassword = ref(false)
+const copied = ref(false)
+
 const modeItems: readonly ToggleGroupChoice[] = [
-  { value: 'invite', label: 'Einladung per E-Mail senden' },
-  { value: 'create', label: 'Konto direkt erstellen & Zugangs-E-Mail senden' },
+  { value: 'invite', label: 'Einladung per E-Mail' },
+  { value: 'create', label: 'Direkt erstellen & Zugangsmail' },
 ]
 
 function onModeChange(value: unknown) {
   if (value === 'invite' || value === 'create') mode.value = value
+}
+
+async function copyPassword() {
+  if (!password.value) return
+  try {
+    await navigator.clipboard.writeText(password.value)
+    copied.value = true
+    setTimeout(() => {
+      copied.value = false
+    }, 2000)
+  } catch {
+    copied.value = false
+  }
 }
 </script>
 
@@ -67,17 +84,17 @@ function onModeChange(value: unknown) {
       :model-value="mode"
       :items="modeItems"
       label="Zugangsart wählen"
-      class="flex-wrap"
+      class="w-full flex-wrap sm:w-auto [&>button]:h-auto [&>button]:whitespace-normal [&>button]:text-left"
       @update:model-value="onModeChange"
     />
     <div class="grid min-w-0 gap-3 md:grid-cols-3">
-      <label class="grid gap-1 font-medium"
+      <label class="grid min-w-0 gap-1 font-medium"
         >E-Mail-Adresse<Input v-model="fields.email" type="email" required maxlength="254"
       /></label>
-      <label class="grid gap-1 font-medium"
+      <label class="grid min-w-0 gap-1 font-medium"
         >Anzeigename<Input v-model="fields.name" maxlength="120" :required="mode === 'create'"
       /></label>
-      <label class="grid gap-1 font-medium">
+      <label class="grid min-w-0 gap-1 font-medium">
         Rolle
         <Select v-model="fields.role" required>
           <option value="">Bitte auswählen</option>
@@ -90,16 +107,47 @@ function onModeChange(value: unknown) {
     <div v-if="mode === 'create'" class="grid gap-1.5">
       <label class="grid gap-1 font-medium">
         Temporäres Startpasswort
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <Input
             v-model="password"
-            type="password"
+            :type="showPassword ? 'text' : 'password'"
             autocomplete="new-password"
             required
             maxlength="128"
-            class="min-w-0 flex-1"
+            class="min-w-44 flex-1 font-mono"
           />
-          <Button type="button" variant="outline" size="sm" shape="pill" @click="emit('regeneratePassword')">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            shape="pill"
+            :aria-label="showPassword ? 'Passwort verbergen' : 'Passwort anzeigen'"
+            :aria-pressed="showPassword"
+            @click="showPassword = !showPassword"
+          >
+            <EyeOff v-if="showPassword" class="size-3.5" aria-hidden="true" />
+            <Eye v-else class="size-3.5" aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="!password"
+            @click="copyPassword"
+          >
+            <Check v-if="copied" class="size-3.5" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+            {{ copied ? 'Kopiert' : 'Kopieren' }}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            class="whitespace-nowrap"
+            @click="emit('regeneratePassword')"
+          >
             <RefreshCw class="size-3.5" aria-hidden="true" />
             Neu erzeugen
           </Button>

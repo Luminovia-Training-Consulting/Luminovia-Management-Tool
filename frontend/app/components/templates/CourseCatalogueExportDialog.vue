@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import { Download, FileJson } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import CourseCatalogueExportFilters from '~/components/organisms/CourseCatalogueExportFilters.vue'
+const CourseCatalogueExportFilters = defineAsyncComponent(
+  () => import('~/components/organisms/CourseCatalogueExportFilters.vue'),
+)
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'

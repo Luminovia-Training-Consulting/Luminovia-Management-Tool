@@ -1,3 +1,5 @@
+import { accessDenied } from './scoped-rpc'
+
 export interface CachedReadOptions {
   userId: string
   key: string
@@ -266,8 +268,16 @@ export function swrRead<T>(
             // Observer failures must not surface as unhandled background rejections.
           }
         },
-        () => {
-          // Background revalidation errors are never cached and keep the stale entry until expiry.
+        (error) => {
+          // Only access denials evict stale entries; transient network errors retain them until expiry.
+          if (
+            accessDenied(error) &&
+            !record.invalidated &&
+            record.epoch === globalEpoch &&
+            entries.get(key) === cached
+          ) {
+            entries.delete(key)
+          }
         },
       )
       return Promise.resolve(cached.value as T)

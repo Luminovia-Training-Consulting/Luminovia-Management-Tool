@@ -5,6 +5,7 @@ import FinanceDonut from '~/components/atoms/FinanceDonut.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
+import { exactCents } from '../../../shared/finance/exact-money'
 import { money, type FinanceOverview } from '~/lib/finance'
 import { monthLabel, type ChartSeries } from '~/lib/finance-charts'
 
@@ -16,12 +17,13 @@ type CurrencyGroup = FinanceOverview['totals'][number]
 
 function toAmount(raw: string): number {
   const parsed = Number(raw)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+  return Number.isFinite(parsed) ? parsed : 0
 }
 
 function toCents(raw: string): number {
-  const [whole = '0', frac = ''] = raw.split('.')
-  return Number(whole) * 100 + Number(frac.padEnd(2, '0').slice(0, 2))
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed)) return 0
+  return exactCents(parsed) ?? Math.round(parsed * 100)
 }
 
 function monthsFor(currency: CurrencyGroup['currency']) {

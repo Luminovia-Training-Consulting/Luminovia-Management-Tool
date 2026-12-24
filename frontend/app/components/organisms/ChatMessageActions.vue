@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatChatBodyPreview } from '~/components/molecules/ChatMessageRow.vue'
 import Button from '~/components/ui/Button.vue'
 import type { ChatMessage } from '~/lib/chat-history'
 import { canEdit, quickReactions, type MessageChange } from '~/lib/chat-management'
@@ -22,7 +23,7 @@ const emit = defineEmits<{
 <template>
   <div class="grid gap-3">
     <p class="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 [overflow-wrap:anywhere]">
-      {{ message.body || 'Anhang' }}
+      {{ formatChatBodyPreview(message.body) }}
     </p>
     <template v-if="mode === 'hide' || mode === 'remove'">
       <p>

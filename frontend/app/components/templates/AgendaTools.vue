@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArrowLeft } from 'lucide-vue-next'
 import { defineAsyncComponent, ref, watch, computed } from 'vue'
 import { useRoute, useRouter } from '#app'
 import { z } from 'zod'
@@ -40,6 +41,10 @@ function clearLink() {
   if (!direct.value && route.hash !== '#calendar-invitations') return
   void router.replace({ query: { ...route.query, invitation: undefined }, hash: '' })
 }
+function backHome() {
+  clearLink()
+  panel.value = 'home'
+}
 function close() {
   panel.value = undefined
   clearLink()
@@ -61,6 +66,12 @@ const zones = [
     description="Ansicht, Veranstaltungen und persönliche Termine"
     @update:open="!$event && close()"
   >
+    <div v-if="panel && panel !== 'home'" class="mb-4 border-b border-hairline pb-3">
+      <Button variant="ghost" size="sm" shape="pill" class="-ml-2" @click="backHome">
+        <ArrowLeft class="size-4" aria-hidden="true" />
+        Zurück zu Kalenderoptionen
+      </Button>
+    </div>
     <div v-if="panel === 'home'" class="grid gap-3 text-sm">
       <label
         >Anzeigezeitzone<Select v-model="zone"

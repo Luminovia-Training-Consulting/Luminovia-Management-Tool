@@ -176,6 +176,21 @@ const fmt = (value: number) => money(value, activeCurrency.value as 'EUR')
       <label class="grid gap-1 font-medium"
         >Wahrscheinlichkeit (%)<Input v-model="percentage" inputmode="numeric" maxlength="3" :disabled="busy"
       /></label>
+      <div class="flex flex-wrap gap-1" role="group" aria-label="Wahrscheinlichkeit schnell wählen">
+        <Button
+          v-for="preset in ['0', '25', '50', '75', '100']"
+          :key="preset"
+          type="button"
+          size="sm"
+          shape="pill"
+          :variant="percentage === preset ? 'secondary' : 'outline'"
+          :aria-pressed="percentage === preset"
+          :disabled="busy"
+          @click="percentage = preset"
+        >
+          {{ preset }}%
+        </Button>
+      </div>
       <Button type="submit" shape="pill" :disabled="busy || !valid">Prognose laden</Button>
       <Button
         v-if="permissions.includes('jobs.manage') && result?.months.length"

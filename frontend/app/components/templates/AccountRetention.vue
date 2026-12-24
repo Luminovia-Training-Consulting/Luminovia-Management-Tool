@@ -37,32 +37,41 @@ async function request(change = false) {
 onMounted(() => request())
 </script>
 <template>
-  <Card v-if="current" accent="lilac" class="grid gap-4 rounded-2xl p-5">
+  <Card v-if="current || message" accent="lilac" class="grid gap-4 rounded-2xl p-5">
     <h2 class="font-display text-lg font-semibold tracking-tight">Globale Löschfrist für Chats</h2>
-    <p>
-      Diese Vorgabe gilt für alle Chats ohne eigene Frist. Ältere Nachrichten können dauerhaft gelöscht
-      werden.
-    </p>
-    <label class="grid gap-1"
-      >Standardfrist<Select v-model="hours" :disabled="busy || !current.can_edit" @change="confirmed = false">
-        <option value="0">Keine automatische Löschung</option>
-        <option value="8">8 Stunden</option>
-        <option value="168">7 Tage</option>
-        <option value="336">14 Tage</option>
-      </Select></label
-    >
-    <template v-if="current.can_edit && Number(hours) !== current.default_hours">
-      <Checkbox v-model="confirmed" :disabled="busy"
-        >Ich bestätige die Änderung für das gesamte Portal.</Checkbox
+    <template v-if="current">
+      <p>
+        Diese Vorgabe gilt für alle Chats ohne eigene Frist. Ältere Nachrichten können dauerhaft gelöscht
+        werden.
+      </p>
+      <label class="grid gap-1"
+        >Standardfrist<Select
+          v-model="hours"
+          :disabled="busy || !current.can_edit"
+          @change="confirmed = false"
+        >
+          <option value="0">Keine automatische Löschung</option>
+          <option value="8">8 Stunden</option>
+          <option value="168">7 Tage</option>
+          <option value="336">14 Tage</option>
+        </Select></label
       >
-      <Button
-        variant="destructive"
-        class="justify-self-start"
-        :disabled="busy || !confirmed"
-        @click="request(true)"
-        >Globale Frist speichern</Button
-      >
+      <template v-if="current.can_edit && Number(hours) !== current.default_hours">
+        <Checkbox v-model="confirmed" :disabled="busy"
+          >Ich bestätige die Änderung für das gesamte Portal.</Checkbox
+        >
+        <Button
+          variant="destructive"
+          class="justify-self-start"
+          :disabled="busy || !confirmed"
+          @click="request(true)"
+          >Globale Frist speichern</Button
+        >
+      </template>
     </template>
     <p v-if="message" role="status">{{ message }}</p>
+    <Button v-if="!current" variant="outline" class="justify-self-start" :disabled="busy" @click="request()"
+      >Neu laden</Button
+    >
   </Card>
 </template>

@@ -30,7 +30,7 @@ import EmptyState from '~/components/ui/EmptyState.vue'
 import { useChatFilters } from '~/composables/chat/useChatFilters'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { readRequest } from '~/lib/chat-actions'
+import { formatChatBodyPreview } from '~/components/molecules/ChatMessageRow.vue'
 import {
   chatError,
   chatPage,
@@ -44,7 +44,7 @@ import { saveBlob } from '~/lib/document-download'
 import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
-import { chatDirectory, executeChat, readConversation } from '~/lib/chat-portal'
+import { chatDirectory, executeChat } from '~/lib/chat-portal'
 
 const chatArchiveSummarySchema = z.object({
   id: z.uuid(),
@@ -558,10 +558,13 @@ watch(
     const owner = session.value
     void (async () => {
       try {
-        const page = await readConversation({ client, session: owner, signal: controller.signal }, room.id)
-        const latest = page[0]
-        if (controller.signal.aborted || !latest) return
-        await executeChat({ client, session: owner, signal: controller.signal }, readRequest(room, latest))
+        await sessionRequest(
+          client,
+          owner,
+          'mark_chat_read',
+          { p_room_id: room.id, p_message_id: null, p_muted: null },
+          controller.signal,
+        )
         if (controller.signal.aborted) return
         rooms.value = rooms.value.map((item) =>
           item.id === room.id ? { ...item, unread_count: 0, manual_unread: false, unread: false } : item,
@@ -636,7 +639,10 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <Card accent="blue" class="flex h-[calc(100dvh-10rem)] min-h-96 min-w-0 overflow-hidden rounded-2xl p-0">
+  <Card
+    accent="blue"
+    class="flex min-h-[26rem] min-w-0 overflow-hidden rounded-2xl p-0 max-lg:h-[calc(100dvh-7.5rem)] lg:h-[calc(100dvh-10rem)]"
+  >
     <ChatDirectoryPane
       v-model:search="search"
       v-model:unread="unread"
@@ -688,18 +694,34 @@ onScopeDispose(() => {
       class="flex min-h-0 min-w-0 flex-1 flex-col"
       :class="contactsOpen ? 'hidden lg:flex' : ''"
     >
-      <div class="flex flex-wrap items-center gap-2 border-b border-hairline/80 bg-card px-3 py-2">
+      <div
+        class="flex items-center gap-1.5 border-b border-hairline/80 bg-card px-2.5 py-1.5 sm:gap-2 sm:px-3 sm:py-2"
+      >
         <SearchField
           v-model="threadSearch"
-          class="min-w-44 flex-1"
+          class="min-w-0 flex-1"
           label="Nachrichten im Gespräch durchsuchen"
           placeholder="Im Verlauf suchen"
         />
-        <Button v-if="threadSearch.trim()" size="sm" variant="ghost" @click="threadSearch = ''"
-          >Suche leeren</Button
+        <Button
+          v-if="threadSearch.trim()"
+          size="sm"
+          variant="ghost"
+          class="shrink-0"
+          @click="threadSearch = ''"
+          >Leeren</Button
         >
-        <Button size="sm" variant="outline" shape="pill" aria-label="Chat-Archive" @click="openArchiveDialog">
-          <Archive aria-hidden="true" /> Chat-Archive
+        <Button
+          size="sm"
+          variant="outline"
+          shape="pill"
+          class="shrink-0"
+          aria-label="Chat-Archive"
+          title="Chat-Archive"
+          @click="openArchiveDialog"
+        >
+          <Archive aria-hidden="true" />
+          <span class="hidden sm:inline">Chat-Archive</span>
         </Button>
       </div>
       <div
@@ -718,13 +740,15 @@ onScopeDispose(() => {
               variant="ghost"
               size="sm"
               class="h-auto w-full justify-start gap-2 px-2 py-1.5 text-left whitespace-normal"
-              @click="select(selected.id, hit.id)"
+              @click="(select(selected.id, hit.id), (threadSearch = ''))"
             >
               <span class="grid min-w-0 flex-1 gap-0.5">
                 <span class="text-xs font-semibold text-muted-foreground"
                   >{{ hit.sender_name }} · {{ chatTime(hit.created_at) }}</span
                 >
-                <span class="line-clamp-2 font-normal wrap-anywhere">{{ hit.body || 'Anhang' }}</span>
+                <span class="line-clamp-2 font-normal wrap-anywhere">{{
+                  formatChatBodyPreview(hit.body)
+                }}</span>
               </span>
             </Button>
           </li>

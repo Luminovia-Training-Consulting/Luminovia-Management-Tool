@@ -73,10 +73,16 @@ const budgetText = computed(() => {
         Kursserie planen
       </Button>
     </template>
-    <Button v-if="!selected.archived_at" variant="outline" shape="pill" as-child>
-      <NuxtLink to="/courses">
+    <Button v-if="!selected.archived_at && !(canPlan && showActions)" variant="outline" shape="pill" as-child>
+      <NuxtLink :to="{ path: '/courses', query: { template: selected.id } }">
         <CalendarPlus class="size-4" aria-hidden="true" />
         Durchführung / Termine planen
+      </NuxtLink>
+    </Button>
+    <Button v-else-if="!selected.archived_at" variant="ghost" shape="pill" as-child>
+      <NuxtLink :to="{ path: '/courses', query: { template: selected.id } }">
+        <CalendarPlus class="size-4" aria-hidden="true" />
+        Kurse dieser Vorlage
       </NuxtLink>
     </Button>
   </div>

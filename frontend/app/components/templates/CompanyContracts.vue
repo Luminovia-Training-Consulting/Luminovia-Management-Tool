@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Download } from 'lucide-vue-next'
 import { useRuntimeConfig } from '#app'
 import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
@@ -16,6 +17,7 @@ import {
   type CompanyContract,
 } from '~/lib/company-contracts'
 import type { CompanyContext } from '~/lib/company-directory'
+import { downloadCsv } from '~/lib/csv-export'
 import { downloadContract } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { formatDateDe } from '~/lib/format-cache'
@@ -128,6 +130,24 @@ function download(row: CompanyContract) {
     }),
   )
 }
+function exportContractsCsv() {
+  if (!rows.value.length) return
+  downloadCsv(
+    `rahmenvertraege-${
+      props.company.name
+        .toLocaleLowerCase('de')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'unternehmen'
+    }.csv`,
+    ['Datei', 'Status', 'Freigegeben', 'Gültig bis'],
+    rows.value.map((row) => [
+      row.file_name,
+      row.active ? 'Aktiv' : row.approved ? 'Abgelaufen' : 'Nicht freigegeben',
+      row.approved ? 'Ja' : 'Nein',
+      row.valid_until ? formatDate(row.valid_until) : '',
+    ]),
+  )
+}
 onMounted(() => {
   if (props.autoOpen && !open.value) {
     open.value = true
@@ -137,20 +157,45 @@ onMounted(() => {
 </script>
 <template>
   <section class="grid min-w-0 gap-3 text-sm">
-    <Button
-      v-if="!autoOpen"
-      class="justify-self-start whitespace-normal wrap-anywhere"
-      variant="outline"
-      :disabled="busy"
-      :aria-expanded="open"
-      @click="toggle"
-      >{{ management ? 'Rahmenverträge' : company.name }}</Button
-    >
+    <div v-if="!autoOpen" class="flex flex-wrap items-center gap-2">
+      <Button
+        class="justify-self-start whitespace-normal wrap-anywhere"
+        variant="outline"
+        :disabled="busy"
+        :aria-expanded="open"
+        @click="toggle"
+        >{{ management ? 'Rahmenverträge' : company.name }}</Button
+      >
+      <Button
+        v-if="open && rows.length"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="exportContractsCsv"
+      >
+        <Download class="size-4" aria-hidden="true" />
+        CSV exportieren
+      </Button>
+    </div>
     <div v-else class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-semibold">{{ management ? 'Rahmenverträge' : company.name }}</h3>
-      <Button variant="outline" size="sm" :disabled="busy" @click="run(() => load(true))">
-        Liste aktualisieren
-      </Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="open && rows.length"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="busy"
+          @click="exportContractsCsv"
+        >
+          <Download class="size-4" aria-hidden="true" />
+          CSV exportieren
+        </Button>
+        <Button variant="outline" size="sm" :disabled="busy" @click="run(() => load(true))">
+          Liste aktualisieren
+        </Button>
+      </div>
     </div>
     <template v-if="open">
       <Alert v-if="error" tone="destructive">{{ error }}</Alert>

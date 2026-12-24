@@ -5,7 +5,7 @@ import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from
 import { Plus, Wallet } from 'lucide-vue-next'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 const FinanceExpenseEditor = defineAsyncComponent(
   () => import('~/components/organisms/FinanceExpenseEditor.vue'),
 )
@@ -32,13 +32,14 @@ import {
   type ExpenseFilters,
 } from '~/lib/finance-expenses'
 
-const emit = defineEmits<{ editing: [value: boolean] }>()
+const emit = defineEmits<{ editing: [value: boolean]; expanded: [value: boolean] }>()
 const props = defineProps<{ mode: FinanceMode }>()
 const config = useRuntimeConfig().public
 const visible = ref(false)
 const limit = ref(25)
 const editor = ref<ExpenseEditor>()
 const saved = ref('')
+const actionError = ref('')
 
 const period = (unit: 'month' | 'quarter' | 'year') => {
   const now = DateTime.local()
@@ -57,6 +58,7 @@ const { run, state, error, busy, data, retry } = useScopedAction(
   },
 )
 
+watch(visible, (open) => emit('expanded', open), { immediate: true })
 watch([editor, busy], () => emit('editing', !!editor.value || busy.value))
 const dimensions = shallowRef<Expense[]>([])
 watch(
@@ -137,6 +139,7 @@ const valid = computed(() => {
 function apply() {
   if (!valid.value || busy.value) return
   saved.value = ''
+  actionError.value = ''
   if (JSON.stringify(applied.value) === JSON.stringify(form)) retry.value++
   else applied.value = { ...form }
 }
@@ -146,6 +149,7 @@ function reset(unit: 'month' | 'quarter' | 'year' = 'year') {
 }
 function edit(row?: Expense) {
   saved.value = ''
+  actionError.value = ''
   void run(
     (rpc, { actor, mode }) => expenseEditor(rpc, mode, actor, row),
     (value) => (editor.value = value),
@@ -209,6 +213,7 @@ function exportCsv() {
 function save() {
   const value = editor.value
   if (!value) return
+  actionError.value = ''
   void run(
     async (rpc, { ctx, actor, mode }, key) => {
       if (!expenseActions(mode, actor, value.row).includes(value.draft.action)) throw new Error('denied')
@@ -224,6 +229,7 @@ function save() {
 function bulkAction(payload: BulkExpenseAction) {
   if (props.mode !== 'staff' || !payload.rows.length || busy.value) return
   saved.value = ''
+  actionError.value = ''
   void run(
     async (rpc, { ctx, actor, mode }, key) => {
       await financeGuard(ctx, mode, false)
@@ -275,7 +281,7 @@ function bulkAction(payload: BulkExpenseAction) {
             ? 'abgelehnt'
             : 'als erstattet markiert'
       if (succeeded > 0) saved.value = `${succeeded} Auslage(n) ${label}.`
-      if (failed.length) error.value = `Nicht aktualisiert: ${failed.join(', ')}.`
+      if (failed.length) actionError.value = `Nicht aktualisiert: ${failed.join(', ')}.`
       retry.value++
     },
   )
@@ -284,6 +290,7 @@ function close() {
   if (!busy.value) {
     editor.value = undefined
     error.value = ''
+    actionError.value = ''
   }
 }
 </script>
@@ -325,7 +332,7 @@ function close() {
         @reset="reset"
       />
       <Alert v-if="saved" tone="success">{{ saved }}</Alert>
-      <Alert v-if="error && !editor" tone="destructive">{{ error }}</Alert>
+      <Alert v-if="(actionError || error) && !editor" tone="destructive">{{ actionError || error }}</Alert>
       <AsyncState v-if="!data" :state="state" @retry="retry++" />
       <FinanceExpenseList
         v-else
@@ -340,11 +347,12 @@ function close() {
         @more="limit += 25"
         @bulk-action="bulkAction"
       />
-      <PanelDrawer
+      <Dialog
         v-if="editor"
         open
         :title="mode === 'staff' ? 'Auslage bearbeiten' : 'Auslage einreichen'"
-        @update:open="close"
+        class="max-h-[min(92dvh,56rem)] w-[min(52rem,calc(100%-2rem))]"
+        @update:open="!$event && close()"
       >
         <FinanceExpenseEditor
           v-model="editor"
@@ -354,7 +362,7 @@ function close() {
           @upload="upload"
           @save="save"
         />
-      </PanelDrawer>
+      </Dialog>
     </Card>
   </section>
 </template>

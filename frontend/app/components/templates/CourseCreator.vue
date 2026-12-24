@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { useRoute, useRouter } from '#app'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { z } from 'zod'
@@ -14,7 +14,7 @@ import Button from '~/components/ui/Button.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseDraftList from '~/components/organisms/CourseDraftList.vue'
-import CourseCreatorEditor from './CourseCreatorEditor.vue'
+const CourseCreatorEditor = defineAsyncComponent(() => import('./CourseCreatorEditor.vue'))
 
 const props = defineProps<{ flags: Installation; initialOptions?: Options }>()
 const emit = defineEmits<{ created: [] }>()
@@ -42,7 +42,7 @@ watch(
   [
     open,
     key,
-    () => session.value?.access_token,
+    () => session.value?.user.id,
     () => permissions.value.join(','),
     () => props.flags.writable,
     retry,

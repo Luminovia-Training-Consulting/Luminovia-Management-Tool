@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Mail, RefreshCw, ShieldCheck } from 'lucide-vue-next'
-import { ref } from 'vue'
+import { Download, Mail, RefreshCw, ShieldCheck } from 'lucide-vue-next'
+import { computed, ref, shallowRef, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import {
   canCheckCompanySetup,
@@ -12,6 +13,7 @@ import {
   type CompanyEmployee,
   type CompanySetup,
 } from '~/lib/company-directory'
+import { downloadCsv } from '~/lib/csv-export'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import type { AccountStatusMeta } from '~/lib/people-directory'
 
@@ -33,15 +35,102 @@ const emit = defineEmits<{
   load: []
   'refresh-meta': []
   setup: [member: CompanyEmployee]
+  'bulk-setup': [members: CompanyEmployee[]]
   remove: [member: CompanyEmployee]
   unlink: [member: CompanyEmployee]
+  'bulk-unlink': [members: CompanyEmployee[]]
 }>()
 const pendingUnlink = ref<CompanyEmployee>()
+const confirmBulkUnlink = ref(false)
+const selectedIds = shallowRef<string[]>([])
+
+watch(
+  () => props.rows,
+  (nextRows) => {
+    const valid = new Set(nextRows.map((row) => row.id))
+    const pruned = selectedIds.value.filter((id) => valid.has(id))
+    if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
+  },
+)
+
+const selectedSet = computed(() => new Set(selectedIds.value))
+const selectedMembers = computed(() => props.rows.filter((row) => selectedSet.value.has(row.id)))
+const selectableRows = computed(() =>
+  props.rows.filter(
+    (row) =>
+      canCheckCompanySetup(props.company, row, props.actor) ||
+      (props.canUnlink && row.can_manage && row.id !== props.actor),
+  ),
+)
+const bulkEligibleSetup = computed(() =>
+  selectedMembers.value.filter(
+    (row) =>
+      canCheckCompanySetup(props.company, row, props.actor) &&
+      (!props.states[row.id] ||
+        props.states[row.id] === 'eligible' ||
+        props.states[row.id] === 'unavailable'),
+  ),
+)
+const bulkEligibleUnlink = computed(() =>
+  selectedMembers.value.filter((row) => props.canUnlink && row.can_manage && row.id !== props.actor),
+)
+
+function toggleSelect(id: string, checked: boolean) {
+  if (checked) {
+    if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
+  } else {
+    selectedIds.value = selectedIds.value.filter((item) => item !== id)
+  }
+}
+
+function selectAll() {
+  selectedIds.value = selectableRows.value.map((row) => row.id)
+}
+
+function clearSelection() {
+  selectedIds.value = []
+}
+
 function confirmUnlink() {
   const member = pendingUnlink.value
   pendingUnlink.value = undefined
   if (member) emit('unlink', member)
 }
+
+function runBulkUnlink() {
+  confirmBulkUnlink.value = false
+  const targets = [...bulkEligibleUnlink.value]
+  selectedIds.value = []
+  if (targets.length) emit('bulk-unlink', targets)
+}
+
+function runBulkSetup() {
+  const targets = [...bulkEligibleSetup.value]
+  selectedIds.value = []
+  if (targets.length) emit('bulk-setup', targets)
+}
+
+function exportMembersCsv() {
+  const targets = selectedMembers.value.length ? selectedMembers.value : props.rows
+  if (!targets.length) return
+  downloadCsv(
+    `luminovia-mitarbeitende-${props.company.id.slice(0, 8)}.csv`,
+    ['Name', 'E-Mail', 'Status', 'E-Mail bestätigt', 'Einladungsstatus', 'Zuletzt aktiv', 'Benutzer-ID'],
+    targets.map((member) => {
+      const meta = metaFor(member.id)
+      return [
+        member.display_name || 'Firmenkonto',
+        meta?.email ?? '',
+        member.active ? 'Aktiv' : 'Deaktiviert',
+        meta?.email_confirmed_at ?? '',
+        meta?.invite_status ?? '',
+        meta?.last_sign_in_at ?? '',
+        member.id,
+      ]
+    }),
+  )
+}
+
 const labels: Record<CompanySetup, string> = {
   eligible: 'Ersteinrichtung offen',
   restricted: 'Für dieses Konto ist kein Einrichtungslink verfügbar.',
@@ -59,21 +148,87 @@ function metaFor(id: string) {
   <section class="space-y-3 border-t border-hairline pt-4" aria-label="Mitarbeitendenkonten">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-semibold">Mitarbeitendenkonten</h3>
+      <div v-if="rows.length" class="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" shape="pill" :disabled="loading" @click="exportMembersCsv">
+          <Download class="size-3.5" aria-hidden="true" />
+          CSV exportieren
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="!!memberMetaLoading || loading"
+          @click="$emit('refresh-meta')"
+        >
+          <RefreshCw class="size-3.5" :class="memberMetaLoading && 'animate-spin'" aria-hidden="true" />
+          Kontostatus prüfen
+        </Button>
+      </div>
+    </div>
+    <div
+      v-if="selectableRows.length"
+      class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+      role="region"
+      aria-label="Sammelaktionen für Mitarbeitende"
+    >
+      <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
       <Button
-        v-if="rows.length"
-        variant="outline"
         size="sm"
+        variant="outline"
         shape="pill"
-        :disabled="!!memberMetaLoading || loading"
-        @click="$emit('refresh-meta')"
+        :disabled="!!busy || loading || selectedIds.length === selectableRows.length"
+        @click="selectAll"
       >
-        <RefreshCw class="size-3.5" :class="memberMetaLoading && 'animate-spin'" aria-hidden="true" />
-        Kontostatus prüfen
+        Alle auswählen
       </Button>
+      <Button
+        v-if="selectedIds.length"
+        size="sm"
+        variant="ghost"
+        shape="pill"
+        :disabled="!!busy || loading"
+        @click="clearSelection"
+      >
+        Auswahl aufheben
+      </Button>
+      <template v-if="selectedIds.length">
+        <Button
+          v-if="bulkEligibleSetup.length"
+          size="sm"
+          variant="tinted"
+          shape="pill"
+          :disabled="!!busy || loading"
+          @click="runBulkSetup"
+        >
+          <Mail class="size-3.5" aria-hidden="true" />
+          Bestätigungsmail erneut senden ({{ bulkEligibleSetup.length }})
+        </Button>
+        <Button
+          v-if="bulkEligibleUnlink.length"
+          size="sm"
+          variant="destructive"
+          shape="pill"
+          :disabled="!!busy || loading"
+          @click="confirmBulkUnlink = true"
+        >
+          Zuordnung aufheben ({{ bulkEligibleUnlink.length }})
+        </Button>
+      </template>
     </div>
     <ul class="divide-y divide-hairline text-sm">
       <li v-for="member in rows" :key="member.id" class="space-y-2 py-3">
         <div class="flex flex-wrap items-center gap-2">
+          <Checkbox
+            v-if="
+              canCheckCompanySetup(company, member, actor) ||
+              (canUnlink && member.can_manage && member.id !== actor)
+            "
+            class="shrink-0"
+            :model-value="selectedSet.has(member.id)"
+            :disabled="!!busy || loading"
+            :aria-label="(member.display_name || 'Firmenkonto') + ' auswählen'"
+            @update:model-value="toggleSelect(member.id, Boolean($event))"
+          />
           <strong class="font-medium wrap-anywhere">{{ member.display_name || 'Firmenkonto' }}</strong>
           <Badge :variant="member.active ? 'success' : 'secondary'">{{
             member.active ? 'Aktiv' : 'Deaktiviert'
@@ -173,6 +328,19 @@ function metaFor(id: string) {
         <div class="flex justify-end gap-2">
           <Button variant="outline" @click="pendingUnlink = undefined">Abbrechen</Button>
           <Button variant="destructive" @click="confirmUnlink">Zuordnung aufheben</Button>
+        </div>
+      </template>
+    </Dialog>
+    <Dialog
+      :open="confirmBulkUnlink"
+      title="Ausgewählte Zuordnungen aufheben?"
+      :description="`${bulkEligibleUnlink.length} ausgewählte Konten werden von ${company.name} getrennt. Die Benutzerkonten bleiben bestehen.`"
+      @update:open="!$event && (confirmBulkUnlink = false)"
+    >
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <Button variant="outline" @click="confirmBulkUnlink = false">Abbrechen</Button>
+          <Button variant="destructive" @click="runBulkUnlink">Zuordnungen aufheben</Button>
         </div>
       </template>
     </Dialog>

@@ -247,8 +247,7 @@
     }
   }
   @media print {
-    aside,
-    header,
+    .portal-shell-chrome,
     [role='dialog'] {
       display: none !important;
     }

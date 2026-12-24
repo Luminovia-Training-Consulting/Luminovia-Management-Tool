@@ -124,7 +124,7 @@ test('authorized linked schedule, LMS access and teaching checklist', async ({ p
   const click = (name: string) => button(name).click()
   if (await button('Navigation öffnen').isVisible()) await click('Navigation öffnen')
   await page.getByRole('link', { name: 'Kurse', exact: true }).click()
-  await page.getByRole('button', { name: /Seminar/ }).click()
+  await page.getByRole('button', { name: /Entwurf.*Seminar|Seminar.*Beispiel GmbH/ }).click()
   await click('Kurstermine ändern')
   await page.getByLabel('Ende', { exact: true }).fill('2030-07-09T14:30')
   await click('Termine prüfen')

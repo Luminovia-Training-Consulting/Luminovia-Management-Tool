@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download, FilePlus2 } from 'lucide-vue-next'
+import { Download, FilePlus2, Trash2 } from 'lucide-vue-next'
 import { useRoute, useRuntimeConfig } from '#app'
 import { ref, computed, defineAsyncComponent, shallowRef, watch } from 'vue'
 import { z } from 'zod'
@@ -13,6 +13,7 @@ import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import Select from '~/components/ui/Select.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { companyFailure, type CompanyContext } from '~/lib/company-directory'
@@ -42,6 +43,14 @@ const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
 
+const statusLabels: Record<string, string> = {
+  active: 'Aktiv',
+  inactive: 'Inaktiv',
+  expired: 'Abgelaufen',
+  terminated: 'Beendet',
+  superseded: 'Ersetzt',
+}
+
 const route = useRoute()
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
@@ -62,10 +71,17 @@ const companyFailed = ref(false)
 const busy = ref(false)
 const registration = ref(false)
 const canDeleteContract = ref(false)
-const deletingContract = shallowRef<Contract>()
+const deleteQueue = shallowRef<Contract[]>([])
+const deleteTotal = ref(0)
+const deleteDone = ref(0)
+let advancingDelete = false
+const activeDeleteTarget = computed(() => deleteQueue.value[0])
 const selectedIds = shallowRef<string[]>([])
 const confirmBulk = ref<'activate' | 'deactivate' | null>(null)
 const query = ref('')
+const statusFilter = ref<'all' | 'active' | 'inactive' | 'expired'>('all')
+const kindFilter = ref<'all' | 'master' | 'addendum'>('all')
+const ackFilter = ref<'all' | 'acknowledged' | 'pending'>('all')
 const limit = ref(25)
 const mine = ref(false)
 const confirm = ref('')
@@ -74,16 +90,24 @@ const notice = ref('')
 const retry = ref(0)
 let nextNotice = ''
 const receipts = new Map<string, string>()
+const statusLabel = (status: string) => statusLabels[status] ?? status
 const filtered = computed(() => {
   const term = query.value.trim().toLocaleLowerCase('de')
-  return (records.value ?? []).filter(
-    (row) =>
-      (!mine.value || row.user_id === session.value?.user.id) &&
-      [row.title, row.user_name].some((value) => value?.toLocaleLowerCase('de').includes(term)),
-  )
+  return (records.value ?? []).filter((row) => {
+    if (mine.value && row.user_id !== session.value?.user.id) return false
+    if (statusFilter.value === 'active' && row.status !== 'active') return false
+    if (statusFilter.value === 'expired' && row.status !== 'expired') return false
+    if (statusFilter.value === 'inactive' && row.status === 'active') return false
+    if (kindFilter.value !== 'all' && row.kind !== kindFilter.value) return false
+    if (ackFilter.value === 'acknowledged' && !row.acknowledged_at) return false
+    if (ackFilter.value === 'pending' && row.acknowledged_at) return false
+    return [row.title, row.user_name].some((value) => value?.toLocaleLowerCase('de').includes(term))
+  })
 })
-watch([query, mine], () => {
-  selectedIds.value = []
+watch([query, mine, statusFilter, kindFilter, ackFilter], () => {
+  const visible = new Set(filtered.value.map((row) => row.id))
+  const pruned = selectedIds.value.filter((id) => visible.has(id))
+  if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
 })
 watch(
   [session, permissions, () => route.fullPath, retry],
@@ -104,8 +128,14 @@ watch(
       mine.value =
       canDeleteContract.value =
         false
-    deletingContract.value = undefined
+    deleteQueue.value = []
+    deleteTotal.value = 0
+    deleteDone.value = 0
+    advancingDelete = false
     confirm.value = error.value = query.value = ''
+    statusFilter.value = 'all'
+    kindFilter.value = 'all'
+    ackFilter.value = 'all'
     notice.value = nextNotice
     nextNotice = ''
     limit.value = 25
@@ -201,7 +231,7 @@ function exportContractsCsv() {
       row.user_name ?? '',
       row.kind === 'master' ? 'Hauptvertrag' : 'Nachtrag',
       row.version,
-      row.status,
+      statusLabel(row.status),
       formatDateTimeDe(row.effective_from),
       row.expires_at ? formatDateTimeDe(row.expires_at) : 'Unbefristet',
       row.acknowledged_at ? formatDateTimeDe(row.acknowledged_at) : '',
@@ -324,16 +354,69 @@ function removeContractFile(file: ContractFile) {
     }
   })
 }
+function onRegistrationSaved() {
+  registration.value = false
+  nextNotice = 'Vertrag registriert.'
+  retry.value++
+}
 function openContractDeletion(row: Contract) {
   if (!canDeleteContract.value || mine.value || busy.value) return
   confirm.value = ''
   error.value = notice.value = ''
-  deletingContract.value = row
+  deleteTotal.value = 1
+  deleteDone.value = 0
+  advancingDelete = false
+  deleteQueue.value = [row]
+}
+function startBulkDelete() {
+  if (!canDeleteContract.value || mine.value || busy.value || !selectedIds.value.length) return
+  const idSet = new Set(selectedIds.value)
+  const targets = filtered.value.filter((row) => idSet.has(row.id))
+  if (!targets.length) return
+  confirm.value = ''
+  error.value = notice.value = ''
+  deleteTotal.value = targets.length
+  deleteDone.value = 0
+  advancingDelete = false
+  deleteQueue.value = targets
+}
+function finishDeleteQueue(finished: number) {
+  deleteQueue.value = []
+  deleteTotal.value = 0
+  deleteDone.value = 0
+  advancingDelete = false
+  if (!finished) return
+  selectedIds.value = []
+  nextNotice = finished === 1 ? 'Vertrag endgültig gelöscht.' : `${finished} Verträge endgültig gelöscht.`
+  retry.value++
 }
 function onContractDeleted() {
-  deletingContract.value = undefined
-  nextNotice = 'Vertrag endgültig gelöscht.'
-  retry.value++
+  const current = deleteQueue.value[0]
+  if (!current) return
+  advancingDelete = true
+  deleteDone.value++
+  selectedIds.value = selectedIds.value.filter((id) => id !== current.id)
+  const rest = deleteQueue.value.slice(1)
+  deleteQueue.value = rest
+  if (!rest.length) {
+    finishDeleteQueue(deleteDone.value)
+  }
+}
+function skipDeleteQueue() {
+  const rest = deleteQueue.value.slice(1)
+  advancingDelete = rest.length > 0
+  deleteQueue.value = rest
+  if (!rest.length) {
+    finishDeleteQueue(deleteDone.value)
+  }
+}
+function onDeleteDialogOpen(open: boolean) {
+  if (open) return
+  if (advancingDelete) {
+    advancingDelete = false
+    return
+  }
+  finishDeleteQueue(deleteDone.value)
 }
 </script>
 <template>
@@ -350,7 +433,7 @@ function onContractDeleted() {
           : 'Eigene Verträge, Vertragsdateien und Rahmenverträge einsehen.'
       "
     >
-      <template v-if="!registration" #actions>
+      <template #actions>
         <Button
           variant="outline"
           size="sm"
@@ -367,16 +450,7 @@ function onContractDeleted() {
       </template>
     </PageHeader>
     <Card accent="mint" class="grid min-w-0 gap-3 rounded-2xl">
-      <ContractRegistration
-        v-if="manager && registration"
-        :ctx="ctx"
-        :target="target"
-        :records="records"
-        @close="registration = false"
-        @saved="retry++"
-      />
       <ContractToolbar
-        v-else
         v-model:query="query"
         :count="filtered.length"
         :target="target"
@@ -387,8 +461,26 @@ function onContractDeleted() {
         @toggle-mine="mine = !mine"
         @retry="retry++"
       />
+      <div class="grid min-w-0 gap-2 sm:grid-cols-3">
+        <Select v-model="statusFilter" aria-label="Vertragsstatus filtern" :disabled="busy">
+          <option value="all">Alle Status</option>
+          <option value="active">Aktiv</option>
+          <option value="inactive">Inaktiv / Abgelaufen</option>
+          <option value="expired">Nur abgelaufen</option>
+        </Select>
+        <Select v-model="kindFilter" aria-label="Vertragsart filtern" :disabled="busy">
+          <option value="all">Alle Arten</option>
+          <option value="master">Hauptvertrag</option>
+          <option value="addendum">Nachtrag</option>
+        </Select>
+        <Select v-model="ackFilter" aria-label="Bestätigungsstatus filtern" :disabled="busy">
+          <option value="all">Alle Bestätigungen</option>
+          <option value="acknowledged">Bestätigt</option>
+          <option value="pending">Ausstehend</option>
+        </Select>
+      </div>
       <div
-        v-if="manager && !mine && !registration && filtered.length"
+        v-if="manager && !mine && filtered.length"
         class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
         role="region"
         aria-label="Sammelaktionen für Verträge"
@@ -426,52 +518,77 @@ function onContractDeleted() {
           >
             Beenden
           </Button>
+          <Button
+            v-if="canDeleteContract"
+            size="sm"
+            variant="destructive"
+            shape="pill"
+            :disabled="busy"
+            @click="startBulkDelete"
+          >
+            <Trash2 class="size-3.5" aria-hidden="true" />
+            Endgültig löschen ({{ selectedIds.length }})
+          </Button>
         </template>
       </div>
       <Alert v-if="error" tone="destructive">{{ error }}</Alert>
       <Alert v-if="notice" tone="success">{{ notice }}</Alert>
     </Card>
-    <template v-if="!registration">
-      <ContractFilesCard
-        v-if="files"
-        :key="files.length"
-        :files="files"
-        :busy="busy"
-        :deletable="true"
-        @upload="upload"
-        @download-file="downloadFile"
-        @remove-file="removeContractFile"
+    <ContractFilesCard
+      v-if="files"
+      :key="files.length"
+      :files="files"
+      :busy="busy"
+      :deletable="true"
+      @upload="upload"
+      @download-file="downloadFile"
+      @remove-file="removeContractFile"
+    />
+    <Card v-if="companies.length" accent="mint" class="grid min-w-0 gap-3 rounded-2xl"
+      ><h3 class="font-display font-semibold">Rahmenverträge meiner Unternehmen</h3>
+      <CompanyContracts v-for="company in companies" :key="company.id" :ctx="ctx" :company="company" />
+    </Card>
+    <AsyncState v-if="filesFailed || companyFailed" state="unavailable" @retry="retry++" />
+    <AsyncState
+      v-if="!filtered.length && !companies.length"
+      state="empty"
+      message="Keine registrierten Verträge gefunden."
+    />
+    <ContractCard
+      v-for="row in filtered.slice(0, limit)"
+      :key="row.id"
+      :contract="row"
+      :manager="manager"
+      :mine="mine"
+      :is-own="row.user_id === session?.user.id"
+      :busy="busy"
+      :confirm-key="confirm"
+      :deletable="canDeleteContract && !mine"
+      :selectable="manager && !mine"
+      :selected="selectedIds.includes(row.id)"
+      @download="download"
+      @update="update"
+      @cancel-confirm="confirm = ''"
+      @remove="openContractDeletion"
+      @toggle-select="toggleSelect"
+    />
+    <InfiniteSentinel v-if="filtered.length > limit" @visible="limit += 25" />
+    <Dialog
+      v-if="manager && registration"
+      :open="registration"
+      title="Unterzeichneten Vertrag registrieren"
+      description="Prüfe das PDF und die Laufzeitdaten, bevor der Vertrag registriert wird."
+      class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+      @update:open="!$event && (registration = false)"
+    >
+      <ContractRegistration
+        :ctx="ctx"
+        :target="target"
+        :records="records"
+        @close="registration = false"
+        @saved="onRegistrationSaved"
       />
-      <Card v-if="companies.length" accent="mint" class="grid min-w-0 gap-3 rounded-2xl"
-        ><h3 class="font-display font-semibold">Rahmenverträge meiner Unternehmen</h3>
-        <CompanyContracts v-for="company in companies" :key="company.id" :ctx="ctx" :company="company" />
-      </Card>
-      <AsyncState v-if="filesFailed || companyFailed" state="unavailable" @retry="retry++" />
-      <AsyncState
-        v-if="!filtered.length && !companies.length"
-        state="empty"
-        message="Keine registrierten Verträge gefunden."
-      />
-      <ContractCard
-        v-for="row in filtered.slice(0, limit)"
-        :key="row.id"
-        :contract="row"
-        :manager="manager"
-        :mine="mine"
-        :is-own="row.user_id === session?.user.id"
-        :busy="busy"
-        :confirm-key="confirm"
-        :deletable="canDeleteContract && !mine"
-        :selectable="manager && !mine"
-        :selected="selectedIds.includes(row.id)"
-        @download="download"
-        @update="update"
-        @cancel-confirm="confirm = ''"
-        @remove="openContractDeletion"
-        @toggle-select="toggleSelect"
-      />
-      <InfiniteSentinel v-if="filtered.length > limit" @visible="limit += 25" />
-    </template>
+    </Dialog>
     <Dialog
       v-if="confirmBulk"
       :open="!!confirmBulk"
@@ -503,18 +620,21 @@ function onContractDeleted() {
       </template>
     </Dialog>
     <PermanentDeletionDialog
-      v-if="ctx && deletingContract"
-      :open="!!deletingContract"
+      v-if="ctx && activeDeleteTarget"
+      :key="activeDeleteTarget.id"
+      :open="true"
       :ctx="ctx"
       kind="contract"
-      :target-id="deletingContract.id"
-      :target-label="deletingContract.title"
-      @update:open="
-        (value) => {
-          if (!value) deletingContract = undefined
-        }
+      :target-id="activeDeleteTarget.id"
+      :target-label="
+        deleteTotal > 1
+          ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.title}`
+          : activeDeleteTarget.title
       "
+      :can-skip="deleteQueue.length > 1"
+      @update:open="onDeleteDialogOpen"
       @deleted="onContractDeleted"
+      @skip="skipDeleteQueue"
     />
   </div>
 </template>

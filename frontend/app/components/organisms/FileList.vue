@@ -144,8 +144,8 @@ function requestPermanentDelete(row: LibraryFile) {
                 size="icon-sm"
                 shape="pill"
                 class="text-muted-foreground hover:text-destructive"
-                aria-label="Löschoptionen"
-                title="Löschoptionen"
+                aria-label="Dateioptionen"
+                title="Dateioptionen"
                 :disabled="batchActive"
               >
                 <Trash2 aria-hidden="true" />
@@ -159,7 +159,7 @@ function requestPermanentDelete(row: LibraryFile) {
               :disabled="batchActive"
               @click="requestSoftDelete(row)"
             >
-              <Trash2 aria-hidden="true" />Löschen
+              <Trash2 aria-hidden="true" />Archivieren
             </Button>
             <Button
               v-if="canDeleteDocs"

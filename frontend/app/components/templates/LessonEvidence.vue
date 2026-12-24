@@ -1,12 +1,16 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import { CalendarDays, Clock, UserRound } from 'lucide-vue-next'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { states, outcomes, readEvidence, recordEvidence, type DeliveryAction } from '~/lib/session-delivery'
 import { courseTime } from '~/lib/course-library'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
-import LessonEvidenceEditor from '~/components/organisms/LessonEvidenceEditor.vue'
+const LessonEvidenceEditor = defineAsyncComponent(
+  () => import('~/components/organisms/LessonEvidenceEditor.vue'),
+)
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 const props = defineProps<{ id: string }>()
@@ -15,7 +19,11 @@ const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
   (ctx) => readEvidence(ctx, props.id),
 )
 function change(action: DeliveryAction) {
-  void save((ctx, data) => recordEvidence(ctx, data.item, action))
+  void save(async (ctx, data) => {
+    await recordEvidence(ctx, data.item, action)
+    invalidateQueryCache('cq:')
+    invalidateQueryCache('course-')
+  })
 }
 function statusVariant(state: string) {
   if (state === 'confirmed' || state === 'customer_confirmed') return 'success'

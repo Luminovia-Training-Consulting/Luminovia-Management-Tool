@@ -8,7 +8,7 @@ import Textarea from '~/components/ui/Textarea.vue'
 import type { NotificationItem } from '~/lib/notifications'
 import type { NotificationAction } from '~/lib/notification-actions'
 defineProps<{ item: NotificationItem; time: string; internal: boolean; busy: boolean }>()
-defineEmits<{ action: [value: NotificationAction] }>()
+defineEmits<{ action: [value: NotificationAction]; open: [id: string] }>()
 const appeal = ref(false),
   reason = ref('')
 const labels = {
@@ -19,7 +19,7 @@ const labels = {
 }
 </script>
 <template>
-  <li class="list-row-virtual flex items-start gap-3 py-4">
+  <div class="flex items-start gap-3 py-4">
     <component
       :is="item.read_at ? MailOpen : Mail"
       aria-hidden="true"
@@ -67,7 +67,7 @@ const labels = {
       >
       <div class="flex flex-wrap gap-2">
         <Button v-if="'href' in item && item.href" variant="outline" size="sm" shape="pill" as-child
-          ><RouterLink :to="item.href">Öffnen</RouterLink></Button
+          ><RouterLink :to="item.href" @click="$emit('open', item.id)">Öffnen</RouterLink></Button
         >
         <Button
           variant="ghost"
@@ -79,5 +79,5 @@ const labels = {
         >
       </div>
     </div>
-  </li>
+  </div>
 </template>

@@ -6,7 +6,6 @@ import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
-import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
 import {
@@ -138,7 +137,16 @@ async function download() {
         </option>
       </Select>
     </label>
-    <InfiniteSentinel v-if="more && !loading && !saving && !issue" @visible="refresh(true)" />
+    <Button
+      v-if="more && !issue"
+      variant="outline"
+      size="sm"
+      shape="pill"
+      :disabled="loading || saving"
+      @click="refresh(true)"
+    >
+      {{ loading ? 'Lädt …' : 'Weitere Einträge laden' }}
+    </Button>
     <div class="grid gap-1 border-y border-hairline/80 py-2">
       <Checkbox v-if="kind !== 'template'" v-model="materials" :disabled="saving"
         >Freigegebene Anhänge</Checkbox

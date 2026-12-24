@@ -29,7 +29,7 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { saveBlob } from '~/lib/document-download'
 import { financeCurrencies, financeError, money, type FinanceError, type FinanceInvoice } from '~/lib/finance'
-import { reviewInvoice } from '~/lib/finance-actions'
+import { paymentRequest, recordPayment, requestKey, reviewInvoice } from '~/lib/finance-actions'
 import { sessionRequest } from '~/lib/order-request'
 import { settlementJournalCsv } from '../../../shared/finance/settlement-journal'
 import {
@@ -118,6 +118,8 @@ let bulkController: AbortController | undefined
 const bulkBusy = ref(false)
 const bulkMessage = ref('')
 const bulkError = ref('')
+const expensesExpanded = ref(false)
+const reviewsExpanded = ref(false)
 
 const todayIso = new Date().toISOString().slice(0, 10)
 const activeTab = ref<'overview' | 'timesheets' | 'journal'>('overview')
@@ -226,6 +228,48 @@ async function handleBulkInvoiceReview(
   }
 }
 
+async function handleBulkInvoicePay(targets: FinanceInvoice[], paidAt: string, reference: string) {
+  if (!portal || !session.value || mode.value !== 'staff' || !targets.length || bulkBusy.value) return
+  bulkController?.abort()
+  const ctrl = new AbortController()
+  bulkController = ctrl
+  bulkBusy.value = true
+  bulkMessage.value = ''
+  bulkError.value = ''
+  const ctx = {
+    client: portal,
+    session: session.value,
+    permissions: permissions.value,
+    signal: ctrl.signal,
+  }
+  let okCount = 0
+  const failedNumbers: string[] = []
+  try {
+    for (const invoice of targets) {
+      if (ctrl.signal.aborted) return
+      const openCents = Math.round(invoice.total_amount * 100) - Math.round(invoice.paid_amount * 100)
+      if (openCents <= 0) continue
+      const amount = (openCents / 100).toFixed(2)
+      try {
+        const attempt = requestKey(paymentRequest(invoice, amount, paidAt, reference), undefined)
+        await recordPayment(ctx, invoice, amount, paidAt, reference, attempt)
+        okCount++
+      } catch {
+        failedNumbers.push(invoice.number)
+      }
+    }
+    if (ctrl.signal.aborted) return
+    if (okCount > 0) bulkMessage.value = `${okCount} Rechnung(en) als bezahlt markiert.`
+    if (failedNumbers.length) bulkError.value = `Zahlung nicht erfasst: ${failedNumbers.join(', ')}.`
+    await refresh(mode.value)
+  } finally {
+    if (bulkController === ctrl) {
+      bulkController = undefined
+      if (!ctrl.signal.aborted) bulkBusy.value = false
+    }
+  }
+}
+
 function exportJournalCsv(items: SettlementJournal['items']) {
   if (!journalReport.value) return
   const csv = settlementJournalCsv({ ...journalReport.value, items })
@@ -285,7 +329,7 @@ watch(
   { immediate: true },
 )
 
-watch([mode, session, canViewSettlementJournal], ([nextMode], [prevMode]) => {
+watch([mode, () => session.value?.user.id, canViewSettlementJournal], ([nextMode], [prevMode]) => {
   if (nextMode !== prevMode) {
     summaryController?.abort()
     summaryLoaded.value = false
@@ -468,13 +512,19 @@ onScopeDispose(() => {
             ><ReceiptText aria-hidden="true" />Teil- und Schlussrechnungen</Button
           >
         </div>
-        <div class="grid gap-3 md:grid-cols-2">
-          <FinanceExpenses v-if="mode === 'staff' || canSubmit" :key="mode" :mode="mode" />
+        <div :class="['grid gap-3', expensesExpanded || reviewsExpanded ? 'grid-cols-1' : 'md:grid-cols-2']">
+          <FinanceExpenses
+            v-if="mode === 'staff' || canSubmit"
+            :key="mode"
+            :mode="mode"
+            @expanded="expensesExpanded = $event"
+          />
           <FinanceReviews
             v-if="mode === 'staff' || canSubmit"
             :mode="mode"
             :linked="reviewRequest"
             @clear="switchMode(mode)"
+            @expanded="reviewsExpanded = $event"
           />
         </div>
       </section>
@@ -518,6 +568,7 @@ onScopeDispose(() => {
         @retry-payments="showPayments($event, true)"
         @load-more="loadHistory(true)"
         @bulk-review="handleBulkInvoiceReview"
+        @bulk-pay="handleBulkInvoicePay"
       />
     </div>
     <div

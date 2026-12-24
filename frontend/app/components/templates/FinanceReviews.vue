@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import FinanceReviewDecisionForm from '~/components/organisms/FinanceReviewDecisionForm.vue'
 import FinanceReviewQueue from '~/components/organisms/FinanceReviewQueue.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import type { FinanceMode } from '~/lib/finance'
 import { financeGuard } from '~/lib/finance-actions'
@@ -21,7 +21,7 @@ import {
 import type { WorksheetSummary } from '~/lib/finance-worksheet'
 
 const props = defineProps<{ mode: FinanceMode; linked?: unknown }>()
-const emit = defineEmits<{ clear: []; editing: [value: boolean] }>()
+const emit = defineEmits<{ clear: []; editing: [value: boolean]; expanded: [value: boolean] }>()
 const tabs = {
   personal: 'Meine Klärungen',
   staff: 'Offene Prüfungen',
@@ -49,6 +49,7 @@ watch(
   },
   { immediate: true, flush: 'sync' },
 )
+watch(tab, (current) => emit('expanded', !!current), { immediate: true })
 const { data, state, retry, busy, error, run } = useScopedAction(
   () => (tab.value ? JSON.stringify([tab.value, props.linked]) : undefined),
   async (rpc, ctx) => ({ queue: await financeReviews(ctx, rpc, tab.value!, props.linked), ctx }),
@@ -175,12 +176,13 @@ function close() {
       <AsyncState v-if="!queue" :state="state" @retry="retry++" />
       <FinanceReviewQueue v-else :queue="queue" @start="start" />
     </Card>
-    <PanelDrawer
+    <Dialog
       v-if="decision"
       open
       :title="actions[decision.action]"
       :description="title"
-      @update:open="close"
+      class="max-h-[min(92dvh,56rem)] w-[min(52rem,calc(100%-2rem))]"
+      @update:open="!$event && close()"
     >
       <FinanceReviewDecisionForm
         v-model:decision="decision"
@@ -196,6 +198,6 @@ function close() {
         @retry-terms="retryTerms++"
         @submit="submit"
       />
-    </PanelDrawer>
+    </Dialog>
   </section>
 </template>

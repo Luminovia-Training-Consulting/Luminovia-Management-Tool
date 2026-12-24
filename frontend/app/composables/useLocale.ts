@@ -1,5 +1,5 @@
 import { useRuntimeConfig, useState } from '#imports'
-import { computed, getCurrentInstance, onMounted, watch } from 'vue'
+import { computed, effectScope, getCurrentInstance, onMounted, watch } from 'vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -11,6 +11,9 @@ import {
   writeStoredLocale,
   type AppLocale,
 } from '~/lib/i18n'
+
+const watchedLocales = new WeakSet<object>()
+const localeWatcherScope = effectScope(true)
 
 export function useLocalePreference() {
   return useState<AppLocale>('locale', () => 'de')
@@ -84,10 +87,15 @@ export function useLocale() {
     })
   }
 
-  watch(locale, (value) => {
-    writeStoredLocale(value)
-    applyDocumentLocale(value)
-  })
+  if (!watchedLocales.has(locale)) {
+    watchedLocales.add(locale)
+    localeWatcherScope.run(() => {
+      watch(locale, (value) => {
+        writeStoredLocale(value)
+        applyDocumentLocale(value)
+      })
+    })
+  }
 
   return {
     locale,

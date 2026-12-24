@@ -228,6 +228,21 @@ async function deleteSelectedEntries() {
     if (writeController === controller) myBusy.value = false
   }
 }
+function exportMyCsv() {
+  const rows: (string | number)[][] = sortedMyEntries.value.map((entry) => [
+    entry.kind === 'available' ? 'Verfügbar' : 'Blockiert',
+    entry.share_with_management ? 'Freigegeben' : 'Privat',
+    formatDateTimeDe(entry.starts_at, props.zone),
+    formatDateTimeDe(entry.ends_at, props.zone),
+    entry.time_zone,
+    entry.notes,
+  ])
+  downloadCsv(
+    'luminovia-meine-verfuegbarkeit.csv',
+    ['Status', 'Sichtbarkeit', 'Beginn', 'Ende', 'Zeitzone', 'Notiz'],
+    rows,
+  )
+}
 function exportTeamCsv() {
   const rows: (string | number)[][] = []
   for (const group of groupedTeam.value) {
@@ -449,9 +464,30 @@ const teamKindModel = computed<string>({
 })
 let teamController: AbortController | null = null
 
-const teamWindowClamped = computed(() => props.to.getTime() - props.from.getTime() > MAX_SHARED_DAYS * DAY_MS)
+const teamFromDate = ref(DateTime.fromJSDate(props.from, { zone: props.zone || 'UTC' }).toISODate() ?? '')
+const teamToDate = ref(DateTime.fromJSDate(props.to, { zone: props.zone || 'UTC' }).toISODate() ?? '')
+const teamStart = computed(() => {
+  const dt = DateTime.fromISO(teamFromDate.value, { zone: props.zone || 'UTC' }).startOf('day')
+  return dt.isValid ? dt.toJSDate() : props.from
+})
+const teamRawEnd = computed(() => {
+  const dt = DateTime.fromISO(teamToDate.value, { zone: props.zone || 'UTC' }).endOf('day')
+  return dt.isValid ? dt.toJSDate() : props.to
+})
+const teamRangeInvalid = computed(() => teamRawEnd.value.getTime() <= teamStart.value.getTime())
+const teamWindowClamped = computed(
+  () =>
+    !teamRangeInvalid.value &&
+    teamRawEnd.value.getTime() - teamStart.value.getTime() > MAX_SHARED_DAYS * DAY_MS,
+)
 const teamWindowTo = computed(
-  () => new Date(Math.min(props.to.getTime(), props.from.getTime() + MAX_SHARED_DAYS * DAY_MS)),
+  () =>
+    new Date(
+      Math.min(
+        Math.max(teamRawEnd.value.getTime(), teamStart.value.getTime() + DAY_MS),
+        teamStart.value.getTime() + MAX_SHARED_DAYS * DAY_MS,
+      ),
+    ),
 )
 
 const groupedTeam = computed(() => {
@@ -486,6 +522,10 @@ async function loadTeam(force = false) {
     teamLoadState.value = 'denied'
     return
   }
+  if (teamRangeInvalid.value) {
+    teamError.value = 'Das Enddatum muss nach dem Startdatum liegen.'
+    return
+  }
   const controller = new AbortController()
   teamController = controller
   teamLoadState.value = 'loading'
@@ -493,7 +533,7 @@ async function loadTeam(force = false) {
   try {
     const items = await readSharedAvailability(
       { client: activeClient, session: activeSession, signal: controller.signal },
-      props.from.toISOString(),
+      teamStart.value.toISOString(),
       teamWindowTo.value.toISOString(),
       force,
     )
@@ -511,8 +551,13 @@ async function loadTeam(force = false) {
 
 watch(
   [() => props.from.getTime(), () => props.to.getTime(), () => session.value?.user.id ?? ''],
-  ([, , nextUser], oldValue) => {
+  ([fromMs, toMs, nextUser], oldValue) => {
     const prevUser = oldValue?.[2]
+    const propChanged = !oldValue || fromMs !== oldValue[0] || toMs !== oldValue[1]
+    if (propChanged) {
+      teamFromDate.value = DateTime.fromJSDate(props.from, { zone: props.zone || 'UTC' }).toISODate() ?? ''
+      teamToDate.value = DateTime.fromJSDate(props.to, { zone: props.zone || 'UTC' }).toISODate() ?? ''
+    }
     if (prevUser !== undefined && nextUser !== prevUser) {
       resetForm()
       confirmDeleteId.value = ''
@@ -537,9 +582,9 @@ watch(activeTab, (tab) => {
 })
 
 watch(
-  () => session.value?.access_token,
-  (token) => {
-    if (!token) {
+  () => session.value?.user.id ?? '',
+  (userId) => {
+    if (!userId) {
       mineController?.abort()
       teamController?.abort()
       writeController?.abort()
@@ -657,6 +702,17 @@ onBeforeUnmount(() => {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-semibold">Einträge im Zeitraum</h3>
             <div class="flex flex-wrap items-center gap-2">
+              <Button
+                v-if="sortedMyEntries.length"
+                variant="outline"
+                size="sm"
+                shape="pill"
+                :disabled="myBusy"
+                @click="exportMyCsv"
+              >
+                <Download class="size-4" aria-hidden="true" />
+                CSV-Export
+              </Button>
               <Button
                 v-if="sortedMyEntries.length"
                 :variant="bulkSelectMode ? 'brand' : 'outline'"
@@ -789,6 +845,18 @@ onBeforeUnmount(() => {
             <Button variant="outline" size="sm" @click="loadTeam(true)">Neu laden</Button>
           </div>
         </Alert>
+
+        <div class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <FieldLabel label="Team Von">
+            <Input v-model="teamFromDate" type="date" :aria-invalid="teamRangeInvalid" />
+          </FieldLabel>
+          <FieldLabel label="Team Bis">
+            <Input v-model="teamToDate" type="date" :aria-invalid="teamRangeInvalid" />
+          </FieldLabel>
+          <Button variant="outline" size="sm" :disabled="teamRangeInvalid" @click="loadTeam(true)">
+            Zeitraum laden
+          </Button>
+        </div>
 
         <div class="grid gap-3 sm:grid-cols-2">
           <FieldLabel label="Dozent filtern">

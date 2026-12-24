@@ -1,4 +1,3 @@
-import { ZipWriter, TextReader, Uint8ArrayWriter } from '@zip.js/zip.js'
 const namespace = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 const relationships = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const packageRelationships = 'http://schemas.openxmlformats.org/package/2006/relationships'
@@ -37,7 +36,7 @@ function spreadsheetColumnName(column: number): string {
 export async function spreadsheetXlsxTemplate(
   headers: readonly string[],
   rows: readonly (readonly (string | number | null)[])[],
-  name: 'Import' | 'LMS' = 'Import',
+  name: 'Import' | 'LMS' | 'Finanzen' = 'Import',
 ): Promise<Blob> {
   const values = [headers, ...rows]
   const sheetRows = values
@@ -62,6 +61,7 @@ export async function spreadsheetXlsxTemplate(
     'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${packageRelationships}"><Relationship Id="rId1" Type="${relationships}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
     'xl/worksheets/sheet1.xml': `<worksheet xmlns="${namespace}"><sheetData>${sheetRows}</sheetData></worksheet>`,
   }
+  const { ZipWriter, TextReader, Uint8ArrayWriter } = await import('@zip.js/zip.js/lib/zip-core-custom.js')
   const writer = new ZipWriter(new Uint8ArrayWriter(), {
     useWebWorkers: false,
   })

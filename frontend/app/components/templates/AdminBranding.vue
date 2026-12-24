@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, shallowRef } from 'vue'
-import { adminFailure, type AdminContext } from '~/lib/admin'
+import { computed, ref, shallowRef } from 'vue'
+import { adminFailure, brandColorPresets, type AdminContext } from '~/lib/admin'
 import { type Brand, saveBrand } from '~/lib/admin-brand'
 import { useRuntimeConfig } from '#app'
 import { usePortalBrand } from '~/composables/usePortalBrand'
@@ -27,6 +27,7 @@ const fields = ref({ name: '', short_name: '', theme_color: '' })
 const confirmation = ref('')
 const failed = ref<'unavailable' | 'denied'>()
 const message = ref('')
+const messageTone = ref<'success' | 'destructive' | 'info'>('info')
 const busy = ref(false)
 const { refresh, installation } = usePortalBrand()
 const asset = shallowRef<PublicLogo | null>()
@@ -38,6 +39,18 @@ const icon = shallowRef<Icon>()
 const image = shallowRef<File>()
 const packageName = ref(false)
 const remove = ref<'logo' | 'icon'>()
+
+const previewAccent = computed(() => {
+  const candidate = fields.value.theme_color.trim()
+  return /^#[0-9a-f]{6}$/i.test(candidate) ? candidate : brandColorPresets[0].value
+})
+
+const previewLabel = computed(() =>
+  packageName.value
+    ? current.value?.name || 'Paketstandard'
+    : fields.value.name.trim() || fields.value.short_name.trim() || 'Vorschau',
+)
+
 async function updateImage(key: 'logo' | 'icon', clear = false) {
   if (busy.value || (clear && remove.value !== key)) return
   busy.value = true
@@ -53,14 +66,18 @@ async function updateImage(key: 'logo' | 'icon', clear = false) {
         current.value?.theme_color || (/^#[0-9a-f]{6}$/i.test(fallback.trim()) ? fallback.trim() : undefined)
       if (!clear && !color) {
         message.value = 'Bitte zuerst eine Akzentfarbe speichern.'
+        messageTone.value = 'destructive'
         return
       }
       icon.value = await setIcon(props.ctx, config, icon.value, clear ? undefined : image.value, color)
       image.value = undefined
+      await refresh(true)
     } else return
     message.value = 'Bild aktualisiert.'
+    messageTone.value = 'success'
   } catch {
     message.value = 'Änderung nicht bestätigt. Bitte Dateiformat und Version prüfen.'
+    messageTone.value = 'destructive'
   } finally {
     busy.value = false
     remove.value = undefined
@@ -81,8 +98,10 @@ async function saveLogo() {
     selected.value = undefined
     await refresh(true)
     message.value = 'Logo gespeichert.'
+    messageTone.value = 'success'
   } catch {
     message.value = 'Logo nicht bestätigt. Bitte prüfe Format, Größe und aktuelle Version.'
+    messageTone.value = 'destructive'
   } finally {
     busy.value = false
   }
@@ -97,6 +116,7 @@ async function load() {
   current.value = asset.value = undefined
   selected.value = undefined
   confirmation.value = message.value = ''
+  messageTone.value = 'info'
   try {
     const snapshot = await readPublicBrand(props.ctx.client, props.ctx.signal, installation.value)
     if (props.ctx.academy) {
@@ -151,8 +171,10 @@ async function save() {
       )
     await refresh(true)
     message.value = 'Erscheinungsbild gespeichert.'
+    messageTone.value = 'success'
   } catch {
     message.value = 'Nicht bestätigt. Prüfe die Eingaben und lade bei Konflikten den aktuellen Stand.'
+    messageTone.value = 'destructive'
   } finally {
     confirmation.value = ''
     busy.value = false
@@ -169,6 +191,32 @@ async function save() {
       <AsyncState v-if="failed" :state="failed" @retry="load" />
       <AsyncState v-else-if="current === undefined" state="loading" />
       <form v-else class="grid gap-3" @submit.prevent="save">
+        <div
+          class="overflow-hidden rounded-xl border border-hairline bg-surface-muted/35"
+          aria-label="Vorschau Kopfzeile"
+        >
+          <svg viewBox="0 0 100 2" preserveAspectRatio="none" class="block h-1.5 w-full" aria-hidden="true">
+            <rect width="100" height="2" :fill="previewAccent" />
+          </svg>
+          <div class="flex items-center gap-3 px-4 py-3">
+            <img
+              v-if="asset?.png_base64"
+              :src="'data:image/png;base64,' + asset.png_base64"
+              alt="Logo-Vorschau"
+              class="h-8 max-w-28 object-contain"
+            />
+            <svg v-else viewBox="0 0 28 28" class="size-7 shrink-0 rounded-md" aria-hidden="true">
+              <rect width="28" height="28" rx="6" :fill="previewAccent" />
+            </svg>
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-display text-sm font-semibold">{{ previewLabel }}</p>
+              <p class="text-xs text-muted-foreground tabular-nums">
+                {{ packageName ? 'Paketstandard' : fields.short_name || 'Kurzname' }} ·
+                {{ previewAccent }}
+              </p>
+            </div>
+          </div>
+        </div>
         <p class="text-sm text-muted-foreground tabular-nums">
           Diese Angaben gelten für die gesamte Installation. Version {{ current?.version ?? 0 }}
         </p>
@@ -197,6 +245,24 @@ async function save() {
               required
               :disabled="busy"
           /></label>
+          <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Farbvorlagen">
+            <Button
+              v-for="preset in brandColorPresets"
+              :key="preset.value"
+              type="button"
+              size="sm"
+              :variant="fields.theme_color.toLowerCase() === preset.value ? 'secondary' : 'outline'"
+              shape="pill"
+              :disabled="busy"
+              :aria-pressed="fields.theme_color.toLowerCase() === preset.value"
+              @click="fields.theme_color = preset.value"
+            >
+              <svg viewBox="0 0 16 16" class="size-3.5 shrink-0 rounded-full" aria-hidden="true">
+                <rect width="16" height="16" rx="8" :fill="preset.value" />
+              </svg>
+              {{ preset.label }}
+            </Button>
+          </div>
         </template>
         <template v-if="links">
           <p class="text-sm text-muted-foreground tabular-nums">
@@ -217,7 +283,7 @@ async function save() {
               : 'Zur Bestätigung den neuen Namen wiederholen'
           }}<Input v-model="confirmation" required autocomplete="off" :disabled="busy"
         /></label>
-        <Alert v-if="message" tone="info">{{ message }}</Alert>
+        <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
         <div class="flex flex-wrap gap-2">
           <Button
             type="submit"

@@ -4,7 +4,6 @@ import { Clock, History, Plus } from 'lucide-vue-next'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -608,10 +607,11 @@ onMounted(() => {
       </Card>
     </template>
 
-    <PanelDrawer
+    <Dialog
       :open="editorOpen"
       :title="editorVersion > 0 ? 'Stundennachweis bearbeiten' : 'Stundennachweis erfassen'"
       :description="editorSession?.title"
+      class="max-h-[min(92dvh,56rem)] w-[min(48rem,calc(100%-2rem))]"
       @update:open="!busy && (editorOpen = $event)"
     >
       <form class="space-y-3 text-sm" @submit.prevent="submitEditor">
@@ -651,12 +651,13 @@ onMounted(() => {
           </Button>
         </div>
       </form>
-    </PanelDrawer>
+    </Dialog>
 
-    <PanelDrawer
+    <Dialog
       :open="historyOpen"
       title="Verlauf Stundennachweis"
       :description="historyTarget?.title"
+      class="max-h-[min(92dvh,56rem)] w-[min(52rem,calc(100%-2rem))]"
       @update:open="historyOpen = $event"
     >
       <AsyncState v-if="historyLoading" state="loading" />
@@ -682,7 +683,7 @@ onMounted(() => {
           <JsonPreview label="Nachher" :value="entry.after_state" />
         </li>
       </ol>
-    </PanelDrawer>
+    </Dialog>
 
     <Dialog
       :open="decisionOpen"

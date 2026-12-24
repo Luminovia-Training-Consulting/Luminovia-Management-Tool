@@ -88,15 +88,39 @@ export function requireAdminRoute(ctx: AdminContext, route: string) {
   }
   if (!adminLinks(ctx.roles, ctx.permissions).some((link) => link.to === route)) throw new Error('denied')
 }
-export async function activeAdmin(ctx: RequestContext) {
+export const brandColorPresets = [
+  { label: 'Indigo', value: '#4f46e5' },
+  { label: 'Ozean', value: '#0284c7' },
+  { label: 'Smaragd', value: '#059669' },
+  { label: 'Bernstein', value: '#d97706' },
+  { label: 'Beere', value: '#be185d' },
+  { label: 'Schiefer', value: '#334155' },
+] as const
+
+let cachedZoneEntry: { userId: string; zone: string; at: number } | undefined
+const ZONE_CACHE_TTL_MS = 60_000
+
+export async function activeAdmin(ctx: RequestContext, cachedRoles?: readonly string[]) {
   await assertCurrent(ctx.client, ctx.session)
-  const [roles, profile] = await Promise.all([
-    readProfileRoles(ctx.client, ctx.session, ctx.signal),
-    readProfile(ctx.client, ctx.session, ctx.signal),
+  const userId = ctx.session.user.id
+  const now = Date.now()
+  const zoneHit =
+    cachedZoneEntry && cachedZoneEntry.userId === userId && now - cachedZoneEntry.at < ZONE_CACHE_TTL_MS
+      ? cachedZoneEntry.zone
+      : undefined
+  const [roles, profileZone] = await Promise.all([
+    cachedRoles ? Promise.resolve(cachedRoles) : readProfileRoles(ctx.client, ctx.session, ctx.signal),
+    zoneHit
+      ? Promise.resolve(zoneHit)
+      : readProfile(ctx.client, ctx.session, ctx.signal).then((profile) => {
+          const resolved = profile.time_zone ?? 'Europe/Berlin'
+          cachedZoneEntry = { userId, zone: resolved, at: Date.now() }
+          return resolved
+        }),
   ])
   ctx.signal.throwIfAborted()
   await assertCurrent(ctx.client, ctx.session)
-  return { ...ctx, roles, zone: profile.time_zone ?? 'Europe/Berlin' }
+  return { ...ctx, roles, zone: profileZone }
 }
 export function adminFailure(cause: unknown) {
   const result = z

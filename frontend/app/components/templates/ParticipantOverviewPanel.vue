@@ -103,21 +103,22 @@ const elapsedSessions = computed(() =>
 )
 
 const shortcuts = computed<Shortcut[]>(() => {
-  const list: Shortcut[] = [
-    {
-      to: '/lms',
-      label: 'Lernplattform',
-      description: 'Kurse, Unterricht und Materialien öffnen',
-      icon: GraduationCap,
-    },
-  ]
+  const list: Shortcut[] = []
   if (capabilities.value?.lms) {
-    list.push({
-      to: '/my-reviews',
-      label: 'Meine Bewertungen',
-      description: 'Dozenten und Kurse bewerten',
-      icon: Star,
-    })
+    list.push(
+      {
+        to: '/lms',
+        label: 'Lernplattform',
+        description: 'Kurse, Unterricht und Materialien öffnen',
+        icon: GraduationCap,
+      },
+      {
+        to: '/my-reviews',
+        label: 'Meine Bewertungen',
+        description: 'Dozenten und Kurse bewerten',
+        icon: Star,
+      },
+    )
   }
   list.push(
     {
@@ -145,7 +146,7 @@ const shortcuts = computed<Shortcut[]>(() => {
       icon: MessageSquareText,
     },
     {
-      to: '/help',
+      to: '/assistance',
       label: 'Hilfe',
       description: 'Antworten und Support finden',
       icon: HelpCircle,

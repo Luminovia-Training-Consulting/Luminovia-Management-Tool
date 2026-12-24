@@ -104,7 +104,12 @@ import type {
   CompanyCourseWebhookRevokeInput,
   CompanyCourseWebhookSubscribeInput,
   CompanyIntegrationKeysInput,
+  ConfigureCourseLtiAdvantageInput,
+  ConfigureCourseLtiAgsInput,
+  ConfigureCourseLtiDeepLinkInput,
+  CourseLtiAgsGradesInput,
   CourseLtiToolsInput,
+  CourseXapiStatementsInput,
   IssueCompanyIntegrationKeyInput,
   IssueScopedCompanyIntegrationKeyInput,
   LtiDeepLinkReviewInput,
@@ -597,6 +602,9 @@ export interface NativeRpcRequestMap {
   company_rejected_lecturers: CompanyRejectedLecturersInput
   complete_readiness_task: CompleteReadinessTaskInput
   configure_compensation_policy: ConfigureCompensationPolicyInput
+  configure_course_lti_advantage: ConfigureCourseLtiAdvantageInput
+  configure_course_lti_ags: ConfigureCourseLtiAgsInput
+  configure_course_lti_deep_link: ConfigureCourseLtiDeepLinkInput
   confirm_course_closeout: ConfirmCourseCloseoutInput
   confirm_course_sessions: ConfirmCourseSessionsInput
   confirm_course_without_exam: ConfirmCourseWithoutExamInput
@@ -627,6 +635,7 @@ export interface NativeRpcRequestMap {
   course_lesson_log_detail: CourseLessonLogDetailInput
   course_lesson_log_list: CourseLessonLogListInput
   course_library: CourseLibraryInput
+  course_lti_ags_grades: CourseLtiAgsGradesInput
   course_lti_tools: CourseLtiToolsInput
   course_offer_publication_preview: CourseOfferPublicationPreviewInput
   course_readiness: ReadinessCourseInput
@@ -640,6 +649,8 @@ export interface NativeRpcRequestMap {
   course_workspace: CourseWorkspaceDetailInput
   course_workspace_action: CourseWorkspaceActionInput
   course_workspace_navigation: CourseWorkspaceNavigationInput
+  course_xapi_delivery_monitor: CourseLtiToolsInput
+  course_xapi_statements: CourseXapiStatementsInput
   create_account_organisation: CreateAccountOrganisationInput
   create_accounting_export: CreateAccountingExportInput
   create_chat_group: CreateChatGroupInput

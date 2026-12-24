@@ -17,10 +17,16 @@ const installationId = useRuntimeConfig().public.installationId
 const ctx = shallowRef<AdminContext>()
 const revision = ref(0)
 watch(
-  [session, permissions, () => capabilities.value?.academy, () => capabilities.value?.writable],
-  ([actor, rights, academy, writable], _, cleanup) => {
+  [
+    () => session.value?.user.id ?? '',
+    permissions,
+    () => capabilities.value?.academy,
+    () => capabilities.value?.writable,
+  ],
+  ([userId, rights, academy, writable], _, cleanup) => {
+    const actor = session.value
     ctx.value = undefined
-    if (!actor || !client || !installationId || !academy || writable === undefined) return
+    if (!userId || !actor || !client || !installationId || !academy || writable === undefined) return
     const controller = new AbortController()
     cleanup(() => controller.abort())
     revision.value++

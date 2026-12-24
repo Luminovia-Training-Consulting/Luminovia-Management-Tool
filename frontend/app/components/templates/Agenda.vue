@@ -14,9 +14,15 @@ import {
   swrRead,
 } from '~/lib/query-cache'
 import { agendaRange } from '~/lib/agenda-tools'
-import { globalEventCalendarFile } from '../../../shared/calendar/ical'
+import { globalEventCalendarFile, calendarFile } from '../../../shared/calendar/ical'
 import { saveBlob } from '~/lib/document-download'
-import { meetingHref } from '~/lib/agenda-command'
+import {
+  appointmentDraft,
+  appointmentFailure,
+  appointmentOperation,
+  meetingHref,
+  saveAppointment,
+} from '~/lib/agenda-command'
 import { calendarCourseHref } from '../../../shared/calendar/course-calendar-link'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -57,6 +63,7 @@ const router = useRouter()
 const today = dayKey(new Date())
 const desktopQuery = typeof window === 'undefined' ? undefined : window.matchMedia('(min-width: 80rem)')
 const isDesktop = ref(Boolean(desktopQuery?.matches))
+let actionController: AbortController | undefined
 function onViewportResize() {
   isDesktop.value = Boolean(desktopQuery?.matches)
 }
@@ -64,7 +71,10 @@ onMounted(() => {
   onViewportResize()
   desktopQuery?.addEventListener('change', onViewportResize)
 })
-onUnmounted(() => desktopQuery?.removeEventListener('change', onViewportResize))
+onUnmounted(() => {
+  desktopQuery?.removeEventListener('change', onViewportResize)
+  actionController?.abort()
+})
 const day = computed(() =>
   !props.compact && calendarDate(route.query.day) ? String(route.query.day) : today,
 )
@@ -143,18 +153,22 @@ function navigate(value: string, courses = shared.value, focus = run.value) {
 const search = ref('')
 const editor = shallowRef<{ item?: Appointment }>()
 const saved = ref(false)
+const actionBusy = ref(false)
+const actionError = ref('')
 function edit(item?: Appointment) {
   selected.value = undefined
   editor.value = { item }
   saved.value = false
+  actionError.value = ''
 }
 function completed(date: string) {
   invalidateQueryCache('agenda')
   editor.value = undefined
   saved.value = true
+  actionError.value = ''
   search.value = ''
-  if (date && date !== day.value) navigate(date, false, '')
-  else refresh.value++
+  if (shared.value || (date && date !== day.value)) navigate(date || day.value, false, '')
+  refresh.value++
 }
 function toolsChanged() {
   invalidateQueryCache('agenda')
@@ -222,13 +236,69 @@ const selectedRange = computed(() =>
     ? `${full.value.format(new Date(selected.value.start))} – ${full.value.format(new Date(selected.value.end))}`
     : '',
 )
-function saveEvent() {
-  const event = selected.value?.event
-  if (event)
+function saveEvent(target?: Appointment) {
+  const item = target ?? selected.value
+  if (!item) return
+  if (item.event) {
     saveBlob(
-      new Blob([globalEventCalendarFile(event, 'Veranstaltung')], { type: 'text/calendar;charset=utf-8' }),
+      new Blob([globalEventCalendarFile(item.event, 'Veranstaltung')], {
+        type: 'text/calendar;charset=utf-8',
+      }),
       'veranstaltung.ics',
     )
+    return
+  }
+  const rawId = item.id.replace(/^course-/, '')
+  const safeId = z.uuid().safeParse(rawId).success ? rawId : crypto.randomUUID()
+  const safeZone = zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  const ics = calendarFile(
+    [
+      {
+        id: safeId,
+        kind: item.personal ? 'private' : 'assignment',
+        title: item.title || 'Termin',
+        starts_at: item.start,
+        ends_at: item.end,
+        time_zone: safeZone,
+      },
+    ],
+    item.title || 'Termin',
+  )
+  const fileName = item.run ? 'kurs.ics' : item.job ? 'auftrag.ics' : 'termin.ics'
+  saveBlob(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), fileName)
+}
+async function runPersonalAction(item: Appointment, mode: 'delete' | 'duplicate') {
+  const current = session.value
+  if (!client || !current || !item.personal?.version || actionBusy.value) return
+  actionController?.abort()
+  const controller = new AbortController()
+  actionController = controller
+  actionBusy.value = true
+  actionError.value = ''
+  saved.value = false
+  try {
+    const draft = appointmentDraft(first.value, item)
+    const operation =
+      mode === 'delete'
+        ? appointmentOperation(current.user.id, draft, item, true)
+        : appointmentOperation(current.user.id, {
+            ...draft,
+            title: `${item.title} (Kopie)`.slice(0, 200),
+          })
+    await saveAppointment(client, current, operation, crypto.randomUUID(), controller.signal)
+    if (controller.signal.aborted) return
+    invalidateQueryCache('agenda')
+    selected.value = undefined
+    saved.value = true
+    refresh.value++
+  } catch (err) {
+    if (!controller.signal.aborted) actionError.value = appointmentFailure(err)
+  } finally {
+    if (actionController === controller) {
+      actionController = undefined
+      actionBusy.value = false
+    }
+  }
 }
 const label = computed(() =>
   monthly.value
@@ -242,10 +312,11 @@ function move(n: number) {
   }
   navigate(dayKey(n ? localDay(first.value, 7 * n) : new Date()))
 }
-watch([range, shared, () => session.value?.user.id], () => {
+watch([range, shared, () => session.value?.user.id], ([, , nextUser], prev) => {
   search.value = ''
   editor.value = undefined
-  saved.value = false
+  actionError.value = ''
+  if (prev && nextUser !== prev[2]) saved.value = false
 })
 watch(
   [range, () => (authenticated.value ? session.value?.user.id : undefined), shared, refresh],
@@ -355,6 +426,7 @@ watch(
         </AgendaSearchBar>
         <p class="text-xs text-muted-foreground">Zeitzone · {{ zone }}</p>
         <Alert v-if="saved" tone="success">Kalender aktualisiert.</Alert>
+        <Alert v-if="actionError" tone="destructive" role="alert">{{ actionError }}</Alert>
       </div>
       <AgendaResults
         :status="status"
@@ -388,10 +460,13 @@ watch(
       :range-label="selectedRange"
       :meeting="meeting"
       :compact="compact"
+      :busy="actionBusy"
       @close="selected = undefined"
       @select="selected = $event"
       @save-event="saveEvent"
       @edit="edit"
+      @duplicate="runPersonalAction($event, 'duplicate')"
+      @remove="runPersonalAction($event, 'delete')"
     />
     <AppointmentEditor
       v-if="editor"

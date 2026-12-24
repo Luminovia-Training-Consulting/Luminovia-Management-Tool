@@ -49,7 +49,21 @@ export function useScopedRead<T>(
       const logicalKey = userId && target ? `sr:${readerId}:${permKey}:${target}` : ''
       const entryKey = logicalKey ? scopedCacheKey(userId, logicalKey) : ''
 
+      const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
       if (!rpc || !userId || !target) {
+        if (!rpc && isOffline && userId && target) {
+          if (previousUserId && previousUserId !== userId) {
+            value.value = undefined
+          } else if (value.value === undefined && entryKey) {
+            const cachedOffline = peekCached<T>(entryKey)
+            if (cachedOffline !== undefined) value.value = cachedOffline
+          }
+          previousUserId = userId
+          previousLogicalKey = logicalKey
+          // Use 'unavailable' (the existing AsyncState error variant) when offline without cached data.
+          state.value = value.value === undefined ? 'unavailable' : 'loading'
+          return
+        }
         value.value = undefined
         state.value = rpc ? 'loading' : 'denied'
         previousUserId = userId
@@ -81,6 +95,13 @@ export function useScopedRead<T>(
       let pending = false
       let timer: ReturnType<typeof setTimeout> | undefined
 
+      function scheduleNext() {
+        if (!refreshMs || document.hidden || (typeof navigator !== 'undefined' && !navigator.onLine)) return
+        const base = ttlMs > 0 && refreshMs <= ttlMs ? ttlMs + 1_000 : refreshMs
+        const jitter = Math.floor(Math.random() * Math.min(5_000, Math.max(250, base * 0.1)))
+        timer = setTimeout(() => void load(false), base + jitter)
+      }
+
       async function load(forceFresh = false) {
         if (!active || !rpc || pending) return
         if (timer) clearTimeout(timer)
@@ -102,17 +123,19 @@ export function useScopedRead<T>(
           if (!active) return
           value.value = record
           state.value = 'loading'
-          if (refreshMs && !document.hidden) timer = setTimeout(() => void load(false), refreshMs)
+          scheduleNext()
         } catch (error) {
           if (!active) return
-          if (accessDenied(error)) {
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            state.value = value.value === undefined ? 'unavailable' : 'loading'
+          } else if (accessDenied(error)) {
             invalidateQueryCacheForUser(userId, logicalKey)
             value.value = undefined
             state.value = 'denied'
           } else if (value.value === undefined) {
             state.value = 'unavailable'
-          } else if (refreshMs && !document.hidden) {
-            timer = setTimeout(() => void load(false), refreshMs)
+          } else {
+            scheduleNext()
           }
         } finally {
           pending = false
@@ -121,7 +144,7 @@ export function useScopedRead<T>(
 
       function visibility() {
         if (timer) clearTimeout(timer)
-        if (!document.hidden) void load(false)
+        if (!document.hidden && (typeof navigator === 'undefined' || navigator.onLine)) void load(false)
       }
       if (refreshMs) document.addEventListener('visibilitychange', visibility)
       cleanup(() => {

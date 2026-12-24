@@ -16,7 +16,7 @@ import {
 } from '../../shared/settings/personal-schema'
 import { dashboardNextCoursePreparationSchema } from './course-readiness'
 import { financeCurrencies } from './finance'
-import { scopedCacheKey, swrRead } from './query-cache'
+import { invalidateQueryCacheForUser, scopedCacheKey, swrRead } from './query-cache'
 import { type ScopedRpc } from './scoped-rpc'
 
 export type Dashboard = z.infer<typeof jobDashboardSchema>
@@ -209,4 +209,14 @@ export async function changePreparation(
     ...current,
     sessions: current.sessions.map((s) => (s.claim_id === lesson.claim_id ? { ...s, preparation } : s)),
   }
+}
+export function invalidateDashboardCache(
+  actor: string,
+  target: 'summary' | 'fees' | 'next' | 'teaching-day',
+): void {
+  if (!actor) return
+  if (target === 'summary') invalidateQueryCacheForUser(actor, 'dashboard:job_dashboard:')
+  else if (target === 'fees') invalidateQueryCacheForUser(actor, 'dashboard:my_assignment_fees:')
+  else if (target === 'next') invalidateQueryCacheForUser(actor, 'dashboard:next_course_preparation:')
+  else invalidateQueryCacheForUser(actor, 'sr:dashboard:teaching-day:')
 }

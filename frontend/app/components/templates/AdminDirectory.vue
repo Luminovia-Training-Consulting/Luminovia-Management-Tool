@@ -5,8 +5,11 @@ import {
   ArrowRight,
   BriefcaseBusiness,
   Building2,
+  FileJson2,
   FolderOpen,
+  GraduationCap,
   LayoutGrid,
+  LifeBuoy,
   Mail,
   Megaphone,
   Palette,
@@ -214,6 +217,33 @@ const platformNav = computed<SectionNavItem[]>(() => {
       label: 'System, Speicher & Releases',
       to: systemTarget.value,
       icon: ServerCog,
+      tone: 'lilac',
+    })
+  }
+  if (hasPath('/admin/platform/lms')) {
+    items.push({
+      key: 'lms',
+      label: 'Lernplattform',
+      to: '/admin/platform/lms',
+      icon: GraduationCap,
+      tone: 'lilac',
+    })
+  }
+  if (hasPath('/admin/platform/support')) {
+    items.push({
+      key: 'support',
+      label: 'Support',
+      to: '/admin/platform/support',
+      icon: LifeBuoy,
+      tone: 'lilac',
+    })
+  }
+  if (hasPath('/admin/platform/json')) {
+    items.push({
+      key: 'json',
+      label: 'JSON-Import & Export',
+      to: '/admin/platform/json',
+      icon: FileJson2,
       tone: 'lilac',
     })
   }

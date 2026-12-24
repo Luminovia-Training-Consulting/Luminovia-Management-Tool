@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { Download } from 'lucide-vue-next'
+import { downloadCsv } from '~/lib/csv-export'
 import {
   isBlockConflict,
   readRoster,
@@ -76,6 +78,20 @@ const visibleRows = computed(() => {
     return true
   })
 })
+function exportBlocksCsv() {
+  if (!visibleRows.value.length) return
+  downloadCsv(
+    `luminovia-dozentensperren-${props.company.id.slice(0, 8)}.csv`,
+    ['Unternehmen', 'Lehrkraft', 'Status', 'Im Pool', 'Lehrkraft-ID'],
+    visibleRows.value.map((row) => [
+      props.company.name,
+      row.display_name,
+      row.blocked ? 'Gesperrt' : 'Freigegeben',
+      memberIds.value.has(row.lecturer_id) ? 'Ja' : 'Nein',
+      row.lecturer_id,
+    ]),
+  )
+}
 function toggleSelect(lecturerId: string, checked: boolean) {
   if (checked) {
     if (!selectedIds.value.includes(lecturerId)) selectedIds.value = [...selectedIds.value, lecturerId]
@@ -212,6 +228,9 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined
 onScopeDispose(() => clearTimeout(searchTimer))
 watch(search, (value) => {
   clearTimeout(searchTimer)
+  const visibleSet = new Set(visibleRows.value.map((row) => row.lecturer_id))
+  const pruned = selectedIds.value.filter((id) => visibleSet.has(id))
+  if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
   if (!list.value || value === applied.value || clientFilterActive.value) return
   searchTimer = setTimeout(() => {
     if (busy.value) return
@@ -294,9 +313,22 @@ onMounted(() => {
     <div class="grid min-w-0 gap-3 border-t border-hairline/80 pt-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-display font-semibold">Dozentensperren</h3>
-        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="request(loadList)">{{
-          list ? 'Sperren aktualisieren' : 'Sperren laden'
-        }}</Button>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            v-if="visibleRows.length"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy"
+            @click="exportBlocksCsv"
+          >
+            <Download class="size-3.5" aria-hidden="true" />
+            CSV exportieren
+          </Button>
+          <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="request(loadList)">{{
+            list ? 'Sperren aktualisieren' : 'Sperren laden'
+          }}</Button>
+        </div>
       </div>
       <p class="text-muted-foreground">
         Sowohl durch das Unternehmen als auch durch die Verwaltung gesetzte Sperren werden hier angezeigt und
@@ -307,7 +339,7 @@ onMounted(() => {
         <form class="flex flex-wrap items-end gap-2" @submit.prevent="request(loadList)">
           <SearchField
             v-model="search"
-            class="min-w-48 flex-1"
+            class="w-full sm:min-w-48 sm:flex-1"
             label="Lehrkraft suchen"
             maxlength="120"
             :disabled="busy"

@@ -14,6 +14,7 @@ import { dateTimeRange } from '../../../shared/courses/dates'
 import { courseFailure, type CourseDetail, type CourseFailure } from '~/lib/course-library'
 import { mayPlan, type PlannerContext } from '~/lib/course-planning'
 import { assertCurrent } from '~/lib/portal-setup'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import {
   canEditDelivery,
   createVenue,
@@ -50,7 +51,7 @@ const success = ref('')
 const venueUnavailable = ref(false)
 let ctx: PlannerContext | undefined
 watch(
-  [() => props.course, () => session.value?.access_token, () => permissions.value.join(',')],
+  [() => props.course, () => session.value?.user.id, () => permissions.value.join(',')],
   (_, __, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
@@ -159,6 +160,8 @@ async function save() {
         throw new Error('unconfirmed')
     }
     scope.signal.throwIfAborted()
+    invalidateQueryCache('course-')
+    invalidateQueryCache('agenda')
     view.value = saved
     draft.value = undefined
     success.value = 'Durchführung gespeichert.'

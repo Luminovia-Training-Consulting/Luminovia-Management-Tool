@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Eye, EyeOff } from 'lucide-vue-next'
 import { ref } from 'vue'
 import type { AdminContext } from '~/lib/admin'
 import {
@@ -8,6 +9,7 @@ import {
   saveMail,
   type MailConfig,
   type MailDraft,
+  type Protocol,
 } from '~/lib/admin-mail'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
@@ -21,9 +23,22 @@ const draft = ref<MailDraft>({
   smtp: transportDraft(props.config, 'smtp'),
   imap: transportDraft(props.config, 'imap'),
 })
+const showPassword = ref<Record<Protocol, boolean>>({ smtp: false, imap: false })
 const review = ref(false)
 const busy = ref(false)
 const message = ref('')
+
+function onSecurityChange(name: Protocol, value: string | undefined) {
+  if (value !== 'implicit_tls' && value !== 'starttls') return
+  const currentPort = draft.value[name].port.trim()
+  const suggested =
+    name === 'smtp' ? { implicit_tls: '465', starttls: '587' } : { implicit_tls: '993', starttls: '143' }
+  const defaultPorts = Object.values(suggested)
+  if (!currentPort || defaultPorts.includes(currentPort)) {
+    draft.value[name].port = suggested[value]
+  }
+}
+
 async function save() {
   if (busy.value) return
   message.value = ''
@@ -46,7 +61,10 @@ async function save() {
   } catch {
     message.value = 'Speichern nicht bestätigt. Bitte Einstellungen und aktuellen Versionsstand prüfen.'
   } finally {
-    for (const name of protocols) draft.value[name].password = draft.value[name].username = ''
+    for (const name of protocols) {
+      draft.value[name].password = draft.value[name].username = ''
+      showPassword.value[name] = false
+    }
     busy.value = review.value = false
   }
 }
@@ -83,7 +101,9 @@ async function save() {
               >Server<Input v-model="draft[name].host" required maxlength="253"
             /></label>
             <label class="grid gap-1 text-sm font-medium"
-              >Verschlüsselung<Select v-model="draft[name].security"
+              >Verschlüsselung<Select
+                v-model="draft[name].security"
+                @update:model-value="onSecurityChange(name, $event)"
                 ><option value="implicit_tls">TLS</option>
                 <option value="starttls">STARTTLS</option></Select
               ></label
@@ -105,13 +125,35 @@ async function save() {
             <label class="grid gap-1 text-sm font-medium"
               >Benutzername<Input v-model="draft[name].username" autocomplete="off" maxlength="254"
             /></label>
-            <label class="grid gap-1 text-sm font-medium"
-              >Passwort<Input
-                v-model="draft[name].password"
-                autocomplete="new-password"
-                type="password"
-                maxlength="1024"
-            /></label>
+            <div class="grid gap-1 text-sm font-medium">
+              <label :for="`mail-password-${name}`">Passwort</label>
+              <div class="flex items-center gap-2">
+                <Input
+                  :id="`mail-password-${name}`"
+                  v-model="draft[name].password"
+                  class="min-w-0 flex-1"
+                  autocomplete="new-password"
+                  :type="showPassword[name] ? 'text' : 'password'"
+                  maxlength="1024"
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  shape="pill"
+                  :aria-label="
+                    showPassword[name]
+                      ? `${name.toUpperCase()}-Passwort verbergen`
+                      : `${name.toUpperCase()}-Passwort anzeigen`
+                  "
+                  :aria-pressed="showPassword[name]"
+                  @click="showPassword[name] = !showPassword[name]"
+                >
+                  <EyeOff v-if="showPassword[name]" class="size-4" aria-hidden="true" />
+                  <Eye v-else class="size-4" aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
           </template>
         </template>
       </Card>

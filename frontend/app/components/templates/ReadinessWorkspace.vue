@@ -18,7 +18,7 @@ const id = computed(() => z.uuid().safeParse(target.value).data?.toLowerCase())
     <PageHeader
       :level="2"
       accent="mint"
-      :title="id ? 'Vorbereitungsstand' : 'Kursübersicht'"
+      :title="id ? 'Vorbereitungsstand' : 'Kursvorbereitung'"
       description="Verbindliche Vorbereitung aus den aktuellen Kursdaten. Nur bestätigte Serverdaten zählen."
     >
       <template v-if="target" #actions>

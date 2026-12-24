@@ -60,7 +60,7 @@ it('requires a separate Academy decision to expose site administration', () => {
     navigation(academy, ['users.manage'], available, '/administration', access).flatMap((g) =>
       g.items.map((i) => i.to),
     )
-  expect(links(false)).toEqual(['/support/access'])
+  expect(links(false)).toEqual([])
   expect(links(true)).toEqual(['/support/access', '/administration'])
 })
 
@@ -75,8 +75,10 @@ it('wires /assistance and /help in both internal and Academy navigation', () => 
   )
   expect(navigation(academy, [], available, '/assistance').flatMap((g) => g.items.map((i) => i.to))).toEqual([
     '/assistance',
-    '/support/access',
   ])
+  expect(
+    navigation(academy, [], available, '/assistance', true).flatMap((g) => g.items.map((i) => i.to)),
+  ).toEqual(['/assistance', '/support/access'])
   expect(
     navigation(internal, [], available, '/help')
       .flatMap((g) => g.items)

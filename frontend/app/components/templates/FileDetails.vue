@@ -13,6 +13,7 @@ import { assertCurrent } from '~/lib/portal-setup'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import {
   canArchiveFile,
+  canManageLecturerFile,
   currentFile,
   fileLink,
   fileSize,
@@ -28,21 +29,24 @@ import {
   type FileVersion,
 } from '~/lib/files'
 
+const FilePreviewDialog = defineAsyncComponent(() => import('~/components/organisms/FilePreviewDialog.vue'))
 const FileTransfer = defineAsyncComponent(() => import('~/components/templates/FileTransfer.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
 const props = defineProps<{ ctx: RequestContext; item: LibraryFile; teaching: boolean }>()
-const emit = defineEmits<{ saved: [] }>()
+const emit = defineEmits<{ saved: [kind?: 'archive' | 'delete' | 'update'] }>()
 const config = useRuntimeConfig().public
 const controller = new AbortController()
 const ctx = { ...props.ctx, signal: AbortSignal.any([props.ctx.signal, controller.signal]) }
 const { item } = props
 const own = item.owner_id === ctx.session.user.id
-const archivable = canArchiveFile(ctx, item)
+const managed = canManageLecturerFile(ctx, item)
+const renamable = own || managed
+const archivable = canArchiveFile(ctx, item) || managed
 const canDelete = ref(false)
 const deleting = ref(false)
-const mode = ref<'labels' | 'rename' | 'replace' | 'archive' | 'delete'>()
+const mode = ref<'labels' | 'rename' | 'replace' | 'archive'>()
 const name = ref(item.original_name)
 const folder = ref(item.personal_folder ?? '')
 const tags = ref(item.personal_tags?.join('\n') ?? '')
@@ -54,11 +58,15 @@ const error = ref('')
 const image = ref('')
 const previewUrl = ref('')
 const text = ref<string>()
+const previewOpen = ref(false)
+const previewError = ref('')
+const previewMessage = ref('')
 const previewable =
   item.size_bytes <= 8 * 1024 * 1024 &&
   (['image/jpeg', 'image/webp', 'image/png', 'application/pdf'].includes(item.mime_type) ||
     (item.mime_type === 'text/plain' && item.size_bytes <= 256 * 1024))
 const transferable = computed(() => item.status === 'clean' && !!item.current_version_id)
+const hasLoadedPreview = computed(() => !!image.value || !!previewUrl.value || text.value !== undefined)
 void deletionAccess(ctx)
   .then((access) => {
     if (!ctx.signal.aborted) canDelete.value = access.kinds.includes('document')
@@ -66,7 +74,7 @@ void deletionAccess(ctx)
   .catch(() => {})
 function deleted() {
   deleting.value = false
-  emit('saved')
+  emit('saved', 'delete')
 }
 onScopeDispose(() => {
   controller.abort()
@@ -87,6 +95,11 @@ async function run(action: () => Promise<void>) {
   }
 }
 function transfer(preview = false) {
+  if (preview && hasLoadedPreview.value) {
+    previewError.value = previewMessage.value = ''
+    previewOpen.value = true
+    return Promise.resolve()
+  }
   return run(async () => {
     if (!item.current_version_id || !transferable.value) return
     const options = {
@@ -99,25 +112,34 @@ function transfer(preview = false) {
     }
     if (!preview) return downloadDocument(options)
     if (!previewable) return
-    const bytes = await readDocument(options)
-    ctx.signal.throwIfAborted()
-    if (item.mime_type === 'text/plain') {
-      text.value = await bytes.text()
-    } else if (item.mime_type === 'application/pdf') {
-      const header = await bytes.slice(0, 5).text()
+    previewError.value = previewMessage.value = ''
+    previewOpen.value = true
+    try {
+      const bytes = await readDocument(options)
       ctx.signal.throwIfAborted()
-      if (header !== '%PDF-') {
-        error.value = 'Die PDF-Vorschau ist nicht verfügbar.'
-        return
+      if (item.mime_type === 'text/plain') {
+        text.value = await bytes.text()
+      } else if (item.mime_type === 'application/pdf') {
+        const header = await bytes.slice(0, 5).text()
+        ctx.signal.throwIfAborted()
+        if (header !== '%PDF-') {
+          previewError.value = 'Die PDF-Vorschau ist nicht verfügbar.'
+          return
+        }
+        if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
+          previewMessage.value =
+            'Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter.'
+          return
+        }
+        previewUrl.value = URL.createObjectURL(bytes.slice(0, bytes.size, 'application/pdf'))
+      } else {
+        image.value = URL.createObjectURL(bytes.slice(0, bytes.size, item.mime_type))
       }
-      if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
-        message.value =
-          'Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter.'
-        return
+    } catch (cause) {
+      if (!ctx.signal.aborted) {
+        previewError.value = 'Die Vorschau konnte nicht geladen werden.'
       }
-      previewUrl.value = URL.createObjectURL(bytes.slice(0, bytes.size, 'application/pdf'))
-    } else {
-      image.value = URL.createObjectURL(bytes.slice(0, bytes.size, item.mime_type))
+      throw cause
     }
   })
 }
@@ -145,7 +167,7 @@ function downloadOld(version: FileVersion) {
 }
 function save() {
   return run(async () => {
-    if (mode.value === 'labels')
+    if (mode.value === 'labels') {
       await saveLabels(
         ctx,
         item,
@@ -155,10 +177,12 @@ function save() {
           .map((t) => t.trim())
           .filter(Boolean),
       )
-    else if (mode.value === 'rename' || mode.value === 'archive' || mode.value === 'delete')
-      await renameFile(ctx, item, name.value, mode.value !== 'rename')
-    else return
-    if (!ctx.signal.aborted) emit('saved')
+      if (!ctx.signal.aborted) emit('saved', 'update')
+    } else if (mode.value === 'rename' || mode.value === 'archive') {
+      const archiving = mode.value === 'archive'
+      await renameFile(ctx, item, name.value, archiving, { managed })
+      if (!ctx.signal.aborted) emit('saved', archiving ? 'archive' : 'update')
+    }
   })
 }
 </script>
@@ -172,6 +196,20 @@ function save() {
       <span v-if="item.personal_folder">{{ item.personal_folder }}</span>
       <span v-if="item.personal_tags?.length">{{ item.personal_tags.join(' · ') }}</span>
     </div>
+    <FilePreviewDialog
+      v-if="previewOpen"
+      :open="previewOpen"
+      :item="item"
+      :image="image"
+      :preview-url="previewUrl"
+      :text="text"
+      :error="previewError"
+      :message="previewMessage"
+      :busy="busy"
+      :transferable="transferable"
+      @update:open="(value: boolean) => (previewOpen = value)"
+      @download="transfer()"
+    />
     <PermanentDeletionDialog
       v-if="canDelete && deleting"
       :open="deleting"
@@ -192,11 +230,7 @@ function save() {
         <Button variant="outline" :disabled="busy" @click="copy"
           ><Link aria-hidden="true" />Link kopieren</Button
         >
-        <Button
-          v-if="previewable && transferable && !image && !previewUrl && text === undefined"
-          variant="outline"
-          :disabled="busy"
-          @click="transfer(true)"
+        <Button v-if="previewable && transferable" variant="outline" :disabled="busy" @click="transfer(true)"
           >Vorschau</Button
         >
         <Button
@@ -206,7 +240,9 @@ function save() {
           @click="mode = 'labels'"
           >Ordner und Tags</Button
         >
-        <Button v-if="own" variant="outline" :disabled="busy" @click="mode = 'rename'">Umbenennen</Button>
+        <Button v-if="renamable" variant="outline" :disabled="busy" @click="mode = 'rename'"
+          >Umbenennen</Button
+        >
         <Button
           v-if="replacement(ctx, item, teaching)"
           variant="outline"
@@ -217,23 +253,10 @@ function save() {
         <Button v-if="archivable" variant="outline" :disabled="busy" @click="mode = 'archive'"
           >Archivieren</Button
         >
-        <Button v-if="archivable" variant="outline" :disabled="busy" @click="mode = 'delete'">Löschen</Button>
         <Button v-if="canDelete" variant="destructive" :disabled="busy" @click="deleting = true"
           >Endgültig löschen</Button
         >
       </div>
-      <img v-if="image" :src="image" :alt="item.original_name" class="max-h-72 max-w-full object-contain" />
-      <!-- Omit sandbox because browsers disable their native PDF viewer inside sandboxed iframes; only verified %PDF- blobs reach this frame. -->
-      <iframe
-        v-if="previewUrl"
-        :src="previewUrl"
-        :title="item.original_name"
-        referrerpolicy="no-referrer"
-        class="h-96 w-full rounded-md border"
-      />
-      <pre v-if="text !== undefined" class="max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere">{{
-        text
-      }}</pre>
       <Button v-if="!history" variant="secondary" :disabled="busy" @click="loadVersions"
         >Versionen anzeigen</Button
       >
@@ -269,29 +292,23 @@ function save() {
         :ctx="ctx"
         :item="item"
         :teaching="teaching"
-        @saved="emit('saved')"
+        @saved="emit('saved', 'update')"
       />
       <template v-else-if="mode === 'labels'">
         <label>Mein Ordner<Input v-model="folder" maxlength="80" /></label>
         <label>Meine Tags (einer pro Zeile)<Textarea v-model="tags" rows="4" /></label>
       </template>
       <label v-else-if="mode === 'rename'">Dateiname<Input v-model="name" maxlength="200" /></label>
-      <p v-else-if="mode === 'delete'">
-        Diese Datei löschen? Sie wird aus der aktiven Dateibibliothek entfernt.
+      <p v-else>
+        Diese Datei wird archiviert und aus der aktiven Dateibibliothek entfernt. Persönliche Materialien
+        können im Archiv wiederhergestellt werden.
       </p>
-      <p v-else>Diese Datei für alle Zugriffsberechtigten archivieren?</p>
       <Button
         v-if="mode !== 'replace'"
-        :variant="mode === 'archive' || mode === 'delete' ? 'destructive' : 'default'"
+        :variant="mode === 'archive' ? 'destructive' : 'default'"
         :disabled="busy"
         @click="save"
-        >{{
-          mode === 'archive'
-            ? 'Archivierung bestätigen'
-            : mode === 'delete'
-              ? 'Löschen bestätigen'
-              : 'Speichern'
-        }}</Button
+        >{{ mode === 'archive' ? 'Archivierung bestätigen' : 'Speichern' }}</Button
       >
       <Button variant="outline" :disabled="busy" @click="mode = undefined">Abbrechen</Button>
     </template>

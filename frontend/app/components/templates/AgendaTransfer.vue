@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch, onScopeDispose } from 'vue'
+import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { DateTime } from 'luxon'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -21,18 +21,37 @@ const from = ref(first.toISODate()!)
 const to = ref(first.endOf('month').toISODate()!)
 const personal = ref(false)
 const preview = shallowRef<CalendarPreview>()
+const selectedUids = shallowRef<ReadonlySet<string>>(new Set())
 const busy = ref(false)
 const message = ref(''),
   error = ref('')
 let controller: AbortController | undefined
+const selectedEvents = computed(() =>
+  preview.value ? preview.value.p_events.filter((row) => selectedUids.value.has(row.uid)) : [],
+)
+const allSelected = computed(
+  () =>
+    Boolean(preview.value?.p_events.length) && selectedEvents.value.length === preview.value!.p_events.length,
+)
 function reset() {
   controller?.abort()
   preview.value = undefined
+  selectedUids.value = new Set()
   message.value = error.value = ''
   busy.value = false
 }
+function toggleUid(uid: string) {
+  const next = new Set(selectedUids.value)
+  if (next.has(uid)) next.delete(uid)
+  else next.add(uid)
+  selectedUids.value = next
+}
+function toggleAllUids(checked: boolean) {
+  if (!preview.value) return
+  selectedUids.value = checked ? new Set(preview.value.p_events.map((row) => row.uid)) : new Set()
+}
 onScopeDispose(reset)
-watch([from, to, () => session.value?.access_token], reset, { flush: 'sync' })
+watch([from, to, () => session.value?.user.id], reset, { flush: 'sync' })
 async function run(action: 'export' | 'read' | 'import', file?: File) {
   if (!client || !session.value || busy.value) return
   controller = new AbortController()
@@ -49,13 +68,18 @@ async function run(action: 'export' | 'read' | 'import', file?: File) {
         )
     } else if (action === 'read' && file) {
       preview.value = undefined
+      selectedUids.value = new Set()
       const rows = await parseImport(file, props.zone, from.value, to.value, ctx.signal)
-      if (!ctx.signal.aborted) preview.value = rows
-    } else if (action === 'import' && preview.value) {
-      const result = await importCalendar(ctx, preview.value)
+      if (!ctx.signal.aborted) {
+        preview.value = rows
+        selectedUids.value = new Set(rows.p_events.map((row) => row.uid))
+      }
+    } else if (action === 'import' && preview.value && selectedEvents.value.length) {
+      const result = await importCalendar(ctx, { p_events: selectedEvents.value })
       if (ctx.signal.aborted) return
       message.value = result.created + ' angelegt · ' + result.skipped + ' übersprungen'
       preview.value = undefined
+      selectedUids.value = new Set()
       emit('changed')
     }
   } catch {
@@ -86,18 +110,40 @@ async function run(action: 'export' | 'read' | 'import', file?: File) {
     <Alert v-if="message" tone="success">{{ message }}</Alert>
     <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     <template v-if="preview">
-      <p>
-        Vorschau · {{ preview.p_events.length }} {{ preview.p_events.length === 1 ? 'Termin' : 'Termine' }}
-      </p>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="tabular-nums">
+          Vorschau · {{ selectedEvents.length }} von {{ preview.p_events.length }}
+          {{ preview.p_events.length === 1 ? 'Termin' : 'Termine' }} ausgewählt
+        </p>
+        <Checkbox :model-value="allSelected" @update:model-value="toggleAllUids(Boolean($event))">
+          Alle auswählen
+        </Checkbox>
+      </div>
       <ul class="max-h-60 divide-y overflow-y-auto">
-        <li v-for="row in preview.p_events" :key="row.uid" class="grid gap-1 py-2 wrap-anywhere">
-          <strong>{{ row.title }}</strong>{{ courseTime(row.starts_at, row.time_zone) }} –
-          {{ courseTime(row.ends_at, row.time_zone) }} ·
-          {{ row.time_zone }}
-          <p>{{ row.description }}</p>
+        <li
+          v-for="row in preview.p_events"
+          :key="row.uid"
+          class="flex items-start gap-2.5 py-2 wrap-anywhere"
+        >
+          <Checkbox
+            :model-value="selectedUids.has(row.uid)"
+            :aria-label="row.title + ' importieren'"
+            class="mt-0.5 min-h-6 shrink-0 gap-0"
+            @update:model-value="toggleUid(row.uid)"
+          />
+          <div class="grid min-w-0 gap-0.5">
+            <strong>{{ row.title }}</strong>
+            <span>
+              {{ courseTime(row.starts_at, row.time_zone) }} – {{ courseTime(row.ends_at, row.time_zone) }} ·
+              {{ row.time_zone }}
+            </span>
+            <p v-if="row.description">{{ row.description }}</p>
+          </div>
         </li>
       </ul>
-      <Button @click="run('import')">Geprüfte Termine importieren</Button>
+      <Button :disabled="!selectedEvents.length" @click="run('import')">
+        Ausgewählte Termine importieren ({{ selectedEvents.length }})
+      </Button>
       <Button variant="outline" @click="reset">Abbrechen</Button>
     </template>
   </fieldset>

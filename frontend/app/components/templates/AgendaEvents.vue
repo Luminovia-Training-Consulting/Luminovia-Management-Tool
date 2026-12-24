@@ -132,8 +132,14 @@ function replay() {
       <template v-else>
         <Button @click="choose('save')">Veranstaltung anlegen</Button>
         <form class="grid gap-2" @submit.prevent="search">
-          <label>Veranstaltungen dieser Woche<Input v-model="filter" maxlength="100" /></label
-          ><Button type="submit" variant="outline">Suchen</Button>
+          <label
+            >{{
+              props.to.getTime() - props.from.getTime() > 10 * 86_400_000
+                ? 'Veranstaltungen in diesem Monat'
+                : 'Veranstaltungen dieser Woche'
+            }}<Input v-model="filter" maxlength="100"
+          /></label>
+          <Button type="submit" variant="outline">Suchen</Button>
         </form>
         <p v-if="!value.items.length">Keine passenden Veranstaltungen.</p>
         <article v-for="row in value.items" :key="row.id" class="grid gap-2 border-t pt-3">

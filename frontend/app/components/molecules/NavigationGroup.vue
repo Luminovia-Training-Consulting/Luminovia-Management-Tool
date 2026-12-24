@@ -27,11 +27,11 @@ const props = withDefaults(
   defineProps<{ group: NavigationGroupData; collapsed?: boolean; tone?: Tone; grid?: boolean }>(),
   { tone: 'blue', grid: false },
 )
-const emit = defineEmits<{ navigate: [to: string] }>()
+const emit = defineEmits<{ follow: [to: string] }>()
 
-function navigate(event: MouseEvent, to: string) {
+function follow(event: MouseEvent, to: string) {
   if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0)
-    emit('navigate', to)
+    emit('follow', to)
 }
 </script>
 
@@ -53,7 +53,7 @@ function navigate(event: MouseEvent, to: string) {
       <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-tone" />
       {{ group.label }}
     </h2>
-    <ul :class="props.grid && !collapsed ? 'grid grid-cols-2 gap-1.5' : 'space-y-1'">
+    <ul :class="props.grid && !collapsed ? 'grid grid-cols-1 gap-1.5 sm:grid-cols-2' : 'space-y-1'">
       <li v-for="item in group.items" :key="item.to">
         <Button
           as-child
@@ -72,7 +72,7 @@ function navigate(event: MouseEvent, to: string) {
             :to="item.to"
             :aria-current="item.active ? 'page' : undefined"
             :title="collapsed ? item.label : undefined"
-            @click="navigate($event, item.to)"
+            @click="follow($event, item.to)"
           >
             <span
               aria-hidden="true"

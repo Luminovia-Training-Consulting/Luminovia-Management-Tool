@@ -40,15 +40,25 @@ const modal = ref<
   | { kind: 'management' | 'active' | 'roles'; title: string; row: AcademyManagedAccount }
 >()
 let controller: AbortController | undefined
+let modalOwnerId = ''
 watch(
-  directory,
-  (_, __, cleanup) => {
+  [directory, () => session.value?.user.id],
+  ([nextDir, userId], _, cleanup) => {
     controller = new AbortController()
     const current = controller
     cleanup(() => current.abort())
     busy.value = false
-    modal.value = undefined
-    error.value = ''
+    if (modalOwnerId && modalOwnerId !== (userId ?? '')) {
+      modal.value = undefined
+      error.value = ''
+    } else if (modal.value && 'row' in modal.value && nextDir) {
+      const targetId = modal.value.row.id
+      const refreshed = nextDir.accounts.find((entry) => entry.id === targetId)
+      if (refreshed) {
+        modal.value = { ...modal.value, row: refreshed }
+      }
+    }
+    modalOwnerId = userId ?? ''
   },
   { immediate: true, flush: 'sync' },
 )
@@ -94,12 +104,65 @@ async function submit(entry?: Creation, key?: string) {
     if (item.kind === 'active' || item.kind === 'management') await changeAccount(ctx, item.row.id, item.kind)
     else if (entry && key && entry.kind === item.kind) message = await createAcademyEntry(ctx, key, entry)
     else return
-    if (!ctx.signal.aborted) changed(message)
+    if (!ctx.signal.aborted) {
+      modal.value = undefined
+      changed(message)
+    }
   } catch (reason) {
     if (!ctx.signal.aborted)
       error.value = entry
         ? creationError(reason)
         : 'Änderung nicht bestätigt. Bitte erst den aktuellen Stand prüfen.'
+  } finally {
+    if (!ctx.signal.aborted) busy.value = false
+  }
+}
+async function bulkSetActive(ids: string[], targetActive: boolean) {
+  if (!client || !session.value || !directory.value || !controller || busy.value || !writable.value) return
+  const ctx: AdminContext = {
+    client,
+    session: session.value,
+    directory: directory.value,
+    flags: capabilities.value,
+    signal: controller.signal,
+  }
+  const idSet = new Set(ids)
+  const targets = directory.value.accounts.filter(
+    (row) =>
+      idSet.has(row.id) &&
+      row.id !== session.value?.user.id &&
+      row.can_set_active &&
+      row.active !== targetActive,
+  )
+  if (!targets.length) {
+    error.value = targetActive
+      ? 'Keine auswählbaren inaktiven Konten markiert.'
+      : 'Keine auswählbaren aktiven Konten markiert.'
+    return
+  }
+  busy.value = true
+  notice.value = ''
+  error.value = ''
+  let ok = 0
+  let failedCount = 0
+  try {
+    for (const row of targets) {
+      if (ctx.signal.aborted) return
+      try {
+        await changeAccount(ctx, row.id, 'active')
+        ok++
+      } catch {
+        failedCount++
+      }
+    }
+    if (ctx.signal.aborted) return
+    if (ok) {
+      notice.value = targetActive ? `${ok} Konto/Konten aktiviert.` : `${ok} Konto/Konten gesperrt.`
+    }
+    if (failedCount) {
+      error.value = `${failedCount} Änderung(en) konnten nicht bestätigt werden.`
+    }
+    reload()
   } finally {
     if (!ctx.signal.aborted) busy.value = false
   }
@@ -122,12 +185,14 @@ async function submit(entry?: Creation, key?: string) {
       :session="session"
     />
     <Alert v-if="notice" tone="success">{{ notice }}</Alert>
+    <Alert v-if="error && !modal" tone="destructive">{{ error }}</Alert>
     <Alert v-if="!writable" tone="info"> Organisationen und Konten sind derzeit nur lesbar. </Alert>
     <AdminOverviewDirectory
       v-model:tab="tab"
       v-model:query="query"
       :limit="limit"
       :writable="writable"
+      :busy="busy"
       :can-create-management="directory.can_create_management"
       :current-user-id="session?.user.id"
       :accounts="accounts"
@@ -139,6 +204,7 @@ async function submit(entry?: Creation, key?: string) {
         modal = { kind: $event, title: $event === 'account' ? 'Konto anlegen' : 'Organisation anlegen' }
       "
       @open-account="modal = $event"
+      @bulk-set-active="bulkSetActive"
     />
     <Dialog
       v-if="modal"

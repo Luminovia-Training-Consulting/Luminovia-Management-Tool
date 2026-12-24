@@ -7,7 +7,7 @@ mod dao;
 pub(crate) mod review;
 pub(crate) mod setup;
 mod wire_read_dao;
-mod xapi;
+pub(crate) mod xapi;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -164,9 +164,12 @@ async fn tools(db: &mut PgConnection, input: Run) -> Result<Value> {
     )
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseLtiAgsGradesInput"))]
 #[serde(deny_unknown_fields)]
-struct Grades {
+pub(crate) struct Grades {
     p_registration_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue"))]
     p_after: Value,
     p_limit: i32,
 }

@@ -8,6 +8,7 @@ import { companyLimit } from '~/lib/company-directory'
 import { canManageTemplates, mayPlan, planCompanies } from '~/lib/course-planning'
 import { deCollator } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import {
   readTemplates,
   templateLimit,
@@ -74,6 +75,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
   const retry = ref(0)
   const owners = shallowRef<ReadonlyMap<string, string>>(new Map())
   let usedInitialSearch = false
+  let preserveOnReload = false
   let context: TemplateContext | undefined
   let previewRequest: AbortController | undefined
   let duplicateRequest: AbortController | undefined
@@ -105,8 +107,10 @@ export function useTemplateDirectory(initialSearch?: () => string) {
   })
 
   function saved() {
-    retry.value++
+    invalidateQueryCache('course-')
+    preserveOnReload = true
     success.value = 'Vorlage gespeichert.'
+    retry.value++
   }
   function cancelReview() {
     previewRequest?.abort()
@@ -177,18 +181,27 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     }
   }
   watch(
-    [() => session.value?.access_token, () => permissions.value.join(','), retry],
+    [() => session.value?.user.id, () => permissions.value.join(','), retry],
     (_, __, cleanup) => {
       const controller = new AbortController()
       cleanup(() => {
         controller.abort()
         previewRequest?.abort()
       })
+      const keepState = preserveOnReload
+      preserveOnReload = false
       select()
       editor.value = undefined
-      search.value = !usedInitialSearch && initialSearch ? initialSearch() : ''
-      usedInitialSearch = true
-      success.value = accessError.value = operationError.value = ''
+      if (!usedInitialSearch) {
+        search.value = initialSearch ? initialSearch() : ''
+        usedInitialSearch = true
+      } else if (!keepState) {
+        search.value = ''
+      }
+      if (!keepState) {
+        success.value = operationError.value = ''
+      }
+      accessError.value = ''
       saving.value = loading.value = more.value = false
       rows.value = []
       owners.value = new Map()
@@ -268,6 +281,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       }
       if (selected.value?.id === result.id) select()
       rows.value = rows.value.filter((row) => row.id !== result.id)
+      invalidateQueryCache('course-')
       success.value = 'Die Kursvorlage wurde endgültig gelöscht.'
     } catch (error) {
       if (ctx.signal.aborted) return
@@ -298,9 +312,11 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       )
       if (ctx.signal.aborted || controller.signal.aborted) return false
       z.uuid().parse(raw)
+      invalidateQueryCache('course-')
       select()
-      retry.value++
+      preserveOnReload = true
       success.value = 'Kursvorlage dupliziert.'
+      retry.value++
       return true
     } catch (error) {
       if (!ctx.signal.aborted && !controller.signal.aborted) {
@@ -321,31 +337,45 @@ export function useTemplateDirectory(initialSearch?: () => string) {
   async function reviewBulkTemplates(targets: readonly CourseTemplate[]): Promise<BulkTemplateDeleteItem[]> {
     const ctx = context
     if (!ctx || !canBulkManage.value || !targets.length) return []
-    const results: BulkTemplateDeleteItem[] = []
+    const uniqueTargets: CourseTemplate[] = []
+    const seen = new Set<string>()
     for (const row of targets) {
-      if (ctx.signal.aborted) break
-      if (!removable(row)) {
-        results.push({ row, linkedCount: 0, status: 'denied' })
-        continue
-      }
-      try {
-        const result = await reviewTemplate(ctx, row, mayPlan(permissions.value))
-        if (result.linked.length > 0) {
-          results.push({ row, linkedCount: result.linked.length, status: 'blocked' })
-        } else if (!result.plan || !result.plan.can_confirm || result.plan.blockers.length > 0) {
-          results.push({ row, plan: result.plan, linkedCount: 0, status: 'blocked' })
-        } else {
-          results.push({ row, plan: result.plan, linkedCount: 0, status: 'pending' })
-        }
-      } catch (error) {
-        results.push({
-          row,
-          linkedCount: 0,
-          status: templateFailure(error) === 'denied' ? 'denied' : 'failed',
-        })
-      }
+      if (seen.has(row.id)) continue
+      seen.add(row.id)
+      uniqueTargets.push(row)
     }
-    return results
+    const results: BulkTemplateDeleteItem[] = new Array(uniqueTargets.length)
+    const batchSize = 4
+    for (let offset = 0; offset < uniqueTargets.length; offset += batchSize) {
+      if (ctx.signal.aborted) break
+      const slice = uniqueTargets.slice(offset, offset + batchSize)
+      await Promise.all(
+        slice.map(async (row, idx) => {
+          const targetIndex = offset + idx
+          if (!removable(row)) {
+            results[targetIndex] = { row, linkedCount: 0, status: 'denied' }
+            return
+          }
+          try {
+            const result = await reviewTemplate(ctx, row, mayPlan(permissions.value))
+            if (result.linked.length > 0) {
+              results[targetIndex] = { row, linkedCount: result.linked.length, status: 'blocked' }
+            } else if (!result.plan || !result.plan.can_confirm || result.plan.blockers.length > 0) {
+              results[targetIndex] = { row, plan: result.plan, linkedCount: 0, status: 'blocked' }
+            } else {
+              results[targetIndex] = { row, plan: result.plan, linkedCount: 0, status: 'pending' }
+            }
+          } catch (error) {
+            results[targetIndex] = {
+              row,
+              linkedCount: 0,
+              status: templateFailure(error) === 'denied' ? 'denied' : 'failed',
+            }
+          }
+        }),
+      )
+    }
+    return results.filter((item): item is BulkTemplateDeleteItem => Boolean(item))
   }
 
   async function archiveTemplates(
@@ -384,13 +414,20 @@ export function useTemplateDirectory(initialSearch?: () => string) {
           failed++
         }
       }
-      if (!ctx.signal.aborted && updated > 0) {
-        success.value = archived
-          ? `${updated} ${updated === 1 ? 'Vorlage' : 'Vorlagen'} archiviert.`
-          : `${updated} ${updated === 1 ? 'Vorlage' : 'Vorlagen'} wiederhergestellt.`
-        retry.value++
-      } else if (!ctx.signal.aborted && failed > 0) {
-        operationError.value = 'Vorlagen konnten nicht aktualisiert werden.'
+      if (!ctx.signal.aborted) {
+        if (updated > 0) {
+          invalidateQueryCache('course-')
+          preserveOnReload = true
+          success.value = archived
+            ? `${updated} ${updated === 1 ? 'Vorlage' : 'Vorlagen'} archiviert.`
+            : `${updated} ${updated === 1 ? 'Vorlage' : 'Vorlagen'} wiederhergestellt.`
+          if (failed > 0) {
+            operationError.value = `${updated} aktualisiert, ${failed} fehlgeschlagen.`
+          }
+          retry.value++
+        } else if (failed > 0) {
+          operationError.value = `${failed} ${failed === 1 ? 'Vorlage konnte' : 'Vorlagen konnten'} nicht aktualisiert werden.`
+        }
       }
       return { updated, failed }
     } finally {
@@ -434,6 +471,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       if (!ctx.signal.aborted && deletedIds.size > 0) {
         rows.value = rows.value.filter((row) => !deletedIds.has(row.id))
         if (selected.value && deletedIds.has(selected.value.id)) select()
+        invalidateQueryCache('course-')
         success.value = `${deleted} ${deleted === 1 ? 'Kursvorlage' : 'Kursvorlagen'} endgültig gelöscht.`
       }
       return { deleted, failed, items: next }

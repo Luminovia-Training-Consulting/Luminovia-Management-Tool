@@ -15,6 +15,7 @@ import { peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
 import {
   assignmentPreview,
   displayedPanels,
+  invalidateDashboardCache,
   missingFees,
   readDashboard,
   readFees,
@@ -115,7 +116,10 @@ const {
   value: layout,
   state: layoutState,
   reload: retryLayout,
-} = useScopedRead(request, () => actor.value, readLayout, 120_000, { cacheKey: 'dashboard:layout', ttlMs: 0 })
+} = useScopedRead(request, () => actor.value, readLayout, 120_000, {
+  cacheKey: 'dashboard:layout',
+  ttlMs: 0,
+})
 watch(
   [request, () => scope.value?.teaching],
   () => {
@@ -127,7 +131,7 @@ const panels = computed(() => (scope.value && layout.value ? displayedPanels(sco
 const {
   value: summary,
   state: summaryState,
-  reload: retrySummary,
+  reload: reloadSummary,
 } = useScopedRead(
   request,
   () => {
@@ -138,10 +142,14 @@ const {
   60_000,
   { cacheKey: 'dashboard:summary' },
 )
+function retrySummary() {
+  invalidateDashboardCache(actor.value, 'summary')
+  reloadSummary()
+}
 const {
   value: feeMap,
   state: feeState,
-  reload: retryFees,
+  reload: reloadFees,
 } = useScopedRead(
   request,
   () => (scope.value?.teaching ? missingFees(summary.value).join(',') : ''),
@@ -149,10 +157,14 @@ const {
   60_000,
   { cacheKey: 'dashboard:fees' },
 )
+function retryFees() {
+  invalidateDashboardCache(actor.value, 'fees')
+  reloadFees()
+}
 const {
   value: next,
   state: stepState,
-  reload: retryStep,
+  reload: reloadStep,
 } = useScopedRead(
   request,
   () => (scope.value?.teaching ? summary.value?.next_assignments[0]?.job.id || '' : ''),
@@ -160,6 +172,10 @@ const {
   60_000,
   { cacheKey: 'dashboard:next' },
 )
+function retryStep() {
+  invalidateDashboardCache(actor.value, 'next')
+  reloadStep()
+}
 const dates = computed(() => (summary.value ? assignmentPreview(summary.value, feeMap.value) : []))
 const hasSide = computed(() =>
   Boolean(summary.value && scope.value && (dates.value.length || summary.value.suggestions.length)),

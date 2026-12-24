@@ -35,6 +35,7 @@ import Dialog from '~/components/ui/Dialog.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import Input from '~/components/ui/Input.vue'
+import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import { useInstallation } from '~/composables/useInstallation'
@@ -42,7 +43,16 @@ import { useOrdersWorkspace } from '~/composables/useOrdersWorkspace'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadCsv } from '~/lib/csv-export'
-import { jobCustomer, jobError, jobMode, jobTime, jobTotal, type JobError } from '~/lib/jobs'
+import {
+  jobCustomer,
+  jobError,
+  jobMode,
+  jobTime,
+  jobTotal,
+  readJob,
+  type JobDetail,
+  type JobError,
+} from '~/lib/jobs'
 import {
   formatSubstitutionAmount,
   formatSubstitutionTime,
@@ -50,6 +60,7 @@ import {
   type JobSubstitution,
 } from '~/lib/job-substitutions'
 import { sessionRequest } from '~/lib/order-request'
+import { invalidateQueryCache } from '~/lib/query-cache'
 
 const candidateListSchema = z.array(z.object({ id: z.uuid(), display_name: z.string() })).max(50)
 const respondResultSchema = z.object({ status: z.string(), claim_id: z.uuid().optional() })
@@ -81,9 +92,12 @@ const substitutionsLoaded = ref(false)
 const substitutionActingId = ref('')
 const substitutionNotice = ref('')
 const substitutionError = ref('')
+const csvBusy = ref(false)
+const substitutionRequestKeys = new Map<string, string>()
 let substitutionsController: AbortController | undefined
 let substitutionActionController: AbortController | undefined
 let candidateController: AbortController | undefined
+let csvController: AbortController | undefined
 
 const acceptTarget = shallowRef<JobSubstitution>()
 const acceptTerms = ref(false)
@@ -102,6 +116,7 @@ onScopeDispose(() => {
   substitutionsController?.abort()
   substitutionActionController?.abort()
   candidateController?.abort()
+  csvController?.abort()
 })
 
 async function loadSubstitutions() {
@@ -130,10 +145,13 @@ async function loadSubstitutions() {
 
 watch(
   () => session.value?.user.id,
-  () => {
+  (userId, previousUserId) => {
+    if (userId === previousUserId) return
     substitutionsController?.abort()
     substitutionActionController?.abort()
     candidateController?.abort()
+    csvController?.abort()
+    substitutionRequestKeys.clear()
     substitutions.value = []
     substitutionsLoaded.value = false
     substitutionsState.value = undefined
@@ -141,7 +159,7 @@ watch(
     substitutionError.value = ''
     acceptTarget.value = undefined
     proposeOpen.value = false
-    if (substitutionsOpen.value) void loadSubstitutions()
+    if (previousUserId !== undefined && substitutionsOpen.value) void loadSubstitutions()
   },
   { flush: 'sync' },
 )
@@ -159,7 +177,10 @@ const {
   setOrderView,
   allHasMore,
   loadingMore,
+  loadMoreError,
   loadMoreOrders,
+  boardLecturers,
+  lecturerFilter,
   month,
   monthLabel,
   query,
@@ -209,9 +230,9 @@ const moreActionItems = computed<MenuActionItem[]>(() => [
   { key: 'evidence', label: 'Leistungsnachweise', icon: ClipboardCheck },
   {
     key: 'export',
-    label: 'CSV-Export',
+    label: csvBusy.value ? 'CSV wird erstellt …' : 'CSV-Export',
     icon: Download,
-    disabled: !filtered.value.length,
+    disabled: !filtered.value.length || csvBusy.value,
     separatorBefore: true,
   },
 ])
@@ -219,7 +240,7 @@ const moreActionItems = computed<MenuActionItem[]>(() => [
 function handleMoreAction(key: string) {
   if (key === 'changes') void router.push('/changes')
   else if (key === 'evidence') void router.push('/delivery?view=evidence')
-  else if (key === 'export') exportOrdersCsv()
+  else if (key === 'export') void exportOrdersCsv()
 }
 
 const canProposeSubstitution = computed(() =>
@@ -231,28 +252,98 @@ watch(selected, () => {
 })
 
 function released() {
+  invalidateQueryCache('agenda')
+  invalidateQueryCache('course-')
   sickDayNotice.value = 'Krankmeldung erfasst. Die freigegebenen Termine stehen als Vertretung bereit.'
   refresh.value++
   retry.value++
 }
 
-function exportOrdersCsv() {
-  if (orderView.value === 'all') {
-    downloadCsv(
-      'luminovia-bestaetigte-auftraege.csv',
-      ['Titel', 'Auftrags-ID', 'Zugewiesene Lehrkräfte'],
-      filtered.value.map((order) => [
-        order.title,
-        order.id,
-        order.assigned_lecturers?.map((person) => person.name).join(', ') ?? '',
-      ]),
-    )
-    return
+function summarizeJobHours(detail: JobDetail): string {
+  if (!detail.job_sessions.length) return ''
+  const totalMs = detail.job_sessions.reduce((sum, slot) => {
+    const start = Date.parse(slot.starts_at)
+    const end = Date.parse(slot.ends_at)
+    return Number.isFinite(start) && Number.isFinite(end) && end > start ? sum + (end - start) : sum
+  }, 0)
+  if (totalMs <= 0) return ''
+  return (Math.round((totalMs / 3_600_000) * 100) / 100).toString()
+}
+
+async function exportOrdersCsv() {
+  if (!filtered.value.length || csvBusy.value) return
+  const ordersToExport = [...filtered.value]
+  const detailsById = new Map<string, JobDetail>()
+  if (selectedJobDetail.value) detailsById.set(selectedJobDetail.value.id, selectedJobDetail.value)
+  const actor = session.value
+  if (client && actor) {
+    csvController?.abort()
+    const controller = new AbortController()
+    csvController = controller
+    csvBusy.value = true
+    try {
+      const missing = ordersToExport.filter((order) => !detailsById.has(order.id)).slice(0, 50)
+      for (let i = 0; i < missing.length; i += 5) {
+        if (controller.signal.aborted) return
+        const chunk = missing.slice(i, i + 5)
+        const results = await Promise.allSettled(
+          chunk.map((order) => readJob(client, actor, order.id, controller.signal)),
+        )
+        for (const result of results) {
+          if (result.status === 'fulfilled') detailsById.set(result.value.id, result.value)
+        }
+      }
+      if (controller.signal.aborted) return
+    } finally {
+      if (csvController === controller) {
+        csvController = undefined
+        csvBusy.value = false
+      }
+    }
   }
+  const header =
+    orderView.value === 'all'
+      ? [
+          'Titel',
+          'Unternehmen',
+          'Termine',
+          'Stunden',
+          'Betrag',
+          'Währung',
+          'Zugewiesene Lehrkräfte',
+          'Auftrags-ID',
+        ]
+      : ['Titel', 'Unternehmen', 'Termine', 'Stunden', 'Betrag', 'Währung', 'Auftrags-ID']
   downloadCsv(
-    'luminovia-meine-auftraege.csv',
-    ['Titel', 'Auftrags-ID'],
-    filtered.value.map((order) => [order.title, order.id]),
+    orderView.value === 'all' ? 'luminovia-bestaetigte-auftraege.csv' : 'luminovia-meine-auftraege.csv',
+    header,
+    ordersToExport.map((order) => {
+      const detail = detailsById.get(order.id)
+      const dates = detail?.job_sessions.length
+        ? detail.job_sessions
+            .map((slot) => jobTime(detail.time_zone, slot.starts_at, slot.ends_at))
+            .join('; ')
+        : ''
+      const hours = detail ? summarizeJobHours(detail) : ''
+      const amount =
+        detail?.total_amount ??
+        (allocation.value?.job_id === order.id ? (allocation.value.total_amount ?? '') : '')
+      const currency =
+        detail?.currency ?? (allocation.value?.job_id === order.id ? (allocation.value.currency ?? '') : '')
+      const customer = detail ? jobCustomer(detail) : ''
+      return orderView.value === 'all'
+        ? [
+            order.title,
+            customer,
+            dates,
+            hours,
+            amount,
+            currency,
+            order.assigned_lecturers?.map((person) => person.name).join(', ') ?? '',
+            order.id,
+          ]
+        : [order.title, customer, dates, hours, amount, currency, order.id]
+    }),
   )
 }
 
@@ -277,6 +368,12 @@ async function respondSubstitution(
   substitutionActingId.value = item.id
   substitutionNotice.value = ''
   substitutionError.value = ''
+  const requestSignature = JSON.stringify([item.id, action, acceptedTerms])
+  let requestId = substitutionRequestKeys.get(requestSignature)
+  if (!requestId) {
+    requestId = crypto.randomUUID()
+    substitutionRequestKeys.set(requestSignature, requestId)
+  }
   try {
     const raw = await sessionRequest(
       client,
@@ -286,12 +383,13 @@ async function respondSubstitution(
         p_offer_id: item.id,
         p_action: action,
         p_quote_hash: action === 'accept' ? item.quote_hash : null,
-        p_request_id: crypto.randomUUID(),
+        p_request_id: requestId,
         p_accept_terms: action === 'accept' ? acceptedTerms : false,
       },
       controller.signal,
     )
     if (controller.signal.aborted) return
+    substitutionRequestKeys.delete(requestSignature)
     const result = respondResultSchema.parse(raw)
     acceptTarget.value = undefined
     const label = respondStatusLabels[result.status] ?? `Status: ${result.status}`
@@ -301,6 +399,8 @@ async function respondSubstitution(
       substitutionError.value = label
     }
     if (result.status === 'confirmed') {
+      invalidateQueryCache('agenda')
+      invalidateQueryCache('course-')
       refresh.value++
       retry.value++
     }
@@ -499,11 +599,19 @@ async function submitProposal() {
               ><RefreshCw aria-hidden="true"
             /></Button>
           </div>
-          <SearchField
-            v-model="query"
-            label="Bestätigte Aufträge durchsuchen"
-            placeholder="Titel oder Lehrkraft suchen"
-          />
+          <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <SearchField
+              v-model="query"
+              label="Bestätigte Aufträge durchsuchen"
+              placeholder="Titel oder Lehrkraft suchen"
+            />
+            <Select v-if="boardLecturers.length" v-model="lecturerFilter" aria-label="Lehrkraft filtern">
+              <option value="all">Alle Lehrkräfte</option>
+              <option v-for="person in boardLecturers" :key="person.id" :value="person.id">
+                {{ person.display_name }}
+              </option>
+            </Select>
+          </div>
         </header>
         <AsyncState v-if="status" :state="status" @retry="refresh++" />
         <AsyncState
@@ -537,11 +645,25 @@ async function submitProposal() {
           </li>
         </ul>
         <div
-          v-if="orderView === 'all' && allHasMore && !status"
-          class="flex justify-center border-t border-hairline/80 p-4"
+          v-if="orderView === 'all' && (allHasMore || loadMoreError) && !status"
+          class="grid justify-items-center gap-2 border-t border-hairline/80 p-4"
         >
-          <Button variant="outline" shape="pill" size="sm" :disabled="loadingMore" @click="loadMoreOrders">
-            {{ loadingMore ? 'Wird geladen …' : 'Weitere bestätigte Aufträge laden' }}
+          <Alert v-if="loadMoreError" tone="destructive" class="w-full">{{ loadMoreError }}</Alert>
+          <Button
+            v-if="allHasMore"
+            variant="outline"
+            shape="pill"
+            size="sm"
+            :disabled="loadingMore"
+            @click="loadMoreOrders"
+          >
+            {{
+              loadingMore
+                ? 'Wird geladen …'
+                : loadMoreError
+                  ? 'Erneut versuchen'
+                  : 'Weitere bestätigte Aufträge laden'
+            }}
           </Button>
         </div>
         <OrderHistorySection

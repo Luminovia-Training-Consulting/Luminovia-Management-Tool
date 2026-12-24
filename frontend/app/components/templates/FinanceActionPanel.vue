@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const FinanceInvoiceEditor = defineAsyncComponent(
   () => import('~/components/organisms/FinanceInvoiceEditor.vue'),
@@ -215,9 +215,10 @@ onMounted(load)
 onScopeDispose(() => controller.abort())
 </script>
 <template>
-  <PanelDrawer
+  <Dialog
     open
     :title="!invoiceId ? 'Rechnung einreichen' : mode === 'staff' ? 'Rechnung prüfen' : 'Rechnungsdetails'"
+    class="max-h-[min(92dvh,56rem)] w-[min(56rem,calc(100%-2rem))]"
     @update:open="!$event && !busy && emit('close')"
   >
     <AsyncState v-if="failure" :state="failure" @retry="load" />
@@ -266,5 +267,5 @@ onScopeDispose(() => controller.abort())
       @update:open="deletingOpen = $event"
       @deleted="emit('saved', 'Rechnung ' + record.number + ' endgültig gelöscht.')"
     />
-  </PanelDrawer>
+  </Dialog>
 </template>

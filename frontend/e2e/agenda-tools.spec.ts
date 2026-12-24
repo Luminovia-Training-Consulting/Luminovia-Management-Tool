@@ -177,9 +177,9 @@ test('calendar options separate publication, invitations, scoped feeds and a rev
   await page
     .getByLabel('ICS oder JSON auswählen')
     .setInputFiles({ name: 'april.ics', mimeType: 'text/calendar', buffer: Buffer.from(ics) })
-  await expect(page.getByText('Vorschau · 1 Termin')).toBeVisible({ timeout: 10000 })
+  await expect(page.getByText('Vorschau · 1 von 1 Termin ausgewählt')).toBeVisible({ timeout: 10000 })
   expect(imported).toBe(false)
-  await click('Geprüfte Termine importieren')
+  await click('Ausgewählte Termine importieren (1)')
   await expect(page.getByText('1 angelegt · 0 übersprungen')).toBeVisible()
   expect([saved, published, invited, feed, imported]).toEqual([true, true, true, true, true])
   await page.goto('/calendar?invitation=' + actor)

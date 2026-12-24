@@ -7,8 +7,10 @@ import {
   linePath,
   linePoints,
   monthLabel,
+  niceBounds,
   niceMax,
   seriesMax,
+  seriesMin,
   sumKnown,
 } from '../app/lib/finance-charts'
 
@@ -45,6 +47,24 @@ describe('finance chart math', () => {
     expect(rects.every((rect) => rect.x >= 0 && rect.x + rect.width <= 100)).toBe(true)
     expect(barRects([], 2, 10)).toEqual([])
     expect(barRects([{ key: 'a', label: 'A', values: [1] }], 1, 0)).toEqual([])
+  })
+
+  it('computes negative bounds and places negative bars below zero baseline', () => {
+    const series = [
+      { key: 'a', label: 'A', values: [-120, 80, null] },
+      { key: 'b', label: 'B', values: [-10, 0, 40] },
+    ]
+    expect(seriesMin(series)).toBe(-120)
+    expect(niceBounds(-120, 80)).toEqual({ min: -200, max: 100 })
+    expect(niceBounds(-120, 0)).toEqual({ min: -200, max: 0 })
+    expect(niceBounds(0, 0)).toEqual({ min: 0, max: 1 })
+    const rects = barRects(series, 3, 100, 100, 50, -200)
+    const negBar = rects.find((r) => r.series === 0 && r.index === 0)!
+    const posBar = rects.find((r) => r.series === 0 && r.index === 1)!
+    // Zero line sits at (100 / 300) * 50 = 16.67.
+    expect(negBar.y).toBeCloseTo(16.67, 1)
+    expect(negBar.height).toBeCloseTo(20, 1)
+    expect(posBar.y + posBar.height).toBeCloseTo(16.67, 1)
   })
 
   it('builds line paths with gaps', () => {

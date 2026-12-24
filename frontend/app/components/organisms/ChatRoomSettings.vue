@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { formatChatBodyPreview } from '~/components/molecules/ChatMessageRow.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
-import { inject, ref, watch, type Ref } from 'vue'
+import { computed, inject, ref, watch, type Ref } from 'vue'
 import { type RoomChange, type RoomDetails } from '~/lib/chat-management'
 import { type ChatRoom, chatTime } from '~/lib/chat-history'
 import Button from '~/components/ui/Button.vue'
@@ -30,9 +31,42 @@ watch(
 const title = ref(props.details.settings?.title ?? ''),
   description = ref(props.details.settings?.description ?? ''),
   target = ref('')
+const retentionValue = ref(
+  props.details.retention?.hours === null || props.details.retention?.hours === undefined
+    ? 'default'
+    : String(props.details.retention.hours),
+)
+const currentRetentionValue = computed(() =>
+  props.details.retention?.hours === null || props.details.retention?.hours === undefined
+    ? 'default'
+    : String(props.details.retention.hours),
+)
+watch(
+  () => props.details.retention,
+  (policy) => {
+    retentionValue.value =
+      policy?.hours === null || policy?.hours === undefined ? 'default' : String(policy.hours)
+  },
+)
 const confirm = ref<{ label: string; value: RoomChange }>()
 function ask(label: string, value: RoomChange) {
   confirm.value = { label, value }
+}
+function retentionLabel(hours: number) {
+  if (hours === 0) return 'Keine automatische Löschung'
+  if (hours === 8) return '8 Stunden'
+  if (hours === 168) return '7 Tage'
+  if (hours === 336) return '14 Tage'
+  return `${hours} Stunden`
+}
+function saveRetention() {
+  const hours = retentionValue.value === 'default' ? null : Number(retentionValue.value)
+  ask(
+    hours === null
+      ? 'Löschfrist für diesen Chat auf die globale Vorgabe zurücksetzen?'
+      : `Löschfrist für diesen Chat auf „${retentionLabel(hours)}“ ändern?`,
+    { action: 'retention', hours },
+  )
 }
 </script>
 <template>
@@ -58,7 +92,8 @@ function ask(label: string, value: RoomChange) {
         class="w-full justify-start"
         @click="emit('jump', pin.id)"
         ><span class="truncate"
-          >{{ pin.sender_name }} · {{ chatTime(pin.created_at) }} · {{ pin.body || 'Anhang' }}</span
+          >{{ pin.sender_name }} · {{ chatTime(pin.created_at) }} ·
+          {{ formatChatBodyPreview(pin.body) }}</span
         ></Button
       >
     </section>
@@ -85,6 +120,30 @@ function ask(label: string, value: RoomChange) {
       </form>
       <p v-else class="whitespace-pre-wrap">{{ details.settings.description }}</p>
     </template>
+    <section v-if="details.retention" class="grid gap-2 border-t pt-3">
+      <label class="grid gap-1 text-sm font-medium">
+        Löschfrist für diesen Chat
+        <Select v-model="retentionValue" :disabled="busy || !details.retention.can_edit">
+          <option value="default">
+            Globale Vorgabe ({{ retentionLabel(details.retention.default_hours) }})
+          </option>
+          <option value="0">Keine automatische Löschung</option>
+          <option value="8">8 Stunden</option>
+          <option value="168">7 Tage</option>
+          <option value="336">14 Tage</option>
+        </Select>
+      </label>
+      <Button
+        v-if="details.retention.can_edit && retentionValue !== currentRetentionValue"
+        variant="outline"
+        size="sm"
+        class="justify-self-start"
+        :disabled="busy"
+        @click="saveRetention"
+      >
+        Löschfrist speichern
+      </Button>
+    </section>
     <template v-if="room.kind === 'topic'">
       <p>{{ details.strict ? 'Beitritt nur auf Einladung' : 'Direktes Hinzufügen möglich' }}</p>
       <Button

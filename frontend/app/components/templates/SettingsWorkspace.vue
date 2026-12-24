@@ -12,6 +12,7 @@ import AccountDelivery from '~/components/templates/AccountDelivery.vue'
 import AccountRetention from '~/components/templates/AccountRetention.vue'
 import { UserRound } from 'lucide-vue-next'
 import PageHeader from '~/components/atoms/PageHeader.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 
@@ -21,20 +22,34 @@ const { capabilities } = useInstallation()
 const ctx = shallowRef<SettingsContext>()
 const revision = ref(0)
 watch(
-  [session, permissions, () => capabilities.value?.academy, () => capabilities.value?.writable],
-  ([actor, rights, academy, writable], _, cleanup) => {
+  [
+    () => session.value?.user.id,
+    () => permissions.value.join(','),
+    () => capabilities.value?.academy,
+    () => capabilities.value?.writable,
+  ],
+  ([, , academy, writable], _, cleanup) => {
+    const actor = session.value
     ctx.value = undefined
     if (!actor || !client || academy === undefined || writable === undefined) return
     const controller = new AbortController()
     cleanup(() => controller.abort())
     revision.value++
-    ctx.value = { client, session: actor, signal: controller.signal, permissions: rights, academy, writable }
+    ctx.value = {
+      client,
+      session: actor,
+      signal: controller.signal,
+      permissions: permissions.value,
+      academy,
+      writable,
+    }
   },
   { immediate: true, flush: 'sync' },
 )
 </script>
 <template>
-  <section v-if="ctx" :key="revision" class="mx-auto grid w-full max-w-5xl min-w-0 gap-5">
+  <AsyncState v-if="!ctx" :state="session && client ? 'loading' : 'denied'" />
+  <section v-else :key="revision" class="mx-auto grid w-full max-w-5xl min-w-0 gap-5">
     <PageHeader
       accent="lilac"
       :level="2"

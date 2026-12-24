@@ -49,6 +49,9 @@ const initialStatus =
       : ''
 const draft = ref({ search: initialSearch, status: initialStatus })
 const applied = ref({ search: initialSearch, status: initialStatus })
+const categoryFilter = ref('')
+const priorityFilter = ref('')
+const assigneeFilter = ref('')
 const stack = shallowRef<NonNullable<Cursor>[]>([])
 const data = shallowRef<Inbox>()
 const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
@@ -57,9 +60,10 @@ const busy = ref(false)
 const bulkBusy = ref(false)
 const bulkMessage = ref('')
 const bulkError = ref('')
-const bulkMode = ref<'status' | 'priority' | 'delete'>()
+const bulkMode = ref<'status' | 'priority' | 'assign' | 'reopen' | 'delete'>()
 const bulkStatus = ref<keyof typeof states>('in_progress')
 const bulkPriority = ref<keyof typeof priorities>('normal')
+const bulkAssignee = ref('')
 const bulkReason = ref('')
 const bulkConfirmDelete = ref(false)
 const requestKeys = new Map<string, string>()
@@ -75,15 +79,44 @@ onScopeDispose(() => {
 const canBulkManage = computed(
   () => props.ctx.staff && props.ctx.permissions.includes('support.manage') && props.ctx.context.can_manage,
 )
-const selectedRows = computed(() =>
-  (data.value?.items ?? []).filter((item) => selectedIds.value.has(item.id)),
-)
+const assigneeOptions = computed(() => {
+  const names = new Set<string>()
+  for (const item of data.value?.items ?? []) {
+    if (item.assigned_name) names.add(item.assigned_name)
+  }
+  return [...names].sort((a, b) => a.localeCompare(b, 'de'))
+})
+const visibleItems = computed(() => {
+  const items = data.value?.items ?? []
+  return items.filter((item) => {
+    if (categoryFilter.value && item.category !== categoryFilter.value) return false
+    if (priorityFilter.value && item.priority !== priorityFilter.value) return false
+    if (assigneeFilter.value === '__unassigned__' && item.assigned_name) return false
+    if (
+      assigneeFilter.value &&
+      assigneeFilter.value !== '__unassigned__' &&
+      item.assigned_name !== assigneeFilter.value
+    ) {
+      return false
+    }
+    return true
+  })
+})
+const selectedRows = computed(() => visibleItems.value.filter((item) => selectedIds.value.has(item.id)))
 const allSelected = computed(
-  () => !!data.value?.items.length && data.value.items.every((item) => selectedIds.value.has(item.id)),
+  () => !!visibleItems.value.length && visibleItems.value.every((item) => selectedIds.value.has(item.id)),
 )
 const eligibleStatusRows = computed(() =>
   selectedRows.value.filter((item) => transitions[item.status].includes(bulkStatus.value)),
 )
+const eligibleReopenRows = computed(() =>
+  selectedRows.value.filter((item) => item.status === 'resolved' || item.status === 'closed'),
+)
+watch([categoryFilter, priorityFilter, assigneeFilter], () => {
+  const valid = new Set(visibleItems.value.map((item) => item.id))
+  const next = new Set([...selectedIds.value].filter((id) => valid.has(id)))
+  if (next.size !== selectedIds.value.size) selectedIds.value = next
+})
 function clearSelection() {
   selectedIds.value = new Set()
 }
@@ -94,10 +127,10 @@ function toggleSelect(id: string) {
   selectedIds.value = next
 }
 function selectAll() {
-  selectedIds.value = new Set((data.value?.items ?? []).map((item) => item.id))
+  selectedIds.value = new Set(visibleItems.value.map((item) => item.id))
 }
 function exportCsv() {
-  const targets = selectedRows.value.length ? selectedRows.value : (data.value?.items ?? [])
+  const targets = selectedRows.value.length ? selectedRows.value : visibleItems.value
   if (!targets.length) return
   downloadCsv(
     'support-tickets.csv',
@@ -125,10 +158,11 @@ function exportCsv() {
     ]),
   )
 }
-function openBulk(mode: 'status' | 'priority' | 'delete') {
+function openBulk(mode: 'status' | 'priority' | 'assign' | 'reopen' | 'delete') {
   bulkError.value = ''
   bulkMessage.value = ''
   bulkReason.value = ''
+  bulkAssignee.value = ''
   bulkConfirmDelete.value = false
   bulkMode.value = mode
 }
@@ -137,9 +171,18 @@ async function confirmBulk() {
   if (!mode || !canBulkManage.value || bulkBusy.value || !selectedRows.value.length) return
   const reason = bulkReason.value.trim()
   if (mode === 'status' && (!reason || !eligibleStatusRows.value.length)) return
+  if (mode === 'reopen' && (!reason || !eligibleReopenRows.value.length)) return
   if (mode === 'delete' && (reason.length < 5 || !bulkConfirmDelete.value)) return
-  const targets = mode === 'status' ? [...eligibleStatusRows.value] : [...selectedRows.value]
+  const targets =
+    mode === 'status'
+      ? [...eligibleStatusRows.value]
+      : mode === 'reopen'
+        ? [...eligibleReopenRows.value]
+        : [...selectedRows.value]
   const skipped = selectedRows.value.length - targets.length
+  const resetToFirstPage =
+    mode === 'delete' ||
+    (mode === 'status' && (bulkStatus.value === 'resolved' || bulkStatus.value === 'closed'))
   const signal = AbortSignal.any([scopeCtrl.signal, props.ctx.signal])
   bulkMode.value = undefined
   bulkBusy.value = true
@@ -153,9 +196,13 @@ async function confirmBulk() {
       const payload: Record<string, string> =
         mode === 'priority'
           ? { priority: bulkPriority.value }
-          : mode === 'status'
-            ? { status: bulkStatus.value, reason }
-            : { reason }
+          : mode === 'assign'
+            ? { user_id: bulkAssignee.value }
+            : mode === 'reopen'
+              ? { status: 'open', reason }
+              : mode === 'status'
+                ? { status: bulkStatus.value, reason }
+                : { reason }
       const signature = JSON.stringify([row.id, row.version, mode, payload])
       const reqId = requestKeys.get(signature) ?? crypto.randomUUID()
       requestKeys.set(signature, reqId)
@@ -175,13 +222,17 @@ async function confirmBulk() {
     }
     if (signal.aborted) return
     clearSelection()
-    await load()
+    await load(resetToFirstPage ? [] : stack.value)
     if (done) {
       const suffix = skipped ? ` (${skipped} übersprungen)` : ''
       bulkMessage.value =
         mode === 'delete'
           ? `${done} Ticket(s) gelöscht${suffix}.`
-          : `${done} Ticket(s) aktualisiert${suffix}.`
+          : mode === 'reopen'
+            ? `${done} Ticket(s) erneut geöffnet${suffix}.`
+            : mode === 'assign'
+              ? `${done} Ticket(s) zugewiesen${suffix}.`
+              : `${done} Ticket(s) aktualisiert${suffix}.`
     }
     if (failed) bulkError.value = `${failed} Ticket(s) konnten nicht aktualisiert werden.`
   } finally {
@@ -242,17 +293,34 @@ watch(
   },
 )
 function reset() {
+  categoryFilter.value = ''
+  priorityFilter.value = ''
+  assigneeFilter.value = ''
   draft.value = { search: '', status: '' }
 }
 const queue = computed({
-  get: () => draft.value.status || 'all',
+  get: () => {
+    const status = draft.value.status
+    if (!status) return 'all'
+    if (status === 'open' || status === 'in_progress' || status === 'active') return 'active'
+    if (status === 'waiting_for_user') return 'waiting_for_user'
+    if (status === 'resolved' || status === 'closed' || status === 'finished') return 'finished'
+    return 'all'
+  },
   set: (value: string | undefined) => {
     draft.value.status = !value || value === 'all' ? '' : value
   },
 })
-const filtered = computed(() => Boolean(applied.value.search) || Boolean(applied.value.status))
+const hasClientFilters = computed(() =>
+  Boolean(categoryFilter.value || priorityFilter.value || assigneeFilter.value),
+)
+const filtered = computed(
+  () => Boolean(applied.value.search) || Boolean(applied.value.status) || hasClientFilters.value,
+)
 const empty = computed(() => {
   const { search, status } = applied.value
+  if (hasClientFilters.value && data.value?.items.length)
+    return 'Keine Tickets auf dieser Seite entsprechen den Zusatzfiltern.'
   if (search)
     return `Keine Tickets zu „${search}“ gefunden. Prüfe die Schreibweise oder wähle einen anderen Status.`
   if (status === 'active') return 'Keine aktiven Tickets – das Team ist auf dem neuesten Stand.'
@@ -293,7 +361,7 @@ function statusVariant(state: keyof typeof states) {
         :items="queues"
         list-class="w-full sm:w-auto"
       />
-      <div class="grid min-w-0 gap-2 sm:grid-cols-2">
+      <div class="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         <SearchField
           v-model="draft.search"
           label="Tickets suchen"
@@ -304,9 +372,33 @@ function statusVariant(state: keyof typeof states) {
           ><option value="">Alle Status</option>
           <option v-for="(label, key) in choices" :key="key" :value="key">{{ label }}</option></Select
         >
+        <Select v-model="categoryFilter" aria-label="Kategorie filtern">
+          <option value="">Alle Kategorien</option>
+          <option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option>
+        </Select>
+        <Select v-model="priorityFilter" aria-label="Priorität filtern">
+          <option value="">Alle Prioritäten</option>
+          <option v-for="(label, key) in priorities" :key="key" :value="key">{{ label }}</option>
+        </Select>
+        <Select v-if="ctx.staff" v-model="assigneeFilter" aria-label="Zuweisung filtern">
+          <option value="">Alle Zuständigen</option>
+          <option value="__unassigned__">Nicht zugewiesen</option>
+          <option v-for="name in assigneeOptions" :key="name" :value="name">{{ name }}</option>
+        </Select>
+        <Button
+          v-if="filtered"
+          type="button"
+          variant="ghost"
+          shape="pill"
+          class="justify-self-start"
+          :disabled="busy || bulkBusy"
+          @click="reset"
+        >
+          Filter zurücksetzen
+        </Button>
       </div>
     </form>
-    <div v-if="data?.items.length" class="mt-3 flex flex-wrap items-center gap-2">
+    <div v-if="visibleItems.length" class="mt-3 flex flex-wrap items-center gap-2">
       <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="exportCsv"
         >CSV-Export</Button
       >
@@ -328,6 +420,18 @@ function statusVariant(state: keyof typeof states) {
           <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('priority')"
             >Priorität ändern</Button
           >
+          <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('assign')"
+            >Zuweisen</Button
+          >
+          <Button
+            v-if="eligibleReopenRows.length"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="bulkBusy"
+            @click="openBulk('reopen')"
+            >Erneut öffnen</Button
+          >
           <Button
             variant="destructive"
             size="sm"
@@ -347,7 +451,7 @@ function statusVariant(state: keyof typeof states) {
   <Alert v-if="bulkError" tone="destructive">{{ bulkError }}</Alert>
   <AsyncState v-if="error" :state="error" @retry="load()" />
   <AsyncState v-else-if="!data" state="loading" />
-  <div v-else-if="!data.items.length" class="grid justify-items-center gap-2">
+  <div v-else-if="!visibleItems.length" class="grid justify-items-center gap-2">
     <AsyncState state="empty" :message="empty" />
     <Button v-if="filtered" variant="outline" shape="pill" @click="reset">Filter zurücksetzen</Button>
   </div>
@@ -358,7 +462,7 @@ function statusVariant(state: keyof typeof states) {
     :class="{ 'opacity-60': busy || bulkBusy }"
     :aria-busy="busy || bulkBusy"
     ><ul class="divide-y divide-hairline/80">
-      <li v-for="item in data.items" :key="item.id" class="list-row-virtual flex items-center">
+      <li v-for="item in visibleItems" :key="item.id" class="list-row-virtual flex items-center">
         <Checkbox
           v-if="canBulkManage"
           :model-value="selectedIds.has(item.id)"
@@ -394,14 +498,18 @@ function statusVariant(state: keyof typeof states) {
     </ul></Card
   >
   <div v-if="data" class="flex flex-wrap items-center gap-2">
-    <Button variant="outline" shape="pill" :disabled="!stack.length" @click="load(stack.slice(0, -1))"
-      >Zurück</Button
-    >
-    <Button variant="tinted" shape="pill" @click="load()">Aktualisieren</Button>
     <Button
       variant="outline"
       shape="pill"
-      :disabled="!data.next_cursor"
+      :disabled="!stack.length || busy || bulkBusy"
+      @click="load(stack.slice(0, -1))"
+      >Zurück</Button
+    >
+    <Button variant="tinted" shape="pill" :disabled="busy || bulkBusy" @click="load()">Aktualisieren</Button>
+    <Button
+      variant="outline"
+      shape="pill"
+      :disabled="!data.next_cursor || busy || bulkBusy"
       @click="data.next_cursor && load([...stack, data.next_cursor])"
       >Weiter</Button
     >
@@ -413,7 +521,11 @@ function statusVariant(state: keyof typeof states) {
         ? 'Status für Auswahl ändern'
         : bulkMode === 'priority'
           ? 'Priorität für Auswahl ändern'
-          : 'Ausgewählte Tickets löschen?'
+          : bulkMode === 'assign'
+            ? 'Auswahl zuweisen'
+            : bulkMode === 'reopen'
+              ? 'Ausgewählte Tickets erneut öffnen'
+              : 'Ausgewählte Tickets löschen?'
     "
     :description="selectedRows.length + ' Ticket(s) ausgewählt.'"
     @update:open="(value: boolean) => !value && (bulkMode = undefined)"
@@ -424,6 +536,27 @@ function statusVariant(state: keyof typeof states) {
         <Select v-model="bulkPriority" :disabled="bulkBusy">
           <option v-for="(label, key) in priorities" :key="key" :value="key">{{ label }}</option>
         </Select>
+      </label>
+    </div>
+    <div v-else-if="bulkMode === 'assign'" class="grid gap-3 text-sm">
+      <label class="grid gap-1">
+        Zuständige Person
+        <Select v-model="bulkAssignee" :disabled="bulkBusy">
+          <option value="">Nicht zugewiesen</option>
+          <option v-for="member in ctx.context.staff" :key="member.id" :value="member.id">
+            {{ member.name }}
+          </option>
+        </Select>
+      </label>
+    </div>
+    <div v-else-if="bulkMode === 'reopen'" class="grid gap-3 text-sm">
+      <p class="text-xs text-muted-foreground">
+        {{ eligibleReopenRows.length }} von {{ selectedRows.length }} Ticket(s) sind gelöst oder geschlossen
+        und können erneut geöffnet werden.
+      </p>
+      <label class="grid gap-1">
+        Begründung
+        <Textarea v-model="bulkReason" maxlength="2000" :disabled="bulkBusy" />
       </label>
     </div>
     <div v-else-if="bulkMode === 'status'" class="grid gap-3 text-sm">
@@ -466,6 +599,7 @@ function statusVariant(state: keyof typeof states) {
           :disabled="
             bulkBusy ||
             (bulkMode === 'status' && (!bulkReason.trim() || !eligibleStatusRows.length)) ||
+            (bulkMode === 'reopen' && (!bulkReason.trim() || !eligibleReopenRows.length)) ||
             (bulkMode === 'delete' && (bulkReason.trim().length < 5 || !bulkConfirmDelete))
           "
           @click="confirmBulk"

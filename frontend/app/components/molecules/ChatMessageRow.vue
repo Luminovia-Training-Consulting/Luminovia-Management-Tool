@@ -114,7 +114,7 @@ function confirmRemove(mode: 'remove' | 'hide') {
   <li class="list-row-virtual flex" :class="{ 'justify-end': mine }">
     <article
       :aria-current="anchor === message.id ? 'true' : undefined"
-      class="aria-current:ring-2 aria-current:ring-ring max-w-[90%] space-y-1.5 rounded-xl border p-3 text-sm wrap-anywhere md:max-w-[80%]"
+      class="aria-current:ring-2 aria-current:ring-ring max-w-[94%] space-y-1.5 rounded-xl border p-2.5 text-sm wrap-anywhere sm:max-w-[88%] sm:p-3 md:max-w-[80%]"
       :class="mine ? 'bg-accent text-accent-foreground' : 'bg-card text-card-foreground'"
     >
       <header class="flex flex-wrap items-baseline gap-x-3 gap-y-1">

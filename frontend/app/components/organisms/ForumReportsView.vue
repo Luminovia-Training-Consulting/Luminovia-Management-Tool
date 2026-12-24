@@ -3,6 +3,7 @@ import { RouterLink, type LocationQueryRaw } from 'vue-router'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import type { ForumAction, ForumContext } from '~/lib/forum'
 
 defineProps<{
@@ -21,7 +22,7 @@ defineEmits<{
   <AsyncState v-if="!reports.length" state="empty" />
   <Card v-for="r in reports" :key="r.id" accent="peach" class="space-y-3 rounded-2xl">
     <p class="text-sm text-muted-foreground tabular-nums">
-      {{ r.reporter_name || 'Mitglied' }} · {{ new Date(r.created_at).toLocaleString('de-DE') }}
+      {{ r.reporter_name || 'Mitglied' }} · {{ formatDateTimeDe(r.created_at) }}
     </p>
     <p class="text-sm wrap-anywhere">{{ r.reason }}</p>
     <div class="flex flex-wrap gap-2">

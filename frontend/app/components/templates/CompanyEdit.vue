@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RefreshCw } from 'lucide-vue-next'
+import { Check, Copy, Eye, EyeOff, RefreshCw } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
@@ -34,6 +34,8 @@ const accountMode = ref<'invite' | 'create'>('invite')
 const accountEmail = ref('')
 const accountName = ref('')
 const accountPassword = ref('')
+const showAccountPassword = ref(false)
+const copiedAccountPassword = ref(false)
 const createdCompanyId = ref('')
 const inviteError = ref('')
 const keys = new Map<string, string>()
@@ -92,6 +94,20 @@ watch(
 
 function regeneratePassword() {
   accountPassword.value = generateTemporaryPassword()
+  copiedAccountPassword.value = false
+}
+
+async function copyAccountPassword() {
+  if (!accountPassword.value) return
+  try {
+    await navigator.clipboard.writeText(accountPassword.value)
+    copiedAccountPassword.value = true
+    setTimeout(() => {
+      copiedAccountPassword.value = false
+    }, 2000)
+  } catch {
+    copiedAccountPassword.value = false
+  }
 }
 
 const inviteInvalid = computed(() => {
@@ -269,20 +285,46 @@ async function submit() {
         <div v-if="accountMode === 'create'" class="grid gap-1.5">
           <label class="grid gap-1 font-medium">
             Temporäres Startpasswort
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <Input
                 v-model="accountPassword"
-                type="password"
+                :type="showAccountPassword ? 'text' : 'password'"
                 autocomplete="new-password"
                 maxlength="128"
                 required
-                class="min-w-0 flex-1"
+                class="min-w-44 flex-1 font-mono"
               />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                shape="pill"
+                :aria-label="showAccountPassword ? 'Passwort verbergen' : 'Passwort anzeigen'"
+                :aria-pressed="showAccountPassword"
+                :disabled="busy"
+                @click="showAccountPassword = !showAccountPassword"
+              >
+                <EyeOff v-if="showAccountPassword" class="size-3.5" aria-hidden="true" />
+                <Eye v-else class="size-3.5" aria-hidden="true" />
+              </Button>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 shape="pill"
+                :disabled="busy || !accountPassword"
+                @click="copyAccountPassword"
+              >
+                <Check v-if="copiedAccountPassword" class="size-3.5" aria-hidden="true" />
+                <Copy v-else class="size-3.5" aria-hidden="true" />
+                {{ copiedAccountPassword ? 'Kopiert' : 'Kopieren' }}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                shape="pill"
+                class="whitespace-nowrap"
                 :disabled="busy"
                 @click="regeneratePassword"
               >

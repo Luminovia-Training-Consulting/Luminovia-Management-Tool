@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Check, Copy } from 'lucide-vue-next'
 import { ref, watch } from 'vue'
 import { useRuntimeConfig } from '#app'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -17,13 +18,27 @@ const mode = ref<'save' | 'revoke'>()
 const label = ref('')
 const personal = ref(false)
 const url = ref('')
+const copied = ref(false)
+const copyError = ref('')
 let key: ReturnType<typeof subscriptionKey> | undefined
 function reset() {
   mode.value = selected.value = key = undefined
-  label.value = url.value = ''
+  label.value = url.value = copyError.value = ''
+  copied.value = false
   personal.value = false
 }
-watch(() => session.value?.access_token, reset, { flush: 'sync' })
+async function copyUrl() {
+  if (!url.value) return
+  copyError.value = ''
+  try {
+    await navigator.clipboard.writeText(url.value)
+    copied.value = true
+  } catch {
+    copied.value = false
+    copyError.value = 'Kopieren nicht möglich. Bitte die Adresse manuell markieren und kopieren.'
+  }
+}
+watch(() => session.value?.user.id, reset, { flush: 'sync' })
 watch(
   [personal, label],
   () => {
@@ -47,7 +62,11 @@ async function submit() {
     const current = key
     await save(async (ctx) => {
       const secret = await rotateFeed(ctx, config.supabaseUrl, row, label.value, personal.value, current)
-      if (!ctx.signal.aborted) url.value = secret
+      if (!ctx.signal.aborted) {
+        url.value = secret
+        copied.value = false
+        copyError.value = ''
+      }
     }, 'Abo gespeichert.')
   }
   if (!warning.value) {
@@ -82,7 +101,15 @@ function replay() {
           autocomplete="off"
           @focus="($event.target as HTMLInputElement).select()"
       /></label>
-      <Button @click="reset">Adresse ausblenden</Button>
+      <div class="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" @click="copyUrl">
+          <Check v-if="copied" class="size-4" aria-hidden="true" />
+          <Copy v-else class="size-4" aria-hidden="true" />
+          {{ copied ? 'Kopiert' : 'Adresse kopieren' }}
+        </Button>
+        <Button @click="reset">Adresse ausblenden</Button>
+      </div>
+      <p v-if="copyError" role="alert" class="text-xs text-danger">{{ copyError }}</p>
     </template>
     <AsyncState v-else-if="!value" :state="status" @retry="reload" />
     <fieldset v-else :disabled="busy || !!warning" class="grid min-w-0 gap-4">

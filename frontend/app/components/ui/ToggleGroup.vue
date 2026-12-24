@@ -37,7 +37,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>()
     :aria-label="props.label"
     :class="
       cn(
-        'flex gap-1 rounded-2xl border border-hairline bg-canvas/70 p-1',
+        'flex max-w-full flex-wrap gap-1 rounded-2xl border border-hairline bg-canvas/70 p-1',
         props.orientation === 'vertical' && 'flex-col',
         props.class,
       )

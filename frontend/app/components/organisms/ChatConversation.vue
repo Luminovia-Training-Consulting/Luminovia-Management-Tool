@@ -1,14 +1,23 @@
 <script setup lang="ts">
-import { Upload } from 'lucide-vue-next'
+import { Pin, Upload } from 'lucide-vue-next'
 import { computed, inject, nextTick, ref, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ChatComposer from '~/components/molecules/ChatComposer.vue'
 import ChatConversationHeader from '~/components/molecules/ChatConversationHeader.vue'
-import ChatMessageRow, { type StickerId } from '~/components/molecules/ChatMessageRow.vue'
+import ChatMessageRow, {
+  formatChatBodyPreview,
+  type StickerId,
+} from '~/components/molecules/ChatMessageRow.vue'
 import Button from '~/components/ui/Button.vue'
 import { chatInlineActionsKey } from '~/composables/chat/useChatThread'
 import type { ChatAction, ChatAttachment } from '~/lib/chat-actions'
-import type { ChatError, ChatMention, ChatMessage, ChatRoom } from '~/lib/chat-history'
+import {
+  chatTime,
+  type ChatError,
+  type ChatMention,
+  type ChatMessage,
+  type ChatRoom,
+} from '~/lib/chat-history'
 
 const props = defineProps<{
   room: ChatRoom
@@ -43,6 +52,8 @@ const emit = defineEmits<{
 }>()
 
 const inlineActions = inject(chatInlineActionsKey, undefined)
+const pinnedMessages = computed(() => inlineActions?.pinnedMessages.value ?? [])
+const pinnedExpanded = ref(false)
 const viewport = ref<HTMLElement>()
 const dragDepth = ref(0)
 const canDropFile = computed(
@@ -84,18 +95,42 @@ function onSticker(id: StickerId) {
   inlineActions?.sendSticker(id)
 }
 
-// Keep the same message in view when older messages are prepended.
 watch(
-  () => props.messages,
-  async (current, previous) => {
-    const box = viewport.value
-    if (!box || !current.length) return
-    const prepend = previous.length > 0 && current.length > previous.length
-    const scrollAnchor = box.scrollHeight - box.scrollTop
-    await nextTick()
-    if (viewport.value === box) box.scrollTop = box.scrollHeight - (prepend ? scrollAnchor : 0)
+  () => props.room.id,
+  () => {
+    pinnedExpanded.value = false
   },
 )
+
+// Track oldest/newest message IDs to distinguish prepend, append, anchor jump, and in-place edits/reactions.
+watch([() => props.messages, () => props.anchor], async ([current, anchor], [previous, prevAnchor]) => {
+  const box = viewport.value
+  if (!box || !current.length) return
+  const prevFirstId = previous?.[0]?.id
+  const prevLastId = previous?.at(-1)?.id
+  const currFirstId = current[0]?.id
+  const currLastId = current.at(-1)?.id
+  const isInitial = !previous?.length
+  const isPrepend =
+    !isInitial && prevFirstId !== currFirstId && prevLastId === currLastId && current.length > previous.length
+  const isAppend = !isInitial && prevLastId !== currLastId
+  const anchorChanged = anchor !== undefined && anchor !== prevAnchor
+  const scrollFromBottom = box.scrollHeight - box.scrollTop
+  await nextTick()
+  if (viewport.value !== box) return
+  if (anchor !== undefined && (isInitial || anchorChanged || current.some((item) => item.id === anchor))) {
+    const target = box.querySelector<HTMLElement>('[aria-current="true"]')
+    if (target) {
+      target.scrollIntoView({ block: 'center' })
+      return
+    }
+  }
+  if (isPrepend) {
+    box.scrollTop = Math.max(0, box.scrollHeight - scrollFromBottom)
+  } else if (isInitial || isAppend) {
+    box.scrollTop = box.scrollHeight
+  }
+})
 </script>
 
 <template>
@@ -133,10 +168,60 @@ watch(
       @act="$emit('act', $event)"
     />
     <div
+      v-if="pinnedMessages.length"
+      role="region"
+      aria-label="Angeheftete Nachrichten"
+      class="border-b border-hairline/80 bg-accent/25 px-3 py-1.5 text-xs"
+    >
+      <div class="flex items-center gap-2">
+        <Pin class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-auto min-w-0 flex-1 justify-start px-1 py-0.5 text-left text-xs font-normal"
+          @click="$emit('context', pinnedMessages[0]!.id)"
+        >
+          <span class="truncate">
+            <strong>{{ pinnedMessages[0]!.sender_name }}:</strong>
+            {{ formatChatBodyPreview(pinnedMessages[0]!.body) }}
+          </span>
+        </Button>
+        <Button
+          v-if="pinnedMessages.length > 1"
+          variant="ghost"
+          size="sm"
+          shape="pill"
+          class="h-6 shrink-0 px-2 text-xs"
+          :aria-expanded="pinnedExpanded"
+          @click="pinnedExpanded = !pinnedExpanded"
+        >
+          {{ pinnedExpanded ? 'Weniger' : `+${pinnedMessages.length - 1}` }}
+        </Button>
+      </div>
+      <ul
+        v-if="pinnedExpanded && pinnedMessages.length > 1"
+        class="mt-1 space-y-1 border-t border-hairline/60 pt-1"
+      >
+        <li v-for="pin in pinnedMessages.slice(1)" :key="pin.id">
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-auto w-full justify-start px-1 py-0.5 text-left text-xs font-normal"
+            @click="$emit('context', pin.id)"
+          >
+            <span class="truncate">
+              <strong>{{ pin.sender_name }}</strong> · {{ chatTime(pin.created_at) }} ·
+              {{ formatChatBodyPreview(pin.body) }}
+            </span>
+          </Button>
+        </li>
+      </ul>
+    </div>
+    <div
       ref="viewport"
       tabindex="0"
       aria-label="Nachrichtenverlauf"
-      class="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-surface-muted/40 p-4"
+      class="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-surface-muted/40 p-3 sm:p-4"
     >
       <AsyncState v-if="failure" :state="failure" @retry="$emit('refresh')" />
       <AsyncState v-else-if="loading && !messages.length" state="loading" />

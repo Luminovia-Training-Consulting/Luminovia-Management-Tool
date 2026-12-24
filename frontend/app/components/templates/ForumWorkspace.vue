@@ -79,19 +79,27 @@ watch(
 )
 watch(
   [session, authenticated, () => JSON.stringify(permissions.value), () => JSON.stringify(route.query), retry],
-  async (_v, _old, cleanup) => {
+  async (_v, prev, cleanup) => {
     const actor = session.value
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())
     request = undefined
     busy.value = false
     deletingThread.value = false
-    data.value = undefined
+    const sameIdentity =
+      prev &&
+      prev[0]?.user.id === actor?.user.id &&
+      prev[1] === authenticated.value &&
+      prev[2] === JSON.stringify(permissions.value)
+    if (!sameIdentity) {
+      data.value = undefined
+    }
     state.value = 'loading'
     message.value = quote.value = title.value = error.value = ''
     search.value = text('q')
     category.value = text('category')
     if (!actor || !authenticated.value || !client) {
+      data.value = undefined
       state.value = 'denied'
       return
     }
@@ -118,7 +126,15 @@ watch(
         if (!ctrl.signal.aborted) document.getElementById(route.hash.slice(1))?.scrollIntoView()
       }
     } catch (reason) {
-      if (!ctrl.signal.aborted) state.value = denied(reason) ? 'denied' : 'unavailable'
+      if (!ctrl.signal.aborted) {
+        if (denied(reason)) {
+          data.value = undefined
+          state.value = 'denied'
+        } else {
+          state.value = 'unavailable'
+          if (data.value) error.value = 'Aktualisierung fehlgeschlagen. Angezeigter Stand kann veraltet sein.'
+        }
+      }
     }
   },
   { immediate: true, flush: 'sync' },

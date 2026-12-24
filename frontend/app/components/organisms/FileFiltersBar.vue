@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RotateCcw } from 'lucide-vue-next'
+import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -6,7 +8,8 @@ import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import { kinds } from '~/lib/files'
 
-export type FileBatchKind = 'zip' | 'archive' | 'labels' | 'soft-delete'
+export type FileBatchKind = 'zip' | 'archive' | 'labels'
+export type FileSortOrder = 'date_desc' | 'date_asc' | 'name_asc' | 'name_desc' | 'size_desc' | 'size_asc'
 
 defineProps<{
   hasRows: boolean
@@ -27,6 +30,7 @@ const kind = defineModel<string>('kind', { required: true })
 const folder = defineModel<string>('folder', { required: true })
 const tag = defineModel<string>('tag', { required: true })
 const mine = defineModel<boolean>('mine', { required: true })
+const sort = defineModel<FileSortOrder>('sort', { default: 'date_desc' })
 
 defineEmits<{
   'start-select': []
@@ -35,20 +39,40 @@ defineEmits<{
   zip: []
   'label-selected': []
   'archive-selected': []
-  'soft-delete-selected': []
   'delete-selected': []
   'export-csv': []
   'cancel-select': []
+  'reset-filters': []
 }>()
+
+const hasActiveFilters = computed(
+  () =>
+    !!(
+      search.value.trim() ||
+      kind.value ||
+      folder.value.trim() ||
+      tag.value.trim() ||
+      mine.value ||
+      sort.value !== 'date_desc'
+    ),
+)
 </script>
 
 <template>
   <Card accent="pink" class="grid min-w-0 gap-3 rounded-2xl p-4">
-    <div class="grid min-w-0 gap-2 sm:grid-cols-2">
+    <div class="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
       <SearchField v-model="search" label="Dateien suchen" placeholder="Dateien suchen" maxlength="160" />
       <Select v-model="kind" aria-label="Kategorie">
         <option value="">Alle Kategorien</option>
         <option v-for="(label, id) in kinds" :key="id" :value="id">{{ label }}</option>
+      </Select>
+      <Select v-model="sort" aria-label="Sortierung">
+        <option value="date_desc">Datum: Neueste zuerst</option>
+        <option value="date_asc">Datum: Älteste zuerst</option>
+        <option value="name_asc">Name: A–Z</option>
+        <option value="name_desc">Name: Z–A</option>
+        <option value="size_desc">Größe: Größte zuerst</option>
+        <option value="size_asc">Größe: Kleinste zuerst</option>
       </Select>
       <Input v-model="folder" aria-label="Ordner" placeholder="Ordner" maxlength="80" />
       <Input v-model="tag" aria-label="Tag" placeholder="Tag" maxlength="60" />
@@ -60,6 +84,14 @@ defineEmits<{
         :aria-pressed="mine"
         @click="mine = !mine"
         >Nur eigene Dateien</Button
+      >
+      <Button
+        v-if="hasActiveFilters"
+        variant="ghost"
+        shape="pill"
+        :disabled="batchActive"
+        @click="$emit('reset-filters')"
+        ><RotateCcw aria-hidden="true" />Filter zurücksetzen</Button
       >
       <Button v-if="!selecting && hasRows" variant="outline" shape="pill" @click="$emit('start-select')"
         >Mehrere auswählen</Button
@@ -109,15 +141,6 @@ defineEmits<{
             batchActive && batchKind === 'archive'
               ? `Archivieren ${batchCount} / ${batchTotal}`
               : 'Archivieren'
-          }}</Button
-        >
-        <Button
-          variant="outline"
-          shape="pill"
-          :disabled="!canArchiveSelected || batchActive"
-          @click="$emit('soft-delete-selected')"
-          >{{
-            batchActive && batchKind === 'soft-delete' ? `Löschen ${batchCount} / ${batchTotal}` : 'Löschen'
           }}</Button
         >
         <Button

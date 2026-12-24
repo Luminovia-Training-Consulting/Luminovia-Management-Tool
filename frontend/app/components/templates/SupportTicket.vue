@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { useRouter, useRuntimeConfig } from '#app'
+import { MoreHorizontal } from 'lucide-vue-next'
 import { ref, shallowRef, computed, onMounted, onUnmounted } from 'vue'
 import { adminFailure } from '~/lib/admin'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import {
   ticket,
   ticketDraft,
@@ -19,13 +21,14 @@ import {
   type TicketEdit,
 } from '~/lib/support'
 import { uploadDocument } from '~/lib/document-upload'
-import { downloadTicketAttachment } from '~/lib/document-download'
+import { documentEndpoint, downloadTicketAttachment } from '~/lib/document-download'
 import Alert from '~/components/ui/Alert.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import SupportTicketHistory from '~/components/molecules/SupportTicketHistory.vue'
+import SupportTicketHistory, { type AttachmentPreview } from '~/components/molecules/SupportTicketHistory.vue'
 import SupportTicketActionForm from '~/components/organisms/SupportTicketActionForm.vue'
 
 const props = defineProps<{ ctx: Desk; id: string }>()
@@ -43,12 +46,38 @@ const changed = ref(false)
 const error = ref<'unavailable' | 'denied'>()
 const message = ref('')
 const file = shallowRef<File>()
+const preview = shallowRef<AttachmentPreview>()
+const previewLoadingId = ref('')
 let transferId = ''
 let documentId: string | undefined
 const keys = new Map<string, string>()
 const stale = computed(
   () => changed.value || (!!reviewed.value && reviewed.value.version !== current.value?.version),
 )
+
+const availableActions = computed(() => (current.value ? permittedActions(ctx, current.value) : []))
+const primaryActions = computed(() => {
+  const list = availableActions.value
+  if (list.length <= 2) return list
+  return list.filter((name) => name === 'reply' || name === 'attach' || name === 'reopen')
+})
+const secondaryMenuItems = computed<MenuActionItem[]>(() => {
+  const list = availableActions.value
+  if (list.length <= 2) return []
+  return list
+    .filter((name) => !primaryActions.value.includes(name))
+    .map((name) => ({
+      key: name,
+      label: actions[name],
+      destructive: name === 'delete',
+      separatorBefore: name === 'delete',
+    }))
+})
+
+function closePreview() {
+  if (preview.value?.url) URL.revokeObjectURL(preview.value.url)
+  preview.value = undefined
+}
 
 function close() {
   reviewed.value = edit.value = action.value = file.value = undefined
@@ -102,6 +131,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', refresh)
 })
 onUnmounted(() => {
+  closePreview()
   ctrl.abort()
   window.clearInterval(timer)
   document.removeEventListener('visibilitychange', refresh)
@@ -147,6 +177,79 @@ async function send() {
     busy.value = false
   }
   await load()
+}
+
+async function openPreview(item: SupportTicket['attachments'][number]) {
+  if (busy.value || loading.value || previewLoadingId.value) return
+  if (preview.value?.id === item.id) {
+    closePreview()
+    return
+  }
+  previewLoadingId.value = item.id
+  message.value = ''
+  closePreview()
+  try {
+    const fresh = await ticket(ctx, props.id)
+    const match = fresh.attachments.find((row) => row.id === item.id)
+    if (
+      !match ||
+      match.document_id !== item.document_id ||
+      match.version_id !== item.version_id ||
+      match.internal !== item.internal
+    )
+      throw new Error('changed')
+    const endpoint = documentEndpoint(config.supabaseUrl)
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      cache: 'no-store',
+      credentials: 'omit',
+      redirect: 'error',
+      signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(60_000)]),
+      headers: {
+        Authorization: 'Bearer ' + ctx.session.access_token,
+        apikey: config.supabasePublishableKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'download',
+        id: match.document_id,
+        version_id: match.version_id,
+      }),
+    })
+    if (!response.ok || response.status !== 200 || !response.body) throw new Error('unavailable')
+    const blob = await response.blob()
+    if (ctx.signal.aborted) return
+    const lower = match.name.toLowerCase()
+    if (lower.endsWith('.txt')) {
+      const text = (await blob.text()).slice(0, 100_000)
+      preview.value = { id: match.id, name: match.name, kind: 'text', text }
+    } else if (lower.endsWith('.pdf')) {
+      const pdfBlob = new Blob([blob], { type: 'application/pdf' })
+      preview.value = {
+        id: match.id,
+        name: match.name,
+        kind: 'pdf',
+        url: URL.createObjectURL(pdfBlob),
+      }
+    } else {
+      const mime = lower.endsWith('.png')
+        ? 'image/png'
+        : lower.endsWith('.webp')
+          ? 'image/webp'
+          : 'image/jpeg'
+      const imageBlob = new Blob([blob], { type: mime })
+      preview.value = {
+        id: match.id,
+        name: match.name,
+        kind: 'image',
+        url: URL.createObjectURL(imageBlob),
+      }
+    }
+  } catch {
+    if (!ctx.signal.aborted) message.value = 'Vorschau nicht verfügbar oder kein Zugriff.'
+  } finally {
+    if (!ctx.signal.aborted) previewLoadingId.value = ''
+  }
 }
 
 async function download(item: SupportTicket['attachments'][number]) {
@@ -202,7 +305,7 @@ async function download(item: SupportTicket['attachments'][number]) {
       </div>
       <h3 class="font-display text-lg font-semibold">{{ current.title }}</h3>
       <p class="text-sm text-muted-foreground tabular-nums">
-        {{ current.requester_name }} · {{ new Date(current.created_at).toLocaleString('de') }} ·
+        {{ current.requester_name }} · {{ formatDateTimeDe(current.created_at) }} ·
         {{ current.assigned_name || 'Nicht zugewiesen' }} · Version {{ current.version }}
       </p>
       <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ current.description }}</p>
@@ -212,16 +315,28 @@ async function download(item: SupportTicket['attachments'][number]) {
           {{ ctx.context[source].find((item) => item.id === current?.[key])?.label || 'Verknüpft' }}
         </p></template
       >
-      <div v-if="!action" class="flex flex-wrap gap-2">
+      <div v-if="!action" class="flex flex-wrap items-center gap-2">
         <Button
-          v-for="name in permittedActions(ctx, current)"
+          v-for="name in primaryActions"
           :key="name"
           shape="pill"
-          :variant="name === 'reply' ? 'default' : name === 'delete' ? 'destructive' : 'outline'"
+          :variant="name === 'reply' ? 'default' : 'outline'"
           :disabled="busy || loading"
           @click="start(name)"
           >{{ actions[name] }}</Button
         >
+        <DropdownMenu
+          v-if="secondaryMenuItems.length"
+          label="Weitere Aktionen"
+          :items="secondaryMenuItems"
+          @select="start($event as Action)"
+        >
+          <template #trigger>
+            <Button variant="outline" shape="pill" :disabled="busy || loading">
+              <MoreHorizontal class="size-4" aria-hidden="true" />Weitere Aktionen
+            </Button>
+          </template>
+        </DropdownMenu>
         <Button variant="ghost" shape="pill" :disabled="busy || loading" @click="load">Aktualisieren</Button>
       </div>
       <SupportTicketActionForm
@@ -251,7 +366,11 @@ async function download(item: SupportTicket['attachments'][number]) {
       :events="current.events"
       :busy="busy"
       :loading="loading"
+      :preview="preview"
+      :preview-loading-id="previewLoadingId"
       @download="download"
+      @preview="openPreview"
+      @close-preview="closePreview"
     />
   </div>
 </template>

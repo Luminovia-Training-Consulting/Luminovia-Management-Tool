@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { BellOff, ChevronRight, Mail, MessageCircle, Pin, Trash2, Users } from 'lucide-vue-next'
+import { formatChatBodyPreview } from '~/components/molecules/ChatMessageRow.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -60,7 +61,7 @@ const kindTone: Record<string, Tone> = {
           chatKinds[room.kind]
         }}</span>
         <span class="block truncate text-xs font-normal text-muted-foreground">{{
-          room.last_message_preview || 'Keine Textvorschau'
+          room.last_message_preview ? formatChatBodyPreview(room.last_message_preview) : 'Keine Textvorschau'
         }}</span>
         <time
           v-if="room.last_message_at"

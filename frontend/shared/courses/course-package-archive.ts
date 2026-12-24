@@ -1,5 +1,5 @@
 /** Shared byte handling for inert, locally validated course archives. */
-import type { FileEntry } from '@zip.js/zip.js'
+import type { FileEntry } from '@zip.js/zip.js/lib/zip-core-custom.js'
 
 export class PackageEntryOverflowError extends Error {}
 

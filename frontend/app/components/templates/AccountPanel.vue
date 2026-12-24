@@ -2,7 +2,7 @@
 import { ref, onMounted, watch } from 'vue'
 import { useRuntimeConfig } from '#imports'
 import { savePortalEmail } from '~/lib/portal-setup'
-import { useLocalePreference } from '~/composables/useLocale'
+import { useLocale } from '~/composables/useLocale'
 import { hydrateTheme, useThemePreference } from '~/composables/useTheme'
 import {
   readAppearance,
@@ -11,7 +11,6 @@ import {
   type SettingsContext,
   type Appearance,
 } from '~/lib/account-settings'
-import { applyDocumentLocale, writeStoredLocale } from '~/lib/i18n'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
@@ -21,7 +20,7 @@ const { ctx } = defineProps<{ ctx: SettingsContext }>()
 const config = useRuntimeConfig().public
 const appearance = ref<Appearance>(),
   theme = useThemePreference(),
-  locale = useLocalePreference()
+  { locale, hydrateLocale } = useLocale()
 const name = ref(''),
   email = ref(''),
   current = ref(ctx.session.user.email),
@@ -29,11 +28,6 @@ const name = ref(''),
   failed = ref(false)
 const message = ref(''),
   active = ref('')
-function syncLocale(next: Appearance['language']) {
-  locale.value = next
-  writeStoredLocale(next)
-  applyDocumentLocale(next)
-}
 async function load() {
   if (ctx.signal.aborted) return
   failed.value = false
@@ -43,7 +37,7 @@ async function load() {
     name.value = result.display_name
     hydrateTheme(result.appearance.theme)
     appearance.value = { ...result.appearance, theme: theme.value }
-    syncLocale(result.appearance.language)
+    hydrateLocale(result.appearance.language)
   } catch {
     if (ctx.signal.aborted) return
     failed.value = true
@@ -102,7 +96,7 @@ async function save(key: 'name' | 'appearance' | 'email') {
       if (ctx.signal.aborted) return
       appearance.value = savedAppearance
       hydrateTheme(savedAppearance.theme, { force: true })
-      syncLocale(savedAppearance.language)
+      hydrateLocale(savedAppearance.language)
     }
     if (ctx.signal.aborted) return
     message.value = 'Änderungen gespeichert.'

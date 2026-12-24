@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { ChevronDown, X } from 'lucide-vue-next'
+import { computed, ref, watch } from 'vue'
+import { ChevronDown, Copy, Download, Trash2, X } from 'lucide-vue-next'
 import type { Appointment } from '~/lib/agenda'
 import { tone, tones, type Palette } from '~/lib/agenda-display'
 import { getDateTimeFormatter } from '~/lib/format-cache'
@@ -20,14 +20,25 @@ const props = defineProps<{
   rangeLabel: string
   meeting?: string
   compact?: boolean
+  busy?: boolean
 }>()
 
 const emit = defineEmits<{
   close: []
   select: [item: Appointment]
-  saveEvent: []
+  saveEvent: [item: Appointment]
   edit: [item: Appointment]
+  duplicate: [item: Appointment]
+  remove: [item: Appointment]
 }>()
+
+const confirmDeleteKey = ref('')
+watch(
+  () => props.selected,
+  () => {
+    confirmDeleteKey.value = ''
+  },
+)
 
 const timeFmt = computed(() =>
   getDateTimeFormatter('de-DE', { timeStyle: 'short', timeZone: props.zone || undefined }),
@@ -190,20 +201,41 @@ function itemTone(item: Appointment) {
                   Veranstaltungslink öffnen
                 </a>
               </Button>
-              <Button v-if="item.event" variant="outline" size="sm" @click="emit('saveEvent')">
+              <Button variant="outline" size="sm" @click="emit('saveEvent', item)">
+                <Download class="size-4" aria-hidden="true" />
                 Als ICS herunterladen
               </Button>
               <Button v-if="itemMeeting(item)" as-child variant="outline" size="sm">
                 <a :href="itemMeeting(item)" target="_blank" rel="noopener noreferrer">Besprechung öffnen</a>
               </Button>
-              <Button
-                v-if="!compact && item.personal?.version"
-                variant="outline"
-                size="sm"
-                @click="emit('edit', item)"
-              >
-                Termin bearbeiten
-              </Button>
+              <template v-if="!compact && item.personal?.version">
+                <Button variant="outline" size="sm" :disabled="busy" @click="emit('edit', item)">
+                  Termin bearbeiten
+                </Button>
+                <Button variant="outline" size="sm" :disabled="busy" @click="emit('duplicate', item)">
+                  <Copy class="size-4" aria-hidden="true" />
+                  Termin duplizieren
+                </Button>
+                <div v-if="confirmDeleteKey === itemKey(item)" class="flex flex-wrap gap-2">
+                  <Button variant="destructive" size="sm" :disabled="busy" @click="emit('remove', item)">
+                    Wirklich löschen
+                  </Button>
+                  <Button variant="ghost" size="sm" :disabled="busy" @click="confirmDeleteKey = ''">
+                    Abbrechen
+                  </Button>
+                </div>
+                <Button
+                  v-else
+                  variant="ghost"
+                  size="sm"
+                  class="text-danger hover:bg-danger/10"
+                  :disabled="busy"
+                  @click="confirmDeleteKey = itemKey(item)"
+                >
+                  <Trash2 class="size-4" aria-hidden="true" />
+                  Termin löschen
+                </Button>
+              </template>
               <Button v-if="item.job" as-child size="sm">
                 <NuxtLink :to="{ path: '/jobs', query: { job: item.job } }">Auftrag öffnen</NuxtLink>
               </Button>
@@ -241,15 +273,38 @@ function itemTone(item: Appointment) {
           >Veranstaltungslink öffnen</a
         ></Button
       >
-      <Button v-if="selected.event" variant="outline" @click="emit('saveEvent')"
-        >Als ICS herunterladen</Button
-      >
+      <Button variant="outline" @click="emit('saveEvent', selected)">
+        <Download class="size-4" aria-hidden="true" />
+        Als ICS herunterladen
+      </Button>
       <Button v-if="meeting" as-child variant="outline"
         ><a :href="meeting" target="_blank" rel="noopener noreferrer">Besprechung öffnen</a></Button
       >
-      <Button v-if="!compact && selected.personal?.version" variant="outline" @click="emit('edit', selected)"
-        >Termin bearbeiten</Button
-      >
+      <template v-if="!compact && selected.personal?.version">
+        <Button variant="outline" :disabled="busy" @click="emit('edit', selected)">Termin bearbeiten</Button>
+        <Button variant="outline" :disabled="busy" @click="emit('duplicate', selected)">
+          <Copy class="size-4" aria-hidden="true" />
+          Termin duplizieren
+        </Button>
+        <div v-if="confirmDeleteKey === itemKey(selected)" class="flex flex-wrap gap-2">
+          <Button variant="destructive" size="sm" :disabled="busy" @click="emit('remove', selected)">
+            Wirklich löschen
+          </Button>
+          <Button variant="ghost" size="sm" :disabled="busy" @click="confirmDeleteKey = ''">
+            Abbrechen
+          </Button>
+        </div>
+        <Button
+          v-else
+          variant="ghost"
+          class="text-danger hover:bg-danger/10"
+          :disabled="busy"
+          @click="confirmDeleteKey = itemKey(selected)"
+        >
+          <Trash2 class="size-4" aria-hidden="true" />
+          Termin löschen
+        </Button>
+      </template>
       <Button v-if="selected.job" as-child
         ><NuxtLink :to="{ path: '/jobs', query: { job: selected.job } }">Auftrag öffnen</NuxtLink></Button
       >

@@ -1,5 +1,17 @@
 <script setup lang="ts">
-import { ArrowUpRight, CalendarDays, GraduationCap, MapPin, Monitor, UserRound } from 'lucide-vue-next'
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowUpRight,
+  CalendarDays,
+  Copy,
+  Eye,
+  EyeOff,
+  GraduationCap,
+  MapPin,
+  Monitor,
+  UserRound,
+} from 'lucide-vue-next'
 import { computed, inject, ref, type ShallowRef } from 'vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -33,8 +45,18 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [id: string]
   toggleSelect: [id: string, shiftKey: boolean]
+  duplicate: [id: string]
+  togglePublish: [id: string, publish: boolean]
+  toggleArchive: [id: string, archive: boolean]
 }>()
 const shiftPressed = ref(false)
+const canTogglePublish = computed(
+  () =>
+    Boolean(props.selectable) &&
+    !props.entry.row.archived_at &&
+    Boolean(props.entry.row.template_id) &&
+    !props.entry.row.jobs.length,
+)
 const readinessMap = inject<ShallowRef<ReadonlyMap<string, CourseRowReadiness>> | undefined>(
   readinessKey,
   undefined,
@@ -159,5 +181,46 @@ function onToggle() {
         </span>
       </span>
     </Button>
+    <div v-if="selectable" class="mt-1.5 flex flex-wrap items-center gap-1 px-1">
+      <Button
+        v-if="canTogglePublish"
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        class="h-7 px-2 text-xs"
+        :disabled="busy"
+        :aria-label="(entry.row.published ? 'Verbergen: ' : 'Veröffentlichen: ') + entry.title"
+        @click.stop="emit('togglePublish', entry.row.id, !entry.row.published)"
+      >
+        <EyeOff v-if="entry.row.published" class="size-3.5" aria-hidden="true" />
+        <Eye v-else class="size-3.5" aria-hidden="true" />
+        {{ entry.row.published ? 'Entwurf' : 'Veröffentlichen' }}
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        class="h-7 px-2 text-xs"
+        :disabled="busy"
+        :aria-label="'Duplizieren: ' + entry.title"
+        @click.stop="emit('duplicate', entry.row.id)"
+      >
+        <Copy class="size-3.5" aria-hidden="true" />
+        Duplizieren
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        class="h-7 px-2 text-xs"
+        :disabled="busy"
+        :aria-label="(entry.row.archived_at ? 'Wiederherstellen: ' : 'Archivieren: ') + entry.title"
+        @click.stop="emit('toggleArchive', entry.row.id, !entry.row.archived_at)"
+      >
+        <ArchiveRestore v-if="entry.row.archived_at" class="size-3.5" aria-hidden="true" />
+        <Archive v-else class="size-3.5" aria-hidden="true" />
+        {{ entry.row.archived_at ? 'Wiederherstellen' : 'Archivieren' }}
+      </Button>
+    </div>
   </div>
 </template>

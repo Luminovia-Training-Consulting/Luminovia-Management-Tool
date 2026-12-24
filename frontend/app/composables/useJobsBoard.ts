@@ -3,8 +3,10 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { acceptOffer, claimConsent, claimMessages, inspectOffer, type ClaimCheck } from '~/lib/job-claim'
 import type { SavedJobView } from '~/lib/job-management'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import {
   defaultJobFilters,
   discoverJobs,
@@ -28,6 +30,7 @@ export function useJobsBoard() {
   const scope = computed(() => JSON.stringify([actor.value, permissions.value]))
   const selected = computed(() => jobId(route.query.job))
   const inspectorOpen = computed(() => route.query.job !== undefined)
+  const { roles: sessionRoles, loaded: sessionRolesLoaded } = useSessionRoles(() => inspectorOpen.value)
   const search = ref('')
   const query = ref('')
   const history = ref(false)
@@ -121,10 +124,14 @@ export function useJobsBoard() {
     refresh.value++
   }
   function staffingChanged(id: string) {
+    invalidateQueryCache('agenda')
+    invalidateQueryCache('course-')
     if (id !== selected.value) select(id)
     reload()
   }
   function released() {
+    invalidateQueryCache('agenda')
+    invalidateQueryCache('course-')
     notice.value = 'Krankmeldung erfasst. Die freigegebenen Termine stehen als Vertretung bereit.'
     reload()
   }
@@ -140,7 +147,7 @@ export function useJobsBoard() {
   }
 
   watch(
-    [scope, session],
+    [scope, actor],
     () => {
       resetFilters()
     },
@@ -169,7 +176,13 @@ export function useJobsBoard() {
     busy.value = true
     try {
       const result = await acceptOffer(
-        { client, session: owner, permissions: permissions.value, signal },
+        {
+          client,
+          session: owner,
+          permissions: permissions.value,
+          signal,
+          roles: sessionRolesLoaded.value ? sessionRoles.value : undefined,
+        },
         job,
         consent,
         attempt.key,
@@ -179,6 +192,8 @@ export function useJobsBoard() {
       agreed.value = false
       if (result === 'confirmed' || result === 'already_assigned') {
         attempt = undefined
+        invalidateQueryCache('agenda')
+        invalidateQueryCache('course-')
         void load()
         refresh.value++
       } else review.value = { state: result === 'conflict' ? 'conflict' : 'closed' }
@@ -199,7 +214,7 @@ export function useJobsBoard() {
     { flush: 'sync' },
   )
   watch(
-    [scope, selected, refresh, session],
+    [scope, selected, refresh, actor],
     async ([, id], _, cleanup) => {
       detail.value = undefined
       review.value = undefined
@@ -221,7 +236,13 @@ export function useJobsBoard() {
         if (result.dispatch_only) return
         try {
           const checked = await inspectOffer(
-            { client, session: owner, signal: controller.signal, permissions: permissions.value },
+            {
+              client,
+              session: owner,
+              signal: controller.signal,
+              permissions: permissions.value,
+              roles: sessionRolesLoaded.value ? sessionRoles.value : undefined,
+            },
             result,
           )
           if (!controller.signal.aborted) review.value = checked

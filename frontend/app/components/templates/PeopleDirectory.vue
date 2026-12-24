@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PeoplePagination from '~/components/molecules/PeoplePagination.vue'
 import PeopleDirectoryHeader from '~/components/organisms/PeopleDirectoryHeader.vue'
@@ -8,10 +8,17 @@ import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import Select from '~/components/ui/Select.vue'
 import { usePeopleDirectory } from '~/composables/people/usePeopleDirectory'
 import { downloadCsv } from '~/lib/csv-export'
-import { accountLimit, peopleLimit } from '~/lib/people-directory'
-import { canEditRoles, roleNames } from '~/lib/people-management'
+import { accountLimit, peopleLimit, type Person } from '~/lib/people-directory'
+import {
+  accountCompanies,
+  accountRoles,
+  canEditRoles,
+  roleNames,
+  type AccountCompany,
+} from '~/lib/people-management'
 
 const PeopleFeedback = defineAsyncComponent(() => import('~/components/templates/PeopleFeedback.vue'))
 const PeopleRoles = defineAsyncComponent(() => import('~/components/templates/PeopleRoles.vue'))
@@ -30,6 +37,8 @@ const {
   accounts,
   statusFilter,
   confirmationFilter,
+  filterActive,
+  scanCapped,
   topicFilter,
   topicOptions,
   editing,
@@ -37,6 +46,7 @@ const {
   deletingAccount,
   canDeleteAccounts,
   notice,
+  noticeTone,
   bulkBusy,
   bulkNotice,
   bulkError,
@@ -58,55 +68,89 @@ const {
   blocked,
   status,
   load,
+  loadAllAccountsForCsv,
   page,
   refresh,
   changeView,
   openBlockedAccounts,
   onAccountDeleted,
+  onSavedNotice,
   activate,
   resend,
   toggleSelect,
   selectAllVisible,
   clearSelection,
   bulkChangeActivation,
+  bulkAssignRole,
   bulkResendSetup,
 } = usePeopleDirectory()
 
 const confirmBulkAction = ref<'activate' | 'deactivate' | null>(null)
+const exportBusy = ref(false)
+
+// Bulk Permanent Delete Queue
+const deleteQueue = shallowRef<Person[]>([])
+const deleteTotal = ref(0)
+const deleteDone = ref(0)
+let advancingDelete = false
+const activeDeleteTarget = computed(() => deleteQueue.value[0] ?? deletingAccount.value)
+
+// Bulk Role Assignment Modal
+const bulkRoleOpen = ref(false)
+const bulkRoleLoading = ref(false)
+const bulkRoleOptions = shallowRef<string[]>([])
+const bulkRoleSelected = ref('')
+const bulkRoleMode = ref<'add' | 'replace'>('add')
+const bulkRoleCompanies = shallowRef<AccountCompany[]>([])
+const bulkRoleOrg = ref('')
+const bulkRoleError = ref('')
+
 const selectableCount = computed(
   () => filteredRows.value.filter((person) => person.id !== actor.value && person.account).length,
 )
 
-function exportDirectoryCsv() {
-  if (!filteredRows.value.length) return
+async function exportDirectoryCsv() {
+  if (!filteredRows.value.length || exportBusy.value) return
   if (accounts.value) {
-    downloadCsv(
-      'luminovia-accounts.csv',
-      [
-        'Name',
-        'E-Mail',
-        'Benutzer-ID',
-        'Interne ID',
-        'Land',
-        'Rollen',
-        'Status',
-        'E-Mail bestätigt',
-        'Einladungsstatus',
-        'Zuletzt aktiv',
-      ],
-      filteredRows.value.map((person) => [
-        person.display_name || '',
-        person.account?.email ?? '',
-        person.id,
-        person.luminovia_user_id ?? '',
-        person.country ?? '',
-        (person.account?.roles ?? []).map((role) => roleNames[role] ?? role).join(', '),
-        person.account ? (person.account.active ? 'Aktiv' : 'Gesperrt') : '',
-        person.account?.email_confirmed_at ?? '',
-        person.account?.invite_status ?? '',
-        person.account?.last_sign_in_at ?? '',
-      ]),
-    )
+    exportBusy.value = true
+    try {
+      const result = await loadAllAccountsForCsv()
+      if (!result.rows.length) return
+      downloadCsv(
+        'luminovia-accounts.csv',
+        [
+          'Name',
+          'E-Mail',
+          'Benutzer-ID',
+          'Interne ID',
+          'Land',
+          'Rollen',
+          'Status',
+          'E-Mail bestätigt',
+          'Einladungsstatus',
+          'Zuletzt aktiv',
+        ],
+        result.rows.map((person) => [
+          person.display_name || '',
+          person.account?.email ?? '',
+          person.id,
+          person.luminovia_user_id ?? '',
+          person.country ?? '',
+          (person.account?.roles ?? []).map((role) => roleNames[role] ?? role).join(', '),
+          person.account ? (person.account.active ? 'Aktiv' : 'Gesperrt') : '',
+          person.account?.email_confirmed_at ?? '',
+          person.account?.invite_status ?? '',
+          person.account?.last_sign_in_at ?? '',
+        ]),
+      )
+      if (result.capped) {
+        bulkNotice.value = 'Export auf die ersten 1.000 Konten begrenzt. Bitte Suche eingrenzen.'
+      }
+    } catch {
+      bulkError.value = 'Vollständiger CSV-Export fehlgeschlagen. Bitte erneut versuchen.'
+    } finally {
+      exportBusy.value = false
+    }
   } else {
     downloadCsv(
       'luminovia-personen.csv',
@@ -128,6 +172,101 @@ async function executeBulkActivation() {
   if (!action) return
   await bulkChangeActivation(action === 'activate')
 }
+
+function startBulkDelete() {
+  if (!canDeleteAccounts.value || !selectedIds.value.length || blocked.value) return
+  const idSet = new Set(selectedIds.value)
+  const targets = filteredRows.value.filter((person) => idSet.has(person.id) && person.id !== actor.value)
+  if (!targets.length) return
+  deletingAccount.value = undefined
+  deleteTotal.value = targets.length
+  deleteDone.value = 0
+  advancingDelete = false
+  deleteQueue.value = targets
+}
+
+function finishDeleteQueue(finished: number) {
+  deleteQueue.value = []
+  deleteTotal.value = 0
+  deleteDone.value = 0
+  deletingAccount.value = undefined
+  advancingDelete = false
+  if (finished > 0) {
+    noticeTone.value = 'success'
+    notice.value = finished === 1 ? 'Account endgültig gelöscht.' : `${finished} Accounts endgültig gelöscht.`
+    clearSelection()
+    void load({ keepNotice: true })
+  }
+}
+
+function skipDeleteQueue() {
+  if (!deleteQueue.value.length) return
+  advancingDelete = false
+  const rest = deleteQueue.value.slice(1)
+  if (!rest.length) finishDeleteQueue(deleteDone.value)
+  else deleteQueue.value = rest
+}
+
+function onDialogDeleted() {
+  if (deleteQueue.value.length) {
+    const current = deleteQueue.value[0]
+    advancingDelete = true
+    deleteDone.value++
+    if (current) toggleSelect(current.id, false)
+    const rest = deleteQueue.value.slice(1)
+    if (!rest.length) finishDeleteQueue(deleteDone.value)
+    else deleteQueue.value = rest
+    return
+  }
+  onAccountDeleted()
+}
+
+function onDeleteDialogOpen(open: boolean) {
+  if (open) return
+  if (advancingDelete) {
+    advancingDelete = false
+    return
+  }
+  if (deleteQueue.value.length) finishDeleteQueue(deleteDone.value)
+  else deletingAccount.value = undefined
+}
+
+async function openBulkRoleDialog() {
+  const currentCtx = ctx.value
+  if (!currentCtx || !canEditRoles(currentCtx) || !selectedIds.value.length || blocked.value) return
+  bulkRoleOpen.value = true
+  bulkRoleError.value = ''
+  bulkRoleSelected.value = ''
+  bulkRoleOrg.value = ''
+  bulkRoleMode.value = 'add'
+  bulkRoleLoading.value = true
+  try {
+    const [available, companies] = await Promise.all([
+      accountRoles(currentCtx),
+      accountCompanies(currentCtx).catch(() => []),
+    ])
+    if (currentCtx.signal.aborted) return
+    bulkRoleOptions.value = available
+    bulkRoleCompanies.value = companies
+  } catch {
+    if (!currentCtx.signal.aborted) bulkRoleError.value = 'Rollenkatalog konnte nicht geladen werden.'
+  } finally {
+    if (!currentCtx.signal.aborted) bulkRoleLoading.value = false
+  }
+}
+
+async function confirmBulkRole() {
+  if (!bulkRoleSelected.value || bulkBusy.value) return
+  if (bulkRoleSelected.value === 'client' && !bulkRoleOrg.value) {
+    bulkRoleError.value = 'Bitte ein Unternehmen für die Rolle „Unternehmen“ auswählen.'
+    return
+  }
+  const role = bulkRoleSelected.value
+  const mode = bulkRoleMode.value
+  const org = bulkRoleOrg.value
+  bulkRoleOpen.value = false
+  await bulkAssignRole(role, mode, org)
+}
 </script>
 
 <template>
@@ -146,7 +285,7 @@ async function executeBulkActivation() {
       :row-count="rows.length"
       :total="total"
       :people-limit="peopleLimit"
-      :blocked="blocked"
+      :blocked="blocked || exportBusy"
       :blocked-count="blockedCount"
       :confirmed-count="confirmedCount"
       :pending-count="pendingCount"
@@ -161,16 +300,19 @@ async function executeBulkActivation() {
       :inspect="inspect"
       :has-readiness="rows.some((person) => person.readiness)"
       :show-export="!access.feedback || accounts"
-      :export-disabled="!filteredRows.length"
+      :export-disabled="!filteredRows.length || exportBusy"
       @refresh="refresh"
       @change-view="changeView"
       @toggle-invite="editing = 'invite'"
       @open-blocked="openBlockedAccounts"
       @export-csv="exportDirectoryCsv"
     />
-    <Alert v-if="notice" tone="success" class="mx-5 mt-4">{{ notice }}</Alert>
+    <Alert v-if="notice" :tone="noticeTone" class="mx-5 mt-4">{{ notice }}</Alert>
     <Alert v-if="bulkNotice" tone="success" class="mx-5 mt-4">{{ bulkNotice }}</Alert>
     <Alert v-if="bulkError" tone="destructive" class="mx-5 mt-4">{{ bulkError }}</Alert>
+    <Alert v-if="scanCapped" tone="warning" class="mx-5 mt-4">
+      Es wurden die ersten 1.000 Konten durchsucht. Bitte grenze die Suche ein, um weitere Einträge zu prüfen.
+    </Alert>
     <div
       v-if="accounts && canManage && !loading && !failure && filteredRows.length"
       class="flex flex-wrap items-center gap-2 border-b border-hairline/80 bg-surface-muted/35 px-5 py-3 text-sm"
@@ -217,6 +359,16 @@ async function executeBulkActivation() {
           Ausgewählte deaktivieren
         </Button>
         <Button
+          v-if="ctx && canEditRoles(ctx)"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="blocked"
+          @click="openBulkRoleDialog"
+        >
+          Rolle zuweisen
+        </Button>
+        <Button
           v-if="access.resend"
           variant="tinted"
           size="sm"
@@ -225,6 +377,16 @@ async function executeBulkActivation() {
           @click="bulkResendSetup"
         >
           Bestätigungsmail erneut senden
+        </Button>
+        <Button
+          v-if="canDeleteAccounts"
+          variant="destructive"
+          size="sm"
+          shape="pill"
+          :disabled="blocked"
+          @click="startBulkDelete"
+        >
+          Endgültig löschen ({{ selectedIds.length }})
         </Button>
       </template>
     </div>
@@ -235,7 +397,7 @@ async function executeBulkActivation() {
     <AsyncState
       v-else-if="!filteredRows.length"
       state="empty"
-      message="Keine Konten für diesen Filter auf dieser Seite."
+      message="Keine Konten für diesen Filter gefunden."
     />
     <PeopleResultsList
       v-else
@@ -259,12 +421,12 @@ async function executeBulkActivation() {
       @activate="activate"
       @resend="resend"
       @toggle-edit="editing = $event"
-      @delete-account="deletingAccount = $event"
+      @delete-account="((deleteQueue = []), (deletingAccount = $event))"
       @busy="roleBusy = $event"
-      @saved="load"
+      @saved="onSavedNotice()"
     />
     <PeoplePagination
-      v-if="accounts && !loading && !failure && (offset || total > accountLimit)"
+      v-if="accounts && !loading && !failure && !filterActive && (offset || total > accountLimit)"
       :offset="offset"
       :row-count="rows.length"
       :total="total"
@@ -285,9 +447,61 @@ async function executeBulkActivation() {
         :company="companyId"
         in-dialog
         @busy="roleBusy = $event"
-        @saved="load"
+        @saved="(msg, tone) => onSavedNotice(msg, tone)"
         @close="editing = ''"
       />
+    </Dialog>
+    <Dialog
+      v-if="bulkRoleOpen"
+      :open="bulkRoleOpen"
+      title="Rolle für ausgewählte Konten zuweisen"
+      :description="`${selectedIds.length} ausgewählte Konten (eigenes Konto ausgenommen).`"
+      @update:open="!$event && !bulkBusy && (bulkRoleOpen = false)"
+    >
+      <AsyncState v-if="bulkRoleLoading" state="loading" />
+      <form v-else id="bulk-role-form" class="grid gap-3 text-sm" @submit.prevent="confirmBulkRole">
+        <label class="grid gap-1 font-medium">
+          Rolle
+          <Select v-model="bulkRoleSelected" required :disabled="bulkBusy">
+            <option value="">Bitte auswählen</option>
+            <option v-for="role in bulkRoleOptions" :key="role" :value="role">
+              {{ roleNames[role] ?? role }}
+            </option>
+          </Select>
+        </label>
+        <label class="grid gap-1 font-medium">
+          Modus
+          <Select v-model="bulkRoleMode" :disabled="bulkBusy">
+            <option value="add">Rolle hinzufügen</option>
+            <option value="replace">Vorhandene Rollen ersetzen</option>
+          </Select>
+        </label>
+        <label v-if="bulkRoleSelected === 'client'" class="grid gap-1 font-medium">
+          Unternehmen (für neue Kundenkonten)
+          <Select v-model="bulkRoleOrg" required :disabled="bulkBusy">
+            <option value="">Bitte auswählen</option>
+            <option v-for="company in bulkRoleCompanies" :key="company.id" :value="company.id">
+              {{ company.name }}
+            </option>
+          </Select>
+        </label>
+        <Alert v-if="bulkRoleError" tone="destructive">{{ bulkRoleError }}</Alert>
+      </form>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="bulkBusy" @click="bulkRoleOpen = false">
+            Abbrechen
+          </Button>
+          <Button
+            type="submit"
+            form="bulk-role-form"
+            shape="pill"
+            :disabled="bulkBusy || bulkRoleLoading || !bulkRoleSelected"
+          >
+            Rollen anwenden
+          </Button>
+        </div>
+      </template>
     </Dialog>
     <Dialog
       v-if="confirmBulkAction"
@@ -322,14 +536,21 @@ async function executeBulkActivation() {
       </template>
     </Dialog>
     <PermanentDeletionDialog
-      v-if="ctx && deletingAccount"
-      :open="!!deletingAccount"
+      v-if="ctx && activeDeleteTarget"
+      :key="activeDeleteTarget.id"
+      :open="!!activeDeleteTarget"
       :ctx="ctx"
       kind="account"
-      :target-id="deletingAccount.id"
-      :target-label="deletingAccount.display_name || deletingAccount.id"
-      @update:open="!$event && (deletingAccount = undefined)"
-      @deleted="onAccountDeleted"
+      :target-id="activeDeleteTarget.id"
+      :target-label="
+        deleteQueue.length > 1
+          ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.display_name || activeDeleteTarget.id}`
+          : activeDeleteTarget.display_name || activeDeleteTarget.id
+      "
+      :can-skip="deleteQueue.length > 0"
+      @update:open="onDeleteDialogOpen"
+      @skip="skipDeleteQueue"
+      @deleted="onDialogDeleted"
     />
   </Card>
 </template>

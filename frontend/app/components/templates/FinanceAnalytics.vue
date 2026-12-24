@@ -30,7 +30,7 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { assertCurrent } from '~/lib/portal-setup'
 import { saveBlob } from '~/lib/document-download'
-import { downloadReport, learningExportRows } from '~/lib/finance-report-export'
+import { downloadReport, financeCsvRows, learningExportRows } from '~/lib/finance-report-export'
 import { financeError, type FinanceError } from '~/lib/finance'
 import { fetchReport, reportOrganisations, reportUntil } from '~/lib/finance-reports'
 import type { FinanceRequest, FinanceScope } from '~/lib/finance-routes'
@@ -103,6 +103,7 @@ async function getCachedAccess(
 function applyPreset(preset: AnalyticsPreset) {
   const zone = report.value?.analytics?.time_zone ?? report.value?.learning?.time_zone ?? 'UTC'
   Object.assign(filter, analyticsPreset(preset, DateTime.now().setZone(zone)))
+  void load()
 }
 
 function updateFilter(patch: Partial<typeof filter>) {
@@ -115,7 +116,7 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
   if (busy.value || !valid.value || controller.signal.aborted) return
   busy.value = true
   failure.value = undefined
-  report.value = undefined
+  if (!format) report.value = undefined
   try {
     const access = await getCachedAccess(
       props.request,
@@ -145,15 +146,48 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
       try {
         if (format === 'xlsx' || format === 'print') {
           const owner = session.value
-          const current = report.value.learning
-          if (!owner || !client || !current?.courses.length) throw new Error('report_empty')
-          const table = learningExportRows(current, filter)
-          const book =
-            format === 'xlsx'
-              ? await (
-                  await import('../../../shared/spreadsheet')
-                ).spreadsheetXlsxTemplate(table.headers, table.rows, 'LMS')
-              : null
+          if (!owner || !client) throw new Error('session_missing')
+          let book: Blob | null = null
+          let filename = ''
+          if (props.learning) {
+            const current = report.value.learning
+            if (!current?.courses.length) throw new Error('report_empty')
+            const table = learningExportRows(current, filter)
+            book =
+              format === 'xlsx'
+                ? await (
+                    await import('../../../shared/spreadsheet')
+                  ).spreadsheetXlsxTemplate(table.headers, table.rows, 'LMS')
+                : null
+            filename = 'lms-' + filter.from + '-' + filter.through + '-' + page.value + '.xlsx'
+          } else {
+            const current = report.value.analytics
+            if (!current) throw new Error('report_empty')
+            if (format === 'xlsx') {
+              const allRows = financeCsvRows(current, {
+                scope: props.scope,
+                organisation: filter.organisation || null,
+                period: { from: filter.from, through: filter.through },
+              })
+              const headers = (allRows[0] ?? []).map((cell) => String(cell ?? ''))
+              const rows = allRows
+                .slice(1)
+                .map((row) =>
+                  row.map((cell) => (typeof cell === 'boolean' ? (cell ? 'Ja' : 'Nein') : (cell ?? null))),
+                )
+              book = await (
+                await import('../../../shared/spreadsheet')
+              ).spreadsheetXlsxTemplate(headers, rows, 'Finanzen')
+              filename =
+                'luminovia-finance-analytics-' +
+                props.scope +
+                '-' +
+                filter.from +
+                '-' +
+                filter.through +
+                '.xlsx'
+            }
+          }
           if (controller.signal.aborted) return
           if (!book) {
             busy.value = false
@@ -162,9 +196,8 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
           }
           await assertCurrent(client, owner)
           if (controller.signal.aborted) return
-          if (!navigator.onLine || modified.value || report.value?.learning !== current)
-            throw new Error('report_changed')
-          if (book) saveBlob(book, 'lms-' + filter.from + '-' + filter.through + '-' + page.value + '.xlsx')
+          if (!navigator.onLine || modified.value) throw new Error('report_changed')
+          if (book) saveBlob(book, filename)
           else window.print()
         } else
           downloadReport(

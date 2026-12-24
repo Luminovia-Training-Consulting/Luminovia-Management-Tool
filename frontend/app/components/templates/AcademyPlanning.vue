@@ -7,7 +7,7 @@ import Select from '~/components/ui/Select.vue'
 import CourseSessionFields from '~/components/molecules/CourseSessionFields.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import {
   readPublication,
@@ -115,8 +115,9 @@ async function submit() {
       >Lehrkräfte zuweisen</Button
     >
   </div>
-  <PanelDrawer
+  <Dialog
     :open="!!mode"
+    class="max-h-[92dvh] w-[min(60rem,calc(100%-2rem))]"
     :title="
       mode === 'assignment' ? 'Lehrkräfte' : mode === 'schedule' ? 'Termine bearbeiten' : 'Veröffentlichung'
     "
@@ -207,5 +208,5 @@ async function submit() {
       </form>
       <Button v-if="confirm" variant="ghost" @click="confirm = false">Zurück</Button>
     </fieldset>
-  </PanelDrawer>
+  </Dialog>
 </template>

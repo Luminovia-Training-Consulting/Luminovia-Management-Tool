@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { Download, RotateCcw } from 'lucide-vue-next'
 import {
   readPreference,
   savePreference,
@@ -10,10 +11,12 @@ import {
   type Alerts,
   type SettingsContext,
 } from '~/lib/account-settings'
+import { saveBlob } from '~/lib/document-download'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Card from '~/components/ui/Card.vue'
+import Select from '~/components/ui/Select.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const { ctx } = defineProps<{ ctx: SettingsContext }>()
 const labels = {
@@ -30,6 +33,22 @@ const labels = {
   other: 'Sonstiges',
 }
 const pushCategories = deliveryCategories.filter((key) => key !== 'company_orders')
+const baseTimeZones = ['Europe/Berlin', 'Europe/Vienna', 'Europe/Zurich', 'Europe/London', 'UTC']
+function supportedTimeZones(): string[] {
+  try {
+    if (typeof Intl.supportedValuesOf === 'function') {
+      const list = Intl.supportedValuesOf('timeZone')
+      if (list.length) return list
+    }
+  } catch {
+    /* Fall back to common zones when Intl enumeration is unavailable. */
+  }
+  return baseTimeZones
+}
+const allTimeZones = supportedTimeZones()
+function zoneOptions(current: string) {
+  return current && !allTimeZones.includes(current) ? [current, ...allTimeZones] : allTimeZones
+}
 const choices = {
   delivery_preferences: 'Zustellung',
   attention_preferences: 'Ruhezeiten',
@@ -75,6 +94,68 @@ async function load(key: Key) {
   } finally {
     busy.value = false
   }
+}
+onMounted(() => {
+  const first = keys[0]
+  if (first) void load(first)
+})
+function setAllAlerts(enabled: boolean) {
+  if (!alerts.value || !ctx.writable) return
+  const next: Alerts = { ...alerts.value }
+  for (const key of alertKeys.value) next[key] = enabled
+  alerts.value = next
+}
+function setAllChannel(channel: 'email' | 'push', enabled: boolean) {
+  if (!channels.value || !ctx.writable) return
+  if (channel === 'email') {
+    const email = { ...channels.value.channels.email }
+    for (const key of deliveryCategories) email[key] = enabled
+    channels.value = { ...channels.value, channels: { ...channels.value.channels, email } }
+  } else {
+    const push = { ...channels.value.channels.push }
+    for (const key of pushCategories) push[key] = enabled
+    channels.value = { ...channels.value, channels: { ...channels.value.channels, push } }
+  }
+}
+function resetDefaults() {
+  if (!ctx.writable) return
+  message.value = ''
+  if (delivery.value) {
+    delivery.value = {
+      ...delivery.value,
+      email_enabled: true,
+      time_zone: 'Europe/Berlin',
+      quiet_start: null,
+      quiet_end: null,
+    }
+    start.value = ''
+    end.value = ''
+  } else if (quiet.value) {
+    quiet.value = {
+      ...quiet.value,
+      enabled: false,
+      time_zone: 'Europe/Berlin',
+      start_time: '22:00',
+      end_time: '07:00',
+    }
+  } else if (alerts.value) {
+    setAllAlerts(true)
+  } else if (channels.value) {
+    setAllChannel('email', true)
+    setAllChannel('push', true)
+  }
+  message.value = 'Standardwerte übernommen. Zum Speichern bestätigen.'
+}
+function exportJson() {
+  if (!selected.value) return
+  const payload = delivery.value
+    ? { ...delivery.value, quiet_start: start.value || null, quiet_end: end.value || null }
+    : (quiet.value ?? alerts.value ?? channels.value)
+  if (!payload) return
+  const blob = new Blob([JSON.stringify({ key: selected.value, preferences: payload }, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  })
+  saveBlob(blob, `${selected.value}.json`)
 }
 async function save() {
   if (busy.value || !ctx.writable) return
@@ -127,8 +208,12 @@ async function save() {
           <template v-if="delivery">
             <Checkbox v-model="delivery.email_enabled">Per E-Mail benachrichtigen</Checkbox>
             <label class="grid gap-1"
-              >Zeitzone<Input v-model="delivery.time_zone" required placeholder="Europe/Berlin"
-            /></label>
+              >Zeitzone<Select v-model="delivery.time_zone" required>
+                <option v-for="zone in zoneOptions(delivery.time_zone)" :key="zone" :value="zone">
+                  {{ zone }}
+                </option>
+              </Select></label
+            >
             <div class="grid gap-3 sm:grid-cols-2">
               <label class="grid gap-1"
                 >Ruhezeit ab<Input v-model="start" type="time" :required="!!end"
@@ -144,8 +229,12 @@ async function save() {
           <template v-else-if="quiet">
             <Checkbox v-model="quiet.enabled">Tägliche Ruhezeit aktivieren</Checkbox>
             <label class="grid gap-1"
-              >Zeitzone<Input v-model="quiet.time_zone" required placeholder="Europe/Berlin"
-            /></label>
+              >Zeitzone<Select v-model="quiet.time_zone" required>
+                <option v-for="zone in zoneOptions(quiet.time_zone)" :key="zone" :value="zone">
+                  {{ zone }}
+                </option>
+              </Select></label
+            >
             <div class="grid gap-3 sm:grid-cols-2">
               <label class="grid gap-1"
                 >Beginn<Input v-model="quiet.start_time" type="time" required
@@ -153,26 +242,62 @@ async function save() {
               <label class="grid gap-1">Ende<Input v-model="quiet.end_time" type="time" required /></label>
             </div>
           </template>
-          <div v-else-if="alerts" class="grid sm:grid-cols-2">
-            <Checkbox v-for="key in alertKeys" :key="key" v-model="alerts[key]">{{ labels[key] }}</Checkbox>
+          <div v-else-if="alerts" class="grid gap-3">
+            <div class="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" @click="setAllAlerts(true)"
+                >Alle aktivieren</Button
+              >
+              <Button type="button" variant="outline" size="sm" @click="setAllAlerts(false)"
+                >Alle deaktivieren</Button
+              >
+            </div>
+            <div class="grid sm:grid-cols-2">
+              <Checkbox v-for="key in alertKeys" :key="key" v-model="alerts[key]">{{ labels[key] }}</Checkbox>
+            </div>
           </div>
           <div v-else-if="channels" class="grid gap-4 sm:grid-cols-2">
-            <div class="grid content-start">
-              <h3 class="font-semibold">E-Mail</h3>
+            <div class="grid content-start gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="font-semibold">E-Mail</h3>
+                <div class="flex gap-1.5">
+                  <Button type="button" variant="outline" size="sm" @click="setAllChannel('email', true)"
+                    >Alle an</Button
+                  >
+                  <Button type="button" variant="outline" size="sm" @click="setAllChannel('email', false)"
+                    >Alle aus</Button
+                  >
+                </div>
+              </div>
               <Checkbox v-for="key in deliveryCategories" :key="key" v-model="channels.channels.email[key]">{{
                 labels[key]
               }}</Checkbox>
             </div>
-            <div class="grid content-start">
-              <h3 class="font-semibold">Push</h3>
+            <div class="grid content-start gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="font-semibold">Push</h3>
+                <div class="flex gap-1.5">
+                  <Button type="button" variant="outline" size="sm" @click="setAllChannel('push', true)"
+                    >Alle an</Button
+                  >
+                  <Button type="button" variant="outline" size="sm" @click="setAllChannel('push', false)"
+                    >Alle aus</Button
+                  >
+                </div>
+              </div>
               <Checkbox v-for="key in pushCategories" :key="key" v-model="channels.channels.push[key]">{{
                 labels[key]
               }}</Checkbox>
             </div>
           </div>
-          <Button type="submit" class="justify-self-start" :disabled="busy || !ctx.writable"
-            >Benachrichtigungen speichern</Button
-          >
+          <div class="flex flex-wrap gap-2">
+            <Button type="submit" :disabled="busy || !ctx.writable">Benachrichtigungen speichern</Button>
+            <Button type="button" variant="outline" :disabled="busy || !ctx.writable" @click="resetDefaults">
+              <RotateCcw aria-hidden="true" />Standardwerte
+            </Button>
+            <Button type="button" variant="outline" :disabled="busy" @click="exportJson">
+              <Download aria-hidden="true" />Als JSON exportieren
+            </Button>
+          </div>
         </fieldset>
         <p v-if="message" role="status">{{ message }}</p>
       </form>

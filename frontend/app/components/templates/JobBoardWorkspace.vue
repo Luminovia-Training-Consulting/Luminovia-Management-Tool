@@ -42,10 +42,19 @@ import {
 } from '~/lib/job-board'
 import { jobError, jobStatus, type JobError } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
+import { invalidateQueryCache } from '~/lib/query-cache'
 
 const JobMoveInspector = defineAsyncComponent(() => import('~/components/organisms/JobMoveInspector.vue'))
 const JobAppeals = defineAsyncComponent(() => import('~/components/templates/JobAppeals.vue'))
 const JobBoardTarget = defineAsyncComponent(() => import('~/components/templates/JobBoardTarget.vue'))
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
+
+const jobLifecycleDuplicateSchema = z.object({
+  version: z.int().nonnegative(),
+  can_duplicate: z.boolean().optional(),
+})
 
 const runLecturersSchema = z.array(
   z.object({
@@ -72,6 +81,7 @@ const targeted = computed(() => 'job' in route.query || 'withdrawal' in route.qu
 const appeals = computed(() => route.query.view === 'appeals')
 const client = usePortal()
 const { session, authenticated, permissions } = usePortalAuth()
+const actorId = computed(() => (authenticated.value ? (session.value?.user.id ?? '') : ''))
 const { capabilities } = useInstallation()
 const canBulkDeleteJobs = computed(
   () => permissions.value.includes('jobs.manage') && capabilities.value?.edition === 'internal',
@@ -85,11 +95,18 @@ const selectedLecturer = ref('all')
 const hasMore = ref(false)
 const nextCursor = shallowRef<{ at: string; id: string }>()
 const loadingMore = ref(false)
+const loadMoreError = ref('')
 const paginated = ref(false)
 const baseComplete = ref(false)
 const serverFilterActive = ref(false)
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let loadMoreController: AbortController | undefined
+const deletionAbort = new AbortController()
+onScopeDispose(() => deletionAbort.abort())
+const deleteTarget = shallowRef<Offer>()
+const deletionCtx = computed(() =>
+  client && session.value ? { client, session: session.value, signal: deletionAbort.signal } : undefined,
+)
 
 const searchIndex = computed(() =>
   rows.value.map((row) => ({
@@ -126,6 +143,7 @@ const bulkDialog = shallowRef<'draft' | 'published' | 'archived' | undefined>()
 const bulkNotice = shallowRef<{ tone: 'success' | 'warning'; message: string }>()
 const bulkDeleteOpen = ref(false)
 const bulkDeleteLoading = ref(false)
+const bulkDeleteError = ref('')
 const bulkDeleteAck = ref(false)
 const bulkDeleteConfirmText = ref('')
 type BulkJobDeleteItem = {
@@ -251,7 +269,7 @@ watch(selectedLecturer, () => {
 
 watch(
   [
-    session,
+    actorId,
     authenticated,
     () => permissions.value.includes('jobs.manage'),
     reload,
@@ -269,7 +287,7 @@ watch(
     const { signal } = controller
     const keepFacets =
       previousValues !== undefined &&
-      previousValues[0] === session.value &&
+      previousValues[0] === actorId.value &&
       previousValues[1] === authenticated.value &&
       previousValues[3] === currentReload &&
       previousValues[5] === appeals.value &&
@@ -287,6 +305,7 @@ watch(
     hasMore.value = false
     nextCursor.value = undefined
     loadingMore.value = false
+    loadMoreError.value = ''
     draft.value = drag.value = previous = undefined
     selectedIds.value = new Set()
     bulkDialog.value = undefined
@@ -354,6 +373,7 @@ async function loadMore() {
   const controller = new AbortController()
   loadMoreController = controller
   loadingMore.value = true
+  loadMoreError.value = ''
   try {
     const page = await readBoardPage(
       { ...ctx, signal: AbortSignal.any([ctx.signal, controller.signal]) },
@@ -376,7 +396,9 @@ async function loadMore() {
         ? { at: page.next_before_at, id: page.next_before_id }
         : undefined
   } catch {
-    if (!controller.signal.aborted && !ctx.signal.aborted) hasMore.value = false
+    if (!controller.signal.aborted && !ctx.signal.aborted) {
+      loadMoreError.value = 'Weitere Aufträge konnten nicht geladen werden.'
+    }
   } finally {
     if (loadMoreController === controller) {
       loadMoreController = undefined
@@ -410,6 +432,8 @@ async function decide(row: WithdrawalCase, approve: boolean, reason: string) {
   try {
     await decideWithdrawal(ctx, row, approve, reason, decision.key)
     if (ctx.signal.aborted) return
+    invalidateQueryCache('agenda')
+    invalidateQueryCache('course-')
     feedback.value = approve ? 'Rückgabe genehmigt.' : 'Rückgabe abgelehnt.'
     reload.value++
   } catch {
@@ -442,6 +466,8 @@ async function confirm() {
   try {
     await transition(ctx, selected)
     if (ctx.signal.aborted) return
+    invalidateQueryCache('agenda')
+    invalidateQueryCache('course-')
     feedback.value = selected.offer.title + ' · ' + jobStatus[selected.target]
     reload.value++
   } catch (error) {
@@ -454,6 +480,72 @@ async function confirm() {
   } finally {
     if (!ctx.signal.aborted) busy.value = false
   }
+}
+async function duplicateOffer(card: Offer) {
+  const ctx = scope
+  if (!ctx || ctx.signal.aborted || busy.value || draft.value) return
+  busy.value = true
+  feedback.value = ''
+  failed.value = ''
+  bulkNotice.value = undefined
+  try {
+    const rawLifecycle = await sessionRequest(
+      ctx.client,
+      ctx.session,
+      'job_lifecycle',
+      { p_job_id: card.id },
+      ctx.signal,
+    )
+    const lifecycle = jobLifecycleDuplicateSchema.parse(rawLifecycle)
+    if (lifecycle.can_duplicate === false) {
+      bulkNotice.value = {
+        tone: 'warning',
+        message: 'Dieser Auftrag kann derzeit nicht dupliziert werden.',
+      }
+      return
+    }
+    const receipt = await sessionRequest(
+      ctx.client,
+      ctx.session,
+      'manage_job_offer',
+      {
+        p_job_id: card.id,
+        p_expected_version: lifecycle.version,
+        p_action: 'duplicate',
+        p_payload: {},
+        p_request_id: crypto.randomUUID(),
+      },
+      ctx.signal,
+    )
+    const nextId = z.uuid().parse(receipt)
+    if (nextId === card.id) throw new Error('duplicate_conflict')
+    if (ctx.signal.aborted) return
+    invalidateQueryCache('agenda')
+    invalidateQueryCache('course-')
+    feedback.value = `${card.title} dupliziert.`
+    reload.value++
+  } catch {
+    if (!ctx.signal.aborted) {
+      bulkNotice.value = {
+        tone: 'warning',
+        message: `Duplizieren von „${card.title}“ fehlgeschlagen.`,
+      }
+    }
+  } finally {
+    if (!ctx.signal.aborted) busy.value = false
+  }
+}
+function removeOffer(card: Offer) {
+  if (!canBulkDeleteJobs.value || busy.value || !deletionCtx.value) return
+  deleteTarget.value = card
+}
+function onSingleDeleted() {
+  const label = deleteTarget.value?.title
+  deleteTarget.value = undefined
+  invalidateQueryCache('agenda')
+  invalidateQueryCache('course-')
+  feedback.value = label ? `„${label}“ wurde endgültig gelöscht.` : 'Auftrag endgültig gelöscht.'
+  reload.value++
 }
 function exportBoardCsv() {
   const exportRows = visibleOffers.value.map((row) => {
@@ -515,6 +607,7 @@ async function openBulkDeleteJobs() {
   if (!ctx || !canBulkDeleteJobs.value || busy.value || !bulkDeleteTargets.value.length) return
   bulkDeleteOpen.value = true
   bulkDeleteLoading.value = true
+  bulkDeleteError.value = ''
   bulkDeleteAck.value = false
   bulkDeleteConfirmText.value = ''
   bulkDeleteItems.value = []
@@ -550,6 +643,7 @@ async function executeBulkDeleteJobs() {
   if (!ctx || !canConfirmBulkJobDelete.value || busy.value) return
   busy.value = true
   bulkNotice.value = undefined
+  bulkDeleteError.value = ''
   const next = bulkDeleteItems.value.map((item) => ({ ...item }))
   let deleted = 0
   let failedCount = 0
@@ -583,14 +677,23 @@ async function executeBulkDeleteJobs() {
     }
     if (ctx.signal.aborted) return
     bulkDeleteItems.value = next
-    bulkDeleteOpen.value = false
-    selectedIds.value = new Set()
-    bulkNotice.value = {
-      tone: failedCount === 0 ? 'success' : 'warning',
-      message:
-        failedCount === 0
-          ? `${deleted} ${deleted === 1 ? 'Auftrag' : 'Aufträge'} endgültig gelöscht.`
-          : `${deleted} gelöscht, ${failedCount} fehlgeschlagen oder ausstehend.`,
+    if (deleted > 0) {
+      invalidateQueryCache('agenda')
+      invalidateQueryCache('course-')
+    }
+    if (failedCount === 0) {
+      bulkDeleteOpen.value = false
+      selectedIds.value = new Set()
+      bulkNotice.value = {
+        tone: 'success',
+        message: `${deleted} ${deleted === 1 ? 'Auftrag' : 'Aufträge'} endgültig gelöscht.`,
+      }
+    } else {
+      bulkDeleteError.value = `${deleted} gelöscht, ${failedCount} fehlgeschlagen oder ausstehend.`
+      bulkNotice.value = {
+        tone: 'warning',
+        message: `${deleted} gelöscht, ${failedCount} fehlgeschlagen oder ausstehend.`,
+      }
     }
     if (deleted > 0) reload.value++
   } finally {
@@ -637,6 +740,10 @@ async function executeBulkAction() {
       status.value = 'denied'
       return
     }
+    if (succeeded > 0) {
+      invalidateQueryCache('agenda')
+      invalidateQueryCache('course-')
+    }
     const targetLabel = jobStatus[target]
     if (failedCount === 0) {
       bulkNotice.value = {
@@ -658,15 +765,16 @@ watch(bulkMode, (enabled) => {
   if (!enabled) clearSelection()
 })
 watch(
-  [session, authenticated],
+  [actorId, authenticated],
   () => {
     if (searchTimer) clearTimeout(searchTimer)
-    query.value = debouncedQuery.value = feedback.value = ''
+    query.value = debouncedQuery.value = feedback.value = loadMoreError.value = bulkDeleteError.value = ''
     selectedLecturer.value = 'all'
     bulkMode.value = false
     selectedIds.value = new Set()
     bulkDialog.value = undefined
     bulkNotice.value = undefined
+    deleteTarget.value = undefined
   },
   { flush: 'sync' },
 )
@@ -805,10 +913,22 @@ onScopeDispose(() => {
             @drop="drag && move(drag, $event)"
             @toggle-select="toggleSelect"
             @select-column="selectColumn"
+            @duplicate="duplicateOffer"
+            @remove="removeOffer"
           />
         </div>
+        <Alert
+          v-if="loadMoreError"
+          tone="destructive"
+          class="flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>{{ loadMoreError }}</span>
+          <Button variant="outline" size="sm" shape="pill" :disabled="loadingMore" @click="loadMore">
+            Erneut versuchen
+          </Button>
+        </Alert>
         <AsyncState v-if="loadingMore" state="loading" />
-        <InfiniteSentinel v-if="hasMore && !loadingMore" @visible="loadMore" />
+        <InfiniteSentinel v-if="hasMore && !loadingMore && !loadMoreError" @visible="loadMore" />
       </template>
     </section>
     <JobWithdrawals
@@ -827,6 +947,16 @@ onScopeDispose(() => {
       @close="draft = undefined"
       @reload="reload++"
       @confirm="confirm"
+    />
+    <PermanentDeletionDialog
+      v-if="deleteTarget && deletionCtx"
+      :open="!!deleteTarget"
+      :ctx="deletionCtx"
+      kind="job"
+      :target-id="deleteTarget.id"
+      :target-label="deleteTarget.title || 'Auftrag'"
+      @update:open="!$event && (deleteTarget = undefined)"
+      @deleted="onSingleDeleted"
     />
     <Dialog
       :open="!!bulkDialog"
@@ -891,6 +1021,7 @@ onScopeDispose(() => {
       <div class="grid gap-4 text-sm">
         <AsyncState v-if="bulkDeleteLoading" state="loading" />
         <template v-else>
+          <Alert v-if="bulkDeleteError" tone="warning">{{ bulkDeleteError }}</Alert>
           <ul class="grid max-h-60 gap-2 overflow-y-auto">
             <li
               v-for="item in bulkDeleteItems"

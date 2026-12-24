@@ -12,7 +12,9 @@ import {
   directoryTransferAccess,
   pageSize,
 } from '~/lib/company-transfer'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 const TableTransfer = defineAsyncComponent(() => import('./TableTransfer.vue'))
 const TakeoverExemption = defineAsyncComponent(() => import('./TakeoverExemption.vue'))
 const props = defineProps<{ ctx: CompanyContext; company?: Company; contacts?: CompanyContact[] }>()
@@ -44,52 +46,64 @@ async function open() {
 </script>
 <template>
   <div v-if="config.installationEdition === 'internal'" class="grid min-w-0 gap-2 text-sm">
-    <Button
-      v-if="!visible"
-      variant="outline"
-      class="h-auto whitespace-normal"
-      :disabled="busy"
-      @click="open"
-      >{{ company ? 'Datenaustausch und Einstellungen' : 'Unternehmen importieren' }}</Button
+    <Button variant="outline" class="h-auto whitespace-normal" :disabled="busy" @click="open">{{
+      company ? 'Datenaustausch und Einstellungen' : 'Unternehmen importieren'
+    }}</Button>
+    <Alert v-if="failed" tone="destructive">
+      Berechtigung für den Datenaustausch konnte nicht bestätigt werden.
+    </Alert>
+    <Dialog
+      v-if="visible"
+      :open="visible"
+      :title="company ? 'Kontakte importieren & Daten exportieren' : 'Unternehmen importieren'"
+      :description="company?.name ?? 'Tabellendaten prüfen und übernehmen.'"
+      class="max-h-[92dvh] w-[min(48rem,calc(100%-2rem))]"
+      @update:open="!$event && (visible = false)"
     >
-    <p v-if="failed" role="alert">Berechtigung für den Datenaustausch konnte nicht bestätigt werden.</p>
-    <template v-if="visible">
-      <TakeoverExemption v-if="admin && company" :ctx="ctx" kind="organisation" :id="company.id" />
-      <TableTransfer
-        v-slot="{ run, busy: working }"
-        :label="company ? 'Kontakte importieren und Daten exportieren' : 'Unternehmen importieren'"
-        :ctx="ctx"
-        :name="company ? 'contacts' : 'companies'"
-        :headers="company ? contactColumns : companyColumns"
-        :read="(file) => directoryPreview(file, company)"
-        :save="(row) => importDirectory(ctx, company, row)"
-        @changed="$emit('changed')"
-      >
-        <template v-if="company">
-          <p>
-            Der Export enthält interne Notizen. Für Kontakte werden nur geladene, aktive Personen dieses
-            Unternehmens einbezogen.
-          </p>
-          <div class="flex flex-wrap gap-2">
-            <Button variant="outline" :disabled="working" @click="run(() => exportCompany(ctx, company!))"
-              >Unternehmen als JSON</Button
-            >
-            <Button
-              v-for="part in Math.ceil(active.length / pageSize)"
-              :key="part"
-              variant="outline"
-              :disabled="working"
-              @click="
-                run(() =>
-                  exportContacts(ctx, company!, active.slice((part - 1) * pageSize, part * pageSize), part),
-                )
-              "
-              >Kontakte {{ (part - 1) * pageSize + 1 }}–{{ Math.min(active.length, part * pageSize) }} als
-              JSON</Button
-            >
-          </div>
-        </template>
-      </TableTransfer>
-    </template>
+      <div class="grid min-w-0 gap-4">
+        <TakeoverExemption v-if="admin && company" :ctx="ctx" kind="organisation" :id="company.id" />
+        <TableTransfer
+          v-slot="{ run, busy: working }"
+          in-dialog
+          :label="company ? 'Kontakte importieren und Daten exportieren' : 'Unternehmen importieren'"
+          :ctx="ctx"
+          :name="company ? 'contacts' : 'companies'"
+          :headers="company ? contactColumns : companyColumns"
+          :read="(file) => directoryPreview(file, company)"
+          :save="(row) => importDirectory(ctx, company, row)"
+          @changed="$emit('changed')"
+        >
+          <template v-if="company">
+            <p class="text-sm text-muted-foreground">
+              Der Export enthält interne Notizen. Für Kontakte werden nur geladene, aktive Personen dieses
+              Unternehmens einbezogen.
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                shape="pill"
+                :disabled="working"
+                @click="run(() => exportCompany(ctx, company!))"
+                >Unternehmen als JSON</Button
+              >
+              <Button
+                v-for="part in Math.ceil(active.length / pageSize)"
+                :key="part"
+                variant="outline"
+                shape="pill"
+                :disabled="working"
+                @click="
+                  run(() =>
+                    exportContacts(ctx, company!, active.slice((part - 1) * pageSize, part * pageSize), part),
+                  )
+                "
+                >Kontakte {{ (part - 1) * pageSize + 1 }}–{{ Math.min(active.length, part * pageSize) }} als
+                JSON</Button
+              >
+            </div>
+          </template>
+        </TableTransfer>
+      </div>
+    </Dialog>
   </div>
 </template>

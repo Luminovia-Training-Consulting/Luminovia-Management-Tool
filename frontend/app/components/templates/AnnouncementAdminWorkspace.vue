@@ -59,6 +59,7 @@ let attempt: Attempt | undefined
 let advancingDelete = false
 let deleteAbort = new AbortController()
 let deleteAllowed: boolean | undefined
+const canDeleteAnnouncements = ref(false)
 
 const deleteCtx = computed<DeletionContext | undefined>(() =>
   client && session.value ? { client, session: session.value, signal: deleteAbort.signal } : undefined,
@@ -150,9 +151,26 @@ watch(
     deleteAbort.abort()
     deleteAbort = new AbortController()
     deleteAllowed = undefined
+    canDeleteAnnouncements.value = false
     deleteQueue.value = []
     success.value = search.value = selected.value = filter.value = state.value = ''
     cursors.value = []
+    const ctx = deleteCtx.value
+    if (ctx) {
+      void deletionAccess(ctx)
+        .then((access) => {
+          if (ctx.signal.aborted) return
+          const allowedDelete = access.can_admin && access.kinds.includes('announcement')
+          deleteAllowed = allowedDelete
+          canDeleteAnnouncements.value = allowedDelete
+        })
+        .catch(() => {
+          if (!ctx.signal.aborted) {
+            deleteAllowed = false
+            canDeleteAnnouncements.value = false
+          }
+        })
+    }
     void load()
   },
   { immediate: true, flush: 'sync' },
@@ -419,6 +437,7 @@ async function submit(change: NoticeChange) {
             >Auswahl wiederherstellen</Button
           >
           <Button
+            v-if="canDeleteAnnouncements"
             variant="destructive"
             size="sm"
             shape="pill"
@@ -440,6 +459,7 @@ async function submit(change: NoticeChange) {
         :row="row"
         :busy="busy"
         :selected="selectedIds.has(row.id)"
+        :can-delete="canDeleteAnnouncements"
         @toggle-select="toggleSelect"
         @open="open"
         @duplicate="duplicate"
@@ -467,7 +487,7 @@ async function submit(change: NoticeChange) {
             : actions[action]
         "
         class="max-h-[92dvh] w-[min(52rem,calc(100%-2rem))]"
-        @update:open="!busy && reset()"
+        @update:open="!$event && !busy && reset()"
       >
         <AnnouncementEditor
           :source="duplicateDraft ?? source"

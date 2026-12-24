@@ -75,6 +75,7 @@ function settings() {
 function assign() {
   invalid.value = ''
   try {
+    const dueAt = changedTime(due.value, null)
     emit('change', {
       kind: 'assign',
       task: {
@@ -82,9 +83,13 @@ function assign() {
         responsible_user_id: user.value,
         required: required.value,
         archived: false,
-        due_at: changedTime(due.value, null),
+        due_at: dueAt,
       },
     })
+    title.value = ''
+    user.value = ''
+    required.value = false
+    due.value = ''
   } catch {
     invalid.value = 'Bitte die Fälligkeit prüfen.'
   }

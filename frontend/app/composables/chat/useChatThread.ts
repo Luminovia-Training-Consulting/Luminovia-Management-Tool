@@ -20,7 +20,7 @@ import {
   type ChatMessage,
   type ChatRoom,
 } from '~/lib/chat-history'
-import { messageCommand, type ChatTool } from '~/lib/chat-management'
+import { messageCommand, topicPins, type ChatTool, type TopicPins } from '~/lib/chat-management'
 import { executeChat, readConversation } from '~/lib/chat-portal'
 import { watchChat } from '~/lib/chat-realtime'
 import { downloadDocument } from '~/lib/document-download'
@@ -31,6 +31,7 @@ export interface ChatInlineActions {
   react: (messageId: string, emoji: string) => void
   remove: (messageId: string, mode: 'remove' | 'hide') => void
   sendSticker: (stickerId: string) => void
+  pinnedMessages: Readonly<Ref<TopicPins>>
 }
 
 export const chatInlineActionsKey: InjectionKey<ChatInlineActions> = Symbol('luminovia-chat-inline-actions')
@@ -57,6 +58,7 @@ export function useChatThread(opts: ChatThreadOptions) {
   const { authenticated, session } = usePortalAuth()
 
   const messages = shallowRef<ChatMessage[]>([])
+  const pinnedMessages = shallowRef<TopicPins>([])
   const loading = ref(false)
   const failure = ref<ChatError>()
   const more = ref(false)
@@ -76,7 +78,13 @@ export function useChatThread(opts: ChatThreadOptions) {
   let uploadAttempt: { file: File; id: string } | undefined
   let pending: AbortController | undefined
   let history: AbortController | undefined
+  let pinsCtrl: AbortController | undefined
+  const reactionCtrls = new Set<AbortController>()
 
+  function abortReactions() {
+    for (const ctrl of reactionCtrls) ctrl.abort()
+    reactionCtrls.clear()
+  }
   function options(id: string) {
     opened.value = id
     tool.value = 'message'
@@ -99,7 +107,10 @@ export function useChatThread(opts: ChatThreadOptions) {
   }
   function clearHistory() {
     history?.abort()
+    pinsCtrl?.abort()
+    abortReactions()
     messages.value = []
+    pinnedMessages.value = []
     more.value = false
     loading.value = false
     failure.value = undefined
@@ -107,6 +118,7 @@ export function useChatThread(opts: ChatThreadOptions) {
   function resetActions() {
     tool.value = undefined
     pending?.abort()
+    abortReactions()
     attachment.value = uploadAttempt = retryFile.value = undefined
     action.value = undefined
     replyId.value = retry = undefined
@@ -114,8 +126,33 @@ export function useChatThread(opts: ChatThreadOptions) {
     notice.value = draft.value = ''
   }
 
+  function applyReactionLocally(messageId: string, emoji: string, add: boolean) {
+    messages.value = messages.value.map((item) => {
+      if (item.id !== messageId) return item
+      const existing = item.reactions.find((r) => r.emoji === emoji)
+      if (!add) {
+        return {
+          ...item,
+          reactions: item.reactions
+            .map((r) => (r.emoji === emoji ? { ...r, count: Math.max(0, r.count - 1), mine: false } : r))
+            .filter((r) => r.count > 0),
+        }
+      }
+      if (existing) {
+        return {
+          ...item,
+          reactions: item.reactions.map((r) =>
+            r.emoji === emoji ? { ...r, count: r.count + (r.mine ? 0 : 1), mine: true } : r,
+          ),
+        }
+      }
+      return { ...item, reactions: [...item.reactions, { emoji, count: 1, mine: true }] }
+    })
+  }
+
   async function react(messageId: string, emoji: string) {
     const room = opts.room.value
+    const roomId = room.id
     const owner = session.value
     if (!client || !owner || !authenticated.value || loading.value || failure.value) return
     if (opts.anchor.value !== undefined) return
@@ -127,39 +164,52 @@ export function useChatThread(opts: ChatThreadOptions) {
     } catch {
       return
     }
-    const previous = messages.value
     const wasMine = target.reactions.some((r) => r.emoji === emoji && r.mine)
-    messages.value = messages.value.map((item) => {
-      if (item.id !== messageId) return item
-      const existing = item.reactions.find((r) => r.emoji === emoji)
-      if (wasMine) {
-        return {
-          ...item,
-          reactions: item.reactions
-            .map((r) => (r.emoji === emoji ? { ...r, count: r.count - 1, mine: false } : r))
-            .filter((r) => r.count > 0),
-        }
-      }
-      if (existing) {
-        return {
-          ...item,
-          reactions: item.reactions.map((r) =>
-            r.emoji === emoji ? { ...r, count: r.count + 1, mine: true } : r,
-          ),
-        }
-      }
-      return { ...item, reactions: [...item.reactions, { emoji, count: 1, mine: true }] }
-    })
+    applyReactionLocally(messageId, emoji, !wasMine)
     const ctrl = new AbortController()
+    reactionCtrls.add(ctrl)
     try {
       await sessionRequest(client, owner, cmd.name, cmd.args, ctrl.signal)
-      opts.onRefresh()
+      if (!ctrl.signal.aborted && opts.room.value.id === roomId) opts.onRefresh()
     } catch (error) {
-      messages.value = previous
-      notice.value =
-        chatError(error) === 'denied'
-          ? 'Keine Berechtigung für diese Reaktion.'
-          : 'Reaktion nicht gespeichert. Bitte erneut versuchen.'
+      if (!ctrl.signal.aborted && opts.room.value.id === roomId && session.value?.user.id === owner.user.id) {
+        applyReactionLocally(messageId, emoji, wasMine)
+        notice.value =
+          chatError(error) === 'denied'
+            ? 'Keine Berechtigung für diese Reaktion.'
+            : 'Reaktion nicht gespeichert. Bitte erneut versuchen.'
+      }
+    } finally {
+      reactionCtrls.delete(ctrl)
+    }
+  }
+
+  async function loadPins() {
+    const room = opts.room.value
+    const owner = session.value
+    pinsCtrl?.abort()
+    if (!client || !owner || !authenticated.value || room.kind !== 'topic') {
+      pinnedMessages.value = []
+      return
+    }
+    const ctrl = new AbortController()
+    pinsCtrl = ctrl
+    const roomId = room.id
+    try {
+      const raw = await sessionRequest(
+        client,
+        owner,
+        'chat_topic_pinned_messages',
+        { p_room_id: roomId },
+        ctrl.signal,
+      )
+      if (!ctrl.signal.aborted && opts.room.value.id === roomId) {
+        pinnedMessages.value = topicPins.parse(raw)
+      }
+    } catch {
+      if (!ctrl.signal.aborted && opts.room.value.id === roomId) {
+        pinnedMessages.value = []
+      }
     }
   }
 
@@ -246,6 +296,7 @@ export function useChatThread(opts: ChatThreadOptions) {
     react: (messageId, emoji) => void react(messageId, emoji),
     remove: (messageId, mode) => void remove(messageId, mode),
     sendSticker: (stickerId) => void sendSticker(stickerId),
+    pinnedMessages,
   })
 
   async function act(type: ChatAction, messageId?: string, file?: File) {
@@ -398,10 +449,14 @@ export function useChatThread(opts: ChatThreadOptions) {
     () => {
       clearHistory()
       void loadHistory()
+      void loadPins()
     },
     { immediate: true, flush: 'sync' },
   )
-  watch(opts.refreshVersion, () => void loadHistory())
+  watch(opts.refreshVersion, () => {
+    void loadHistory()
+    void loadPins()
+  })
   watch(
     [opts.actor, () => opts.room.value.id],
     ([user, roomId], _, cleanup) => {
@@ -426,6 +481,7 @@ export function useChatThread(opts: ChatThreadOptions) {
   onScopeDispose(() => {
     resetActions()
     history?.abort()
+    pinsCtrl?.abort()
     opts.onBusy(false)
   })
 

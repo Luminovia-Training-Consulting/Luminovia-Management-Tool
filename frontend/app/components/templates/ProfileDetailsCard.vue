@@ -112,7 +112,7 @@ async function save() {
 }
 
 watch(
-  () => props.ctx.session.access_token,
+  () => props.ctx.session.user.id,
   () => void load(),
   { immediate: true, flush: 'sync' },
 )

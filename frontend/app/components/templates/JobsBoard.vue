@@ -59,6 +59,7 @@ import {
   type ReplacementRequestInput,
 } from '~/lib/job-replacements'
 import { jobCustomer, jobMode, jobStatus, jobTime } from '~/lib/jobs'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import { hasJobStaffRole } from '../../../shared/auth/internal-capabilities'
 
@@ -256,7 +257,7 @@ watch(
     isCompanyViewer,
     () => detail.value?.id,
     () => detail.value?.customer_name,
-    () => authSession.value?.access_token,
+    () => authSession.value?.user.id,
   ],
   async ([company, jobId, customerName]) => {
     companyAbort?.abort()
@@ -326,8 +327,16 @@ function resetJobFiles() {
   uploadKey = ''
 }
 
-watch([() => detail.value?.id, () => authSession.value?.access_token], resetJobFiles)
+watch([() => detail.value?.id, () => authSession.value?.user.id], resetJobFiles)
 onScopeDispose(resetJobFiles)
+
+function onJobDeleted() {
+  deletionOpen.value = false
+  invalidateQueryCache('agenda')
+  invalidateQueryCache('course-')
+  select()
+  void load()
+}
 
 async function loadJobFiles(jobId: string) {
   if (!portal || !authSession.value) return
@@ -627,9 +636,9 @@ watch(inspectorOpen, (open, wasOpen) => {
                 :ctx="deletionCtx"
                 kind="job"
                 :target-id="detail.id"
-                :target-label="jobCustomer(detail) || 'Auftrag'"
+                :target-label="detail.title || 'Auftrag'"
                 @update:open="deletionOpen = $event"
-                @deleted="((deletionOpen = false), reload())"
+                @deleted="onJobDeleted"
               />
             </template>
             <template v-if="!detail.dispatch_only">

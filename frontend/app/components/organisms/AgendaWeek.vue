@@ -43,7 +43,16 @@ const columns = computed(() =>
           column.key + ' · ' + column.items.length + (column.items.length === 1 ? ' Termin' : ' Termine')
         "
       >
-        <header class="grid justify-items-center gap-0.5 pb-1">
+        <NuxtLink
+          :to="{ path: '/calendar', query: { day: column.key, view: 'week' } }"
+          class="grid justify-items-center gap-1 rounded-lg pb-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:pointer-events-none"
+          :aria-label="
+            column.key +
+            ' fokussieren · ' +
+            column.items.length +
+            (column.items.length === 1 ? ' Termin' : ' Termine')
+          "
+        >
           <span
             class="text-[0.7rem] font-semibold tracking-wider uppercase"
             :class="column.weekend ? 'text-calendar-peach' : 'text-muted-foreground'"
@@ -54,19 +63,19 @@ const columns = computed(() =>
             :class="column.key === today ? 'bg-primary text-primary-foreground shadow-sm' : 'text-foreground'"
             >{{ column.number }}</span
           >
-        </header>
-        <span
-          v-if="column.items.length"
-          class="flex flex-wrap justify-center gap-0.5 md:hidden"
-          aria-hidden="true"
-        >
           <span
-            v-for="entry in column.items.slice(0, 4)"
-            :key="entry.item.id"
-            class="size-1.5 rounded-full"
-            :class="entry.tone.dot"
-          />
-        </span>
+            v-if="column.items.length"
+            class="flex flex-wrap justify-center gap-0.5 md:hidden"
+            aria-hidden="true"
+          >
+            <span
+              v-for="entry in column.items.slice(0, 4)"
+              :key="entry.item.id"
+              class="size-1.5 rounded-full"
+              :class="entry.tone.dot"
+            />
+          </span>
+        </NuxtLink>
         <Button
           v-for="entry in column.items"
           :key="(entry.item.job ? 'job-' : '') + entry.item.id"

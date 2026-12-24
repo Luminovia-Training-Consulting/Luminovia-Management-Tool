@@ -32,6 +32,9 @@ vi.mock('~/components/templates/AdminAccess.vue', async () => {
 vi.mock('~/components/templates/CompanyRoster.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
+    __esModule: true,
+    __isTeleport: false,
+    __isKeepAlive: false,
     default: defineComponent({
       name: 'CompanyRoster',
       props: {
@@ -309,6 +312,8 @@ describe('AdminLecturerBlocks template', () => {
       'organisation_directory',
       expect.objectContaining({ p_lookup: 'companies', active: true }),
     )
+    await vi.dynamicImportSettled()
+    await flushPromises()
     const roster = wrapper.get('[data-testid="roster-stub"]')
     expect(roster.attributes('data-company')).toBe('Alpha GmbH')
     expect(roster.attributes('data-auto')).toBe('true')

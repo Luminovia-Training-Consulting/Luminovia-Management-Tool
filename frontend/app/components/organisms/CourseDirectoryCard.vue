@@ -4,7 +4,10 @@ import {
   Archive,
   CheckSquare,
   ChevronDown,
+  Copy,
   Download,
+  Eye,
+  EyeOff,
   RefreshCw,
   SlidersHorizontal,
   Trash2,
@@ -57,6 +60,8 @@ const props = defineProps<{
   canBulkRestore?: boolean
   selectedActiveCount?: number
   selectedArchivedCount?: number
+  selectedPublishableCount?: number
+  selectedUnpublishableCount?: number
 }>()
 
 const search = defineModel<string>('search', { required: true })
@@ -245,9 +250,13 @@ function sessionBounds(entry: CourseEntry): { start: string; end: string } {
   }
 }
 
-function exportCoursesCsv() {
+function exportCoursesCsv(selectedOnly = false) {
   const now = Date.now()
-  const rows = props.filtered.map((entry) => {
+  const source =
+    selectedOnly && props.selectedIds?.size
+      ? props.filtered.filter((entry) => props.selectedIds!.has(entry.row.id))
+      : props.filtered
+  const rows = source.map((entry) => {
     const { start, end } = sessionBounds(entry)
     const location = entry.row.venue?.trim() || (entry.row.delivery_type === 'online' ? 'Online' : '')
     return [
@@ -262,7 +271,7 @@ function exportCoursesCsv() {
     ]
   })
   downloadCsv(
-    'luminovia-kurse.csv',
+    selectedOnly ? 'luminovia-kurse-auswahl.csv' : 'luminovia-kurse.csv',
     ['Titel', 'Unternehmen', 'Dozenten', 'Status', 'Angebotsstatus', 'Start', 'Ende', 'Ort'],
     rows,
   )
@@ -285,7 +294,12 @@ const emit = defineEmits<{
   selectAllVisible: []
   clearSelection: []
   requestBulkArchive: [mode: 'archive' | 'restore']
+  requestBulkPublish: [publish: boolean]
+  requestBulkDuplicate: []
   requestBulkDeletePreview: []
+  quickDuplicate: [id: string]
+  quickPublish: [id: string, publish: boolean]
+  quickArchive: [id: string, archive: boolean]
 }>()
 </script>
 
@@ -323,7 +337,7 @@ const emit = defineEmits<{
           shape="pill"
           class="shrink-0"
           :disabled="!filtered.length"
-          @click="exportCoursesCsv"
+          @click="exportCoursesCsv(false)"
         >
           <Download aria-hidden="true" />
           CSV-Export
@@ -349,9 +363,14 @@ const emit = defineEmits<{
       aria-label="Mehrfachauswahl-Aktionen"
       class="sticky top-18 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-card/95 px-4 py-3 shadow-md backdrop-blur-sm"
     >
-      <span class="text-sm font-semibold tabular-nums">
-        {{ selectedCount }} {{ selectedCount === 1 ? 'Kurs' : 'Kurse' }} ausgewählt
-      </span>
+      <div class="grid gap-0.5">
+        <span class="text-sm font-semibold tabular-nums">
+          {{ selectedCount }} {{ selectedCount === 1 ? 'Kurs' : 'Kurse' }} ausgewählt
+        </span>
+        <span v-if="selectedCount > 10" class="text-xs text-muted-foreground">
+          Endgültiges Löschen ist auf maximal 10 Kurse pro Vorgang begrenzt.
+        </span>
+      </div>
       <div class="flex flex-wrap items-center gap-2">
         <Button
           variant="outline"
@@ -361,6 +380,46 @@ const emit = defineEmits<{
           @click="emit('selectAllVisible')"
         >
           Alle auswählen
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="bulkBusy || !selectedCount"
+          @click="exportCoursesCsv(true)"
+        >
+          <Download aria-hidden="true" />
+          Auswahl CSV ({{ selectedCount }})
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="bulkBusy || !selectedPublishableCount"
+          @click="emit('requestBulkPublish', true)"
+        >
+          <Eye aria-hidden="true" />
+          Veröffentlichen ({{ selectedPublishableCount ?? 0 }})
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="bulkBusy || !selectedUnpublishableCount"
+          @click="emit('requestBulkPublish', false)"
+        >
+          <EyeOff aria-hidden="true" />
+          Auf Entwurf ({{ selectedUnpublishableCount ?? 0 }})
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="bulkBusy || !selectedCount"
+          @click="emit('requestBulkDuplicate')"
+        >
+          <Copy aria-hidden="true" />
+          Duplizieren ({{ selectedCount }})
         </Button>
         <Button
           variant="outline"
@@ -388,10 +447,11 @@ const emit = defineEmits<{
           shape="pill"
           class="text-danger hover:border-danger/60 hover:bg-danger/10"
           :disabled="bulkBusy || selectedCount === 0 || selectedCount > 10"
+          :title="selectedCount > 10 ? 'Maximal 10 Kurse gleichzeitig endgültig löschen' : undefined"
           @click="emit('requestBulkDeletePreview')"
         >
           <Trash2 aria-hidden="true" />
-          Endgültig löschen ({{ selectedCount }})
+          Endgültig löschen ({{ selectedCount > 10 ? 'max. 10' : selectedCount }})
         </Button>
         <Button
           variant="ghost"
@@ -591,6 +651,9 @@ const emit = defineEmits<{
               :busy="bulkBusy"
               @toggle-select="(id, shift) => emit('toggleSelect', id, shift)"
               @select="selectionMode ? emit('toggleSelect', $event, false) : emit('select', $event)"
+              @duplicate="emit('quickDuplicate', $event)"
+              @toggle-publish="(id, publish) => emit('quickPublish', id, publish)"
+              @toggle-archive="(id, archive) => emit('quickArchive', id, archive)"
             />
           </li>
         </ul>

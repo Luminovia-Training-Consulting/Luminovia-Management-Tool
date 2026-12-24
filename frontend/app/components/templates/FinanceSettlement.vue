@@ -2,7 +2,7 @@
 import { useRuntimeConfig } from '#app'
 import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import FinanceSettlementJournalForm from '~/components/organisms/FinanceSettlementJournalForm.vue'
 import FinanceSettlementSummary from '~/components/organisms/FinanceSettlementSummary.vue'
 const FinanceRegister = defineAsyncComponent(() => import('~/components/templates/FinanceRegister.vue'))
@@ -177,10 +177,11 @@ onMounted(() => load())
 </script>
 
 <template>
-  <PanelDrawer
+  <Dialog
     open
     :title="invoice ? 'Abrechnung · ' + invoice.number : 'Neue Kundenrechnung'"
-    @update:open="close"
+    class="max-h-[min(92dvh,56rem)] w-[min(56rem,calc(100%-2rem))]"
+    @update:open="!$event && close()"
   >
     <FinanceRegister
       v-if="manager && register"
@@ -219,5 +220,5 @@ onMounted(() => load())
         @submit="submit"
       />
     </div>
-  </PanelDrawer>
+  </Dialog>
 </template>

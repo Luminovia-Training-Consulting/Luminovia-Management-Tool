@@ -1,37 +1,149 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useCourseQuery } from '~/composables/useCourseQuery'
-import { readProfileRoles } from '~/lib/profile'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { lmsAvailable } from '~/lib/course-workspace'
 import { lessonPage, allowedScopes, type LessonCursor, type LessonLogScope } from '~/lib/course-log'
-import { states } from '~/lib/session-delivery'
+import { deliveryPageSchema, recordEvidence, states, type DeliverySession } from '~/lib/session-delivery'
 import { csvText } from '~/lib/finance-csv'
 import { saveBlob } from '~/lib/document-download'
-import { deliveryPageSchema } from '~/lib/session-delivery'
 import { courseTime } from '~/lib/course-library'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Select from '~/components/ui/Select.vue'
 const props = defineProps<{ evidence: boolean; run?: string }>()
-const { permissions } = usePortalAuth()
+const client = usePortal()
+const { session, permissions } = usePortalAuth()
+const { roles, loaded: rolesLoaded, error: rolesError, retry: retryRoles } = useSessionRoles()
 const labels = { management: 'Verwaltung', own: 'Mein Unterricht', customer: 'Firma' }
 const filter = shallowRef<{ scope?: LessonLogScope; cursors: LessonCursor[] }>({ cursors: [] })
+const search = ref('')
+const statusFilter = ref('all')
+const bulkMode = ref(false)
+const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+const bulkBusy = ref(false)
+const bulkNotice = ref('')
+const bulkError = ref('')
+let bulkController: AbortController | undefined
+onScopeDispose(() => bulkController?.abort())
+
 const { value, status, reload, transfer, transferError, busy } = useCourseQuery(
-  () => JSON.stringify(filter.value),
+  () => (rolesLoaded.value ? JSON.stringify([filter.value, props.evidence, props.run ?? '']) : ''),
   async (ctx) => {
     if (!props.evidence && !(await lmsAvailable(ctx))) return null
-    const roles = await readProfileRoles(ctx.client, ctx.session, ctx.signal)
-    const scopes = allowedScopes(roles, permissions.value, props.evidence)
+    const scopes = allowedScopes(roles.value, permissions.value, props.evidence)
     const scope = filter.value.scope ?? scopes[0]
     if (!scope || !scopes.includes(scope)) throw new Error('denied')
     const page = await lessonPage(ctx, props.evidence, scope, filter.value.cursors.at(-1), props.run)
     return { scopes, scope, ...page }
   },
 )
+
+watch(
+  () => [props.evidence, props.run, filter.value.scope],
+  () => {
+    bulkMode.value = false
+    selectedIds.value = new Set()
+    bulkNotice.value = ''
+    bulkError.value = ''
+    statusFilter.value = 'all'
+  },
+)
+
+watch(bulkMode, (enabled) => {
+  if (!enabled) selectedIds.value = new Set()
+})
+
+const filteredItems = computed(() => {
+  const items = value.value?.items ?? []
+  const needle = search.value.trim().toLocaleLowerCase('de')
+  return items.filter((row) => {
+    if (props.evidence && 'status' in row) {
+      if (statusFilter.value !== 'all' && row.status !== statusFilter.value) return false
+    } else if (!props.evidence && 'signed' in row) {
+      if (statusFilter.value === 'signed' && !row.signed) return false
+      if (statusFilter.value === 'open' && row.signed) return false
+    }
+    if (!needle) return true
+    return [row.title, row.lecturer_name, 'signed' in row ? (row.signed?.topic ?? '') : ''].some((text) =>
+      text.toLocaleLowerCase('de').includes(needle),
+    )
+  })
+})
+
+function isConfirmableEvidence(row: (typeof filteredItems.value)[number]): row is DeliverySession {
+  return props.evidence && 'can_review' in row && row.can_review && row.status === 'submitted'
+}
+const confirmableItems = computed(() => filteredItems.value.filter(isConfirmableEvidence))
+const selectedConfirmableItems = computed(() =>
+  confirmableItems.value.filter((item) => selectedIds.value.has(item.session_id)),
+)
+
+function toggleSelect(sessionId: string) {
+  const next = new Set(selectedIds.value)
+  if (next.has(sessionId)) next.delete(sessionId)
+  else next.add(sessionId)
+  selectedIds.value = next
+}
+function selectAllConfirmable() {
+  selectedIds.value = new Set(confirmableItems.value.map((item) => item.session_id))
+}
+async function bulkConfirmEvidence() {
+  const targets = selectedConfirmableItems.value
+  const actor = session.value
+  if (!client || !actor || bulkBusy.value || !targets.length) return
+  bulkController?.abort()
+  const controller = new AbortController()
+  bulkController = controller
+  bulkBusy.value = true
+  bulkNotice.value = ''
+  bulkError.value = ''
+  let ok = 0
+  let failed = 0
+  try {
+    for (const item of targets) {
+      if (controller.signal.aborted) return
+      try {
+        await recordEvidence({ client, session: actor, signal: controller.signal }, item, {
+          kind: 'confirm',
+          note: '',
+        })
+        ok++
+      } catch {
+        if (controller.signal.aborted) return
+        failed++
+      }
+    }
+    if (controller.signal.aborted) return
+    selectedIds.value = new Set()
+    if (failed === 0) {
+      bulkNotice.value = `${ok} ${ok === 1 ? 'Nachweis' : 'Nachweise'} bestätigt.`
+      bulkMode.value = false
+    } else {
+      bulkError.value = `${ok} bestätigt, ${failed} fehlgeschlagen.`
+    }
+    if (ok > 0) {
+      invalidateQueryCache('cq:')
+      invalidateQueryCache('course-')
+      reload()
+    }
+  } finally {
+    if (bulkController === controller) {
+      bulkController = undefined
+      bulkBusy.value = false
+    }
+  }
+}
+
 function statusBadgeVariant(row: { status?: string; signed?: unknown }) {
   if ('status' in row && row.status) {
     if (row.status === 'confirmed') return 'success'
@@ -43,46 +155,81 @@ function statusBadgeVariant(row: { status?: string; signed?: unknown }) {
 }
 function exportPage() {
   void transfer(async (ctx, current) => {
-    if (!current || !props.evidence) return
-    const data = deliveryPageSchema.parse(
-      await lessonPage(ctx, true, current.scope, filter.value.cursors.at(-1)),
-    )
+    if (!current) return
+    if (props.evidence) {
+      const data = deliveryPageSchema.parse(
+        await lessonPage(ctx, true, current.scope, filter.value.cursors.at(-1), props.run),
+      )
+      const rows = [
+        [
+          'Kurs',
+          'Lehrkraft',
+          'Geplanter Beginn',
+          'Geplantes Ende',
+          'Geplante Zeitzone',
+          'Geplante Minuten',
+          'Beginn',
+          'Ende',
+          'Zeitzone',
+          'Minuten',
+          'Ergebnis',
+          'Status',
+          'Version',
+        ],
+        ...data.items.map((item) => [
+          item.title,
+          item.lecturer_name,
+          item.scheduled_start,
+          item.scheduled_end,
+          item.time_zone,
+          item.scheduled_minutes,
+          item.submission?.actual_start,
+          item.submission?.actual_end,
+          item.submission?.time_zone,
+          item.submission ? item.actual_minutes : null,
+          item.submission?.outcome,
+          item.status,
+          item.submission?.revision,
+        ]),
+      ]
+      ctx.signal.throwIfAborted()
+      saveBlob(
+        new Blob([csvText(rows)], { type: 'text/csv;charset=utf-8' }),
+        'leistungsnachweise-' + current.scope + '.csv',
+      )
+      return
+    }
     const rows = [
       [
         'Kurs',
         'Lehrkraft',
         'Geplanter Beginn',
         'Geplantes Ende',
-        'Geplante Zeitzone',
-        'Geplante Minuten',
-        'Beginn',
-        'Ende',
         'Zeitzone',
-        'Minuten',
-        'Ergebnis',
         'Status',
+        'Thema',
         'Version',
+        'Termin-ID',
       ],
-      ...data.items.map((item) => [
-        item.title,
-        item.lecturer_name,
-        item.scheduled_start,
-        item.scheduled_end,
-        item.time_zone,
-        item.scheduled_minutes,
-        item.submission?.actual_start,
-        item.submission?.actual_end,
-        item.submission?.time_zone,
-        item.submission ? item.actual_minutes : null,
-        item.submission?.outcome,
-        item.status,
-        item.submission?.revision,
-      ]),
+      ...filteredItems.value.map((item) => {
+        const signed = 'signed' in item ? item.signed : null
+        return [
+          item.title,
+          item.lecturer_name,
+          item.scheduled_start,
+          item.scheduled_end,
+          item.time_zone,
+          signed ? 'Signiert' : 'Offen',
+          signed?.topic ?? '',
+          signed?.revision ?? '',
+          item.session_id,
+        ]
+      }),
     ]
     ctx.signal.throwIfAborted()
     saveBlob(
       new Blob([csvText(rows)], { type: 'text/csv;charset=utf-8' }),
-      'leistungsnachweise-' + current.scope + '.csv',
+      'klassenbuch-' + current.scope + '.csv',
     )
   })
 }
@@ -99,50 +246,122 @@ function page(next: boolean) {
 }
 </script>
 <template>
-  <AsyncState v-if="value === undefined" :state="status" @retry="reload" />
+  <AsyncState v-if="rolesError" :state="rolesError" @retry="retryRoles" />
+  <AsyncState v-else-if="!rolesLoaded || value === undefined" :state="status" @retry="reload" />
   <AsyncState v-else-if="!value" state="empty" message="Das Klassenbuch erfordert ein aktives LMS." />
   <template v-else>
-    <div
-      v-if="value.scopes.length > 1"
-      class="inline-flex max-w-full flex-wrap items-center gap-1.5 justify-self-start rounded-2xl border border-hairline/80 bg-surface-muted/50 p-1.5"
-    >
-      <Button
-        v-for="scope in value.scopes"
-        :key="scope"
-        shape="pill"
-        size="sm"
-        :variant="scope === value.scope ? 'default' : 'ghost'"
-        :aria-pressed="scope === value.scope"
-        @click="filter = { scope, cursors: [] }"
-        >{{ labels[scope] }}</Button
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div
+        v-if="value.scopes.length > 1"
+        class="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border border-hairline/80 bg-surface-muted/50 p-1.5"
       >
+        <Button
+          v-for="scope in value.scopes"
+          :key="scope"
+          shape="pill"
+          size="sm"
+          :variant="scope === value.scope ? 'default' : 'ghost'"
+          :aria-pressed="scope === value.scope"
+          @click="filter = { scope, cursors: [] }"
+          >{{ labels[scope] }}</Button
+        >
+      </div>
+      <Button
+        v-if="confirmableItems.length"
+        type="button"
+        :variant="bulkMode ? 'brand' : 'outline'"
+        size="sm"
+        shape="pill"
+        :disabled="bulkBusy"
+        :aria-pressed="bulkMode"
+        @click="bulkMode = !bulkMode"
+      >
+        Mehrfachauswahl
+      </Button>
     </div>
-    <AsyncState v-if="!value.items.length" state="empty" />
+    <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <SearchField v-model="search" label="Einträge durchsuchen" placeholder="Kurs oder Lehrkraft suchen" />
+      <Select v-model="statusFilter" aria-label="Status filtern">
+        <option value="all">Alle Status</option>
+        <template v-if="evidence">
+          <option v-for="(label, key) in states" :key="key" :value="key">{{ label }}</option>
+        </template>
+        <template v-else>
+          <option value="signed">Signiert</option>
+          <option value="open">Offen</option>
+        </template>
+      </Select>
+    </div>
+    <Alert v-if="bulkNotice" tone="success">{{ bulkNotice }}</Alert>
+    <Alert v-if="bulkError" tone="warning">{{ bulkError }}</Alert>
+    <div
+      v-if="bulkMode && confirmableItems.length"
+      role="region"
+      aria-label="Mehrfachauswahl für Leistungsnachweise"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-surface-muted/40 px-3 py-2 text-sm"
+    >
+      <span class="font-semibold tabular-nums">{{ selectedConfirmableItems.length }} ausgewählt</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="selectAllConfirmable">
+          Alle auswählen
+        </Button>
+        <Button
+          size="sm"
+          shape="pill"
+          :disabled="bulkBusy || !selectedConfirmableItems.length"
+          @click="bulkConfirmEvidence"
+        >
+          {{ bulkBusy ? 'Wird bestätigt …' : `Bestätigen (${selectedConfirmableItems.length})` }}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          shape="pill"
+          :disabled="bulkBusy || !selectedIds.size"
+          @click="selectedIds = new Set()"
+        >
+          Auswahl leeren
+        </Button>
+      </div>
+    </div>
+    <AsyncState v-if="!filteredItems.length" state="empty" />
     <Card
       v-else
       :accent="evidence ? 'mint' : 'peach'"
       class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0"
     >
-      <NuxtLink
-        v-for="row in value.items"
+      <div
+        v-for="row in filteredItems"
         :key="row.session_id"
-        :to="{ path: '/delivery', query: evidence ? { session: row.session_id } : { log: row.session_id } }"
-        class="list-row-virtual flex flex-wrap items-center justify-between gap-2 px-5 py-4 text-sm transition-colors hover:bg-surface-muted/60 hover:text-primary"
+        class="list-row-virtual flex items-center gap-3 px-5 py-4 text-sm transition-colors hover:bg-surface-muted/60"
       >
-        <div class="min-w-0 wrap-anywhere">
-          <h3 class="font-semibold">{{ row.title }}</h3>
-          <p class="text-muted-foreground tabular-nums">
-            {{ row.lecturer_name }} · {{ courseTime(row.scheduled_start, row.time_zone) }} ·
-            {{ row.time_zone }}
-          </p>
-        </div>
-        <Badge :variant="statusBadgeVariant(row)">{{
-          'status' in row ? states[row.status] : row.signed ? 'Signiert' : 'Offen'
-        }}</Badge>
-      </NuxtLink></Card
-    >
+        <Checkbox
+          v-if="bulkMode && isConfirmableEvidence(row)"
+          :model-value="selectedIds.has(row.session_id)"
+          :disabled="bulkBusy"
+          :aria-label="`${row.title} auswählen`"
+          class="min-h-6 shrink-0 gap-0"
+          @update:model-value="toggleSelect(row.session_id)"
+        />
+        <NuxtLink
+          :to="{ path: '/delivery', query: evidence ? { session: row.session_id } : { log: row.session_id } }"
+          class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 hover:text-primary"
+        >
+          <div class="min-w-0 wrap-anywhere">
+            <h3 class="font-semibold">{{ row.title }}</h3>
+            <p class="text-muted-foreground tabular-nums">
+              {{ row.lecturer_name }} · {{ courseTime(row.scheduled_start, row.time_zone) }} ·
+              {{ row.time_zone }}
+            </p>
+          </div>
+          <Badge :variant="statusBadgeVariant(row)">{{
+            'status' in row ? states[row.status] : row.signed ? 'Signiert' : 'Offen'
+          }}</Badge>
+        </NuxtLink>
+      </div>
+    </Card>
     <ExportButton
-      v-if="evidence && value.items.length"
+      v-if="filteredItems.length"
       format="csv"
       class="justify-self-start rounded-full"
       :disabled="busy"

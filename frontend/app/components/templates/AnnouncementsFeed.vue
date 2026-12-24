@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
-import { Bell } from 'lucide-vue-next'
-import { ref, shallowRef, watch } from 'vue'
+import { Bell, CheckCheck } from 'lucide-vue-next'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -14,6 +14,7 @@ import {
   acknowledge,
   noticeRevision,
   notices,
+  visible,
   type Announcement,
   type AnnouncementCursor,
 } from '~/lib/announcements'
@@ -26,10 +27,22 @@ const cursors = shallowRef<AnnouncementCursor[]>([])
 const next = shallowRef<AnnouncementCursor | null>(null)
 const search = ref('')
 const filter = ref('')
+const onlyUnacknowledged = ref(false)
 const error = ref('')
 const busy = ref(false)
 const state = ref<'denied' | 'loading' | 'unavailable'>('loading')
 let run = 0
+
+const activeRows = computed(() => {
+  const list = rows.value ?? []
+  const now = Date.now()
+  const deepLinkId = typeof route.query.revision === 'string' ? route.query.revision : undefined
+  return list.filter(
+    (item) =>
+      (item.id === deepLinkId || visible(item, now)) && (!onlyUnacknowledged.value || !item.acknowledged_at),
+  )
+})
+const unacknowledgedRows = computed(() => activeRows.value.filter((item) => !item.acknowledged_at))
 
 async function load() {
   const rpc = request.value
@@ -98,6 +111,40 @@ async function confirm(item: Announcement) {
     if (run === id) busy.value = false
   }
 }
+
+async function confirmAll() {
+  const rpc = request.value
+  const targets = [...unacknowledgedRows.value]
+  if (!rpc || busy.value || !targets.length) return
+  const id = run
+  busy.value = true
+  error.value = ''
+  const receipts = new Map<string, string>()
+  let failures = 0
+  try {
+    for (const item of targets) {
+      if (request.value !== rpc || run !== id) break
+      try {
+        receipts.set(item.id, await acknowledge(rpc, item))
+      } catch (reason) {
+        if (failed(reason)) return
+        failures++
+      }
+    }
+    if (request.value === rpc && run === id && receipts.size) {
+      revision.value++
+      rows.value = rows.value?.map((row) => {
+        const receipt = receipts.get(row.id)
+        return receipt ? { ...row, acknowledged_at: receipt } : row
+      })
+    }
+    if (run === id && failures) {
+      error.value = `${failures} Ankündigung(en) konnten nicht bestätigt werden.`
+    }
+  } finally {
+    if (run === id) busy.value = false
+  }
+}
 </script>
 
 <template>
@@ -126,13 +173,38 @@ async function confirm(item: Announcement) {
         maxlength="160"
       />
       <Button type="submit" shape="pill" :disabled="busy">Suchen</Button>
+      <Button
+        type="button"
+        shape="pill"
+        :variant="onlyUnacknowledged ? 'secondary' : 'outline'"
+        :aria-pressed="onlyUnacknowledged"
+        @click="onlyUnacknowledged = !onlyUnacknowledged"
+        >Nur unbestätigte</Button
+      >
+      <Button
+        v-if="unacknowledgedRows.length"
+        type="button"
+        variant="tinted"
+        shape="pill"
+        :disabled="busy"
+        @click="confirmAll"
+        ><CheckCheck aria-hidden="true" />Alle bestätigen ({{ unacknowledgedRows.length }})</Button
+      >
     </form>
     <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     <AsyncState v-if="!rows" :state="state" @retry="retry++" />
     <template v-else>
-      <AsyncState v-if="!rows.length" state="empty" />
+      <AsyncState
+        v-if="!activeRows.length"
+        state="empty"
+        :message="
+          onlyUnacknowledged
+            ? 'Keine unbestätigten Ankündigungen auf dieser Seite.'
+            : 'Keine aktuellen Ankündigungen vorhanden.'
+        "
+      />
       <AnnouncementCard
-        v-for="item in rows"
+        v-for="item in activeRows"
         :key="item.id"
         :item="item"
         :busy="busy"

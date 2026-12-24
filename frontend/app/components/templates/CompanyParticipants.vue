@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
+import { Download } from 'lucide-vue-next'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useInstallation } from '~/composables/useInstallation'
 import type { ActiveCompany, CompanyContext } from '~/lib/company-directory'
 import {
@@ -16,6 +17,7 @@ import {
   type ManagedParticipant,
   type ParticipantClassOption,
 } from '~/lib/company-participants'
+import { downloadCsv } from '~/lib/csv-export'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -72,10 +74,33 @@ const visible = computed(() => {
   )
 })
 
+watch(search, () => {
+  const visibleIds = new Set(visible.value.map((row) => row.user_id))
+  const pruned = selectedIds.value.filter((id) => visibleIds.has(id))
+  if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
+})
+
 const selectedParticipants = computed(() => {
   const idSet = new Set(selectedIds.value)
   return (rows.value ?? []).filter((row) => idSet.has(row.user_id))
 })
+
+function exportParticipantsCsv() {
+  const targets = selectedParticipants.value.length ? selectedParticipants.value : visible.value
+  if (!targets.length) return
+  downloadCsv(
+    `luminovia-teilnehmende-${props.company.id.slice(0, 8)}.csv`,
+    ['Name', 'Interne ID', 'Klasse', 'Referenz', 'Beigetreten', 'Benutzer-ID'],
+    targets.map((row) => [
+      row.display_name,
+      row.luminovia_user_id,
+      row.class_name ?? '',
+      row.company_reference ?? '',
+      row.joined_at,
+      row.user_id,
+    ]),
+  )
+}
 
 function toggleSelect(userId: string, checked: boolean) {
   if (checked) {
@@ -398,6 +423,17 @@ onMounted(() => {
       >
         Liste aktualisieren
       </Button>
+      <Button
+        v-if="open && visible.length"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="exportParticipantsCsv"
+      >
+        <Download class="size-4" aria-hidden="true" />
+        CSV exportieren
+      </Button>
     </div>
 
     <template v-if="open">
@@ -537,7 +573,7 @@ onMounted(() => {
         >
           <SearchField
             v-model="bulkCourseSearch"
-            class="min-w-48 flex-1"
+            class="w-full sm:min-w-48 sm:flex-1"
             label="Kurse suchen"
             placeholder="Kurstitel"
             :disabled="busy || bulkCoursesLoading"

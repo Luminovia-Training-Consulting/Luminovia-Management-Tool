@@ -30,7 +30,9 @@ import {
 } from '~/lib/course-workspace'
 import { meetingHref } from '~/lib/agenda-command'
 import { courseTime } from '~/lib/course-library'
+import { downloadCsv } from '~/lib/csv-export'
 import { invoiceDate } from '~/lib/finance'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -75,7 +77,11 @@ const taskBulkConfirmArchive = ref(false)
 const taskBulkNotice = ref('')
 const taskBulkError = ref('')
 const taskBulkBusy = ref(false)
+const dayBulkBusy = ref(false)
+const dayBulkNotice = ref('')
+const dayBulkError = ref('')
 let accessController: AbortController | undefined
+let bulkAbort: AbortController | undefined
 
 const {
   value: row,
@@ -89,7 +95,14 @@ const {
   transferError,
 } = useCourseQuery(
   () => props.id,
-  (ctx) => {
+  (ctx) => readReadiness(ctx, props.id),
+)
+
+watch(
+  () => props.id,
+  () => {
+    bulkAbort?.abort()
+    bulkAbort = undefined
     confirm.value = false
     examMarked.value = false
     editingTaskId.value = ''
@@ -97,13 +110,23 @@ const {
     editTaskError.value = ''
     selectedTaskIds.value = new Set()
     taskBulkConfirmArchive.value = false
-    return readReadiness(ctx, props.id)
+    taskBulkNotice.value = ''
+    taskBulkError.value = ''
+    dayBulkNotice.value = ''
+    dayBulkError.value = ''
   },
 )
 
 onScopeDispose(() => {
   accessController?.abort()
+  bulkAbort?.abort()
 })
+
+function invalidateReadinessCaches() {
+  invalidateQueryCache('course-readiness-batch:')
+  invalidateQueryCache('cq:')
+  invalidateQueryCache('course-')
+}
 
 watch(
   row,
@@ -114,7 +137,7 @@ watch(
 )
 
 watch(
-  [row, () => session.value?.access_token, () => capabilities.value?.lms],
+  [row, () => session.value?.user.id, () => capabilities.value?.lms],
   async ([current]) => {
     accessController?.abort()
     accessNotice.value = ''
@@ -194,6 +217,7 @@ function change(action: ReadinessChange) {
   void save(async (ctx, data) => {
     const result = await changeReadiness(ctx, data, action)
     if (action.kind === 'prepareExam') examMarked.value = true
+    invalidateReadinessCaches()
     return result
   })
 }
@@ -274,6 +298,7 @@ function saveEditedTask(task: ReadinessTask) {
       }),
     )
     editingTaskId.value = ''
+    invalidateReadinessCaches()
     return receipt
   })
 }
@@ -299,8 +324,98 @@ function archiveTask(task: ReadinessTask) {
       }),
     )
     confirmArchiveTaskId.value = ''
+    invalidateReadinessCaches()
     return receipt
   })
+}
+
+const unpreparedDays = computed(() =>
+  (row.value?.prepared_days ?? []).filter(
+    (day) => !day.prepared && (actor.value === day.lecturer_id || row.value?.can_manage),
+  ),
+)
+
+async function markAllDaysPrepared() {
+  const current = row.value
+  const targets = unpreparedDays.value
+  if (!current || !client || !session.value || dayBulkBusy.value || !targets.length) return
+  bulkAbort?.abort()
+  const controller = new AbortController()
+  bulkAbort = controller
+  dayBulkBusy.value = true
+  dayBulkNotice.value = ''
+  dayBulkError.value = ''
+  let ok = 0
+  let failed = 0
+  try {
+    for (const day of targets) {
+      if (controller.signal.aborted) return
+      try {
+        await changeReadiness({ client, session: session.value, signal: controller.signal }, current, {
+          kind: 'day',
+          day: day.day,
+          lecturerId: day.lecturer_id,
+          prepared: true,
+        })
+        ok++
+      } catch {
+        if (controller.signal.aborted) return
+        failed++
+      }
+    }
+    if (controller.signal.aborted) return
+    if (failed === 0) {
+      dayBulkNotice.value = `${ok} ${ok === 1 ? 'Tag' : 'Tage'} als vorbereitet markiert.`
+    } else {
+      dayBulkError.value = `${ok} markiert, ${failed} fehlgeschlagen.`
+    }
+    if (ok > 0) invalidateReadinessCaches()
+    reload()
+  } finally {
+    if (bulkAbort === controller) {
+      bulkAbort = undefined
+      dayBulkBusy.value = false
+    }
+  }
+}
+
+function exportChecklistCsv() {
+  const current = row.value
+  if (!current) return
+  const csvRows: (string | number | boolean | null | undefined)[][] = []
+  for (const check of current.checks) {
+    if (!check.applicable) continue
+    csvRows.push([
+      'Prüfpunkt',
+      checkLabels[check.code],
+      responsibilities[check.responsible],
+      check.complete ? 'Erledigt' : check.blocking ? 'Blockiert' : 'Offen',
+      '',
+    ])
+  }
+  for (const day of current.prepared_days ?? []) {
+    csvRows.push([
+      'Unterrichtstag',
+      formatDay(day.day),
+      day.display_name,
+      day.prepared ? 'Vorbereitet' : 'Offen',
+      '',
+    ])
+  }
+  for (const task of current.tasks) {
+    csvRows.push([
+      'Aufgabe',
+      task.title,
+      task.responsible_name,
+      taskStatusMeta[taskStatus(task)].label,
+      task.due_at ? courseTime(task.due_at, current.time_zone) : '',
+    ])
+  }
+  downloadCsv(
+    `luminovia-checkliste-${current.id.slice(0, 8)}.csv`,
+    ['Bereich', 'Eintrag', 'Verantwortlich', 'Status', 'Fälligkeit'],
+    csvRows,
+  )
 }
 
 const selectableTasks = computed(() =>
@@ -362,7 +477,9 @@ async function bulkSetTaskStatus(nextStatus: ReadinessTaskStatus) {
         ? bulkDoneTasks.value
         : bulkCancellableTasks.value
   if (!current || !client || !session.value || taskBulkBusy.value || !targets.length) return
+  bulkAbort?.abort()
   const controller = new AbortController()
+  bulkAbort = controller
   taskBulkBusy.value = true
   taskBulkNotice.value = ''
   taskBulkError.value = ''
@@ -370,6 +487,7 @@ async function bulkSetTaskStatus(nextStatus: ReadinessTaskStatus) {
   let failed = 0
   try {
     for (const task of targets) {
+      if (controller.signal.aborted) return
       try {
         readinessReceiptSchema.parse(
           await courseRpc(
@@ -386,9 +504,11 @@ async function bulkSetTaskStatus(nextStatus: ReadinessTaskStatus) {
         )
         ok++
       } catch {
+        if (controller.signal.aborted) return
         failed++
       }
     }
+    if (controller.signal.aborted) return
     selectedTaskIds.value = new Set()
     if (failed === 0) {
       taskBulkNotice.value = `${ok} Aufgaben auf „${taskStatusMeta[nextStatus].label}“ gesetzt.`
@@ -396,9 +516,13 @@ async function bulkSetTaskStatus(nextStatus: ReadinessTaskStatus) {
     } else {
       taskBulkError.value = `${ok} aktualisiert, ${failed} fehlgeschlagen.`
     }
+    if (ok > 0) invalidateReadinessCaches()
     reload()
   } finally {
-    taskBulkBusy.value = false
+    if (bulkAbort === controller) {
+      bulkAbort = undefined
+      taskBulkBusy.value = false
+    }
   }
 }
 async function bulkArchiveTasks() {
@@ -407,7 +531,9 @@ async function bulkArchiveTasks() {
   if (!current || !current.can_manage || !client || !session.value || taskBulkBusy.value || !targets.length) {
     return
   }
+  bulkAbort?.abort()
   const controller = new AbortController()
+  bulkAbort = controller
   taskBulkBusy.value = true
   taskBulkNotice.value = ''
   taskBulkError.value = ''
@@ -415,6 +541,7 @@ async function bulkArchiveTasks() {
   let failed = 0
   try {
     for (const task of targets) {
+      if (controller.signal.aborted) return
       const parsed = readinessTaskInputSchema.safeParse({
         title: task.title,
         responsible_user_id: task.responsible_user_id,
@@ -442,9 +569,11 @@ async function bulkArchiveTasks() {
         )
         ok++
       } catch {
+        if (controller.signal.aborted) return
         failed++
       }
     }
+    if (controller.signal.aborted) return
     selectedTaskIds.value = new Set()
     taskBulkConfirmArchive.value = false
     if (failed === 0) {
@@ -453,9 +582,13 @@ async function bulkArchiveTasks() {
     } else {
       taskBulkError.value = `${ok} archiviert, ${failed} fehlgeschlagen.`
     }
+    if (ok > 0) invalidateReadinessCaches()
     reload()
   } finally {
-    taskBulkBusy.value = false
+    if (bulkAbort === controller) {
+      bulkAbort = undefined
+      taskBulkBusy.value = false
+    }
   }
 }
 
@@ -496,6 +629,7 @@ async function savePlatformAccess() {
       },
     )
     if (controller.signal.aborted) return
+    invalidateReadinessCaches()
     accessNotice.value = 'Zugangseinstellung gespeichert.'
     reload()
   } catch {
@@ -614,6 +748,10 @@ function formatDay(value: string) {
             ><ExternalLink aria-hidden="true" />Online-Zugang öffnen</a
           ></Button
         >
+        <Button type="button" variant="outline" shape="pill" @click="exportChecklistCsv">
+          <Download aria-hidden="true" />
+          Checkliste CSV
+        </Button>
       </nav>
       <div
         v-for="check in row.checks.filter((item) => item.applicable)"
@@ -773,7 +911,23 @@ function formatDay(value: string) {
       accent="yellow"
       class="grid gap-3 rounded-2xl"
     >
-      <h3 class="font-display text-base font-bold tracking-tight">Unterricht vorbereiten</h3>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-display text-base font-bold tracking-tight">Unterricht vorbereiten</h3>
+        <Button
+          v-if="unpreparedDays.length > 0"
+          type="button"
+          variant="tinted"
+          size="sm"
+          shape="pill"
+          :disabled="busy || dayBulkBusy"
+          @click="markAllDaysPrepared"
+        >
+          <CheckCircle2 aria-hidden="true" />
+          {{ dayBulkBusy ? 'Wird gespeichert …' : 'Alle Tage vorbereitet' }}
+        </Button>
+      </div>
+      <Alert v-if="dayBulkNotice" tone="success">{{ dayBulkNotice }}</Alert>
+      <Alert v-if="dayBulkError" tone="warning">{{ dayBulkError }}</Alert>
       <div
         v-for="access in row.access_checks"
         :key="access.id"

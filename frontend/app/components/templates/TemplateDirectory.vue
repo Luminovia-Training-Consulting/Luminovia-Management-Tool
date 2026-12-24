@@ -18,11 +18,13 @@ import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
+import Select from '~/components/ui/Select.vue'
 import {
   useTemplateDirectory,
   type BulkTemplateDeleteItem,
 } from '~/composables/templates/useTemplateDirectory'
 import { downloadCsv } from '~/lib/csv-export'
+import { jobId } from '~/lib/jobs'
 import { templateName, type CourseTemplate } from '~/lib/template-library'
 
 const route = useRoute()
@@ -72,6 +74,59 @@ const {
   confirmBulkTemplates,
 } = useTemplateDirectory(() => (typeof route.query.search === 'string' ? route.query.search : ''))
 
+// --- Filters & sort ---
+const statusFilter = ref<'all' | 'active' | 'archived'>('all')
+const examFilter = ref<'all' | 'required' | 'optional'>('all')
+const sortBy = ref<'title' | 'status' | 'owner'>('title')
+
+const filteredListItems = computed(() => {
+  const matched = listItems.value.filter((item) => {
+    const row = item.row
+    if (statusFilter.value === 'active' && row.archived_at) return false
+    if (statusFilter.value === 'archived' && !row.archived_at) return false
+    if (examFilter.value === 'required' && !row.exam_required) return false
+    if (examFilter.value === 'optional' && row.exam_required) return false
+    return true
+  })
+  return [...matched].sort((a, b) => {
+    if (sortBy.value === 'status') {
+      const aArch = a.row.archived_at ? 1 : 0
+      const bArch = b.row.archived_at ? 1 : 0
+      if (aArch !== bArch) return aArch - bArch
+    } else if (sortBy.value === 'owner') {
+      const aOwner = a.row.owner_organisation_id
+        ? (owners.value.get(a.row.owner_organisation_id) ?? 'Unternehmen')
+        : 'Plattform'
+      const bOwner = b.row.owner_organisation_id
+        ? (owners.value.get(b.row.owner_organisation_id) ?? 'Unternehmen')
+        : 'Plattform'
+      const cmp = aOwner.localeCompare(bOwner, 'de')
+      if (cmp !== 0) return cmp
+    }
+    return templateName(a.row).localeCompare(templateName(b.row), 'de')
+  })
+})
+const filteredVisible = computed(() => filteredListItems.value.map((item) => item.row))
+
+// --- Deep-link ?template=<uuid> ---
+let appliedTemplateLink = ''
+watch(
+  [() => jobId(route.query.template), rows],
+  ([targetId, loadedRows]) => {
+    if (!targetId) {
+      appliedTemplateLink = ''
+      return
+    }
+    if (appliedTemplateLink === targetId) return
+    const match = loadedRows.find((row) => row.id === targetId)
+    if (match) {
+      appliedTemplateLink = targetId
+      select(match)
+    }
+  },
+  { immediate: true },
+)
+
 // --- Duplicate template prompt ---
 const duplicateTarget = shallowRef<CourseTemplate>()
 const duplicateTitle = ref('')
@@ -96,20 +151,46 @@ async function submitDuplicate() {
   if (ok) duplicateTarget.value = undefined
 }
 
+// --- Archive confirmation dialog ---
+const archiveConfirm = shallowRef<{ targets: CourseTemplate[]; archived: boolean }>()
+function openArchiveConfirm(targets: CourseTemplate[], archived: boolean) {
+  if (!targets.length || saving.value) return
+  archiveConfirm.value = { targets, archived }
+}
+async function confirmArchiveAction() {
+  const pendingArchive = archiveConfirm.value
+  if (!pendingArchive || saving.value) return
+  archiveConfirm.value = undefined
+  const result = await archiveTemplates(pendingArchive.targets, pendingArchive.archived)
+  if (result.updated > 0) {
+    selectedIds.value = new Set()
+    lastSelectedId.value = ''
+    bulkMode.value = false
+  }
+}
+
 // --- CSV export ---
-function exportTemplatesCsv() {
-  const data = visible.value.map((row) => [
+function exportTemplatesCsv(selectedOnly = false) {
+  const source = selectedOnly
+    ? filteredVisible.value.filter((row) => selectedIds.value.has(row.id))
+    : filteredVisible.value
+  if (!source.length) return
+  const data = source.map((row) => [
     templateName(row),
     row.owner_organisation_id ? (owners.value.get(row.owner_organisation_id) ?? 'Unternehmen') : 'Plattform',
     row.archived_at ? 'Archiviert' : 'Aktiv',
     row.exam_required ? 'Mit Prüfung' : 'Ohne Prüfung',
     row.id,
   ])
-  downloadCsv('luminovia-kursvorlagen.csv', ['Titel', 'Eigentümer', 'Status', 'Prüfung', 'Vorlagen-ID'], data)
+  downloadCsv(
+    selectedOnly ? 'luminovia-kursvorlagen-auswahl.csv' : 'luminovia-kursvorlagen.csv',
+    ['Titel', 'Eigentümer', 'Status', 'Prüfung', 'Vorlagen-ID'],
+    data,
+  )
 }
 
 // --- Multi-select bulk actions (admin & management) ---
-const canBulkSelect = computed(() => canBulkManage.value && listItems.value.length > 0)
+const canBulkSelect = computed(() => canBulkManage.value && filteredListItems.value.length > 0)
 const bulkMode = ref(false)
 const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
 const lastSelectedId = ref('')
@@ -168,7 +249,7 @@ function toggleSelect(id: string, shiftKey = false) {
   const next = new Set(selectedIds.value)
   const shouldSelect = !next.has(id)
   if (shiftKey && lastSelectedId.value && lastSelectedId.value !== id) {
-    const ordered = listItems.value.map((item) => item.row.id)
+    const ordered = filteredListItems.value.map((item) => item.row.id)
     const startIdx = ordered.indexOf(lastSelectedId.value)
     const endIdx = ordered.indexOf(id)
     if (startIdx >= 0 && endIdx >= 0) {
@@ -190,21 +271,16 @@ function toggleSelect(id: string, shiftKey = false) {
   lastSelectedId.value = id
 }
 function selectAllVisible() {
-  selectedIds.value = new Set(listItems.value.map((item) => item.row.id))
+  selectedIds.value = new Set(filteredListItems.value.map((item) => item.row.id))
 }
 function clearSelection() {
   selectedIds.value = new Set()
   lastSelectedId.value = ''
 }
-async function executeBulkArchive(archived: boolean) {
+function requestBulkArchive(archived: boolean) {
   const targets = archived ? selectedActiveTemplates.value : selectedArchivedTemplates.value
   if (!targets.length || saving.value) return
-  const result = await archiveTemplates(targets, archived)
-  if (result.updated > 0) {
-    selectedIds.value = new Set()
-    lastSelectedId.value = ''
-    bulkMode.value = false
-  }
+  openArchiveConfirm(targets, archived)
 }
 async function openBulkDelete() {
   const targets = selectedRemovableTargets.value
@@ -274,19 +350,36 @@ async function executeBulkDelete() {
             variant="outline"
             size="sm"
             shape="pill"
-            :disabled="!visible.length"
-            @click="exportTemplatesCsv"
+            :disabled="!visible.length || !filteredVisible.length"
+            @click="exportTemplatesCsv(false)"
           >
             <Download aria-hidden="true" />
             CSV-Export
           </Button>
         </template>
       </PageHeader>
-      <SearchField
-        v-model="search"
-        label="Geladene Vorlagen durchsuchen"
-        placeholder="Geladene Vorlagen durchsuchen"
-      />
+      <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+        <SearchField
+          v-model="search"
+          label="Geladene Vorlagen durchsuchen"
+          placeholder="Geladene Vorlagen durchsuchen"
+        />
+        <Select v-model="statusFilter" aria-label="Status filtern">
+          <option value="all">Alle Status</option>
+          <option value="active">Aktiv</option>
+          <option value="archived">Archiviert</option>
+        </Select>
+        <Select v-model="examFilter" aria-label="Prüfung filtern">
+          <option value="all">Alle Prüfungsarten</option>
+          <option value="required">Mit Prüfung</option>
+          <option value="optional">Ohne Prüfung</option>
+        </Select>
+        <Select v-model="sortBy" aria-label="Sortierung">
+          <option value="title">Titel (A–Z)</option>
+          <option value="status">Status</option>
+          <option value="owner">Eigentümer</option>
+        </Select>
+      </div>
       <TemplateRemovalNotices
         :access-error="accessError"
         :success="success"
@@ -312,7 +405,7 @@ async function executeBulkDelete() {
             variant="outline"
             size="sm"
             shape="pill"
-            :disabled="saving || !listItems.length"
+            :disabled="saving || !filteredListItems.length"
             @click="selectAllVisible"
           >
             Alle auswählen
@@ -321,8 +414,18 @@ async function executeBulkDelete() {
             variant="outline"
             size="sm"
             shape="pill"
+            :disabled="saving || !selectedIds.size"
+            @click="exportTemplatesCsv(true)"
+          >
+            <Download aria-hidden="true" />
+            Auswahl CSV ({{ selectedIds.size }})
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
             :disabled="saving || !selectedActiveTemplates.length"
-            @click="executeBulkArchive(true)"
+            @click="requestBulkArchive(true)"
           >
             <Archive aria-hidden="true" />
             Archivieren ({{ selectedActiveTemplates.length }})
@@ -333,7 +436,7 @@ async function executeBulkDelete() {
             size="sm"
             shape="pill"
             :disabled="saving"
-            @click="executeBulkArchive(false)"
+            @click="requestBulkArchive(false)"
           >
             <Archive aria-hidden="true" />
             Wiederherstellen ({{ selectedArchivedTemplates.length }})
@@ -365,15 +468,15 @@ async function executeBulkDelete() {
         <header class="flex flex-wrap items-center justify-between gap-2 px-1">
           <h3 class="font-display text-lg font-semibold tracking-tight">Geladene Vorlagen</h3>
           <span class="text-xs text-muted-foreground" aria-live="polite">
-            {{ listItems.length }} von {{ rows.length }} geladenen Vorlagen
+            {{ filteredListItems.length }} von {{ rows.length }} geladenen Vorlagen
           </span>
         </header>
         <ul
-          v-if="listItems.length"
+          v-if="filteredListItems.length"
           class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4"
         >
           <TemplateRow
-            v-for="item in listItems"
+            v-for="item in filteredListItems"
             :key="item.row.id"
             :item="item.row"
             :selected="selected?.id === item.row.id"
@@ -389,17 +492,23 @@ async function executeBulkDelete() {
             @select="bulkMode ? toggleSelect(item.row.id, false) : select(item.row)"
             @edit="openEdit(item.row)"
             @review="preview(item.row)"
+            @duplicate="openDuplicate(item.row)"
+            @toggle-archive="openArchiveConfirm([item.row], !item.row.archived_at)"
           />
         </ul>
         <AsyncState v-if="loading" state="loading" />
         <AsyncState v-else-if="listFailure" :state="listFailure" @retry="load" />
-        <AsyncState v-else-if="!listItems.length" state="empty" message="Keine passenden Vorlagen geladen." />
+        <AsyncState
+          v-else-if="!filteredListItems.length"
+          state="empty"
+          message="Keine passenden Vorlagen geladen."
+        />
         <InfiniteSentinel v-if="more && !loading && !listFailure" @visible="load" />
       </section>
       <TemplateDirectoryList
         v-else
         :total="rows.length"
-        :items="listItems"
+        :items="filteredListItems"
         :selected-id="selected?.id"
         :loading="loading"
         :list-failure="listFailure"
@@ -544,6 +653,45 @@ async function executeBulkDelete() {
             @click="executeBulkDelete"
           >
             {{ confirmableBulkItems.length }} endgültig löschen
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+
+    <Dialog
+      :open="!!archiveConfirm"
+      :title="archiveConfirm?.archived ? 'Vorlagen archivieren?' : 'Vorlagen wiederherstellen?'"
+      :description="
+        archiveConfirm
+          ? `${archiveConfirm.targets.length} ${archiveConfirm.targets.length === 1 ? 'Vorlage' : 'Vorlagen'}`
+          : undefined
+      "
+      @update:open="!$event && !saving && (archiveConfirm = undefined)"
+    >
+      <div v-if="archiveConfirm" class="grid gap-3 text-sm">
+        <p>
+          {{
+            archiveConfirm.archived
+              ? 'Die ausgewählten Vorlagen werden archiviert und aus der aktiven Standardansicht entfernt.'
+              : 'Die ausgewählten Vorlagen werden wiederhergestellt und sind erneut aktiv verfügbar.'
+          }}
+        </p>
+        <ul
+          class="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-hairline/70 bg-surface-muted/40 p-3 text-xs"
+        >
+          <li v-for="row in archiveConfirm.targets.slice(0, 10)" :key="row.id" class="truncate">
+            {{ templateName(row) }}
+          </li>
+          <li v-if="archiveConfirm.targets.length > 10" class="text-muted-foreground">
+            + {{ archiveConfirm.targets.length - 10 }} weitere
+          </li>
+        </ul>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" :disabled="saving" @click="archiveConfirm = undefined">Abbrechen</Button>
+          <Button :disabled="saving" @click="confirmArchiveAction">
+            {{ archiveConfirm?.archived ? 'Archivieren bestätigen' : 'Wiederherstellen bestätigen' }}
           </Button>
         </div>
       </template>

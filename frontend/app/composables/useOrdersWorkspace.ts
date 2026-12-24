@@ -1,14 +1,15 @@
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadDocument } from '~/lib/document-download'
 import { getDateTimeFormatter } from '~/lib/format-cache'
-import { readBoardPage } from '~/lib/job-board'
+import { readBoardPage, type BoardLecturer } from '~/lib/job-board'
 import { jobError, jobId, readJob, type JobDetail, type JobError } from '~/lib/jobs'
 import { inspectOrder, requestWithdrawal, withdrawalLabels } from '~/lib/order-inspector'
 import { sessionRequest } from '~/lib/order-request'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import {
   assignmentHistory,
   orderDownload,
@@ -34,22 +35,45 @@ export function useOrdersWorkspace() {
   const config = useRuntimeConfig().public
   const month = ref<Date | null>(null)
   const query = ref('')
+  const debouncedQuery = ref('')
+  const lecturerFilter = ref('all')
+  const boardLecturers = shallowRef<BoardLecturer[]>([])
   const orderView = ref<OrderView>('mine')
   const userPickedView = ref(false)
   const rows = shallowRef<Order[]>([])
   const allHasMore = ref(false)
   const loadingMore = ref(false)
+  const loadMoreError = ref('')
   const status = ref<JobError | 'loading' | undefined>('loading')
   let nextCursor: { before_at: string; before_id: string } | null = null
+  let searchTimer: ReturnType<typeof setTimeout> | undefined
+  onScopeDispose(() => {
+    if (searchTimer) clearTimeout(searchTimer)
+  })
+  watch(query, (term) => {
+    if (searchTimer) clearTimeout(searchTimer)
+    const normalized = term.trim()
+    if (!normalized) {
+      debouncedQuery.value = ''
+      return
+    }
+    searchTimer = setTimeout(() => {
+      debouncedQuery.value = normalized
+    }, 250)
+  })
   const linked = computed(() => jobId(route.query.job))
-  const selected = computed<Order | undefined>(() =>
-    !status.value && linked.value
-      ? (rows.value.find((row) => row.id === linked.value) ?? {
-          id: linked.value,
-          title: 'Bestätigter Auftrag',
-        })
-      : undefined,
-  )
+  const selectedJobDetail = shallowRef<JobDetail>()
+  const selected = computed<Order | undefined>(() => {
+    if (status.value || !linked.value) return undefined
+    const matched = rows.value.find((row) => row.id === linked.value)
+    if (matched) return matched
+    const detailTitle =
+      selectedJobDetail.value?.id === linked.value ? selectedJobDetail.value.title : undefined
+    return {
+      id: linked.value,
+      title: detailTitle || 'Bestätigter Auftrag',
+    }
+  })
   function choose(id?: string) {
     void router.replace({ query: { ...route.query, job: id } })
   }
@@ -67,7 +91,6 @@ export function useOrdersWorkspace() {
   const historyStatus = ref<JobError | 'loading'>()
   const historyRetry = ref(0)
   const allocation = shallowRef<Allocation>()
-  const selectedJobDetail = shallowRef<JobDetail>()
   const selectedCourseRunId = ref<string | null>(null)
   const activity = shallowRef<Awaited<ReturnType<typeof inspectOrder>>>()
   const withdrawalError = ref(false)
@@ -82,6 +105,9 @@ export function useOrdersWorkspace() {
       if (userId !== previousUserId) {
         orderView.value = 'mine'
         userPickedView.value = false
+        lecturerFilter.value = 'all'
+        boardLecturers.value = []
+        debouncedQuery.value = ''
       }
     },
     { flush: 'sync' },
@@ -99,14 +125,22 @@ export function useOrdersWorkspace() {
   const formatter = getDateTimeFormatter('de-DE', { month: 'long', year: 'numeric' })
   const monthLabel = computed(() => (month.value ? formatter.format(month.value) : ''))
   const canManageJobs = computed(() => permissions.value.includes('jobs.manage'))
+  const allFilterKey = computed(() =>
+    orderView.value === 'all' ? JSON.stringify([debouncedQuery.value, lecturerFilter.value]) : '',
+  )
   const filtered = computed(() => {
     const term = query.value.trim().toLocaleLowerCase('de')
-    if (!term) return rows.value
-    return rows.value.filter(
-      (row) =>
+    const lecturer = orderView.value === 'all' ? lecturerFilter.value : 'all'
+    return rows.value.filter((row) => {
+      const matchesLecturer =
+        lecturer === 'all' || Boolean(row.assigned_lecturers?.some((person) => person.id === lecturer))
+      if (!matchesLecturer) return false
+      if (!term) return true
+      return (
         row.title.toLocaleLowerCase('de').includes(term) ||
-        row.assigned_lecturers?.some((person) => person.name.toLocaleLowerCase('de').includes(term)),
-    )
+        Boolean(row.assigned_lecturers?.some((person) => person.name.toLocaleLowerCase('de').includes(term)))
+      )
+    })
   })
 
   function upcoming() {
@@ -131,6 +165,7 @@ export function useOrdersWorkspace() {
     )
       return
     loadingMore.value = true
+    loadMoreError.value = ''
     const signal = listController?.signal ?? new AbortController().signal
     try {
       const page = await readBoardPage(
@@ -140,6 +175,8 @@ export function useOrdersWorkspace() {
           limit: 100,
           before_at: nextCursor.before_at,
           before_id: nextCursor.before_id,
+          search: debouncedQuery.value || null,
+          lecturer_id: lecturerFilter.value === 'all' ? null : lecturerFilter.value,
         },
       )
       if (signal.aborted) return
@@ -159,25 +196,34 @@ export function useOrdersWorkspace() {
           ? { before_at: page.next_before_at, before_id: page.next_before_id }
           : null
     } catch {
-      if (!signal.aborted) allHasMore.value = false
+      if (!signal.aborted) {
+        loadMoreError.value = 'Weitere bestätigte Aufträge konnten nicht geladen werden.'
+      }
     } finally {
       if (!signal.aborted) loadingMore.value = false
     }
   }
 
   watch(
-    [month, ready, authenticated, currentUserId, canManageJobs, orderView, refresh],
-    async ([currentMonth, isReady, isAuthenticated, , manages, view], _, cleanup) => {
+    [month, ready, authenticated, currentUserId, canManageJobs, orderView, allFilterKey, refresh],
+    async ([currentMonth, isReady, isAuthenticated, , manages, view], previousValues, cleanup) => {
       const controller = new AbortController()
       listController = controller
       cleanup(() => controller.abort())
       historyOpen.value = false
       historyPage.value = 0
       loadingMore.value = false
+      loadMoreError.value = ''
       allHasMore.value = false
       nextCursor = null
       status.value = 'loading'
       rows.value = []
+      const keepLecturers =
+        previousValues !== undefined &&
+        previousValues[3] === currentUserId.value &&
+        previousValues[5] === 'all' &&
+        view === 'all'
+      if (!keepLecturers && view !== 'all') boardLecturers.value = []
       // Wait for auth bootstrap before treating an empty session as denied.
       if (!isReady) return
       const currentSession = session.value
@@ -189,7 +235,12 @@ export function useOrdersWorkspace() {
         if (view === 'all' && manages) {
           const page = await readBoardPage(
             { client, session: currentSession, permissions: permissions.value, signal: controller.signal },
-            { status: 'filled', limit: 100 },
+            {
+              status: 'filled',
+              limit: 100,
+              search: debouncedQuery.value || null,
+              lecturer_id: lecturerFilter.value === 'all' ? null : lecturerFilter.value,
+            },
           )
           if (controller.signal.aborted) return
           rows.value = page.items.map((item) => ({
@@ -198,6 +249,7 @@ export function useOrdersWorkspace() {
             course_run_id: item.course_run_id,
             assigned_lecturers: item.assigned_lecturers,
           }))
+          if (page.lecturers.length || !keepLecturers) boardLecturers.value = page.lecturers
           allHasMore.value = page.has_more
           nextCursor =
             page.has_more && page.next_before_at && page.next_before_id
@@ -250,9 +302,34 @@ export function useOrdersWorkspace() {
     { flush: 'sync' },
   )
 
+  async function loadJobDetailFallback(
+    currentSession: NonNullable<typeof session.value>,
+    order: Order,
+    signal: AbortSignal,
+  ) {
+    if (!client) return
+    const detail = await readJob(client, currentSession, order.id, signal)
+    if (signal.aborted) return
+    selectedJobDetail.value = detail
+    const knownRunId = order.course_run_id ?? detail.course_run_id ?? null
+    selectedCourseRunId.value = knownRunId
+    if (!knownRunId) {
+      void sessionRequest(client, currentSession, 'job_related_navigation', { p_job_id: order.id }, signal)
+        .then((raw) => {
+          const parsed = relatedCourseSchema.safeParse(raw)
+          if (!signal.aborted && parsed.success) {
+            selectedCourseRunId.value = parsed.data.course_id
+          }
+        })
+        .catch(() => {
+          // Optional link lookup must not break the order summary dialog.
+        })
+    }
+  }
+
   watch(
-    [selected, retry, currentUserId, orderView],
-    async ([order, , , view], _, cleanup) => {
+    [linked, retry, currentUserId, orderView, ready],
+    async ([orderId, , , view, isReady], _, cleanup) => {
       const controller = new AbortController()
       cleanup(() => controller.abort())
       const { signal } = controller
@@ -261,12 +338,16 @@ export function useOrdersWorkspace() {
       withdrawalError.value = false
       allocation.value = undefined
       selectedJobDetail.value = undefined
+      const order = orderId
+        ? (rows.value.find((row) => row.id === orderId) ?? { id: orderId, title: 'Bestätigter Auftrag' })
+        : undefined
       selectedCourseRunId.value = order?.course_run_id ?? null
       files.value = undefined
       detailError.value = undefined
       fileError.value = false
       pending.value = ''
       failed.value = ''
+      if (!isReady) return
       const currentSession = session.value
       if (!client || !currentSession || !order) return
       try {
@@ -275,36 +356,23 @@ export function useOrdersWorkspace() {
           const own = await ownAllocation(client, currentSession, order.id, signal)
           if (signal.aborted) return
           if (!own) {
-            const detail = await readJob(client, currentSession, order.id, signal)
-            if (signal.aborted) return
-            selectedJobDetail.value = detail
-            const knownRunId = order.course_run_id ?? detail.course_run_id ?? null
-            selectedCourseRunId.value = knownRunId
-            if (!knownRunId) {
-              void sessionRequest(
-                client,
-                currentSession,
-                'job_related_navigation',
-                { p_job_id: order.id },
-                signal,
-              )
-                .then((raw) => {
-                  const parsed = relatedCourseSchema.safeParse(raw)
-                  if (!signal.aborted && parsed.success) {
-                    selectedCourseRunId.value = parsed.data.course_id
-                  }
-                })
-                .catch(() => {
-                  // Optional link lookup must not break the order summary dialog.
-                })
-            }
+            await loadJobDetailFallback(currentSession, order, signal)
             return
           }
           activeAllocation = own
         } else {
-          const current = await readAllocation(client, currentSession, order.id, signal)
-          if (signal.aborted) return
-          activeAllocation = current
+          try {
+            const current = await readAllocation(client, currentSession, order.id, signal)
+            if (signal.aborted) return
+            activeAllocation = current
+          } catch (error) {
+            if (signal.aborted) return
+            if (canManageJobs.value) {
+              await loadJobDetailFallback(currentSession, order, signal)
+              return
+            }
+            throw error
+          }
         }
         allocation.value = activeAllocation
         void inspectOrder({ client, session: currentSession, signal }, activeAllocation)
@@ -322,7 +390,7 @@ export function useOrdersWorkspace() {
         else detailError.value = jobError(error)
       }
     },
-    { flush: 'sync' },
+    { immediate: true, flush: 'sync' },
   )
 
   async function withdraw(reason: string) {
@@ -352,6 +420,8 @@ export function useOrdersWorkspace() {
         prior.key,
       )
       if (signal.aborted) return
+      invalidateQueryCache('agenda')
+      invalidateQueryCache('course-')
       receipt.value = 'Rückgabe · ' + withdrawalLabels[result.status]
       await router.replace({ query: { ...route.query, job: undefined } })
       refresh.value++
@@ -399,7 +469,10 @@ export function useOrdersWorkspace() {
     setOrderView,
     allHasMore,
     loadingMore,
+    loadMoreError,
     loadMoreOrders,
+    boardLecturers,
+    lecturerFilter,
     month,
     monthLabel,
     query,

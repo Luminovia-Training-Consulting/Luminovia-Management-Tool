@@ -35,18 +35,43 @@ const allMetrics = {
 } as const
 type Metric = keyof typeof allMetrics
 
-const canSeeGrossAndMargin = computed(() => props.scope === 'staff')
-const metricKeys = computed<Metric[]>(() =>
-  canSeeGrossAndMargin.value
-    ? ['past_net', 'future_net', 'past_gross', 'future_gross', 'known_platform_margin']
-    : ['past_net', 'future_net'],
+const amount = (month: Month, key: keyof Month['currencies']['EUR']) =>
+  (month.currencies[props.currency]?.[key] as number | null | undefined) ?? null
+const hasMetric = (key: keyof Month['currencies']['EUR']) =>
+  props.months.some((month) => amount(month, key) !== null)
+
+const hasPastNet = computed(() => hasMetric('past_net'))
+const hasFutureNet = computed(() => hasMetric('future_net'))
+const hasPastGross = computed(() => hasMetric('past_gross'))
+const hasFutureGross = computed(() => hasMetric('future_gross'))
+const hasMargin = computed(() => props.scope === 'staff' && hasMetric('known_platform_margin'))
+const hasLecturerCash = computed(() => hasMetric('lecturer_cash'))
+const hasCustomerCash = computed(() => props.scope !== 'personal' && hasMetric('customer_cash'))
+const canSeeGrossAndMargin = computed(
+  () => props.scope === 'staff' && (hasPastGross.value || hasFutureGross.value || hasMargin.value),
 )
-const metric = ref<Metric>('past_net')
-watch(canSeeGrossAndMargin, (allowed) => {
-  if (!allowed && metric.value !== 'past_net' && metric.value !== 'future_net') {
-    metric.value = 'past_net'
+
+const metricKeys = computed<Metric[]>(() => {
+  const keys: Metric[] = []
+  if (hasPastNet.value) keys.push('past_net')
+  if (hasFutureNet.value) keys.push('future_net')
+  if (hasPastGross.value && (props.scope === 'company' || props.scope === 'staff')) keys.push('past_gross')
+  if (hasFutureGross.value && (props.scope === 'company' || props.scope === 'staff'))
+    keys.push('future_gross')
+  if (hasMargin.value) keys.push('known_platform_margin')
+  if (!keys.length) {
+    return props.scope === 'company' ? ['past_gross', 'future_gross'] : ['past_net', 'future_net']
   }
+  return keys
 })
+const metric = ref<Metric>(props.scope === 'company' ? 'past_gross' : 'past_net')
+watch(
+  metricKeys,
+  (keys) => {
+    if (!keys.includes(metric.value)) metric.value = keys[0] ?? 'past_net'
+  },
+  { immediate: true },
+)
 
 const running = ref(false)
 const activityMode = ref<ActivityMode>('assignments')
@@ -81,8 +106,6 @@ function onPhaseChange(value: unknown) {
 }
 
 const labels = computed(() => props.months.map((month) => monthLabel(month.month)))
-const amount = (month: Month, key: keyof Month['currencies']['EUR']) =>
-  (month.currencies[props.currency]?.[key] as number | null | undefined) ?? null
 const fmt = (value: number) => money(value, props.currency)
 const fmtHours = (value: number) => value.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' Std.'
 const fmtCount = (value: number) => value.toLocaleString('de-DE', { maximumFractionDigits: 0 })
@@ -158,14 +181,15 @@ const moneySeries = computed<ChartSeries[]>(() => {
 })
 
 const payments = computed<ChartSeries[]>(() => {
-  const list: ChartSeries[] = [
-    {
+  const list: ChartSeries[] = []
+  if (hasLecturerCash.value) {
+    list.push({
       key: 'lecturer',
       label: 'Honorarzahlungen',
       values: props.months.map((m) => amount(m, 'lecturer_cash')),
-    },
-  ]
-  if (props.scope !== 'personal') {
+    })
+  }
+  if (hasCustomerCash.value) {
     list.push({
       key: 'customer',
       label: 'Kundenzahlungen',
@@ -212,64 +236,82 @@ const sumPair = (a: number | null, b: number | null) =>
 
 const comparisonSeries = computed<ChartSeries[]>(() => {
   if (canSeeGrossAndMargin.value) {
-    return [
-      {
+    const list: ChartSeries[] = []
+    if (hasPastGross.value || hasFutureGross.value) {
+      list.push({
         key: 'gross',
         label: 'Brutto (Auftragswert)',
         values: props.months.map((m) => sumPair(amount(m, 'past_gross'), amount(m, 'future_gross'))),
-      },
-      {
+      })
+    }
+    if (hasPastNet.value || hasFutureNet.value) {
+      list.push({
         key: 'net',
         label: 'Netto (Honorar)',
         values: props.months.map((m) => sumPair(amount(m, 'past_net'), amount(m, 'future_net'))),
-      },
-      {
+      })
+    }
+    if (hasMargin.value) {
+      list.push({
         key: 'margin',
         label: 'Plattformmarge',
         values: props.months.map((m) => amount(m, 'known_platform_margin')),
-      },
-    ]
+      })
+    }
+    return list
   }
   if (props.scope === 'company') {
-    return [
-      {
+    const list: ChartSeries[] = []
+    if (hasPastGross.value) {
+      list.push({
         key: 'past_gross',
         label: 'Auftragswert bisher',
         values: props.months.map((m) => amount(m, 'past_gross')),
-      },
-      {
+      })
+    }
+    if (hasFutureGross.value) {
+      list.push({
         key: 'future_gross',
         label: 'Auftragswert geplant',
         values: props.months.map((m) => amount(m, 'future_gross')),
-      },
-      {
+      })
+    }
+    if (hasCustomerCash.value) {
+      list.push({
         key: 'customer_cash',
         label: 'Kundenzahlungen',
         values: props.months.map((m) => amount(m, 'customer_cash')),
-      },
-    ]
+      })
+    }
+    return list
   }
-  return [
-    {
+  const list: ChartSeries[] = []
+  if (hasPastNet.value) {
+    list.push({
       key: 'past_net',
       label: 'Honorar bisher',
       values: props.months.map((m) => amount(m, 'past_net')),
-    },
-    {
+    })
+  }
+  if (hasFutureNet.value) {
+    list.push({
       key: 'future_net',
       label: 'Honorar geplant',
       values: props.months.map((m) => amount(m, 'future_net')),
-    },
-    {
+    })
+  }
+  if (hasLecturerCash.value) {
+    list.push({
       key: 'lecturer_cash',
       label: 'Honorarzahlungen',
       values: props.months.map((m) => amount(m, 'lecturer_cash')),
-    },
-  ]
+    })
+  }
+  return list
 })
 
 const hasComparison = computed(() =>
-  comparisonSeries.value.some((entry) => entry.values.some((value) => value !== null && value > 0)),
+  comparisonSeries.value.some((entry) => entry.values.some((value) => value !== null && value !== 0)),
 )
 
 const statusPipelineDonut = computed(() => {
@@ -344,6 +386,34 @@ const primaryKpiValue = computed(() =>
   activityMode.value === 'hours' ? fmtHours(totals.value.hours) : fmtCount(totals.value.assignments),
 )
 
+const kpiCards = computed(() => {
+  const cards: { label: string; value: string; tone: 'blue' | 'mint' | 'yellow' | 'lilac' }[] = [
+    { label: primaryKpiLabel.value, value: primaryKpiValue.value, tone: 'blue' },
+  ]
+  if (props.scope === 'company') {
+    if (hasPastGross.value)
+      cards.push({ label: 'Auftragswert bisher', value: fmt(totals.value.pastGross), tone: 'mint' })
+    if (hasFutureGross.value)
+      cards.push({ label: 'Auftragswert geplant', value: fmt(totals.value.futureGross), tone: 'yellow' })
+    if (hasCustomerCash.value)
+      cards.push({ label: 'Kundenzahlungen', value: fmt(totals.value.customerCash), tone: 'lilac' })
+  } else {
+    if (hasPastNet.value || props.scope === 'personal')
+      cards.push({ label: 'Honorar bisher', value: fmt(totals.value.fee), tone: 'mint' })
+    if (hasFutureNet.value || props.scope === 'personal')
+      cards.push({ label: 'Honorar geplant', value: fmt(totals.value.planned), tone: 'yellow' })
+    if (props.scope === 'staff' && !hasPastNet.value && hasPastGross.value) {
+      cards.push({ label: 'Auftragswert bisher', value: fmt(totals.value.pastGross), tone: 'mint' })
+    }
+    if (props.scope === 'staff' && !hasFutureNet.value && hasFutureGross.value) {
+      cards.push({ label: 'Auftragswert geplant', value: fmt(totals.value.futureGross), tone: 'yellow' })
+    }
+    if (hasMargin.value)
+      cards.push({ label: 'Bekannte Marge', value: fmt(totals.value.margin), tone: 'lilac' })
+  }
+  return cards
+})
+
 function cellValue(value: number | null | undefined, formatter: (v: number) => string): string {
   return typeof value === 'number' && Number.isFinite(value) ? formatter(value) : '–'
 }
@@ -351,15 +421,13 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
 
 <template>
   <div class="space-y-4" aria-label="Diagramme">
-    <div :class="['grid gap-3', canSeeGrossAndMargin ? 'sm:grid-cols-2 xl:grid-cols-4' : 'sm:grid-cols-3']">
-      <FinanceKpi :label="primaryKpiLabel" :value="primaryKpiValue" tone="blue" />
-      <FinanceKpi label="Honorar bisher" :value="fmt(totals.fee)" tone="mint" />
-      <FinanceKpi label="Honorar geplant" :value="fmt(totals.planned)" tone="yellow" />
+    <div :class="['grid gap-3', kpiCards.length >= 4 ? 'sm:grid-cols-2 xl:grid-cols-4' : 'sm:grid-cols-3']">
       <FinanceKpi
-        v-if="canSeeGrossAndMargin"
-        label="Bekannte Marge"
-        :value="fmt(totals.margin)"
-        tone="lilac"
+        v-for="card in kpiCards"
+        :key="card.label"
+        :label="card.label"
+        :value="card.value"
+        :tone="card.tone"
       />
     </div>
     <div class="grid gap-4 lg:grid-cols-3">

@@ -127,7 +127,11 @@ async function save() {
   error.value = ''
   try {
     const input = draft.value
-    const toUtc = (value: string) => (value ? value + (value.length === 16 ? ':00Z' : 'Z') : '')
+    const toUtc = (value: string) => {
+      if (!value) return ''
+      const parsed = new Date(value)
+      return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString()
+    }
     const payload = registrationPayload(
       selected.value,
       { ...input, start: toUtc(input.start), end: toUtc(input.end) },
@@ -202,8 +206,8 @@ async function save() {
           ></label
         >
         <div class="grid gap-3 md:grid-cols-2">
-          <label>Beginn (UTC)<Input v-model="draft.start" type="datetime-local" required /></label
-          ><label>Ende (UTC, optional)<Input v-model="draft.end" type="datetime-local" /></label>
+          <label>Beginn (lokale Zeit)<Input v-model="draft.start" type="datetime-local" required /></label
+          ><label>Ende (lokale Zeit, optional)<Input v-model="draft.end" type="datetime-local" /></label>
         </div>
       </template>
     </fieldset>

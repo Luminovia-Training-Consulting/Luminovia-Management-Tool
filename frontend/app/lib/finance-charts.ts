@@ -43,6 +43,18 @@ export function seriesMax(series: readonly ChartSeries[]): number {
   return max
 }
 
+export function seriesMin(series: readonly ChartSeries[]): number {
+  let min = 0
+  for (const entry of series) for (const value of entry.values) if (finite(value) && value < min) min = value
+  return min
+}
+
+export function niceBounds(minValue: number, maxValue: number): { min: number; max: number } {
+  const neg = minValue < 0 ? -niceMax(Math.abs(minValue)) : 0
+  const pos = maxValue > 0 ? niceMax(maxValue) : neg < 0 ? 0 : 1
+  return { min: neg, max: pos }
+}
+
 /** Running total; unknown (null) months keep the previous total instead of resetting it. */
 export function cumulative(values: readonly (number | null)[]): number[] {
   let total = 0
@@ -56,15 +68,18 @@ export function sumKnown(values: readonly (number | null | undefined)[]): number
   return Math.round(values.reduce<number>((sum, value) => sum + (finite(value) ? value : 0), 0) * 100) / 100
 }
 
-/** Grouped bars; every category gets a slot, bars inside the slot share it evenly. */
+/** Grouped bars; every category gets a slot, bars inside the slot share it evenly. Supports negative values below zero baseline. */
 export function barRects(
   series: readonly ChartSeries[],
   count: number,
   max: number,
   width = chartWidth,
   height = chartHeight,
+  min = 0,
 ): BarRect[] {
-  if (!series.length || count <= 0 || max <= 0) return []
+  const span = max - min
+  if (!series.length || count <= 0 || span <= 0) return []
+  const zeroY = (max / span) * height
   const slot = width / count
   const gap = slot * 0.2
   const bar = (slot - gap) / series.length
@@ -72,13 +87,17 @@ export function barRects(
   series.forEach((entry, seriesIndex) => {
     for (let index = 0; index < count; index++) {
       const value = entry.values[index]
-      if (!finite(value) || value <= 0) continue
-      const barHeight = Math.min(height, (value / max) * height)
+      if (!finite(value) || value === 0) continue
+      if (min === 0 && value < 0) continue
+      const yVal = ((max - value) / span) * height
+      const yTop = Math.max(0, Math.min(zeroY, yVal))
+      const yBottom = Math.min(height, Math.max(zeroY, yVal))
+      const barHeight = Math.max(0.4, yBottom - yTop)
       rects.push({
         series: seriesIndex,
         index,
         x: round(index * slot + gap / 2 + seriesIndex * bar),
-        y: round(height - barHeight),
+        y: round(yTop),
         width: round(bar),
         height: round(barHeight),
       })
@@ -116,19 +135,21 @@ export function xAxisTickIndices(count: number, maxTicks = 6): number[] {
   return [...indices].sort((a, b) => a - b)
 }
 
-/** Points on an evenly spaced x axis; null values leave a gap. */
+/** Points on an evenly spaced x axis; null values leave a gap. Supports optional min < 0. */
 export function linePoints(
   values: readonly (number | null)[],
   max: number,
   width = chartWidth,
   height = chartHeight,
+  min = 0,
 ): (ChartPoint | null)[] {
+  const span = max - min
   const step = values.length > 1 ? width / (values.length - 1) : 0
   return values.map((value, index) =>
-    finite(value) && max > 0
+    finite(value) && span > 0
       ? {
           x: round(values.length > 1 ? index * step : width / 2),
-          y: round(height - Math.min(1, Math.max(0, value / max)) * height),
+          y: round(height - Math.min(1, Math.max(0, (value - min) / span)) * height),
         }
       : null,
   )

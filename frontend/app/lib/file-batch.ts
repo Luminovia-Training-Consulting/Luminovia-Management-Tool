@@ -12,7 +12,7 @@ export async function fileArchive(
     throw new Error('unavailable')
   const { signal } = ctx
   signal.throwIfAborted()
-  const { BlobReader, BlobWriter, ZipWriter } = await import('@zip.js/zip.js')
+  const { BlobReader, BlobWriter, ZipWriter } = await import('@zip.js/zip.js/lib/zip-core-custom.js')
   const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false, level: 0 })
   for (const [index, item] of rows.entries()) {
     signal.throwIfAborted()

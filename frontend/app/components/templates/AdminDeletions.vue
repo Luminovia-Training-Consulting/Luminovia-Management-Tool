@@ -41,6 +41,8 @@ const limit = ref(25)
 const kind = ref('')
 const query = ref('')
 let searchToken = 0
+let advancingDelete = false
+let deletedInQueue = 0
 
 const labels = { pending: 'Ausstehend', failed: 'Fehlgeschlagen', completed: 'Abgeschlossen' }
 const sortedKinds = computed(() =>
@@ -140,17 +142,27 @@ function fail(cause: unknown) {
 }
 function startQueue() {
   if (!selectedTargets.value.length) return
+  advancingDelete = false
+  deletedInQueue = 0
   queue.value = [...selectedTargets.value]
   queueIndex.value = 0
   removing.value = queue.value[0]
 }
 function stopQueue() {
+  const hadDeleted = deletedInQueue > 0
   queue.value = []
   queueIndex.value = 0
   removing.value = undefined
+  deletedInQueue = 0
+  advancingDelete = false
+  if (hadDeleted) {
+    clearSearch()
+    void refresh()
+  }
 }
 function skipQueueItem() {
   if (!queue.value.length) return
+  advancingDelete = false
   const nextIndex = queueIndex.value + 1
   if (nextIndex < queue.value.length) {
     queueIndex.value = nextIndex
@@ -165,6 +177,8 @@ function done() {
     selectedIds.value = selectedIds.value.filter((id) => id !== finished.id)
   }
   if (queue.value.length) {
+    deletedInQueue++
+    advancingDelete = true
     const nextIndex = queueIndex.value + 1
     if (nextIndex < queue.value.length) {
       queueIndex.value = nextIndex
@@ -173,14 +187,18 @@ function done() {
       return
     }
     stopQueue()
-  } else {
-    removing.value = undefined
+    return
   }
+  removing.value = undefined
   clearSearch()
   void refresh()
 }
 function onDialogOpen(value: boolean) {
   if (!value) {
+    if (advancingDelete) {
+      advancingDelete = false
+      return
+    }
     if (queue.value.length) {
       stopQueue()
     } else {
@@ -447,12 +465,17 @@ onUnmounted(() => {
     </template>
     <PermanentDeletionDialog
       v-if="removing"
+      :key="removing.id"
       :open="!!removing"
       :ctx="ctx"
       :kind="removing.kind"
       :target-id="removing.id"
-      :target-label="removing.label"
+      :target-label="
+        queue.length > 1 ? `${queueIndex + 1} / ${queue.length}: ${removing.label}` : removing.label
+      "
+      :can-skip="queue.length > 0"
       @update:open="onDialogOpen"
+      @skip="skipQueueItem"
       @deleted="done"
     />
   </section>

@@ -19,7 +19,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   'update:theme': [value: 'light' | 'dark' | 'system']
-  navigate: [to: string]
+  follow: [to: string]
   signOut: []
 }>()
 const visible = computed(() => props.groups.filter((group) => group.items.length))
@@ -43,7 +43,7 @@ const visible = computed(() => props.groups.filter((group) => group.items.length
         :tone="toneAt(index)"
         :collapsed="collapsed"
         :grid="!rail"
-        @navigate="emit('navigate', $event)"
+        @follow="emit('follow', $event)"
       />
     </nav>
     <footer

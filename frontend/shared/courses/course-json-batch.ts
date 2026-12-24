@@ -71,7 +71,7 @@ export class CourseJsonArchiveError extends Error {
 
 /** Read only JSON entries. Bound directory work and decompressed bytes before each allocation. */
 async function* archiveJsonEntries(file: File, reserve: (bytes: number) => void, signal?: AbortSignal) {
-  const { BlobReader, ZipReader } = await import('@zip.js/zip.js')
+  const { BlobReader, ZipReader } = await import('@zip.js/zip.js/lib/zip-core-custom.js')
   const zip = new ZipReader(new BlobReader(file), { useWebWorkers: false })
   const paths = new Set<string>()
   let count = 0

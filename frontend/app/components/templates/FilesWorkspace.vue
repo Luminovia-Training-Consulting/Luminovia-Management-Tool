@@ -20,7 +20,8 @@ const router = useRouter()
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
 const ctx = shallowRef<RequestContext>()
-const initialSearch = typeof route.query.q === 'string' ? route.query.q.slice(0, 160) : ''
+const initialSearch = ref(typeof route.query.q === 'string' ? route.query.q.slice(0, 160) : '')
+const searchRevision = ref(0)
 const selected = shallowRef<LibraryFile>()
 const loading = ref(false)
 const opening = ref(false)
@@ -29,6 +30,7 @@ const message = ref('')
 const issue = ref('')
 const teaching = ref(false)
 const revision = ref(0)
+const archiveRevision = ref(0)
 const archive = ref(false)
 const anchor = computed(() =>
   /^#document=[a-f0-9-]{36}$/i.test(route.hash) ? route.hash.slice(1) : undefined,
@@ -100,6 +102,10 @@ watch(
   () => {
     if (!ctx.value) return
     if (route.query.q !== undefined || route.query.document !== undefined) {
+      if (typeof route.query.q === 'string') {
+        initialSearch.value = route.query.q.slice(0, 160)
+        searchRevision.value++
+      }
       const query = { ...route.query }
       const fragment = new URLSearchParams(route.hash.slice(1))
       if (!fragment.has('document') && query.document !== undefined) {
@@ -118,10 +124,27 @@ watch(
   },
   { immediate: true },
 )
-function saved() {
+function saved(kind?: 'archive' | 'delete' | 'update') {
   close()
   message.value = 'Änderung gespeichert.'
   revision.value++
+  if (kind === 'archive' || kind === 'delete') archiveRevision.value++
+}
+function onFilesRemoved(ids: string[], archived: boolean) {
+  if (selected.value && ids.includes(selected.value.id)) close()
+  if (archived) archiveRevision.value++
+}
+function onFilesUpdated(
+  patches: Array<{
+    id: string
+    personal_folder: string
+    personal_tags: string[]
+    personal_version: number
+  }>,
+) {
+  if (!selected.value) return
+  const patch = patches.find((entry) => entry.id === selected.value?.id)
+  if (patch) selected.value = { ...selected.value, ...patch }
 }
 function add() {
   close()
@@ -159,7 +182,7 @@ function add() {
         @click="archive = !archive"
         >{{ archive ? 'Archiv schließen' : 'Archivierte Materialien' }}</Button
       >
-      <FileArchive v-if="archive" :ctx="ctx" @restored="revision++" />
+      <FileArchive v-if="archive" :key="archiveRevision" :ctx="ctx" @restored="revision++" />
       <FileLibraryPanel
         v-model:issue="issue"
         v-model:message="message"
@@ -168,20 +191,23 @@ function add() {
         :selected-id="selected?.id"
         :revision="revision"
         :initial-search="initialSearch"
+        :search-revision="searchRevision"
         @inspect="inspect"
+        @removed="onFilesRemoved"
+        @updated="onFilesUpdated"
       />
     </section>
-    <DetailInspector v-model:open="open" :title="uploading ? 'Upload' : 'Dateidetails'">
+    <DetailInspector v-model:open="open" wide :title="uploading ? 'Upload' : 'Dateidetails'">
       <AsyncState v-if="opening" state="loading" />
       <FileDetails
         v-else-if="selected"
-        :key="selected.id"
+        :key="`${selected.id}-${selected.personal_version ?? 0}-${selected.current_version_id ?? ''}`"
         :ctx="ctx"
         :item="selected"
         :teaching="teaching"
         @saved="saved"
       />
-      <FileTransfer v-else-if="uploading" :ctx="ctx" :teaching="teaching" @saved="saved" />
+      <FileTransfer v-else-if="uploading" :ctx="ctx" :teaching="teaching" @saved="saved('update')" />
     </DetailInspector>
   </div>
 </template>

@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
-  axisTicks,
   barRects,
   barSlotBounds,
   chartHeight,
   chartWidth,
   compactNumber,
-  niceMax,
+  niceBounds,
   paletteAt,
   seriesMax,
+  seriesMin,
   xAxisTickIndices,
   type ChartSeries,
 } from '~/lib/finance-charts'
@@ -33,11 +33,20 @@ watch(
   },
 )
 
-const max = computed(() => niceMax(seriesMax(props.series)))
-const ticks = computed(() => axisTicks(max.value).reverse())
-const rects = computed(() => barRects(props.series, props.labels.length, max.value))
+const bounds = computed(() => niceBounds(seriesMin(props.series), seriesMax(props.series)))
+const span = computed(() => Math.max(1e-9, bounds.value.max - bounds.value.min))
+const ticks = computed(() =>
+  Array.from({ length: 5 }, (_, index) => bounds.value.max - (span.value / 4) * index),
+)
+const zeroY = computed(() => ((bounds.value.max - 0) / span.value) * chartHeight)
+const rects = computed(() =>
+  barRects(props.series, props.labels.length, bounds.value.max, chartWidth, chartHeight, bounds.value.min),
+)
 const tickSet = computed(
   () => new Set(xAxisTickIndices(props.labels.length, props.labels.length <= 6 ? props.labels.length : 6)),
+)
+const mobileTickSet = computed(
+  () => new Set(xAxisTickIndices(props.labels.length, props.labels.length <= 3 ? props.labels.length : 3)),
 )
 const activeSlot = computed(() =>
   activeIndex.value !== null ? barSlotBounds(props.labels.length, activeIndex.value) : null,
@@ -103,7 +112,7 @@ function clearSelection() {
       >
         <span v-for="tick in ticks" :key="tick">{{ tickLabel(tick) }}</span>
       </div>
-      <div class="min-w-0 flex-1">
+      <div class="min-w-0 flex-1 overflow-hidden">
         <svg
           :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
           preserveAspectRatio="none"
@@ -120,10 +129,20 @@ function clearSelection() {
             :key="tick"
             x1="0"
             x2="100"
-            :y1="chartHeight - (tick / max) * chartHeight"
-            :y2="chartHeight - (tick / max) * chartHeight"
-            class="stroke-hairline"
+            :y1="((bounds.max - tick) / span) * chartHeight"
+            :y2="((bounds.max - tick) / span) * chartHeight"
+            class="stroke-muted-foreground/25"
             stroke-width="1"
+            vector-effect="non-scaling-stroke"
+          />
+          <line
+            v-if="bounds.min < 0"
+            x1="0"
+            x2="100"
+            :y1="zeroY"
+            :y2="zeroY"
+            class="stroke-foreground/40"
+            stroke-width="1.25"
             vector-effect="non-scaling-stroke"
           />
           <rect
@@ -132,7 +151,7 @@ function clearSelection() {
             y="0"
             :width="activeSlot.width"
             :height="chartHeight"
-            class="fill-foreground/5"
+            class="fill-foreground/8"
             aria-hidden="true"
           />
           <rect
@@ -143,8 +162,10 @@ function clearSelection() {
             :width="rect.width"
             :height="rect.height"
             :class="[
-              paletteAt(rect.series).fill,
-              activeIndex !== null && activeIndex !== rect.index ? 'opacity-40' : 'opacity-100',
+              (series[rect.series]!.values[rect.index] ?? 0) < 0
+                ? 'fill-danger'
+                : paletteAt(rect.series).fill,
+              activeIndex !== null && activeIndex !== rect.index ? 'opacity-35' : 'opacity-100',
               'transition-opacity duration-150',
             ]"
           >
@@ -180,7 +201,7 @@ function clearSelection() {
             <span
               v-if="tickSet.has(index)"
               :class="[
-                labels.length <= 6 ? 'truncate' : 'whitespace-nowrap',
+                mobileTickSet.has(index) ? 'whitespace-nowrap' : 'hidden whitespace-nowrap sm:inline',
                 activeIndex === index ? 'font-semibold text-foreground' : '',
               ]"
             >

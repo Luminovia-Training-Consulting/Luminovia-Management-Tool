@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
 import { accountLimit, readAccounts, type Person } from '~/lib/people-directory'
 import { assignLecturerTopic, type TaxonomyTopic } from '~/lib/topics'
 import type { AdminContext } from '~/lib/admin'
@@ -13,13 +14,20 @@ const props = defineProps<{ ctx: AdminContext; topic: TaxonomyTopic }>()
 const open = defineModel<boolean>('open', { required: true })
 const search = ref('')
 const people = shallowRef<Person[]>([])
-const chosen = ref('')
+const selectedIds = shallowRef<string[]>([])
 const busy = ref(false)
+const loadingMore = ref(false)
 const message = ref('')
 const failed = ref(false)
+const failedMessage = ref('')
+const offset = ref(0)
+const total = ref(0)
+const hasMore = ref(false)
 let controller: AbortController | undefined
 
 onScopeDispose(() => controller?.abort())
+
+const selectedSet = computed(() => new Set(selectedIds.value))
 
 function isEligibleCandidate(person: Person) {
   const account = person.account
@@ -35,85 +43,202 @@ function isEligibleCandidate(person: Person) {
   return true
 }
 
-async function find() {
+function togglePerson(id: string, checked: boolean) {
+  if (checked) {
+    if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
+  } else {
+    selectedIds.value = selectedIds.value.filter((item) => item !== id)
+  }
+}
+
+function selectAllLoaded() {
+  selectedIds.value = people.value.map((person) => person.id)
+}
+
+function clearSelection() {
+  selectedIds.value = []
+}
+
+async function fetchBatch(append: boolean) {
   controller?.abort()
-  controller = new AbortController()
-  const { signal } = controller
-  busy.value = true
+  const ctrl = new AbortController()
+  controller = ctrl
+  const signal = AbortSignal.any([props.ctx.signal, ctrl.signal])
+  if (append) {
+    loadingMore.value = true
+  } else {
+    busy.value = true
+    people.value = []
+    selectedIds.value = []
+    offset.value = 0
+    total.value = 0
+    hasMore.value = false
+  }
   failed.value = false
+  failedMessage.value = ''
   message.value = ''
   try {
-    const matches: Person[] = []
-    let offset = 0
-    let total = Infinity
-    while (offset < total && matches.length < 50 && offset < 250) {
-      const page = await readAccounts(props.ctx.client, props.ctx.session, search.value, offset, signal)
+    const existingIds = new Set(append ? people.value.map((person) => person.id) : [])
+    const collected: Person[] = []
+    let cursor = append ? offset.value : 0
+    let knownTotal = append ? total.value : Infinity
+    const targetCount = 25
+    while (cursor < knownTotal && collected.length < targetCount) {
+      const page = await readAccounts(props.ctx.client, props.ctx.session, search.value, cursor, signal)
       if (signal.aborted) return
-      total = page.total
+      knownTotal = page.total
       for (const row of page.rows) {
-        if (isEligibleCandidate(row)) matches.push(row)
+        if (isEligibleCandidate(row) && !existingIds.has(row.id)) {
+          existingIds.add(row.id)
+          collected.push(row)
+        }
       }
-      if (page.rows.length < accountLimit) break
-      offset += accountLimit
+      cursor += page.rows.length
+      if (page.rows.length < accountLimit || cursor >= knownTotal) {
+        break
+      }
     }
-    people.value = matches.slice(0, 50)
-    chosen.value = ''
+    offset.value = cursor
+    total.value = Number.isFinite(knownTotal) ? knownTotal : cursor
+    hasMore.value = cursor < total.value
+    people.value = append ? [...people.value, ...collected] : collected
     if (!people.value.length) message.value = 'Keine passenden aktiven Dozierenden gefunden.'
   } catch {
-    if (!signal.aborted) failed.value = true
+    if (!signal.aborted) {
+      failed.value = true
+      failedMessage.value = 'Suche fehlgeschlagen. Bitte prüfe die Berechtigungen.'
+    }
   } finally {
-    if (!signal.aborted) busy.value = false
+    if (!signal.aborted) {
+      busy.value = false
+      loadingMore.value = false
+    }
   }
 }
 
 watch(
   [open, () => props.topic.id],
   ([isOpen]) => {
-    if (isOpen) void find()
+    if (isOpen) void fetchBatch(false)
     else controller?.abort()
   },
   { immediate: true },
 )
+
 async function assign() {
-  if (!chosen.value || busy.value) return
+  if (!selectedIds.value.length || busy.value) return
   busy.value = true
   failed.value = false
+  failedMessage.value = ''
   message.value = ''
+  let ok = 0
+  let failedCount = 0
   try {
-    await assignLecturerTopic(props.ctx, chosen.value, props.topic.id)
-    message.value = 'Dozent:in zugeordnet.'
-  } catch {
-    failed.value = true
+    for (const userId of [...selectedIds.value]) {
+      if (props.ctx.signal.aborted) return
+      try {
+        await assignLecturerTopic(props.ctx, userId, props.topic.id)
+        ok++
+      } catch {
+        failedCount++
+      }
+    }
+    if (props.ctx.signal.aborted) return
+    if (ok && !failedCount) {
+      message.value = ok === 1 ? 'Dozent:in zugeordnet.' : `${ok} Dozierende zugeordnet.`
+      selectedIds.value = []
+    } else if (ok && failedCount) {
+      failed.value = true
+      failedMessage.value = `${ok} zugeordnet, ${failedCount} fehlgeschlagen. Bitte prüfe die Berechtigungen.`
+    } else {
+      failed.value = true
+      failedMessage.value = 'Zuordnung nicht möglich. Bitte prüfe die Berechtigungen.'
+    }
   } finally {
-    busy.value = false
+    if (!props.ctx.signal.aborted) busy.value = false
   }
 }
 </script>
 
 <template>
   <Dialog v-model:open="open" title="Dozent:in zuordnen" :description="topic.label_de">
-    <form class="grid gap-3 text-sm" @submit.prevent="find">
-      <label class="grid gap-1 font-medium"
-        >Person suchen<Input v-model="search" maxlength="100" :disabled="busy"
-      /></label>
-      <Button type="submit" variant="outline" shape="pill" class="justify-self-start" :disabled="busy"
-        >Suchen</Button
-      >
-      <label v-if="people.length" class="grid gap-1 font-medium"
-        >Person<Select v-model="chosen" :disabled="busy">
-          <option value="">Bitte wählen</option>
-          <option v-for="person in people" :key="person.id" :value="person.id">
-            {{ person.display_name }}
-          </option>
-        </Select></label
-      >
-      <Alert v-if="failed" tone="destructive">Zuordnung nicht möglich. Bitte prüfe die Berechtigungen.</Alert>
-      <Alert v-else-if="message" tone="info">{{ message }}</Alert>
+    <form class="grid gap-3 text-sm" @submit.prevent="fetchBatch(false)">
+      <div class="flex flex-wrap items-end gap-2">
+        <label class="grid min-w-0 flex-1 gap-1 font-medium">
+          Person suchen
+          <Input v-model="search" maxlength="100" :disabled="busy" placeholder="Name oder ID" />
+        </label>
+        <Button type="submit" variant="outline" shape="pill" :disabled="busy || loadingMore">Suchen</Button>
+      </div>
+      <div v-if="people.length" class="grid gap-2">
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-surface-muted/40 px-3 py-2 text-xs"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <Badge variant="outline" class="tabular-nums">{{ selectedIds.length }} ausgewählt</Badge>
+            <span class="text-muted-foreground tabular-nums">
+              {{ people.length }} geladen ({{ offset }} / {{ total }} Konten geprüft)
+            </span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              shape="pill"
+              :disabled="busy || selectedIds.length === people.length"
+              @click="selectAllLoaded"
+            >
+              Alle auswählen
+            </Button>
+            <Button
+              v-if="selectedIds.length"
+              type="button"
+              variant="ghost"
+              size="sm"
+              shape="pill"
+              :disabled="busy"
+              @click="clearSelection"
+            >
+              Auswahl aufheben
+            </Button>
+          </div>
+        </div>
+        <ul
+          class="max-h-64 divide-y divide-hairline/80 overflow-y-auto rounded-xl border border-hairline px-3"
+        >
+          <li v-for="person in people" :key="person.id" class="py-2">
+            <Checkbox
+              :model-value="selectedSet.has(person.id)"
+              :disabled="busy"
+              @update:model-value="togglePerson(person.id, Boolean($event))"
+            >
+              <span class="font-medium wrap-anywhere">{{ person.display_name }}</span>
+            </Checkbox>
+          </li>
+        </ul>
+        <Button
+          v-if="hasMore"
+          type="button"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="justify-self-start"
+          :disabled="busy || loadingMore"
+          @click="fetchBatch(true)"
+        >
+          {{ loadingMore ? 'Lädt weitere…' : 'Weitere laden' }}
+        </Button>
+      </div>
+      <Alert v-if="failed" tone="destructive">{{ failedMessage }}</Alert>
+      <Alert v-else-if="message" tone="success">{{ message }}</Alert>
     </form>
     <template #footer>
       <div class="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" shape="pill" :disabled="busy" @click="open = false">Abbrechen</Button>
-        <Button shape="pill" :disabled="busy || !chosen" @click="assign">Zuordnen</Button>
+        <Button variant="outline" shape="pill" :disabled="busy" @click="open = false">Schließen</Button>
+        <Button shape="pill" :disabled="busy || loadingMore || !selectedIds.length" @click="assign">
+          {{ selectedIds.length > 1 ? `${selectedIds.length} zuordnen` : 'Zuordnen' }}
+        </Button>
       </div>
     </template>
   </Dialog>

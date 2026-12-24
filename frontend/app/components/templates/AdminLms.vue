@@ -13,36 +13,52 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import { useInstallation } from '~/composables/useInstallation'
 const props = defineProps<{ ctx: AdminContext }>()
+const { refresh: refreshInstallation } = useInstallation()
 const state = shallowRef<LmsSetting>()
 const failed = ref<'denied' | 'unavailable'>()
 const review = ref(false)
 const busy = ref(false)
 const message = ref('')
+const messageTone = ref<'success' | 'destructive'>('success')
 async function load() {
+  if (props.ctx.signal.aborted) return
   state.value = undefined
   failed.value = undefined
   review.value = false
   message.value = ''
   try {
-    state.value = await readLmsSetting(props.ctx)
+    const next = await readLmsSetting(props.ctx)
+    if (!props.ctx.signal.aborted) state.value = next
   } catch (cause) {
-    failed.value = adminFailure(cause)
+    if (!props.ctx.signal.aborted) failed.value = adminFailure(cause)
   }
 }
 void load()
 async function save() {
-  if (!state.value || !review.value || busy.value) return
+  if (!state.value || !review.value || busy.value || props.ctx.signal.aborted) return
   busy.value = true
+  message.value = ''
   try {
-    state.value = await updateLmsSetting(props.ctx, state.value)
-    if (!props.ctx.signal.aborted) message.value = 'Verfügbarkeit gespeichert.'
-  } catch {
+    const saved = await updateLmsSetting(props.ctx, state.value)
+    if (props.ctx.signal.aborted) return
+    state.value = saved
+    refreshInstallation()
+    messageTone.value = 'success'
+    message.value = 'Verfügbarkeit gespeichert.'
+  } catch (cause) {
+    if (props.ctx.signal.aborted) return
     state.value = undefined
-    failed.value = 'unavailable'
-    message.value = 'Änderung nicht bestätigt. Bitte lade die aktuelle Einstellung.'
+    const reason = adminFailure(cause)
+    failed.value = reason
+    messageTone.value = 'destructive'
+    message.value =
+      reason === 'denied'
+        ? 'Keine Berechtigung zum Ändern der Lernplattform-Einstellung.'
+        : 'Änderung nicht bestätigt. Bitte lade die aktuelle Einstellung.'
   } finally {
-    busy.value = review.value = false
+    if (!props.ctx.signal.aborted) busy.value = review.value = false
   }
 }
 </script>
@@ -55,7 +71,7 @@ async function save() {
       description="Die Einstellung gilt für alle Kurse dieser Installation und steuert den Zugang zu Lernmaterial, Zusammenarbeit und Lernanalysen."
     />
     <Card accent="lilac" class="grid min-w-0 gap-4 rounded-2xl p-5">
-      <Alert v-if="message" tone="info">{{ message }}</Alert>
+      <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
       <AsyncState v-if="failed" :state="failed" @retry="load" />
       <AsyncState v-else-if="!state" state="loading" />
       <template v-else>

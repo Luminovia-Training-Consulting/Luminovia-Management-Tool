@@ -22,7 +22,11 @@ import {
 } from '~/lib/people-management'
 
 const props = defineProps<{ ctx: PeopleContext; person?: Person; company?: string; inDialog?: boolean }>()
-const emit = defineEmits<{ saved: []; busy: [value: boolean]; close: [] }>()
+const emit = defineEmits<{
+  saved: [message?: string, tone?: 'success' | 'warning']
+  busy: [value: boolean]
+  close: []
+}>()
 const own = computed(() => props.ctx.session.user.id === props.person?.id)
 const selected = shallowRef<string[]>([...(props.person?.account?.roles ?? [])])
 const mode = ref<'invite' | 'create'>('invite')
@@ -156,11 +160,26 @@ async function save() {
   error.value = ''
   try {
     if (props.person) {
-      if (link.value) await changeLink(props.ctx, props.person, link.value.id, link.value.remove)
-      else await roleChange(props.ctx, props.person, selected.value, fields.value.organisation)
-      if (!props.ctx.signal.aborted) {
-        if (own.value) window.location.reload()
-        else emit('saved')
+      if (link.value) {
+        const removing = link.value.remove
+        await changeLink(props.ctx, props.person, link.value.id, removing)
+        if (!props.ctx.signal.aborted) {
+          messageTone.value = 'success'
+          message.value = removing
+            ? 'Unternehmenszuordnung aufgehoben.'
+            : 'Unternehmen erfolgreich zugeordnet.'
+          emit('saved', message.value, 'success')
+        }
+      } else {
+        await roleChange(props.ctx, props.person, selected.value, fields.value.organisation)
+        if (!props.ctx.signal.aborted) {
+          if (own.value) window.location.reload()
+          else {
+            messageTone.value = 'success'
+            message.value = 'Rollen aktualisiert.'
+            emit('saved', message.value, 'success')
+          }
+        }
       }
     } else {
       const data = fields.value
@@ -195,7 +214,7 @@ async function save() {
             messageTone.value = 'success'
             message.value = 'Konto direkt erstellt und Zugangs-E-Mail angefordert.'
           }
-          emit('saved')
+          emit('saved', message.value, messageTone.value)
         } else {
           error.value = status[result.status]
         }
@@ -204,7 +223,7 @@ async function save() {
         if (['sent', 'already_sent'].includes(result)) {
           messageTone.value = 'success'
           message.value = status[result]
-          emit('saved')
+          emit('saved', message.value, 'success')
         } else {
           error.value = status[result]
         }
@@ -289,7 +308,21 @@ function dismiss() {
           </Alert>
         </template>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" shape="pill" :disabled="pending" @click="cancel"
+          <Button
+            v-if="inDialog"
+            type="button"
+            variant="ghost"
+            shape="pill"
+            :disabled="pending"
+            @click="cancel"
+            >Zurück</Button
+          >
+          <Button
+            type="button"
+            variant="outline"
+            shape="pill"
+            :disabled="pending"
+            @click="inDialog ? dismiss() : cancel()"
             >Abbrechen</Button
           >
           <Button type="submit" shape="pill" :disabled="pending">{{

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, defineComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { Download } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, defineComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import AdminAccess from '~/components/templates/AdminAccess.vue'
-import CompanyRoster from '~/components/templates/CompanyRoster.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
 import {
@@ -15,8 +16,11 @@ import {
   type ActiveCompany,
   type CompanyContext,
 } from '~/lib/company-directory'
+import { downloadCsv } from '~/lib/csv-export'
 import { deCollator } from '~/lib/format-cache'
 import { scopedRpc } from '~/lib/scoped-rpc'
+
+const CompanyRoster = defineAsyncComponent(() => import('~/components/templates/CompanyRoster.vue'))
 
 const activeCtx = shallowRef<CompanyContext>()
 const companies = shallowRef<ActiveCompany[]>([])
@@ -39,6 +43,23 @@ const filtered = computed(() => {
 })
 
 const selectedCompany = computed(() => filtered.value.find((row) => row.id === selectedId.value))
+
+watch(filtered, (nextList) => {
+  if (!nextList.length) {
+    selectedId.value = ''
+  } else if (!nextList.some((row) => row.id === selectedId.value)) {
+    selectedId.value = nextList[0]!.id
+  }
+})
+
+function exportCompaniesCsv() {
+  if (!filtered.value.length) return
+  downloadCsv(
+    'luminovia-unternehmen-dozentensperren.csv',
+    ['Name', 'Ort', 'Land', 'Branche', 'ID'],
+    filtered.value.map((row) => [row.name, row.city ?? '', row.country ?? '', row.industry ?? '', row.id]),
+  )
+}
 
 async function loadCompanies(reset = false) {
   const ctx = activeCtx.value
@@ -123,7 +144,20 @@ const CtxBridge = defineComponent({
         accent="pink"
         title="Dozentensperren"
         description="Wähle ein aktives Unternehmen, um gesetzte Sperren (durch das Unternehmen oder die Verwaltung) einzusehen, aufzuheben oder neue Sperren zu setzen."
-      />
+      >
+        <template #actions>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="loading || !filtered.length"
+            @click="exportCompaniesCsv"
+          >
+            <Download class="size-4" aria-hidden="true" />
+            CSV exportieren
+          </Button>
+        </template>
+      </PageHeader>
       <Card accent="pink" class="grid min-w-0 gap-4 rounded-2xl">
         <SearchField
           v-model="search"
@@ -140,7 +174,7 @@ const CtxBridge = defineComponent({
         />
         <template v-else>
           <div class="flex flex-wrap items-end gap-3">
-            <label class="grid min-w-60 flex-1 gap-1 text-sm font-medium">
+            <label class="grid w-full gap-1 text-sm font-medium sm:min-w-60 sm:flex-1">
               Unternehmen
               <Select v-model="selectedId" :disabled="loading && !companies.length">
                 <option value="">Bitte auswählen</option>

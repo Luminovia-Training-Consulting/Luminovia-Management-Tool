@@ -407,6 +407,47 @@ onScopeDispose(() => bulkAbort?.abort())
 const selectedRows = computed(() => rows.value.filter((row) => selectedIds.value.has(row.id)))
 const selectedActiveRows = computed(() => selectedRows.value.filter((row) => !row.archived_at))
 const selectedArchivedRows = computed(() => selectedRows.value.filter((row) => !!row.archived_at))
+const selectedPublishableRows = computed(() => selectedActiveRows.value.filter((row) => !row.published))
+const selectedUnpublishableRows = computed(() => selectedActiveRows.value.filter((row) => row.published))
+const dependencyNames: Record<string, string> = {
+  'public.course_runs': 'Kurse',
+  'public.course_sessions': 'Termine',
+  'private.course_sessions': 'Termine',
+  'public.jobs': 'Aufträge',
+  'public.job_sessions': 'Auftragstermine',
+  'public.job_claims': 'Auftragszusagen',
+  'public.assignment_sessions': 'Zuweisungstermine',
+  'public.claim_events': 'Zuweisungsverlauf',
+  'public.chat_rooms': 'Chaträume',
+  'public.chat_members': 'Chatmitglieder',
+  'public.messages': 'Nachrichten',
+  'public.documents': 'Dokumente',
+  'public.document_versions': 'Dokumentversionen',
+  'public.invoices': 'Rechnungen',
+  'public.invoice_items': 'Rechnungspositionen',
+  'public.payment_records': 'Zahlungen',
+  'public.course_enrolments': 'Einschreibungen',
+  'public.notifications': 'Benachrichtigungen',
+  'public.support_tickets': 'Supportanfragen',
+  'public.website_enquiries': 'Webseitenanfragen',
+  'private.course_resources': 'Kursmaterialien',
+  'private.course_resource_acknowledgements': 'Materialbestätigungen',
+  'private.course_attendance': 'Anwesenheitslisten',
+  'private.course_teaching_outlines': 'Unterrichtsplanungen',
+  'private.course_access_preparation': 'Zugangsvorbereitungen',
+  'private.course_material_metadata_revisions': 'Materialversionen',
+  'private.course_run_job_requests': 'Auftragsanfragen',
+  'private.claim_revenue_ledger': 'Honorar- und Umsatzbuchungen',
+  'private.company_lecturer_decisions': 'Dozentenentscheidungen',
+  'private.job_dispatch': 'Dispositionsdaten',
+  'private.course_weighted_policies': 'Bewertungsschemata',
+  'private.wiki_revision_course_templates': 'Wiki-Verknüpfungen',
+}
+function humanizeDependency(table: string): string {
+  if (dependencyNames[table]) return dependencyNames[table]!
+  const bare = table.includes('.') ? table.slice(table.indexOf('.') + 1) : table
+  return bare.replace(/_/g, ' ')
+}
 const minArchiveCount = computed(() => (isAdmin.value ? 1 : 2))
 const canBulkArchive = computed(
   () => selectedActiveRows.value.length >= minArchiveCount.value && selectedActiveRows.value.length <= 50,
@@ -590,6 +631,142 @@ async function openBulkDeletePreview() {
     }
   }
 }
+async function publishCourseRuns(targets: readonly CourseSummary[], publish: boolean) {
+  if (!portal || !session.value || bulkBusy.value || !targets.length) return
+  bulkAbort?.abort()
+  const controller = new AbortController()
+  bulkAbort = controller
+  bulkBusy.value = true
+  bulkNotice.value = undefined
+  let updated = 0
+  let skipped = 0
+  let failed = 0
+  try {
+    for (const row of targets) {
+      if (controller.signal.aborted) return
+      if (row.archived_at || !row.template_id || row.jobs.length > 0) {
+        skipped++
+        continue
+      }
+      try {
+        const payload = {
+          template_id: row.template_id,
+          organisation_id: row.organisation_id ?? null,
+          delivery_type: row.delivery_type ?? 'online',
+          venue: row.venue ?? '',
+          time_zone: row.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+          teaching_language: row.teaching_language ?? '',
+          published: publish,
+          archived: Boolean(row.archived_at),
+          sessions: row.course_sessions.map((s) => ({ starts_at: s.starts_at, ends_at: s.ends_at })),
+          ...(isAdmin.value ? { p_admin_override: true } : {}),
+        }
+        const { error } = await portal
+          .rpc('save_course_run', { p_id: row.id, p_payload: payload })
+          .setHeader('Authorization', 'Bearer ' + session.value.access_token)
+          .setHeader('X-Luminovia-Editor', 'course-v1')
+          .abortSignal(controller.signal)
+        if (error) throw error
+        updated++
+      } catch {
+        failed++
+      }
+    }
+    if (controller.signal.aborted) return
+    const actionLabel = publish ? 'veröffentlicht' : 'auf Entwurf gesetzt'
+    const parts = [`${updated} ${updated === 1 ? 'Kurs' : 'Kurse'} ${actionLabel}`]
+    if (skipped > 0)
+      parts.push(`${skipped} übersprungen (verknüpfte Aufträge, fehlende Vorlage oder archiviert)`)
+    if (failed > 0) parts.push(`${failed} fehlgeschlagen`)
+    bulkNotice.value = {
+      tone: failed > 0 ? 'warning' : skipped > 0 && updated === 0 ? 'warning' : 'success',
+      message: parts.join(' · ') + '.',
+    }
+    if (updated > 0) {
+      invalidateQueryCache('course-')
+      invalidateQueryCache('agenda')
+      selectedIds.value = new Set()
+      emit('refresh')
+    }
+  } finally {
+    if (bulkAbort === controller) {
+      bulkAbort = undefined
+      bulkBusy.value = false
+    }
+  }
+}
+
+async function duplicateCourseRuns(targets: readonly CourseSummary[]) {
+  if (!portal || !session.value || bulkBusy.value || !targets.length) return
+  bulkAbort?.abort()
+  const controller = new AbortController()
+  bulkAbort = controller
+  bulkBusy.value = true
+  bulkNotice.value = undefined
+  let duplicated = 0
+  let failed = 0
+  try {
+    for (const row of targets) {
+      if (controller.signal.aborted) return
+      try {
+        const raw = await sessionRequest(
+          portal,
+          session.value,
+          'duplicate_course_run',
+          { p_id: row.id },
+          controller.signal,
+        )
+        z.uuid().parse(raw)
+        duplicated++
+      } catch {
+        failed++
+      }
+    }
+    if (controller.signal.aborted) return
+    bulkNotice.value = {
+      tone: failed === 0 ? 'success' : 'warning',
+      message:
+        failed === 0
+          ? `${duplicated} ${duplicated === 1 ? 'Durchführung' : 'Durchführungen'} als Entwurf dupliziert.`
+          : `${duplicated} dupliziert, ${failed} fehlgeschlagen.`,
+    }
+    if (duplicated > 0) {
+      invalidateQueryCache('course-')
+      invalidateQueryCache('agenda')
+      selectedIds.value = new Set()
+      emit('refresh')
+    }
+  } finally {
+    if (bulkAbort === controller) {
+      bulkAbort = undefined
+      bulkBusy.value = false
+    }
+  }
+}
+
+function onQuickDuplicate(id: string) {
+  const row = rows.value.find((item) => item.id === id)
+  if (row) void duplicateCourseRuns([row])
+}
+function onQuickPublish(id: string, publish: boolean) {
+  const row = rows.value.find((item) => item.id === id)
+  if (row) void publishCourseRuns([row], publish)
+}
+function onQuickArchive(id: string, archive: boolean) {
+  const row = rows.value.find((item) => item.id === id)
+  if (!row) return
+  if (!isAdmin.value) {
+    bulkNotice.value = {
+      tone: 'warning',
+      message:
+        'Einzelarchivierung erfordert Admin-Rechte. Wähle mindestens 2 Kurse für die Sammelarchivierung aus.',
+    }
+    return
+  }
+  selectedIds.value = new Set([row.id])
+  openBulkArchive(archive ? 'archive' : 'restore')
+}
+
 async function executeBulkDelete() {
   if (!portal || !session.value || !canConfirmBulkDelete.value) return
   bulkAbort?.abort()
@@ -632,16 +809,21 @@ async function executeBulkDelete() {
     }
     if (controller.signal.aborted) return
     bulkDeleteItems.value = nextItems
-    bulkDeleteOpen.value = false
-    selectedIds.value = new Set()
-    bulkNotice.value = {
-      tone: failedCount === 0 ? 'success' : 'warning',
-      message:
-        failedCount === 0
-          ? `${deletedCount} ${deletedCount === 1 ? 'Durchführung' : 'Durchführungen'} endgültig gelöscht.`
-          : `${deletedCount} gelöscht, ${failedCount} fehlgeschlagen oder ausstehend.`,
+    if (failedCount === 0) {
+      bulkDeleteOpen.value = false
+      selectedIds.value = new Set()
+      bulkNotice.value = {
+        tone: 'success',
+        message: `${deletedCount} ${deletedCount === 1 ? 'Durchführung' : 'Durchführungen'} endgültig gelöscht.`,
+      }
+    } else {
+      bulkDeleteError.value = `${deletedCount} gelöscht, ${failedCount} fehlgeschlagen oder ausstehend. Der Dialog bleibt zur Prüfung geöffnet.`
     }
-    if (deletedCount > 0) emit('refresh')
+    if (deletedCount > 0) {
+      invalidateQueryCache('course-')
+      invalidateQueryCache('agenda')
+      emit('refresh')
+    }
   } finally {
     if (bulkAbort === controller) {
       bulkAbort = undefined
@@ -681,6 +863,8 @@ async function executeBulkDelete() {
     :can-bulk-restore="canBulkRestore"
     :selected-active-count="selectedActiveRows.length"
     :selected-archived-count="selectedArchivedRows.length"
+    :selected-publishable-count="selectedPublishableRows.length"
+    :selected-unpublishable-count="selectedUnpublishableRows.length"
     @refresh="emit('refresh')"
     @select="emit('select', $event)"
     @clear-template="emit('clearTemplate')"
@@ -689,7 +873,14 @@ async function executeBulkDelete() {
     @select-all-visible="selectAllVisible"
     @clear-selection="clearSelection"
     @request-bulk-archive="openBulkArchive"
+    @request-bulk-publish="
+      (publish) => publishCourseRuns(publish ? selectedPublishableRows : selectedUnpublishableRows, publish)
+    "
+    @request-bulk-duplicate="duplicateCourseRuns(selectedRows)"
     @request-bulk-delete-preview="openBulkDeletePreview"
+    @quick-duplicate="onQuickDuplicate"
+    @quick-publish="onQuickPublish"
+    @quick-archive="onQuickArchive"
     @retry="load(more)"
     @load-more="load(true)"
   >
@@ -758,8 +949,14 @@ async function executeBulkDelete() {
   >
     <div class="grid min-w-0 gap-4 text-sm">
       <AsyncState v-if="bulkDeleteLoading" state="loading" />
-      <Alert v-else-if="bulkDeleteError" tone="destructive">{{ bulkDeleteError }}</Alert>
+      <Alert v-else-if="bulkDeleteError && !bulkDeleteItems.length" tone="destructive">{{
+        bulkDeleteError
+      }}</Alert>
       <template v-else>
+        <Alert v-if="bulkDeleteError" tone="warning">{{ bulkDeleteError }}</Alert>
+        <Alert v-if="selectedRows.length > 10" tone="info">
+          Es werden nur die ersten 10 von {{ selectedRows.length }} ausgewählten Durchführungen geprüft.
+        </Alert>
         <ul class="grid max-h-60 gap-2 overflow-y-auto">
           <li
             v-for="item in bulkDeleteItems"
@@ -794,13 +991,17 @@ async function executeBulkDelete() {
               Betroffene Einträge:
               {{
                 Object.entries(item.plan.counts)
-                  .map(([table, count]) => `${table}: ${countFormatter.format(count)}`)
+                  .map(([table, count]) => `${humanizeDependency(table)}: ${countFormatter.format(count)}`)
                   .join(' · ')
               }}
             </p>
             <p v-if="item.plan?.blockers.length" class="text-xs text-danger">
               Blocker:
-              {{ item.plan.blockers.map((b) => `${b.kind} (${countFormatter.format(b.count)})`).join(', ') }}
+              {{
+                item.plan.blockers
+                  .map((b) => `${humanizeDependency(b.kind)} (${countFormatter.format(b.count)})`)
+                  .join(', ')
+              }}
             </p>
           </li>
         </ul>

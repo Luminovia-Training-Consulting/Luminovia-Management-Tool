@@ -58,9 +58,9 @@ function methodVariant(method: ApiHttpMethod) {
           <div
             v-for="param in operation.parameters"
             :key="`${param.in}:${param.name}`"
-            class="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-hairline bg-canvas p-3"
+            class="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-lg border border-hairline bg-canvas p-3"
           >
-            <KeyValue :label="param.in" :value="param.name" mono class="flex-1" />
+            <KeyValue :label="param.in" :value="param.name" mono class="min-w-0 flex-1 wrap-anywhere" />
             <div class="flex flex-wrap items-center gap-1.5">
               <Badge v-if="param.required" variant="destructive">Pflicht</Badge>
               <Badge v-else variant="outline">Optional</Badge>

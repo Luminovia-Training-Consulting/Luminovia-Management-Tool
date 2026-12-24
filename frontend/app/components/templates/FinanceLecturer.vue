@@ -93,7 +93,7 @@ async function load(command: 'load' | 'more' | 'csv' | 'json' = 'load') {
   requestController = ctrl
   busy.value = true
   failure.value = undefined
-  result.value = undefined
+  if (!download) result.value = undefined
   try {
     const current = await lecturerDetails(
       props.request,

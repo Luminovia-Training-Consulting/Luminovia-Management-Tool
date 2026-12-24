@@ -521,8 +521,13 @@ fn modules(cfg: &Config) -> Result<Vec<ModuleSpec>, String> {
                 DeclEntry::of::<academy_profile::branding::WhiteLabel>(cfg)?,
                 DeclEntry::of::<academy_profile::branding::Clear>(cfg)?,
                 DeclEntry::of::<lti::Run>(cfg)?,
+                DeclEntry::of::<lti::Grades>(cfg)?,
                 DeclEntry::of::<lti::review::Request>(cfg)?,
                 DeclEntry::of::<lti::setup::Save>(cfg)?,
+                DeclEntry::of::<lti::setup::Advantage>(cfg)?,
+                DeclEntry::of::<lti::setup::Ags>(cfg)?,
+                DeclEntry::of::<lti::setup::Selector>(cfg)?,
+                DeclEntry::of::<lti::xapi::Window>(cfg)?,
                 DeclEntry::of::<integrations::keys::Company>(cfg)?,
                 DeclEntry::of::<integrations::keys::Issue>(cfg)?,
                 DeclEntry::of::<integrations::keys::Scoped>(cfg)?,
@@ -776,6 +781,15 @@ pub const RPC_MAP: &[(&str, &str)] = &[
         "configure_compensation_policy",
         "ConfigureCompensationPolicyInput",
     ),
+    (
+        "configure_course_lti_advantage",
+        "ConfigureCourseLtiAdvantageInput",
+    ),
+    ("configure_course_lti_ags", "ConfigureCourseLtiAgsInput"),
+    (
+        "configure_course_lti_deep_link",
+        "ConfigureCourseLtiDeepLinkInput",
+    ),
     ("confirm_course_closeout", "ConfirmCourseCloseoutInput"),
     ("contract_records", "ContractRecordsInput"),
     (
@@ -802,6 +816,7 @@ pub const RPC_MAP: &[(&str, &str)] = &[
         "CourseJsonMarketplaceLecturerCandidatesInput",
     ),
     ("course_library", "CourseLibraryInput"),
+    ("course_lti_ags_grades", "CourseLtiAgsGradesInput"),
     ("course_lti_tools", "CourseLtiToolsInput"),
     (
         "course_offer_publication_preview",
@@ -819,6 +834,8 @@ pub const RPC_MAP: &[(&str, &str)] = &[
         "course_workspace_navigation",
         "CourseWorkspaceNavigationInput",
     ),
+    ("course_xapi_delivery_monitor", "CourseLtiToolsInput"),
+    ("course_xapi_statements", "CourseXapiStatementsInput"),
     (
         "create_account_organisation",
         "CreateAccountOrganisationInput",

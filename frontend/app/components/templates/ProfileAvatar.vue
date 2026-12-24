@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { shallowRef, ref, onUnmounted, onMounted } from 'vue'
+import { shallowRef, ref, computed, onUnmounted, onMounted } from 'vue'
 import { useRuntimeConfig } from '#imports'
 import { avatarVersion, readAvatar, selectAvatar } from '~/lib/profile-avatar'
 import type { RequestContext } from '~/lib/scoped-rpc'
@@ -10,13 +10,26 @@ const { ctx } = defineProps<{ ctx: RequestContext }>()
 const config = useRuntimeConfig().public
 const saved = ref<string | null>(),
   src = ref(''),
+  previewSrc = ref(''),
   asset = shallowRef<File>(),
   message = ref(''),
+  failed = ref(false),
   busy = ref(false),
   clearing = ref(false)
+const shownSrc = computed(() => (clearing.value ? '' : previewSrc.value || src.value))
+function cleanPreview() {
+  if (previewSrc.value) URL.revokeObjectURL(previewSrc.value)
+  previewSrc.value = ''
+}
 function clean() {
+  cleanPreview()
   if (src.value) URL.revokeObjectURL(src.value)
   src.value = ''
+}
+function onSelect(file: File) {
+  cleanPreview()
+  asset.value = file
+  previewSrc.value = URL.createObjectURL(file)
 }
 onUnmounted(clean)
 async function load() {
@@ -26,6 +39,7 @@ async function load() {
   asset.value = undefined
   busy.value = true
   message.value = ''
+  failed.value = false
   try {
     saved.value = await avatarVersion(ctx)
     if (saved.value) {
@@ -33,6 +47,7 @@ async function load() {
       if (!ctx.signal.aborted) src.value = URL.createObjectURL(image)
     }
   } catch {
+    failed.value = true
     message.value = 'Profilbild konnte nicht geladen werden.'
   } finally {
     busy.value = false
@@ -44,11 +59,13 @@ async function save() {
     return
   busy.value = true
   message.value = ''
+  failed.value = false
   try {
     await selectAvatar(ctx, config, saved.value, clearing.value ? undefined : asset.value)
     await load()
-    if (!message.value) message.value = 'Profilbild aktualisiert.'
+    if (!failed.value) message.value = 'Profilbild aktualisiert.'
   } catch {
+    failed.value = true
     message.value = 'Änderung nicht bestätigt. Bitte Bildformat und aktuellen Stand prüfen.'
   } finally {
     busy.value = clearing.value = false
@@ -58,7 +75,12 @@ async function save() {
 <template>
   <Card accent="lilac" class="grid min-w-0 gap-3 rounded-2xl p-5">
     <h2 class="font-display text-lg font-semibold tracking-tight">Profilbild</h2>
-    <img v-if="src" :src="src" alt="Aktuelles Profilbild" class="size-24 rounded-full object-cover" />
+    <img
+      v-if="shownSrc"
+      :src="shownSrc"
+      :alt="previewSrc ? 'Vorschau des ausgewählten Profilbilds' : 'Aktuelles Profilbild'"
+      class="size-24 rounded-full object-cover"
+    />
     <p class="text-sm text-muted-foreground">
       PNG, JPEG oder WebP unter 1 MB. Das Bild wird quadratisch zugeschnitten.
     </p>
@@ -68,7 +90,7 @@ async function save() {
           label="Bild auswählen"
           accept="image/png,image/jpeg,image/webp"
           :disabled="busy"
-          @select="asset = $event"
+          @select="onSelect"
         />
         <p v-if="asset" class="text-sm wrap-anywhere">{{ asset.name }}</p>
       </template>
@@ -83,7 +105,7 @@ async function save() {
       </div>
     </template>
     <p v-if="message" role="status">{{ message }}</p>
-    <Button v-if="message" class="justify-self-start" variant="outline" :disabled="busy" @click="load"
+    <Button v-if="failed" class="justify-self-start" variant="outline" :disabled="busy" @click="load"
       >Neu laden</Button
     >
   </Card>

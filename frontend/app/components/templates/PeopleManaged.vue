@@ -54,8 +54,12 @@ const managedDetailsSchema = z.object({
   labels: z.array(z.string()),
 })
 
-const { ctx, person } = defineProps<{ ctx: PeopleContext; person: Person }>()
-const emit = defineEmits<{ busy: [value: boolean]; saved: []; cancel: [] }>()
+const { ctx, person, inDialog } = defineProps<{
+  ctx: PeopleContext
+  person: Person
+  inDialog?: boolean
+}>()
+const emit = defineEmits<{ busy: [value: boolean]; saved: [message?: string]; cancel: [] }>()
 
 const fieldId = useId()
 const zones = Intl.supportedValuesOf('timeZone')
@@ -347,7 +351,7 @@ async function save() {
       draft.value = cloneForm(state)
     }
     noticeMessage.value = 'Kontoprofil gespeichert.'
-    emit('saved')
+    emit('saved', noticeMessage.value)
   } catch (reason) {
     if (ctx.signal.aborted) return
     if (reason instanceof Error) {
@@ -385,8 +389,12 @@ onMounted(() => void load())
 </script>
 
 <template>
-  <Card accent="mint" class="m-4 grid min-w-0 gap-4 rounded-2xl p-4 sm:p-5">
-    <h3 class="font-display font-semibold">Kontoprofil bearbeiten</h3>
+  <component
+    :is="inDialog ? 'div' : Card"
+    v-bind="inDialog ? {} : { accent: 'mint' }"
+    :class="inDialog ? 'grid min-w-0 gap-4' : 'm-4 grid min-w-0 gap-4 rounded-2xl p-4 sm:p-5'"
+  >
+    <h3 v-if="!inDialog" class="font-display font-semibold">Kontoprofil bearbeiten</h3>
     <AsyncState v-if="!draft || failed" :state="failed ? 'unavailable' : 'loading'" @retry="load()" />
     <form v-else class="grid min-w-0 gap-4" :aria-busy="busy" @submit.prevent="save">
       <div class="grid min-w-0 gap-4 sm:grid-cols-2">
@@ -623,5 +631,5 @@ onMounted(() => void load())
         >
       </div>
     </form>
-  </Card>
+  </component>
 </template>

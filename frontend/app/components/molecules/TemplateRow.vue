@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpRight, Layers, Pencil, Trash2 } from 'lucide-vue-next'
+import { Archive, ArchiveRestore, ArrowUpRight, Copy, Layers, Pencil, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -22,6 +22,8 @@ const emit = defineEmits<{
   select: []
   review: []
   edit: []
+  duplicate: []
+  toggleArchive: []
   toggleSelect: [id: string, shiftKey: boolean]
 }>()
 const shiftPressed = ref(false)
@@ -101,6 +103,30 @@ function onToggle() {
         @click.stop="emit('edit')"
       >
         <Pencil aria-hidden="true" />Bearbeiten
+      </Button>
+      <Button
+        v-if="editable"
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        :aria-label="'Duplizieren: ' + templateName(item)"
+        @click.stop="emit('duplicate')"
+      >
+        <Copy aria-hidden="true" />Duplizieren
+      </Button>
+      <Button
+        v-if="editable"
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        :aria-label="(item.archived_at ? 'Wiederherstellen: ' : 'Archivieren: ') + templateName(item)"
+        @click.stop="emit('toggleArchive')"
+      >
+        <ArchiveRestore v-if="item.archived_at" aria-hidden="true" />
+        <Archive v-else aria-hidden="true" />
+        {{ item.archived_at ? 'Wiederherstellen' : 'Archivieren' }}
       </Button>
       <Button
         v-if="removable"

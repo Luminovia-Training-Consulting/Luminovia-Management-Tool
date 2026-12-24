@@ -52,7 +52,6 @@ const emit = defineEmits<{
 const quickPeriods: readonly { id: QuickPeriod; label: string }[] = [
   { id: '3m', label: '3M' },
   { id: '6m', label: '6M' },
-  { id: '12m', label: '12M' },
   { id: 'currentYear', label: 'Aktuelles Jahr' },
   { id: '24m', label: '24M' },
 ]
@@ -64,6 +63,7 @@ function applyQuickPeriod(period: QuickPeriod) {
       from: now.startOf('year').toISODate() ?? '',
       through: now.endOf('year').toISODate() ?? '',
     })
+    emit('submit')
     return
   }
   const monthCount = period === '3m' ? 3 : period === '6m' ? 6 : period === '12m' ? 12 : 24
@@ -74,6 +74,7 @@ function applyQuickPeriod(period: QuickPeriod) {
     from: from.toISODate() ?? '',
     through: now.toISODate() ?? '',
   })
+  emit('submit')
 }
 
 const presets = {
@@ -190,20 +191,18 @@ const statusLabels = {
           >{{ learning ? 'Aktuelle Seite als CSV' : 'Bericht als CSV' }}</ExportButton
         >
         <ExportButton
-          v-if="learning"
           format="xlsx"
           class="rounded-full"
           :disabled="!canExport"
           @click="emit('export', 'xlsx')"
-          >Aktuelle Seite als XLSX</ExportButton
+          >{{ learning ? 'Aktuelle Seite als XLSX' : 'Bericht als XLSX' }}</ExportButton
         >
         <ExportButton
-          v-if="learning"
           format="print"
           class="rounded-full"
           :disabled="!canExport"
           @click="emit('export', 'print')"
-          >Aktuelle Seite drucken</ExportButton
+          >{{ learning ? 'Aktuelle Seite drucken' : 'Bericht drucken' }}</ExportButton
         >
         <ExportButton
           v-if="!learning"

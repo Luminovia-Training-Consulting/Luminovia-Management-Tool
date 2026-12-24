@@ -107,13 +107,7 @@ export function useChatTools(opts: ChatToolsOptions) {
           if (!ctrl.signal.aborted) groups.value = result
         } else if (room) {
           if (opts.mode.value === 'settings') {
-            const result = await roomDetails(
-              run,
-              opts.actor.value,
-              room,
-              permissions.value,
-              opts.connected.value,
-            )
+            const result = await roomDetails(run, opts.actor.value, room, permissions.value)
             if (!ctrl.signal.aborted) details.value = result
           } else if (opts.mode.value === 'mentions') {
             const result = await candidates(run, room)
@@ -127,7 +121,7 @@ export function useChatTools(opts: ChatToolsOptions) {
               state.value = 'denied'
               return
             }
-            if (room.kind === 'topic' && opts.connected.value && item.can_moderate) {
+            if (room.kind === 'topic' && item.can_moderate) {
               const result = topicPins.parse(await run('chat_topic_pinned_messages', { p_room_id: room.id }))
               if (!ctrl.signal.aborted) pins.value = result
             }
@@ -181,7 +175,7 @@ export function useChatTools(opts: ChatToolsOptions) {
         opts.message.value,
         change,
         people.value,
-        opts.connected.value ? pins.value : undefined,
+        pins.value,
       )
       attempt = requestKey(cmd, attempt)
       await run(cmd.name, change.action === 'edit' ? { ...cmd.args, p_client_id: attempt.key } : cmd.args)

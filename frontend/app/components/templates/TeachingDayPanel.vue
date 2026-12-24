@@ -5,7 +5,13 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { usePortal } from '~/composables/usePortal'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { downloadCourseResource, downloadDocument } from '~/lib/document-download'
-import { changePreparation, readTeachingDay, type Lesson, type PreparationId } from '~/lib/dashboard'
+import {
+  changePreparation,
+  invalidateDashboardCache,
+  readTeachingDay,
+  type Lesson,
+  type PreparationId,
+} from '~/lib/dashboard'
 import { accessDenied, type ScopedRpc } from '~/lib/scoped-rpc'
 import { commandFailure } from '~/lib/review-command'
 import TeachingSchedule from '~/components/organisms/TeachingSchedule.vue'
@@ -13,7 +19,11 @@ import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ request: ScopedRpc }>()
 const request = toRef(props, 'request')
-const { value: day, state, reload } = useScopedRead(request, () => 'day', readTeachingDay, 60000)
+const {
+  value: day,
+  state,
+  reload,
+} = useScopedRead(request, () => 'day', readTeachingDay, 60000, { cacheKey: 'dashboard:teaching-day' })
 const client = usePortal()
 const { session } = usePortalAuth()
 const config = useRuntimeConfig().public
@@ -45,6 +55,7 @@ async function update(lesson: Lesson, item: PreparationId, done: boolean) {
   saving.value = true
   try {
     const fresh = await changePreparation(rpc, current, lesson, item, done)
+    if (session.value?.user.id) invalidateDashboardCache(session.value.user.id, 'teaching-day')
     if (rpc === request.value && day.value) {
       if (day.value === current) day.value = fresh
       else reload()

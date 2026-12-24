@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
-import ExchangeReviewSection from '~/components/organisms/ExchangeReviewSection.vue'
+const ExchangeReviewSection = defineAsyncComponent(
+  () => import('~/components/organisms/ExchangeReviewSection.vue'),
+)
 const ExchangeImportCard = defineAsyncComponent(() => import('~/components/organisms/ExchangeImportCard.vue'))
 const ExchangePreviewDialog = defineAsyncComponent(
   () => import('~/components/organisms/ExchangePreviewDialog.vue'),

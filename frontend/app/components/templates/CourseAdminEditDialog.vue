@@ -11,6 +11,7 @@ import { planningFailure, planCompanies, runDraft, type SlotDraft } from '~/lib/
 import { readJob, type JobDetail } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
 import { readTopics, type ProfileTopic } from '~/lib/profile'
+import { readTemplates } from '~/lib/template-library'
 import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
 import { teachingLanguageCodes } from '../../../shared/jobs/matching'
 import { instant as toInstant } from '~/lib/agenda-command'
@@ -116,6 +117,7 @@ const venue = ref(props.course.venue ?? '')
 const timeZone = ref(props.course.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone)
 const companyId = ref(props.course.organisation_id ?? '')
 const archived = ref(Boolean(props.course.archived_at))
+const templateArchived = ref<boolean | undefined>(undefined)
 const slots = ref<SlotDraft[]>(runDraft(props.course).slots)
 const topicIds = shallowRef<string[]>((props.course.topics ?? []).map((t) => t.id))
 
@@ -126,6 +128,7 @@ const proposal = shallowRef<CompanyProposal | null>(null)
 const proposalLoading = ref(false)
 const jobDetails = shallowRef<JobDetail[]>([])
 const jobsLoading = ref(false)
+const jobsError = ref('')
 const matching = shallowRef<MatchingState | null>(null)
 const matchingLanguages = ref('')
 const matchingTopics = shallowRef<string[]>([])
@@ -138,6 +141,9 @@ const error = ref('')
 const notice = ref('')
 let controller: AbortController | undefined
 let proposalController: AbortController | undefined
+let jobsController: AbortController | undefined
+let saveController: AbortController | undefined
+let chatController: AbortController | undefined
 
 const canEditRunOverrides = computed(() => !props.course.jobs.length)
 const canEditMatching = computed(() =>
@@ -159,8 +165,61 @@ function resetFromCourse(course: CourseDetail) {
   timeZone.value = course.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone
   companyId.value = course.organisation_id ?? ''
   archived.value = Boolean(course.archived_at)
+  templateArchived.value = undefined
   slots.value = runDraft(course).slots
   topicIds.value = (course.topics ?? []).map((t) => t.id)
+}
+
+async function resolveTemplateArchived(signal: AbortSignal): Promise<boolean> {
+  if (templateArchived.value !== undefined) return templateArchived.value
+  const targetId = props.course.template_id
+  const current = session.value
+  if (!portal || !current || !targetId) return false
+  let after: string | undefined
+  for (let page = 0; page < 10; page++) {
+    const batch = await readTemplates({ client: portal, session: current, signal }, after)
+    const match = batch.find((row) => row.id === targetId)
+    if (match) {
+      templateArchived.value = Boolean(match.archived_at)
+      return templateArchived.value
+    }
+    if (batch.length < 50) break
+    after = batch.at(-1)?.id
+  }
+  return false
+}
+
+async function loadJobDetails() {
+  jobsController?.abort()
+  jobsError.value = ''
+  if (!portal || !session.value || !props.course.jobs.length) {
+    jobsLoading.value = false
+    jobDetails.value = []
+    return
+  }
+  const active = new AbortController()
+  jobsController = active
+  const { signal } = active
+  const current = session.value
+  jobsLoading.value = true
+  try {
+    const results = await Promise.allSettled(
+      props.course.jobs.map((job) => readJob(portal, current, job.id, signal)),
+    )
+    if (signal.aborted) return
+    const loaded = results.flatMap((res) => (res.status === 'fulfilled' ? [res.value] : []))
+    jobDetails.value = loaded
+    if (results.some((res) => res.status === 'rejected')) {
+      jobsError.value = loaded.length
+        ? 'Einige Auftragsdetails konnten nicht geladen werden.'
+        : 'Auftragsdetails konnten nicht geladen werden.'
+    }
+  } finally {
+    if (jobsController === active) {
+      jobsController = undefined
+      jobsLoading.value = false
+    }
+  }
 }
 
 async function loadMetadata() {
@@ -173,6 +232,7 @@ async function loadMetadata() {
   const ctx = { client: portal, session: current, permissions: permissions.value, signal }
 
   jobsLoading.value = props.course.jobs.length > 0
+  jobsError.value = ''
   const tasks: PromiseLike<unknown>[] = [
     readTopics(portal, current, signal)
       .then((rows) => {
@@ -230,16 +290,16 @@ async function loadMetadata() {
     )
   }
 
-  if (props.course.jobs.length) {
+  if (props.course.template_id) {
     tasks.push(
-      Promise.allSettled(props.course.jobs.map((job) => readJob(portal, current, job.id, signal))).then(
-        (results) => {
-          if (signal.aborted) return
-          jobDetails.value = results.flatMap((res) => (res.status === 'fulfilled' ? [res.value] : []))
-          jobsLoading.value = false
-        },
-      ),
+      resolveTemplateArchived(signal).catch(() => {
+        // Fallback resolved before saving template changes.
+      }),
     )
+  }
+
+  if (props.course.jobs.length) {
+    tasks.push(loadJobDetails())
   }
 
   await Promise.allSettled(tasks)
@@ -342,10 +402,15 @@ async function saveTemplateChanges() {
     error.value = 'Bitte einen Titel zwischen 1 und 200 Zeichen eingeben.'
     return
   }
+  saveController?.abort()
+  const active = new AbortController()
+  saveController = active
   saving.value = true
   error.value = ''
   notice.value = ''
   try {
+    const isTemplateArchived = await resolveTemplateArchived(active.signal)
+    if (active.signal.aborted) return
     const payload = {
       title: cleanTitle,
       description: description.value,
@@ -353,23 +418,29 @@ async function saveTemplateChanges() {
       prerequisites: prerequisites.value,
       exam_required: examRequired.value,
       topic_ids: [...topicIds.value],
-      archived: false,
+      archived: isTemplateArchived,
       ...(isAdmin.value ? { p_admin_override: true } : {}),
     }
     const { error: err } = await portal
       .rpc('save_course_template', { p_id: props.course.template_id, p_payload: payload })
       .setHeader('Authorization', 'Bearer ' + session.value.access_token)
       .setHeader('X-Luminovia-Editor', 'course-v1')
+      .abortSignal(active.signal)
+    if (active.signal.aborted) return
     if (err) throw err
     invalidateQueryCache('course-')
+    invalidateQueryCache('agenda')
     notice.value = isAdmin.value
       ? 'Titel, Inhalte und Themen gespeichert (Admin-Override).'
       : 'Titel, Inhalte und Themen gespeichert.'
     emit('saved')
   } catch (err) {
-    error.value = planningFailure(err)
+    if (!active.signal.aborted) error.value = planningFailure(err)
   } finally {
-    saving.value = false
+    if (saveController === active) {
+      saveController = undefined
+      saving.value = false
+    }
   }
 }
 
@@ -384,6 +455,9 @@ async function saveRunChanges() {
       'Dieser Kurs hat verknüpfte Aufträge. Änderungen an Terminen oder Auftraggeber erfolgen über die Auftragsverwaltung.'
     return
   }
+  saveController?.abort()
+  const active = new AbortController()
+  saveController = active
   saving.value = true
   error.value = ''
   notice.value = ''
@@ -405,14 +479,20 @@ async function saveRunChanges() {
       .rpc('save_course_run', { p_id: props.course.id, p_payload: payload })
       .setHeader('Authorization', 'Bearer ' + session.value.access_token)
       .setHeader('X-Luminovia-Editor', 'course-v1')
+      .abortSignal(active.signal)
+    if (active.signal.aborted) return
     if (err) throw err
     invalidateQueryCache('course-')
+    invalidateQueryCache('agenda')
     notice.value = isAdmin.value ? 'Durchführung gespeichert (Admin-Override).' : 'Durchführung gespeichert.'
     emit('saved')
   } catch (err) {
-    error.value = planningFailure(err)
+    if (!active.signal.aborted) error.value = planningFailure(err)
   } finally {
-    saving.value = false
+    if (saveController === active) {
+      saveController = undefined
+      saving.value = false
+    }
   }
 }
 
@@ -420,6 +500,9 @@ async function saveMatching() {
   const firstJob = props.course.jobs[0]
   const current = matching.value
   if (!portal || !session.value || !firstJob || !current || !canEditMatching.value || saving.value) return
+  saveController?.abort()
+  const active = new AbortController()
+  saveController = active
   saving.value = true
   error.value = ''
   notice.value = ''
@@ -444,23 +527,31 @@ async function saveMatching() {
         },
         ...(isMatchingOverride.value ? { p_admin_override: true } : {}),
       },
-      new AbortController().signal,
+      active.signal,
     )
+    if (active.signal.aborted) return
     matching.value = matchingSchema.parse(raw)
+    invalidateQueryCache('course-')
     notice.value = isMatchingOverride.value
       ? 'Qualifikationsanforderungen gespeichert (Admin-Override).'
       : 'Qualifikationsanforderungen gespeichert.'
     emit('saved')
   } catch (err) {
-    error.value = planningFailure(err)
+    if (!active.signal.aborted) error.value = planningFailure(err)
   } finally {
-    saving.value = false
+    if (saveController === active) {
+      saveController = undefined
+      saving.value = false
+    }
   }
 }
 
 async function toggleChatProtection(enabled: boolean) {
   const current = chatProtection.value
   if (!portal || !session.value || !current?.can_write || chatSaving.value) return
+  chatController?.abort()
+  const active = new AbortController()
+  chatController = active
   chatSaving.value = true
   error.value = ''
   notice.value = ''
@@ -475,14 +566,18 @@ async function toggleChatProtection(enabled: boolean) {
         p_enabled: enabled,
         p_expected_version: current.company?.version ?? 0,
       },
-      new AbortController().signal,
+      active.signal,
     )
+    if (active.signal.aborted) return
     chatProtection.value = chatProtectionSchema.parse(raw)
     notice.value = enabled ? 'Kurs-Chat-Schutz aktiviert.' : 'Kurs-Chat-Schutz deaktiviert.'
   } catch {
-    error.value = 'Kurs-Chat-Einstellung konnte nicht aktualisiert werden.'
+    if (!active.signal.aborted) error.value = 'Kurs-Chat-Einstellung konnte nicht aktualisiert werden.'
   } finally {
-    chatSaving.value = false
+    if (chatController === active) {
+      chatController = undefined
+      chatSaving.value = false
+    }
   }
 }
 
@@ -498,6 +593,9 @@ watch(
     } else {
       controller?.abort()
       proposalController?.abort()
+      jobsController?.abort()
+      saveController?.abort()
+      chatController?.abort()
     }
   },
   { immediate: true },
@@ -511,6 +609,9 @@ watch(companyId, (next) => {
 onScopeDispose(() => {
   controller?.abort()
   proposalController?.abort()
+  jobsController?.abort()
+  saveController?.abort()
+  chatController?.abort()
 })
 </script>
 
@@ -783,6 +884,12 @@ onScopeDispose(() => {
             Diesem Kurs ist noch kein Auftrag zugeordnet.
           </Alert>
           <div v-else class="grid gap-4">
+            <Alert v-if="jobsError" tone="destructive" role="alert">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span>{{ jobsError }}</span>
+                <Button variant="outline" size="sm" @click="loadJobDetails">Erneut versuchen</Button>
+              </div>
+            </Alert>
             <Alert tone="info">
               Honorar- und Preisänderungen nach erfolgter Rechnungsstellung unterliegen den Finanz- und
               Revisionssperren des Backends.

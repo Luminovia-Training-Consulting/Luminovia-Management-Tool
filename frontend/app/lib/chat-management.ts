@@ -95,17 +95,24 @@ const contacts = z.array(z.object({ id, display_name: z.string(), roles: z.array
 const staff = ['admin', 'owner', 'management', 'lecturer', 'senior_lecturer']
 const outgoing = z.array(z.object({ id, invitee_name: z.string() }))
 const incoming = z.array(z.object({ id, room_id: id, title: z.string(), inviter_name: z.string() }))
+const retentionHours = z.literal([0, 8, 168, 336])
+const roomRetention = z.object({
+  hours: retentionHours.nullable(),
+  default_hours: retentionHours,
+  version: z.int().nonnegative(),
+  can_edit: z.boolean(),
+})
+export type RoomRetention = z.infer<typeof roomRetention>
 export async function roomDetails(
   request: ChatRpc,
   actor: string,
   room: ChatRoom,
   permissions: readonly string[],
-  connected: boolean,
 ) {
   const args = { p_room_id: room.id }
   const manager = canManage(room, actor, permissions)
   const owned = room.kind === 'topic' && room.owner_id === actor
-  const [members, settings, people, strict, invites, pins] = await Promise.all([
+  const [members, settings, people, strict, invites, pins, retention] = await Promise.all([
     room.kind === 'dm'
       ? []
       : request('chat_room_members', args).then((raw) => z.array(chatMention).parse(raw)),
@@ -117,9 +124,14 @@ export async function roomDetails(
       ? request('topic_invitation_only', args).then((raw) => z.boolean().parse(raw))
       : undefined,
     owned ? request('topic_invitation_sent', args).then((raw) => outgoing.parse(raw)) : [],
-    room.kind === 'topic' && connected
-      ? request('chat_topic_pinned_messages', args).then((raw) => topicPins.parse(raw))
+    room.kind === 'topic'
+      ? Promise.resolve(request('chat_topic_pinned_messages', args))
+          .then((raw) => topicPins.parse(raw))
+          .catch(() => [])
       : [],
+    Promise.resolve(request('chat_retention_policy', args))
+      .then((raw) => roomRetention.parse(raw))
+      .catch(() => undefined),
   ])
   const available = people.filter(
     (p) =>
@@ -127,12 +139,13 @@ export async function roomDetails(
       !members.some((m) => m.user_id === p.id) &&
       (room.kind === 'participant_course' || p.roles.some((role) => staff.includes(role))),
   )
-  return { room: room.id, members, settings, available, strict, invites, pins, manager, owned }
+  return { room: room.id, members, settings, available, strict, invites, pins, retention, manager, owned }
 }
 export type RoomDetails = Awaited<ReturnType<typeof roomDetails>>
 export type RoomChange =
   | { action: 'clear' | 'leave' | 'strict' }
   | { action: 'save'; title: string; description: string }
+  | { action: 'retention'; hours: number | null }
   | { action: 'move'; direction: 'up' | 'down' }
   | { action: 'transfer' | 'invite' | 'revoke' | 'add' | 'remove'; id: string }
   | { action: 'origin'; id: string; independent: boolean }
@@ -155,6 +168,16 @@ export function roomCommand(
     case 'leave':
       if (!topic || owner || !details.members.some((m) => m.user_id === actor)) return denied()
       return { name: 'leave_topic_group', args: base }
+    case 'retention':
+      if (!details.retention?.can_edit) return denied()
+      return {
+        name: 'set_chat_retention_policy',
+        args: {
+          ...base,
+          p_hours: change.hours === null ? null : retentionHours.parse(change.hours),
+          p_expected_version: details.retention.version,
+        },
+      }
     case 'move': {
       const index = order.indexOf(room.id)
       if (!room.pinned || index < 0 || !order[index + (change.direction === 'up' ? -1 : 1)]) return denied()

@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { Check, Copy, KeyRound, RefreshCw, ShieldAlert, Webhook } from 'lucide-vue-next'
-import { computed, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
+import { Check, Copy, Download, KeyRound, RefreshCw, ShieldAlert, Trash2, Webhook } from 'lucide-vue-next'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
 import Label from '~/components/ui/Label.vue'
 import Select from '~/components/ui/Select.vue'
+import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import type { ActiveCompany, CompanyContext } from '~/lib/company-directory'
 import {
   classifyIntegrationError,
@@ -28,6 +30,8 @@ import {
   type IntegrationKey,
   type IntegrationScope,
 } from '~/lib/company-integrations'
+import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
 
 const props = defineProps<{
@@ -48,9 +52,15 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 
+// Filter & bulk revoke
+const keyFilter = ref<'all' | 'active' | 'revoked'>('all')
+const selectedKeyIds = shallowRef<ReadonlySet<string>>(new Set())
+const confirmingBulkRevoke = ref(false)
+
 // One-time revealed secret card
 const revealedSecret = shallowRef<{ kind: 'api_key' | 'webhook_secret'; label: string; value: string }>()
 const copied = ref(false)
+const copiedSnippet = ref('')
 
 // Key form
 const keyLabel = ref('')
@@ -68,14 +78,171 @@ const confirmingRevokeKey = shallowRef<IntegrationKey>()
 const confirmingRevokeHook = shallowRef<CompanyWebhook>()
 
 const activeKeys = computed(() => keys.value.filter((item) => !item.revoked_at))
+const revokedKeys = computed(() => keys.value.filter((item) => Boolean(item.revoked_at)))
+const filteredKeys = computed(() => {
+  if (keyFilter.value === 'active') return activeKeys.value
+  if (keyFilter.value === 'revoked') return revokedKeys.value
+  return keys.value
+})
+const keyFilterChoices = computed<ToggleGroupChoice[]>(() => [
+  { value: 'all', label: `Alle (${keys.value.length})` },
+  { value: 'active', label: `Aktiv (${activeKeys.value.length})` },
+  { value: 'revoked', label: `Widerrufen (${revokedKeys.value.length})` },
+])
+const activeFilteredKeys = computed(() => filteredKeys.value.filter((item) => !item.revoked_at))
+const selectedActiveKeys = computed(() =>
+  activeFilteredKeys.value.filter((item) => selectedKeyIds.value.has(item.id)),
+)
+const allActiveSelected = computed(
+  () =>
+    activeFilteredKeys.value.length > 0 &&
+    activeFilteredKeys.value.every((item) => selectedKeyIds.value.has(item.id)),
+)
 const eligibleWebhookKeys = computed(() =>
   activeKeys.value.filter((item) => item.scope === 'courses.read' && item.webhook_eligible !== false),
 )
 
+const today = computed(() => new Date().toISOString().slice(0, 10))
 const maxExpiryDate = computed(() => {
   const max = new Date(Date.now() + 179 * 24 * 60 * 60 * 1000)
   return max.toISOString().slice(0, 10)
 })
+
+const curlSnippet = computed(() => {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://PORTAL_HOST'
+  const keyPlaceholder =
+    revealedSecret.value?.kind === 'api_key' ? revealedSecret.value.value : '$LUMINOVIA_API_KEY'
+  return `curl -sS -H "Authorization: Bearer ${keyPlaceholder}" "${origin}/backend/functions/v1/course-api/v1/courses"`
+})
+
+const hmacSnippet = computed(() => {
+  const secretValue =
+    revealedSecret.value?.kind === 'webhook_secret'
+      ? revealedSecret.value.value
+      : 'process.env.LUMINOVIA_WEBHOOK_SECRET'
+  const secretExpr = revealedSecret.value?.kind === 'webhook_secret' ? `'${secretValue}'` : secretValue
+  return [
+    `import { createHmac, timingSafeEqual } from 'node:crypto'`,
+    `// Headers: X-Luminovia-Event-Id, X-Luminovia-Timestamp, X-Luminovia-Signature (v1=<hex>)`,
+    `export function verifyWebhook(rawBody, timestamp, signatureHeader, secretHex = ${secretExpr}) {`,
+    `  const expected = 'v1=' + createHmac('sha256', Buffer.from(secretHex, 'hex'))`,
+    `    .update(\`\${timestamp}.\${rawBody}\`).digest('hex')`,
+    `  const a = Buffer.from(expected), b = Buffer.from(signatureHeader ?? '')`,
+    `  return a.length === b.length && timingSafeEqual(a, b)`,
+    `}`,
+  ].join('\n')
+})
+
+watch(keyFilter, () => {
+  const valid = new Set(activeFilteredKeys.value.map((item) => item.id))
+  const next = new Set([...selectedKeyIds.value].filter((id) => valid.has(id)))
+  if (next.size !== selectedKeyIds.value.size) selectedKeyIds.value = next
+})
+
+function syncHookKeyId() {
+  if (!eligibleWebhookKeys.value.some((item) => item.id === hookKeyId.value)) {
+    hookKeyId.value = eligibleWebhookKeys.value[0]?.id ?? ''
+  }
+}
+
+function onKeyFilterChange(value: unknown) {
+  if (value === 'all' || value === 'active' || value === 'revoked') keyFilter.value = value
+}
+
+function toggleKeySelect(id: string) {
+  const next = new Set(selectedKeyIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedKeyIds.value = next
+}
+
+function selectAllActiveKeys() {
+  selectedKeyIds.value = new Set(activeFilteredKeys.value.map((item) => item.id))
+}
+
+function clearKeySelection() {
+  selectedKeyIds.value = new Set()
+}
+
+function exportIntegrationsCsv() {
+  if (!filteredKeys.value.length && !webhooks.value.length) return
+  if (filteredKeys.value.length) {
+    downloadCsv(
+      'luminovia-api-schluessel.csv',
+      [
+        'ID',
+        'Bezeichnung',
+        'Umfang',
+        'Status',
+        'Webhook-fähig',
+        'Erstellt',
+        'Gültig bis',
+        'Zuletzt genutzt',
+        'Version',
+      ],
+      filteredKeys.value.map((item) => [
+        item.id,
+        item.label,
+        item.scope,
+        item.revoked_at ? 'Widerrufen' : 'Aktiv',
+        item.webhook_eligible ? 'Ja' : 'Nein',
+        formatDateTimeDe(item.created_at),
+        item.expires_at ? formatDateTimeDe(item.expires_at) : 'Unbefristet',
+        item.last_used_at ? formatDateTimeDe(item.last_used_at) : '',
+        item.version,
+      ]),
+    )
+  }
+  if (webhooks.value.length) {
+    downloadCsv(
+      'luminovia-webhooks.csv',
+      ['ID', 'Zielalias', 'Status', 'Buchhaltung', 'Premium', 'API-Schlüssel', 'Erstellt', 'Zustellungen'],
+      webhooks.value.map((hook) => [
+        hook.id,
+        hook.destination,
+        hook.active ? 'Aktiv' : 'Inaktiv',
+        hook.accounting_events ? 'Ja' : 'Nein',
+        hook.premium_events ? 'Ja' : 'Nein',
+        hook.integration_label,
+        formatDateTimeDe(hook.created_at),
+        hook.deliveries.length,
+      ]),
+    )
+  }
+}
+
+function exportIntegrationsJson() {
+  saveBlob(
+    new Blob(
+      [
+        JSON.stringify(
+          {
+            company_id: props.company.id,
+            exported_at: new Date().toISOString(),
+            api_keys: filteredKeys.value,
+            webhooks: webhooks.value,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+    'luminovia-integrationen.json',
+  )
+}
+
+async function copySnippet(kind: string, text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    copiedSnippet.value = kind
+    setTimeout(() => {
+      if (copiedSnippet.value === kind) copiedSnippet.value = ''
+    }, 2000)
+  } catch {
+    error.value = 'Kopieren nicht möglich. Bitte markiere und kopiere den Code manuell.'
+  }
+}
 
 function errorMessage(kind: ReturnType<typeof classifyIntegrationError>): string {
   switch (kind) {
@@ -115,12 +282,8 @@ async function load() {
     const keyList = await listIntegrationKeys(ctx, props.company.id)
     if (ctx.signal.aborted) return
     keys.value = keyList
-    if (!hookKeyId.value) {
-      const firstEligible = keyList.find(
-        (item) => !item.revoked_at && item.scope === 'courses.read' && item.webhook_eligible !== false,
-      )
-      if (firstEligible) hookKeyId.value = firstEligible.id
-    }
+    clearKeySelection()
+    syncHookKeyId()
   } catch (cause) {
     if (!ctx.signal.aborted) {
       failure.value = classifyIntegrationError(cause) === 'denied' ? 'denied' : 'unavailable'
@@ -160,6 +323,35 @@ function cancelRotate() {
   keyLabel.value = ''
   keyScope.value = 'courses.read'
   keyExpiryDate.value = ''
+}
+
+async function runBulkRevoke() {
+  const targets = [...selectedActiveKeys.value]
+  const ctx = scopedCtx()
+  confirmingBulkRevoke.value = false
+  if (!targets.length || busy.value || ctx.signal.aborted) return
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  let ok = 0
+  let failedCount = 0
+  try {
+    for (const target of targets) {
+      if (ctx.signal.aborted) return
+      try {
+        await revokeIntegrationKey(ctx, target.id, target.version)
+        ok++
+      } catch {
+        failedCount++
+      }
+    }
+    if (ctx.signal.aborted) return
+    if (ok) notice.value = `${ok} API-Schlüssel widerrufen.`
+    if (failedCount) error.value = `${failedCount} API-Schlüssel konnten nicht widerrufen werden.`
+    await load()
+  } finally {
+    if (!ctx.signal.aborted) busy.value = false
+  }
 }
 
 function buildExpiryIso(): string | null {
@@ -316,10 +508,34 @@ onMounted(() => void load())
   <section class="grid min-w-0 gap-5 text-sm" aria-label="Integrationen und Webhooks">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-display font-semibold">Integrationen &amp; Webhooks</h3>
-      <Button variant="outline" size="sm" shape="pill" :disabled="loading || busy" @click="load">
-        <RefreshCw class="size-4" aria-hidden="true" />
-        Aktualisieren
-      </Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="keys.length || webhooks.length"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="loading || busy"
+          @click="exportIntegrationsCsv"
+        >
+          <Download class="size-3.5" aria-hidden="true" />
+          CSV
+        </Button>
+        <Button
+          v-if="keys.length || webhooks.length"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="loading || busy"
+          @click="exportIntegrationsJson"
+        >
+          <Download class="size-3.5" aria-hidden="true" />
+          JSON
+        </Button>
+        <Button variant="outline" size="sm" shape="pill" :disabled="loading || busy" @click="load">
+          <RefreshCw class="size-4" aria-hidden="true" />
+          Aktualisieren
+        </Button>
+      </div>
     </div>
 
     <Alert v-if="notice" tone="success">{{ notice }}</Alert>
@@ -369,15 +585,74 @@ onMounted(() => void load())
     <AsyncState v-else-if="failure" :state="failure" @retry="load" />
     <template v-else>
       <div class="grid gap-3">
-        <div class="flex items-center gap-2">
-          <KeyRound class="size-4 text-muted-foreground" aria-hidden="true" />
-          <h4 class="font-semibold">API-Schlüssel</h4>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <KeyRound class="size-4 text-muted-foreground" aria-hidden="true" />
+            <h4 class="font-semibold">API-Schlüssel</h4>
+          </div>
+          <ToggleGroup
+            v-if="keys.length"
+            :model-value="keyFilter"
+            :items="keyFilterChoices"
+            label="API-Schlüssel filtern"
+            @update:model-value="onKeyFilterChange"
+          />
+        </div>
+        <div
+          v-if="activeFilteredKeys.length"
+          class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+        >
+          <span class="font-medium tabular-nums">{{ selectedActiveKeys.length }} ausgewählt</span>
+          <Button
+            v-if="!allActiveSelected"
+            size="sm"
+            variant="outline"
+            shape="pill"
+            :disabled="busy"
+            @click="selectAllActiveKeys"
+          >
+            Alle aktiven auswählen
+          </Button>
+          <Button
+            v-if="selectedActiveKeys.length"
+            size="sm"
+            variant="ghost"
+            shape="pill"
+            :disabled="busy"
+            @click="clearKeySelection"
+          >
+            Auswahl aufheben
+          </Button>
+          <Button
+            v-if="selectedActiveKeys.length"
+            size="sm"
+            variant="destructive"
+            shape="pill"
+            :disabled="busy"
+            @click="confirmingBulkRevoke = true"
+          >
+            <Trash2 class="size-3.5" aria-hidden="true" />
+            Auswahl widerrufen ({{ selectedActiveKeys.length }})
+          </Button>
         </div>
         <AsyncState v-if="!keys.length" state="empty" message="Noch keine API-Schlüssel vorhanden." />
+        <AsyncState
+          v-else-if="!filteredKeys.length"
+          state="empty"
+          message="Keine API-Schlüssel für diesen Filter."
+        />
         <ul v-else class="divide-y divide-hairline rounded-xl border border-hairline">
-          <li v-for="item in keys" :key="item.id" class="list-row-virtual grid gap-2 p-3">
+          <li v-for="item in filteredKeys" :key="item.id" class="list-row-virtual grid gap-2 p-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex min-w-0 flex-wrap items-center gap-2">
+                <Checkbox
+                  v-if="!item.revoked_at"
+                  :model-value="selectedKeyIds.has(item.id)"
+                  :disabled="busy"
+                  :aria-label="'API-Schlüssel auswählen: ' + item.label"
+                  class="shrink-0"
+                  @update:model-value="toggleKeySelect(item.id)"
+                />
                 <strong class="font-medium wrap-anywhere">{{ item.label }}</strong>
                 <Badge variant="outline">{{ item.scope }}</Badge>
                 <Badge v-if="item.revoked_at" variant="destructive">Widerrufen</Badge>
@@ -449,6 +724,7 @@ onMounted(() => void load())
                 id="integration-key-expiry"
                 v-model="keyExpiryDate"
                 type="date"
+                :min="today"
                 :max="maxExpiryDate"
                 :disabled="busy"
               />
@@ -471,6 +747,45 @@ onMounted(() => void load())
             </Button>
           </div>
         </form>
+
+        <Disclosure label="Integrations-Codebeispiele (cURL &amp; HMAC-SHA256)">
+          <div class="grid gap-3 pt-2 text-xs">
+            <div class="grid gap-1.5 rounded-lg border border-hairline bg-surface-muted/30 p-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-medium">API-Beispiel (cURL)</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  shape="pill"
+                  @click="copySnippet('curl', curlSnippet)"
+                >
+                  <Check v-if="copiedSnippet === 'curl'" class="size-3.5" aria-hidden="true" />
+                  <Copy v-else class="size-3.5" aria-hidden="true" />
+                  {{ copiedSnippet === 'curl' ? 'Kopiert' : 'cURL kopieren' }}
+                </Button>
+              </div>
+              <pre class="overflow-x-auto font-mono break-all whitespace-pre-wrap">{{ curlSnippet }}</pre>
+            </div>
+            <div class="grid gap-1.5 rounded-lg border border-hairline bg-surface-muted/30 p-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-medium">Webhook-Signaturprüfung (HMAC-SHA256, Node.js)</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  shape="pill"
+                  @click="copySnippet('hmac', hmacSnippet)"
+                >
+                  <Check v-if="copiedSnippet === 'hmac'" class="size-3.5" aria-hidden="true" />
+                  <Copy v-else class="size-3.5" aria-hidden="true" />
+                  {{ copiedSnippet === 'hmac' ? 'Kopiert' : 'Snippet kopieren' }}
+                </Button>
+              </div>
+              <pre class="overflow-x-auto font-mono whitespace-pre-wrap">{{ hmacSnippet }}</pre>
+            </div>
+          </div>
+        </Disclosure>
       </div>
 
       <div class="grid gap-3 border-t border-hairline pt-4">
@@ -588,6 +903,29 @@ onMounted(() => void load())
         </template>
       </div>
     </template>
+
+    <Dialog
+      v-if="confirmingBulkRevoke"
+      :open="confirmingBulkRevoke"
+      title="Ausgewählte API-Schlüssel widerrufen"
+      :description="`${selectedActiveKeys.length} aktive API-Schlüssel.`"
+      @update:open="!$event && !busy && (confirmingBulkRevoke = false)"
+    >
+      <p class="text-sm text-muted-foreground">
+        Alle Anfragen mit den ausgewählten Schlüsseln werden sofort abgelehnt. Diese Aktion kann nicht
+        rückgängig gemacht werden.
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmingBulkRevoke = false">
+            Abbrechen
+          </Button>
+          <Button variant="destructive" shape="pill" :disabled="busy" @click="runBulkRevoke">
+            Widerrufen bestätigen
+          </Button>
+        </div>
+      </template>
+    </Dialog>
 
     <Dialog
       v-if="confirmingRevokeKey"

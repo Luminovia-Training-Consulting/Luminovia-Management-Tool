@@ -207,8 +207,15 @@ describe('CourseLtiTools', () => {
     expect(addBtn).toBeDefined()
     await addBtn!.trigger('click')
     await flushPromises()
-    expect(view.find('input[name="client_id"]').exists()).toBe(true)
-    expect(view.get('input[name="client_id"]').attributes('readonly')).toBeUndefined()
+    const createClientInput = document.body.querySelector<HTMLInputElement>('input[name="client_id"]')
+    expect(createClientInput).not.toBeNull()
+    expect(createClientInput?.getAttribute('readonly')).toBeNull()
+
+    const closeCreate = Array.from(document.body.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Abbrechen'),
+    )
+    closeCreate?.click()
+    await flushPromises()
 
     const settingsTrigger = view
       .findAll('button')
@@ -221,7 +228,9 @@ describe('CourseLtiTools', () => {
     expect(editBtn).toBeDefined()
     await editBtn!.trigger('click')
     await flushPromises()
-    expect(view.get('input[name="client_id"]').attributes('readonly')).toBeDefined()
+    const editClientInput = document.body.querySelector<HTMLInputElement>('input[name="client_id"]')
+    expect(editClientInput).not.toBeNull()
+    expect(editClientInput?.getAttribute('readonly')).not.toBeNull()
 
     view.unmount()
   })

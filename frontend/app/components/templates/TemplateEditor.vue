@@ -5,6 +5,7 @@ import { readTopics, type ProfileTopic } from '~/lib/profile'
 import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
 import { membershipCompanies, type ContractCompany } from '~/lib/company-contracts'
+import { companyLimit } from '~/lib/company-directory'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -58,7 +59,22 @@ async function loadCompanies() {
       roles: roles.value,
       signal: controller.signal,
     }
-    const rows = isStaff.value ? await planCompanies(ctx, undefined) : await membershipCompanies(ctx)
+    let rows: ContractCompany[]
+    if (isStaff.value) {
+      const collected: ContractCompany[] = []
+      let after: string | undefined
+      for (let page = 0; page < 20; page++) {
+        const batch = await planCompanies(ctx, after)
+        for (const row of batch) collected.push(row)
+        if (batch.length < companyLimit) break
+        const nextAfter = batch.at(-1)?.id
+        if (!nextAfter || nextAfter === after) break
+        after = nextAfter
+      }
+      rows = collected
+    } else {
+      rows = await membershipCompanies(ctx)
+    }
     if (controller.signal.aborted) return
     companies.value = rows
     if (!isStaff.value && !draft.value.owner && rows.length === 1 && rows[0]) {

@@ -77,12 +77,24 @@ export async function saveAppearance(ctx: SettingsContext, values: Appearance) {
 export async function persistUiPreferencePatch(
   ctx: SettingsContext,
   patch: Pick<UiPreferencesPatch, 'theme' | 'language'>,
-) {
+): Promise<Appearance | z.infer<typeof uiPreferencesSchema>>
+export async function persistUiPreferencePatch(
+  ctx: SettingsContext,
+  patch: UiPreferencesPatch,
+): Promise<Appearance | z.infer<typeof uiPreferencesSchema> | null>
+export async function persistUiPreferencePatch(ctx: SettingsContext, patch: UiPreferencesPatch) {
   write(ctx)
+  const effectivePatch: UiPreferencesPatch = ctx.academy
+    ? {
+        ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
+        ...(patch.language !== undefined ? { language: patch.language } : {}),
+      }
+    : patch
+  if (ctx.academy && Object.keys(effectivePatch).length === 0) return null
   const name = ctx.academy ? 'academy_save_appearance' : 'save_ui_preferences'
-  const response = await rpc(ctx, name, { p_patch: patch })
+  const response = await rpc(ctx, name, { p_patch: effectivePatch })
   const saved = (ctx.academy ? academyAppearanceSchema : uiPreferencesSchema).parse(response)
-  if (patch.language !== undefined) syncLanguage(saved.language)
+  if (effectivePatch.language !== undefined) syncLanguage(saved.language)
   invalidateQueryCache('account-settings:appearance:')
   return saved
 }

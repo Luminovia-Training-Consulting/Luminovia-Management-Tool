@@ -15,12 +15,12 @@ import {
   type SeriesForm,
   type SeriesAction,
 } from '~/lib/finance-series'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceSeriesForm from '~/components/molecules/FinanceSeriesForm.vue'
 import FinanceSeriesEntries from '~/components/organisms/FinanceSeriesEntries.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 
 const props = defineProps<{ mode: FinanceMode; claim?: string; canSubmit: boolean }>()
 const emit = defineEmits<{ close: []; saved: [message: string] }>()
@@ -178,7 +178,12 @@ function close() {
 onMounted(load)
 </script>
 <template>
-  <PanelDrawer open title="Teil- und Schlussrechnungen" @update:open="close">
+  <Dialog
+    open
+    title="Teil- und Schlussrechnungen"
+    class="max-h-[min(92dvh,56rem)] w-[min(58rem,calc(100%-2rem))]"
+    @update:open="!$event && close()"
+  >
     <div v-if="receipt" class="space-y-3">
       <Alert tone="success">{{ receipt }}</Alert>
       <Button shape="pill" @click="close">Fertig</Button>
@@ -213,5 +218,5 @@ onMounted(load)
       @refresh="load"
       @select="select"
     />
-  </PanelDrawer>
+  </Dialog>
 </template>

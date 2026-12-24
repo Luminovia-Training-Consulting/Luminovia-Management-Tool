@@ -29,6 +29,14 @@ export async function signIn(
     switch (path) {
       case 'ui_preferences':
         return reply({ theme: 'system', language: 'de', sidebar_collapsed: false, version: 0 })
+      case 'notification_inbox':
+        return reply({
+          items: [],
+          unread_count: 0,
+          as_of: new Date().toISOString(),
+          quiet_active: false,
+          attention_count: 0,
+        })
       case 'dashboard_preferences':
       case 'session_directory':
       case 'get_my_calendar_color_preferences':

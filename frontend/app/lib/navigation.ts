@@ -157,10 +157,15 @@ const academy: Group[] = [
     items: [
       { to: '/learning', label: 'Meine Kurse', icon: Library },
       { to: '/timetable', label: 'Stundenplan', icon: CalendarDays },
-      { to: '/analytics/learning', label: 'Lernfortschritt', icon: BookOpenCheck },
+      {
+        to: '/analytics/learning',
+        label: 'Lernfortschritt',
+        icon: BookOpenCheck,
+        also: ['/finance/analytics/learning'],
+      },
       { to: '/settings', label: 'Einstellungen', icon: Settings2 },
       { to: '/assistance', label: 'Hilfe', icon: LifeBuoy, also: ['/help'] },
-      { to: '/support/access', label: 'Supportzugriff', icon: LifeBuoy },
+      { to: '/support/access', label: 'Supportzugriff', icon: LifeBuoy, academyAdmin: true },
       { to: '/administration', label: 'Verwaltung', icon: ScrollText, academyAdmin: true },
     ],
   },
@@ -348,8 +353,17 @@ const routeTitles: readonly (readonly [string, string])[] = [
   ['/admin/operations', 'Betrieb'],
   ['/admin/directory', 'Verzeichnis'],
   ['/finance', 'Meine Finanzen'],
+  ['/finance/analytics/learning', 'Lernfortschritt'],
   ['/client/finance', 'Unternehmensfinanzen'],
   ['/admin/finance', 'Finanzverwaltung'],
+  ['/admin/platform/files', 'Dateibibliothek'],
+  ['/administration/audit', 'Aktivitätsprotokoll'],
+  ['/administration/mail', 'E-Mail-Verwaltung'],
+  ['/api', 'API'],
+  ['/api/docs', 'API-Dokumentation'],
+  ['/api/swagger', 'API-Explorer'],
+  ['/lti/authorize', 'LTI-Autorisierung'],
+  ['/lti/selection', 'LTI-Auswahl'],
 ]
 
 /** Title of a route that is not (or only indirectly) part of the navigation. Longest prefix wins. */
@@ -357,4 +371,79 @@ export function routeTitle(path: string) {
   return routeTitles
     .filter(([prefix]) => path === prefix || path.startsWith(prefix + '/'))
     .sort((a, b) => b[0].length - a[0].length)[0]?.[1]
+}
+
+export interface HubRouteEntry {
+  to: string
+  label: string
+  group: string
+}
+
+/** Accessible non-sidebar hub destinations for the command palette, filtered by edition and access. */
+export function hubRoutes(
+  flags: Installation,
+  permissions: readonly string[],
+  paths: ReadonlySet<string>,
+  academyAdmin = false,
+  roles?: readonly string[],
+  rolesLoaded = true,
+): HubRouteEntry[] {
+  const hasStaffOrAdmin =
+    Boolean(roles?.some((r) => r === 'admin' || r === 'owner' || r === 'management')) ||
+    hasAdminAccess(permissions)
+  const isRestrictedRole =
+    !flags.academy &&
+    !hasStaffOrAdmin &&
+    (!rolesLoaded ||
+      Boolean(
+        roles?.some(
+          (r) => r === 'client' || r === 'lecturer' || r === 'senior_lecturer' || r === 'participant',
+        ),
+      ))
+  const has = (perm: string) => permissions.includes(perm)
+  const allow = (to: string) => paths.has(to) && editionAllows(flags, to)
+  const items: HubRouteEntry[] = []
+
+  if (!flags.academy) {
+    if (allow('/chats/forum')) items.push({ to: '/chats/forum', label: 'Forum', group: 'Weitere Bereiche' })
+    if (allow('/announcements'))
+      items.push({ to: '/announcements', label: 'Ankündigungen', group: 'Weitere Bereiche' })
+  }
+  if (allow('/support')) items.push({ to: '/support', label: 'Meine Tickets', group: 'Weitere Bereiche' })
+
+  if (!flags.academy && !isRestrictedRole) {
+    if (allow('/admin/mail') && has('mail.settings.manage'))
+      items.push({ to: '/admin/mail', label: 'E-Mail & Zustellung', group: 'Verwaltung & Hubs' })
+    if (allow('/admin/audit') && (has('audit.read') || has('audit.activity.read')))
+      items.push({ to: '/admin/audit', label: 'Aktivitätsprotokoll', group: 'Verwaltung & Hubs' })
+    if (allow('/enquiries') && (has('jobs.manage') || has('organisations.manage') || has('courses.manage')))
+      items.push({ to: '/enquiries', label: 'Kundenanfragen', group: 'Verwaltung & Hubs' })
+    if (allow('/topics') && has('taxonomy.manage'))
+      items.push({ to: '/topics', label: 'Expertisen', group: 'Verwaltung & Hubs' })
+    if (
+      allow('/people') &&
+      (has('users.manage') || has('courses.manage') || has('jobs.manage') || has('organisations.manage'))
+    )
+      items.push({ to: '/people', label: 'Personen', group: 'Verwaltung & Hubs' })
+    if (allow('/contracts') && has('contracts.manage'))
+      items.push({ to: '/contracts', label: 'Verträge verwalten', group: 'Verwaltung & Hubs' })
+    if (allow('/courses/exchange') && has('courses.manage'))
+      items.push({ to: '/courses/exchange', label: 'Kursimport und Export', group: 'Verwaltung & Hubs' })
+  }
+  if (allow('/api') && (flags.academy ? academyAdmin : hasAdminAccess(permissions))) {
+    items.push({ to: '/api', label: 'API', group: 'Verwaltung & Hubs' })
+  }
+  return items
+}
+
+/** Parent navigation link for nested routes derived from sidebar `also`/prefix mappings. */
+export function parentRoute(
+  path: string,
+  groups: readonly { items: readonly { to: string; label: string; active?: boolean }[] }[],
+): { to: string; label: string } | null {
+  const normalized = path.replace(/\/$/, '') || '/'
+  if (normalized === '/') return null
+  const active = groups.flatMap((group) => group.items).find((item) => item.active)
+  if (!active || active.to === '/' || active.to === normalized) return null
+  return { to: active.to, label: active.label }
 }

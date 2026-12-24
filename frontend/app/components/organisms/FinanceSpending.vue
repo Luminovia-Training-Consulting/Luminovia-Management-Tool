@@ -37,7 +37,7 @@ async function load(id = '', download = false) {
   if (busy.value || (download && (!props.exportsOnly || !id || id !== result.value?.id))) return
   busy.value = true
   failure.value = undefined
-  result.value = undefined
+  if (!download) result.value = undefined
   try {
     const response = await companySpending(props.request, id)
     result.value = response

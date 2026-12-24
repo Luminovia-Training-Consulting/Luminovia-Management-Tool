@@ -58,6 +58,7 @@ export type ExplorerExecutionResult = {
   text: string
   json?: unknown
   error?: string
+  durationMs?: number
 }
 
 export class OpenApiLoadError extends Error {
@@ -208,15 +209,80 @@ export function listApiOperations(doc: OpenApiDocument): ApiOperation[] {
   })
 }
 
+/** Substitute OpenAPI `{param}` segments with URL-encoded values and report missing parameters. */
+export function substitutePathTemplate(
+  template: string,
+  params: Record<string, string | number | boolean | null | undefined>,
+): { path: string; missing: string[] } {
+  const missing: string[] = []
+  const path = template.replace(/\{([^/{}]+)\}/g, (_match, rawName: string) => {
+    const value = params[rawName]
+    const text = value === undefined || value === null ? '' : String(value).trim()
+    if (!text) {
+      missing.push(rawName)
+      return `{${rawName}}`
+    }
+    return encodeURIComponent(text)
+  })
+  return { path, missing }
+}
+
+function matchesPathTemplate(concretePath: string, template: string): boolean {
+  if (!template.includes('{')) return false
+  const actualSegments = concretePath.split('/')
+  const templateSegments = template.split('/')
+  if (actualSegments.length !== templateSegments.length) return false
+  for (let i = 0; i < templateSegments.length; i++) {
+    const tpl = templateSegments[i]!
+    const actual = actualSegments[i]!
+    if (/^\{[^/{}]+\}$/.test(tpl)) {
+      if (!actual) return false
+      continue
+    }
+    if (actual !== tpl) return false
+  }
+  return true
+}
+
+/** Build a copyable cURL command for an OpenAPI operation. */
+export function buildApiCurlSnippet(url: string, method: ApiHttpMethod, body: string): string {
+  const parts = [`curl -sS -X ${method.toUpperCase()}`, `-H "Authorization: Bearer $TOKEN"`]
+  const trimmed = body.trim()
+  if (trimmed) {
+    parts.push(`-H "Content-Type: application/json"`, `-d '${trimmed.replaceAll("'", "'\\''")}'`)
+  }
+  parts.push(`"${url}"`)
+  return parts.join(' ')
+}
+
+/** Build a copyable JavaScript fetch snippet for an OpenAPI operation. */
+export function buildApiFetchSnippet(url: string, method: ApiHttpMethod, body: string): string {
+  const trimmed = body.trim()
+  const opts: string[] = [
+    `  method: '${method.toUpperCase()}',`,
+    `  headers: { Authorization: \`Bearer \${token}\`${trimmed ? `, 'Content-Type': 'application/json'` : ''} },`,
+  ]
+  if (trimmed) opts.push(`  body: JSON.stringify(${trimmed}),`)
+  return `const res = await fetch('${url}', {\n${opts.join('\n')}\n})`
+}
+
 export function allowedExplorerRequest(path: string, method: string, doc: OpenApiDocument): boolean {
   if (typeof path !== 'string' || typeof method !== 'string') return false
   if (hasTraversalOrUnsafePath(path)) return false
   const verb = method.toLowerCase()
   if (!isHttpMethod(verb)) return false
-  if (!isRecord(doc.paths) || !Object.hasOwn(doc.paths, path)) return false
-  const pathItem = doc.paths[path]
-  if (!isRecord(pathItem) || !Object.hasOwn(pathItem, verb)) return false
-  return isRecord(pathItem[verb])
+  if (!isRecord(doc.paths)) return false
+  if (Object.hasOwn(doc.paths, path)) {
+    const pathItem = doc.paths[path]
+    return isRecord(pathItem) && Object.hasOwn(pathItem, verb) && isRecord(pathItem[verb])
+  }
+  for (const [template, pathItem] of Object.entries(doc.paths)) {
+    if (!matchesPathTemplate(path, template)) continue
+    if (isRecord(pathItem) && Object.hasOwn(pathItem, verb) && isRecord(pathItem[verb])) {
+      return true
+    }
+  }
+  return false
 }
 
 export function parseQueryString(raw: string): Record<string, string> {
@@ -358,6 +424,7 @@ export async function executeExplorerRequest(
     }
   }
 
+  const startedAt = performance.now()
   try {
     const response = await fetch(target.href, {
       method: verb.toUpperCase(),
@@ -368,6 +435,7 @@ export async function executeExplorerRequest(
       signal: input.signal,
     })
     const text = await response.text()
+    const durationMs = Math.round(performance.now() - startedAt)
     let json: unknown
     const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
     if (
@@ -386,16 +454,19 @@ export async function executeExplorerRequest(
       statusText: response.statusText,
       headers: sanitizeResponseHeaders(response.headers),
       text,
+      durationMs,
       ...(json !== undefined ? { json } : {}),
     }
   } catch (cause) {
     const aborted = cause instanceof Error && cause.name === 'AbortError'
+    const durationMs = Math.round(performance.now() - startedAt)
     return {
       ok: false,
       status: 0,
       statusText: '',
       headers: {},
       text: '',
+      durationMs,
       error: aborted ? 'Anfrage abgebrochen.' : 'Anfrage konnte nicht ausgeführt werden.',
     }
   }

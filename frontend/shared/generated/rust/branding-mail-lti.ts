@@ -89,6 +89,12 @@ export type ClearAcademyBrandAssetInput = { p_expected_version: number | null }
 
 export type CourseLtiToolsInput = { p_run_id: string }
 
+export type CourseLtiAgsGradesInput = {
+  p_registration_id: string
+  p_after: JsonValue
+  p_limit: number
+}
+
 export type LtiDeepLinkReviewInput = {
   p_id: string
   p_action: string
@@ -104,6 +110,31 @@ export type SaveCourseLtiToolInput = {
   p_target_uri: string
   p_active: boolean
   p_expected_version: number
+}
+
+export type ConfigureCourseLtiAdvantageInput = {
+  p_registration_id: string
+  p_expected_version: number
+  p_public_key: JsonValue
+  p_nrps: boolean
+}
+
+export type ConfigureCourseLtiAgsInput = {
+  p_registration_id: string
+  p_expected_version: number
+  p_ags: boolean
+}
+
+export type ConfigureCourseLtiDeepLinkInput = {
+  p_registration_id: string
+  p_expected_version: number
+  p_selector_uri: JsonValue
+}
+
+export type CourseXapiStatementsInput = {
+  p_run_id: string
+  p_from: string
+  p_until: string
 }
 
 export type CompanyIntegrationKeysInput = { p_organisation_id: string }

@@ -31,7 +31,7 @@ const entries: { to: string; title: string; description: string; icon: Component
   {
     to: '/notifications',
     title: 'Benachrichtigungen',
-    description: 'Ihre aktuellen Hinweise und Aufgaben.',
+    description: 'Deine aktuellen Hinweise und Aufgaben.',
     icon: Bell,
     tone: 'lilac',
   },

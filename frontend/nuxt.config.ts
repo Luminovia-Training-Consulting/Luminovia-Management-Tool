@@ -178,7 +178,7 @@ export default defineNuxtConfig({
               },
               {
                 name: 'lazy-comms',
-                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Chat|Forum|Support|File|Notification|Announcement(?!(?:Banners|Card)\.vue(?:$|\?))|Assistance)/,
+                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Chat|Forum|Support|File|Notification(?!BellPopover\.vue(?:$|\?))|Announcement(?!(?:Banners|Card)\.vue(?:$|\?))|Assistance)/,
                 includeDependenciesRecursively: false,
               },
               {

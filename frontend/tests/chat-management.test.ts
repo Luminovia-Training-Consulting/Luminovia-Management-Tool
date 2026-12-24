@@ -98,7 +98,7 @@ describe('Chat controls', () => {
       .mockResolvedValueOnce([{ id: other, display_name: 'Anna', roles: ['lecturer'] }])
       .mockResolvedValueOnce(true)
       .mockResolvedValueOnce([])
-    const details = await roomDetails(rpc, actor, room, [], false)
+    const details = await roomDetails(rpc, actor, room, [])
     expect(
       roomCommand(actor, room, details, [], { action: 'save', title: 'Kurs 2', description: '' }).args,
     ).toMatchObject({ p_expected_version: 5 })

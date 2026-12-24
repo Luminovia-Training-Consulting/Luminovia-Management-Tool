@@ -14,27 +14,53 @@ const allowed = ref(false),
   busy = ref(false),
   message = ref(''),
   code = ref(''),
-  factor = ref('')
+  factor = ref(''),
+  confirmRemove = ref('')
 const devices = shallowRef<{ id: string; label: string }[]>([])
 const enrollment = shallowRef<Awaited<ReturnType<typeof enrollAuthenticator>>>()
+async function loadFactors() {
+  const result = await ctx.client.auth.mfa.listFactors()
+  if (result.error) throw result.error
+  await assertCurrent(ctx.client, ctx.session)
+  ctx.signal.throwIfAborted()
+  devices.value = result.data.totp
+    .filter((item) => item.status === 'verified')
+    .map((item, i) => ({ id: item.id, label: item.friendly_name || 'Authenticator ' + (i + 1) }))
+  if (!enrollment.value) {
+    factor.value = devices.value.some((item) => item.id === factor.value)
+      ? factor.value
+      : (devices.value[0]?.id ?? '')
+  }
+}
 onMounted(async () => {
   try {
     if (!(await authenticatorAvailable(ctx))) return
-    const result = await ctx.client.auth.mfa.listFactors()
-    if (result.error) throw result.error
-    await assertCurrent(ctx.client, ctx.session)
-    ctx.signal.throwIfAborted()
-    devices.value = result.data.totp
-      .filter((item) => item.status === 'verified')
-      .map((item, i) => ({ id: item.id, label: item.friendly_name || 'Authenticator ' + (i + 1) }))
-    factor.value = devices.value[0]?.id ?? ''
+    await loadFactors()
     allowed.value = true
   } catch {
     allowed.value = false
   }
 })
+async function removeFactor(id: string) {
+  if (!allowed.value || !ctx.writable || busy.value || ctx.signal.aborted || confirmRemove.value !== id)
+    return
+  busy.value = true
+  message.value = ''
+  try {
+    if (!navigator.onLine || !(await authenticatorAvailable(ctx))) throw new Error('denied')
+    const result = await ctx.client.auth.mfa.unenroll({ factorId: id })
+    if (result.error) throw result.error
+    await loadFactors()
+    confirmRemove.value = ''
+    message.value = 'Authenticator-Gerät entfernt.'
+  } catch {
+    message.value = 'Entfernen fehlgeschlagen. Prüfe deinen Zugriff und versuche es erneut.'
+  } finally {
+    busy.value = false
+  }
+}
 async function run() {
-  if (!allowed.value || busy.value || ctx.signal.aborted) return
+  if (!allowed.value || !ctx.writable || busy.value || ctx.signal.aborted) return
   busy.value = true
   message.value = ''
   try {
@@ -47,6 +73,7 @@ async function run() {
     } else {
       await verifyOptional(ctx.session, factor.value, code.value)
       enrollment.value = undefined
+      await loadFactors()
       message.value = 'Authenticator bestätigt.'
     }
   } catch {
@@ -60,6 +87,35 @@ async function run() {
 <template>
   <Card v-if="allowed" accent="mint" class="grid gap-3 rounded-2xl p-5">
     <h2 class="font-display text-lg font-semibold tracking-tight">Zwei-Faktor-Anmeldung</h2>
+    <ul v-if="devices.length" class="divide-y rounded-xl border border-hairline px-3">
+      <li
+        v-for="device in devices"
+        :key="device.id"
+        class="flex flex-wrap items-center justify-between gap-2 py-2.5"
+      >
+        <span class="min-w-0 text-sm font-medium wrap-anywhere">{{ device.label }}</span>
+        <div class="flex flex-wrap gap-2">
+          <Button
+            v-if="confirmRemove !== device.id"
+            variant="outline"
+            size="sm"
+            :disabled="busy || !ctx.writable"
+            @click="confirmRemove = device.id"
+            >Entfernen</Button
+          >
+          <template v-else>
+            <Button
+              variant="destructive"
+              size="sm"
+              :disabled="busy || !ctx.writable"
+              @click="removeFactor(device.id)"
+              >Entfernen bestätigen</Button
+            >
+            <Button variant="ghost" size="sm" :disabled="busy" @click="confirmRemove = ''">Abbrechen</Button>
+          </template>
+        </div>
+      </li>
+    </ul>
     <AuthenticatorSetup v-if="enrollment" :enrollment="enrollment" />
     <form class="grid gap-3" @submit.prevent="run">
       <label v-if="devices.length > 1" class="grid gap-1"
@@ -79,7 +135,7 @@ async function run() {
           required
           :disabled="busy"
       /></label>
-      <Button class="justify-self-start" variant="outline" type="submit" :disabled="busy">{{
+      <Button class="justify-self-start" variant="outline" type="submit" :disabled="busy || !ctx.writable">{{
         factor ? 'Code prüfen' : 'Authenticator verbinden'
       }}</Button>
     </form>

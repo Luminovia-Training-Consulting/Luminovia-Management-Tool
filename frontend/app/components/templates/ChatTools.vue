@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import ChatGroupDirectory from '~/components/organisms/ChatGroupDirectory.vue'
 import ChatMentionsEditor from '~/components/organisms/ChatMentionsEditor.vue'
 import ChatMessageActions from '~/components/organisms/ChatMessageActions.vue'
-import ChatRoomSettings from '~/components/organisms/ChatRoomSettings.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import { useChatTools } from '~/composables/chat/useChatTools'
 import type { ChatMention, ChatMessage, ChatRoom } from '~/lib/chat-history'
 import { checkedMentions, type ChatTool } from '~/lib/chat-management'
+
+const ChatRoomSettings = defineAsyncComponent(() => import('~/components/organisms/ChatRoomSettings.vue'))
 
 const props = defineProps<{
   mode: ChatTool
@@ -121,7 +122,7 @@ const {
         :actor="actor"
         :mode="mode"
         :pinned="pinned"
-        :can-pin="Boolean(pins && connected && message.can_moderate)"
+        :can-pin="Boolean(pins && message.can_moderate)"
         :busy="busy"
         @start-edit="startEdit"
         @set-mode="mode = $event"

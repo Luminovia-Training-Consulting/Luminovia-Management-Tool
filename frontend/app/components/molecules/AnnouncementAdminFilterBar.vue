@@ -14,11 +14,11 @@ const emit = defineEmits<{ filter: [] }>()
     <SearchField
       v-model="search"
       label="Ankündigungen suchen"
-      class="min-w-40 flex-1"
+      class="w-full sm:min-w-40 sm:flex-1"
       placeholder="Ankündigungen suchen"
       maxlength="160"
     />
-    <Select v-model="selected" class="md:w-48" aria-label="Status"
+    <Select v-model="selected" class="w-full md:w-48" aria-label="Status" @update:model-value="emit('filter')"
       ><option value="">Alle</option>
       <option v-for="(label, value) in states" :key="value" :value="value">{{ label }}</option></Select
     >

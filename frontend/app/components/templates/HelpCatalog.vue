@@ -94,6 +94,10 @@ function toggleLang() {
   const next = lang.value === 'de' ? 'en' : 'de'
   langOverride.value = next
   void setLocale(next)
+  void router.replace({
+    path: props.basePath,
+    query: { ...route.query, lang: next },
+  })
 }
 
 const word = (de: string, en: string) => (lang.value === 'de' ? de : en)
@@ -150,7 +154,7 @@ function resolveTarget(path: string) {
 }
 
 function navigate(nextQuery: { area?: string; topic?: string }) {
-  void router.replace({
+  void router.push({
     path: props.basePath,
     query: {
       ...route.query,

@@ -1,4 +1,4 @@
-import { Uint8ArrayReader, ZipReader, type FileEntry } from '@zip.js/zip.js'
+import type { FileEntry } from '@zip.js/zip.js/lib/zip-core-custom.js'
 import { maxAttendanceImportRows } from './table-limit.ts'
 import { AttendanceImportError } from './table-csv.ts'
 const maxWorkbookBytes = 1_048_576
@@ -156,6 +156,7 @@ export async function readSpreadsheetXlsx(file: File, headers: readonly string[]
   if (file.size > maxWorkbookBytes || !file.name.toLowerCase().endsWith('.xlsx')) {
     throw new AttendanceImportError(1)
   }
+  const { Uint8ArrayReader, ZipReader } = await import('@zip.js/zip.js/lib/zip-core-custom.js')
   const zip = new ZipReader(new Uint8ArrayReader(new Uint8Array(await file.arrayBuffer())), {
     useWebWorkers: false,
   })

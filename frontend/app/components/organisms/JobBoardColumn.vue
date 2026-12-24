@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { GripVertical, LockKeyhole } from 'lucide-vue-next'
+import { Copy, GripVertical, LockKeyhole, Trash2 } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
@@ -26,6 +26,8 @@ const emit = defineEmits<{
   drop: [target: Offer['status']]
   toggleSelect: [id: string]
   selectColumn: [status: Offer['status']]
+  duplicate: [card: Offer]
+  remove: [card: Offer]
 }>()
 const limit = ref(24)
 const tones: Record<Offer['status'], FeatureAccentTone> = {
@@ -57,6 +59,10 @@ function assignedNames(card: Offer): string[] {
   const mapped = props.lecturers?.get(card.id)
   if (mapped?.length) return mapped
   return card.assigned_lecturers.map((lecturer) => lecturer.name).filter(Boolean)
+}
+function onCardClick(card: Offer) {
+  if (!props.bulkMode || props.busy || !selectable(card)) return
+  emit('toggleSelect', card.id)
 }
 </script>
 <template>
@@ -98,9 +104,11 @@ function assignedNames(card: Offer): string[] {
         :class="
           cn(
             'list-row-virtual space-y-3 rounded-xl border border-hairline/80 bg-card p-3 text-sm shadow-xs transition-shadow duration-150 hover:shadow-md',
+            bulkMode && selectable(card) && 'cursor-pointer',
             bulkMode && selectedIds?.has(card.id) && 'border-primary/60 ring-2 ring-primary/30',
           )
         "
+        @click="onCardClick(card)"
       >
         <div class="flex items-start gap-2">
           <Checkbox
@@ -126,7 +134,9 @@ function assignedNames(card: Offer): string[] {
             class="size-4 shrink-0 text-muted-foreground"
             aria-label="Status gesperrt"
           />
+          <span v-if="bulkMode" class="font-medium wrap-anywhere">{{ card.title }}</span>
           <RouterLink
+            v-else
             class="font-medium wrap-anywhere hover:underline"
             :to="{ path: '/job-board', query: { job: card.id } }"
             >{{ card.title }}</RouterLink
@@ -138,17 +148,49 @@ function assignedNames(card: Offer): string[] {
         <p v-if="assignedNames(card).length" class="text-xs text-muted-foreground wrap-anywhere">
           Lehrkräfte: {{ assignedNames(card).join(', ') }}
         </p>
-        <Select
-          v-if="mutable(card)"
-          :model-value="card.status"
-          :aria-label="'Status für ' + card.title"
-          :disabled="busy"
-          @change="change(card, $event)"
-        >
-          <option value="draft">Entwurf</option>
-          <option value="published">Veröffentlicht</option>
-          <option value="archived">Archiviert</option>
-        </Select>
+        <div v-if="!bulkMode" class="grid gap-2">
+          <Select
+            v-if="mutable(card)"
+            :model-value="card.status"
+            :aria-label="'Status für ' + card.title"
+            :disabled="busy"
+            @click.stop
+            @change="change(card, $event)"
+          >
+            <option value="draft">Entwurf</option>
+            <option value="published">Veröffentlicht</option>
+            <option value="archived">Archiviert</option>
+          </Select>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              shape="pill"
+              class="h-7 gap-1 px-2 text-xs"
+              :disabled="busy"
+              :aria-label="`Auftrag duplizieren: ${card.title}`"
+              @click.stop="emit('duplicate', card)"
+            >
+              <Copy class="size-3.5" aria-hidden="true" />
+              Duplizieren
+            </Button>
+            <Button
+              v-if="canBulkDelete"
+              type="button"
+              variant="ghost"
+              size="sm"
+              shape="pill"
+              class="h-7 gap-1 px-2 text-xs text-danger hover:bg-danger/10"
+              :disabled="busy"
+              :aria-label="`Auftrag endgültig löschen: ${card.title}`"
+              @click.stop="emit('remove', card)"
+            >
+              <Trash2 class="size-3.5" aria-hidden="true" />
+              Löschen
+            </Button>
+          </div>
+        </div>
       </li>
     </ul>
     <InfiniteSentinel v-if="cards.length > limit" @visible="limit += 24" />

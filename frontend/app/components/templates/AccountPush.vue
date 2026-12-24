@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { readDevices, revoke, subscribe, pushCapability, type Device } from '~/lib/account-push'
 import type { SettingsContext } from '~/lib/account-settings'
+import { formatDateTimeDe } from '~/lib/format-cache'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
@@ -13,7 +14,7 @@ const label = ref(''),
   message = ref(''),
   confirm = ref('')
 async function request(action: 'load' | 'subscribe' | Device) {
-  if (busy.value || ctx.signal.aborted) return
+  if (busy.value || ctx.signal.aborted || !ctx.writable) return
   busy.value = true
   message.value = ''
   try {
@@ -45,6 +46,9 @@ async function request(action: 'load' | 'subscribe' | Device) {
     busy.value = false
   }
 }
+onMounted(() => {
+  if (ctx.writable) void request('load')
+})
 </script>
 <template>
   <Card accent="pink" class="grid min-w-0 gap-4 rounded-2xl p-5">
@@ -53,11 +57,14 @@ async function request(action: 'load' | 'subscribe' | Device) {
       Benachrichtigungen zeigen einen allgemeinen Hinweis. Du öffnest die Details nach der Anmeldung im
       Portal.
     </p>
+    <p v-if="!ctx.writable" class="text-sm text-muted-foreground">
+      Push-Geräte können im schreibgeschützten Modus nicht bearbeitet werden.
+    </p>
     <Button
-      v-if="!state"
+      v-else-if="!state"
       class="justify-self-start"
       variant="outline"
-      :disabled="busy"
+      :disabled="busy || !ctx.writable"
       @click="request('load')"
       >Geräte anzeigen</Button
     >
@@ -77,14 +84,17 @@ async function request(action: 'load' | 'subscribe' | Device) {
           >Gerätename (optional)<Input
             v-model="label"
             maxlength="80"
-            :disabled="busy"
+            :disabled="busy || !ctx.writable"
             :placeholder="state.current?.label || 'Dieses Gerät'"
         /></label>
-        <Button type="submit" class="justify-self-start" :disabled="busy">{{
+        <Button type="submit" class="justify-self-start" :disabled="busy || !ctx.writable">{{
           state.current ? 'Zustimmung erneuern' : 'Push auf diesem Gerät aktivieren'
         }}</Button>
       </form>
-      <ul class="divide-y">
+      <p v-if="!state.data.devices.length" class="text-sm text-muted-foreground">
+        Noch keine Geräte für Push-Benachrichtigungen registriert.
+      </p>
+      <ul v-else class="divide-y">
         <li
           v-for="device in state.data.devices"
           :key="device.id"
@@ -92,20 +102,20 @@ async function request(action: 'load' | 'subscribe' | Device) {
         >
           <div class="min-w-0 wrap-anywhere">
             <p>{{ device.label }}{{ device.id === state.current?.id ? ' (aktuell)' : '' }}</p>
-            <p class="text-sm text-muted-foreground">
-              Gültig bis {{ new Date(device.expires_at).toLocaleDateString('de-DE') }}
+            <p class="text-sm text-muted-foreground tabular-nums">
+              Gültig bis {{ formatDateTimeDe(device.expires_at) }}
             </p>
           </div>
           <div class="flex flex-wrap gap-2">
             <Button
               v-if="confirm !== device.id"
-              :disabled="busy"
+              :disabled="busy || !ctx.writable"
               variant="outline"
               @click="confirm = device.id"
               >Gerät entfernen</Button
             >
             <template v-else>
-              <Button :disabled="busy" variant="destructive" @click="request(device)"
+              <Button :disabled="busy || !ctx.writable" variant="destructive" @click="request(device)"
                 >Entfernung bestätigen</Button
               >
               <Button :disabled="busy" variant="ghost" @click="confirm = ''">Abbrechen</Button>

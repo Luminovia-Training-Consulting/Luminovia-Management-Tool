@@ -53,6 +53,16 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
       return route.fulfill({
         json: { theme: 'system', language: 'de', sidebar_collapsed: false, version: 0 },
       })
+    if (path === 'notification_inbox')
+      return route.fulfill({
+        json: {
+          items: [],
+          unread_count: 0,
+          as_of: new Date().toISOString(),
+          quiet_active: false,
+          attention_count: 0,
+        },
+      })
     if (path === 'session_directory' && route.request().postDataJSON().p_lookup === 'roles')
       return route.fulfill({ json: [] })
     if (path === 'session_directory' && route.request().postDataJSON().p_lookup === 'profile')

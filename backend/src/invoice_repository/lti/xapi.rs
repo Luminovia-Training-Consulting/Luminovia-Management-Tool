@@ -22,8 +22,10 @@ pub(super) async fn monitor(db: &mut PgConnection, p: Run) -> Result<Value> {
     )
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseXapiStatementsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Window {
+pub(crate) struct Window {
     p_run_id: String,
     p_from: String,
     p_until: String,

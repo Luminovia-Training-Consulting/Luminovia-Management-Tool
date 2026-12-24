@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { BookOpen, Code2, Inbox, LifeBuoy, ShieldCheck } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useHead, useRoute, useRuntimeConfig } from '#imports'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import HelpCatalog from '~/components/templates/HelpCatalog.vue'
@@ -11,14 +11,28 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 
 const route = useRoute()
 const { permissions } = usePortalAuth()
-const { locale } = useLocale()
+const { locale, hydrateLocale } = useLocale()
 const isInternal = useRuntimeConfig().public.installationEdition === 'internal'
 const canManageSupport = computed(() => isInternal && permissions.value.includes('support.manage'))
+watch(
+  () => route.query.lang,
+  (value) => {
+    if (value === 'de' || value === 'en') hydrateLocale(value)
+  },
+  { immediate: true },
+)
 const isEnglish = computed(() => {
   if (route.query.lang === 'en') return true
   if (route.query.lang === 'de') return false
   return locale.value === 'en'
 })
+const troubleshootingLink = computed(() => ({
+  path: '/assistance',
+  query: {
+    topic: 'troubleshooting',
+    ...(route.query.lang === 'de' || route.query.lang === 'en' ? { lang: route.query.lang } : {}),
+  },
+}))
 const word = (de: string, en: string) => (isEnglish.value ? en : de)
 useHead(() => ({ title: word('Hilfe & Support', 'Help & support') }))
 </script>
@@ -123,9 +137,7 @@ useHead(() => ({ title: word('Hilfe & Support', 'Help & support') }))
     >
       <template #actions>
         <Button variant="outline" shape="pill" as-child>
-          <NuxtLink to="/assistance?topic=troubleshooting">{{
-            word('Probleme lösen', 'Troubleshooting')
-          }}</NuxtLink>
+          <NuxtLink :to="troubleshootingLink">{{ word('Probleme lösen', 'Troubleshooting') }}</NuxtLink>
         </Button>
         <Button v-if="isInternal" shape="pill" as-child>
           <NuxtLink to="/support?new=1">{{ word('Problem melden', 'Report a problem') }}</NuxtLink>

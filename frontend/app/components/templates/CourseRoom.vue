@@ -49,18 +49,14 @@ const notice = ref('')
 const error = ref('')
 
 watch(
-  [() => props.run, () => session.value?.access_token, () => permissions.value.join(','), retry],
+  [() => props.run, () => session.value?.user.id, () => permissions.value.join(','), retry],
   (_, old, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
     ctx = undefined
     workspace.value = undefined
     error.value = ''
-    if (
-      old[0] !== props.run ||
-      old[1] !== session.value?.access_token ||
-      old[2] !== permissions.value.join(',')
-    )
+    if (old[0] !== props.run || old[1] !== session.value?.user.id || old[2] !== permissions.value.join(','))
       notice.value = ''
     busy.value = false
     locked.value = false

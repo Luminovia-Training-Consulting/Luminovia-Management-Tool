@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { lessonDetail, signLesson } from '~/lib/course-log'
 import { courseTime } from '~/lib/course-library'
+import { invalidateQueryCache } from '~/lib/query-cache'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import Button from '~/components/ui/Button.vue'
@@ -16,18 +17,32 @@ const description = ref('')
 const preview = ref(false)
 const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
   () => props.id,
-  async (ctx) => {
-    const item = await lessonDetail(ctx, props.id)
-    ctx.signal.throwIfAborted()
+  (ctx) => lessonDetail(ctx, props.id),
+)
+let initializedKey = ''
+watch(
+  value,
+  (item) => {
+    if (!item) {
+      initializedKey = ''
+      return
+    }
+    const nextKey = `${item.session_id}:${item.signed?.revision ?? 'none'}`
+    if (nextKey === initializedKey) return
+    initializedKey = nextKey
     topic.value = item.signed?.topic ?? ''
     description.value = item.signed?.description ?? ''
     preview.value = false
-    return item
   },
+  { immediate: true },
 )
 function sign() {
-  if (preview.value)
-    void save((ctx, item) => signLesson(ctx, item, topic.value, description.value), 'Eintrag signiert.')
+  if (!preview.value) return
+  void save(async (ctx, item) => {
+    await signLesson(ctx, item, topic.value, description.value)
+    invalidateQueryCache('cq:')
+    invalidateQueryCache('course-')
+  }, 'Eintrag signiert.')
 }
 </script>
 <template>

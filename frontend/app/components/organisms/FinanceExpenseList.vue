@@ -115,7 +115,6 @@ function confirmDialog() {
     })
   }
   dialogOpen.value = false
-  selectedIds.value = []
 }
 </script>
 

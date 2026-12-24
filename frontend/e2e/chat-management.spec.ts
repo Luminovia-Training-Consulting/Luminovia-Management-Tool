@@ -46,6 +46,8 @@ test('Edit a chat message with an explicit room mention, then inspect privacy co
       case 'chat_personal_archives':
       case 'chat_pinned_rooms':
         return reply([])
+      case 'chat_retention_policy':
+        return reply({ hours: null, default_hours: 168, version: 0, can_edit: false })
       case 'chat_history_page':
         return reply([message])
       case 'chat_mention_candidates':

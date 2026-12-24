@@ -403,7 +403,9 @@ test('developer API docs/swagger, LTI deep-link selection and legacy wiki redire
   await expect(page.getByRole('button', { name: /Anfrage senden|Ausführen/ })).toHaveCount(0)
 
   await page.goto('/api/docs')
-  await expect(page.getByRole('heading', { name: 'API-Dokumentation' })).toBeVisible()
+  await expect(
+    page.locator('#main-content').getByRole('heading', { name: 'API-Dokumentation' }),
+  ).toBeVisible()
   await expect(page.getByText('/courses')).toBeVisible()
 
   await page.goto('/lti/selection#' + selectionId)

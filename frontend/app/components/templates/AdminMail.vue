@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, shallowRef } from 'vue'
-import { useRoute } from '#app'
+import { Download, X } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from '#app'
 import { z } from 'zod'
 import type { AdminContext } from '~/lib/admin'
 import { adminFailure } from '~/lib/admin'
+import { downloadCsv } from '~/lib/csv-export'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import {
@@ -20,38 +22,126 @@ import {
   type MailRuntime,
 } from '~/lib/admin-mail'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Dialog from '~/components/ui/Dialog.vue'
+import Select from '~/components/ui/Select.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import AdminMailEdit from '~/components/templates/AdminMailEdit.vue'
+
+const AdminMailEdit = defineAsyncComponent(() => import('~/components/templates/AdminMailEdit.vue'))
+
 const props = defineProps<{ ctx: AdminContext }>()
 const protocols = availableProtocols(props.ctx)
 const readOnly = props.ctx.academy?.writable === false
 const route = useRoute()
+const router = useRouter()
 const config = shallowRef<MailConfig>()
 const runtime = shallowRef<MailRuntime>()
 const failed = shallowRef<Delivery[]>()
 const error = ref<'unavailable' | 'denied'>()
 const editing = ref(false)
 const busy = ref(false)
+const bulkBusy = ref(false)
 const queueBusy = ref<Protocol>()
 const queueFeedback = ref<{ tone: 'success' | 'destructive'; text: string }>()
 const message = ref('')
+const messageTone = ref<'success' | 'destructive' | 'info'>('info')
 const retry = shallowRef<Delivery>()
 const protocol = ref<Protocol>()
 const sendToSelf = ref(false)
+const kindFilter = ref<'all' | 'invitation' | 'course'>(
+  route.query.kind === 'invitation' ? 'invitation' : route.query.kind === 'course' ? 'course' : 'all',
+)
+const selectedKeys = shallowRef<ReadonlySet<string>>(new Set())
 const keys = new Map<string, string>()
 const labels = { pending: 'Wartet', running: 'Läuft', succeeded: 'Erfolgreich', failed: 'Fehlgeschlagen' }
-async function load() {
+
+const deliveryKey = (item: Delivery) => `${item.kind}:${item.id}`
+const isInvitationQueryActive = computed(() => route.query.kind === 'invitation')
+
+watch(
+  () => route.query.kind,
+  (next) => {
+    if (next === 'invitation') kindFilter.value = 'invitation'
+    else if (next === 'course') kindFilter.value = 'course'
+    else kindFilter.value = 'all'
+  },
+)
+
+const visibleFailures = computed(() =>
+  (failed.value ?? []).filter((item) => kindFilter.value === 'all' || item.kind === kindFilter.value),
+)
+const retryableVisible = computed(() => visibleFailures.value.filter((item) => mayRetry(props.ctx, item)))
+const selectedRetryable = computed(() =>
+  retryableVisible.value.filter((item) => selectedKeys.value.has(deliveryKey(item))),
+)
+const allSelected = computed(
+  () =>
+    retryableVisible.value.length > 0 &&
+    retryableVisible.value.every((item) => selectedKeys.value.has(deliveryKey(item))),
+)
+
+watch(kindFilter, () => {
+  const valid = new Set(retryableVisible.value.map(deliveryKey))
+  const next = new Set([...selectedKeys.value].filter((k) => valid.has(k)))
+  if (next.size !== selectedKeys.value.size) selectedKeys.value = next
+})
+
+function clearKindFilter() {
+  kindFilter.value = 'all'
+  if (route.query.kind) {
+    void router.replace({ path: route.path, query: { ...route.query, kind: undefined } })
+  }
+}
+
+function toggleSelect(item: Delivery) {
+  const k = deliveryKey(item)
+  const next = new Set(selectedKeys.value)
+  if (next.has(k)) next.delete(k)
+  else next.add(k)
+  selectedKeys.value = next
+}
+
+function selectAllRetryable() {
+  selectedKeys.value = new Set(retryableVisible.value.map(deliveryKey))
+}
+
+function clearSelection() {
+  selectedKeys.value = new Set()
+}
+
+function exportFailuresCsv() {
+  if (!visibleFailures.value.length) return
+  downloadCsv(
+    'luminovia-zustellprobleme.csv',
+    ['ID', 'Typ', 'Status', 'Empfänger', 'Fehlgeschlagen am', 'Fehlercode', 'Wiederholbar'],
+    visibleFailures.value.map((item) => [
+      item.id,
+      item.kind === 'invitation' ? 'Einladung' : 'Kursnachricht',
+      item.status === 'uncertain' ? 'Zustellung unklar' : 'Fehlgeschlagen',
+      item.recipient ?? '',
+      formatDateTimeDe(item.failed_at),
+      item.error_code ?? '',
+      mayRetry(props.ctx, item) ? 'Ja' : 'Nein',
+    ]),
+  )
+}
+
+async function load(options?: { keepFeedback?: boolean }) {
   busy.value = true
   editing.value = false
   error.value = undefined
   retry.value = undefined
   protocol.value = undefined
   sendToSelf.value = false
-  queueFeedback.value = undefined
+  if (!options?.keepFeedback) {
+    queueFeedback.value = undefined
+  }
   config.value = runtime.value = failed.value = undefined
+  clearSelection()
   try {
     const result = await mailConfig(props.ctx)
     const [a, b] = await Promise.allSettled([mailRuntime(props.ctx), failures(props.ctx)])
@@ -66,10 +156,19 @@ async function load() {
   }
 }
 void load()
+
+async function onSaved() {
+  editing.value = false
+  message.value = 'E-Mail-Einstellungen gespeichert.'
+  messageTone.value = 'success'
+  await load({ keepFeedback: true })
+}
+
 async function queueConnectionTest(target: Protocol) {
   if (
     readOnly ||
     busy.value ||
+    bulkBusy.value ||
     queueBusy.value ||
     protocol.value ||
     retry.value ||
@@ -88,8 +187,14 @@ async function queueConnectionTest(target: Protocol) {
     queueFeedback.value = {
       tone: 'success',
       text: ticket.success
-        ? `${target.toUpperCase()}-Verbindungstest eingereiht (Ticket ${ticket.data}).`
-        : `${target.toUpperCase()}-Verbindungstest wurde eingereiht.`,
+        ? `${target.toUpperCase()}-Verbindungstest eingereiht (Ticket ${ticket.data}). Der Status wird unter „Letzter Test“ aktualisiert.`
+        : `${target.toUpperCase()}-Verbindungstest wurde eingereiht. Der Status wird unter „Letzter Test“ aktualisiert.`,
+    }
+    try {
+      const updated = await mailConfig(props.ctx)
+      if (!props.ctx.signal.aborted) config.value = updated
+    } catch {
+      // Keep confirmation visible even if refreshing last_test fails transiently.
     }
   } catch (cause) {
     if (props.ctx.signal.aborted) return
@@ -108,8 +213,9 @@ async function queueConnectionTest(target: Protocol) {
     if (!props.ctx.signal.aborted) queueBusy.value = undefined
   }
 }
+
 async function confirm() {
-  if (busy.value || queueBusy.value || (!retry.value && !protocol.value)) return
+  if (busy.value || bulkBusy.value || queueBusy.value || (!retry.value && !protocol.value)) return
   busy.value = true
   message.value = ''
   queueFeedback.value = undefined
@@ -120,6 +226,8 @@ async function confirm() {
         (sendToSelf.value ? 'Test-E-Mail · ' : 'Verbindungstest · ') +
         labels[result.status] +
         (result.error_code ? ' · ' + result.error_code : '')
+      messageTone.value =
+        result.status === 'succeeded' ? 'success' : result.status === 'failed' ? 'destructive' : 'info'
     } else if (retry.value) {
       const row = retry.value
       const signature = [row.kind, row.id, row.failed_at, row.recipient].join('|')
@@ -128,12 +236,52 @@ async function confirm() {
       const result = await retryDelivery(props.ctx, row, key)
       message.value =
         result === 'in_progress' || result === 'queued' ? 'Versand wird verarbeitet.' : 'Versand bestätigt.'
+      messageTone.value = 'success'
     }
   } catch {
     message.value = 'Nicht bestätigt. Prüfe den aktuellen Zustellstatus vor einem weiteren Versuch.'
+    messageTone.value = 'destructive'
   }
-  if (!props.ctx.signal.aborted) await load()
+  if (!props.ctx.signal.aborted) await load({ keepFeedback: true })
 }
+
+async function runBulkRetry() {
+  const targets = [...selectedRetryable.value]
+  if (!targets.length || busy.value || bulkBusy.value || queueBusy.value) return
+  bulkBusy.value = true
+  message.value = ''
+  queueFeedback.value = undefined
+  let ok = 0
+  let errCount = 0
+  try {
+    for (const row of targets) {
+      if (props.ctx.signal.aborted) return
+      const signature = [row.kind, row.id, row.failed_at, row.recipient].join('|')
+      const key = keys.get(signature) ?? crypto.randomUUID()
+      keys.set(signature, key)
+      try {
+        await retryDelivery(props.ctx, row, key)
+        ok++
+      } catch {
+        errCount++
+      }
+    }
+    if (props.ctx.signal.aborted) return
+    if (errCount > 0) {
+      message.value = ok
+        ? `${ok} Zustellung(en) erneut angefordert, ${errCount} fehlgeschlagen.`
+        : `${errCount} Zustellung(en) konnten nicht erneut angefordert werden.`
+      messageTone.value = 'destructive'
+    } else {
+      message.value = `${ok} Zustellung(en) erneut angefordert.`
+      messageTone.value = 'success'
+    }
+    await load({ keepFeedback: true })
+  } finally {
+    if (!props.ctx.signal.aborted) bulkBusy.value = false
+  }
+}
+
 function cancel() {
   sendToSelf.value = false
   retry.value = undefined
@@ -148,25 +296,24 @@ function cancel() {
       title="E-Mail und Zustellung"
       description="Versandserver prüfen, Einstellungen anpassen und Zustellprobleme einsehen."
     >
-      <template v-if="config && !editing && !error" #actions>
-        <Button variant="tinted" shape="pill" :disabled="busy || !!queueBusy" @click="load"
+      <template v-if="config && !error" #actions>
+        <Button variant="tinted" shape="pill" :disabled="busy || bulkBusy || !!queueBusy" @click="load()"
           >Aktualisieren</Button
         >
         <Button
           v-if="!readOnly"
           variant="brand"
           shape="pill"
-          :disabled="busy || !!queueBusy || !!protocol || !!retry"
+          :disabled="busy || bulkBusy || !!queueBusy || !!protocol || !!retry"
           @click="((editing = true), (queueFeedback = undefined))"
           >Einstellungen bearbeiten</Button
         >
       </template>
     </PageHeader>
-    <Alert v-if="message" tone="info">{{ message }}</Alert>
+    <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
     <Alert v-if="queueFeedback" :tone="queueFeedback.tone">{{ queueFeedback.text }}</Alert>
-    <AsyncState v-if="error" :state="error" @retry="load" />
+    <AsyncState v-if="error" :state="error" @retry="load()" />
     <AsyncState v-else-if="!config" state="loading" />
-    <AdminMailEdit v-else-if="editing" :config="config" :ctx="ctx" @close="editing = false" @saved="load" />
     <template v-else>
       <Card v-if="runtime" accent="blue" surface="tinted" class="rounded-2xl p-4 text-sm">
         Relay {{ runtime.relay_configured ? 'konfiguriert' : 'nicht konfiguriert' }} · Einladungen
@@ -190,44 +337,46 @@ function cancel() {
             Zugangsdaten {{ config[name].credentials_configured ? 'hinterlegt' : 'fehlen' }}
           </p>
           <p v-if="config[name].last_test" class="text-muted-foreground tabular-nums">
-            {{ labels[config[name].last_test.status] }} ·
+            Letzter Test: {{ labels[config[name].last_test.status] }} ·
             {{ formatDateTimeDe(config[name].last_test.created_at) }}
             {{ config[name].last_test.error_code }}
           </p>
-          <Button
-            v-if="!readOnly"
-            variant="tinted"
-            shape="pill"
-            class="justify-self-start"
-            :disabled="
-              !config[name].enabled ||
-              !config[name].credentials_configured ||
-              busy ||
-              !!queueBusy ||
-              !!protocol ||
-              !!retry
-            "
-            @click="queueConnectionTest(name)"
-            >{{ queueBusy === name ? 'Wird eingereiht …' : 'Verbindungstest senden' }}</Button
-          >
-          <Button
-            v-if="!readOnly"
-            variant="outline"
-            shape="pill"
-            class="justify-self-start"
-            :disabled="!config[name].enabled || busy || !!queueBusy || !!protocol || !!retry"
-            @click="protocol = name"
-            >Verbindung prüfen</Button
-          >
-          <Button
-            v-if="!readOnly && name === 'smtp'"
-            variant="outline"
-            shape="pill"
-            class="justify-self-start"
-            :disabled="!config[name].enabled || busy || !!queueBusy || !!protocol || !!retry"
-            @click="((protocol = name), (sendToSelf = true))"
-            >Test-E-Mail an mich senden</Button
-          >
+          <p v-if="!readOnly" class="text-xs text-muted-foreground">
+            „Verbindungstest senden“ reiht eine Hintergrundprüfung ein; „Verbindung prüfen“ und „Test-E-Mail“
+            werden sofort ausgeführt.
+          </p>
+          <div v-if="!readOnly" class="flex flex-wrap gap-2">
+            <Button
+              variant="tinted"
+              shape="pill"
+              :disabled="
+                !config[name].enabled ||
+                !config[name].credentials_configured ||
+                busy ||
+                bulkBusy ||
+                !!queueBusy ||
+                !!protocol ||
+                !!retry
+              "
+              @click="queueConnectionTest(name)"
+              >{{ queueBusy === name ? 'Wird eingereiht …' : 'Verbindungstest senden' }}</Button
+            >
+            <Button
+              variant="outline"
+              shape="pill"
+              :disabled="!config[name].enabled || busy || bulkBusy || !!queueBusy || !!protocol || !!retry"
+              @click="protocol = name"
+              >Verbindung prüfen</Button
+            >
+            <Button
+              v-if="name === 'smtp'"
+              variant="outline"
+              shape="pill"
+              :disabled="!config[name].enabled || busy || bulkBusy || !!queueBusy || !!protocol || !!retry"
+              @click="((protocol = name), (sendToSelf = true))"
+              >Test-E-Mail an mich senden</Button
+            >
+          </div>
         </Card>
       </div>
       <Card
@@ -246,45 +395,135 @@ function cancel() {
           }}
         </p>
         <div class="flex flex-wrap gap-2">
-          <Button shape="pill" :disabled="busy" @click="confirm">Bestätigen</Button
-          ><Button variant="outline" shape="pill" :disabled="busy" @click="cancel">Abbrechen</Button>
+          <Button shape="pill" :disabled="busy || bulkBusy" @click="confirm">Bestätigen</Button
+          ><Button variant="outline" shape="pill" :disabled="busy || bulkBusy" @click="cancel"
+            >Abbrechen</Button
+          >
         </div>
       </Card>
-      <h3 class="font-display text-lg font-semibold tracking-tight">Zustellprobleme</h3>
-      <AsyncState v-if="!failed" state="unavailable" @retry="load" />
-      <template v-else>
-        <p
-          v-if="!failed.some((item) => route.query.kind !== 'invitation' || item.kind === 'invitation')"
-          class="text-sm text-muted-foreground"
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="font-display text-lg font-semibold tracking-tight">Zustellprobleme</h3>
+          <Badge v-if="isInvitationQueryActive && kindFilter === 'invitation'" variant="info">
+            Filter: Einladungen
+          </Badge>
+          <Button
+            v-if="kindFilter !== 'all' || isInvitationQueryActive"
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            @click="clearKindFilter"
+          >
+            <X class="size-3.5" aria-hidden="true" />
+            Filter aufheben
+          </Button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <Select v-model="kindFilter" class="w-full sm:w-48" aria-label="Zustellprobleme filtern">
+            <option value="all">Alle Typen</option>
+            <option value="invitation">Einladungen</option>
+            <option value="course">Kursnachrichten</option>
+          </Select>
+          <Button
+            v-if="visibleFailures.length"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy || bulkBusy"
+            @click="exportFailuresCsv"
+          >
+            <Download class="size-4" aria-hidden="true" />
+            CSV exportieren
+          </Button>
+        </div>
+      </div>
+      <div
+        v-if="retryableVisible.length"
+        class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+      >
+        <span class="font-medium tabular-nums">{{ selectedRetryable.length }} ausgewählt</span>
+        <Button
+          v-if="!allSelected"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="busy || bulkBusy"
+          @click="selectAllRetryable"
         >
+          Alle wiederholbaren auswählen
+        </Button>
+        <Button
+          v-if="selectedRetryable.length"
+          size="sm"
+          variant="ghost"
+          shape="pill"
+          :disabled="busy || bulkBusy"
+          @click="clearSelection"
+        >
+          Auswahl aufheben
+        </Button>
+        <Button
+          v-if="selectedRetryable.length"
+          size="sm"
+          variant="outline"
+          shape="pill"
+          :disabled="busy || bulkBusy || !!protocol || !!retry"
+          @click="runBulkRetry"
+        >
+          {{ bulkBusy ? 'Wird erneut gesendet …' : `Auswahl erneut senden (${selectedRetryable.length})` }}
+        </Button>
+      </div>
+      <AsyncState v-if="!failed" state="unavailable" @retry="load()" />
+      <template v-else>
+        <p v-if="!visibleFailures.length" class="text-sm text-muted-foreground">
           Keine Zustellprobleme gemeldet.
         </p>
         <Card
-          v-for="item in failed.filter(
-            (item) => route.query.kind !== 'invitation' || item.kind === 'invitation',
-          )"
-          :key="item.kind + item.id"
+          v-for="item in visibleFailures"
+          :key="deliveryKey(item)"
           accent="pink"
           class="list-row-virtual grid min-w-0 gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
         >
-          <strong
-            >{{ item.kind === 'invitation' ? 'Einladung' : 'Kursnachricht' }} ·
-            {{ item.status === 'uncertain' ? 'Zustellung unklar' : 'Fehlgeschlagen' }}</strong
-          >
-          <p class="tabular-nums">
-            {{ item.recipient }} · {{ formatDateTimeDe(item.failed_at) }} {{ item.error_code }}
-          </p>
+          <div class="flex flex-wrap items-start gap-2.5">
+            <Checkbox
+              v-if="mayRetry(ctx, item)"
+              :model-value="selectedKeys.has(deliveryKey(item))"
+              :disabled="busy || bulkBusy"
+              :aria-label="'Zustellung auswählen: ' + (item.recipient || 'Kursnachricht')"
+              class="mt-0.5 shrink-0"
+              @update:model-value="toggleSelect(item)"
+            />
+            <div class="grid min-w-0 flex-1 gap-1">
+              <strong
+                >{{ item.kind === 'invitation' ? 'Einladung' : 'Kursnachricht' }} ·
+                {{ item.status === 'uncertain' ? 'Zustellung unklar' : 'Fehlgeschlagen' }}</strong
+              >
+              <p class="tabular-nums">
+                {{ item.recipient }} · {{ formatDateTimeDe(item.failed_at) }} {{ item.error_code }}
+              </p>
+            </div>
+          </div>
           <Button
             v-if="mayRetry(ctx, item)"
             class="justify-self-start"
             variant="outline"
             shape="pill"
-            :disabled="!!protocol || !!retry || busy"
+            :disabled="!!protocol || !!retry || busy || bulkBusy"
             @click="retry = item"
             >Zustellung erneut anfordern</Button
           >
         </Card>
       </template>
     </template>
+    <Dialog
+      v-if="editing && config"
+      :open="editing"
+      title="E-Mail-Einstellungen bearbeiten"
+      description="SMTP- und IMAP-Zugangsdaten sowie Verschlüsselung konfigurieren."
+      class="max-h-[92dvh] w-[min(56rem,calc(100%-2rem))]"
+      @update:open="!$event && !busy && (editing = false)"
+    >
+      <AdminMailEdit :config="config" :ctx="ctx" @close="editing = false" @saved="onSaved" />
+    </Dialog>
   </section>
 </template>

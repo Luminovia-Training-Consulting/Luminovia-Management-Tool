@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { Check, Copy } from 'lucide-vue-next'
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import {
   accountApi,
   accountApiScopes,
@@ -17,7 +18,11 @@ import Input from '~/components/ui/Input.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-const { ctx, person } = defineProps<{ ctx: PeopleContext; person: Person }>()
+const { ctx, person, inDialog } = defineProps<{
+  ctx: PeopleContext
+  person: Person
+  inDialog?: boolean
+}>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const current = shallowRef<AccountApi>(),
   draft = ref<AccountApiScope[]>([]),
@@ -30,7 +35,26 @@ const busy = ref(false),
 const review = ref<'scopes' | 'issue' | 'revoke'>(),
   target = ref(''),
   credential = ref('')
+const copiedToken = ref(false)
+const copiedCurl = ref(false)
 const names = { 'planning.read': 'Planung lesen', 'planning.write': 'Planung bearbeiten' }
+const curlSnippet = computed(() => {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://PORTAL_HOST'
+  const tokenPlaceholder = credential.value || '$LUMINOVIA_PLANNING_TOKEN'
+  return `curl -sS -H "Authorization: Bearer ${tokenPlaceholder}" "${origin}/backend/functions/v1/planning-api/v1/schedule"`
+})
+async function copyText(text: string, which: 'token' | 'curl') {
+  const targetRef = which === 'token' ? copiedToken : copiedCurl
+  try {
+    await navigator.clipboard.writeText(text)
+    targetRef.value = true
+    setTimeout(() => {
+      targetRef.value = false
+    }, 2000)
+  } catch {
+    targetRef.value = false
+  }
+}
 function resetForm() {
   label.value = ''
   days.value = '30'
@@ -41,6 +65,8 @@ function resetScopes() {
 }
 function clear() {
   credential.value = ''
+  copiedToken.value = false
+  copiedCurl.value = false
 }
 function toggle(values: AccountApiScope[], scope: AccountApiScope, checked: boolean) {
   const index = values.indexOf(scope)
@@ -98,15 +124,40 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <Card accent="lilac" class="m-4 grid min-w-0 gap-4 rounded-2xl p-4">
-    <h3 class="font-display font-semibold">Planungs-API · {{ person.display_name }}</h3>
-    <Alert v-if="message" :tone="failed ? 'destructive' : 'info'">{{ message }}</Alert>
+  <component
+    :is="inDialog ? 'div' : Card"
+    v-bind="inDialog ? {} : { accent: 'lilac' }"
+    :class="inDialog ? 'grid min-w-0 gap-4' : 'm-4 grid min-w-0 gap-4 rounded-2xl p-4'"
+  >
+    <h3 v-if="!inDialog" class="font-display font-semibold">Planungs-API · {{ person.display_name }}</h3>
+    <Alert v-if="message" :tone="failed ? 'destructive' : 'success'">{{ message }}</Alert>
     <AsyncState v-if="!current" :state="failed ? 'unavailable' : 'loading'" @retry="request()" />
     <template v-else-if="credential">
       <Alert tone="warning">
         Der Schlüssel wird nur jetzt angezeigt. Bewahre ihn sicher auf. Beim Tabwechsel wird er ausgeblendet.
       </Alert>
-      <code class="break-all select-all">{{ credential }}</code>
+      <div class="flex flex-wrap items-center gap-2">
+        <code
+          class="min-w-0 flex-1 rounded-lg border border-hairline bg-surface-muted/40 px-3 py-2 font-mono text-xs break-all select-all"
+          >{{ credential }}</code
+        >
+        <Button type="button" variant="outline" size="sm" shape="pill" @click="copyText(credential, 'token')">
+          <Check v-if="copiedToken" class="size-3.5" aria-hidden="true" />
+          <Copy v-else class="size-3.5" aria-hidden="true" />
+          {{ copiedToken ? 'Kopiert' : 'Kopieren' }}
+        </Button>
+      </div>
+      <div class="grid gap-1.5 rounded-lg border border-hairline bg-surface-muted/30 p-3 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-medium">Beispielaufruf (cURL)</span>
+          <Button type="button" variant="ghost" size="sm" shape="pill" @click="copyText(curlSnippet, 'curl')">
+            <Check v-if="copiedCurl" class="size-3.5" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+            {{ copiedCurl ? 'Kopiert' : 'cURL kopieren' }}
+          </Button>
+        </div>
+        <pre class="overflow-x-auto font-mono text-xs break-all whitespace-pre-wrap">{{ curlSnippet }}</pre>
+      </div>
       <Button shape="pill" class="justify-self-start" @click="clear">Schlüssel ausblenden</Button>
     </template>
     <template v-else-if="review">
@@ -217,5 +268,5 @@ onUnmounted(() => {
         </li>
       </ul>
     </template>
-  </Card>
+  </component>
 </template>

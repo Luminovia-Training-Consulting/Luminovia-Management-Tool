@@ -29,7 +29,7 @@ const failed = ref<'unavailable' | 'denied'>()
 const retry = ref(0)
 const back = computed(() => ({ path: base.value, query: { q: route.query.q, status: route.query.status } }))
 watch(
-  [session, permissions, () => props.staff, retry],
+  [() => session.value?.user.id, () => permissions.value.join(','), () => props.staff, retry],
   async (_, __, cleanup) => {
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())

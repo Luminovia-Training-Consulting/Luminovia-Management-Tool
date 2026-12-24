@@ -19,7 +19,7 @@ import { formatDateTimeDe } from '~/lib/format-cache'
 import { saveBlob } from '~/lib/document-download'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -69,7 +69,12 @@ function close() {
 </script>
 <template>
   <Button variant="tinted" shape="pill" @click="open = true">Abrechnungsjournal</Button>
-  <PanelDrawer :open="open" title="Abrechnungsjournal" @update:open="close">
+  <Dialog
+    :open="open"
+    title="Abrechnungsjournal"
+    class="max-h-[min(92dvh,56rem)] w-[min(58rem,calc(100%-2rem))]"
+    @update:open="!$event && close()"
+  >
     <AsyncState v-if="!data" :state="state" @retry="retry++" />
     <template v-else>
       <form class="space-y-3 text-sm" @submit.prevent="execute()">
@@ -167,5 +172,5 @@ function close() {
         <InfiniteSentinel v-if="limit < report.items.length" @visible="limit += 20" />
       </section>
     </template>
-  </PanelDrawer>
+  </Dialog>
 </template>

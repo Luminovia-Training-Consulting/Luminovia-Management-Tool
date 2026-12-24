@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import CourseSessionFields from '~/components/molecules/CourseSessionFields.vue'
 import Button from '~/components/ui/Button.vue'
 import { usePortal } from '~/composables/usePortal'
@@ -17,6 +17,7 @@ import {
   type ScheduleChange,
   type SlotDraft,
 } from '~/lib/course-planning'
+import { invalidateQueryCache } from '~/lib/query-cache'
 const props = defineProps<{ run: CourseDetail }>()
 const emit = defineEmits<{ close: []; saved: [ids: string[]] }>()
 const client = usePortal()
@@ -24,7 +25,7 @@ const { session, permissions } = usePortalAuth()
 const controller = new AbortController()
 const { signal } = controller
 onScopeDispose(() => controller.abort())
-watch([() => session.value?.access_token, () => permissions.value.join(',')], () => {
+watch([() => session.value?.user.id, () => permissions.value.join(',')], () => {
   controller.abort()
   emit('close')
 })
@@ -63,6 +64,8 @@ async function submit() {
     }
     busy.value = true
     await saveLinkedSchedule(ctx, state.value, review.value)
+    invalidateQueryCache('course-')
+    invalidateQueryCache('agenda')
     if (!signal.aborted) emit('saved', [state.value.run.id])
   } catch (error) {
     if (signal.aborted) return
@@ -74,8 +77,9 @@ async function submit() {
 }
 </script>
 <template>
-  <PanelDrawer
+  <Dialog
     open
+    class="max-h-[92dvh] w-[min(56rem,calc(100%-2rem))]"
     title="Kurstermine ändern"
     :description="courseTitle(run)"
     @update:open="!$event && !busy && emit('close')"
@@ -108,5 +112,5 @@ async function submit() {
       </form>
       <Button variant="ghost" :disabled="busy" @click="emit('close')">Abbrechen</Button>
     </div>
-  </PanelDrawer>
+  </Dialog>
 </template>

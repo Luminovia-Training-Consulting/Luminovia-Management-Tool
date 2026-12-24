@@ -219,6 +219,151 @@ export async function reviewLtiSelection(
   return data as LtiSelection
 }
 
+export type LtiAgsGradeResult = {
+  subject_id: string
+  name: string
+  score: number | null
+  grading_progress: string
+  comment: string | null
+}
+
+export type LtiAgsGradeLineItem = {
+  id: string
+  label: string
+  maximum: number
+  graded: number
+  results: LtiAgsGradeResult[]
+}
+
+export type XapiDeliveryMonitor = {
+  through: string | null
+  reported_at: string | null
+  submitted: number
+  retries: number
+  failure: string | null
+}
+
+export type XapiStatementsResult = {
+  profile: string
+  xapi_version: string
+  statements: unknown[]
+}
+
+/** Configure RSA public JWK and NRPS membership access for an LTI 1.3 tool registration. */
+export async function configureCourseLtiAdvantage(
+  client: SupabaseClient,
+  input: {
+    registrationId: string
+    expectedVersion: number
+    publicKey: JsonWebKey | null
+    nrps: boolean
+  },
+): Promise<number> {
+  requireOnline()
+  const { data, error } = await client.rpc('configure_course_lti_advantage', {
+    p_registration_id: input.registrationId,
+    p_expected_version: input.expectedVersion,
+    p_public_key: input.publicKey,
+    p_nrps: input.nrps,
+  })
+  if (error) throw error
+  return Number(data)
+}
+
+/** Toggle LTI Assignment & Grade Services (AGS) for a tool registration. */
+export async function configureCourseLtiAgs(
+  client: SupabaseClient,
+  input: {
+    registrationId: string
+    expectedVersion: number
+    ags: boolean
+  },
+): Promise<number> {
+  requireOnline()
+  const { data, error } = await client.rpc('configure_course_lti_ags', {
+    p_registration_id: input.registrationId,
+    p_expected_version: input.expectedVersion,
+    p_ags: input.ags,
+  })
+  if (error) throw error
+  return Number(data)
+}
+
+/** Configure or clear the HTTPS Deep-Linking selector URI for an LTI 1.3 registration. */
+export async function configureCourseLtiDeepLink(
+  client: SupabaseClient,
+  input: {
+    registrationId: string
+    expectedVersion: number
+    selectorUri: string | null
+  },
+): Promise<number> {
+  requireOnline()
+  const { data, error } = await client.rpc('configure_course_lti_deep_link', {
+    p_registration_id: input.registrationId,
+    p_expected_version: input.expectedVersion,
+    p_selector_uri: input.selectorUri,
+  })
+  if (error) throw error
+  return Number(data)
+}
+
+/** Read paginated LTI AGS grade line items for a registration. */
+export async function loadCourseLtiAgsGrades(
+  client: SupabaseClient,
+  input: {
+    registrationId: string
+    after?: string | null
+    limit?: number
+  },
+  signal?: AbortSignal,
+): Promise<LtiAgsGradeLineItem[]> {
+  requireOnline()
+  const limit = Math.min(20, Math.max(1, input.limit ?? 10))
+  const request = client.rpc('course_lti_ags_grades', {
+    p_registration_id: input.registrationId,
+    p_after: input.after ?? null,
+    p_limit: limit,
+  })
+  const { data, error } = signal ? await request.abortSignal(signal) : await request
+  if (error) throw error
+  return (Array.isArray(data) ? data : []) as LtiAgsGradeLineItem[]
+}
+
+/** Read the latest xAPI delivery monitor snapshot for a course run. */
+export async function loadCourseXapiDeliveryMonitor(
+  client: SupabaseClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<XapiDeliveryMonitor | null> {
+  requireOnline()
+  const request = client.rpc('course_xapi_delivery_monitor', { p_run_id: runId })
+  const { data, error } = signal ? await request.abortSignal(signal) : await request
+  if (error) throw error
+  return (data ?? null) as XapiDeliveryMonitor | null
+}
+
+/** Export xAPI statements for a course run inside an explicit ISO time window (max 366 days). */
+export async function loadCourseXapiStatements(
+  client: SupabaseClient,
+  input: {
+    runId: string
+    from: string
+    until: string
+  },
+  signal?: AbortSignal,
+): Promise<XapiStatementsResult> {
+  requireOnline()
+  const request = client.rpc('course_xapi_statements', {
+    p_run_id: input.runId,
+    p_from: input.from,
+    p_until: input.until,
+  })
+  const { data, error } = signal ? await request.abortSignal(signal) : await request
+  if (error) throw error
+  return data as XapiStatementsResult
+}
+
 /** Initiate one same-tab flow and keep the second factor outside tool URLs. */
 export async function beginLtiLaunch(
   client: SupabaseClient,

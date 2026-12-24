@@ -167,7 +167,7 @@ function onConfirmationChange(value: unknown) {
     <div class="flex flex-wrap items-center gap-3">
       <SearchField
         v-model="search"
-        class="min-w-56 flex-1"
+        class="w-full sm:min-w-56 sm:flex-1"
         maxlength="100"
         label="Personen suchen"
         :placeholder="

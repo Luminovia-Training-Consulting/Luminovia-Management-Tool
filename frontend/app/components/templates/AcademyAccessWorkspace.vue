@@ -39,6 +39,9 @@ watch(
   <main class="mx-auto grid w-full max-w-4xl gap-5 p-4 md:p-8">
     <div class="flex flex-wrap justify-end gap-3">
       <Button v-if="session && academy" variant="outline" as-child
+        ><NuxtLink to="/learning">Zurück zu Meine Kurse</NuxtLink></Button
+      >
+      <Button v-if="session && academy" variant="outline" as-child
         ><NuxtLink to="/administration">Verwaltung</NuxtLink></Button
       >
       <Button variant="outline" :disabled="busy" @click="signOut">Abmelden</Button>

@@ -64,23 +64,33 @@ const adminEditOpen = ref(false)
 let detailRequest: AbortController | undefined
 let priceRequest: AbortController | undefined
 let lastRefreshTick = props.refreshTick
+let lastActor = props.actor
+let lastSelected = props.selected
+let lastManageOrders = props.manageOrders
 
 async function inspect(force = false) {
   detailRequest?.abort()
   priceRequest?.abort()
-  course.value = undefined
-  emit('loaded', undefined)
-  price.value = undefined
-  showPrices.value = false
-  detailState.value = 'loading'
   const requested = props.selected
   const actor = props.actor
+  const keepCurrent = force && Boolean(course.value && course.value.id === requested)
+  if (!keepCurrent) {
+    course.value = undefined
+    emit('loaded', undefined)
+    price.value = undefined
+    showPrices.value = false
+    detailState.value = 'loading'
+  }
   if (!portal || !actor || !requested) {
     detailState.value = 'denied'
+    course.value = undefined
+    emit('loaded', undefined)
     return
   }
   if (!z.uuid().safeParse(requested).success) {
     detailState.value = 'empty'
+    course.value = undefined
+    emit('loaded', undefined)
     return
   }
   detailRequest = new AbortController()
@@ -101,6 +111,8 @@ async function inspect(force = false) {
     const result = courseDetail(data, requested)
     if (!result) {
       detailState.value = 'empty'
+      course.value = undefined
+      emit('loaded', undefined)
       return
     }
     course.value = result
@@ -109,19 +121,24 @@ async function inspect(force = false) {
       showPrices.value = priceAccess.safeParse(access.data).data?.can_manage_gross === true
     }
   } catch (error) {
-    if (!signal.aborted) detailState.value = courseFailure(error)
+    if (!signal.aborted && !keepCurrent) detailState.value = courseFailure(error)
   }
 }
 
 function reloadFresh() {
   invalidateQueryCache(`course-detail:${props.selected}`)
+  invalidateQueryCache('course-job-fee:')
+  invalidateQueryCache('course-own-fees:')
+  invalidateQueryCache('agenda')
   void inspect(true)
 }
 
 function onAdminSaved() {
   invalidateQueryCache('course-')
+  invalidateQueryCache('course-job-fee:')
+  invalidateQueryCache('course-own-fees:')
+  invalidateQueryCache('agenda')
   emit('refresh')
-  void inspect(true)
 }
 
 function openLinkedScheduleFromAdmin(run: CourseDetail) {
@@ -160,10 +177,15 @@ async function togglePrice(job: string) {
 
 watch(
   [() => props.actor, () => props.selected, () => props.manageOrders, () => props.refreshTick],
-  ([, , , tick]) => {
+  ([actor, selected, manageOrders, tick]) => {
+    const targetChanged =
+      actor !== lastActor || selected !== lastSelected || manageOrders !== lastManageOrders
     const force = tick !== lastRefreshTick
+    lastActor = actor
+    lastSelected = selected
+    lastManageOrders = manageOrders
     lastRefreshTick = tick
-    adminEditOpen.value = false
+    if (targetChanged) adminEditOpen.value = false
     void inspect(force)
   },
   { immediate: true },

@@ -25,7 +25,7 @@ import { downloadDocument } from '~/lib/document-download'
 import type { LibraryFile } from '~/lib/files'
 import { formatCurrencyDe } from '~/lib/format-cache'
 import { jobError, readJob, type JobDetail } from '~/lib/jobs'
-import { cachedRead } from '~/lib/query-cache'
+import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
 import { scopedRpc, type RequestContext } from '~/lib/scoped-rpc'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -341,10 +341,11 @@ async function downloadJobFile(item: LibraryFile) {
 function onMaterialSaved() {
   uploadOpen.value = false
   filesNotice.value = 'Datei hochgeladen.'
+  invalidateQueryCache('course-')
   void loadJobFiles()
 }
 
-watch([() => props.course.id, () => session.value?.access_token], resetAll)
+watch([() => props.course.id, () => session.value?.user.id], resetAll)
 onScopeDispose(resetAll)
 
 function staffingStateFor(jobId: string): JobStaffingState {
@@ -396,6 +397,10 @@ function toggleStaffing(jobId: string, open: boolean) {
 }
 
 function onStaffingChanged(jobId: string) {
+  invalidateQueryCache(`course-job-fee:${jobId}`)
+  invalidateQueryCache('course-own-fees:')
+  invalidateQueryCache('course-')
+  invalidateQueryCache('agenda')
   void loadJobDetail(jobId)
   emit('reload')
 }
@@ -487,6 +492,8 @@ async function submitDecision(
             blockSuffix
           : 'Lehrkraft wurde entfernt.' + blockSuffix
     patchDecisionState(jobId, { busy: false, notice })
+    invalidateQueryCache('course-')
+    invalidateQueryCache('agenda')
     emit('reload')
   } catch {
     if (!ctx.signal.aborted)
@@ -506,6 +513,8 @@ async function undoRejection(jobId: string, claimId: string) {
     if (ctx.signal.aborted) return
     patchDecisionState(jobId, { busy: false, notice: 'Ablehnung wurde aufgehoben.' })
     await loadDecisions(jobId, true)
+    invalidateQueryCache('course-')
+    invalidateQueryCache('agenda')
     emit('reload')
   } catch {
     if (!ctx.signal.aborted)
@@ -560,7 +569,7 @@ const tabs = computed<TabItem[]>(() =>
   ].filter((tab) => lmsAvailable.value || !lmsTabs.includes(tab.value)),
 )
 watch(
-  [section, lmsAvailable, fileJobId, () => props.course.id, () => session.value?.access_token],
+  [section, lmsAvailable, fileJobId, () => props.course.id, () => session.value?.user.id],
   ([currentSection, hasLms, jobId]) => {
     if (currentSection === 'materials' && !hasLms && !props.course.archived_at && jobId) {
       void loadJobFiles()

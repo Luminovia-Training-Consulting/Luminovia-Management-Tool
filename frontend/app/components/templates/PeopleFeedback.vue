@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ShieldCheck, Star, Trash2 } from 'lucide-vue-next'
+import { EyeOff, ShieldCheck, Star, Trash2 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
@@ -28,6 +28,7 @@ const props = defineProps<{ ctx: PeopleContext; search: string }>()
 const list = shallowRef<CompanyLecturers>()
 const details = shallowRef<CompanyFeedback>()
 const ratings = shallowRef<Record<string, { avg: string; count: number }>>({})
+const seenScores = new Map<string, Map<string, number>>()
 const selected = ref('')
 const pages = shallowRef<string[]>([])
 const reviews = shallowRef<string[]>([])
@@ -41,6 +42,7 @@ const isModerator = computed(() =>
 )
 const isAdmin = computed(() => props.ctx.roles.some((role) => role === 'admin' || role === 'owner'))
 const moderatingReview = shallowRef<{ id: string; score: number }>()
+const moderationHidden = ref(true)
 const moderationReason = ref('')
 const moderationBusy = ref(false)
 const moderationError = ref('')
@@ -51,16 +53,54 @@ const avgFormatter = getNumberFormatter('de-DE', {
   maximumFractionDigits: 1,
 })
 
-function summarize(data: CompanyFeedback) {
-  if (!data.reviews.length) return undefined
-  const total = data.reviews.reduce((sum, item) => sum + item.score, 0)
-  return {
-    avg: avgFormatter.format(total / data.reviews.length),
-    count: data.reviews.length,
+function updateSummary(lecturerId: string, data: CompanyFeedback) {
+  let bucket = seenScores.get(lecturerId)
+  if (!bucket) {
+    bucket = new Map()
+    seenScores.set(lecturerId, bucket)
+  }
+  for (const item of data.reviews) {
+    bucket.set(item.id, item.score)
+  }
+  if (!bucket.size) {
+    const next = { ...ratings.value }
+    delete next[lecturerId]
+    ratings.value = next
+    return
+  }
+  let total = 0
+  for (const score of bucket.values()) total += score
+  ratings.value = {
+    ...ratings.value,
+    [lecturerId]: {
+      avg: avgFormatter.format(total / bucket.size),
+      count: bucket.size,
+    },
   }
 }
 
-function openModeration(item: { id: string; score: number }) {
+function removeScoreEntry(lecturerId: string, reviewId: string) {
+  const bucket = seenScores.get(lecturerId)
+  if (!bucket || !bucket.delete(reviewId)) return
+  if (!bucket.size) {
+    const next = { ...ratings.value }
+    delete next[lecturerId]
+    ratings.value = next
+    return
+  }
+  let total = 0
+  for (const score of bucket.values()) total += score
+  ratings.value = {
+    ...ratings.value,
+    [lecturerId]: {
+      avg: avgFormatter.format(total / bucket.size),
+      count: bucket.size,
+    },
+  }
+}
+
+function openModeration(item: { id: string; score: number }, hidden: boolean) {
+  moderationHidden.value = hidden
   moderationReason.value = ''
   moderationError.value = ''
   moderatingReview.value = item
@@ -76,6 +116,7 @@ function closeModeration() {
 async function submitModeration() {
   const target = moderatingReview.value
   const reason = moderationReason.value.trim()
+  const hidden = moderationHidden.value
   if (!target || moderationBusy.value || !isModerator.value) return
   if (!reason || reason.length > 1000) {
     moderationError.value = 'Bitte eine Begründung angeben (1–1000 Zeichen).'
@@ -87,20 +128,25 @@ async function submitModeration() {
   try {
     await scopedRpc(props.ctx, 'moderate_course_review', {
       p_review_id: target.id,
-      p_hidden: false,
+      p_hidden: hidden,
       p_reason: reason,
     })
     if (props.ctx.signal.aborted) return
+    if (hidden && selected.value) removeScoreEntry(selected.value, target.id)
     moderatingReview.value = undefined
     moderationReason.value = ''
-    moderationNotice.value = 'Bewertung freigegeben.'
+    moderationNotice.value = hidden ? 'Bewertung ausgeblendet.' : 'Bewertung freigegeben.'
     refresh.value++
   } catch (cause) {
     if (!props.ctx.signal.aborted) {
       moderationError.value =
         companyFailure(cause) === 'denied'
-          ? 'Keine Berechtigung zum Freigeben dieser Bewertung.'
-          : 'Freigabe konnte nicht bestätigt werden. Bitte versuche es erneut.'
+          ? hidden
+            ? 'Keine Berechtigung zum Ausblenden dieser Bewertung.'
+            : 'Keine Berechtigung zum Freigeben dieser Bewertung.'
+          : hidden
+            ? 'Ausblendung konnte nicht bestätigt werden. Bitte versuche es erneut.'
+            : 'Freigabe konnte nicht bestätigt werden. Bitte versuche es erneut.'
     }
   } finally {
     if (!props.ctx.signal.aborted) moderationBusy.value = false
@@ -108,6 +154,8 @@ async function submitModeration() {
 }
 
 function onReviewDeleted() {
+  const targetId = deletingReview.value?.id
+  if (targetId && selected.value) removeScoreEntry(selected.value, targetId)
   deletingReview.value = undefined
   moderationNotice.value = 'Bewertung endgültig gelöscht.'
   refresh.value++
@@ -169,8 +217,7 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
     )
     if (!signal.aborted) {
       details.value = result
-      const summary = summarize(result)
-      if (summary) ratings.value = { ...ratings.value, [selected.value]: summary }
+      updateSummary(selected.value, result)
     }
   } catch (error) {
     if (!signal.aborted) unavailable.value = companyFailure(error)
@@ -270,7 +317,17 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
                   size="sm"
                   variant="outline"
                   shape="pill"
-                  @click="openModeration(item)"
+                  @click="openModeration(item, true)"
+                >
+                  <EyeOff class="size-4" aria-hidden="true" />
+                  Ausblenden
+                </Button>
+                <Button
+                  v-if="isModerator"
+                  size="sm"
+                  variant="outline"
+                  shape="pill"
+                  @click="openModeration(item, false)"
                 >
                   <ShieldCheck class="size-4" aria-hidden="true" />
                   Wiederherstellen / Freigeben
@@ -316,8 +373,12 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
     <Dialog
       v-if="moderatingReview"
       :open="!!moderatingReview"
-      title="Bewertung wiederherstellen / freigeben"
-      :description="`Bewertung (${moderatingReview.score} / 5) wird mit Begründung freigegeben.`"
+      :title="moderationHidden ? 'Bewertung ausblenden' : 'Bewertung wiederherstellen / freigeben'"
+      :description="
+        moderationHidden
+          ? `Bewertung (${moderatingReview.score} / 5) wird mit Begründung ausgeblendet.`
+          : `Bewertung (${moderatingReview.score} / 5) wird mit Begründung freigegeben.`
+      "
       @update:open="!$event && closeModeration()"
     >
       <form class="grid gap-3 text-sm" @submit.prevent="submitModeration">
@@ -329,7 +390,11 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
             rows="3"
             maxlength="1000"
             required
-            placeholder="z. B. Prüfung abgeschlossen, Bewertung ist zulässig."
+            :placeholder="
+              moderationHidden
+                ? 'z. B. Verstößt gegen Bewertungsrichtlinien.'
+                : 'z. B. Prüfung abgeschlossen, Bewertung ist zulässig.'
+            "
             :disabled="moderationBusy"
           />
         </div>
@@ -344,8 +409,13 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
           >
             Abbrechen
           </Button>
-          <Button type="submit" shape="pill" :disabled="moderationBusy || !moderationReason.trim()">
-            {{ moderationBusy ? 'Wird gespeichert …' : 'Freigeben' }}
+          <Button
+            type="submit"
+            :variant="moderationHidden ? 'destructive' : 'default'"
+            shape="pill"
+            :disabled="moderationBusy || !moderationReason.trim()"
+          >
+            {{ moderationBusy ? 'Wird gespeichert …' : moderationHidden ? 'Ausblenden' : 'Freigeben' }}
           </Button>
         </div>
       </form>

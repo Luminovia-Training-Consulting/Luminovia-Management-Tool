@@ -28,7 +28,8 @@ import { useInstallation } from '~/composables/useInstallation'
 import { useLocale } from '~/composables/useLocale'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { useThemePreference, type ThemeChoice } from '~/composables/useTheme'
+import { hydrateTheme, useThemePreference, type ThemeChoice } from '~/composables/useTheme'
+import { persistUiPreferencePatch } from '~/lib/account-settings'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateDe, formatDateTimeDe } from '~/lib/format-cache'
 import type { AppLocale } from '~/lib/i18n'
@@ -127,9 +128,35 @@ const { locale, setLocale, word } = useLocale()
 const theme = useThemePreference()
 const appearanceNotice = ref('')
 const appearanceSaving = ref(false)
-function chooseProfileTheme(value: ThemeChoice) {
-  theme.value = value
-  appearanceNotice.value = word('Farbschema aktualisiert.', 'Colour scheme updated.')
+async function chooseProfileTheme(value: ThemeChoice) {
+  hydrateTheme(value, { force: true })
+  if (!client || !session.value || !capabilities.value?.writable || !controller) {
+    appearanceNotice.value = word('Farbschema aktualisiert.', 'Colour scheme updated.')
+    return
+  }
+  appearanceSaving.value = true
+  appearanceNotice.value = ''
+  try {
+    await persistUiPreferencePatch(
+      {
+        client,
+        session: session.value,
+        permissions: permissions.value,
+        signal: controller.signal,
+        academy: capabilities.value.academy,
+        writable: capabilities.value.writable,
+      },
+      { theme: value },
+    )
+    appearanceNotice.value = word('Farbschema gespeichert.', 'Colour scheme saved.')
+  } catch {
+    appearanceNotice.value = word(
+      'Farbschema lokal geändert (Synchronisierung derzeit nicht verfügbar).',
+      'Colour scheme updated locally (sync currently unavailable).',
+    )
+  } finally {
+    appearanceSaving.value = false
+  }
 }
 async function chooseProfileLocale(raw: string | undefined) {
   if (raw !== 'de' && raw !== 'en') return
@@ -221,7 +248,11 @@ async function load() {
   }
 }
 
-watch(session, () => void load(), { immediate: true, flush: 'sync' })
+watch(
+  () => session.value?.user.id,
+  () => void load(),
+  { immediate: true, flush: 'sync' },
+)
 onScopeDispose(() => {
   controller?.abort()
   passportController?.abort()
@@ -391,10 +422,10 @@ const completeness = computed(() => {
     }
   }
   const checks = [
-    { label: 'Anzeigename', complete: Boolean(current.display_name.trim()) },
-    { label: 'Zeitzone', complete: Boolean(current.time_zone?.trim()) },
-    { label: 'Telefon', complete: Boolean(current.phone?.trim()) },
-    { label: 'E-Mail', complete: Boolean(session.value?.user.email?.trim()) },
+    { label: word('Anzeigename', 'Display name'), complete: Boolean(current.display_name.trim()) },
+    { label: word('Zeitzone', 'Time zone'), complete: Boolean(current.time_zone?.trim()) },
+    { label: word('Telefon', 'Phone'), complete: Boolean(current.phone?.trim()) },
+    { label: word('E-Mail', 'Email'), complete: Boolean(session.value?.user.email?.trim()) },
   ]
   const done = checks.filter((item) => item.complete).length
   const missing = checks.filter((item) => !item.complete).map((item) => item.label)

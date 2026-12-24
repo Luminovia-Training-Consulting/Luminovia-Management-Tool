@@ -10,7 +10,7 @@ import {
   type Revision,
   type Conflict,
 } from '~/lib/course-revision'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Input from '~/components/ui/Input.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
@@ -68,8 +68,9 @@ function format(slot: { starts_at: string; ends_at: string }) {
 </script>
 <template>
   <Button class="mt-3" variant="outline" :disabled="disabled" @click="open = true">Kursserie prüfen</Button>
-  <PanelDrawer
+  <Dialog
     :open="open"
+    class="max-h-[92dvh] w-[min(60rem,calc(100%-2rem))]"
     title="Kursserie"
     description="Nur Entwürfe ohne geschützte Termine lassen sich ändern."
     @update:open="open = $event"
@@ -157,5 +158,5 @@ function format(slot: { starts_at: string; ends_at: string }) {
         ></template
       >
     </form>
-  </PanelDrawer>
+  </Dialog>
 </template>

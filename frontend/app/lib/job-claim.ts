@@ -20,7 +20,10 @@ export type ClaimContext = {
   session: Session
   permissions: readonly string[]
   signal: AbortSignal
+  roles?: readonly string[]
 }
+
+const sessionRolesCache = new WeakMap<Session, readonly string[]>()
 
 const lifecycleClaimsSchema = z.object({
   claims: z.array(z.object({ lecturer_id: z.uuid(), status: z.string(), created_at: z.string().optional() })),
@@ -125,11 +128,21 @@ export async function inspectOffer(ctx: ClaimContext, job: JobDetail): Promise<C
   const { client, session, permissions, signal } = ctx
   if (job.dispatch_only) return { state: 'restricted' }
   const actor = session.user.id
-  const roles = z
-    .array(z.string())
-    .parse(
-      await sessionRequest(client, session, 'session_directory', { p_lookup: 'roles', user: actor }, signal),
-    )
+  let roles = ctx.roles ?? sessionRolesCache.get(session)
+  if (!roles) {
+    roles = z
+      .array(z.string())
+      .parse(
+        await sessionRequest(
+          client,
+          session,
+          'session_directory',
+          { p_lookup: 'roles', user: actor },
+          signal,
+        ),
+      )
+    sessionRolesCache.set(session, roles)
+  }
   if (!canReadOrders(roles, permissions)) return { state: 'restricted' }
   const allocation = await ownAllocation(client, session, job.id, signal)
   if (allocation) {

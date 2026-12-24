@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { useState } from '#app'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { Megaphone } from 'lucide-vue-next'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useUnreadNotifications } from '~/composables/useUnreadNotifications'
 import { createScopedSessionRpc, sessionRequest } from '~/lib/order-request'
 import { notificationAction, type NotificationAction } from '~/lib/notification-actions'
 import { accessDenied } from '~/lib/scoped-rpc'
@@ -17,26 +17,92 @@ import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 
+type CategoryId = 'all' | 'jobs' | 'chat' | 'forum' | 'invoices' | 'reminders' | 'events' | 'other'
+
+const categoryLabels: Record<CategoryId, string> = {
+  all: 'Alle',
+  jobs: 'Aufträge',
+  chat: 'Chat',
+  forum: 'Forum',
+  invoices: 'Rechnungen',
+  reminders: 'Erinnerungen',
+  events: 'Termine',
+  other: 'Sonstige',
+}
+
+function classifyKind(kind?: string): Exclude<CategoryId, 'all'> {
+  const key = (kind ?? '').toLowerCase()
+  if (!key) return 'other'
+  if (key.startsWith('chat')) return 'chat'
+  if (key.startsWith('forum')) return 'forum'
+  if (key.startsWith('invoice')) return 'invoices'
+  if (
+    key.startsWith('job') ||
+    key.startsWith('assignment') ||
+    key.startsWith('appeal') ||
+    key.startsWith('claim')
+  ) {
+    return 'jobs'
+  }
+  if (key.startsWith('reminder') || key.startsWith('course') || key.startsWith('session')) return 'reminders'
+  if (key.startsWith('event') || key.startsWith('calendar')) return 'events'
+  return 'other'
+}
+
 const { capabilities } = useInstallation()
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
-const unreadBadge = useState<number>('luminovia-unread-notifications', () => 0)
+const unreadStore = useUnreadNotifications()
 const inbox = shallowRef<Inbox>()
 const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+const activeCategory = ref<CategoryId>('all')
 const query = ref('')
 const zone = ref(notificationZone())
 const unreadOnly = ref(false)
+const loading = ref(false)
 const busy = ref(false)
 const failure = ref<'denied' | 'unavailable'>()
 const confirm = ref(false)
 const actionError = ref('')
 let request: AbortController | undefined
 
+const categories = computed(() => {
+  const current = inbox.value
+  if (!current || !current.items.length) return []
+  const counts = new Map<Exclude<CategoryId, 'all'>, number>()
+  for (const item of current.items) {
+    const bucket = classifyKind(item.kind)
+    counts.set(bucket, (counts.get(bucket) ?? 0) + 1)
+  }
+  if (counts.size < 2 && activeCategory.value === 'all') return []
+  const chips: { id: CategoryId; label: string; count: number }[] = [
+    { id: 'all', label: categoryLabels.all, count: current.items.length },
+  ]
+  const order: Exclude<CategoryId, 'all'>[] = [
+    'jobs',
+    'chat',
+    'forum',
+    'invoices',
+    'reminders',
+    'events',
+    'other',
+  ]
+  for (const id of order) {
+    const count = counts.get(id)
+    if (count) chips.push({ id, label: categoryLabels[id], count })
+  }
+  return chips
+})
+
 const visibleItems = computed(() => {
   const current = inbox.value
   if (!current) return []
   const text = query.value.trim().toLocaleLowerCase('de')
-  return current.items.filter((item) => item.title.toLocaleLowerCase('de').includes(text))
+  return current.items.filter((item) => {
+    if (activeCategory.value !== 'all' && classifyKind(item.kind) !== activeCategory.value) return false
+    if (unreadOnly.value && item.read_at !== null) return false
+    return !text || item.title.toLocaleLowerCase('de').includes(text)
+  })
 })
 
 const groups = computed(() => {
@@ -50,7 +116,7 @@ const allLoadedSelected = computed(
 )
 
 const emptyMessage = computed(() =>
-  query.value.trim()
+  query.value.trim() || activeCategory.value !== 'all'
     ? 'Keine Treffer in den geladenen Nachrichten.'
     : unreadOnly.value
       ? 'Keine ungelesenen Nachrichten.'
@@ -72,12 +138,54 @@ function clearSelection() {
   selectedIds.value = new Set()
 }
 
+function syncAttention(previous: Inbox, nextUnread: number): number | undefined {
+  if (!previous.quiet_active) return undefined
+  return Math.min(previous.attention_count ?? 0, nextUnread)
+}
+
+function applyItemReadState(current: Inbox, id: string, read: boolean, stamp: string): Inbox {
+  const row = current.items.find((item) => item.id === id)
+  if (!row) return current
+  const wasUnread = row.read_at === null
+  if (wasUnread === !read) return current
+  const nextUnread = Math.max(0, current.unread_count + (read ? -1 : 1))
+  const nextReadAt = read ? stamp : null
+  const nextItems = current.items.map((item) => (item.id === id ? { ...item, read_at: nextReadAt } : item))
+  return {
+    ...current,
+    items: nextItems,
+    unread_count: nextUnread,
+    attention_count: syncAttention(current, nextUnread),
+  }
+}
+
 async function bulkMark(read: boolean) {
   const current = inbox.value
   const actor = session.value
   const signal = request?.signal
   const ids = [...selectedIds.value].filter((id) => current?.items.some((item) => item.id === id))
   if (!client || !current || !actor || !signal || busy.value || signal.aborted || !ids.length) return
+  const previous = current
+  const idSet = new Set(ids)
+  const stamp = new Date().toISOString()
+  let delta = 0
+  const nextItems = current.items.map((item) => {
+    if (!idSet.has(item.id)) return item
+    const wasUnread = item.read_at === null
+    if (wasUnread && read) delta--
+    else if (!wasUnread && !read) delta++
+    return { ...item, read_at: read ? stamp : null }
+  })
+  const nextUnread = Math.max(0, current.unread_count + delta)
+  inbox.value = {
+    ...current,
+    items: nextItems,
+    unread_count: nextUnread,
+    attention_count: syncAttention(current, nextUnread),
+  }
+  unreadStore.syncUnreadCount(nextUnread)
+  for (const id of ids) unreadStore.syncItemReadState(id, read ? stamp : null)
+  clearSelection()
   busy.value = true
   actionError.value = ''
   try {
@@ -92,18 +200,48 @@ async function bulkMark(read: boolean) {
       )
       if (signal.aborted) return
     }
-    clearSelection()
-    if (!signal.aborted) await load()
   } catch (reason) {
     if (signal.aborted) return
     if (accessDenied(reason)) {
       inbox.value = undefined
-      unreadBadge.value = 0
+      unreadStore.syncUnreadCount(0)
       clearSelection()
       failure.value = 'denied'
-    } else actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+    } else {
+      inbox.value = previous
+      unreadStore.syncUnreadCount(previous.unread_count)
+      for (const id of ids) {
+        const prevItem = previous.items.find((row) => row.id === id)
+        if (prevItem) unreadStore.syncItemReadState(id, prevItem.read_at)
+      }
+      actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+    }
   } finally {
     if (!signal.aborted) busy.value = false
+  }
+}
+
+async function markOnOpen(id: string) {
+  const current = inbox.value
+  const actor = session.value
+  if (!client || !current || !actor) return
+  const row = current.items.find((item) => item.id === id)
+  if (!row || row.read_at !== null) return
+  const stamp = new Date().toISOString()
+  const optimistic = applyItemReadState(current, id, true, stamp)
+  inbox.value = optimistic
+  unreadStore.syncUnreadCount(optimistic.unread_count)
+  unreadStore.syncItemReadState(id, stamp)
+  try {
+    await sessionRequest(
+      client,
+      actor,
+      'mark_notifications',
+      { p_ids: [id], p_all_before: null, p_read: true },
+      AbortSignal.timeout(10_000),
+    )
+  } catch {
+    /* Navigation already started; next poll reconciles server state. */
   }
 }
 
@@ -112,14 +250,85 @@ async function act(change: NotificationAction) {
   const actor = session.value
   const signal = request?.signal
   if (!client || !current || !actor || !signal || busy.value || signal.aborted) return
-  busy.value = true
   actionError.value = ''
+
+  if (change.action === 'mark') {
+    const target = current.items.find((item) => item.id === change.id)
+    if (!target) return
+    const nextRead = !target.read_at
+    const stamp = new Date().toISOString()
+    const previous = current
+    const optimistic = applyItemReadState(current, change.id, nextRead, stamp)
+    inbox.value = optimistic
+    unreadStore.syncUnreadCount(optimistic.unread_count)
+    unreadStore.syncItemReadState(change.id, nextRead ? stamp : null)
+    try {
+      await notificationAction(
+        createScopedSessionRpc(client, actor, signal),
+        previous,
+        capabilities.value?.edition === 'internal',
+        change,
+      )
+    } catch (reason) {
+      if (signal.aborted) return
+      if (accessDenied(reason)) {
+        inbox.value = undefined
+        unreadStore.syncUnreadCount(0)
+        clearSelection()
+        failure.value = 'denied'
+      } else {
+        inbox.value = previous
+        unreadStore.syncUnreadCount(previous.unread_count)
+        unreadStore.syncItemReadState(change.id, target.read_at)
+        actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+      }
+    }
+    return
+  }
+
+  if (change.action === 'read-all') {
+    const previous = current
+    const cutoff = current.as_of
+    confirm.value = false
+    inbox.value = {
+      ...current,
+      items: current.items.map((item) => (item.read_at ? item : { ...item, read_at: cutoff })),
+      unread_count: 0,
+      attention_count: current.quiet_active ? 0 : undefined,
+    }
+    unreadStore.syncAllReadState(cutoff)
+    clearSelection()
+    busy.value = true
+    try {
+      await notificationAction(
+        createScopedSessionRpc(client, actor, signal),
+        previous,
+        capabilities.value?.edition === 'internal',
+        change,
+      )
+    } catch (reason) {
+      if (signal.aborted) return
+      if (accessDenied(reason)) {
+        inbox.value = undefined
+        unreadStore.syncUnreadCount(0)
+        clearSelection()
+        failure.value = 'denied'
+      } else {
+        inbox.value = previous
+        unreadStore.syncUnreadCount(previous.unread_count)
+        void unreadStore.refresh({ force: true })
+        actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+      }
+    } finally {
+      if (!signal.aborted) busy.value = false
+    }
+    return
+  }
+
+  busy.value = true
   try {
-    const activeClient = client
-    const activeActor = actor
-    const activeSignal = signal
     await notificationAction(
-      createScopedSessionRpc(activeClient, activeActor, activeSignal),
+      createScopedSessionRpc(client, actor, signal),
       current,
       capabilities.value?.edition === 'internal',
       change,
@@ -130,7 +339,7 @@ async function act(change: NotificationAction) {
     if (signal.aborted) return
     if (accessDenied(reason)) {
       inbox.value = undefined
-      unreadBadge.value = 0
+      unreadStore.syncUnreadCount(0)
       clearSelection()
       failure.value = 'denied'
     } else actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
@@ -150,6 +359,7 @@ function offline() {
   inbox.value = undefined
   clearSelection()
   failure.value = 'unavailable'
+  loading.value = false
   busy.value = false
 }
 
@@ -162,15 +372,17 @@ async function load(append = false) {
   const actor = session.value
   const previous = append ? inbox.value : undefined
   inbox.value = previous
+  loading.value = false
   busy.value = false
   if (!client || !actor) {
     inbox.value = undefined
-    unreadBadge.value = 0
+    unreadStore.syncUnreadCount(0)
     failure.value = 'denied'
     return
   }
   if (!navigator.onLine) return offline()
   failure.value = undefined
+  loading.value = true
   busy.value = true
   try {
     const [page, timeZone] = await Promise.all([
@@ -184,22 +396,26 @@ async function load(append = false) {
     if (signal.aborted) return
     zone.value = notificationZone(timeZone)
     inbox.value = page
-    unreadBadge.value = page.unread_count
+    unreadStore.syncUnreadCount(page.unread_count)
   } catch (error) {
     if (signal.aborted) return
     inbox.value = undefined
     const denied = error instanceof Error && ['inbox_denied', 'session_changed'].includes(error.message)
-    if (denied) unreadBadge.value = 0
+    if (denied) unreadStore.syncUnreadCount(0)
     failure.value = denied ? 'denied' : 'unavailable'
   } finally {
-    if (!signal.aborted) busy.value = false
+    if (!signal.aborted) {
+      loading.value = false
+      busy.value = false
+    }
   }
 }
 
 watch(
-  [session, permissions],
+  [() => session.value?.user.id ?? '', () => permissions.value.join(',')],
   () => {
     query.value = ''
+    activeCategory.value = 'all'
     unreadOnly.value = false
     clearSelection()
     void load()
@@ -245,6 +461,26 @@ onUnmounted(() => {
         @action="act"
       />
       <div class="space-y-5 p-5">
+        <div
+          v-if="categories.length"
+          role="group"
+          aria-label="Kategorien filtern"
+          class="flex flex-wrap gap-2"
+        >
+          <Button
+            v-for="chip in categories"
+            :key="chip.id"
+            type="button"
+            size="sm"
+            shape="pill"
+            :variant="activeCategory === chip.id ? 'tinted' : 'outline'"
+            :aria-pressed="activeCategory === chip.id"
+            @click="activeCategory = chip.id"
+          >
+            {{ chip.label }}
+            <span class="text-xs opacity-75 tabular-nums">{{ chip.count }}</span>
+          </Button>
+        </div>
         <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
         <AsyncState v-if="failure" :state="failure" @retry="load()" />
         <NotificationGroupList
@@ -257,9 +493,10 @@ onUnmounted(() => {
           :selected-ids="selectedIds"
           @toggle-select="toggleSelect"
           @action="act"
+          @open="markOnOpen"
           @load-more="load(true)"
         />
-        <AsyncState v-if="busy" state="loading" />
+        <AsyncState v-if="loading" state="loading" />
       </div>
     </Card>
   </div>

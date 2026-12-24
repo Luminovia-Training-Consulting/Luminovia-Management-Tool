@@ -49,6 +49,11 @@ const canAssign = computed(
 )
 const canDelete = ref(false)
 const deleting = shallowRef<TaxonomyTopic>()
+const deleteQueue = shallowRef<TaxonomyTopic[]>([])
+const deleteTotal = ref(0)
+const deleteDone = ref(0)
+let advancingDelete = false
+const activeDeleteTarget = computed(() => deleteQueue.value[0] ?? deleting.value)
 void deletionAccess(props.ctx)
   .then((access) => {
     if (!props.ctx.signal.aborted) canDelete.value = access.can_admin && access.kinds.includes('topic')
@@ -75,6 +80,79 @@ const selected = shallowRef<TaxonomyTopic>(),
   warning = ref('')
 const selectedIds = shallowRef<string[]>([])
 const confirmBulk = ref<'archive' | 'restore' | null>(null)
+
+function startBulkDelete() {
+  if (!canDelete.value || !selectedIds.value.length || busy.value) return
+  const idSet = new Set(selectedIds.value)
+  const targets = items.value.filter((row) => idSet.has(row.id))
+  if (!targets.length) return
+  notice.value = ''
+  warning.value = ''
+  deleting.value = undefined
+  deleteTotal.value = targets.length
+  deleteDone.value = 0
+  advancingDelete = false
+  deleteQueue.value = targets
+}
+
+function finishDeleteQueue(finished: number) {
+  deleteQueue.value = []
+  deleteTotal.value = 0
+  deleteDone.value = 0
+  deleting.value = undefined
+  advancingDelete = false
+  if (finished > 0) {
+    invalidateQueryCache('taxonomy:')
+    selectedIds.value = []
+    notice.value = finished === 1 ? 'Thema endgültig gelöscht.' : `${finished} Themen endgültig gelöscht.`
+    retry.value++
+  }
+}
+
+function skipDeleteQueue() {
+  if (!deleteQueue.value.length) return
+  advancingDelete = false
+  const rest = deleteQueue.value.slice(1)
+  if (!rest.length) {
+    finishDeleteQueue(deleteDone.value)
+  } else {
+    deleteQueue.value = rest
+  }
+}
+
+function onTopicDeleted() {
+  if (deleteQueue.value.length) {
+    const current = deleteQueue.value[0]
+    advancingDelete = true
+    deleteDone.value++
+    if (current) selectedIds.value = selectedIds.value.filter((id) => id !== current.id)
+    const rest = deleteQueue.value.slice(1)
+    if (!rest.length) {
+      finishDeleteQueue(deleteDone.value)
+    } else {
+      deleteQueue.value = rest
+    }
+    return
+  }
+  deleting.value = undefined
+  invalidateQueryCache('taxonomy:')
+  selectedIds.value = []
+  notice.value = 'Thema endgültig gelöscht.'
+  retry.value++
+}
+
+function onDeleteDialogOpen(value: boolean) {
+  if (value) return
+  if (advancingDelete) {
+    advancingDelete = false
+    return
+  }
+  if (deleteQueue.value.length) {
+    finishDeleteQueue(deleteDone.value)
+  } else {
+    deleting.value = undefined
+  }
+}
 
 function filterLocally(rows: readonly TaxonomyTopic[], term: string, topicKind: string) {
   const needle = term.trim().toLocaleLowerCase('de')
@@ -269,152 +347,163 @@ async function submit() {
 }
 </script>
 <template>
-  <div class="flex items-start gap-5">
-    <div class="min-w-0 flex-1 space-y-4">
-      <PageHeader :level="2" accent="peach" title="Themen, Werkzeuge und Sprachen">
-        <template #actions>
-          <Button
-            variant="outline"
-            size="sm"
-            shape="pill"
-            :disabled="busy || state !== 'ready' || !items.length"
-            @click="exportTopicsCsv"
-          >
-            <Download class="size-4" aria-hidden="true" />
-            CSV exportieren
-          </Button>
-          <Button v-if="manage" variant="brand" shape="pill" :disabled="busy" @click="show()"
-            >Eintrag hinzufügen</Button
-          >
-        </template>
-      </PageHeader>
-      <div class="grid items-center gap-3 md:grid-cols-[1fr_12rem_auto]">
-        <SearchField
-          v-model="search"
-          label="Katalog durchsuchen"
-          placeholder="Name oder Alias"
-          maxlength="120"
-        />
-        <Select v-model="kind" aria-label="Art filtern"
-          ><option value="">Alle Arten</option>
-          <option v-for="(label, key) in topicLabels" :key="key" :value="key">{{ label }}</option></Select
-        >
-        <Checkbox v-if="manage" v-model="archived">Mit Archiv</Checkbox>
-      </div>
-      <TopicTransfer v-if="manage" :ctx="ctx" :items="items" @changed="retry++" />
-      <div
-        v-if="manage && state === 'ready' && items.length"
-        class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
-        role="region"
-        aria-label="Sammelaktionen für Themen"
-      >
-        <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
+  <div class="grid min-w-0 gap-4">
+    <PageHeader :level="2" accent="peach" title="Themen, Werkzeuge und Sprachen">
+      <template #actions>
         <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="busy || state !== 'ready' || !items.length"
+          @click="exportTopicsCsv"
+        >
+          <Download class="size-4" aria-hidden="true" />
+          CSV exportieren
+        </Button>
+        <Button v-if="manage" variant="brand" shape="pill" :disabled="busy" @click="show()"
+          >Eintrag hinzufügen</Button
+        >
+      </template>
+    </PageHeader>
+    <div class="grid items-center gap-3 md:grid-cols-[1fr_12rem_auto]">
+      <SearchField
+        v-model="search"
+        label="Katalog durchsuchen"
+        placeholder="Name oder Alias"
+        maxlength="120"
+      />
+      <Select v-model="kind" aria-label="Art filtern"
+        ><option value="">Alle Arten</option>
+        <option v-for="(label, key) in topicLabels" :key="key" :value="key">{{ label }}</option></Select
+      >
+      <Checkbox v-if="manage" v-model="archived">Mit Archiv</Checkbox>
+    </div>
+    <TopicTransfer v-if="manage" :ctx="ctx" :items="items" @changed="retry++" />
+    <div
+      v-if="manage && state === 'ready' && items.length"
+      class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+      role="region"
+      aria-label="Sammelaktionen für Themen"
+    >
+      <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
+      <Button
+        size="sm"
+        variant="outline"
+        shape="pill"
+        :disabled="busy || selectedIds.length === items.length"
+        @click="selectAllVisible"
+      >
+        Alle auswählen
+      </Button>
+      <Button
+        v-if="selectedIds.length"
+        size="sm"
+        variant="ghost"
+        shape="pill"
+        :disabled="busy"
+        @click="clearSelection"
+      >
+        Auswahl aufheben
+      </Button>
+      <template v-if="selectedIds.length">
+        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = 'archive'">
+          Archivieren
+        </Button>
+        <Button
+          v-if="archived"
           size="sm"
           variant="outline"
           shape="pill"
-          :disabled="busy || selectedIds.length === items.length"
-          @click="selectAllVisible"
+          :disabled="busy"
+          @click="confirmBulk = 'restore'"
         >
-          Alle auswählen
+          Wiederherstellen
         </Button>
         <Button
-          v-if="selectedIds.length"
+          v-if="canDelete"
           size="sm"
-          variant="ghost"
+          variant="destructive"
           shape="pill"
           :disabled="busy"
-          @click="clearSelection"
+          @click="startBulkDelete"
         >
-          Auswahl aufheben
+          Endgültig löschen ({{ selectedIds.length }})
         </Button>
-        <template v-if="selectedIds.length">
-          <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = 'archive'">
-            Archivieren
-          </Button>
-          <Button
-            v-if="archived"
-            size="sm"
-            variant="outline"
-            shape="pill"
-            :disabled="busy"
-            @click="confirmBulk = 'restore'"
-          >
-            Wiederherstellen
-          </Button>
-        </template>
-      </div>
-      <Alert v-if="notice" tone="info">{{ notice }}</Alert>
-      <AsyncState v-if="state !== 'ready'" :state="state" @retry="retry++" />
-      <AsyncState v-else-if="!items.length" state="empty" message="Keine passenden Einträge." />
-      <template v-else>
-        <p role="status" class="text-sm text-muted-foreground tabular-nums">
-          {{ items.length }} Treffer
-          {{ items.length === 500 ? '· Suche eingrenzen, maximal 500 Treffer' : '' }}
-        </p>
-        <Card
-          v-for="item in items.slice(0, limit)"
-          :key="item.id"
-          accent="peach"
-          class="list-row-virtual grid gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex min-w-0 items-center gap-2">
-              <Checkbox
-                v-if="manage"
-                class="shrink-0"
-                :model-value="selectedIds.includes(item.id)"
-                :disabled="busy"
-                :aria-label="item.label_de + ' auswählen'"
-                @update:model-value="toggleSelect(item.id, Boolean($event))"
-              />
-              <h3 class="font-display text-base font-semibold">{{ item.label_de }} · {{ item.label_en }}</h3>
-            </div>
-            <Badge :variant="item.archived_at ? 'neutral' : 'tone'"
-              >{{ topicLabels[item.kind] }} {{ item.archived_at ? '· Archiv' : '' }}</Badge
-            >
-          </div>
-          <p v-if="item.aliases.length" class="text-muted-foreground">{{ item.aliases.join(' · ') }}</p>
-          <p v-if="item.description_de || item.description_en">
-            {{ item.description_de || item.description_en }}
-          </p>
-          <NuxtLink
-            v-for="course in item.related_courses"
-            :key="course.id"
-            class="underline"
-            :to="{ path: '/courses', query: { template: course.id } }"
-            >{{ course.title }}</NuxtLink
-          >
-          <div v-if="manage" class="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="show(item)"
-              >Bearbeiten</Button
-            >
-            <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="show(item, true)">{{
-              item.archived_at ? 'Wiederherstellen' : 'Archivieren'
-            }}</Button>
-            <Button
-              v-if="canAssign && !item.archived_at"
-              variant="outline"
-              size="sm"
-              shape="pill"
-              :disabled="busy"
-              @click="assigning = item"
-              >Dozent:in zuordnen</Button
-            >
-            <Button
-              v-if="canDelete"
-              variant="destructive"
-              size="sm"
-              shape="pill"
-              :disabled="busy"
-              @click="deleting = item"
-              >Endgültig löschen</Button
-            >
-          </div>
-        </Card>
-        <InfiniteSentinel v-if="items.length > limit" :key="limit" @visible="limit += 30" />
       </template>
     </div>
+    <Alert v-if="deleteQueue.length && deleteTotal > 1" tone="info" role="status">
+      Löschfortschritt: {{ deleteDone }} / {{ deleteTotal }} abgeschlossen.
+    </Alert>
+    <Alert v-if="notice" tone="info">{{ notice }}</Alert>
+    <AsyncState v-if="state !== 'ready'" :state="state" @retry="retry++" />
+    <AsyncState v-else-if="!items.length" state="empty" message="Keine passenden Einträge." />
+    <template v-else>
+      <p role="status" class="text-sm text-muted-foreground tabular-nums">
+        {{ items.length }} Treffer
+        {{ items.length === 500 ? '· Suche eingrenzen, maximal 500 Treffer' : '' }}
+      </p>
+      <Card
+        v-for="item in items.slice(0, limit)"
+        :key="item.id"
+        accent="peach"
+        class="list-row-virtual grid gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex min-w-0 items-center gap-2">
+            <Checkbox
+              v-if="manage"
+              class="shrink-0"
+              :model-value="selectedIds.includes(item.id)"
+              :disabled="busy"
+              :aria-label="item.label_de + ' auswählen'"
+              @update:model-value="toggleSelect(item.id, Boolean($event))"
+            />
+            <h3 class="font-display text-base font-semibold">{{ item.label_de }} · {{ item.label_en }}</h3>
+          </div>
+          <Badge :variant="item.archived_at ? 'neutral' : 'tone'"
+            >{{ topicLabels[item.kind] }} {{ item.archived_at ? '· Archiv' : '' }}</Badge
+          >
+        </div>
+        <p v-if="item.aliases.length" class="text-muted-foreground">{{ item.aliases.join(' · ') }}</p>
+        <p v-if="item.description_de || item.description_en">
+          {{ item.description_de || item.description_en }}
+        </p>
+        <NuxtLink
+          v-for="course in item.related_courses"
+          :key="course.id"
+          class="underline"
+          :to="{ path: '/courses', query: { template: course.id } }"
+          >{{ course.title }}</NuxtLink
+        >
+        <div v-if="manage" class="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="show(item)"
+            >Bearbeiten</Button
+          >
+          <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="show(item, true)">{{
+            item.archived_at ? 'Wiederherstellen' : 'Archivieren'
+          }}</Button>
+          <Button
+            v-if="canAssign && !item.archived_at"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy"
+            @click="assigning = item"
+            >Dozent:in zuordnen</Button
+          >
+          <Button
+            v-if="canDelete"
+            variant="destructive"
+            size="sm"
+            shape="pill"
+            :disabled="busy"
+            @click="((deleteQueue = []), (deleting = item))"
+            >Endgültig löschen</Button
+          >
+        </div>
+      </Card>
+      <InfiniteSentinel v-if="items.length > limit" :key="limit" @visible="limit += 30" />
+    </template>
     <Dialog
       v-if="confirmBulk"
       :open="!!confirmBulk"
@@ -450,20 +539,21 @@ async function submit() {
       @update:open="(value: boolean) => !value && (assigning = undefined)"
     />
     <PermanentDeletionDialog
-      v-if="deleting"
-      :open="!!deleting"
+      v-if="activeDeleteTarget"
+      :key="activeDeleteTarget.id"
+      :open="!!activeDeleteTarget"
       :ctx="ctx"
       kind="topic"
-      :target-id="deleting.id"
-      :target-label="deleting.label_de"
-      @update:open="(value: boolean) => !value && (deleting = undefined)"
-      @deleted="
-        () => {
-          deleting = undefined
-          notice = 'Thema endgültig gelöscht.'
-          retry++
-        }
+      :target-id="activeDeleteTarget.id"
+      :target-label="
+        deleteQueue.length > 1
+          ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.label_de}`
+          : activeDeleteTarget.label_de
       "
+      :can-skip="deleteQueue.length > 0"
+      @update:open="onDeleteDialogOpen"
+      @skip="skipDeleteQueue"
+      @deleted="onTopicDeleted"
     />
     <Dialog
       v-if="manage && open"

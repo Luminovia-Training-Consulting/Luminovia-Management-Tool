@@ -3,8 +3,8 @@ import { Ban, CheckCircle2, MapPin, Plus } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompanyContacts from '~/components/molecules/CompanyContacts.vue'
-import CompanyMembers from '~/components/organisms/CompanyMembers.vue'
 import CourseVenueForm from '~/components/organisms/CourseVenueForm.vue'
+const CompanyMembers = defineAsyncComponent(() => import('~/components/organisms/CompanyMembers.vue'))
 const CompanyContracts = defineAsyncComponent(() => import('~/components/templates/CompanyContracts.vue'))
 const CompanyDispatch = defineAsyncComponent(() => import('~/components/templates/CompanyDispatch.vue'))
 const CompanyEdit = defineAsyncComponent(() => import('~/components/templates/CompanyEdit.vue'))
@@ -66,6 +66,7 @@ const props = defineProps<{
   }
   memberMeta?: Record<string, AccountStatusMeta>
   memberMetaLoading?: boolean
+  dispatchTick?: number
   states: Record<string, CompanySetup>
   busy: string
   blocking?: boolean
@@ -81,8 +82,10 @@ const emit = defineEmits<{
   'load-contacts': []
   'edit-contact': [contact: CompanyContact | null]
   'load-members': [reset?: boolean]
+  'member-unlinked': [memberId: string]
   'refresh-member-meta': []
   setup: [member: CompanyEmployee]
+  'bulk-setup': [members: CompanyEmployee[]]
 }>()
 
 const confirmingBlock = ref(false)
@@ -102,6 +105,13 @@ const defaultContactId = ref<string | null>(null)
 const defaultContactSource = ref<'company_default' | 'company_single' | 'none' | null>(null)
 const defaultContactReady = ref(false)
 const defaultContactBusy = ref(false)
+
+watch(
+  () => props.dispatchTick,
+  () => {
+    void dispatchRef.value?.refresh()
+  },
+)
 
 const venues = shallowRef<Venue[]>([])
 const venuesLoaded = ref(false)
@@ -205,6 +215,7 @@ async function unlinkMember(member: CompanyEmployee) {
     await unlinkCompanyMember(ctx, props.selected.id, member.id)
     if (ctx.signal.aborted) return
     unlinkedIds.value = [...unlinkedIds.value, member.id]
+    emit('member-unlinked', member.id)
     unlinkNotice.value = `Zuordnung für ${member.display_name || 'Firmenkonto'} aufgehoben.`
   } catch (error) {
     if (!ctx.signal.aborted) {
@@ -216,6 +227,37 @@ async function unlinkMember(member: CompanyEmployee) {
   } finally {
     if (!ctx.signal.aborted) unlinkBusy.value = ''
   }
+}
+
+async function bulkUnlinkMembers(targets: CompanyEmployee[]) {
+  const ctx = props.detail
+  if (!ctx || unlinkBusy.value || !canUnlinkMembers.value || !targets.length) return
+  unlinkBusy.value = 'bulk'
+  unlinkNotice.value = ''
+  unlinkError.value = ''
+  let ok = 0
+  let failed = 0
+  try {
+    for (const member of targets) {
+      if (ctx.signal.aborted) return
+      try {
+        await unlinkCompanyMember(ctx, props.selected.id, member.id)
+        unlinkedIds.value = [...unlinkedIds.value, member.id]
+        emit('member-unlinked', member.id)
+        ok++
+      } catch {
+        failed++
+      }
+    }
+    if (ok) unlinkNotice.value = `${ok} Zuordnung(en) aufgehoben.`
+    if (failed) unlinkError.value = `${failed} Zuordnung(en) konnten nicht aufgehoben werden.`
+  } finally {
+    if (!ctx.signal.aborted) unlinkBusy.value = ''
+  }
+}
+
+function bulkSetupMembers(targets: CompanyEmployee[]) {
+  emit('bulk-setup', targets)
 }
 
 async function loadVenues() {
@@ -563,7 +605,9 @@ function confirmBlock() {
           :can-delete="deletable.includes('account')"
           :can-unlink="canUnlinkMembers"
           @setup="$emit('setup', $event)"
+          @bulk-setup="bulkSetupMembers"
           @unlink="unlinkMember"
+          @bulk-unlink="bulkUnlinkMembers"
           @remove="removal = { kind: 'account', id: $event.id, label: $event.display_name || 'Firmenkonto' }"
           @load="$emit('load-members')"
           @refresh-meta="$emit('refresh-member-meta')"

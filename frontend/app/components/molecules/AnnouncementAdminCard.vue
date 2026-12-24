@@ -10,6 +10,7 @@ defineProps<{
   row: AnnouncementSummary
   busy: boolean
   selected?: boolean
+  canDelete?: boolean
 }>()
 const emit = defineEmits<{
   open: [mode: NoticeChange['action'], row: AnnouncementSummary]
@@ -69,6 +70,7 @@ const emit = defineEmits<{
         >Duplizieren</Button
       >
       <Button
+        v-if="canDelete"
         variant="ghost"
         size="sm"
         shape="pill"

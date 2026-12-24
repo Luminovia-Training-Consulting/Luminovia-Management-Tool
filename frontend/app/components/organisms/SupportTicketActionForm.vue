@@ -165,6 +165,8 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
           busy ||
           loading ||
           stale ||
+          ((action === 'reply' || action === 'internal_note') && !edit.body.trim()) ||
+          ((action === 'status' || action === 'reopen') && !edit.reason.trim()) ||
           (action === 'attach' && !file) ||
           (action === 'delete' && (!deleteConfirmed || edit.reason.trim().length < 5))
         "

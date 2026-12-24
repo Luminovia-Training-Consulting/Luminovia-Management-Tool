@@ -28,7 +28,7 @@ const props = withDefaults(
   {
     disabled: false,
     showStickers: true,
-    align: 'start',
+    align: 'center',
     side: 'top',
     label: 'Emojis und Sticker',
   },
@@ -142,7 +142,12 @@ function pickSticker(id: StickerId) {
 </script>
 
 <template>
-  <Popover v-model:open="open" :align="align" :side="side" class="w-80 space-y-3 p-3">
+  <Popover
+    v-model:open="open"
+    :align="align"
+    :side="side"
+    class="w-[min(20rem,calc(100vw-1.5rem))] space-y-3 p-3"
+  >
     <template #trigger>
       <Button variant="ghost" size="icon" :aria-label="label" :title="label" :disabled="disabled">
         <Smile aria-hidden="true" />

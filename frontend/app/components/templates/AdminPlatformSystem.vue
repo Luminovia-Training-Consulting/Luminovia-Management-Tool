@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { ArrowRight, HardDrive, MailWarning, RefreshCw, ScrollText, ServerCog } from 'lucide-vue-next'
-import FinanceBarChart from '~/components/atoms/FinanceBarChart.vue'
-import FinanceDonut from '~/components/atoms/FinanceDonut.vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import {
+  Activity,
+  ArrowRight,
+  Check,
+  Copy,
+  Download,
+  HardDrive,
+  MailWarning,
+  RefreshCw,
+  ScrollText,
+  ServerCog,
+} from 'lucide-vue-next'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -14,6 +23,8 @@ import DataTable from '~/components/ui/DataTable.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { activeAdmin, adminFailure } from '~/lib/admin'
+import { downloadCsv } from '~/lib/csv-export'
+import { saveBlob } from '~/lib/document-download'
 import {
   documentKindLabel,
   documentStatusLabel,
@@ -23,6 +34,9 @@ import {
   type PlatformSystemOverview,
 } from '~/lib/platform-system'
 
+const FinanceBarChart = defineAsyncComponent(() => import('~/components/atoms/FinanceBarChart.vue'))
+const FinanceDonut = defineAsyncComponent(() => import('~/components/atoms/FinanceDonut.vue'))
+
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
 
@@ -30,9 +44,93 @@ const overview = shallowRef<PlatformSystemOverview>()
 const loading = ref(false)
 const failure = ref<'denied' | 'unavailable'>()
 const retryTick = ref(0)
+const copiedKey = ref('')
+const probing = ref(false)
+const probeResult = shallowRef<{ ok: boolean; status: number; durationMs: number; message: string }>()
 
 let controller: AbortController | undefined
-onBeforeUnmount(() => controller?.abort())
+let probeController: AbortController | undefined
+onBeforeUnmount(() => {
+  controller?.abort()
+  probeController?.abort()
+})
+
+async function copyField(key: string, value: string | null) {
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+    copiedKey.value = key
+    setTimeout(() => {
+      if (copiedKey.value === key) copiedKey.value = ''
+    }, 2000)
+  } catch {
+    copiedKey.value = ''
+  }
+}
+
+async function runHealthProbe() {
+  const path = overview.value?.runtime_guidance.health_live_path
+  if (!path || probing.value) return
+  probeController?.abort()
+  const current = new AbortController()
+  probeController = current
+  probing.value = true
+  probeResult.value = undefined
+  const started = performance.now()
+  try {
+    const response = await fetch(path, {
+      cache: 'no-store',
+      credentials: 'omit',
+      signal: AbortSignal.any([current.signal, AbortSignal.timeout(10_000)]),
+    })
+    const durationMs = Math.round(performance.now() - started)
+    if (current.signal.aborted) return
+    probeResult.value = {
+      ok: response.ok,
+      status: response.status,
+      durationMs,
+      message: response.ok
+        ? `Live-Probe erfolgreich: HTTP ${response.status} in ${durationMs} ms.`
+        : `Live-Probe meldet HTTP ${response.status} (${durationMs} ms).`,
+    }
+  } catch {
+    if (!current.signal.aborted) {
+      const durationMs = Math.round(performance.now() - started)
+      probeResult.value = {
+        ok: false,
+        status: 0,
+        durationMs,
+        message: `Live-Probe unter ${path} nicht erreichbar (${durationMs} ms).`,
+      }
+    }
+  } finally {
+    if (!current.signal.aborted) probing.value = false
+  }
+}
+
+function exportStorageCsv() {
+  if (!kindRows.value.length) return
+  downloadCsv(
+    'luminovia-speicheraufschluesselung.csv',
+    ['Dokumenttyp', 'Schlüssel', 'Anzahl', 'Bytes', 'Größe', 'Anteil (%)'],
+    kindRows.value.map((row) => [
+      row.label,
+      row.kind,
+      row.document_count,
+      row.total_bytes,
+      formatBytes(row.total_bytes),
+      row.share,
+    ]),
+  )
+}
+
+function exportDiagnosticsJson() {
+  if (!overview.value) return
+  saveBlob(
+    new Blob([JSON.stringify(overview.value, null, 2)], { type: 'application/json' }),
+    `luminovia-system-diagnose-${new Date().toISOString().slice(0, 10)}.json`,
+  )
+}
 
 async function load() {
   controller?.abort()
@@ -69,6 +167,12 @@ watch(
   },
   { immediate: true },
 )
+
+const hasReleaseDrift = computed(() => {
+  const installed = overview.value?.installation.installed_release
+  const licensed = overview.value?.installation.licensed_release
+  return Boolean(installed && licensed && installed !== licensed)
+})
 
 const donutEntries = computed(() =>
   (overview.value?.storage.by_kind ?? []).map((entry) => ({
@@ -114,6 +218,18 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
       description="Schreibgeschützte Übersicht über Edition, Speicherbelegung, Mail-Warteschlange, Audit-Aktivität und Laufzeithinweise."
     >
       <template #actions>
+        <Button
+          v-if="overview"
+          type="button"
+          variant="outline"
+          shape="pill"
+          size="sm"
+          :disabled="loading"
+          @click="exportDiagnosticsJson"
+        >
+          <Download class="size-4" aria-hidden="true" />
+          Diagnose-JSON
+        </Button>
         <Button type="button" variant="outline" shape="pill" :disabled="loading" @click="retryTick++">
           <RefreshCw class="size-4" aria-hidden="true" />
           Aktualisieren
@@ -199,10 +315,23 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
               Aggregierte Dokumenttypen inklusive Dateigröße und Anteil am Gesamtvolumen.
             </p>
           </div>
-          <Badge variant="neutral" class="tabular-nums">
-            Versionen: {{ formatCount(overview.storage.version_count) }} ·
-            {{ formatBytes(overview.storage.version_bytes) }}
-          </Badge>
+          <div class="flex flex-wrap items-center gap-2">
+            <Badge variant="neutral" class="tabular-nums">
+              Versionen: {{ formatCount(overview.storage.version_count) }} ·
+              {{ formatBytes(overview.storage.version_bytes) }}
+            </Badge>
+            <Button
+              v-if="kindRows.length"
+              type="button"
+              variant="outline"
+              size="sm"
+              shape="pill"
+              @click="exportStorageCsv"
+            >
+              <Download class="size-3.5" aria-hidden="true" />
+              CSV exportieren
+            </Button>
+          </div>
         </header>
         <p v-if="!kindRows.length" class="text-sm text-muted-foreground">
           Noch keine Dateien im Speicher erfasst.
@@ -316,26 +445,57 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
             <Badge :variant="overview.installation.lms_enabled ? 'success' : 'neutral'">
               {{ overview.installation.lms_enabled ? 'LMS aktiv' : 'LMS deaktiviert' }}
             </Badge>
+            <Badge v-if="hasReleaseDrift" variant="warning">Release-Abweichung</Badge>
+            <Badge
+              v-else-if="overview.installation.installed_release && overview.installation.licensed_release"
+              variant="success"
+            >
+              Releases synchron
+            </Badge>
           </div>
         </header>
 
-        <dl class="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <dl class="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-5">
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
             <dt class="text-xs text-muted-foreground">Installiertes Release</dt>
-            <dd
-              class="mt-0.5 font-mono text-sm font-medium"
-              :title="overview.installation.installed_release ?? undefined"
-            >
-              {{ shortCommit(overview.installation.installed_release) }}
+            <dd class="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-sm font-medium">
+              <span :title="overview.installation.installed_release ?? undefined">
+                {{ shortCommit(overview.installation.installed_release) }}
+              </span>
+              <Button
+                v-if="overview.installation.installed_release"
+                type="button"
+                size="icon"
+                variant="ghost"
+                shape="pill"
+                class="size-6"
+                aria-label="Installiertes Release kopieren"
+                @click="copyField('installed', overview.installation.installed_release)"
+              >
+                <Check v-if="copiedKey === 'installed'" class="size-3.5" aria-hidden="true" />
+                <Copy v-else class="size-3.5" aria-hidden="true" />
+              </Button>
             </dd>
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
             <dt class="text-xs text-muted-foreground">Lizenziertes Release</dt>
-            <dd
-              class="mt-0.5 font-mono text-sm font-medium"
-              :title="overview.installation.licensed_release ?? undefined"
-            >
-              {{ shortCommit(overview.installation.licensed_release) }}
+            <dd class="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-sm font-medium">
+              <span :title="overview.installation.licensed_release ?? undefined">
+                {{ shortCommit(overview.installation.licensed_release) }}
+              </span>
+              <Button
+                v-if="overview.installation.licensed_release"
+                type="button"
+                size="icon"
+                variant="ghost"
+                shape="pill"
+                class="size-6"
+                aria-label="Lizenziertes Release kopieren"
+                @click="copyField('licensed', overview.installation.licensed_release)"
+              >
+                <Check v-if="copiedKey === 'licensed'" class="size-3.5" aria-hidden="true" />
+                <Copy v-else class="size-3.5" aria-hidden="true" />
+              </Button>
             </dd>
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
@@ -346,17 +506,77 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
           </div>
           <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
             <dt class="text-xs text-muted-foreground">Updater-Dienst</dt>
+            <dd class="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-xs font-medium break-all">
+              <span>{{ overview.runtime_guidance.updater_unit }}</span>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                shape="pill"
+                class="size-6 shrink-0"
+                aria-label="Updater-Dienst kopieren"
+                @click="copyField('updater', overview.runtime_guidance.updater_unit)"
+              >
+                <Check v-if="copiedKey === 'updater'" class="size-3.5" aria-hidden="true" />
+                <Copy v-else class="size-3.5" aria-hidden="true" />
+              </Button>
+            </dd>
+          </div>
+          <div class="rounded-xl border border-hairline bg-surface-muted/40 px-3.5 py-2.5">
+            <dt class="text-xs text-muted-foreground">Sicherungsmodus</dt>
             <dd class="mt-0.5 font-mono text-xs font-medium break-all">
-              {{ overview.runtime_guidance.updater_unit }}
+              {{ overview.runtime_guidance.backup_mode }}
             </dd>
           </div>
         </dl>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="probing"
+            @click="runHealthProbe"
+          >
+            <Activity class="size-4" aria-hidden="true" />
+            {{ probing ? 'Prüfe …' : `Live-Probe (${overview.runtime_guidance.health_live_path})` }}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            @click="copyField('health_live', overview.runtime_guidance.health_live_path)"
+          >
+            <Check v-if="copiedKey === 'health_live'" class="size-3.5" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+            Live-Pfad kopieren
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            @click="copyField('health_ready', overview.runtime_guidance.health_ready_path)"
+          >
+            <Check v-if="copiedKey === 'health_ready'" class="size-3.5" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+            Ready-Pfad kopieren
+          </Button>
+        </div>
+
+        <Alert v-if="probeResult" :tone="probeResult.ok ? 'success' : 'destructive'">
+          {{ probeResult.message }}
+        </Alert>
 
         <Alert tone="info">
           <p class="font-medium">Betriebs- und Sicherungshinweise</p>
           <p class="mt-1 text-muted-foreground">
             Updates erfolgen ausschließlich signiert über
-            <code class="font-mono text-xs">{{ overview.runtime_guidance.updater_unit }}</code>. Vor jedem
+            <code class="font-mono text-xs">{{ overview.runtime_guidance.updater_unit }}</code>
+            (Sicherungsmodus:
+            <code class="font-mono text-xs">{{ overview.runtime_guidance.backup_mode }}</code>). Vor jedem
             Upgrade sollten PostgreSQL-Datenbank und Dateispeicher gemeinsam gesichert werden. Die laufende
             Dienstverfügbarkeit kann über
             <code class="font-mono text-xs">{{ overview.runtime_guidance.health_live_path }}</code>

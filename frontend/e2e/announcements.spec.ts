@@ -45,6 +45,8 @@ test('Acknowledge only the linked revision, then review and publish a versioned 
         return reply({ items: [], has_more: false })
       case 'session_directory':
         return reply(['admin'])
+      case 'access':
+        return reply({ can_admin: false, kinds: [] })
       case 'announcements':
         return reply(pageResult([current]))
       case 'announcement':
@@ -88,7 +90,7 @@ test('Acknowledge only the linked revision, then review and publish a versioned 
   await page.goto('/announcements?revision=' + revision)
   await expect(page.getByRole('heading', { name: 'Ferienplan' })).toHaveCount(1)
   await page.getByRole('button', { name: 'Gelesen bestätigen' }).click()
-  await expect(page.getByRole('button', { name: 'Bestätigt' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Bestätigt', exact: true })).toBeDisabled()
   await page.getByRole('link', { name: 'Verwalten', exact: true }).click()
   await page.getByRole('button', { name: 'Veröffentlichen', exact: true }).click()
   const panel = page.getByRole('dialog')

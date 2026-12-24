@@ -29,10 +29,12 @@ const props = defineProps<{
   kind: DeletableKind
   targetId: string
   targetLabel: string
+  canSkip?: boolean
 }>()
 const emit = defineEmits<{
   'update:open': [value: boolean]
   deleted: [receipt: DeletionReceipt]
+  skip: []
 }>()
 
 const titles: Record<DeletableKind, string> = {
@@ -318,6 +320,14 @@ async function resume() {
     <template #footer>
       <div class="flex flex-wrap justify-end gap-2">
         <Button variant="outline" :disabled="busy" @click="close">Abbrechen</Button>
+        <Button
+          v-if="props.canSkip && (isBlocked || failure)"
+          variant="outline"
+          :disabled="busy"
+          @click="emit('skip')"
+        >
+          Überspringen
+        </Button>
         <Button
           v-if="plan && !isBlocked && hasPendingReceipt"
           variant="destructive"

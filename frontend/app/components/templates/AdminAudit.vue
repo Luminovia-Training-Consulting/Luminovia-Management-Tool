@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, onUnmounted, ref, shallowRef } from 'vue'
-import { RotateCcw, Trash2 } from 'lucide-vue-next'
+import { Check, Copy, RotateCcw, Trash2 } from 'lucide-vue-next'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import {
   auditPage,
@@ -32,6 +32,9 @@ const props = defineProps<{ ctx: AdminContext }>()
 const defaults = initialFilter(props.ctx.zone)
 const draft = ref({ ...defaults })
 const applied = shallowRef({ ...defaults })
+const actorFilter = ref('')
+const resourceKindFilter = ref('')
+const copiedResourceId = ref('')
 const stack = shallowRef<DocumentCursor[]>([])
 const data = shallowRef<AuditPage>()
 const knownActions = shallowRef<string[]>([])
@@ -46,6 +49,77 @@ const clearing = ref(false)
 const clearError = ref('')
 let activeController: AbortController | undefined
 let activeKind: 'silent' | 'user' | 'export' | undefined
+
+const CHANGED_FIELD_LABELS: Record<string, string> = {
+  title: 'Titel',
+  name: 'Name',
+  short_name: 'Kurzname',
+  theme_color: 'Designfarbe',
+  email: 'E-Mail',
+  phone: 'Telefon',
+  status: 'Status',
+  role: 'Rolle',
+  roles: 'Rollen',
+  active: 'Aktiv',
+  archived_at: 'Gesperrt am',
+  notes: 'Notizen',
+  description: 'Beschreibung',
+  display_name: 'Anzeigename',
+  time_zone: 'Zeitzone',
+  locale: 'Sprache',
+  street: 'Straße',
+  city: 'Stadt',
+  country: 'Land',
+  postal_code: 'Postleitzahl',
+  industry: 'Branche',
+  tags: 'Tags',
+  priority: 'Priorität',
+  assigned_to: 'Zugewiesen an',
+  expires_at: 'Gültig bis',
+  effective_from: 'Gültig ab',
+  acknowledged_at: 'Bestätigt am',
+  password: 'Passwort',
+  credentials: 'Zugangsdaten',
+  port: 'Port',
+  host: 'Server',
+  security: 'Verschlüsselung',
+  sender_name: 'Absendername',
+  sender_email: 'Absenderadresse',
+  lms_enabled: 'LMS aktiviert',
+}
+
+function formatChangedField(field: string): string {
+  return CHANGED_FIELD_LABELS[field] ?? field.replaceAll('_', ' ')
+}
+
+function isoDateInZone(offsetDays: number): string {
+  const target = new Date(Date.now() + offsetDays * 86_400_000)
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: props.ctx.zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(target)
+}
+
+function applyPreset(days: number) {
+  const today = isoDateInZone(0)
+  draft.value.from = days <= 1 ? today : isoDateInZone(-(days - 1))
+  draft.value.to = today
+  void load([], true)
+}
+
+async function copyResourceId(id: string) {
+  try {
+    await navigator.clipboard.writeText(id)
+    copiedResourceId.value = id
+    setTimeout(() => {
+      if (copiedResourceId.value === id) copiedResourceId.value = ''
+    }, 2000)
+  } catch {
+    copiedResourceId.value = ''
+  }
+}
 
 function abortActive() {
   activeController?.abort()
@@ -67,12 +141,40 @@ function formatTimestamp(iso: string): string {
   return Number.isNaN(ms) ? iso : auditTimeFormatter.value.format(new Date(ms))
 }
 
+const actorOptions = computed(() => {
+  const names = new Set<string>()
+  for (const item of data.value?.items ?? []) {
+    if (item.actor_name) names.add(item.actor_name)
+  }
+  return [...names].sort((a, b) => deCollator.compare(a, b))
+})
+
+const resourceKindOptions = computed(() => {
+  const kinds = new Set<string>()
+  for (const item of data.value?.items ?? []) {
+    if (item.resource_kind) kinds.add(item.resource_kind)
+  }
+  return [...kinds]
+    .map((value) => ({ value, label: formatResourceKind(value) }))
+    .sort((a, b) => deCollator.compare(a.label, b.label))
+})
+
+const visibleItems = computed(() =>
+  (data.value?.items ?? []).filter((item) => {
+    if (actorFilter.value && (item.actor_name || '') !== actorFilter.value) return false
+    if (resourceKindFilter.value && (item.resource_kind || '') !== resourceKindFilter.value) return false
+    return true
+  }),
+)
+
 const activeFilterCount = computed(() => {
   let count = 0
   if (draft.value.from !== defaults.from) count++
   if (draft.value.to !== defaults.to) count++
   if (draft.value.action !== '') count++
   if (draft.value.search.trim() !== '') count++
+  if (actorFilter.value !== '') count++
+  if (resourceKindFilter.value !== '') count++
   return count
 })
 
@@ -90,6 +192,8 @@ function mergeActions(incoming: string[]) {
 
 function resetFilters() {
   draft.value = { ...defaults }
+  actorFilter.value = ''
+  resourceKindFilter.value = ''
   void load([], true)
 }
 
@@ -213,11 +317,11 @@ async function download(format: 'json' | 'csv') {
     if (format === 'json') {
       saveBlob(
         new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }),
-        'Aktivitaeten-' + applied.value.from + '.json',
+        `Aktivitaeten-${applied.value.from}-bis-${applied.value.to}.json`,
       )
     } else {
       downloadCsv(
-        'Aktivitaeten-' + applied.value.from + '.csv',
+        `Aktivitaeten-${applied.value.from}-bis-${applied.value.to}.csv`,
         [
           'Zeitpunkt',
           'Akteur',
@@ -240,7 +344,10 @@ async function download(format: 'json' | 'csv') {
             item.action,
             formatResourceKind(item.resource_kind),
             item.resource_id ?? '',
-            item.changed_fields?.filter(Boolean).join(', ') ?? '',
+            item.changed_fields
+              ?.filter((f): f is string => Boolean(f))
+              .map(formatChangedField)
+              .join(', ') ?? '',
             item.payment?.amount ?? '',
             item.payment?.currency ?? '',
           ]
@@ -291,6 +398,26 @@ async function download(format: 'json' | 'csv') {
     </PageHeader>
     <Card accent="lilac" class="rounded-2xl p-4">
       <form class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4" @submit.prevent="load([], true)">
+        <div class="flex flex-wrap items-center gap-1.5 sm:col-span-2 xl:col-span-4">
+          <span class="me-1 text-xs font-medium text-muted-foreground">Zeitraum:</span>
+          <Button
+            v-for="preset in [
+              { label: 'Heute', days: 1 },
+              { label: '7T', days: 7 },
+              { label: '30T', days: 30 },
+              { label: '90T', days: 90 },
+            ]"
+            :key="preset.days"
+            type="button"
+            size="sm"
+            variant="outline"
+            shape="pill"
+            :disabled="busy || clearing"
+            @click="applyPreset(preset.days)"
+          >
+            {{ preset.label }}
+          </Button>
+        </div>
         <label class="grid gap-1 text-sm font-medium"
           >Von<Input v-model="draft.from" type="date" required
         /></label>
@@ -317,6 +444,20 @@ async function download(format: 'json' | 'csv') {
             maxlength="160"
             placeholder="Person oder Vorgang"
         /></label>
+        <label v-if="actorOptions.length" class="grid gap-1 text-sm font-medium"
+          >Akteur (Seite)<Select v-model="actorFilter"
+            ><option value="">Alle Akteure</option>
+            <option v-for="actor in actorOptions" :key="actor" :value="actor">{{ actor }}</option></Select
+          ></label
+        >
+        <label v-if="resourceKindOptions.length" class="grid gap-1 text-sm font-medium"
+          >Ressourcentyp (Seite)<Select v-model="resourceKindFilter"
+            ><option value="">Alle Typen</option>
+            <option v-for="kind in resourceKindOptions" :key="kind.value" :value="kind.value">
+              {{ kind.label }}
+            </option></Select
+          ></label
+        >
         <div class="flex flex-wrap items-center gap-2 sm:col-span-2 xl:col-span-4">
           <Button type="submit" shape="pill" :disabled="busy || clearing">Filter anwenden</Button>
           <Button
@@ -367,14 +508,14 @@ async function download(format: 'json' | 'csv') {
         Aktualisierung fehlgeschlagen. Es wird der zuletzt geladene Stand angezeigt.
       </Alert>
       <AsyncState
-        v-if="!data.items.length"
+        v-if="!visibleItems.length"
         state="empty"
         message="Keine sichtbaren Einträge für diesen Filter."
       />
       <Card v-else accent="lilac" class="min-w-0 overflow-hidden rounded-2xl p-0"
         ><ol class="divide-y divide-hairline/80" :aria-busy="busy">
           <li
-            v-for="item in data.items"
+            v-for="item in visibleItems"
             :key="item.id"
             class="list-row-virtual grid gap-1.5 p-4 text-sm wrap-anywhere"
           >
@@ -395,9 +536,28 @@ async function download(format: 'json' | 'csv') {
             <span v-if="item.resource_id" class="flex flex-wrap items-center gap-1.5 text-muted-foreground">
               <span v-if="item.resource_kind">{{ formatResourceKind(item.resource_kind) }}</span>
               <code class="font-mono text-xs tabular-nums">{{ item.resource_id }}</code>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                shape="pill"
+                class="h-6 px-2 text-xs"
+                :aria-label="`Ressourcen-ID kopieren: ${item.resource_id}`"
+                @click="copyResourceId(item.resource_id)"
+              >
+                <Check v-if="copiedResourceId === item.resource_id" class="size-3" aria-hidden="true" />
+                <Copy v-else class="size-3" aria-hidden="true" />
+                {{ copiedResourceId === item.resource_id ? 'Kopiert' : 'Kopieren' }}
+              </Button>
             </span>
             <span v-if="item.changed_fields?.length" class="text-xs text-muted-foreground">
-              Geänderte Felder: {{ item.changed_fields.filter(Boolean).join(', ') }}
+              Geänderte Felder:
+              {{
+                item.changed_fields
+                  .filter((f): f is string => Boolean(f))
+                  .map(formatChangedField)
+                  .join(', ')
+              }}
             </span>
             <span v-if="item.payment" class="font-medium tabular-nums"
               >{{ item.payment.amount }} {{ item.payment.currency }}</span

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue'
+import { defineAsyncComponent, ref } from 'vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import type { PeopleContext } from '~/lib/people-details'
 import type { Person } from '~/lib/people-directory'
 import { canManageTakeover } from '~/lib/takeover'
@@ -20,11 +21,17 @@ defineProps<{
   selected: boolean
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   busy: [active: boolean]
-  saved: []
+  saved: [message?: string, tone?: 'success' | 'warning']
   close: []
 }>()
+
+const dialogBusy = ref(false)
+function onBusy(active: boolean) {
+  dialogBusy.value = active
+  emit('busy', active)
+}
 </script>
 
 <template>
@@ -41,30 +48,52 @@ defineEmits<{
     kind="lecturer"
     :id="person.id"
     :silent-denied="!person.account"
-    @saved="$emit('saved')"
+    @saved="emit('saved')"
   />
-  <PeopleManaged
+  <Dialog
     v-if="editing === 'profile-' + person.id"
-    :ctx="ctx"
-    :person="person"
-    @busy="$emit('busy', $event)"
-    @saved="$emit('saved')"
-    @cancel="$emit('close')"
-  />
-  <PeopleApi
+    :open="true"
+    title="Kontoprofil bearbeiten"
+    :description="person.display_name || person.id"
+    class="max-h-[92dvh] w-[min(48rem,calc(100%-2rem))]"
+    @update:open="!$event && !dialogBusy && emit('close')"
+  >
+    <PeopleManaged
+      :ctx="ctx"
+      :person="person"
+      in-dialog
+      @busy="onBusy"
+      @saved="(msg) => emit('saved', msg, 'success')"
+      @cancel="emit('close')"
+    />
+  </Dialog>
+  <Dialog
     v-if="editing === 'api-' + person.id"
-    :ctx="ctx"
-    :person="person"
-    @busy="$emit('busy', $event)"
-  />
-  <PeopleRoles
+    :open="true"
+    title="Planungs-API"
+    :description="person.display_name || person.id"
+    class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+    @update:open="!$event && !dialogBusy && emit('close')"
+  >
+    <PeopleApi :ctx="ctx" :person="person" in-dialog @busy="onBusy" />
+  </Dialog>
+  <Dialog
     v-if="editing === person.id"
-    :ctx="ctx"
-    :person="person"
-    @busy="$emit('busy', $event)"
-    @saved="$emit('saved')"
-    @close="$emit('close')"
-  />
+    :open="true"
+    title="Rollen bearbeiten"
+    :description="person.display_name || person.id"
+    class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+    @update:open="!$event && !dialogBusy && emit('close')"
+  >
+    <PeopleRoles
+      :ctx="ctx"
+      :person="person"
+      in-dialog
+      @busy="onBusy"
+      @saved="(msg, tone) => emit('saved', msg, tone)"
+      @close="emit('close')"
+    />
+  </Dialog>
   <LecturerCompensation v-if="selected" :ctx="ctx" :person="person" />
   <PeopleEvidence v-if="selected" :ctx="ctx" :person="person" />
 </template>

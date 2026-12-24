@@ -1,18 +1,23 @@
 <script setup lang="ts">
+import { computed, ref, shallowRef, watch } from 'vue'
 import { academyLabels } from '~/lib/academy-admin'
+import { downloadCsv } from '~/lib/csv-export'
 import type { AcademyAdministration, AcademyManagedAccount } from '~/lib/academy-schema'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import { Building2, Plus, UsersRound } from 'lucide-vue-next'
+import { Building2, Download, Plus, UsersRound } from 'lucide-vue-next'
 
 const props = defineProps<{
   tab: 'accounts' | 'organisations'
   query: string
   limit: number
   writable: boolean
+  busy?: boolean
   canCreateManagement: boolean
   currentUserId?: string
   accounts: AcademyManagedAccount[]
@@ -29,11 +34,74 @@ const emit = defineEmits<{
   openAccount: [
     payload: { kind: 'management' | 'active' | 'roles'; title: string; row: AcademyManagedAccount },
   ]
+  bulkSetActive: [ids: string[], active: boolean]
 }>()
+
+const selectedIds = shallowRef<string[]>([])
+const confirmBulk = ref<'activate' | 'deactivate' | null>(null)
+
+watch([() => props.tab, () => props.query], () => {
+  selectedIds.value = []
+})
+
+const selectableAccounts = computed(() =>
+  props.accounts.filter((row) => row.id !== props.currentUserId && row.can_set_active),
+)
+const selectedSet = computed(() => new Set(selectedIds.value))
 
 const counts = (key: 'accounts' | 'organisations') =>
   key === 'accounts' ? props.totalAccounts : props.totalOrganisations
 const visibleCount = () => (props.tab === 'accounts' ? props.accounts.length : props.organisations.length)
+
+function toggleSelect(id: string, checked: boolean) {
+  if (checked) {
+    if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
+  } else {
+    selectedIds.value = selectedIds.value.filter((item) => item !== id)
+  }
+}
+
+function selectAllVisible() {
+  selectedIds.value = selectableAccounts.value.map((row) => row.id)
+}
+
+function clearSelection() {
+  selectedIds.value = []
+}
+
+function runBulkAction() {
+  const mode = confirmBulk.value
+  confirmBulk.value = null
+  if (!mode || !selectedIds.value.length) return
+  const ids = [...selectedIds.value]
+  selectedIds.value = []
+  emit('bulkSetActive', ids, mode === 'activate')
+}
+
+function exportCsv() {
+  if (props.tab === 'accounts') {
+    if (!props.accounts.length) return
+    downloadCsv(
+      'luminovia-akademiekonten.csv',
+      ['Name', 'Rolle', 'Status', 'E-Mail bestätigt', 'Management delegiert', 'Benutzer-ID'],
+      props.accounts.map((row) => [
+        row.display_name,
+        academyLabels[row.role],
+        row.active ? 'Aktiv' : 'Inaktiv',
+        row.confirmed ? 'Ja' : 'Nein',
+        row.management_delegated ? 'Ja' : 'Nein',
+        row.id,
+      ]),
+    )
+  } else {
+    if (!props.organisations.length) return
+    downloadCsv(
+      'luminovia-akademieorganisationen.csv',
+      ['Name', 'Zeitzone', 'Organisations-ID'],
+      props.organisations.map((row) => [row.name, row.time_zone, row.id]),
+    )
+  }
+}
 
 function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') {
   return kind === 'active'
@@ -71,15 +139,65 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
           @update:model-value="emit('update:query', $event ?? '')"
         />
       </div>
-      <Button v-if="writable && tab === 'accounts'" shape="pill" @click="emit('openCreate', 'account')"
+      <Button variant="outline" shape="pill" :disabled="busy || !visibleCount()" @click="exportCsv">
+        <Download class="size-4" aria-hidden="true" />
+        CSV exportieren
+      </Button>
+      <Button
+        v-if="writable && tab === 'accounts'"
+        shape="pill"
+        :disabled="busy"
+        @click="emit('openCreate', 'account')"
         ><Plus aria-hidden="true" />Konto anlegen</Button
       >
       <Button
         v-if="writable && tab === 'organisations'"
         shape="pill"
+        :disabled="busy"
         @click="emit('openCreate', 'organisation')"
         ><Plus aria-hidden="true" />Organisation anlegen</Button
       >
+    </div>
+    <div
+      v-if="writable && tab === 'accounts' && selectableAccounts.length"
+      class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+      role="region"
+      aria-label="Sammelaktionen für Akademiekonten"
+    >
+      <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
+      <Button
+        size="sm"
+        variant="outline"
+        shape="pill"
+        :disabled="busy || selectedIds.length === selectableAccounts.length"
+        @click="selectAllVisible"
+      >
+        Alle auswählen
+      </Button>
+      <Button
+        v-if="selectedIds.length"
+        size="sm"
+        variant="ghost"
+        shape="pill"
+        :disabled="busy"
+        @click="clearSelection"
+      >
+        Auswahl aufheben
+      </Button>
+      <template v-if="selectedIds.length">
+        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = 'activate'">
+          Ausgewählte aktivieren
+        </Button>
+        <Button
+          size="sm"
+          variant="destructive"
+          shape="pill"
+          :disabled="busy"
+          @click="confirmBulk = 'deactivate'"
+        >
+          Ausgewählte sperren
+        </Button>
+      </template>
     </div>
     <p v-if="!visibleCount()" class="text-sm text-muted-foreground">Keine passenden Einträge.</p>
     <ul v-else-if="tab === 'accounts'" class="divide-y divide-hairline/80 text-sm">
@@ -88,14 +206,24 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
         :key="row.id"
         class="list-row-virtual flex flex-wrap items-center justify-between gap-3 py-4"
       >
-        <div class="min-w-0">
-          <h3 class="font-medium wrap-anywhere">{{ row.display_name }}</h3>
-          <p class="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground">
-            {{ academyLabels[row.role] }}
-            <Badge :variant="!row.active ? 'danger' : row.confirmed ? 'success' : 'warning'">{{
-              !row.active ? 'Inaktiv' : row.confirmed ? 'Bestätigt' : 'Bestätigung ausstehend'
-            }}</Badge>
-          </p>
+        <div class="flex min-w-0 items-start gap-3">
+          <Checkbox
+            v-if="writable && row.id !== currentUserId && row.can_set_active"
+            class="mt-0.5 shrink-0"
+            :model-value="selectedSet.has(row.id)"
+            :disabled="busy"
+            :aria-label="row.display_name + ' auswählen'"
+            @update:model-value="toggleSelect(row.id, Boolean($event))"
+          />
+          <div class="min-w-0">
+            <h3 class="font-medium wrap-anywhere">{{ row.display_name }}</h3>
+            <p class="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground">
+              {{ academyLabels[row.role] }}
+              <Badge :variant="!row.active ? 'danger' : row.confirmed ? 'success' : 'warning'">{{
+                !row.active ? 'Inaktiv' : row.confirmed ? 'Bestätigt' : 'Bestätigung ausstehend'
+              }}</Badge>
+            </p>
+          </div>
         </div>
         <div class="flex flex-wrap gap-2">
           <Button
@@ -103,6 +231,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
             size="sm"
             variant="outline"
             shape="pill"
+            :disabled="busy"
             :aria-label="'Rollen · ' + row.display_name"
             @click="emit('openAccount', { kind: 'roles', row, title: 'Rollen verwalten' })"
             >Rollen</Button
@@ -116,6 +245,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
               size="sm"
               variant="outline"
               shape="pill"
+              :disabled="busy"
               :aria-label="actionLabel(row, kind) + ' · ' + row.display_name"
               @click="emit('openAccount', { kind, row, title: actionLabel(row, kind) })"
               >{{ actionLabel(row, kind) }}</Button
@@ -141,5 +271,33 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
       </p>
       <InfiniteSentinel :key="tab + ':' + limit" @visible="emit('loadMore')" />
     </template>
+    <Dialog
+      v-if="confirmBulk"
+      :open="!!confirmBulk"
+      :title="confirmBulk === 'activate' ? 'Ausgewählte Konten aktivieren' : 'Ausgewählte Konten sperren'"
+      :description="`${selectedIds.length} ausgewählte Konten.`"
+      @update:open="!$event && (confirmBulk = null)"
+    >
+      <p class="text-sm text-muted-foreground">
+        {{
+          confirmBulk === 'activate'
+            ? 'Die ausgewählten gesperrten Akademiekonten werden wieder aktiviert.'
+            : 'Die ausgewählten aktiven Akademiekonten werden gesperrt.'
+        }}
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" @click="confirmBulk = null">Abbrechen</Button>
+          <Button
+            :variant="confirmBulk === 'activate' ? 'default' : 'destructive'"
+            shape="pill"
+            :disabled="busy"
+            @click="runBulkAction"
+          >
+            {{ confirmBulk === 'activate' ? 'Aktivieren bestätigen' : 'Sperren bestätigen' }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
   </Card>
 </template>

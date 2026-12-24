@@ -106,25 +106,39 @@ pub(super) async fn save(db: &mut PgConnection, s: Save) -> Result<Value> {
     Ok(json!(next))
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ConfigureCourseLtiAdvantageInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Advantage {
+pub(crate) struct Advantage {
     p_registration_id: String,
     p_expected_version: i32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue"))]
     p_public_key: Value,
     p_nrps: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ConfigureCourseLtiAgsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Ags {
+pub(crate) struct Ags {
     p_registration_id: String,
     p_expected_version: i32,
     p_ags: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ConfigureCourseLtiDeepLinkInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Selector {
+pub(crate) struct Selector {
     p_registration_id: String,
     p_expected_version: i32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue"))]
     p_selector_uri: Value,
 }
 

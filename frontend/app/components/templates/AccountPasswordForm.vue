@@ -26,11 +26,14 @@ function clear() {
   repeat.value = ''
 }
 
-watch(session, () => {
-  clear()
-  message.value = ''
-  done.value = false
-})
+watch(
+  () => session.value?.user.id,
+  () => {
+    clear()
+    message.value = ''
+    done.value = false
+  },
+)
 
 async function change() {
   const actor = session.value

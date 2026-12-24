@@ -7,6 +7,7 @@ import Avatar from '~/components/ui/Avatar.vue'
 import Button from '~/components/ui/Button.vue'
 import Popover from '~/components/ui/Popover.vue'
 import Separator from '~/components/ui/Separator.vue'
+import ToggleGroup from '~/components/ui/ToggleGroup.vue'
 import { shellMessages, type AppLocale } from '~/lib/i18n'
 
 type Theme = 'light' | 'dark' | 'system'
@@ -24,13 +25,23 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:theme': [value: Theme]
+  'update:locale': [value: AppLocale]
   signOut: []
 }>()
+
+const localeChoices = [
+  { value: 'de', label: 'DE' },
+  { value: 'en', label: 'EN' },
+] as const
 
 const labels = computed(() => shellMessages[props.locale])
 const open = ref(false)
 const linkClass =
   'flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+
+function selectLocale(value: unknown) {
+  if (value === 'de' || value === 'en') emit('update:locale', value)
+}
 
 function close() {
   open.value = false
@@ -88,6 +99,20 @@ function handleSignOut() {
           {{ labels.themeLabel }}
         </p>
         <ThemePicker :model-value="theme" @update:model-value="emit('update:theme', $event)" />
+        <div class="flex items-center justify-between gap-2 px-1 pt-1">
+          <p class="px-1 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+            {{ labels.languageLabel }}
+          </p>
+          <ToggleGroup
+            type="single"
+            :model-value="locale"
+            :items="localeChoices"
+            :label="labels.languageLabel"
+            class="shrink-0"
+            item-class="min-h-8 min-w-10 px-2"
+            @update:model-value="selectLocale"
+          />
+        </div>
       </div>
       <Separator class="my-2" />
       <Button

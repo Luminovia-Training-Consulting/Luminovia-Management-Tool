@@ -78,12 +78,14 @@ export function useCompanyDirectory() {
   const blockError = ref('')
   const selectedIds = shallowRef<string[]>([])
   const bulkBusy = ref(false)
+  const dispatchTick = ref(0)
   const canView = computed(() => !!client && !!session.value && companyAccess(permissions.value))
   const canViewMembers = computed(() => canView.value && rosterAccess(permissions.value))
   const canDeleteCompanies = ref(false)
   const states = ref<Record<string, CompanySetup>>({})
   const memberMeta = ref<Record<string, AccountStatusMeta>>({})
   const memberMetaLoading = ref(false)
+  let memberMetaQueued = false
   const busy = ref('')
   const directory = shallowRef<CompanyContext>()
   const detail = shallowRef<CompanyContext>()
@@ -108,13 +110,21 @@ export function useCompanyDirectory() {
     create.value = edit.value = false
     contact.value = undefined
   }
-  async function saved(_id?: string, customNotice?: string) {
+  async function saved(id?: string, customNotice?: string) {
     const person = contact.value !== undefined
+    const editedCompanyId = !person && edit.value ? (id ?? selected.value?.id) : undefined
     closeEdit()
     notice.value = customNotice || (person ? 'Kontakt gespeichert.' : 'Unternehmen gespeichert.')
     if (person) {
       contacts.clear()
       loadContacts()
+      dispatchTick.value++
+    } else if (editedCompanyId) {
+      selectedIds.value = []
+      companies.clear()
+      await loadCompanies()
+      const refreshed = companies.rows.value.find((row) => row.id === editedCompanyId)
+      selected.value = refreshed
     } else {
       selected.value = undefined
       selectedIds.value = []
@@ -126,6 +136,7 @@ export function useCompanyDirectory() {
   function refreshContacts() {
     contacts.clear()
     loadContacts()
+    dispatchTick.value++
   }
 
   const companies = pager<Company>()
@@ -171,6 +182,7 @@ export function useCompanyDirectory() {
     if (reset) {
       members.clear()
       memberMeta.value = {}
+      memberMetaQueued = false
     }
     void members
       .load(ctx, () => readCompanyEmployees(ctx, id, members.rows.value))
@@ -179,10 +191,23 @@ export function useCompanyDirectory() {
   function refreshMembers() {
     loadMembers(true)
   }
+  function removeMemberLocal(memberId: string) {
+    members.rows.value = members.rows.value.filter((row) => row.id !== memberId)
+    const nextMeta = { ...memberMeta.value }
+    delete nextMeta[memberId]
+    memberMeta.value = nextMeta
+    const nextStates = { ...states.value }
+    delete nextStates[memberId]
+    states.value = nextStates
+  }
 
   async function loadMemberMeta(force = false) {
     const ctx = detail.value
-    if (!ctx || !canViewMembers.value || memberMetaLoading.value) return
+    if (!ctx || !canViewMembers.value) return
+    if (memberMetaLoading.value) {
+      memberMetaQueued = true
+      return
+    }
     const targets = members.rows.value.filter((row) => force || !memberMeta.value[row.id])
     if (!targets.length) return
     memberMetaLoading.value = true
@@ -212,7 +237,13 @@ export function useCompanyDirectory() {
       await Promise.all(Array.from({ length: Math.min(4, targets.length) }, () => worker()))
       if (!ctx.signal.aborted) memberMeta.value = next
     } finally {
-      if (!ctx.signal.aborted) memberMetaLoading.value = false
+      if (!ctx.signal.aborted) {
+        memberMetaLoading.value = false
+        if (memberMetaQueued) {
+          memberMetaQueued = false
+          void loadMemberMeta(false)
+        }
+      }
     }
   }
 
@@ -327,8 +358,10 @@ export function useCompanyDirectory() {
     },
     { immediate: true, flush: 'sync' },
   )
-  watch(statusFilter, () => {
-    selectedIds.value = []
+  watch([statusFilter, search], () => {
+    const visibleIds = new Set(filtered.value.map((row) => row.id))
+    const pruned = selectedIds.value.filter((id) => visibleIds.has(id))
+    if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
   })
   watch(
     selected,
@@ -340,6 +373,7 @@ export function useCompanyDirectory() {
       states.value = {}
       memberMeta.value = {}
       memberMetaLoading.value = false
+      memberMetaQueued = false
       busy.value = ''
       detail.value = undefined
       if (!row || !directory.value) return
@@ -366,6 +400,29 @@ export function useCompanyDirectory() {
       }
     } catch (error) {
       if (!ctx.signal.aborted) states.value[member.id] = companyFailure(error)
+    } finally {
+      if (!ctx.signal.aborted) busy.value = ''
+    }
+  }
+
+  async function bulkSetup(targets: CompanyEmployee[]) {
+    const ctx = detail.value
+    const row = selected.value
+    if (!ctx || !row || !canViewMembers.value || busy.value || !targets.length) return
+    const allowed = targets.filter((member) => members.rows.value.includes(member))
+    if (!allowed.length) return
+    try {
+      for (const member of allowed) {
+        if (ctx.signal.aborted) return
+        busy.value = member.id
+        const action = states.value[member.id] === 'eligible' ? 'send' : 'check'
+        try {
+          states.value[member.id] = await companySetup(ctx, row, member, action)
+        } catch (error) {
+          if (!ctx.signal.aborted) states.value[member.id] = companyFailure(error)
+        }
+      }
+      if (!ctx.signal.aborted) void loadMemberMeta(true)
     } finally {
       if (!ctx.signal.aborted) busy.value = ''
     }
@@ -399,10 +456,12 @@ export function useCompanyDirectory() {
     filtered,
     contacts,
     members,
+    dispatchTick,
     closeEdit,
     saved,
     refreshContacts,
     refreshMembers,
+    removeMemberLocal,
     loadCompanies,
     loadContacts,
     loadMembers,
@@ -413,5 +472,6 @@ export function useCompanyDirectory() {
     selectAllVisible,
     clearSelection,
     setup,
+    bulkSetup,
   }
 }

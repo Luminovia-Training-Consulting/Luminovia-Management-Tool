@@ -56,6 +56,8 @@ const {
   closeEdit,
   saved,
   refreshContacts,
+  removeMemberLocal,
+  dispatchTick,
   loadCompanies,
   loadContacts,
   loadMembers,
@@ -66,6 +68,7 @@ const {
   selectAllVisible,
   clearSelection,
   setup,
+  bulkSetup,
 } = useCompanyDirectory()
 
 const confirmBulk = ref<'block' | 'unblock' | null>(null)
@@ -187,7 +190,7 @@ function onDeleteDialogOpen(open: boolean) {
       <Card accent="mint" class="flex flex-wrap items-center gap-3 rounded-2xl p-4">
         <SearchField
           v-model="search"
-          class="min-w-56 flex-1"
+          class="w-full sm:min-w-56 sm:flex-1"
           label="Geladene Unternehmen durchsuchen"
           placeholder="Name, Ort oder Branche"
         />
@@ -325,6 +328,7 @@ function onDeleteDialogOpen(open: boolean) {
           :members-state="members.props.value"
           :member-meta="memberMeta"
           :member-meta-loading="memberMetaLoading"
+          :dispatch-tick="dispatchTick"
           :states="states"
           :busy="busy"
           :blocking="blocking"
@@ -337,8 +341,10 @@ function onDeleteDialogOpen(open: boolean) {
           @load-contacts="loadContacts"
           @edit-contact="contact = $event"
           @load-members="loadMembers"
+          @member-unlinked="removeMemberLocal"
           @refresh-member-meta="loadMemberMeta(true)"
           @setup="setup"
+          @bulk-setup="bulkSetup"
         />
       </div>
     </Dialog>
