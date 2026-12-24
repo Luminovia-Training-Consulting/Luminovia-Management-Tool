@@ -12,7 +12,6 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
 import Select from '~/components/ui/Select.vue'
 const props = withDefaults(defineProps<{ ctx: AdminContext; embedded?: boolean }>(), { embedded: false })
 const emit = defineEmits<{ loaded: [count: number] }>()
@@ -171,12 +170,7 @@ watch(
         <p v-if="course.missing.length">
           Offen · {{ course.missing.map((item) => checkLabels[item]).join(', ') }}
         </p>
-        <Disclosure
-          v-if="plan.can_manage"
-          label="Optionale Einzelzuständigkeit"
-          trigger-class="text-xs text-muted-foreground"
-          content-class="pt-2"
-        >
+        <div v-if="plan.can_manage" class="grid gap-2">
           <Button
             v-if="run !== course.id"
             class="justify-self-start"
@@ -185,7 +179,7 @@ watch(
             shape="pill"
             :disabled="busy"
             @click="edit(course)"
-            >Zuständigkeit ändern</Button
+            >Zuständigkeit zuweisen / ändern</Button
           >
           <form v-else class="flex flex-wrap items-end gap-2" @submit.prevent="load(true)">
             <label class="grid gap-1 text-xs font-medium"
@@ -214,7 +208,7 @@ watch(
             >
             <Button variant="ghost" shape="pill" :disabled="busy" @click="run = ''">Abbrechen</Button>
           </form>
-        </Disclosure>
+        </div>
       </div>
     </template>
   </component>

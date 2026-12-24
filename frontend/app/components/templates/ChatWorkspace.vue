@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from '#app'
-import { Archive, Download, MessageSquare, Trash2 } from 'lucide-vue-next'
+import { Download, MessageSquare, Trash2 } from 'lucide-vue-next'
 import {
   computed,
   defineAsyncComponent,
@@ -31,6 +31,7 @@ import EmptyState from '~/components/ui/EmptyState.vue'
 import { useChatFilters } from '~/composables/chat/useChatFilters'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { formatChatBodyPreview } from '~/components/molecules/ChatMessageRow.vue'
 import {
   chatError,
@@ -41,13 +42,18 @@ import {
   type ChatMessage,
   type ChatRoom,
 } from '~/lib/chat-history'
-import { clearRooms, loungeAccess, openLounge, type ChatRpc } from '~/lib/chat-management'
+import { clearRooms, openLounge, type ChatRpc } from '~/lib/chat-management'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
 import { chatDirectory, executeChat } from '~/lib/chat-portal'
+import { invalidateQueryCacheForUser, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+
+const CHAT_DIRECTORY_CACHE_PREFIX = 'chat:directory'
+const CHAT_DIRECTORY_TTL_MS = 30_000
+type CachedChatDirectory = { rooms: ChatRoom[]; pinsAvailable: boolean }
 
 const chatArchiveSummarySchema = z.object({
   id: z.uuid(),
@@ -70,6 +76,7 @@ const chatArchiveDeleteSchema = z.object({ deleted: z.boolean() })
 
 const client = usePortal()
 const { authenticated, session, permissions } = usePortalAuth()
+const { roles: sessionRoles } = useSessionRoles(() => authenticated.value && Boolean(session.value?.user.id))
 const route = useRoute()
 const router = useRouter()
 const actor = computed(() => (authenticated.value ? session.value?.user.id : undefined))
@@ -108,7 +115,12 @@ const directoryError = ref<ChatError>()
 const pinsAvailable = ref(false)
 const refreshVersion = ref(0)
 const threadBusy = ref(false)
-const lounge = ref(false)
+const threadSearchOpen = ref(false)
+const lounge = computed(
+  () =>
+    rooms.value.some((item) => item.kind === 'general') ||
+    sessionRoles.value.some((role) => ['admin', 'owner', 'lecturer', 'senior_lecturer'].includes(role)),
+)
 const removing = ref(false)
 const notice = ref('')
 const directoryToolOpen = ref(false)
@@ -127,6 +139,9 @@ let deleteAbort = new AbortController()
 const deleteCtx = computed<DeletionContext | undefined>(() =>
   client && session.value ? { client, session: session.value, signal: deleteAbort.signal } : undefined,
 )
+function invalidateChatDirectoryCache() {
+  if (actor.value) invalidateQueryCacheForUser(actor.value, CHAT_DIRECTORY_CACHE_PREFIX)
+}
 provide('luminovia-chat-room-delete', {
   canDelete: canDeleteRooms,
   requestAccess(room: ChatRoom) {
@@ -302,6 +317,7 @@ function onRoomDeleted() {
   const deletedId = deleteRoomTarget.value?.id
   deleteRoomTarget.value = undefined
   if (!deletedId) return
+  invalidateChatDirectoryCache()
   removeRoom(deletedId)
   if (selectedId.value === deletedId) select()
   notice.value = 'Chatraum endgültig gelöscht.'
@@ -339,6 +355,7 @@ function removeRoom(roomId: string) {
 }
 function revokeRoom(roomId: string) {
   directory?.abort()
+  invalidateChatDirectoryCache()
   removeRoom(roomId)
   void refresh()
 }
@@ -595,24 +612,37 @@ async function refresh() {
   try {
     const owner = session.value
     if (!client || !owner || !actor.value) throw new Error('CHAT_UNAVAILABLE')
-    const result = await chatDirectory({ client, session: owner, signal })
-    if (signal.aborted) return
-    pinsAvailable.value = result.pinsAvailable
-    const previous = selected.value
-    if (facets.value) retryFilters.value++
-    rooms.value = result.rooms
-    const run = rpcFor(signal)
-    lounge.value =
-      result.rooms.some((item) => item.kind === 'general') ||
-      (!!run && (await loungeAccess(run, actor.value).catch(() => false)))
-    if (previous && previous.id === selected.value?.id) {
-      if (previous.archived !== selected.value.archived) archive.value = selected.value.archived
-      refreshVersion.value++
+    const userId = actor.value
+    const cacheKey = scopedCacheKey(userId, CHAT_DIRECTORY_CACHE_PREFIX)
+    const applyDirectory = (result: CachedChatDirectory) => {
+      pinsAvailable.value = result.pinsAvailable
+      const previous = selected.value
+      if (facets.value) retryFilters.value++
+      rooms.value = result.rooms
+      if (previous && previous.id === selected.value?.id) {
+        if (previous.archived !== selected.value.archived) archive.value = selected.value.archived
+        refreshVersion.value++
+      }
     }
+    const cached = peekCached<CachedChatDirectory>(cacheKey)
+    if (cached) {
+      applyDirectory(cached)
+      directoryLoading.value = false
+    }
+    const result = await swrRead(
+      cacheKey,
+      CHAT_DIRECTORY_TTL_MS,
+      (bgSignal) => chatDirectory({ client, session: owner, signal: bgSignal }),
+      (fresh) => {
+        if (!signal.aborted && actor.value === userId) applyDirectory(fresh)
+      },
+      signal,
+    )
+    if (signal.aborted) return
+    if (!cached || result !== cached) applyDirectory(result)
   } catch (error) {
     if (signal.aborted) return
-    rooms.value = []
-    directoryError.value = chatError(error)
+    if (!rooms.value.length) directoryError.value = chatError(error)
   } finally {
     if (!signal.aborted) directoryLoading.value = false
   }
@@ -912,7 +942,7 @@ onScopeDispose(() => {
 <template>
   <Card
     accent="blue"
-    class="flex min-h-[26rem] min-w-0 overflow-hidden rounded-2xl p-0 max-lg:h-[calc(100dvh-7.5rem)] lg:h-[calc(100dvh-10rem)]"
+    class="flex min-h-[26rem] min-w-0 overflow-hidden rounded-2xl p-0 max-lg:h-[calc(100dvh-10rem-env(safe-area-inset-bottom))] sm:max-lg:h-[calc(100dvh-10.5rem-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-10rem)]"
   >
     <ChatDirectoryPane
       v-model:search="search"
@@ -971,91 +1001,6 @@ onScopeDispose(() => {
       class="flex min-h-0 min-w-0 flex-1 flex-col"
       :class="contactsOpen ? 'hidden lg:flex' : ''"
     >
-      <div
-        class="flex items-center gap-1.5 border-b border-hairline/80 bg-card px-2.5 py-1.5 sm:gap-2 sm:px-3 sm:py-2"
-      >
-        <SearchField
-          v-model="threadSearch"
-          class="min-w-0 flex-1"
-          label="Nachrichten im Gespräch durchsuchen"
-          placeholder="Im Verlauf suchen"
-        />
-        <Button
-          v-if="threadSearch.trim()"
-          size="sm"
-          variant="ghost"
-          class="shrink-0"
-          @click="threadSearch = ''"
-          >Leeren</Button
-        >
-        <Button
-          size="sm"
-          variant="outline"
-          shape="pill"
-          class="shrink-0"
-          aria-label="Chat-Archive"
-          title="Chat-Archive"
-          @click="openArchiveDialog"
-        >
-          <Archive aria-hidden="true" />
-          <span class="hidden sm:inline">Chat-Archive</span>
-        </Button>
-      </div>
-      <div
-        v-if="threadSearch.trim()"
-        class="max-h-56 overflow-y-auto border-b border-hairline/80 bg-surface-muted/40 p-2 text-sm"
-        aria-label="Suchtreffer im Gespräch"
-      >
-        <AsyncState v-if="searchLoading" state="loading" />
-        <AsyncState
-          v-else-if="searchError && !searchResults.length"
-          :state="searchError"
-          @retry="searchRetry++"
-        />
-        <p v-else-if="!searchResults.length" class="px-2 py-1 text-xs text-muted-foreground" role="status">
-          Keine Treffer für „{{ searchedTerm }}“.
-        </p>
-        <template v-else>
-          <div class="flex flex-wrap items-center justify-between gap-2 px-2 pb-1.5">
-            <Badge variant="tone" class="tabular-nums">{{ searchResults.length }} Treffer</Badge>
-            <div class="flex flex-wrap gap-1.5">
-              <ExportButton format="csv" size="sm" @click="exportSearchCsv">CSV</ExportButton>
-              <ExportButton format="json" size="sm" @click="exportSearchJson">JSON</ExportButton>
-            </div>
-          </div>
-          <ul class="divide-y divide-hairline/80">
-            <li v-for="hit in searchResults" :key="hit.id" class="list-row-virtual py-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-auto w-full justify-start gap-2 px-2 py-1.5 text-left whitespace-normal"
-                @click="(select(selected.id, hit.id), (threadSearch = ''))"
-              >
-                <span class="grid min-w-0 flex-1 gap-0.5">
-                  <span class="text-xs font-semibold text-muted-foreground"
-                    >{{ hit.sender_name }} · {{ chatTime(hit.created_at) }}</span
-                  >
-                  <span class="line-clamp-2 font-normal wrap-anywhere">{{
-                    formatChatBodyPreview(hit.body)
-                  }}</span>
-                </span>
-              </Button>
-            </li>
-          </ul>
-          <AsyncState v-if="searchError" :state="searchError" @retry="loadOlderSearchHits" />
-          <div v-if="searchHasMore" class="flex justify-center pt-2">
-            <Button
-              size="sm"
-              variant="outline"
-              shape="pill"
-              :disabled="searchLoadingMore"
-              @click="loadOlderSearchHits"
-            >
-              {{ searchLoadingMore ? 'Wird geladen …' : 'Ältere Treffer laden' }}
-            </Button>
-          </div>
-        </template>
-      </div>
       <ChatThreadPane
         :actor="actor"
         :scope="scope"
@@ -1065,6 +1010,7 @@ onScopeDispose(() => {
         :order="rooms.filter((r) => r.pinned).map((r) => r.id)"
         :refresh-version="refreshVersion"
         :hidden-on-mobile="contactsOpen"
+        :search-open="threadSearchOpen || Boolean(threadSearch.trim())"
         @context="select(selected.id, $event)"
         @close="select()"
         @refresh="refresh"
@@ -1072,7 +1018,89 @@ onScopeDispose(() => {
         @denied="removeRoom"
         @revoke="revokeRoom"
         @changed="changed"
-      />
+        @toggle-search="threadSearchOpen = !threadSearchOpen"
+        @open-archive="openArchiveDialog"
+      >
+        <template #search>
+          <div
+            v-if="threadSearchOpen || threadSearch.trim()"
+            class="flex items-center gap-1.5 border-b border-hairline/80 bg-card px-2.5 py-1.5 sm:gap-2 sm:px-3 sm:py-2"
+          >
+            <SearchField
+              v-model="threadSearch"
+              class="min-w-0 flex-1"
+              label="Nachrichten im Gespräch durchsuchen"
+              placeholder="Im Verlauf suchen"
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              class="shrink-0"
+              @click="((threadSearch = ''), (threadSearchOpen = false))"
+              >Schließen</Button
+            >
+          </div>
+          <div
+            v-if="threadSearch.trim()"
+            class="max-h-56 overflow-y-auto border-b border-hairline/80 bg-surface-muted/40 p-2 text-sm"
+            aria-label="Suchtreffer im Gespräch"
+          >
+            <AsyncState v-if="searchLoading" state="loading" variant="rows" :count="2" />
+            <AsyncState
+              v-else-if="searchError && !searchResults.length"
+              :state="searchError"
+              @retry="searchRetry++"
+            />
+            <p
+              v-else-if="!searchResults.length"
+              class="px-2 py-1 text-xs text-muted-foreground"
+              role="status"
+            >
+              Keine Treffer für „{{ searchedTerm }}“.
+            </p>
+            <template v-else>
+              <div class="flex flex-wrap items-center justify-between gap-2 px-2 pb-1.5">
+                <Badge variant="tone" class="tabular-nums">{{ searchResults.length }} Treffer</Badge>
+                <div class="flex flex-wrap gap-1.5">
+                  <ExportButton format="csv" size="sm" @click="exportSearchCsv">CSV</ExportButton>
+                  <ExportButton format="json" size="sm" @click="exportSearchJson">JSON</ExportButton>
+                </div>
+              </div>
+              <ul class="divide-y divide-hairline/80">
+                <li v-for="hit in searchResults" :key="hit.id" class="list-row-virtual py-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="h-auto w-full justify-start gap-2 px-2 py-1.5 text-left whitespace-normal"
+                    @click="(select(selected.id, hit.id), (threadSearch = ''), (threadSearchOpen = false))"
+                  >
+                    <span class="grid min-w-0 flex-1 gap-0.5">
+                      <span class="text-xs font-semibold text-muted-foreground"
+                        >{{ hit.sender_name }} · {{ chatTime(hit.created_at) }}</span
+                      >
+                      <span class="line-clamp-2 font-normal wrap-anywhere">{{
+                        formatChatBodyPreview(hit.body)
+                      }}</span>
+                    </span>
+                  </Button>
+                </li>
+              </ul>
+              <AsyncState v-if="searchError" :state="searchError" @retry="loadOlderSearchHits" />
+              <div v-if="searchHasMore" class="flex justify-center pt-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  shape="pill"
+                  :disabled="searchLoadingMore"
+                  @click="loadOlderSearchHits"
+                >
+                  {{ searchLoadingMore ? 'Wird geladen …' : 'Ältere Treffer laden' }}
+                </Button>
+              </div>
+            </template>
+          </div>
+        </template>
+      </ChatThreadPane>
     </div>
     <div v-else class="hidden flex-1 items-center justify-center p-6 lg:flex">
       <EmptyState

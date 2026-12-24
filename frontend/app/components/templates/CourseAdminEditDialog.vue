@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Archive, Pencil, Trash2 } from 'lucide-vue-next'
+import { Archive, Pencil, Trash2, X } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { useInstallation } from '~/composables/useInstallation'
@@ -27,6 +27,7 @@ import { instant as toInstant } from '~/lib/agenda-command'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseSessionFields from '~/components/molecules/CourseSessionFields.vue'
+import ProfileTopicPicker from '~/components/molecules/ProfileTopicPicker.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -450,17 +451,48 @@ function applyCompanyProposal() {
   notice.value = 'Standardwerte des Unternehmens übernommen. Bitte speichern.'
 }
 
-function toggleTopic(id: string) {
-  userTouchedTopics = true
-  topicIds.value = topicIds.value.includes(id)
-    ? topicIds.value.filter((item) => item !== id)
-    : [...topicIds.value, id]
+const jobStatusLabels: Record<string, string> = {
+  draft: 'Entwurf',
+  published: 'Veröffentlicht',
+  filled: 'Besetzt',
+  archived: 'Archiviert',
 }
 
-function toggleMatchingTopic(id: string) {
-  matchingTopics.value = matchingTopics.value.includes(id)
-    ? matchingTopics.value.filter((item) => item !== id)
-    : [...matchingTopics.value, id]
+const topicPickerItems = computed(() =>
+  topics.value
+    .filter((topic) => !topicIds.value.includes(topic.id))
+    .map((topic) => ({ id: topic.id, title: topic.label_de || topic.label_en })),
+)
+
+const matchingTopicPickerItems = computed(() =>
+  topics.value
+    .filter((topic) => !matchingTopics.value.includes(topic.id))
+    .map((topic) => ({ id: topic.id, title: topic.label_de || topic.label_en })),
+)
+
+function topicTitle(id: string): string {
+  const found = topics.value.find((topic) => topic.id === id)
+  return found ? found.label_de || found.label_en : id.slice(0, 8)
+}
+
+function addTopic(id: string) {
+  if (topicIds.value.includes(id)) return
+  userTouchedTopics = true
+  topicIds.value = [...topicIds.value, id]
+}
+
+function removeTopic(id: string) {
+  userTouchedTopics = true
+  topicIds.value = topicIds.value.filter((item) => item !== id)
+}
+
+function addMatchingTopic(id: string) {
+  if (matchingTopics.value.includes(id)) return
+  matchingTopics.value = [...matchingTopics.value, id]
+}
+
+function removeMatchingTopic(id: string) {
+  matchingTopics.value = matchingTopics.value.filter((item) => item !== id)
 }
 
 function formatSlotsPayload(items: SlotDraft[]) {
@@ -889,23 +921,36 @@ onScopeDispose(() => {
               <div class="flex flex-wrap items-center gap-4">
                 <Checkbox v-model="examRequired" :disabled="saving">Prüfung erforderlich</Checkbox>
               </div>
-              <div v-if="topics.length" class="grid gap-2 rounded-xl border border-hairline/80 p-3">
+              <div
+                v-if="topics.length || topicIds.length"
+                class="grid gap-2 rounded-xl border border-hairline/80 p-3"
+              >
                 <p class="text-xs font-semibold text-muted-foreground">Vorlagenthemen</p>
-                <div class="flex flex-wrap gap-2">
-                  <Button
-                    v-for="topic in topics"
-                    :key="topic.id"
-                    type="button"
-                    size="sm"
-                    shape="pill"
-                    :variant="topicIds.includes(topic.id) ? 'brand' : 'outline'"
-                    :aria-pressed="topicIds.includes(topic.id)"
-                    :disabled="saving"
-                    @click="toggleTopic(topic.id)"
-                  >
-                    {{ topic.label_de || topic.label_en }}
-                  </Button>
+                <div v-if="topicIds.length" class="flex flex-wrap gap-1.5">
+                  <Badge v-for="id in topicIds" :key="id" variant="secondary" class="gap-1 pr-1">
+                    <span class="wrap-anywhere">{{ topicTitle(id) }}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      shape="pill"
+                      class="size-5 text-muted-foreground hover:text-foreground"
+                      :disabled="saving"
+                      :aria-label="'Thema entfernen: ' + topicTitle(id)"
+                      @click="removeTopic(id)"
+                    >
+                      <X class="size-3" aria-hidden="true" />
+                    </Button>
+                  </Badge>
                 </div>
+                <ProfileTopicPicker
+                  v-if="topicPickerItems.length"
+                  :topics="topicPickerItems"
+                  :busy="saving"
+                  label="Thema hinzufügen"
+                  placeholder="Thema suchen und hinzufügen"
+                  @select="addTopic"
+                />
               </div>
               <div class="flex justify-end">
                 <Button :disabled="saving || !title.trim()" @click="saveTemplateChanges">
@@ -927,20 +972,38 @@ onScopeDispose(() => {
               <Checkbox v-model="matchingEvidence" :disabled="saving || !canEditMatching">
                 Dokumentennachweis erforderlich
               </Checkbox>
-              <div v-if="topics.length" class="flex flex-wrap gap-2">
-                <Button
-                  v-for="topic in topics"
-                  :key="'match-' + topic.id"
-                  type="button"
-                  size="sm"
-                  shape="pill"
-                  :variant="matchingTopics.includes(topic.id) ? 'brand' : 'outline'"
-                  :aria-pressed="matchingTopics.includes(topic.id)"
-                  :disabled="saving || !canEditMatching"
-                  @click="toggleMatchingTopic(topic.id)"
-                >
-                  {{ topic.label_de || topic.label_en }}
-                </Button>
+              <div v-if="topics.length || matchingTopics.length" class="grid gap-2">
+                <p class="text-xs font-semibold text-muted-foreground">Qualifikationsthemen</p>
+                <div v-if="matchingTopics.length" class="flex flex-wrap gap-1.5">
+                  <Badge
+                    v-for="id in matchingTopics"
+                    :key="'match-' + id"
+                    variant="secondary"
+                    class="gap-1 pr-1"
+                  >
+                    <span class="wrap-anywhere">{{ topicTitle(id) }}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      shape="pill"
+                      class="size-5 text-muted-foreground hover:text-foreground"
+                      :disabled="saving || !canEditMatching"
+                      :aria-label="'Qualifikationsthema entfernen: ' + topicTitle(id)"
+                      @click="removeMatchingTopic(id)"
+                    >
+                      <X class="size-3" aria-hidden="true" />
+                    </Button>
+                  </Badge>
+                </div>
+                <ProfileTopicPicker
+                  v-if="matchingTopicPickerItems.length"
+                  :topics="matchingTopicPickerItems"
+                  :busy="saving || !canEditMatching"
+                  label="Qualifikationsthema hinzufügen"
+                  placeholder="Qualifikationsthema suchen und hinzufügen"
+                  @select="addMatchingTopic"
+                />
               </div>
               <Alert v-if="!canEditMatching" tone="info">
                 Die Anforderungen dieses Auftrags sind im aktuellen Status gesperrt.
@@ -1097,7 +1160,7 @@ onScopeDispose(() => {
               </Button>
             </template>
             <template v-else>
-              <CourseSessionFields v-model="slots" :disabled="saving" />
+              <CourseSessionFields v-model="slots" :time-zone="timeZone" :disabled="saving" />
               <div class="flex justify-end">
                 <Button :disabled="saving" @click="saveRunChanges">Termine speichern</Button>
               </div>
@@ -1106,7 +1169,12 @@ onScopeDispose(() => {
         </template>
 
         <template #jobs>
-          <AsyncState v-if="jobsLoading" state="loading" />
+          <AsyncState
+            v-if="jobsLoading"
+            state="loading"
+            variant="cards"
+            :count="Math.max(1, course.jobs.length)"
+          />
           <Alert v-else-if="!course.jobs.length" tone="info">
             Diesem Kurs ist noch kein Auftrag zugeordnet.
           </Alert>
@@ -1124,7 +1192,7 @@ onScopeDispose(() => {
             <Card v-for="job in jobDetails" :key="job.id" accent="peach" class="grid gap-3 rounded-2xl p-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h3 class="font-display text-sm font-bold tracking-tight wrap-anywhere">{{ job.title }}</h3>
-                <Badge variant="secondary">{{ job.status }}</Badge>
+                <Badge variant="secondary">{{ jobStatusLabels[job.status] ?? job.status }}</Badge>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <Button

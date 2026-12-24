@@ -4,10 +4,10 @@ import type { JsonValue } from './json-value'
 
 export type CourseLibraryRunsPage = {
   actor: string
-  company: string | null
-  run: string | null
-  before_at: string | null
-  before_id: string | null
+  company?: string | null
+  run?: string | null
+  before_at?: string | null
+  before_id?: string | null
   assignments: boolean
   metadata: boolean
   own: boolean
@@ -21,12 +21,12 @@ export type CourseLibraryInput =
   | {
       p_lookup: 'export'
       company: string
-      run: string | null
-      template: string | null
+      run?: string | null
+      template?: string | null
     }
   | {
       p_lookup: 'codes'
-      after: string | null
+      after?: string | null
     }
   | {
       p_lookup: 'block'
@@ -38,14 +38,14 @@ export type CourseLibraryInput =
     }
   | {
       p_lookup: 'templates'
-      company: string | null
-      after: string | null
+      company?: string | null
+      after?: string | null
     }
   | {
       p_lookup: 'linked'
       template: string
-      before_at: string | null
-      before_id: string | null
+      before_at?: string | null
+      before_id?: string | null
     }
   | {
       p_lookup: 'facets'
@@ -78,7 +78,7 @@ export type CourseCatalogueJsonApplyInput = {
 export type ImportTableRowInput = {
   p_row_key: string
   p_kind: string
-  p_scope: string | null
+  p_scope?: string | null
   p_payload: JsonValue
 }
 
@@ -404,17 +404,17 @@ export type ArchiveCourseRunsInput = {
   p_admin_override?: boolean
 }
 
-export type CourseCreatorDraftsInput = { p_draft_id: string | null }
+export type CourseCreatorDraftsInput = { p_draft_id?: string | null }
 
 export type TrainingOperationalPresetPayload = {
   name: string
   archived: boolean
-  config: JsonValue | null
+  config?: JsonValue | null
 }
 
 export type SaveTrainingOperationalPresetInput = {
   p_organisation_id: string
-  p_preset_id: string | null
+  p_preset_id?: string | null
   p_expected_revision: number
   p_payload: TrainingOperationalPresetPayload
 }
@@ -424,6 +424,7 @@ export type AcknowledgeCourseInstructionsInput = {
   p_instruction_version: number
   p_request_id: string
   p_confirmed?: boolean
+  p_lecturer_id?: string
 }
 
 export type CompleteReadinessTaskInput = {
@@ -623,4 +624,53 @@ export type CourseCompletionStatusInput = {
 export type MarkCourseExamPreparedInput = {
   p_run_id: string | null
   p_version: number | null
+}
+
+export type ClientRequestKeyInput = { p_request_id: string }
+
+export type ClientRequestHistoryInput = {
+  p_request_id: string
+  p_before?: number | null
+}
+
+export type ClientRequestBriefDocumentPayload = {
+  version_id: string
+  category: string
+}
+
+export type ClientRequestBriefPayload = {
+  teaching_units: number
+  unit_minutes: number
+  instructions?: string
+  required_documents?: Array<string>
+  documents?: Array<ClientRequestBriefDocumentPayload>
+}
+
+export type SaveClientRequestBriefInput = {
+  p_request_id: string
+  p_expected_version: number
+  p_brief: ClientRequestBriefPayload
+}
+
+export type PublishClientRequestInput = {
+  p_request_id: string
+  p_platform_percent?: JsonValue
+  p_terms?: string
+  p_requires_contract?: boolean
+  p_claim_deadline?: string | null
+}
+
+export type CreateClientRequestWithBriefInput = {
+  p_organisation_id: string
+  p_payload: JsonValue
+  p_client_id: string
+  p_brief: ClientRequestBriefPayload
+}
+
+export type ManageWikiCourseTemplateInput = {
+  p_page_id: string
+  p_revision: number
+  p_template_id: string
+  p_remove: boolean
+  p_organisation_id?: string | null
 }

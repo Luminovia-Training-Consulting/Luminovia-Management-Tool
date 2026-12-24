@@ -12,6 +12,7 @@ const open = ref(false)
 const { value, status, reload } = useCourseQuery(
   () => (open.value ? `${props.room.id}:${props.user ?? 'self'}:${String(before.value)}` : ''),
   (ctx) => readHistory(ctx, props.room, props.user, before.value),
+  { cacheKey: 'course:grade-history' },
 )
 function toggle() {
   open.value = !open.value

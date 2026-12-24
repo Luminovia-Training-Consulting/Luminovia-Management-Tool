@@ -8,15 +8,17 @@ import {
   Copy,
   Download,
   FileJson,
-  MoreHorizontal,
   Plus,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import ActiveFilterChips from '~/components/molecules/ActiveFilterChips.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import TemplateRemovalNotices from '~/components/molecules/TemplateRemovalNotices.vue'
 import TemplateRow from '~/components/molecules/TemplateRow.vue'
 import TemplateDirectoryList from '~/components/organisms/TemplateDirectoryList.vue'
@@ -26,9 +28,10 @@ const TemplateDirectoryInspector = defineAsyncComponent(
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
+import type { MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import Input from '~/components/ui/Input.vue'
 import Popover from '~/components/ui/Popover.vue'
 import Select from '~/components/ui/Select.vue'
@@ -114,7 +117,15 @@ type TemplateFilterPreset = {
 const presetScope = 'template-directory'
 const filterPresets = shallowRef<FilterPreset<TemplateFilterPreset>[]>([])
 const presetName = ref('')
-const presetOpen = ref(false)
+const filterOpen = ref(false)
+const popoverFilterCount = computed(() => {
+  let count = 0
+  if (statusFilter.value !== 'all') count++
+  if (examFilter.value !== 'all') count++
+  if (ownerFilter.value !== 'all') count++
+  if (sortBy.value !== 'title') count++
+  return count
+})
 
 watch(
   actorId,
@@ -143,7 +154,7 @@ function applyPreset(preset: FilterPreset<TemplateFilterPreset>) {
   examFilter.value = preset.filters.exam
   ownerFilter.value = preset.filters.owner
   sortBy.value = preset.filters.sort
-  presetOpen.value = false
+  filterOpen.value = false
 }
 
 function removePreset(id: string) {
@@ -548,23 +559,18 @@ function handleBulkMenu(key: string) {
         description="Vorlagen anlegen, strukturieren und für neue Durchführungen wiederverwenden."
       >
         <template #actions>
-          <template v-if="canManage">
-            <Button shape="pill" :disabled="saving || reviewing" @click="editor = 'new'">
-              <Plus aria-hidden="true" />
-              Vorlage anlegen
-            </Button>
-            <Button variant="outline" shape="pill" as-child>
-              <NuxtLink to="/courses/exchange">
-                <FileJson aria-hidden="true" />
-                JSON-Import / Export
-              </NuxtLink>
-            </Button>
-          </template>
+          <span
+            class="rounded-full bg-card/80 px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground ring-1 ring-hairline/80"
+            aria-live="polite"
+          >
+            {{ filteredListItems.length }} von {{ rows.length }} geladenen Vorlagen
+          </span>
           <Button
             v-if="canBulkSelect"
             :variant="bulkMode ? 'brand' : 'outline'"
             size="sm"
             shape="pill"
+            class="shrink-0"
             :disabled="saving || reviewing"
             :aria-pressed="bulkMode"
             @click="bulkMode = !bulkMode"
@@ -576,132 +582,172 @@ function handleBulkMenu(key: string) {
             variant="outline"
             size="sm"
             shape="pill"
+            class="shrink-0"
             :disabled="!visible.length || !filteredVisible.length"
             @click="exportTemplatesCsv(false)"
           >
             <Download aria-hidden="true" />
             CSV-Export
           </Button>
-          <Popover v-if="actorId" v-model:open="presetOpen" align="end" class="w-80">
+        </template>
+      </PageHeader>
+      <Card accent="lilac" class="grid gap-3 rounded-2xl p-4">
+        <div v-if="canManage" class="flex flex-wrap items-center gap-2">
+          <Button variant="brand" shape="pill" :disabled="saving || reviewing" @click="editor = 'new'">
+            <Plus aria-hidden="true" />
+            Vorlage anlegen
+          </Button>
+          <Button variant="outline" size="sm" shape="pill" as-child>
+            <NuxtLink to="/courses/exchange">
+              <FileJson aria-hidden="true" />
+              JSON-Import / Export
+            </NuxtLink>
+          </Button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <SearchField
+            v-model="search"
+            class="min-w-0 flex-1 basis-64"
+            label="Geladene Vorlagen durchsuchen"
+            placeholder="Titel, Beschreibung oder Eigentümer"
+          />
+          <Popover v-model:open="filterOpen" align="end" class="w-80 sm:w-96">
             <template #trigger>
-              <Button variant="outline" size="sm" shape="pill" :aria-expanded="presetOpen">
-                <Bookmark class="size-4" aria-hidden="true" />
-                Ansichten
+              <Button
+                type="button"
+                :variant="popoverFilterCount > 0 ? 'tinted' : 'outline'"
+                size="sm"
+                shape="pill"
+                class="shrink-0 gap-1.5"
+                :aria-expanded="filterOpen"
+              >
+                <SlidersHorizontal class="size-4" aria-hidden="true" />
+                Filter &amp; Sortierung
                 <Badge
-                  v-if="filterPresets.length"
-                  variant="secondary"
+                  v-if="popoverFilterCount > 0"
+                  variant="info"
                   class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
                 >
-                  {{ filterPresets.length }}
+                  {{ popoverFilterCount }}
                 </Badge>
               </Button>
             </template>
-            <div class="grid gap-3 text-sm">
-              <p class="font-semibold">Gespeicherte Ansichten</p>
-              <form class="flex items-center gap-1.5" @submit.prevent="saveCurrentPreset">
-                <Input
-                  v-model="presetName"
-                  placeholder="Name der Ansicht"
-                  maxlength="80"
-                  aria-label="Filteransicht benennen"
-                  class="h-8 min-w-0 flex-1 text-xs"
-                />
-                <Button type="submit" size="sm" variant="outline" shape="pill" :disabled="!presetName.trim()">
-                  Speichern
-                </Button>
-              </form>
-              <p v-if="!filterPresets.length" class="text-xs text-muted-foreground">
-                Noch keine gespeicherten Filteransichten.
-              </p>
-              <div v-else class="flex flex-wrap gap-1.5">
-                <div
-                  v-for="preset in filterPresets"
-                  :key="preset.id"
-                  class="inline-flex items-center gap-0.5 rounded-full border border-hairline bg-surface-muted/40 py-0.5 pl-2 pr-1"
+            <div class="grid gap-3">
+              <div class="flex items-center justify-between">
+                <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
+                <Button
+                  v-if="popoverFilterCount > 0"
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="h-auto px-2 py-1 text-xs"
+                  @click="resetAllFilters"
                 >
+                  Zurücksetzen
+                </Button>
+              </div>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Status
+                <Select v-model="statusFilter" aria-label="Status filtern">
+                  <option value="all">Alle Status</option>
+                  <option value="active">Aktiv</option>
+                  <option value="archived">Archiviert</option>
+                </Select>
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Prüfung
+                <Select v-model="examFilter" aria-label="Prüfung filtern">
+                  <option value="all">Alle Prüfungsarten</option>
+                  <option value="required">Mit Prüfung</option>
+                  <option value="optional">Ohne Prüfung</option>
+                </Select>
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Eigentümer
+                <Select v-model="ownerFilter" aria-label="Eigentümer filtern">
+                  <option value="all">Alle Eigentümer</option>
+                  <option v-if="hasPlatformTemplates" value="platform">Plattform</option>
+                  <option v-for="owner in ownerOptions" :key="owner.id" :value="owner.id">
+                    {{ owner.name }}
+                  </option>
+                </Select>
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Sortierung
+                <Select v-model="sortBy" aria-label="Sortierung">
+                  <option value="title">Titel (A–Z)</option>
+                  <option value="status">Status</option>
+                  <option value="owner">Eigentümer</option>
+                </Select>
+              </label>
+              <div v-if="actorId" class="grid gap-2 border-t border-hairline/70 pt-3">
+                <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <Bookmark class="size-3.5" aria-hidden="true" />
+                  Gespeicherte Ansichten
+                </p>
+                <form class="flex items-center gap-1.5" @submit.prevent="saveCurrentPreset">
+                  <Input
+                    v-model="presetName"
+                    placeholder="Name der Ansicht"
+                    maxlength="80"
+                    aria-label="Filteransicht benennen"
+                    class="h-8 min-w-0 flex-1 text-xs"
+                  />
                   <Button
-                    type="button"
+                    type="submit"
                     size="sm"
-                    variant="ghost"
+                    variant="outline"
                     shape="pill"
-                    class="h-6 px-1.5 text-xs"
-                    @click="applyPreset(preset)"
+                    :disabled="!presetName.trim()"
                   >
-                    {{ preset.name }}
+                    Speichern
                   </Button>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    shape="pill"
-                    class="size-5"
-                    :aria-label="preset.name + ' löschen'"
-                    @click="removePreset(preset.id)"
+                </form>
+                <p v-if="!filterPresets.length" class="text-xs text-muted-foreground">
+                  Noch keine gespeicherten Filteransichten.
+                </p>
+                <div v-else class="flex flex-wrap gap-1.5">
+                  <div
+                    v-for="preset in filterPresets"
+                    :key="preset.id"
+                    class="inline-flex items-center gap-0.5 rounded-full border border-hairline bg-surface-muted/40 py-0.5 pl-2 pr-1"
                   >
-                    <X class="size-3" aria-hidden="true" />
-                  </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      shape="pill"
+                      class="h-6 px-1.5 text-xs"
+                      @click="applyPreset(preset)"
+                    >
+                      {{ preset.name }}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      shape="pill"
+                      class="size-5"
+                      :aria-label="preset.name + ' löschen'"
+                      @click="removePreset(preset.id)"
+                    >
+                      <X class="size-3" aria-hidden="true" />
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>
           </Popover>
-        </template>
-      </PageHeader>
-      <div
-        class="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto] xl:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto]"
-      >
-        <SearchField
-          v-model="search"
-          label="Geladene Vorlagen durchsuchen"
-          placeholder="Titel, Beschreibung oder Eigentümer"
-        />
-        <Select v-model="statusFilter" aria-label="Status filtern">
-          <option value="all">Alle Status</option>
-          <option value="active">Aktiv</option>
-          <option value="archived">Archiviert</option>
-        </Select>
-        <Select v-model="examFilter" aria-label="Prüfung filtern">
-          <option value="all">Alle Prüfungsarten</option>
-          <option value="required">Mit Prüfung</option>
-          <option value="optional">Ohne Prüfung</option>
-        </Select>
-        <Select v-model="ownerFilter" aria-label="Eigentümer filtern">
-          <option value="all">Alle Eigentümer</option>
-          <option v-if="hasPlatformTemplates" value="platform">Plattform</option>
-          <option v-for="owner in ownerOptions" :key="owner.id" :value="owner.id">
-            {{ owner.name }}
-          </option>
-        </Select>
-        <Select v-model="sortBy" aria-label="Sortierung">
-          <option value="title">Titel (A–Z)</option>
-          <option value="status">Status</option>
-          <option value="owner">Eigentümer</option>
-        </Select>
-      </div>
-      <div v-if="activeFilters.length || refreshing" class="flex flex-wrap items-center gap-1.5">
-        <Button
-          v-for="pill in activeFilters"
-          :key="pill.key"
-          size="sm"
-          variant="secondary"
-          shape="pill"
-          class="h-7 gap-1 px-2.5 text-xs"
-          @click="pill.clear()"
-        >
-          {{ pill.label }}
-          <X class="size-3" aria-hidden="true" />
-        </Button>
-        <Button
-          v-if="activeFilters.length > 1"
-          size="sm"
-          variant="ghost"
-          shape="pill"
-          class="h-7 px-2.5 text-xs"
-          @click="resetAllFilters"
-        >
-          Filter zurücksetzen
-        </Button>
-        <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
-      </div>
+        </div>
+        <div v-if="activeFilters.length || refreshing" class="flex flex-wrap items-center gap-2">
+          <ActiveFilterChips
+            :chips="activeFilters"
+            @remove="(key) => activeFilters.find((pill) => pill.key === key)?.clear()"
+            @reset="resetAllFilters"
+          />
+          <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
+        </div>
+      </Card>
       <TemplateRemovalNotices
         :access-error="accessError"
         :success="success"
@@ -713,138 +759,32 @@ function handleBulkMenu(key: string) {
         @retry-attempt="execute()"
         @resume="execute"
       />
-      <div
-        v-if="showBulkBar"
-        role="region"
-        aria-label="Mehrfachauswahl-Aktionen"
-        class="sticky bottom-4 z-40 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-card/95 px-4 py-3 shadow-md backdrop-blur-sm"
+      <BulkSelectionBar
+        :count="selectedIds.size"
+        :total="filteredListItems.length"
+        :label="selectedIds.size === 1 ? '1 Vorlage ausgewählt' : `${selectedIds.size} Vorlagen ausgewählt`"
+        :busy="saving"
+        :always-show="showBulkBar"
+        :items="bulkMenuItems"
+        actions-label="Aktionen"
+        @select-all="selectAllVisible"
+        @clear="clearSelection"
+        @action="handleBulkMenu"
       >
-        <span class="text-sm font-semibold tabular-nums">
-          {{ selectedIds.size }} {{ selectedIds.size === 1 ? 'Vorlage' : 'Vorlagen' }} ausgewählt
-        </span>
-        <div class="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            shape="pill"
-            :disabled="saving || !filteredListItems.length"
-            @click="selectAllVisible"
-          >
-            Alle auswählen
-          </Button>
-          <DropdownMenu
-            v-if="bulkMenuItems.length"
-            :items="bulkMenuItems"
-            label="Aktionen"
-            @select="handleBulkMenu"
-          >
-            <template #trigger>
-              <Button variant="outline" size="sm" shape="pill" class="sm:hidden" :disabled="saving">
-                <MoreHorizontal aria-hidden="true" />
-                Aktionen
-              </Button>
-            </template>
-          </DropdownMenu>
-          <Button
-            v-if="selectedIds.size > 0"
-            variant="outline"
-            size="sm"
-            shape="pill"
-            class="max-sm:hidden"
-            :disabled="saving || duplicating"
-            @click="runBulkDuplicate"
-          >
-            <Copy aria-hidden="true" />
-            Duplizieren ({{ selectedIds.size }})
-          </Button>
-          <Button
-            v-if="selectedIds.size > 0"
-            variant="outline"
-            size="sm"
-            shape="pill"
-            class="max-sm:hidden"
-            :disabled="saving || exporting"
-            @click="runBulkJsonExport"
-          >
-            <FileJson aria-hidden="true" />
-            Auswahl JSON ({{ selectedIds.size }})
-          </Button>
-          <Button
-            v-if="selectedIds.size > 0"
-            variant="outline"
-            size="sm"
-            shape="pill"
-            class="max-sm:hidden"
-            :disabled="saving"
-            @click="exportTemplatesCsv(true)"
-          >
-            <Download aria-hidden="true" />
-            Auswahl CSV ({{ selectedIds.size }})
-          </Button>
-          <Button
-            v-if="selectedActiveTemplates.length > 0"
-            variant="outline"
-            size="sm"
-            shape="pill"
-            class="max-sm:hidden"
-            :disabled="saving"
-            @click="requestBulkArchive(true)"
-          >
-            <Archive aria-hidden="true" />
-            Archivieren ({{ selectedActiveTemplates.length }})
-          </Button>
-          <Button
-            v-if="selectedArchivedTemplates.length > 0"
-            variant="outline"
-            size="sm"
-            shape="pill"
-            class="max-sm:hidden"
-            :disabled="saving"
-            @click="requestBulkArchive(false)"
-          >
-            <Archive aria-hidden="true" />
-            Wiederherstellen ({{ selectedArchivedTemplates.length }})
-          </Button>
-          <Button
-            v-if="selectedRemovableTargets.length > 0"
-            variant="outline"
-            size="sm"
-            shape="pill"
-            class="max-sm:hidden text-danger hover:border-danger/60 hover:bg-danger/10"
-            :disabled="saving"
-            @click="openBulkDelete"
-          >
-            <Trash2 aria-hidden="true" />
-            Endgültig löschen ({{ selectedRemovableTargets.length }})
-          </Button>
+        <template #actions>
           <Button
             variant="ghost"
-            size="sm"
-            shape="pill"
-            :disabled="saving || selectedIds.size === 0"
-            @click="clearSelection"
-          >
-            Auswahl aufheben
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
+            size="icon-sm"
             shape="pill"
             aria-label="Mehrfachauswahl beenden"
             :disabled="saving"
             @click="exitBulkMode"
           >
-            <X aria-hidden="true" />
+            <X class="size-4" aria-hidden="true" />
           </Button>
-        </div>
-      </div>
+        </template>
+      </BulkSelectionBar>
       <section v-if="canBulkManage" class="min-w-0 space-y-4" aria-label="Geladene Kursvorlagen">
-        <header class="flex flex-wrap items-center justify-between gap-2 px-1">
-          <h3 class="font-display text-lg font-semibold tracking-tight">Geladene Vorlagen</h3>
-          <span class="text-xs text-muted-foreground" aria-live="polite">
-            {{ filteredListItems.length }} von {{ rows.length }} geladenen Vorlagen
-          </span>
-        </header>
         <ul
           v-if="filteredListItems.length"
           class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4"
@@ -870,7 +810,7 @@ function handleBulkMenu(key: string) {
             @toggle-archive="openArchiveConfirm([item.row], !item.row.archived_at)"
           />
         </ul>
-        <AsyncState v-if="loading" state="loading" />
+        <AsyncState v-if="loading" state="loading" :variant="filteredListItems.length ? 'inline' : 'cards'" />
         <AsyncState v-else-if="listFailure" :state="listFailure" @retry="load" />
         <AsyncState
           v-else-if="!filteredListItems.length"
@@ -955,7 +895,7 @@ function handleBulkMenu(key: string) {
       @update:open="!$event && !saving && (bulkDialogOpen = false)"
     >
       <div class="grid gap-4 text-sm">
-        <AsyncState v-if="bulkLoading" state="loading" />
+        <AsyncState v-if="bulkLoading" state="loading" variant="rows" :count="3" />
         <template v-else>
           <Alert v-if="bulkNotice" tone="warning">{{ bulkNotice }}</Alert>
           <ul class="grid max-h-60 gap-2 overflow-y-auto">

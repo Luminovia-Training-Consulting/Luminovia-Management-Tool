@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue'
-import { FilePlus2, Plus, Printer } from 'lucide-vue-next'
+import { computed, defineAsyncComponent } from 'vue'
+import { FilePlus2, Plus } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
-import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import FinanceLedgerRow from '~/components/molecules/FinanceLedgerRow.vue'
 import FinanceLedgerToolbar from '~/components/molecules/FinanceLedgerToolbar.vue'
 const FinanceSpending = defineAsyncComponent(() => import('~/components/organisms/FinanceSpending.vue'))
@@ -48,8 +48,13 @@ const {
   pdf,
 } = useFinanceLedger(props)
 
-function printSummary() {
-  window.print()
+const exportOptions = computed<FinanceExportOption[]>(() =>
+  filteredRows.value.length && !busy.value ? ['datev', 'print'] : ['print'],
+)
+
+function onExportSelect(format: FinanceExportOption) {
+  if (format === 'datev') exportDatev()
+  else if (format === 'print') window.print()
 }
 </script>
 <template>
@@ -58,14 +63,7 @@ function printSummary() {
       <h3 class="font-display text-lg font-semibold tracking-tight">
         {{ exportsOnly ? 'Rechnungen exportieren' : 'Rechnungsbuch' }}
       </h3>
-      <div class="flex flex-wrap items-center gap-2 print:hidden">
-        <ExportButton format="csv" :disabled="busy || !filteredRows.length" @click="exportDatev">
-          DATEV CSV
-        </ExportButton>
-        <Button type="button" variant="outline" size="sm" shape="pill" @click="printSummary">
-          <Printer aria-hidden="true" />Drucken
-        </Button>
-      </div>
+      <FinanceExportMenu class="print:hidden" :options="exportOptions" @select="onExportSelect" />
     </div>
     <AsyncState v-if="linked && busy" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="load()" />

@@ -20,6 +20,7 @@ const props = defineProps<{
   categories: ForumContext['categories']
   compose: boolean
   busy: boolean
+  actionTick?: number
 }>()
 
 const editorOpen = ref(props.compose)
@@ -229,6 +230,7 @@ async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
     :context="context"
     :post="post"
     :busy="busy"
+    :action-tick="actionTick"
     @action="$emit('action', $event)"
   />
   <Card

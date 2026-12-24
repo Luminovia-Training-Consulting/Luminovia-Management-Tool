@@ -16,10 +16,13 @@ import {
   type CompanyEmployee,
   type CompanySetup,
 } from '~/lib/company-directory'
+import { z } from 'zod'
 import { deletionAccess } from '~/lib/entity-removal'
-import { freshFields, saveCompanyFields } from '~/lib/company-edits'
+import { companyPayload, freshFields } from '~/lib/company-edits'
 import { deCollator } from '~/lib/format-cache'
 import { readAccounts, type AccountStatusMeta } from '~/lib/people-directory'
+import { invalidateQueryCache } from '~/lib/query-cache'
+import { scopedRpc } from '~/lib/scoped-rpc'
 
 function pager<T>() {
   const rows = shallowRef<T[]>([])
@@ -247,15 +250,26 @@ export function useCompanyDirectory() {
     }
   }
 
+  async function setCompanyArchived(ctx: CompanyContext, company: Company, archived: boolean) {
+    const original = await freshFields(ctx, company)
+    if (ctx.signal.aborted) return
+    const savedId = z.uuid().parse(
+      await scopedRpc(ctx, 'save_organisation', {
+        p_id: company.id,
+        p_payload: companyPayload({ ...original, archived }, false),
+      }),
+    )
+    if (savedId !== company.id) throw new Error('changed')
+    invalidateQueryCache('companies:')
+  }
+
   async function toggleCompanyBlock(company: Company) {
     const ctx = directory.value
     if (!ctx || blocking.value || bulkBusy.value) return
     blocking.value = true
     blockError.value = ''
     try {
-      const original = await freshFields(ctx, company)
-      if (ctx.signal.aborted) return
-      await saveCompanyFields(ctx, { ...original, archived: !company.archived_at }, original, company)
+      await setCompanyArchived(ctx, company, !company.archived_at)
       if (ctx.signal.aborted) return
       notice.value = company.archived_at ? 'Unternehmen entsperrt.' : 'Unternehmen gesperrt.'
       selected.value = undefined
@@ -295,9 +309,8 @@ export function useCompanyDirectory() {
       for (const company of targets) {
         if (ctx.signal.aborted) return
         try {
-          const original = await freshFields(ctx, company)
+          await setCompanyArchived(ctx, company, archive)
           if (ctx.signal.aborted) return
-          await saveCompanyFields(ctx, { ...original, archived: archive }, original, company)
           succeeded++
         } catch {
           failed++
@@ -320,6 +333,12 @@ export function useCompanyDirectory() {
         blocking.value = false
       }
     }
+  }
+
+  function refreshCompanies() {
+    invalidateQueryCache('companies:')
+    companies.clear()
+    return loadCompanies()
   }
 
   watch(
@@ -381,7 +400,6 @@ export function useCompanyDirectory() {
       cleanup(() => controller.abort())
       detail.value = { ...directory.value, signal: controller.signal }
       loadContacts()
-      loadMembers()
     },
     { flush: 'sync' },
   )
@@ -463,6 +481,7 @@ export function useCompanyDirectory() {
     refreshMembers,
     removeMemberLocal,
     loadCompanies,
+    refreshCompanies,
     loadContacts,
     loadMembers,
     loadMemberMeta,

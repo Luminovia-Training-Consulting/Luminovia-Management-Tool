@@ -16,7 +16,9 @@ pub(crate) struct List {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_unacknowledged: bool,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_id: Option<String>,
     #[serde(default = "twenty")]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
@@ -33,7 +35,9 @@ pub(crate) struct AdminList {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_state: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_id: Option<String>,
     #[serde(default = "twenty")]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]

@@ -30,7 +30,7 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
       })
     if (path === 'installation_capabilities')
       return route.fulfill({ json: { edition: 'internal', lms_available: true } })
-    if (path === 'academy_public_branding' || path === 'academy_public_logo')
+    if (path === 'academy_public_branding' || path === 'academy_public_logo' || path === 'profile_avatar')
       return route.fulfill({ json: null })
     if (path === 'get_my_calendar_color_preferences')
       return route.fulfill({

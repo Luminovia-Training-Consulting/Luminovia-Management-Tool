@@ -43,7 +43,7 @@ defineEmits<{
         @review="$emit('review', item.row)"
       />
     </ul>
-    <AsyncState v-if="loading" state="loading" />
+    <AsyncState v-if="loading" state="loading" :variant="items.length ? 'inline' : 'cards'" />
     <AsyncState v-else-if="listFailure" :state="listFailure" @retry="$emit('load')" />
     <AsyncState v-else-if="!items.length" state="empty" message="Keine passenden Vorlagen geladen." />
     <InfiniteSentinel v-if="more && !loading && !listFailure" @visible="$emit('load')" />

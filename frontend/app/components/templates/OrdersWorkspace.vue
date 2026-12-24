@@ -7,10 +7,12 @@ import {
   Download,
   Pencil,
   RefreshCw,
+  Trash2,
   UserPlus,
   X,
 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { useRoute } from '#app'
 import { RouterLink, useRouter } from 'vue-router'
 import { z } from 'zod'
 const InternalCoursePricesCard = defineAsyncComponent(
@@ -24,6 +26,9 @@ const AssignmentCompensation = defineAsyncComponent(
 )
 const JobDirectEditDialog = defineAsyncComponent(
   () => import('~/components/templates/JobDirectEditDialog.vue'),
+)
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
 const JobLinks = defineAsyncComponent(() => import('~/components/templates/JobLinks.vue'))
 const JobSickDay = defineAsyncComponent(() => import('~/components/templates/JobSickDay.vue'))
@@ -50,6 +55,7 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
+import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import { calendarFile } from '../../../shared/calendar/ical'
 import {
   jobCustomer,
@@ -89,6 +95,7 @@ const respondStatusLabels: Record<string, string> = {
 
 const { capabilities } = useInstallation()
 const client = usePortal()
+const route = useRoute()
 const { session, permissions } = usePortalAuth()
 const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const sickDayNotice = ref('')
@@ -97,6 +104,9 @@ const substitutionsOpen = ref(false)
 const substitutions = shallowRef<JobSubstitution[]>([])
 const substitutionsState = ref<JobError | 'loading'>()
 const substitutionsLoaded = ref(false)
+const pendingSubstitutionsCount = computed(
+  () => substitutions.value.filter((item) => item.status === 'pending' && item.can_accept).length,
+)
 const substitutionActingId = ref('')
 const substitutionNotice = ref('')
 const substitutionError = ref('')
@@ -107,6 +117,7 @@ const substitutionRequestKeys = new Map<string, string>()
 let substitutionsController: AbortController | undefined
 let substitutionActionController: AbortController | undefined
 let candidateController: AbortController | undefined
+let deletionAccessController: AbortController | undefined
 let csvController: AbortController | undefined
 let icsController: AbortController | undefined
 
@@ -128,6 +139,7 @@ onScopeDispose(() => {
   substitutionsController?.abort()
   substitutionActionController?.abort()
   candidateController?.abort()
+  deletionAccessController?.abort()
   csvController?.abort()
   icsController?.abort()
   if (proposeSearchTimer) clearTimeout(proposeSearchTimer)
@@ -172,10 +184,23 @@ async function loadSubstitutions() {
   }
 }
 
+const deletionScopeController = new AbortController()
+onScopeDispose(() => deletionScopeController.abort())
 const directEditTarget = shallowRef<{ id: string; title: string }>()
+const deleteTarget = shallowRef<{ id: string; title: string }>()
+const hasJobDeleteAccess = ref(false)
+const deletionCtx = computed<DeletionContext | undefined>(() => {
+  const activeSession = session.value
+  if (!client || !activeSession) return undefined
+  return { client, session: activeSession, signal: deletionScopeController.signal }
+})
 function openDirectEdit(id: string, title?: string) {
   if (!canManageJobs.value) return
   directEditTarget.value = { id, title: title ?? '' }
+}
+function openDeleteOrder(id: string, title?: string) {
+  if (!canManageJobs.value || !hasJobDeleteAccess.value) return
+  deleteTarget.value = { id, title: title ?? '' }
 }
 function onDirectEditSaved() {
   directEditTarget.value = undefined
@@ -183,7 +208,15 @@ function onDirectEditSaved() {
   refresh.value++
   retry.value++
 }
+function onOrderDeleted() {
+  deleteTarget.value = undefined
+  choose()
+  invalidateDomainCache('orders:', 'agenda', 'dashboard', 'cq:', 'course-')
+  refresh.value++
+  retry.value++
+}
 
+const defaultedManagerView = ref(false)
 watch(
   () => session.value?.user.id,
   (userId, previousUserId) => {
@@ -191,6 +224,7 @@ watch(
     substitutionsController?.abort()
     substitutionActionController?.abort()
     candidateController?.abort()
+    deletionAccessController?.abort()
     csvController?.abort()
     icsController?.abort()
     csvNotice.value = ''
@@ -203,9 +237,11 @@ watch(
     acceptTarget.value = undefined
     proposeOpen.value = false
     directEditTarget.value = undefined
-    if (previousUserId !== undefined && substitutionsOpen.value) void loadSubstitutions()
+    deleteTarget.value = undefined
+    defaultedManagerView.value = false
+    if (userId) void loadSubstitutions()
   },
-  { flush: 'sync' },
+  { immediate: true, flush: 'sync' },
 )
 
 watch(substitutionsOpen, (open) => {
@@ -261,6 +297,36 @@ const {
   withdraw,
   download,
 } = useOrdersWorkspace()
+
+watch(
+  [canManageJobs, currentUserId],
+  ([manages, uid]) => {
+    if (manages && uid && !defaultedManagerView.value && !route.query.job) {
+      defaultedManagerView.value = true
+      setOrderView('all')
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  [currentUserId, canManageJobs, () => capabilities.value?.edition === 'internal'],
+  async ([uid, manages, isInternal]) => {
+    deletionAccessController?.abort()
+    hasJobDeleteAccess.value = false
+    const activeSession = session.value
+    if (!uid || !manages || !isInternal || !client || !activeSession) return
+    const controller = new AbortController()
+    deletionAccessController = controller
+    try {
+      const access = await deletionAccess({ client, session: activeSession, signal: controller.signal })
+      if (!controller.signal.aborted) hasJobDeleteAccess.value = access.kinds.includes('job')
+    } catch {
+      if (!controller.signal.aborted) hasJobDeleteAccess.value = false
+    }
+  },
+  { immediate: true },
+)
 
 const sortBy = ref<'default' | 'title-asc' | 'title-desc' | 'lecturer'>('default')
 const selectMode = ref(false)
@@ -772,7 +838,15 @@ async function submitProposal() {
         v-if="currentUserId && permissions.includes('finance.manage')"
         @saved="(count) => (pricesNotice = `${count} Kundenpreise wurden gespeichert.`)"
       />
-      <Disclosure v-model:open="substitutionsOpen" label="Vertretungen" class="rounded-2xl">
+      <Disclosure v-model:open="substitutionsOpen" class="rounded-2xl">
+        <template #summary>
+          <span class="flex items-center gap-2">
+            <span>Vertretungen</span>
+            <Badge v-if="pendingSubstitutionsCount > 0" variant="warning" class="tabular-nums">
+              {{ pendingSubstitutionsCount }} offen
+            </Badge>
+          </span>
+        </template>
         <JobSubstitutionsCard
           v-if="substitutionsOpen"
           :items="substitutions"
@@ -959,6 +1033,29 @@ async function submitProposal() {
               </span>
               <ChevronRight aria-hidden="true" class="shrink-0" />
             </Button>
+            <div v-if="canManageJobs" class="flex shrink-0 items-center gap-1 pe-2">
+              <Button
+                variant="ghost"
+                size="icon"
+                shape="pill"
+                class="size-8"
+                :aria-label="`${order.title} bearbeiten`"
+                @click.stop="openDirectEdit(order.id, order.title)"
+              >
+                <Pencil class="size-3.5" aria-hidden="true" />
+              </Button>
+              <Button
+                v-if="hasJobDeleteAccess"
+                variant="ghost"
+                size="icon"
+                shape="pill"
+                class="size-8 text-danger hover:bg-danger/10 hover:text-danger"
+                :aria-label="`${order.title} löschen`"
+                @click.stop="openDeleteOrder(order.id, order.title)"
+              >
+                <Trash2 class="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
           </li>
         </ul>
         <div
@@ -1141,6 +1238,20 @@ async function submitProposal() {
         }
       "
       @saved="onDirectEditSaved"
+    />
+    <PermanentDeletionDialog
+      v-if="canManageJobs && hasJobDeleteAccess && deleteTarget && deletionCtx"
+      :open="true"
+      :ctx="deletionCtx"
+      kind="job"
+      :target-id="deleteTarget.id"
+      :target-label="deleteTarget.title || 'Auftrag'"
+      @update:open="
+        (open) => {
+          if (!open) deleteTarget = undefined
+        }
+      "
+      @deleted="onOrderDeleted"
     />
 
     <Dialog

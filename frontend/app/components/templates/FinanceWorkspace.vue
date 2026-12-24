@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { Printer, ReceiptText } from 'lucide-vue-next'
+import { ReceiptText } from 'lucide-vue-next'
 import { z } from 'zod'
-import ExportButton from '~/components/atoms/ExportButton.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
+import ActiveFilterChips, { type ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import FinanceWorkspaceHeader from '~/components/molecules/FinanceWorkspaceHeader.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Sheet from '~/components/ui/Sheet.vue'
+import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 const FinanceEarnings = defineAsyncComponent(() => import('~/components/organisms/FinanceEarnings.vue'))
 const FinanceSettlementJournalCard = defineAsyncComponent(
   () => import('~/components/organisms/FinanceSettlementJournalCard.vue'),
@@ -23,18 +25,29 @@ const FinanceReviews = defineAsyncComponent(() => import('~/components/templates
 const FinanceSeries = defineAsyncComponent(() => import('~/components/templates/FinanceSeries.vue'))
 const FinanceTimesheets = defineAsyncComponent(() => import('~/components/templates/FinanceTimesheets.vue'))
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { useFinanceWorkspace } from '~/composables/useFinanceWorkspace'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { saveBlob } from '~/lib/document-download'
-import { financeCurrencies, financeError, money, type FinanceError, type FinanceInvoice } from '~/lib/finance'
-import { paymentRequest, recordPayment, requestKey, reviewInvoice, saveLabels } from '~/lib/finance-actions'
+import {
+  financeCurrencies,
+  financeError,
+  financeStatuses,
+  money,
+  type FinanceError,
+  type FinanceInvoice,
+} from '~/lib/finance'
+import { recordPaymentsBatch, requestKey, reviewInvoicesBatch, saveLabelsBatch } from '~/lib/finance-actions'
+import { computeOverdueAgingAndDso, computeUnbilledBacklog } from '~/lib/finance-analytics-metrics'
 import { downloadDatevCsv } from '~/lib/finance-csv'
 import { journalDownload, readJournal } from '~/lib/finance-journal'
 import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
 import { sessionRequest } from '~/lib/order-request'
+import { invalidateDomainCache, scopedCacheKey, swrRead } from '~/lib/query-cache'
 import { scopedRpc, type ScopedRpc } from '~/lib/scoped-rpc'
 import {
   filterSettlementJournal,
@@ -126,11 +139,10 @@ let bulkController: AbortController | undefined
 const bulkBusy = ref(false)
 const bulkMessage = ref('')
 const bulkError = ref('')
-const expensesExpanded = ref(false)
-const reviewsExpanded = ref(false)
 
 const todayIso = new Date().toISOString().slice(0, 10)
-const activeTab = ref<'overview' | 'timesheets' | 'journal'>('overview')
+type FinanceTabId = 'overview' | 'expenses' | 'reviews' | 'timesheets' | 'journal'
+const activeTab = ref<FinanceTabId>(reviewRequest.value !== undefined ? 'reviews' : 'overview')
 const journalFrom = ref(todayIso.slice(0, 8) + '01')
 const journalTo = ref(todayIso)
 const journalSearch = ref('')
@@ -139,6 +151,7 @@ const journalLoading = ref(false)
 const journalError = ref<FinanceError>()
 let journalController: AbortController | undefined
 
+const canAccessSubModules = computed(() => mode.value === 'staff' || canSubmit.value)
 const canViewSettlementJournal = computed(
   () =>
     mode.value === 'staff' &&
@@ -148,7 +161,94 @@ const journalPeriodValid = computed(
   () => settlementJournalPeriodSchema.safeParse({ p_from: journalFrom.value, p_to: journalTo.value }).success,
 )
 
-async function loadJournal() {
+const workspaceTabs = computed<TabItem[]>(() => {
+  const list: TabItem[] = [{ value: 'overview', label: 'Übersicht & Rechnungen' }]
+  if (canAccessSubModules.value) {
+    list.push({ value: 'expenses', label: 'Auslagen' })
+    list.push({
+      value: 'reviews',
+      label: mode.value === 'staff' ? 'Offene Prüfungen' : 'Meine Klärungen',
+    })
+  } else if (reviewRequest.value !== undefined) {
+    list.push({ value: 'reviews', label: 'Offene Prüfungen' })
+  }
+  list.push({ value: 'timesheets', label: 'Stundennachweise' })
+  if (canViewSettlementJournal.value) {
+    list.push({ value: 'journal', label: 'Abrechnungsjournal' })
+  }
+  return list
+})
+
+const agingSummaries = computed(() => computeOverdueAgingAndDso(invoices.value, todayIso, 90))
+const unbilledBacklog = computed(() => computeUnbilledBacklog(earnings.value))
+
+const drilldownMonth = ref('')
+const drilldownChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = []
+  if (drilldownMonth.value) chips.push({ key: 'month', label: `Fokus: ${drilldownMonth.value}` })
+  if (fields.status) {
+    const label =
+      fields.status in financeStatuses
+        ? financeStatuses[fields.status as keyof typeof financeStatuses]
+        : fields.status
+    chips.push({ key: 'status', label: `Status: ${label}` })
+  }
+  if (fields.currency) chips.push({ key: 'currency', label: `Währung: ${fields.currency}` })
+  return chips
+})
+
+function onOverviewSelectMonth(month: string, currency: FinanceInvoice['currency']) {
+  drilldownMonth.value = month
+  fields.currency = currency
+  void loadHistory()
+}
+
+function onOverviewSelectStatus(status: '' | 'paid' | 'approved', currency: FinanceInvoice['currency']) {
+  fields.status = status
+  fields.currency = currency
+  void loadHistory()
+}
+
+function removeDrilldownChip(key: string) {
+  if (key === 'month') drilldownMonth.value = ''
+  if (key === 'status') fields.status = ''
+  if (key === 'currency') fields.currency = ''
+  void loadHistory()
+}
+
+function resetDrilldown() {
+  drilldownMonth.value = ''
+  fields.status = ''
+  fields.currency = ''
+  void loadHistory()
+}
+
+const topExportOptions = computed<FinanceExportOption[]>(() =>
+  invoices.value.length ? ['datev', 'print'] : ['print'],
+)
+
+function onTopExportSelect(format: FinanceExportOption) {
+  if (format === 'datev') exportInvoicesDatev()
+  else if (format === 'print') printSummary()
+}
+
+function onTabChange(next: string | undefined) {
+  if (!next) return
+  if (
+    next === 'overview' ||
+    next === 'expenses' ||
+    next === 'reviews' ||
+    next === 'timesheets' ||
+    next === 'journal'
+  ) {
+    activeTab.value = next
+    if (next === 'journal' && !journalReport.value && !journalLoading.value) {
+      void loadJournal()
+    }
+  }
+}
+
+async function loadJournal(force = false) {
   if (!portal || !session.value || !canViewSettlementJournal.value) {
     journalError.value = 'denied'
     return
@@ -163,15 +263,33 @@ async function loadJournal() {
   journalController = controller
   journalLoading.value = true
   journalError.value = undefined
+  const userId = session.value.user.id
+  const activeSession = session.value
+  const activePerms = permissions.value
   try {
-    const ctx = {
-      client: portal,
-      session: session.value,
-      permissions: permissions.value,
-      signal: controller.signal,
+    const loader = () => {
+      const ctx = {
+        client: portal,
+        session: activeSession,
+        permissions: activePerms,
+        signal: controller.signal,
+      }
+      const rpc: ScopedRpc = (method, ...args) => scopedRpc(ctx, method, ...args)
+      return readJournal(rpc, parsed.data)
     }
-    const rpc: ScopedRpc = (method, ...args) => scopedRpc(ctx, method, ...args)
-    const report = await readJournal(rpc, parsed.data)
+    const cacheKey = scopedCacheKey(userId, `finance:journal:${parsed.data.p_from}:${parsed.data.p_to}`)
+    if (force) invalidateDomainCache('finance:journal:')
+    const report = force
+      ? await loader()
+      : await swrRead(
+          cacheKey,
+          60_000,
+          loader,
+          (fresh) => {
+            if (!controller.signal.aborted) journalReport.value = fresh
+          },
+          controller.signal,
+        )
     if (controller.signal.aborted) return
     journalReport.value = report
   } catch (error) {
@@ -179,36 +297,6 @@ async function loadJournal() {
   } finally {
     if (!controller.signal.aborted) journalLoading.value = false
   }
-}
-
-const tablistRef = ref<HTMLElement>()
-type FinanceTabId = 'overview' | 'timesheets' | 'journal'
-const tabOrder = computed<FinanceTabId[]>(() =>
-  canViewSettlementJournal.value ? ['overview', 'timesheets', 'journal'] : ['overview', 'timesheets'],
-)
-
-function selectTab(next: FinanceTabId, focus = false) {
-  activeTab.value = next
-  if (next === 'journal' && !journalReport.value && !journalLoading.value) {
-    void loadJournal()
-  }
-  if (focus) {
-    tablistRef.value?.querySelector<HTMLElement>(`#finance-tab-${next}`)?.focus()
-  }
-}
-
-function onTabKeydown(event: KeyboardEvent) {
-  const order = tabOrder.value
-  const index = order.indexOf(activeTab.value)
-  if (index < 0) return
-  let nextIndex = index
-  if (event.key === 'ArrowRight') nextIndex = (index + 1) % order.length
-  else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + order.length) % order.length
-  else if (event.key === 'Home') nextIndex = 0
-  else if (event.key === 'End') nextIndex = order.length - 1
-  else return
-  event.preventDefault()
-  selectTab(order[nextIndex]!, true)
 }
 
 function exportInvoicesDatev() {
@@ -251,18 +339,8 @@ async function handleBulkInvoiceReview(
     permissions: permissions.value,
     signal: ctrl.signal,
   }
-  let okCount = 0
-  const failedNumbers: string[] = []
   try {
-    for (const invoice of targets) {
-      if (ctrl.signal.aborted) return
-      try {
-        await reviewInvoice(ctx, invoice, nextStatus, note)
-        okCount++
-      } catch {
-        failedNumbers.push(invoice.number)
-      }
-    }
+    const { okCount, failedNumbers } = await reviewInvoicesBatch(ctx, targets, nextStatus, note, 4)
     if (ctrl.signal.aborted) return
     if (okCount > 0) {
       bulkMessage.value =
@@ -271,6 +349,7 @@ async function handleBulkInvoiceReview(
           : nextStatus === 'cancelled'
             ? `${okCount} Rechnung(en) storniert.`
             : `${okCount} Rechnung(en) abgelehnt.`
+      invalidateDomainCache('finance:')
     }
     if (failedNumbers.length) {
       bulkError.value = `Nicht aktualisiert: ${failedNumbers.join(', ')}.`
@@ -298,20 +377,13 @@ async function handleBulkInvoiceLabels(targets: FinanceInvoice[], labelsText: st
     permissions: permissions.value,
     signal: ctrl.signal,
   }
-  let okCount = 0
-  const failedNumbers: string[] = []
   try {
-    for (const invoice of targets) {
-      if (ctrl.signal.aborted) return
-      try {
-        await saveLabels(ctx, mode.value, invoice, labelsText)
-        okCount++
-      } catch {
-        failedNumbers.push(invoice.number)
-      }
-    }
+    const { okCount, failedNumbers } = await saveLabelsBatch(ctx, mode.value, targets, labelsText, 4)
     if (ctrl.signal.aborted) return
-    if (okCount > 0) bulkMessage.value = `Schlagwörter für ${okCount} Rechnung(en) gespeichert.`
+    if (okCount > 0) {
+      bulkMessage.value = `Schlagwörter für ${okCount} Rechnung(en) gespeichert.`
+      invalidateDomainCache('finance:')
+    }
     if (failedNumbers.length) bulkError.value = `Nicht aktualisiert: ${failedNumbers.join(', ')}.`
     await refresh(mode.value)
   } finally {
@@ -336,25 +408,25 @@ async function handleBulkInvoicePay(targets: FinanceInvoice[], paidAt: string, r
     permissions: permissions.value,
     signal: ctrl.signal,
   }
-  let okCount = 0
-  const failedNumbers: string[] = []
   try {
-    for (const invoice of targets) {
-      if (ctrl.signal.aborted) return
-      const openCents =
-        accountingCents(invoice.total_amount.toFixed(2)) - accountingCents(invoice.paid_amount.toFixed(2))
-      if (openCents <= 0n) continue
-      const amount = accountingAmount(openCents)
-      try {
-        const attempt = requestKey(paymentRequest(invoice, amount, paidAt, reference), undefined)
-        await recordPayment(ctx, invoice, amount, paidAt, reference, attempt)
-        okCount++
-      } catch {
-        failedNumbers.push(invoice.number)
-      }
-    }
+    const { okCount, failedNumbers } = await recordPaymentsBatch(
+      ctx,
+      targets,
+      paidAt,
+      reference,
+      (invoice) => {
+        const openCents =
+          accountingCents(invoice.total_amount.toFixed(2)) - accountingCents(invoice.paid_amount.toFixed(2))
+        return openCents > 0n ? accountingAmount(openCents) : null
+      },
+      (args) => requestKey(args, undefined),
+      4,
+    )
     if (ctrl.signal.aborted) return
-    if (okCount > 0) bulkMessage.value = `${okCount} Rechnung(en) als bezahlt markiert.`
+    if (okCount > 0) {
+      bulkMessage.value = `${okCount} Rechnung(en) als bezahlt markiert.`
+      invalidateDomainCache('finance:')
+    }
     if (failedNumbers.length) bulkError.value = `Zahlung nicht erfasst: ${failedNumbers.join(', ')}.`
     await refresh(mode.value)
   } finally {
@@ -450,16 +522,32 @@ async function loadSummary() {
   summaryController = controller
   summaryLoading.value = true
   summaryError.value = undefined
+  const activeSession = session.value
   try {
-    const data = await sessionRequest(
-      portal,
-      session.value,
-      'dashboard_financial_summary',
-      {},
+    const cacheKey = scopedCacheKey(activeSession.user.id, 'finance:dashboard_financial_summary')
+    const parsed = await swrRead(
+      cacheKey,
+      60_000,
+      async () => {
+        const data = await sessionRequest(
+          portal,
+          activeSession,
+          'dashboard_financial_summary',
+          {},
+          controller.signal,
+        )
+        return summarySchema.parse(data)
+      },
+      (fresh) => {
+        if (!controller.signal.aborted) {
+          summaryRows.value = fresh
+          summaryLoaded.value = true
+        }
+      },
       controller.signal,
     )
     if (controller.signal.aborted) return
-    summaryRows.value = summarySchema.parse(data)
+    summaryRows.value = parsed
     summaryLoaded.value = true
   } catch (error) {
     if (!controller.signal.aborted) summaryError.value = financeError(error)
@@ -490,6 +578,14 @@ watch(
   { immediate: true },
 )
 
+watch(
+  reviewRequest,
+  (val) => {
+    if (val !== undefined) activeTab.value = 'reviews'
+  },
+  { immediate: true },
+)
+
 watch([mode, () => session.value?.user.id, canViewSettlementJournal], ([nextMode], [prevMode]) => {
   if (nextMode !== prevMode) {
     summaryController?.abort()
@@ -505,7 +601,8 @@ watch([mode, () => session.value?.user.id, canViewSettlementJournal], ([nextMode
   journalReport.value = undefined
   journalError.value = undefined
   journalSearch.value = ''
-  activeTab.value = 'overview'
+  drilldownMonth.value = ''
+  activeTab.value = reviewRequest.value !== undefined ? 'reviews' : 'overview'
 })
 onScopeDispose(() => {
   summaryController?.abort()
@@ -550,7 +647,7 @@ onScopeDispose(() => {
       @close="closePanel"
       @saved="receipt"
     />
-    <PanelDrawer
+    <Sheet
       :open="!!reconciling"
       title="Auftrag abrechnen und abgleichen"
       :description="reconciling?.title"
@@ -562,213 +659,219 @@ onScopeDispose(() => {
         :failure="reconciliationError"
         @retry="reconciling && openReconciliation(reconciling)"
       />
-    </PanelDrawer>
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div
-        ref="tablistRef"
-        class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-hairline bg-surface-muted/80 p-1.5"
-        role="tablist"
-        aria-label="Finanzansicht"
-        @keydown="onTabKeydown"
-      >
+    </Sheet>
+    <div class="flex flex-wrap items-center justify-between gap-2 print:hidden">
+      <div class="flex flex-wrap items-center gap-2">
         <Button
-          id="finance-tab-overview"
-          type="button"
-          role="tab"
-          size="sm"
+          v-if="mode === 'personal'"
+          variant="tinted"
           shape="pill"
-          :tabindex="activeTab === 'overview' ? 0 : -1"
-          :variant="activeTab === 'overview' ? 'default' : 'ghost'"
-          :aria-selected="activeTab === 'overview'"
-          aria-controls="finance-panel-overview"
-          @click="selectTab('overview')"
-        >
-          Übersicht & Rechnungen
-        </Button>
-        <Button
-          id="finance-tab-timesheets"
-          type="button"
-          role="tab"
           size="sm"
-          shape="pill"
-          :tabindex="activeTab === 'timesheets' ? 0 : -1"
-          :variant="activeTab === 'timesheets' ? 'default' : 'ghost'"
-          :aria-selected="activeTab === 'timesheets'"
-          aria-controls="finance-panel-timesheets"
-          @click="selectTab('timesheets')"
+          @click="series = 'personal'"
         >
-          Stundennachweise
-        </Button>
-        <Button
-          v-if="canViewSettlementJournal"
-          id="finance-tab-journal"
-          type="button"
-          role="tab"
-          size="sm"
-          shape="pill"
-          :tabindex="activeTab === 'journal' ? 0 : -1"
-          :variant="activeTab === 'journal' ? 'default' : 'ghost'"
-          :aria-selected="activeTab === 'journal'"
-          aria-controls="finance-panel-journal"
-          @click="selectTab('journal')"
-        >
-          Abrechnungsjournal
+          <ReceiptText aria-hidden="true" />Teil- und Schlussrechnungen
         </Button>
       </div>
-      <div class="flex flex-wrap items-center gap-2 print:hidden">
-        <ExportButton format="csv" :disabled="!invoices.length" @click="exportInvoicesDatev">
-          DATEV CSV
-        </ExportButton>
-        <Button type="button" variant="outline" size="sm" shape="pill" @click="printSummary">
-          <Printer aria-hidden="true" />Drucken
-        </Button>
-      </div>
+      <FinanceExportMenu :options="topExportOptions" @select="onTopExportSelect" />
     </div>
-    <div
-      v-if="activeTab === 'overview'"
-      id="finance-panel-overview"
-      role="tabpanel"
-      aria-labelledby="finance-tab-overview"
-      class="space-y-5"
+    <Tabs
+      :model-value="activeTab"
+      :items="workspaceTabs"
+      label="Finanzansicht"
+      content-class="space-y-5 pt-1"
+      @update:model-value="onTabChange"
     >
-      <FinanceTotals :overview="overview" />
-      <Disclosure
-        label="Finanzkennzahlen auf einen Blick"
-        trigger-class="text-sm font-semibold"
-        content-class="grid gap-3 pt-3"
-        @toggle="onSummaryToggle"
-      >
-        <AsyncState v-if="summaryLoading" state="loading" />
-        <AsyncState v-else-if="summaryError" :state="summaryError" @retry="loadSummary" />
-        <AsyncState
-          v-else-if="summaryLoaded && !visibleSummaryRows.length"
-          state="empty"
-          message="Keine Finanzkennzahlen verfügbar."
-        />
-        <div v-else-if="visibleSummaryRows.length" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <FinanceKpi
-            v-for="(row, index) in visibleSummaryRows"
-            :key="row.kind + '-' + (row.organisation_id ?? 'all') + '-' + row.currency + '-' + index"
-            :tone="row.kind === 'platform' ? 'lilac' : row.kind === 'client' ? 'blue' : 'mint'"
-            :label="
-              row.kind === 'platform'
-                ? `Plattformmarge · ${row.currency}`
-                : row.kind === 'client'
-                  ? `${row.organisation_name || 'Unternehmen'} · ${row.currency}`
-                  : `Honorarsumme · ${row.currency}`
-            "
-            :value="money(row.amount, row.currency)"
-            :hint="
-              row.accepted_gross !== null
-                ? `Bestätigter Umsatz: ${money(row.accepted_gross, row.currency)}`
-                : undefined
-            "
+      <template #overview>
+        <template v-if="activeTab === 'overview'">
+          <FinanceTotals
+            :overview="overview"
+            @select-month="onOverviewSelectMonth"
+            @select-status="onOverviewSelectStatus"
           />
-        </div>
-      </Disclosure>
-      <section
-        v-if="mode === 'personal' || mode === 'staff' || canSubmit"
-        aria-label="Weitere Finanzaktionen"
-        class="grid gap-3 rounded-2xl border border-hairline bg-surface-muted/40 p-4"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-            Weitere Aktionen &amp; Nachweise
-          </h3>
-          <Button
-            v-if="mode === 'personal'"
-            variant="tinted"
-            shape="pill"
-            size="sm"
-            @click="series = 'personal'"
-            ><ReceiptText aria-hidden="true" />Teil- und Schlussrechnungen</Button
+          <ActiveFilterChips
+            :chips="drilldownChips"
+            aria-label="Aktive Rechnungsfilter"
+            @remove="removeDrilldownChip"
+            @reset="resetDrilldown"
+          />
+          <div v-if="agingSummaries.length || unbilledBacklog.length" class="grid gap-4 lg:grid-cols-2">
+            <Card v-if="agingSummaries.length" accent="peach" class="space-y-3 rounded-2xl p-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="font-display text-sm font-semibold tracking-tight">
+                  Fälligkeiten &amp; DSO (geladene Rechnungen)
+                </h3>
+                <Badge v-if="agingSummaries[0]?.dsoDays !== null" variant="neutral" class="tabular-nums">
+                  DSO {{ agingSummaries[0]!.dsoDays }} Tage
+                </Badge>
+              </div>
+              <div v-for="aging in agingSummaries" :key="aging.currency" class="space-y-2 text-sm">
+                <p class="text-xs font-medium text-muted-foreground tabular-nums">
+                  {{ aging.currency }} · Offen {{ money(aging.openTotal, aging.currency) }} ({{
+                    aging.openCount
+                  }})
+                  <template v-if="aging.overdueCount > 0">
+                    · Überfällig {{ money(aging.overdueTotal, aging.currency) }} ({{ aging.overdueCount }})
+                  </template>
+                  <template v-if="aging.dsoDays !== null"> · DSO {{ aging.dsoDays }} T.</template>
+                </p>
+                <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+                  <div
+                    v-for="bucket in aging.buckets"
+                    :key="bucket.key"
+                    class="rounded-xl border border-hairline bg-surface-muted/40 px-2.5 py-2 tabular-nums"
+                  >
+                    <p class="text-[0.7rem] text-muted-foreground">{{ bucket.label }}</p>
+                    <strong class="block text-xs font-semibold">{{
+                      money(bucket.amount, aging.currency)
+                    }}</strong>
+                    <span class="text-[0.7rem] text-muted-foreground">{{ bucket.count }} Stk.</span>
+                  </div>
+                </div>
+              </div>
+            </Card>
+            <Card v-if="unbilledBacklog.length" accent="lilac" class="space-y-3 rounded-2xl p-4">
+              <h3 class="font-display text-sm font-semibold tracking-tight">
+                Noch nicht abgerechnete Honorare (Backlog)
+              </h3>
+              <div
+                v-for="backlog in unbilledBacklog"
+                :key="backlog.currency"
+                class="grid gap-2 sm:grid-cols-3"
+              >
+                <FinanceKpi
+                  :label="`Abrechenbar · ${backlog.currency}`"
+                  :value="money(backlog.readyToBill, backlog.currency)"
+                  :hint="`${backlog.readyCount} Einsatz/Einsätze`"
+                  tone="mint"
+                />
+                <FinanceKpi
+                  :label="`In Prüfung · ${backlog.currency}`"
+                  :value="money(backlog.inReview, backlog.currency)"
+                  :hint="`${backlog.inReviewCount} Einsatz/Einsätze`"
+                  tone="yellow"
+                />
+                <FinanceKpi
+                  :label="`Erwartet · ${backlog.currency}`"
+                  :value="money(backlog.expected, backlog.currency)"
+                  :hint="`${backlog.expectedCount} Einsatz/Einsätze`"
+                  tone="blue"
+                />
+              </div>
+            </Card>
+          </div>
+          <Disclosure
+            label="Finanzkennzahlen auf einen Blick"
+            trigger-class="text-sm font-semibold"
+            content-class="grid gap-3 pt-3"
+            @toggle="onSummaryToggle"
           >
-        </div>
-        <div :class="['grid gap-3', expensesExpanded || reviewsExpanded ? 'grid-cols-1' : 'md:grid-cols-2']">
-          <FinanceExpenses
-            v-if="mode === 'staff' || canSubmit"
-            :key="mode"
-            :mode="mode"
-            @expanded="expensesExpanded = $event"
+            <AsyncState v-if="summaryLoading" state="loading" variant="grid" :count="3" />
+            <AsyncState v-else-if="summaryError" :state="summaryError" @retry="loadSummary" />
+            <AsyncState
+              v-else-if="summaryLoaded && !visibleSummaryRows.length"
+              state="empty"
+              message="Keine Finanzkennzahlen verfügbar."
+            />
+            <div v-else-if="visibleSummaryRows.length" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <FinanceKpi
+                v-for="(row, index) in visibleSummaryRows"
+                :key="row.kind + '-' + (row.organisation_id ?? 'all') + '-' + row.currency + '-' + index"
+                :tone="row.kind === 'platform' ? 'lilac' : row.kind === 'client' ? 'blue' : 'mint'"
+                :label="
+                  row.kind === 'platform'
+                    ? `Plattformmarge · ${row.currency}`
+                    : row.kind === 'client'
+                      ? `${row.organisation_name || 'Unternehmen'} · ${row.currency}`
+                      : `Honorarsumme · ${row.currency}`
+                "
+                :value="money(row.amount, row.currency)"
+                :hint="
+                  row.accepted_gross !== null
+                    ? `Bestätigter Umsatz: ${money(row.accepted_gross, row.currency)}`
+                    : undefined
+                "
+              />
+            </div>
+          </Disclosure>
+          <Alert v-if="confirmationBusy" tone="info">Auftragsbestätigung wird geladen …</Alert>
+          <Alert v-if="confirmationError" tone="destructive">{{ confirmationError }}</Alert>
+          <FinanceEarnings
+            v-if="earningsOpen || earningsLoading"
+            :rows="earnings"
+            :loading="earningsLoading"
+            :failure="earningsError"
+            :staff="mode === 'staff'"
+            :linked="hasClaim"
+            @retry="loadEarnings()"
+            @reconcile="openReconciliation"
+            @series="series = $event"
+            @clear="clearClaim"
           />
-          <FinanceReviews
-            v-if="mode === 'staff' || canSubmit"
-            :mode="mode"
-            :linked="reviewRequest"
-            @clear="switchMode(mode)"
-            @expanded="reviewsExpanded = $event"
+          <FinanceInvoiceList
+            v-model:search="fields.search"
+            v-model:status="fields.status"
+            v-model:currency="fields.currency"
+            :linked="linked !== undefined"
+            :loading="loading"
+            :invoices="invoices"
+            :cursor="cursor"
+            :selected-invoice="selectedInvoice"
+            :payments="payments"
+            :payment-error="paymentError"
+            :payment-loading="paymentLoading"
+            :reversing="reversing"
+            :reverse-error="reverseError"
+            :staff="mode === 'staff'"
+            :bulk-busy="bulkBusy"
+            :bulk-message="bulkMessage"
+            :bulk-error="bulkError"
+            @filter="loadHistory()"
+            @show-all="switchMode(mode)"
+            @reverse="reverse"
+            @inspect="panel = $event"
+            @payments="showPayments($event)"
+            @retry-payments="showPayments($event, true)"
+            @load-more="loadHistory(true)"
+            @bulk-review="handleBulkInvoiceReview"
+            @bulk-pay="handleBulkInvoicePay"
+            @bulk-labels="handleBulkInvoiceLabels"
           />
-        </div>
-      </section>
-      <Alert v-if="confirmationBusy" tone="info">Auftragsbestätigung wird geladen …</Alert>
-      <Alert v-if="confirmationError" tone="destructive">{{ confirmationError }}</Alert>
-      <FinanceEarnings
-        v-if="earningsOpen || earningsLoading"
-        :rows="earnings"
-        :loading="earningsLoading"
-        :failure="earningsError"
-        :staff="mode === 'staff'"
-        :linked="hasClaim"
-        @retry="loadEarnings()"
-        @reconcile="openReconciliation"
-        @series="series = $event"
-        @clear="clearClaim"
-      />
-      <FinanceInvoiceList
-        v-model:search="fields.search"
-        v-model:status="fields.status"
-        v-model:currency="fields.currency"
-        :linked="linked !== undefined"
-        :loading="loading"
-        :invoices="invoices"
-        :cursor="cursor"
-        :selected-invoice="selectedInvoice"
-        :payments="payments"
-        :payment-error="paymentError"
-        :payment-loading="paymentLoading"
-        :reversing="reversing"
-        :reverse-error="reverseError"
-        :staff="mode === 'staff'"
-        :bulk-busy="bulkBusy"
-        :bulk-message="bulkMessage"
-        :bulk-error="bulkError"
-        @filter="loadHistory()"
-        @show-all="switchMode(mode)"
-        @reverse="reverse"
-        @inspect="panel = $event"
-        @payments="showPayments($event)"
-        @retry-payments="showPayments($event, true)"
-        @load-more="loadHistory(true)"
-        @bulk-review="handleBulkInvoiceReview"
-        @bulk-pay="handleBulkInvoicePay"
-        @bulk-labels="handleBulkInvoiceLabels"
-      />
-    </div>
-    <div
-      v-else-if="activeTab === 'timesheets'"
-      id="finance-panel-timesheets"
-      role="tabpanel"
-      aria-labelledby="finance-tab-timesheets"
-    >
-      <FinanceTimesheets :key="mode" :mode="mode" />
-    </div>
-    <div
-      v-else-if="canViewSettlementJournal && activeTab === 'journal'"
-      id="finance-panel-journal"
-      role="tabpanel"
-      aria-labelledby="finance-tab-journal"
-    >
-      <FinanceSettlementJournalCard
-        v-model:from="journalFrom"
-        v-model:to="journalTo"
-        v-model:search="journalSearch"
-        :report="journalReport"
-        :loading="journalLoading"
-        :error="journalError"
-        :period-valid="journalPeriodValid"
-        @load="loadJournal"
-        @export="exportJournal"
-      />
-    </div>
+        </template>
+      </template>
+      <template #expenses>
+        <FinanceExpenses
+          v-if="activeTab === 'expenses' && canAccessSubModules"
+          :key="mode"
+          :mode="mode"
+          embedded
+        />
+      </template>
+      <template #reviews>
+        <FinanceReviews
+          v-if="activeTab === 'reviews' && (canAccessSubModules || reviewRequest !== undefined)"
+          :mode="mode"
+          :linked="reviewRequest"
+          embedded
+          @clear="switchMode(mode)"
+        />
+      </template>
+      <template #timesheets>
+        <FinanceTimesheets v-if="activeTab === 'timesheets'" :key="mode" :mode="mode" />
+      </template>
+      <template #journal>
+        <FinanceSettlementJournalCard
+          v-if="canViewSettlementJournal && activeTab === 'journal'"
+          v-model:from="journalFrom"
+          v-model:to="journalTo"
+          v-model:search="journalSearch"
+          :report="journalReport"
+          :loading="journalLoading"
+          :error="journalError"
+          :period-valid="journalPeriodValid"
+          @load="loadJournal(true)"
+          @export="exportJournal"
+        />
+      </template>
+    </Tabs>
   </div>
 </template>

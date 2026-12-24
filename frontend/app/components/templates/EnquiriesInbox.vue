@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { BookOpen, Building2, Download, FileJson, Filter, MoreHorizontal } from 'lucide-vue-next'
+import { BookOpen, Building2, Download, FileJson, Filter, MoreHorizontal, UserCheck } from 'lucide-vue-next'
 import { useRoute, useRouter } from '#app'
-import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { z } from 'zod'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
@@ -45,7 +45,8 @@ const mobileNavItems: MenuActionItem[] = [
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => String(route.params.id || ''))
-const { permissions } = usePortalAuth()
+const { permissions, session } = usePortalAuth()
+const actorId = computed(() => session.value?.user.id ?? '')
 const permitted = computed(() => permissions.value.includes('organisations.manage'))
 const invalidId = computed(() => Boolean(id.value && !z.uuid().safeParse(id.value).success))
 const { request, online, refresh } = useScopedRpc(() => permitted.value && !id.value)
@@ -64,10 +65,16 @@ const bulkNote = ref('')
 const bulkBusy = ref(false)
 const bulkNotice = ref('')
 const bulkError = ref('')
+const assigningId = ref('')
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+onScopeDispose(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+})
 
 watch(
   request,
   () => {
+    if (searchTimer) clearTimeout(searchTimer)
     term.value = ''
     sortBy.value = 'newest'
     unassignedOnly.value = false
@@ -77,9 +84,25 @@ watch(
     bulkMode.value = null
     bulkNote.value = ''
     bulkNotice.value = bulkError.value = ''
+    assigningId.value = ''
   },
   { flush: 'sync' },
 )
+
+watch(term, (next) => {
+  if (searchTimer) clearTimeout(searchTimer)
+  const trimmed = next.trim()
+  if (trimmed === filter.value.term) return
+  if (!trimmed) {
+    filter.value = { term: '', status: filter.value.status, pages: [null] }
+    return
+  }
+  searchTimer = setTimeout(() => {
+    if (filter.value.term !== trimmed) {
+      filter.value = { term: trimmed, status: filter.value.status, pages: [null] }
+    }
+  }, 250)
+})
 
 const {
   value: inbox,
@@ -128,9 +151,34 @@ watch(visibleItems, (items) => {
 })
 
 function search(nextStatus = filter.value.status) {
+  if (searchTimer) clearTimeout(searchTimer)
   const next = { term: term.value.trim(), status: nextStatus, pages: [null] }
   if (JSON.stringify(next) === JSON.stringify(filter.value)) reload()
   else filter.value = next
+}
+
+async function quickAssignSelf(row: { id: string; version: number }) {
+  const rpc = request.value
+  const uid = actorId.value
+  if (!rpc || !uid || assigningId.value || bulkBusy.value) return
+  assigningId.value = row.id
+  bulkError.value = ''
+  bulkNotice.value = ''
+  try {
+    await rpc('manage_enquiry', {
+      p_enquiry_id: row.id,
+      p_action: 'assign',
+      p_payload: { user_id: uid },
+      p_expected_version: row.version,
+      p_request_id: crypto.randomUUID(),
+    })
+    bulkNotice.value = 'Anfrage dir zugewiesen.'
+    reload()
+  } catch {
+    bulkError.value = 'Anfrage konnte nicht zugewiesen werden (ggf. veralteter Stand).'
+  } finally {
+    assigningId.value = ''
+  }
 }
 
 function selectStatusChip(value: string) {
@@ -527,6 +575,19 @@ function statusVariant(value: keyof typeof statuses) {
               }}</time>
             </div>
           </RouterLink>
+          <Button
+            v-if="!row.responsible_name && actorId"
+            type="button"
+            variant="tinted"
+            size="sm"
+            shape="pill"
+            class="shrink-0"
+            :disabled="assigningId === row.id || bulkBusy"
+            @click="quickAssignSelf(row)"
+          >
+            <UserCheck class="size-3.5" aria-hidden="true" />
+            <span class="hidden sm:inline">Mir zuweisen</span>
+          </Button>
         </div>
       </Card>
       <AsyncState

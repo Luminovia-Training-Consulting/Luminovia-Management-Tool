@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
-import { BookOpen, FileJson, FileSignature, Wallet } from 'lucide-vue-next'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  BarChart3,
+  BookOpen,
+  Building2,
+  FileJson,
+  FileSignature,
+  GraduationCap,
+  Layers,
+  Wallet,
+} from 'lucide-vue-next'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const CompanyContracts = defineAsyncComponent(() => import('~/components/templates/CompanyContracts.vue'))
@@ -9,34 +19,67 @@ const CompanyParticipants = defineAsyncComponent(
   () => import('~/components/templates/CompanyParticipants.vue'),
 )
 const CompanyRoster = defineAsyncComponent(() => import('~/components/templates/CompanyRoster.vue'))
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
 import Tabs from '~/components/ui/Tabs.vue'
+import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { membershipCompanies, type ContractCompany } from '~/lib/company-contracts'
 import { companyFailure, type Company, type CompanyContext } from '~/lib/company-directory'
+import { getNumberFormatter } from '~/lib/format-cache'
 
+const route = useRoute()
+const router = useRouter()
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
-
-const companies = shallowRef<ContractCompany[]>([])
-const selectedId = ref('')
-const activeTab = ref('roster')
-const state = ref<'loading' | 'ready' | 'denied' | 'unavailable'>('loading')
-const retry = ref(0)
-const baseCtx = shallowRef<CompanyContext>()
+const { capabilities } = useInstallation()
 
 const tabItems = [
   { value: 'roster', label: 'Dozenten & Sperren' },
   { value: 'dispatch', label: 'Klassen & Standardkontakt' },
   { value: 'participants', label: 'Teilnehmende' },
   { value: 'contracts', label: 'Rahmenverträge' },
-]
+] as const
+const validTabs = new Set<string>(tabItems.map((item) => item.value))
+const defaultTab = 'roster'
+
+function parseTabQuery(raw: unknown): string {
+  const candidate = Array.isArray(raw) ? raw[0] : raw
+  return typeof candidate === 'string' && validTabs.has(candidate) ? candidate : defaultTab
+}
+
+const companies = shallowRef<ContractCompany[]>([])
+const selectedId = ref('')
+const activeTab = ref(parseTabQuery(route.query.tab))
+const state = ref<'loading' | 'ready' | 'denied' | 'unavailable'>('loading')
+const retry = ref(0)
+const baseCtx = shallowRef<CompanyContext>()
+const countFormatter = getNumberFormatter('de-DE', {})
 
 watch(
-  [() => session.value?.user.id, () => session.value?.access_token, () => permissions.value.join(','), retry],
+  () => route.query.tab,
+  (raw) => {
+    const next = parseTabQuery(raw)
+    if (activeTab.value !== next) activeTab.value = next
+  },
+)
+
+watch(activeTab, (next) => {
+  const normalized = validTabs.has(next) ? next : defaultTab
+  const current = Array.isArray(route.query.tab) ? route.query.tab[0] : route.query.tab
+  const target = normalized === defaultTab ? undefined : normalized
+  if (current === target) return
+  const query = { ...route.query }
+  if (target === undefined) delete query.tab
+  else query.tab = target
+  void router.replace({ query })
+})
+
+watch(
+  [() => session.value?.user.id, () => permissions.value.join(','), retry],
   async (_, __, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
@@ -92,6 +135,7 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
   if (!baseCtx.value || !selectedRow.value) return undefined
   return { ...baseCtx.value, companySelfService: true }
 })
+const lmsActive = computed(() => capabilities.value?.lms)
 </script>
 
 <template>
@@ -127,19 +171,63 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
           </NuxtLink>
         </Button>
         <Button as-child variant="outline" size="sm" shape="pill">
+          <NuxtLink to="/learning">
+            <GraduationCap class="size-4" aria-hidden="true" />
+            Meine Kurse
+          </NuxtLink>
+        </Button>
+        <Button as-child variant="outline" size="sm" shape="pill">
           <NuxtLink to="/profile/contracts">
             <FileSignature class="size-4" aria-hidden="true" />
             Verträge
           </NuxtLink>
         </Button>
         <Button as-child variant="outline" size="sm" shape="pill">
-          <NuxtLink to="/client/finance/accounting">
+          <NuxtLink to="/client/finance">
             <Wallet class="size-4" aria-hidden="true" />
             Finanzen
           </NuxtLink>
         </Button>
+        <Button as-child variant="outline" size="sm" shape="pill">
+          <NuxtLink to="/client/finance/analytics">
+            <BarChart3 class="size-4" aria-hidden="true" />
+            Auswertungen
+          </NuxtLink>
+        </Button>
       </template>
     </PageHeader>
+
+    <dl class="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Unternehmensstatus">
+      <Card accent="mint" surface="tinted" class="flex items-center justify-between gap-3 rounded-2xl p-4">
+        <div class="min-w-0 space-y-0.5">
+          <dt class="text-xs font-medium text-muted-foreground">Aktive Unternehmen</dt>
+          <dd class="font-display text-xl font-semibold tabular-nums">
+            {{ countFormatter.format(companies.length) }}
+          </dd>
+        </div>
+        <Building2 class="size-5 shrink-0 text-tone" aria-hidden="true" />
+      </Card>
+      <Card accent="blue" surface="tinted" class="flex items-center justify-between gap-3 rounded-2xl p-4">
+        <div class="min-w-0 space-y-0.5">
+          <dt class="text-xs font-medium text-muted-foreground">Self-Service-Bereiche</dt>
+          <dd class="font-display text-xl font-semibold tabular-nums">
+            {{ countFormatter.format(tabItems.length) }}
+          </dd>
+        </div>
+        <Layers class="size-5 shrink-0 text-tone" aria-hidden="true" />
+      </Card>
+      <Card accent="lilac" surface="tinted" class="flex items-center justify-between gap-3 rounded-2xl p-4">
+        <div class="min-w-0 space-y-1">
+          <dt class="text-xs font-medium text-muted-foreground">Status</dt>
+          <dd class="flex flex-wrap items-center gap-1.5">
+            <Badge variant="success">Aktiv</Badge>
+            <Badge v-if="lmsActive === true" variant="info">LMS aktiv</Badge>
+            <Badge v-else-if="lmsActive === false" variant="neutral">Kein LMS</Badge>
+          </dd>
+        </div>
+        <GraduationCap class="size-5 shrink-0 text-tone" aria-hidden="true" />
+      </Card>
+    </dl>
 
     <Tabs v-model="activeTab" :items="tabItems" label="Unternehmensbereiche">
       <template #roster>

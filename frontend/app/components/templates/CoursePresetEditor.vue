@@ -29,6 +29,7 @@ const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
     ])
     return { presets, venues }
   },
+  { cacheKey: 'course:presets-editor' },
 )
 const edit = ref<Preset | null>()
 const form = ref(presetForm())

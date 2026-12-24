@@ -9,11 +9,10 @@ import Dialog from '../app/components/ui/Dialog.vue'
 import Label from '../app/components/ui/Label.vue'
 import Separator from '../app/components/ui/Separator.vue'
 import Tabs from '../app/components/ui/Tabs.vue'
-import StatusNotice from '../app/components/atoms/StatusNotice.vue'
 import FieldLabel from '../app/components/atoms/FieldLabel.vue'
 
 describe('ui primitives', () => {
-  it('renders Alert tones with accessible roles and delegates from StatusNotice', () => {
+  it('renders Alert tones with accessible roles', () => {
     const info = mount(Alert, { props: { tone: 'info' }, slots: { default: 'Hinweis' } })
     expect(info.attributes('role')).toBe('status')
     expect(info.classes()).toContain('text-info')
@@ -29,11 +28,11 @@ describe('ui primitives', () => {
     expect(danger.classes()).toContain('text-danger')
     danger.unmount()
 
-    const notice = mount(StatusNotice, { props: { tone: 'success' }, slots: { default: 'Gespeichert' } })
-    expect(notice.attributes('role')).toBe('status')
-    expect(notice.classes()).toContain('text-success')
-    expect(notice.text()).toContain('Gespeichert')
-    notice.unmount()
+    const success = mount(Alert, { props: { tone: 'success' }, slots: { default: 'Gespeichert' } })
+    expect(success.attributes('role')).toBe('status')
+    expect(success.classes()).toContain('text-success')
+    expect(success.text()).toContain('Gespeichert')
+    success.unmount()
   })
 
   it('supports Badge semantic variants including warning and info', () => {

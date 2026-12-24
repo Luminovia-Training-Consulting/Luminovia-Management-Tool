@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRouter } from '#app'
 import { defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
@@ -60,6 +61,7 @@ const emit = defineEmits<{
   review: []
 }>()
 
+const router = useRouter()
 const portal = usePortal()
 const { session } = usePortalAuth()
 const course = shallowRef<CourseDetail>()
@@ -76,20 +78,17 @@ let lastActor = props.actor
 let lastSelected = props.selected
 let lastManageOrders = props.manageOrders
 
-function loadCommissionAccess(actor: string, loadedCourse: CourseDetail) {
-  accessRequest?.abort()
+function startCommissionAccess(actor: string):
+  | {
+      controller: AbortController
+      promise: Promise<boolean>
+    }
+  | undefined {
   const currentSession = session.value
-  if (
-    !portal ||
-    !currentSession ||
-    !props.manageOrders ||
-    !loadedCourse.jobs.some((j) => !j.company_internal)
-  ) {
-    return
-  }
+  if (!portal || !currentSession || !props.manageOrders) return undefined
   const controller = new AbortController()
   accessRequest = controller
-  void cachedRead(
+  const promise = cachedRead(
     { userId: actor, key: 'commission-access', ttlMs: 60_000, signal: controller.signal },
     async (sharedSignal) => {
       const activeSession = session.value
@@ -97,13 +96,8 @@ function loadCommissionAccess(actor: string, loadedCourse: CourseDetail) {
       const data = await sessionRequest(portal, activeSession, 'commission_access', {}, sharedSignal)
       return priceAccess.safeParse(data).data?.can_manage_gross === true
     },
-  )
-    .then((allowed) => {
-      if (!controller.signal.aborted && course.value?.id === loadedCourse.id) {
-        showPrices.value = allowed
-      }
-    })
-    .catch(() => false)
+  ).catch(() => false)
+  return { controller, promise }
 }
 
 async function inspect(force = false) {
@@ -136,15 +130,21 @@ async function inspect(force = false) {
   const controller = new AbortController()
   detailRequest = controller
   const { signal } = controller
+  // Start commission_access concurrently so detail rendering and price-capability resolution do not waterfall.
+  const accessTask = startCommissionAccess(actor)
   try {
     const args = courseRequest(actor, requested, true)
     const data = await cachedRead(
       { userId: actor, key: `course-detail:${requested}`, ttlMs: 25_000, force, signal },
       (sharedSignal) => sessionRequest(portal, currentSession, 'course_library', args, sharedSignal),
     )
-    if (signal.aborted) return
+    if (signal.aborted) {
+      accessTask?.controller.abort()
+      return
+    }
     const result = courseDetail(data, requested)
     if (!result) {
+      accessTask?.controller.abort()
       detailState.value = 'empty'
       course.value = undefined
       emit('loaded', undefined)
@@ -152,8 +152,17 @@ async function inspect(force = false) {
     }
     course.value = result
     emit('loaded', result)
-    loadCommissionAccess(actor, result)
+    if (accessTask && result.jobs.some((j) => !j.company_internal)) {
+      void accessTask.promise.then((allowed) => {
+        if (!accessTask.controller.signal.aborted && course.value?.id === result.id) {
+          showPrices.value = allowed
+        }
+      })
+    } else {
+      accessTask?.controller.abort()
+    }
   } catch (error) {
+    accessTask?.controller.abort()
     if (!signal.aborted && !keepCurrent) detailState.value = courseFailure(error)
   }
 }
@@ -288,6 +297,9 @@ onScopeDispose(() => {
         @edit="$emit('edit', $event)"
         @admin-edit="adminEditOpen = true"
         @duplicate="$emit('duplicate', $event)"
+        @open-templates="
+          (run) => void router.push({ path: '/templates', query: { search: courseTitle(run) } })
+        "
         @cancel="$emit('cancel')"
         @confirm="$emit('confirm')"
         @review="$emit('review')"
@@ -305,6 +317,7 @@ onScopeDispose(() => {
       <AsyncState
         v-else
         :state="detailState"
+        variant="detail"
         :message="detailState === 'empty' ? 'Dieser Kurs ist nicht verfügbar.' : undefined"
         @retry="reloadFresh"
       />

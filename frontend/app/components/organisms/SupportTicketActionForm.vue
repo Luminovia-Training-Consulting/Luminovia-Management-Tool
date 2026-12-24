@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   actions,
+  adminOverrideTransitions,
+  needsAdminOverride,
   priorities,
   relations,
   states,
+  supportReasonPresets,
   transitions,
   type Action,
   type SupportContext,
@@ -25,6 +28,7 @@ const props = defineProps<{
   edit: TicketEdit
   context: SupportContext
   staff: boolean
+  isAdmin?: boolean
   busy: boolean
   loading: boolean
   stale: boolean
@@ -54,6 +58,19 @@ const internalNotePresets = [
   'Mit Verlauf abgeglichen, weiter in Beobachtung.',
 ] as const
 
+const statusChoices = computed(() => {
+  const normal = transitions[props.reviewed.status].map((status) => ({ status, override: false }))
+  if (!props.staff || !props.isAdmin) return normal
+  const overrides = adminOverrideTransitions[props.reviewed.status].map((status) => ({
+    status,
+    override: true,
+  }))
+  return [...normal, ...overrides]
+})
+const selectedStatusIsOverride = computed(
+  () => props.action === 'status' && needsAdminOverride(props.reviewed.status, props.edit.status),
+)
+
 function patch(update: Partial<TicketEdit>) {
   emit('update:edit', { ...props.edit, ...update })
 }
@@ -62,6 +79,10 @@ function insertPreset(text: string) {
   const current = props.edit.body.trimEnd()
   const next = current ? `${current}\n\n${text}` : text
   if (next.length <= 12000) patch({ body: next })
+}
+
+function applyReasonPreset(text: string) {
+  patch({ reason: text })
 }
 
 function patchRelation(key: (typeof relations)[number][0], value: string | undefined) {
@@ -116,11 +137,31 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
           :model-value="edit.status"
           :disabled="busy"
           @update:model-value="patch({ status: $event ?? '' })"
-          ><option v-for="state in transitions[reviewed.status]" :key="state" :value="state">
-            {{ states[state] }}
+          ><option v-for="option in statusChoices" :key="option.status" :value="option.status">
+            {{ states[option.status] }}{{ option.override ? ' (Admin-Überschreibung)' : '' }}
           </option></Select
         ></label
       >
+      <Alert v-if="selectedStatusIsOverride" tone="warning">
+        Dieser direkte Statuswechsel überspringt Zwischenschritte (Admin-Überschreibung). Bitte Begründung
+        angeben.
+      </Alert>
+      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Begründungsvorlagen">
+        <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
+        <Button
+          v-for="preset in supportReasonPresets"
+          :key="preset"
+          type="button"
+          size="sm"
+          shape="pill"
+          variant="outline"
+          class="h-auto px-2.5 py-1 text-xs"
+          :disabled="busy"
+          @click="applyReasonPreset(preset)"
+        >
+          {{ preset }}
+        </Button>
+      </div>
       <label class="grid gap-1 text-sm font-medium"
         >Begründung<Textarea
           :model-value="edit.reason"

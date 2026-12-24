@@ -1,10 +1,11 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
+import { uuid as identity } from '../../shared/wire/zod-primitives'
 import { deCollator, getDateTimeFormatter } from './format-cache'
 import { assertCurrent } from './portal-setup'
 import { cachedRead } from './query-cache'
+import { withReadRetry } from './read-retry'
 
-const identity = z.uuid()
 const profile = z.object({
   id: identity,
   active: z.literal(true),
@@ -51,14 +52,19 @@ async function directory(
   args: Record<string, unknown>,
   signal: AbortSignal,
 ) {
-  signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc('session_directory', args)
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
-  return data
+  return withReadRetry(
+    async () => {
+      signal.throwIfAborted()
+      const { data, error } = await client
+        .rpc('session_directory', args)
+        .setHeader('Authorization', 'Bearer ' + session.access_token)
+        .abortSignal(signal)
+      signal.throwIfAborted()
+      if (error) throw error
+      return data
+    },
+    { signal },
+  )
 }
 export async function readProfile(client: SupabaseClient, session: Session, signal: AbortSignal) {
   return checkedProfile(

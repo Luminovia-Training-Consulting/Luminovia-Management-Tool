@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRuntimeConfig, navigateTo } from '#app'
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import {
   ArrowLeft,
   Check,
@@ -28,6 +28,7 @@ import Disclosure from '~/components/ui/Disclosure.vue'
 import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import Label from '~/components/ui/Label.vue'
 import Textarea from '~/components/ui/Textarea.vue'
+import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadDocument } from '~/lib/document-download'
@@ -92,22 +93,12 @@ const ratingFeedback = ref<{ tone: 'success' | 'destructive'; text: string }>()
 const ratingData = shallowRef<PersonRatingState>()
 const ratingDraftStars = ref<number>(0)
 const ratingDraftComment = ref('')
-const copiedId = ref(false)
-let copiedIdTimer: ReturnType<typeof setTimeout> | undefined
-onBeforeUnmount(() => clearTimeout(copiedIdTimer))
+const { copiedKey, copy } = useClipboardCopy()
+const copiedId = computed(() => copiedKey.value === 'id')
 const copyIdValue = computed(() => accountPerson.value?.luminovia_user_id ?? user.value ?? '')
-async function copyId() {
+function copyId() {
   if (!copyIdValue.value) return
-  try {
-    await navigator.clipboard.writeText(copyIdValue.value)
-    copiedId.value = true
-    clearTimeout(copiedIdTimer)
-    copiedIdTimer = setTimeout(() => {
-      copiedId.value = false
-    }, 2000)
-  } catch {
-    copiedId.value = false
-  }
+  void copy(copyIdValue.value, 'id')
 }
 const isSelf = computed(() => Boolean(user.value && user.value === session.value?.user.id))
 const canShowRating = computed(
@@ -177,7 +168,7 @@ const manageItems = computed<MenuActionItem[]>(() => {
 })
 
 watch(
-  [session, permissions, () => route.fullPath],
+  [() => session.value?.user.id, permissions, () => route.fullPath],
   (_, __, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
@@ -460,7 +451,7 @@ function onAccountDeleted() {
           </NuxtLink>
         </Button>
         <Button
-          v-if="canEditProfile"
+          v-if="!manageItems.length && canEditProfile"
           type="button"
           variant="outline"
           size="sm"
@@ -471,7 +462,7 @@ function onAccountDeleted() {
           Profil bearbeiten
         </Button>
         <Button
-          v-if="canDeleteThisAccount"
+          v-if="!manageItems.length && canDeleteThisAccount"
           type="button"
           variant="destructive"
           size="sm"

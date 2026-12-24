@@ -90,3 +90,16 @@ export function formatBytesDe(bytes: number): string {
   }).format(value)
   return `${formatted} ${BYTE_UNITS[unitIndex]}`
 }
+
+export const formatBytes = formatBytesDe
+
+export function money(value: number | string, currency: string): string {
+  if (typeof value === 'number') return formatCurrencyDe(value, currency)
+  // Preserve exact string totals even above the JavaScript safe integer range.
+  const fmt = getNumberFormatter('de-DE', { style: 'currency', currency })
+  const [whole, fraction = ''] = value.split('.')
+  return fmt
+    .formatToParts(whole === '-0' ? -0 : BigInt(whole!))
+    .map((part) => (part.type === 'fraction' ? fraction.padEnd(2, '0') : part.value))
+    .join('')
+}

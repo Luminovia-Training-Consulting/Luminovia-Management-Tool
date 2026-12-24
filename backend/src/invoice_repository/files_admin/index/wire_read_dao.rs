@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement};
 use sqlx::PgConnection;
 
 fn literal(s: &'static str) -> Expr {
@@ -38,13 +38,14 @@ pub(super) async fn job_pdf(
     db: &mut PgConnection,
     job: String,
     hash: String,
-) -> Result<Vec<(String, String)>, sqlx::Error> {
+) -> Result<Option<(String, String)>, sqlx::Error> {
     let mut q = pairs();
     q.and_where(Expr::col("job_id").eq(uuid(&job)))
         .and_where(Expr::col("sha256").eq(hash));
     pdf_filter(&mut q);
+    q.order_by("id", Order::Asc).limit(1);
     let (sql, args) = statement(&q);
-    sqlx::query_as_with(sql, args).fetch_all(db).await
+    sqlx::query_as_with(sql, args).fetch_optional(db).await
 }
 
 pub(super) async fn own_pdf(
@@ -52,10 +53,9 @@ pub(super) async fn own_pdf(
     owner: String,
     hash: String,
     bytes: i64,
-) -> Result<Vec<(String, String)>, sqlx::Error> {
+) -> Result<Option<String>, sqlx::Error> {
     let mut q = Query::select();
-    q.expr(Expr::col("document_id").cast_as("text"))
-        .expr(Expr::col("id").cast_as("text"))
+    q.expr(Expr::col("id").cast_as("text"))
         .from(("private", "filing_versions"))
         .and_where(Expr::col("owner_id").eq(Expr::from(Func::cust("auth.uid"))))
         .and_where(Expr::col("owner_id").eq(uuid(&owner)))
@@ -66,6 +66,7 @@ pub(super) async fn own_pdf(
         .and_where(Expr::col("document_status").eq(literal("clean")))
         .and_where(Expr::col("current_version_id").eq(Expr::col("id")));
     pdf_filter(&mut q);
+    q.order_by("document_id", Order::Asc).limit(1);
     let (sql, args) = statement(&q);
-    sqlx::query_as_with(sql, args).fetch_all(db).await
+    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
 }

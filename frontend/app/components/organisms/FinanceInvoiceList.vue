@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import FinanceInvoiceRow from '~/components/molecules/FinanceInvoiceRow.vue'
 import FinanceLedgerFilters from '~/components/molecules/FinanceLedgerFilters.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -249,6 +250,10 @@ function exportInvoicesJson() {
     'luminovia-rechnungen.json',
   )
 }
+function onExportSelect(format: FinanceExportOption) {
+  if (format === 'csv') exportInvoicesCsv()
+  else if (format === 'json') exportInvoicesJson()
+}
 </script>
 <template>
   <Card accent="yellow" class="overflow-hidden rounded-2xl p-0">
@@ -262,23 +267,44 @@ function exportInvoicesJson() {
       @show-all="emit('showAll')"
     />
     <div
-      class="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/80 bg-surface-muted/35 px-4 py-2.5 text-sm"
+      class="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/80 bg-surface-muted/35 px-4 py-2 text-sm"
     >
-      <div v-if="invoices.length" class="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" class="tabular-nums">{{ selectedAllInvoices.length }} ausgewählt</Badge>
-        <Button size="sm" variant="outline" shape="pill" :disabled="bulkBusy" @click="selectAllLoaded">
-          Alle auswählen ({{ invoices.length }})
-        </Button>
-        <Button
-          v-if="selectedAllInvoices.length"
-          size="sm"
-          variant="ghost"
-          shape="pill"
-          :disabled="bulkBusy"
-          @click="clearSelection"
+      <Checkbox
+        v-if="invoices.length"
+        :model-value="invoices.length > 0 && selectedAllInvoices.length === invoices.length"
+        :disabled="bulkBusy"
+        @update:model-value="$event ? selectAllLoaded() : clearSelection()"
+      >
+        Alle auswählen ({{ invoices.length }})
+      </Checkbox>
+      <div v-else />
+      <FinanceExportMenu
+        :options="['csv', 'json']"
+        :label="selectedAllInvoices.length ? `Exportieren (${selectedAllInvoices.length})` : 'Exportieren'"
+        :disabled="!invoices.length"
+        @select="onExportSelect"
+      />
+    </div>
+    <BulkSelectionBar
+      :count="selectedAllInvoices.length"
+      :total="invoices.length"
+      :busy="bulkBusy"
+      class="mx-3 mt-2"
+      @select-all="selectAllLoaded"
+      @clear="clearSelection"
+    >
+      <template v-if="selectedCurrencyTotals.length">
+        <Badge
+          v-for="sum in selectedCurrencyTotals"
+          :key="sum.currency"
+          variant="neutral"
+          class="tabular-nums"
         >
-          Auswahl aufheben
-        </Button>
+          {{ sum.currency }} · Gesamt {{ money(sum.total, sum.currency) }} · Bezahlt
+          {{ money(sum.paid, sum.currency) }} · Offen {{ money(sum.open, sum.currency) }}
+        </Badge>
+      </template>
+      <template #actions>
         <Button
           v-if="staff && selectedReviewableInvoices.length"
           size="sm"
@@ -328,34 +354,8 @@ function exportInvoicesJson() {
         >
           Als bezahlt markieren ({{ selectedPayableInvoices.length }})
         </Button>
-      </div>
-      <div v-else />
-      <div class="flex flex-wrap items-center gap-2">
-        <ExportButton format="csv" :disabled="!invoices.length" @click="exportInvoicesCsv">
-          {{
-            selectedAllInvoices.length ? `CSV exportieren (${selectedAllInvoices.length})` : 'CSV exportieren'
-          }}
-        </ExportButton>
-        <ExportButton format="json" :disabled="!invoices.length" @click="exportInvoicesJson">
-          {{
-            selectedAllInvoices.length
-              ? `JSON exportieren (${selectedAllInvoices.length})`
-              : 'JSON exportieren'
-          }}
-        </ExportButton>
-      </div>
-    </div>
-    <div
-      v-if="selectedCurrencyTotals.length"
-      class="flex flex-wrap items-center gap-2 border-b border-hairline/70 bg-surface-muted/20 px-4 py-2 text-xs tabular-nums"
-      aria-live="polite"
-    >
-      <strong class="font-medium text-muted-foreground">Auswahl-Summe:</strong>
-      <Badge v-for="sum in selectedCurrencyTotals" :key="sum.currency" variant="neutral">
-        {{ sum.currency }} · Gesamt {{ money(sum.total, sum.currency) }} · Bezahlt
-        {{ money(sum.paid, sum.currency) }} · Offen {{ money(sum.open, sum.currency) }}
-      </Badge>
-    </div>
+      </template>
+    </BulkSelectionBar>
     <Alert v-if="bulkMessage" tone="success" class="m-3">{{ bulkMessage }}</Alert>
     <Alert v-if="bulkError" tone="destructive" class="m-3">{{ bulkError }}</Alert>
     <div class="divide-y" role="list">

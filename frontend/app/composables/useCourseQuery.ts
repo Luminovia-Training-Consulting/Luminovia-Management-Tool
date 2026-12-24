@@ -3,19 +3,16 @@ import { usePortal } from './usePortal'
 import { usePortalAuth } from './usePortalAuth'
 import type { TemplateContext } from '~/lib/template-library'
 import { courseFailure, type CourseFailure } from '~/lib/course-library'
-import { invalidateQueryCacheForUser, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import {
+  hashReader,
+  invalidateQueryCacheForUser,
+  peekCached,
+  scopedCacheKey,
+  swrRead,
+} from '~/lib/query-cache'
+import { withReadRetry } from '~/lib/read-retry'
 
 const COURSE_QUERY_TTL_MS = 30_000
-
-function hashReader(fn: (...args: never[]) => unknown): string {
-  const source = `${fn.name}:${Function.prototype.toString.call(fn)}`
-  let hash = 0x811c9dc5
-  for (let i = 0; i < source.length; i++) {
-    hash ^= source.charCodeAt(i)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return (hash >>> 0).toString(16)
-}
 
 export interface CourseQueryOptions {
   cacheKey?: string
@@ -97,13 +94,17 @@ export function useCourseQuery<T>(
       pendingLoad = swrRead(
         entryKey,
         COURSE_QUERY_TTL_MS,
-        (sharedSignal) => {
-          const latest = session.value
-          if (!latest || latest.user.id !== userId) {
-            return Promise.reject(new Error('denied'))
-          }
-          return read({ client, session: latest, signal: sharedSignal })
-        },
+        (sharedSignal) =>
+          withReadRetry(
+            () => {
+              const latest = session.value
+              if (!latest || latest.user.id !== userId) {
+                return Promise.reject(new Error('denied'))
+              }
+              return read({ client, session: latest, signal: sharedSignal })
+            },
+            { signal: sharedSignal },
+          ),
         (fresh) => {
           if (!signal.aborted) {
             value.value = fresh

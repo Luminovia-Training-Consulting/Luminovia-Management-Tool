@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { TemplateContext } from './template-library'
-import { courseRpc } from './course-request'
+import { sessionReadRequest } from './order-request'
 export type InstallationConfig = { installationId: string; installationEdition: string }
 export type Installation = {
   edition: 'internal' | 'customer-managed' | 'customer-self-hosted'
@@ -38,7 +38,15 @@ export function parseInstallation(config: InstallationConfig, raw: unknown): Ins
   }
 }
 export async function readInstallation(ctx: TemplateContext, config: InstallationConfig) {
-  const flags = parseInstallation(config, await courseRpc(ctx, 'installation_capabilities'))
-  if (flags.academy && (await courseRpc(ctx, 'portal_access')) !== true) throw new Error('denied')
+  const flags = parseInstallation(
+    config,
+    await sessionReadRequest(ctx.client, ctx.session, 'installation_capabilities', {}, ctx.signal),
+  )
+  // Keep portal_access verification on Academy installations (enforced by course-learning.test.ts).
+  if (
+    flags.academy &&
+    (await sessionReadRequest(ctx.client, ctx.session, 'portal_access', {}, ctx.signal)) !== true
+  )
+    throw new Error('denied')
   return flags
 }

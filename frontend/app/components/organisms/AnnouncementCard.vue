@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, Link2 } from 'lucide-vue-next'
-import { onScopeDispose, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
+import { useLocale } from '~/composables/useLocale'
 import { displayRange, visible, type Announcement } from '~/lib/announcements'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
@@ -11,21 +12,25 @@ const props = defineProps<{
   busy: boolean
   selectable?: boolean
   selected?: boolean
+  forceVisible?: boolean
 }>()
 defineEmits<{
   acknowledge: [value: Announcement]
   'toggle-select': [id: string]
 }>()
-const english = ref(false)
+const { isEnglish } = useLocale()
+const overrideEnglish = ref<boolean>()
+const english = computed(() => overrideEnglish.value ?? isEnglish.value)
 const active = ref(false)
 const copied = ref(false)
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 onScopeDispose(() => clearTimeout(copyTimer))
 watch(
-  () => props.item,
-  (item, _, cleanup) => {
+  [() => props.item, () => props.forceVisible],
+  ([item, force], _, cleanup) => {
     const tick = () => {
-      active.value = visible(item)
+      active.value = Boolean(force) || visible(item)
+      if (force) return
       const next = [Date.parse(item.starts_at), Date.parse(item.ends_at)].find((t) => t > Date.now())
       if (next) timer = setTimeout(tick, Math.min(2147483647, Math.max(1, next - Date.now())))
     }
@@ -77,7 +82,7 @@ async function copyLink() {
           <Link2 v-else class="size-3.5" aria-hidden="true" />
           {{ copied ? 'Link kopiert' : 'Link kopieren' }}
         </Button>
-        <Button size="sm" shape="pill" variant="ghost" @click="english = !english">{{
+        <Button size="sm" shape="pill" variant="ghost" @click="overrideEnglish = !english">{{
           english ? 'Deutsch' : 'English'
         }}</Button>
       </div>

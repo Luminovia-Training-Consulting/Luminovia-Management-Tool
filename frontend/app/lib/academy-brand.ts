@@ -12,6 +12,7 @@ import { academyPwaIcon } from '../../shared/branding/academy-pwa-icon-schema'
 import { prepareAcademyPwaImages } from '../../shared/branding/pwa-images'
 import { academyBrandColor } from '../../shared/branding/academy-branding-schema'
 import { type AdminContext, requireAdminRoute } from './admin'
+import { withReadRetry } from './read-retry'
 import { scopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { documentEndpoint } from './document-download'
@@ -27,19 +28,42 @@ function actor(ctx: AdminContext) {
   return z.uuid().parse(ctx.academy?.installationId)
 }
 export async function brandLinks(client: SupabaseClient, signal: AbortSignal, installation: string) {
-  const { data, error } = await client
-    .rpc('academy_public_brand_links', {}, { get: true })
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
+  const data = await withReadRetry(
+    async () => {
+      const { data, error, status } = await client
+        .rpc('academy_public_brand_links', {}, { get: true })
+        .abortSignal(signal)
+      signal.throwIfAborted()
+      if (error) {
+        throw typeof error === 'object' && error !== null && status !== undefined
+          ? Object.assign(error, { status })
+          : error
+      }
+      return data
+    },
+    { signal },
+  )
   const result = academyBrandLinkSettings.parse(data)
   if (result.installation_id !== installation) throw new Error('changed')
   return result
 }
 export async function readIcon(ctx: AdminContext) {
   const id = actor(ctx)
-  const { data, error } = await ctx.client.rpc('academy_pwa_icon', {}, { get: true }).abortSignal(ctx.signal)
-  if (error) throw error
+  const data = await withReadRetry(
+    async () => {
+      const { data, error, status } = await ctx.client
+        .rpc('academy_pwa_icon', {}, { get: true })
+        .abortSignal(ctx.signal)
+      ctx.signal.throwIfAborted()
+      if (error) {
+        throw typeof error === 'object' && error !== null && status !== undefined
+          ? Object.assign(error, { status })
+          : error
+      }
+      return data
+    },
+    { signal: ctx.signal },
+  )
   const result = academyPwaIcon.parse(data)
   if (result.installation_id !== id) throw new Error('changed')
   return result

@@ -5,6 +5,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseSessionFields from '~/components/molecules/CourseSessionFields.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
@@ -25,6 +26,7 @@ const props = defineProps<{
   open: boolean
   jobId: string
   jobTitle?: string
+  companyInternal?: boolean
 }>()
 const emit = defineEmits<{
   'update:open': [value: boolean]
@@ -58,6 +60,18 @@ const canSave = computed(() => {
   return true
 })
 
+const showCommercialSection = computed(() => {
+  const s = snapshot.value
+  if (!s || s.metadataOnly || s.isArchived || s.companyInternal) return false
+  return (
+    s.canEditCompensation ||
+    s.canEditGross ||
+    s.canEditCurrencyAndUnit ||
+    s.canEditContract ||
+    s.hasDailyPlatformShare
+  )
+})
+
 function cloneDraft(source: JobDirectEditDraft): JobDirectEditDraft {
   return {
     ...source,
@@ -83,6 +97,7 @@ async function load() {
     const loaded = await loadJobDirectEditSnapshot(
       { client: portal, session: session.value, signal: active.signal },
       props.jobId,
+      { companyInternal: props.companyInternal },
     )
     if (active.signal.aborted) return
     snapshot.value = loaded
@@ -176,9 +191,15 @@ async function submit() {
         <div class="grid gap-3 sm:grid-cols-2">
           <FieldLabel
             label="Format"
-            :hint="snapshot.hasConfirmedClaim ? 'Bei bestätigter Zuweisung gesperrt.' : undefined"
+            :hint="
+              snapshot.hasConfirmedClaim
+                ? 'Bei bestätigter Zuweisung gesperrt.'
+                : !snapshot.canEditCourseDetails
+                  ? 'Verknüpfte Kursdetails sind gesperrt.'
+                  : undefined
+            "
           >
-            <Select v-model="draft.deliveryType" :disabled="saving || snapshot.hasConfirmedClaim">
+            <Select v-model="draft.deliveryType" :disabled="saving || !snapshot.canEditCourseDetails">
               <option value="online">Online</option>
               <option value="onsite">Vor Ort</option>
             </Select>
@@ -194,9 +215,136 @@ async function submit() {
             <Input v-model="draft.location" maxlength="500" :disabled="saving" />
           </FieldLabel>
         </div>
-        <FieldLabel label="Annahmefrist" :hint="`Zeitzone: ${snapshot.timeZone}`">
-          <Input v-model="draft.claimDeadline" type="datetime-local" :disabled="saving" />
-        </FieldLabel>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <FieldLabel label="Annahmefrist" :hint="`Zeitzone: ${snapshot.timeZone}`">
+            <Input v-model="draft.claimDeadline" type="datetime-local" :disabled="saving" />
+          </FieldLabel>
+          <FieldLabel
+            v-if="snapshot.canEditStatus"
+            label="Status"
+            :hint="
+              snapshot.hasConfirmedClaim
+                ? 'Bei bestätigter Zuweisung nur Veröffentlichung zulässig.'
+                : undefined
+            "
+          >
+            <Select v-model="draft.status" :disabled="saving">
+              <option value="draft">Entwurf</option>
+              <option value="published">Veröffentlicht</option>
+              <option v-if="!snapshot.hasConfirmedClaim" value="archived">Archiviert</option>
+            </Select>
+          </FieldLabel>
+        </div>
+        <section
+          v-if="showCommercialSection"
+          class="grid gap-3 rounded-xl border border-hairline/80 bg-surface-muted/30 p-3"
+        >
+          <h3 class="font-medium">Konditionen &amp; Vergütung</h3>
+          <div v-if="snapshot.canEditCurrencyAndUnit" class="grid gap-3 sm:grid-cols-2">
+            <FieldLabel label="Währung">
+              <Select v-model="draft.currency" :disabled="saving">
+                <option value="EUR">EUR</option>
+                <option value="AUD">AUD</option>
+                <option value="USD">USD</option>
+                <option value="CHF">CHF</option>
+              </Select>
+            </FieldLabel>
+            <FieldLabel label="Abrechnungseinheit">
+              <Select v-model="draft.rateUnit" :disabled="saving">
+                <option value="fixed_total">Pauschal</option>
+                <option value="per_day">Pro Tag</option>
+                <option value="per_hour">Pro Stunde</option>
+                <option value="per_teaching_unit">Pro Unterrichtseinheit</option>
+              </Select>
+            </FieldLabel>
+          </div>
+          <div v-if="snapshot.canEditCompensation" class="grid gap-3 sm:grid-cols-2">
+            <FieldLabel
+              :label="
+                draft.rateUnit === 'fixed_total'
+                  ? `Pauschalhonorar (${draft.currency})`
+                  : `Honorarsatz (${draft.currency})`
+              "
+              :hint="
+                snapshot.compensationCap
+                  ? `Max. ${snapshot.compensationCap.amount.toFixed(2)} ${snapshot.compensationCap.currency}`
+                  : undefined
+              "
+            >
+              <Input
+                v-model="draft.amount"
+                type="number"
+                step="0.01"
+                min="0"
+                inputmode="decimal"
+                :disabled="saving"
+              />
+            </FieldLabel>
+            <FieldLabel
+              v-if="draft.rateUnit !== 'fixed_total'"
+              :label="`Gesamthonorar (${draft.currency})`"
+              :hint="
+                snapshot.compensationCap
+                  ? `Max. ${snapshot.compensationCap.total_amount.toFixed(2)} ${snapshot.compensationCap.currency}`
+                  : undefined
+              "
+            >
+              <Input
+                v-model="draft.totalAmount"
+                type="number"
+                step="0.01"
+                min="0"
+                inputmode="decimal"
+                :disabled="saving"
+              />
+            </FieldLabel>
+          </div>
+          <div v-if="snapshot.canEditGross" class="grid gap-3 sm:grid-cols-2">
+            <FieldLabel
+              :label="
+                draft.rateUnit === 'fixed_total'
+                  ? `Brutto pauschal (${draft.currency})`
+                  : `Bruttosatz (${draft.currency})`
+              "
+            >
+              <Input
+                v-model="draft.grossAmount"
+                type="number"
+                step="0.01"
+                min="0"
+                inputmode="decimal"
+                :disabled="saving"
+              />
+            </FieldLabel>
+            <FieldLabel v-if="draft.rateUnit !== 'fixed_total'" :label="`Brutto gesamt (${draft.currency})`">
+              <Input
+                v-model="draft.grossTotalAmount"
+                type="number"
+                step="0.01"
+                min="0"
+                inputmode="decimal"
+                :disabled="saving"
+              />
+            </FieldLabel>
+          </div>
+          <FieldLabel
+            v-if="snapshot.hasDailyPlatformShare"
+            :label="`Plattformanteil pro Tag (${draft.currency})`"
+            hint="Leer lassen, um die Standardprovision zu verwenden."
+          >
+            <Input
+              v-model="draft.dailyPlatformShare"
+              type="number"
+              step="0.01"
+              min="0"
+              inputmode="decimal"
+              :disabled="saving"
+            />
+          </FieldLabel>
+          <Checkbox v-if="snapshot.canEditContract" v-model="draft.requiresContract" :disabled="saving">
+            Schriftlicher Vertrag erforderlich
+          </Checkbox>
+        </section>
         <FieldLabel label="Bedingungen">
           <Textarea v-model="draft.terms" maxlength="12000" rows="4" :disabled="saving" />
         </FieldLabel>

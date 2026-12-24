@@ -53,6 +53,7 @@ const bulkAction = ref<'publish' | 'archive' | 'recover'>()
 const deleteQueue = shallowRef<AnnouncementSummary[]>([])
 const deleteTotal = ref(0)
 const deleteDone = ref(0)
+const deleteSkipped = ref(0)
 const error = ref('')
 const success = ref('')
 const busy = ref(false)
@@ -349,8 +350,31 @@ async function requestPermanentDelete(rows: AnnouncementSummary[]) {
   }
   deleteTotal.value = rows.length
   deleteDone.value = 0
+  deleteSkipped.value = 0
   advancingDelete = false
   deleteQueue.value = [...rows]
+}
+
+function formatDeleteSummary(finished: number, skipped: number) {
+  return skipped
+    ? `${finished} Ankündigung(en) endgültig gelöscht (${skipped} übersprungen).`
+    : `${finished} Ankündigung(en) endgültig gelöscht.`
+}
+
+function finishDeleteQueue() {
+  const finished = deleteDone.value
+  const skipped = deleteSkipped.value
+  deleteQueue.value = []
+  deleteTotal.value = 0
+  deleteDone.value = 0
+  deleteSkipped.value = 0
+  advancingDelete = false
+  if (finished || skipped) {
+    cursors.value = []
+    void load().then(() => {
+      success.value = formatDeleteSummary(finished, skipped)
+    })
+  }
 }
 
 function onAnnouncementDeleted() {
@@ -364,13 +388,17 @@ function onAnnouncementDeleted() {
   const rest = deleteQueue.value.slice(1)
   deleteQueue.value = rest
   revision.value++
-  if (!rest.length) {
-    const finished = deleteDone.value
-    cursors.value = []
-    void load().then(() => {
-      success.value = `${finished} Ankündigung(en) endgültig gelöscht.`
-    })
-  }
+  if (!rest.length) finishDeleteQueue()
+}
+
+function onAnnouncementSkipped() {
+  const current = deleteQueue.value[0]
+  if (!current) return
+  const rest = deleteQueue.value.slice(1)
+  advancingDelete = rest.length > 0
+  deleteSkipped.value++
+  deleteQueue.value = rest
+  if (!rest.length) finishDeleteQueue()
 }
 
 function onDeleteDialogOpen(open: boolean) {
@@ -379,16 +407,7 @@ function onDeleteDialogOpen(open: boolean) {
     advancingDelete = false
     return
   }
-  const finished = deleteDone.value
-  deleteQueue.value = []
-  deleteTotal.value = 0
-  deleteDone.value = 0
-  if (finished) {
-    cursors.value = []
-    void load().then(() => {
-      success.value = `${finished} Ankündigung(en) endgültig gelöscht.`
-    })
-  }
+  finishDeleteQueue()
 }
 
 async function submit(change: NoticeChange) {
@@ -601,11 +620,13 @@ async function submit(change: NoticeChange) {
         :target-id="activeDeleteTarget.id"
         :target-label="
           deleteTotal > 1
-            ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.title_de}`
+            ? `${deleteDone + deleteSkipped + 1} / ${deleteTotal}: ${activeDeleteTarget.title_de}`
             : activeDeleteTarget.title_de
         "
+        :can-skip="deleteQueue.length > 1"
         @update:open="onDeleteDialogOpen"
         @deleted="onAnnouncementDeleted"
+        @skip="onAnnouncementSkipped"
       />
     </template>
   </section>

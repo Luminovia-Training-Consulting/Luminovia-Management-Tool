@@ -54,6 +54,20 @@ const currentRetentionValue = computed(() =>
     ? 'default'
     : String(props.details.retention.hours),
 )
+const confirm = ref<{ label: string; value: RoomChange }>()
+watch(
+  [() => props.room.id, () => props.details.settings?.title, () => props.details.settings?.description],
+  ([roomId, nextTitle, nextDescription], prev) => {
+    if (!prev || roomId !== prev[0]) {
+      target.value = ''
+      memberSearch.value = ''
+      availableSearch.value = ''
+      confirm.value = undefined
+    }
+    title.value = nextTitle ?? ''
+    description.value = nextDescription ?? ''
+  },
+)
 watch(
   () => props.details.retention,
   (policy) => {
@@ -61,7 +75,6 @@ watch(
       policy?.hours === null || policy?.hours === undefined ? 'default' : String(policy.hours)
   },
 )
-const confirm = ref<{ label: string; value: RoomChange }>()
 function ask(label: string, value: RoomChange) {
   confirm.value = { label, value }
 }
@@ -301,12 +314,7 @@ function saveRetention() {
       >Gespräch für mich entfernen</Button
     >
     <Button
-      v-if="
-        room.kind !== 'dm' &&
-        room.kind !== 'general' &&
-        (details.owned || details.manager) &&
-        chatRoomDelete?.canDelete.value
-      "
+      v-if="room.kind !== 'dm' && room.kind !== 'general' && chatRoomDelete?.canDelete.value"
       variant="destructive"
       :disabled="busy"
       @click="chatRoomDelete.openDelete(room)"

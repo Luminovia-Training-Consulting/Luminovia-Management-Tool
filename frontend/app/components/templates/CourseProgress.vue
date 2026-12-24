@@ -61,6 +61,7 @@ function download(id: string, kind: 'exam' | 'completion') {
   <div class="grid min-w-0 gap-4">
     <CourseQuiz
       v-if="room.quiz"
+      :key="`${room.quiz.version}:${room.quiz.attempts}:${room.quiz.draft?.revision ?? 0}`"
       :quiz="room.quiz"
       :disabled="disabled || busy || locked || !room.writable"
       @action="quiz"

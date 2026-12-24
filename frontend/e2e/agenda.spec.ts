@@ -79,12 +79,18 @@ test('private appointment, course detail and calendar round trip', async ({ page
           results: [{ action: action.action, id: created, version: personal?.edit_version ?? null }],
         })
       }
-      case 'calendar_course_runs':
-        monthReads++
+      case 'calendar_course_runs': {
+        const body = req.postDataJSON() as { p_from?: string; p_to?: string } | null
+        const mid =
+          body?.p_from && body?.p_to
+            ? new Date((Date.parse(body.p_from) + Date.parse(body.p_to)) / 2).toISOString()
+            : ''
+        if (mid.startsWith('2030-07')) monthReads++
         return reply({
           items: [{ ...course, course_templates: content, lecturers: [{ display_name: 'Beispielperson' }] }],
           next_after: null,
         })
+      }
       case 'global_calendar_events':
         return reply({ items: [], has_more: false, next_cursor: null })
       case 'installation_capabilities':

@@ -29,7 +29,9 @@ const { permissions } = usePortalAuth()
 const router = useRouter()
 const manage = computed(() => permissions.value.includes('jobs.manage'))
 const { request, online, refresh } = useScopedRpc()
-const { value: item, state } = useScopedRead(request, () => props.id, fetchChange, 30_000)
+const { value: item, state } = useScopedRead(request, () => props.id, fetchChange, 30_000, {
+  cacheKey: 'assignment-amendment',
+})
 const editing = shallowRef<AssignmentChange>()
 const action = ref<Decision>()
 const note = ref(''),

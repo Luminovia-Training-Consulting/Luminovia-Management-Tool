@@ -183,7 +183,7 @@ async fn tasks(db: &mut PgConnection, actor: &Actor, page: Page) -> Result<Value
         let shared: bool = r.try_get("shared")?;
         templates.push(json!({"id":text(&r,"id")?,"title":text(&r,"title")?,"shared":shared,"items":parse_json(text(&r,"items")?)?,
  "version":r.try_get::<i32,_>("version")?,"archived":r.try_get::<bool,_>("archived")?,
- "can_edit":text(&r,"creator_id")?==actor.id&&(!shared||actor.jobs)}));
+ "can_edit":(text(&r,"creator_id")?==actor.id&&!shared)||(shared&&actor.jobs)}));
     }
     let people = if actor.jobs {
         assignees(db).await?

@@ -783,6 +783,7 @@ async function confirmArchiveJob() {
           :can-open-job="!isCompanyViewer"
           :fee-summary="feeSummary"
           @open-jobs="section = 'jobs'"
+          @open-reviews="void router.push('/my-reviews')"
         />
       </template>
       <template #delivery>
@@ -843,7 +844,7 @@ async function confirmArchiveJob() {
                 @toggle="(open) => toggleStaffing(entry.job.id, open)"
               >
                 <template v-if="entry.staffing.open">
-                  <AsyncState v-if="entry.staffing.loading" state="loading" />
+                  <AsyncState v-if="entry.staffing.loading" state="loading" variant="detail" :count="2" />
                   <AsyncState
                     v-else-if="entry.staffing.error"
                     :state="entry.staffing.failure ?? 'unavailable'"
@@ -930,7 +931,7 @@ async function confirmArchiveJob() {
       </label>
       <Alert v-if="filesNotice" tone="success">{{ filesNotice }}</Alert>
       <Alert v-if="filesError" tone="destructive">{{ filesError }}</Alert>
-      <AsyncState v-if="filesLoading" state="loading" />
+      <AsyncState v-if="filesLoading" state="loading" variant="rows" :count="3" />
       <FileList
         v-else-if="jobFiles.length"
         :rows="jobFiles"
@@ -981,7 +982,7 @@ async function confirmArchiveJob() {
         :section="roomSection"
         :zone="course.time_zone"
         :run="course.id"
-        :installation="capabilities?.academy ? capabilities : undefined"
+        :installation="capabilities ?? undefined"
         :company="Boolean(course.organisation_id) || (!manageOrders && !isCompanyViewer)"
       />
       <div v-if="section === 'materials'" class="flex flex-wrap gap-2">

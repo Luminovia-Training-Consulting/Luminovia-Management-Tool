@@ -77,7 +77,11 @@ test('Staff export scopes, exact expense journal and earnings downloads', async 
     .getByRole('combobox', { name: /Buchung/ })
     .selectOption('reversed')
   await expect(page.getByText('FAHRT-ONE')).toHaveCount(0)
-  const [journal] = await Promise.all([page.waitForEvent('download'), btn('Summen als CSV').click()])
+  await btn('Exportieren').click()
+  const [journal] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('menuitem', { name: 'Zusammenfassung (CSV)' }).click(),
+  ])
   expect(journal.suggestedFilename()).toMatch(/-reversed-totals.csv$/)
   expect(loads).toBe(2)
   expect(errors).toEqual([])

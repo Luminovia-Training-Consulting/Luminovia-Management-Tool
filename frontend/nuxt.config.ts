@@ -188,7 +188,12 @@ export default defineNuxtConfig({
               },
               {
                 name: 'lazy-courses',
-                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Course(?!(?:AdminEditDialog|CatalogueExportDialog|Assignments|Submissions)\.vue(?:$|\?))|Template|Readiness|Delivery|Exchange)/,
+                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Course(?!(?:AdminEditDialog|CatalogueExportDialog|Assignments|Submissions|Classroom|Lessons|Quiz|Roster|Grade|Studio|Materials)\.vue(?:$|\?))|Template|Readiness|Delivery|Exchange)/,
+                includeDependenciesRecursively: false,
+              },
+              {
+                name: 'lazy-lms',
+                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Course(?:Classroom|Lessons|Quiz|Roster|Grade|Studio|Materials)|Lesson|Lms|Lti|Academy(?!Create|Grants|Branding|Licence))/,
                 includeDependenciesRecursively: false,
               },
               {

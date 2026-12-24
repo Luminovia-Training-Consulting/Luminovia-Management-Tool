@@ -13,6 +13,7 @@ const expanded = ref(false)
 const { value, status, reload } = useCourseQuery(
   () => (expanded.value || props.applied ? props.company : ''),
   (ctx) => readPresets(ctx, props.company),
+  { cacheKey: 'course:presets-picker' },
 )
 const id = ref('')
 const row = computed(() => value.value?.find((r) => r.id === id.value))

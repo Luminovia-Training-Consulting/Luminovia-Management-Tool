@@ -1,7 +1,8 @@
 import type { OrganisationContractsInput, ReviewOrganisationContractInput } from '../../shared/generated/rust'
 import { z } from 'zod'
 import type { CompanyContext } from './company-directory'
-import { scopedRpc } from './scoped-rpc'
+import { withReadRetry } from './read-retry'
+import { scopedReadRpc, scopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { ensureProgress } from './profile'
 
@@ -24,20 +25,32 @@ export async function membershipCompanies(ctx: CompanyContext) {
   const { client, session, signal } = ctx
   const links = z
     .array(z.object({ organisation_id: id }))
-    .parse(await scopedRpc(ctx, 'organisation_directory', { p_lookup: 'memberships', user: session.user.id }))
+    .parse(
+      await scopedReadRpc(ctx, 'organisation_directory', { p_lookup: 'memberships', user: session.user.id }),
+    )
   const ids = [...new Set(links.map((row) => row.organisation_id))]
   const companies: ContractCompany[] = []
   for (let index = 0; index < ids.length; index += 50) {
     const subset = ids.slice(index, index + 50)
     await assertCurrent(client, session)
     signal.throwIfAborted()
-    const { data, error } = await client
-      .rpc('client_organisations')
-      .in('id', subset)
-      .setHeader('Authorization', 'Bearer ' + session.access_token)
-      .abortSignal(signal)
-    signal.throwIfAborted()
-    if (error) throw error
+    const data = await withReadRetry(
+      async () => {
+        const { data, error, status } = await client
+          .rpc('client_organisations')
+          .in('id', subset)
+          .setHeader('Authorization', 'Bearer ' + session.access_token)
+          .abortSignal(signal)
+        signal.throwIfAborted()
+        if (error) {
+          throw typeof error === 'object' && error !== null && status !== undefined
+            ? Object.assign(error, { status })
+            : error
+        }
+        return data
+      },
+      { signal },
+    )
     const rows = z.array(company).parse(data)
     if (rows.some((row) => !subset.includes(row.id))) throw new Error('company_mismatch')
     companies.push(...rows)
@@ -49,7 +62,7 @@ export function managerContracts(ctx: CompanyContext) {
 }
 export async function companyContracts(ctx: CompanyContext, organisation: string, last?: CompanyContract) {
   const result = page.parse(
-    await scopedRpc(ctx, 'organisation_contracts', {
+    await scopedReadRpc(ctx, 'organisation_contracts', {
       p_organisation_id: id.parse(organisation),
       p_before_at: last?.created_at ?? null,
       p_before_id: last?.id ?? null,

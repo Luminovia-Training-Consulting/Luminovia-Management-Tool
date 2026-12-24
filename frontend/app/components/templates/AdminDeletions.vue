@@ -15,7 +15,14 @@ import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { isDeletableKind, type DeletableKind } from '~/lib/entity-removal'
 import { deCollator } from '~/lib/format-cache'
-import { kindNames, deletionStatus, deletionResources, type ResourcePage } from '~/lib/admin-deletions'
+import {
+  kindNames,
+  deletionStatus,
+  deletionResources,
+  resumeDeletionOperation,
+  type Receipt,
+  type ResourcePage,
+} from '~/lib/admin-deletions'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -49,6 +56,8 @@ const searchError = ref(false)
 const refreshBusy = ref(false)
 const searchBusy = ref(false)
 const autoLoadPaused = ref(false)
+const resumingId = ref('')
+const resumeFeedback = ref<{ tone: 'success' | 'destructive'; text: string }>()
 const limit = ref(25)
 const kind = ref('')
 const query = ref('')
@@ -62,6 +71,9 @@ let searchToken = 0
 let advancingDelete = false
 let deletedInQueue = 0
 
+const hasPendingOperations = computed(() =>
+  Boolean(state.value?.items.some((row) => row.status === 'pending')),
+)
 const labels = { pending: 'Ausstehend', failed: 'Fehlgeschlagen', completed: 'Abgeschlossen' }
 const logStatusItems = computed<ToggleGroupChoice[]>(() => {
   const items = state.value?.items ?? []
@@ -391,17 +403,68 @@ function resumeAutoLoad() {
   autoLoadPaused.value = false
   void search(nextCursor.value)
 }
-let timer: ReturnType<typeof setInterval>
-function poll() {
-  if (document.visibilityState === 'visible' && !searchBusy.value && !removing.value) void refresh()
+let timer: ReturnType<typeof setInterval> | undefined
+function stopPolling() {
+  if (timer) {
+    clearInterval(timer)
+    timer = undefined
+  }
 }
+function syncPolling() {
+  if (hasPendingOperations.value && !ctx.signal.aborted) {
+    if (!timer) timer = setInterval(poll, 30000)
+  } else {
+    stopPolling()
+  }
+}
+function poll() {
+  if (
+    hasPendingOperations.value &&
+    document.visibilityState === 'visible' &&
+    !searchBusy.value &&
+    !removing.value &&
+    !resumingId.value
+  )
+    void refresh()
+}
+async function resumeOperation(row: Receipt) {
+  if (resumingId.value || ctx.signal.aborted || row.status === 'completed' || !isDeletableKind(row.kind))
+    return
+  resumingId.value = row.operation_id
+  resumeFeedback.value = undefined
+  try {
+    const result = await resumeDeletionOperation(ctx, row)
+    if (ctx.signal.aborted) return
+    resumeFeedback.value = {
+      tone: 'success',
+      text:
+        result.status === 'completed'
+          ? 'Löschvorgang abgeschlossen.'
+          : result.status === 'pending'
+            ? 'Löschvorgang wird fortgesetzt.'
+            : 'Löschvorgang erneut angestoßen (Status: fehlgeschlagen).',
+    }
+    await refresh()
+  } catch (cause) {
+    if (ctx.signal.aborted) return
+    resumeFeedback.value = {
+      tone: 'destructive',
+      text:
+        adminFailure(cause) === 'denied'
+          ? 'Keine Berechtigung zum Fortsetzen dieses Löschvorgangs.'
+          : 'Löschvorgang konnte nicht fortgesetzt werden. Bitte erneut prüfen.',
+    }
+  } finally {
+    if (!ctx.signal.aborted) resumingId.value = ''
+  }
+}
+watch(hasPendingOperations, () => syncPolling())
 onMounted(() => {
   void refresh()
-  timer = setInterval(poll, 30000)
   document.addEventListener('visibilitychange', poll)
 })
 onUnmounted(() => {
-  clearInterval(timer)
+  stopPolling()
   document.removeEventListener('visibilitychange', poll)
 })
 </script>
@@ -410,10 +473,12 @@ onUnmounted(() => {
     <PageHeader
       :level="2"
       accent="pink"
+      compact
       title="Löschvorgänge"
       description="Status der Löschvorgänge einsehen. Endgültige Löschungen starten erst nach Auswahl eines Datensatzes und werden vor der Ausführung geprüft."
     />
-    <AsyncState v-if="!state" :state="error ?? 'loading'" @retry="refresh" />
+    <Alert v-if="resumeFeedback" :tone="resumeFeedback.tone">{{ resumeFeedback.text }}</Alert>
+    <AsyncState v-if="!state" :state="error ?? 'loading'" variant="rows" @retry="refresh" />
     <template v-else>
       <Card accent="pink" class="grid min-w-0 gap-3 rounded-2xl p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -459,7 +524,20 @@ onUnmounted(() => {
             :key="row.operation_id"
             class="list-row-virtual grid min-w-0 gap-1 py-3 text-sm wrap-anywhere"
           >
-            <strong>{{ kindNames[row.kind] ?? row.kind }} · {{ labels[row.status] }}</strong>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <strong>{{ kindNames[row.kind] ?? row.kind }} · {{ labels[row.status] }}</strong>
+              <Button
+                v-if="row.status !== 'completed' && isDeletableKind(row.kind)"
+                type="button"
+                variant="outline"
+                size="sm"
+                shape="pill"
+                :disabled="Boolean(resumingId) || refreshBusy"
+                @click="resumeOperation(row)"
+              >
+                {{ resumingId === row.operation_id ? 'Wird fortgesetzt …' : 'Fortsetzen' }}
+              </Button>
+            </div>
             <div class="flex flex-wrap items-center gap-1.5 text-muted-foreground tabular-nums">
               <span>Vorgang {{ row.operation_id }}</span>
               <Button

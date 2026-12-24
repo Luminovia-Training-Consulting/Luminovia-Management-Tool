@@ -20,8 +20,9 @@ const props = withDefaults(
     description?: string
     side?: 'left' | 'right'
     class?: HTMLAttributes['class']
+    closeLabel?: string
   }>(),
-  { open: false, side: 'right' },
+  { open: false, side: 'right', closeLabel: 'Schließen' },
 )
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 </script>
@@ -42,7 +43,7 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
           )
         "
       >
-        <header
+        <div
           class="flex shrink-0 items-start justify-between gap-4 border-b border-hairline surface-hero tone-blue px-5 pb-4"
         >
           <div class="min-w-0 pt-1.5">
@@ -62,19 +63,19 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
               size="icon"
               variant="ghost"
               shape="pill"
-              aria-label="Schließen"
+              :aria-label="props.closeLabel"
               class="size-11 shrink-0"
             >
               <X class="size-5" aria-hidden="true" />
             </Button>
           </DialogClose>
-        </header>
+        </div>
         <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
           <slot />
         </div>
-        <footer v-if="$slots.footer" class="shrink-0 border-t border-hairline bg-surface-muted/35 p-5">
+        <div v-if="$slots.footer" class="shrink-0 border-t border-hairline bg-surface-muted/35 p-5">
           <slot name="footer" />
-        </footer>
+        </div>
       </DialogContent>
     </DialogPortal>
   </DialogRoot>

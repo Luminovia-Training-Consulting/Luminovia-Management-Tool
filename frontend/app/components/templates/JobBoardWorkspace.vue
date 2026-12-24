@@ -51,6 +51,9 @@ const JobMoveInspector = defineAsyncComponent(() => import('~/components/organis
 const JobWithdrawals = defineAsyncComponent(() => import('~/components/organisms/JobWithdrawals.vue'))
 const JobAppeals = defineAsyncComponent(() => import('~/components/templates/JobAppeals.vue'))
 const JobBoardTarget = defineAsyncComponent(() => import('~/components/templates/JobBoardTarget.vue'))
+const JobDirectEditDialog = defineAsyncComponent(
+  () => import('~/components/templates/JobDirectEditDialog.vue'),
+)
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
@@ -123,6 +126,7 @@ onScopeDispose(() => {
   accessController?.abort()
 })
 const deleteTarget = shallowRef<Offer>()
+const editTarget = shallowRef<Offer>()
 const deletionCtx = computed(() =>
   client && session.value ? { client, session: session.value, signal: deletionAbort.signal } : undefined,
 )
@@ -447,31 +451,46 @@ watch(
     } else {
       status.value = 'loading'
     }
+    const isReload = previousValues !== undefined && previousValues[3] !== currentReload
     const hasServerFilter = Boolean(debouncedQuery.value || selectedLecturer.value !== 'all')
+    const applyPage = (page: Awaited<ReturnType<typeof readBoardPage>>) => {
+      if (signal.aborted) return
+      paginated.value = true
+      rows.value = page.items
+      hasMore.value = page.has_more
+      if (!hasServerFilter) {
+        serverFilterActive.value = false
+        baseComplete.value = !page.has_more
+      } else {
+        serverFilterActive.value = true
+        baseComplete.value = false
+      }
+      nextCursor.value =
+        page.has_more && page.next_before_at && page.next_before_id
+          ? { at: page.next_before_at, id: page.next_before_id }
+          : undefined
+      if (page.lecturers.length || !keepFacets) boardLecturers.value = page.lecturers
+      status.value = undefined
+    }
     try {
       try {
-        const page = await readBoardPage(scope, {
-          limit: boardPageLimit,
-          search: debouncedQuery.value || null,
-          lecturer_id: selectedLecturer.value === 'all' ? null : selectedLecturer.value,
-        })
-        if (signal.aborted) return
-        paginated.value = true
-        rows.value = page.items
-        hasMore.value = page.has_more
-        if (!hasServerFilter) {
-          serverFilterActive.value = false
-          baseComplete.value = !page.has_more
-        } else {
-          serverFilterActive.value = true
-          baseComplete.value = false
-        }
-        nextCursor.value =
-          page.has_more && page.next_before_at && page.next_before_id
-            ? { at: page.next_before_at, id: page.next_before_id }
-            : undefined
-        if (page.lecturers.length || !keepFacets) boardLecturers.value = page.lecturers
-        status.value = undefined
+        const page = await readBoardPage(
+          scope,
+          {
+            limit: boardPageLimit,
+            search: debouncedQuery.value || null,
+            lecturer_id: selectedLecturer.value === 'all' ? null : selectedLecturer.value,
+            include_lecturers: !keepFacets,
+          },
+          {
+            force: isReload,
+            onBackgroundUpdate: (fresh) => {
+              applyPage(fresh)
+              refreshing.value = false
+            },
+          },
+        )
+        applyPage(page)
       } catch {
         if (signal.aborted) return
         // Graceful fallback when running against an older backend or mock that only stubs job_board.
@@ -480,7 +499,15 @@ watch(
         serverFilterActive.value = false
         hasMore.value = false
         nextCursor.value = undefined
-        const list = await readBoard(scope)
+        const list = await readBoard(scope, {
+          force: isReload,
+          onBackgroundUpdate: (fresh) => {
+            if (!signal.aborted) {
+              rows.value = fresh
+              refreshing.value = false
+            }
+          },
+        })
         if (!signal.aborted) {
           rows.value = list
           status.value = undefined
@@ -525,6 +552,7 @@ async function loadMore() {
         before_id: cursor.id,
         search: debouncedQuery.value || null,
         lecturer_id: selectedLecturer.value === 'all' ? null : selectedLecturer.value,
+        include_lecturers: false,
       },
     )
     if (controller.signal.aborted || ctx.signal.aborted) return
@@ -683,6 +711,17 @@ function onSingleDeleted() {
   deleteTarget.value = undefined
   invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
   feedback.value = label ? `„${label}“ wurde endgültig gelöscht.` : 'Auftrag endgültig gelöscht.'
+  reload.value++
+}
+function editOffer(card: Offer) {
+  if (busy.value || draft.value || card.status === 'archived') return
+  editTarget.value = card
+}
+function onCardEdited() {
+  const label = editTarget.value?.title
+  editTarget.value = undefined
+  invalidateDomainCache('orders:', 'cq:', 'dashboard', 'agenda', 'course-')
+  feedback.value = label ? `„${label}“ gespeichert.` : 'Auftrag gespeichert.'
   reload.value++
 }
 function exportBoardCsv(onlySelected = false) {
@@ -941,7 +980,7 @@ async function executeBulkAction() {
   try {
     let prefetchedBoard: Offer[] | undefined
     try {
-      prefetchedBoard = await readBoard(ctx)
+      prefetchedBoard = await readBoard(ctx, { force: true })
     } catch (error) {
       if (ctx.signal.aborted) return
       if (jobError(error) === 'denied') {
@@ -1014,6 +1053,7 @@ watch(
     bulkDialog.value = undefined
     bulkNotice.value = undefined
     deleteTarget.value = undefined
+    editTarget.value = undefined
   },
   { flush: 'sync' },
 )
@@ -1025,8 +1065,8 @@ onScopeDispose(() => {
 <template>
   <JobAppeals v-if="appeals" />
   <JobBoardTarget v-else-if="targeted" :key="route.fullPath" />
-  <div v-else class="flex items-start gap-5">
-    <section class="min-w-0 flex-1 space-y-4">
+  <div v-else class="flex min-w-0 items-start gap-5">
+    <section class="grid min-w-0 flex-1 gap-4">
       <JobBoardHeader
         v-model:query="query"
         v-model:bulk-mode="bulkMode"
@@ -1043,7 +1083,7 @@ onScopeDispose(() => {
           }
         "
       />
-      <div v-if="!status" class="grid gap-3">
+      <div v-if="!status" class="grid min-w-0 gap-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="sm:hidden">
             <Popover align="start" class="grid w-72 gap-2.5">
@@ -1099,26 +1139,39 @@ onScopeDispose(() => {
               </label>
             </Popover>
           </div>
-          <div class="hidden flex-wrap items-center gap-2 sm:flex">
-            <Select v-if="boardLecturers.length" v-model="selectedLecturer" aria-label="Dozent filtern">
+          <div class="hidden min-w-0 flex-wrap items-center gap-2 sm:flex">
+            <Select
+              v-if="boardLecturers.length"
+              v-model="selectedLecturer"
+              class="w-auto min-w-40 max-w-full sm:max-w-56"
+              aria-label="Dozent filtern"
+            >
               <option value="all">Alle Dozenten</option>
               <option v-for="person in boardLecturers" :key="person.id" :value="person.id">
                 {{ person.display_name }}
               </option>
             </Select>
-            <Select v-model="statusFilter" aria-label="Spalte filtern">
+            <Select
+              v-model="statusFilter"
+              class="w-auto min-w-40 max-w-full sm:max-w-56"
+              aria-label="Spalte filtern"
+            >
               <option value="all">Alle Spalten</option>
               <option v-for="column in columns" :key="column" :value="column">
                 {{ jobStatus[column] }}
               </option>
             </Select>
-            <Select v-model="capacityFilter" aria-label="Auslastung filtern">
+            <Select
+              v-model="capacityFilter"
+              class="w-auto min-w-40 max-w-full sm:max-w-56"
+              aria-label="Auslastung filtern"
+            >
               <option value="all">Alle Auslastungen</option>
               <option value="open">Offene Plätze</option>
               <option value="full">Voll belegt</option>
               <option value="empty">Unbesetzt</option>
             </Select>
-            <Select v-model="sortBy" aria-label="Sortierung">
+            <Select v-model="sortBy" class="w-auto min-w-40 max-w-full sm:max-w-56" aria-label="Sortierung">
               <option value="newest">Neueste zuerst</option>
               <option value="oldest">Älteste zuerst</option>
               <option value="title-asc">Titel (A–Z)</option>
@@ -1254,13 +1307,20 @@ onScopeDispose(() => {
       </div>
       <Alert v-if="feedback" tone="success">{{ feedback }}</Alert>
       <Alert v-if="bulkNotice" :tone="bulkNotice.tone">{{ bulkNotice.message }}</Alert>
-      <AsyncState v-if="status" :state="status" @retry="reload++" />
+      <AsyncState
+        v-if="status"
+        :state="status"
+        :variant="status === 'loading' ? 'kanban' : undefined"
+        :count="status === 'loading' ? 4 : undefined"
+        :class="status === 'loading' ? '[&>.grid]:xl:grid-cols-4' : undefined"
+        @retry="reload++"
+      />
       <template v-else>
         <div
           :class="
             visibleColumns.length === 1
               ? 'grid min-w-0 max-w-2xl gap-4'
-              : 'grid min-w-0 gap-4 md:grid-cols-2 2xl:grid-cols-4'
+              : 'grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-4'
           "
           @pointerdown.capture="nextShiftKey = $event.shiftKey"
         >
@@ -1280,6 +1340,7 @@ onScopeDispose(() => {
             @drop="drag && move(drag, $event)"
             @toggle-select="toggleSelect"
             @select-column="selectColumn"
+            @edit="editOffer"
             @duplicate="duplicateOffer"
             @remove="removeOffer"
           />
@@ -1294,7 +1355,7 @@ onScopeDispose(() => {
             Erneut versuchen
           </Button>
         </Alert>
-        <AsyncState v-if="loadingMore" state="loading" />
+        <AsyncState v-if="loadingMore" state="loading" variant="rows" :count="2" />
         <InfiniteSentinel v-if="hasMore && !loadingMore && !loadMoreError" @visible="loadMore" />
       </template>
     </section>
@@ -1314,6 +1375,14 @@ onScopeDispose(() => {
       @close="draft = undefined"
       @reload="reload++"
       @confirm="confirm"
+    />
+    <JobDirectEditDialog
+      v-if="editTarget"
+      :open="!!editTarget"
+      :job-id="editTarget.id"
+      :job-title="editTarget.title"
+      @update:open="!$event && (editTarget = undefined)"
+      @saved="onCardEdited"
     />
     <PermanentDeletionDialog
       v-if="deleteTarget && deletionCtx"

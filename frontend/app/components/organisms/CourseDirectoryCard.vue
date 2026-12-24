@@ -10,7 +10,6 @@ import {
   Eye,
   EyeOff,
   FileJson,
-  MoreHorizontal,
   RefreshCw,
   SlidersHorizontal,
   Trash2,
@@ -31,7 +30,9 @@ import {
 } from '~/lib/course-library'
 import { downloadCsv } from '~/lib/csv-export'
 import type { FilterPreset } from '~/lib/saved-presets'
+import ActiveFilterChips from '~/components/molecules/ActiveFilterChips.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import CourseRow from '~/components/molecules/CourseRow.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -40,7 +41,7 @@ import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
-import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
+import type { MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import Input from '~/components/ui/Input.vue'
 import Popover from '~/components/ui/Popover.vue'
 import Select from '~/components/ui/Select.vue'
@@ -638,181 +639,28 @@ const emit = defineEmits<{
         <Badge variant="success" class="tabular-nums">Besetzt: {{ kpis.filled }}</Badge>
         <Badge variant="secondary" class="tabular-nums">Entwürfe: {{ kpis.drafts }}</Badge>
       </div>
-      <div
-        v-if="activeFilters.length"
-        role="group"
-        aria-label="Aktive Filter"
-        class="flex flex-wrap items-center gap-2"
-      >
-        <Button
-          v-for="chip in activeFilters"
-          :key="chip.key"
-          variant="secondary"
-          size="sm"
-          shape="pill"
-          class="min-h-8 gap-1.5 px-3 text-xs"
-          :aria-label="chip.label + ' entfernen'"
-          @click="chip.clear()"
-        >
-          <span>{{ chip.label }}</span>
-          <X class="size-3.5" aria-hidden="true" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          shape="pill"
-          class="min-h-8 text-xs text-muted-foreground hover:text-foreground"
-          @click="resetFilters"
-        >
-          Alle zurücksetzen
-        </Button>
-      </div>
+      <ActiveFilterChips
+        :chips="activeFilters"
+        @remove="(key) => activeFilters.find((chip) => chip.key === key)?.clear()"
+        @reset="resetFilters"
+      />
     </Card>
-    <div
-      v-if="showBulkBar"
-      role="region"
-      aria-label="Mehrfachauswahl-Aktionen"
-      class="sticky bottom-4 z-40 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-card/95 px-4 py-3 shadow-md backdrop-blur-sm"
+    <BulkSelectionBar
+      :count="selectedCount"
+      :total="filtered.length"
+      :label="selectedCount === 1 ? '1 Kurs ausgewählt' : `${selectedCount} Kurse ausgewählt`"
+      :busy="bulkBusy"
+      :always-show="showBulkBar"
+      :items="bulkMenuItems"
+      actions-label="Aktionen"
+      @select-all="emit('selectAllVisible')"
+      @clear="emit('clearSelection')"
+      @action="handleBulkMenu"
     >
-      <div class="grid gap-0.5">
-        <span class="text-sm font-semibold tabular-nums">
-          {{ selectedCount }} {{ selectedCount === 1 ? 'Kurs' : 'Kurse' }} ausgewählt
-        </span>
-        <span v-if="selectedCount > 10" class="text-xs text-muted-foreground">
-          Endgültiges Löschen ist auf maximal 10 Kurse pro Vorgang begrenzt.
-        </span>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          shape="pill"
-          :disabled="bulkBusy || !filtered.length"
-          @click="emit('selectAllVisible')"
-        >
-          Alle auswählen
-        </Button>
-        <DropdownMenu
-          v-if="bulkMenuItems.length"
-          :items="bulkMenuItems"
-          label="Aktionen"
-          @select="handleBulkMenu"
-        >
-          <template #trigger>
-            <Button variant="outline" size="sm" shape="pill" class="sm:hidden" :disabled="bulkBusy">
-              <MoreHorizontal aria-hidden="true" />
-              Aktionen
-            </Button>
-          </template>
-        </DropdownMenu>
-        <Button
-          v-if="selectedCount > 0"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy"
-          @click="exportCoursesCsv(true)"
-        >
-          <Download aria-hidden="true" />
-          Auswahl CSV ({{ selectedCount }})
-        </Button>
-        <Button
-          v-if="selectedCount > 0"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy"
-          @click="emit('requestBulkJsonExport')"
-        >
-          <FileJson aria-hidden="true" />
-          Auswahl JSON ({{ selectedCount }})
-        </Button>
-        <Button
-          v-if="(selectedPublishableCount ?? 0) > 0"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy"
-          @click="emit('requestBulkPublish', true)"
-        >
-          <Eye aria-hidden="true" />
-          Veröffentlichen ({{ selectedPublishableCount ?? 0 }})
-        </Button>
-        <Button
-          v-if="(selectedUnpublishableCount ?? 0) > 0"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy"
-          @click="emit('requestBulkPublish', false)"
-        >
-          <EyeOff aria-hidden="true" />
-          Auf Entwurf ({{ selectedUnpublishableCount ?? 0 }})
-        </Button>
-        <Button
-          v-if="selectedCount > 0"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy"
-          @click="emit('requestBulkDuplicate')"
-        >
-          <Copy aria-hidden="true" />
-          Duplizieren ({{ selectedCount }})
-        </Button>
-        <Button
-          v-if="(selectedActiveCount ?? 0) > 0"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy || !canBulkArchive"
-          @click="emit('requestBulkArchive', 'archive')"
-        >
-          <Archive aria-hidden="true" />
-          Archivieren ({{ selectedActiveCount ?? 0 }})
-        </Button>
-        <Button
-          v-if="(selectedArchivedCount ?? 0) > 0"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden"
-          :disabled="bulkBusy || !canBulkRestore"
-          @click="emit('requestBulkArchive', 'restore')"
-        >
-          <Archive aria-hidden="true" />
-          Wiederherstellen ({{ selectedArchivedCount ?? 0 }})
-        </Button>
-        <Button
-          v-if="selectedCount > 0"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="max-sm:hidden text-danger hover:border-danger/60 hover:bg-danger/10"
-          :disabled="bulkBusy || selectedCount > 10"
-          :title="selectedCount > 10 ? 'Maximal 10 Kurse gleichzeitig endgültig löschen' : undefined"
-          @click="emit('requestBulkDeletePreview')"
-        >
-          <Trash2 aria-hidden="true" />
-          Endgültig löschen ({{ selectedCount > 10 ? 'max. 10' : selectedCount }})
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          shape="pill"
-          :disabled="bulkBusy || selectedCount === 0"
-          @click="emit('clearSelection')"
-        >
-          Auswahl aufheben
-        </Button>
-      </div>
-    </div>
+      <span v-if="selectedCount > 10" class="text-xs text-muted-foreground">
+        Endgültiges Löschen ist auf maximal 10 Kurse pro Vorgang begrenzt.
+      </span>
+    </BulkSelectionBar>
     <div v-if="filtered.length" class="grid gap-5">
       <section
         v-for="group in groupedSections"
@@ -869,7 +717,7 @@ const emit = defineEmits<{
       </section>
     </div>
     <AsyncState v-if="failure" :state="failure" @retry="emit('retry')" />
-    <AsyncState v-else-if="loading" state="loading" />
+    <AsyncState v-else-if="loading" state="loading" :variant="filtered.length ? 'inline' : 'cards'" />
     <AsyncState
       v-else-if="!filtered.length"
       state="empty"

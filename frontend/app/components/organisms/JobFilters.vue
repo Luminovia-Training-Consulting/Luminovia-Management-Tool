@@ -103,17 +103,17 @@ function amount(key: keyof typeof bounds, raw: unknown) {
         variant="secondary"
         size="sm"
         shape="pill"
-        class="h-7 gap-1 px-2.5 text-xs"
+        class="h-7 max-w-full gap-1 px-2.5 text-xs"
         :aria-label="`Filter entfernen: ${chip.label}`"
         @click="clearFilter(chip.key)"
       >
-        <span>{{ chip.label }}</span>
-        <X class="size-3" aria-hidden="true" />
+        <span class="min-w-0 truncate">{{ chip.label }}</span>
+        <X class="size-3 shrink-0" aria-hidden="true" />
       </Button>
     </div>
-    <Disclosure class="w-full text-sm" trigger-class="font-medium" label="Filter und Sortierung">
+    <Disclosure class="w-full min-w-0 text-sm" trigger-class="font-medium" label="Filter und Sortierung">
       <template #summary>
-        <span class="inline-flex items-center gap-2">
+        <span class="inline-flex flex-wrap items-center gap-2">
           <span>Filter und Sortierung</span>
           <Badge v-if="activeChips.length" variant="info" class="tabular-nums">
             {{ activeChips.length }} aktiv
@@ -188,7 +188,7 @@ function amount(key: keyof typeof bounds, raw: unknown) {
           </Select></label
         >
       </div>
-      <p v-if="invalid" role="alert" class="mt-2 text-danger">
+      <p v-if="invalid" role="alert" class="mt-2 text-danger wrap-anywhere">
         Datumsbereich, Zeitzone und Grenzen prüfen. Beträge erfordern eine Währung, Sätze auch die
         Abrechnungseinheit.
       </p>

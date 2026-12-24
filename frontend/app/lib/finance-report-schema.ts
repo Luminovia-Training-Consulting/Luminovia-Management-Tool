@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { nonNegativeInt as count, uuid } from '../../shared/wire/zod-primitives'
 import type { AnalyticsScope } from '../../shared/generated/rust'
 
 export type { AnalyticsScope }
@@ -10,7 +11,7 @@ export const analyticsAccessSchema = z.object({
   time_zone: z.string().nullable(),
   organisations: z.array(
     z.object({
-      id: z.uuid(),
+      id: uuid,
       name: z.string(),
       time_zone: z.string(),
       company: z.boolean(),
@@ -23,7 +24,7 @@ const timelineMoneySchema = z.object({
   future_net: z.number().nullable(),
   past_gross: z.number().nullable(),
   future_gross: z.number().nullable(),
-  missing_gross: z.number().int().nonnegative().nullable(),
+  missing_gross: count.nullable(),
   known_platform_margin: z.number().nullable().optional(),
   lecturer_cash: z.number().nullable(),
   customer_cash: z.number().nullable(),
@@ -38,11 +39,11 @@ export const analyticsReportSchema = z.object({
         month: z.iso.date(),
         history: z.boolean(),
         forecast: z.boolean(),
-        past_assignments: z.number().int().nonnegative(),
-        future_assignments: z.number().int().nonnegative(),
+        past_assignments: count,
+        future_assignments: count,
         past_minutes: z.number().nonnegative(),
         future_minutes: z.number().nonnegative(),
-        open_positions: z.number().int().nonnegative().nullable(),
+        open_positions: count.nullable(),
         currencies: z.object({
           EUR: timelineMoneySchema,
           AUD: timelineMoneySchema,
@@ -64,7 +65,6 @@ export const learningCourseStatus = z.enum(['draft', 'upcoming', 'running', 'fin
 export const learningReportStatus = z.enum(['all', ...learningCourseStatus.options])
 export type LearningReportStatus = z.infer<typeof learningReportStatus>
 
-const count = z.number().int().nonnegative()
 const courseMetrics = {
   enrolments: count,
   completions: count,
@@ -80,7 +80,7 @@ export const learningAnalyticsAccessSchema = z.strictObject({
   personal: z.boolean(),
   staff: z.boolean(),
   time_zone: z.string().nullable(),
-  organisations: z.array(z.strictObject({ id: z.uuid(), name: z.string(), company: z.boolean() })),
+  organisations: z.array(z.strictObject({ id: uuid, name: z.string(), company: z.boolean() })),
 })
 export type LearningAnalyticsAccess = z.infer<typeof learningAnalyticsAccessSchema>
 

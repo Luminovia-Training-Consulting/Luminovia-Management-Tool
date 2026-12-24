@@ -1,13 +1,13 @@
 import type { CourseLibraryInput, CourseLibraryRunsPage } from '../../shared/generated/rust'
 import { classifyCourseOffer, type CourseOfferGroup } from '../../shared/courses/course-offer-status'
 import { z } from 'zod'
+import { instant, positiveInt, uuid as id } from '../../shared/wire/zod-primitives'
 import { deCollator, formatCurrencyDe, getDateTimeFormatter } from './format-cache'
+import { fold } from './utils'
 
 export type { CourseLibraryInput, CourseLibraryRunsPage }
 export const coursePageSize = 50
-const id = z.uuid()
-const instant = z.iso.datetime({ offset: true })
-const content = z.object({
+export const courseTemplateContentSchema = z.object({
   title: z.string().nullable(),
   description: z.string().nullable(),
   syllabus: z.string().nullable().optional(),
@@ -15,12 +15,12 @@ const content = z.object({
   exam_required: z.boolean(),
   archived_at: instant.nullable().optional(),
 })
-const order = z.object({
+export const courseOrderSchema = z.object({
   id,
   title: z.string(),
   status: z.string(),
   company_internal: z.boolean(),
-  capacity: z.number().int().positive().optional(),
+  capacity: positiveInt.optional(),
   claim_deadline: instant.nullish(),
   first_session: z.array(z.object({ starts_at: instant })).optional(),
   job_claims: z
@@ -34,7 +34,7 @@ const order = z.object({
     .optional(),
 })
 const topic = z.object({ id: z.string(), name: z.string() })
-const run = z.object({
+export const courseRunBaseSchema = z.object({
   id,
   template_id: id.nullish(),
   organisation_id: id.nullish(),
@@ -53,15 +53,19 @@ const run = z.object({
       .object({ id, starts_at: instant, ends_at: instant })
       .refine((slot) => Date.parse(slot.starts_at) < Date.parse(slot.ends_at)),
   ),
-  jobs: z.array(order),
+  jobs: z.array(courseOrderSchema),
   topics: z.array(topic).optional(),
 })
-const listSchema = z.array(run.extend({ course_template_summary: content.nullable() })).max(coursePageSize)
-const detailSchema = z.array(run.extend({ course_templates: content.nullable() })).max(1)
+const listSchema = z
+  .array(courseRunBaseSchema.extend({ course_template_summary: courseTemplateContentSchema.nullable() }))
+  .max(coursePageSize)
+const detailSchema = z
+  .array(courseRunBaseSchema.extend({ course_templates: courseTemplateContentSchema.nullable() }))
+  .max(1)
 
 export type CourseSummary = z.infer<typeof listSchema>[number]
 export type CourseDetail = z.infer<typeof detailSchema>[number]
-export type CourseOrder = z.infer<typeof order>
+export type CourseOrder = z.infer<typeof courseOrderSchema>
 export type CourseTopic = z.infer<typeof topic>
 export type CourseSession = CourseDetail['course_sessions'][number]
 export type CourseFailure = 'denied' | 'unavailable'
@@ -177,10 +181,6 @@ export function showCourseStatusBadge(row: CourseDetail | CourseSummary, offer: 
   if (status === offer.label) return false
   if (!row.published && (offer.label === 'Besetzt' || offer.label === 'Offene Ausschreibung')) return false
   return true
-}
-
-function fold(value: string) {
-  return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ß', 'ss')
 }
 
 export function indexCourse(row: CourseSummary) {

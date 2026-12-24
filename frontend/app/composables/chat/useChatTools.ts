@@ -67,7 +67,7 @@ export function useChatTools(opts: ChatToolsOptions) {
 
   watch(
     [
-      () => session.value?.access_token,
+      () => session.value?.user.id,
       authenticated,
       () => JSON.stringify(permissions.value),
       () => opts.room.value?.owner_id,

@@ -72,7 +72,9 @@ fn default_limit() -> i64 {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Page {
     p_organisation_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_id: Option<String>,
     #[serde(default = "default_limit")]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]

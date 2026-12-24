@@ -122,17 +122,29 @@ pub(super) async fn group(
     })
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CompanyInvoiceIntakeCandidatesInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Company {
+pub(crate) struct Company {
     p_organisation_id: String,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CompanyInvoiceIntakeCandidatesPageInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
     p_organisation_id: String,
     p_search: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "string | null"))]
     p_before_at: Value,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "string | null"))]
     p_before_id: Value,
     p_selected_ids: Vec<String>,
 }

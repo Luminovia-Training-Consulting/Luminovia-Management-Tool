@@ -99,7 +99,7 @@ function formatStart(value: string | null, timeZone: string) {
 </script>
 
 <template>
-  <li class="list-row-virtual grid min-w-0 gap-3 py-3 text-sm">
+  <div class="list-row-virtual grid min-w-0 gap-3 py-3 text-sm">
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="grid min-w-0 gap-1.5 wrap-anywhere">
         <strong class="font-semibold">{{ participant.display_name }}</strong>
@@ -273,5 +273,5 @@ function formatStart(value: string | null, timeZone: string) {
         </Button>
       </div>
     </div>
-  </li>
+  </div>
 </template>

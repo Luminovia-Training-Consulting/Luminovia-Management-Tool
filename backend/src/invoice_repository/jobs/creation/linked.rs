@@ -1,17 +1,25 @@
 use super::*;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CreateCourseRunJobInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository) struct Linked {
+pub(crate) struct Linked {
     p_course_run_id: String,
     p_payload: Value,
     p_client_id: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue", optional))]
     p_platform_percent: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CreateTrainingOfferFromPresetInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Preset {
+pub(crate) struct Preset {
     p_course_run_id: String,
     p_payload: Value,
     p_client_id: String,

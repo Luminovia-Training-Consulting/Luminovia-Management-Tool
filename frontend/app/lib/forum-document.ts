@@ -97,3 +97,35 @@ export function forumMessage(message: string, quote = '') {
 export function forumSegments(node: ForumNode): ForumNode[] {
   return node.type === 'text' ? [node] : (node.content ?? []).flatMap(forumSegments)
 }
+function inlineNodeText(node: ForumNode): string {
+  if (node.type === 'text') return node.text ?? ''
+  if (node.type === 'hardBreak') return '\n'
+  return (node.content ?? []).map(inlineNodeText).join('')
+}
+export function forumToText(doc: ForumNode): string {
+  const blocks = doc.type === 'doc' ? (doc.content ?? []) : [doc]
+  return blocks
+    .map((block) => {
+      if (block.type === 'heading') return `## ${inlineNodeText(block)}`
+      if (block.type === 'blockquote') {
+        const inner = (block.content ?? []).map(inlineNodeText).join('\n')
+        return inner
+          .split('\n')
+          .map((line) => `> ${line}`)
+          .join('\n')
+      }
+      if (block.type === 'bulletList' || block.type === 'orderedList') {
+        return (block.content ?? [])
+          .map((item, idx) =>
+            block.type === 'orderedList'
+              ? `${idx + 1}. ${inlineNodeText(item)}`
+              : `- ${inlineNodeText(item)}`,
+          )
+          .join('\n')
+      }
+      if (block.type === 'codeBlock') return inlineNodeText(block)
+      if (block.type === 'horizontalRule') return '---'
+      return inlineNodeText(block)
+    })
+    .join('\n')
+}

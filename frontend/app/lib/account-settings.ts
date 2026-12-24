@@ -1,4 +1,8 @@
 import { z } from 'zod'
+import {
+  retentionHoursSchema as hours,
+  retentionPolicySchema as policy,
+} from '../../shared/wire/zod-primitives'
 import { applyDocumentLocale, writeStoredLocale } from './i18n'
 import { resolveCurrentSession, scopedRpc, type RequestContext } from './scoped-rpc'
 import { readProfileRoles } from './profile'
@@ -167,13 +171,6 @@ export async function savePreference<T extends Preference>(
   invalidateQueryCache('account-settings:pref:' + (ctx.academy ? 'academy:' : 'portal:') + key)
   return saved as z.infer<(typeof preferences)[T]>
 }
-const hours = z.literal([0, 8, 168, 336])
-const policy = z.object({
-  hours: hours.nullable(),
-  default_hours: hours,
-  version: z.int().nonnegative(),
-  can_edit: z.boolean(),
-})
 export type Policy = z.infer<typeof policy>
 export async function retention(ctx: SettingsContext, change?: { policy: Policy; hours: number }) {
   if (ctx.academy || !ctx.permissions.includes('users.manage')) return null

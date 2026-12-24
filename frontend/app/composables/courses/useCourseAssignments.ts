@@ -112,7 +112,7 @@ export function useCourseAssignments(opts: CourseAssignmentsOptions) {
     [
       opened,
       () => opts.room.value.id,
-      () => opts.ctx.value.session.access_token,
+      () => opts.ctx.value.session.user.id,
       selected,
       creating,
       offset,

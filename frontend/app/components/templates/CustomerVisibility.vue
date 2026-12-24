@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onScopeDispose, ref, watch } from 'vue'
 import { customerVisibility, type CustomerVisibility } from '~/lib/customer-visibility'
-import type { RequestContext } from '~/lib/scoped-rpc'
+import { httpStatus, type RequestContext } from '~/lib/scoped-rpc'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -49,11 +49,14 @@ async function request(write = false) {
       message.value = 'Freigabe gespeichert.'
       messageTone.value = 'success'
     }
-  } catch {
+  } catch (cause) {
     if (signal.aborted) return
     if (write) {
-      stale.value = true
-      message.value = 'Änderung nicht bestätigt. Bitte vor einer weiteren Änderung den aktuellen Stand laden.'
+      const isConflict = httpStatus(cause) === 409
+      stale.value = isConflict
+      message.value = isConflict
+        ? 'Änderung nicht bestätigt (Konflikt, HTTP 409). Bitte vor einer weiteren Änderung den aktuellen Stand laden.'
+        : 'Änderung konnte nicht gespeichert werden. Bitte Verbindung und Eingaben prüfen und erneut versuchen.'
       messageTone.value = 'destructive'
     } else {
       failed.value = true

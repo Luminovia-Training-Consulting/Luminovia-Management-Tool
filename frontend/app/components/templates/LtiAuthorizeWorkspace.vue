@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import StatusNotice from '~/components/atoms/StatusNotice.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { completeLtiAuthorize } from '~/lib/lti'
@@ -23,8 +23,9 @@ onMounted(() => {
 })
 
 watch(
-  [ready, session],
-  ([isReady, currentSession]) => {
+  [ready, () => session.value?.user.id],
+  ([isReady]) => {
+    const currentSession = session.value
     if (!isReady || started || typeof window === 'undefined') return
     started = true
     const search = capturedSearch || window.location.search
@@ -43,12 +44,12 @@ watch(
 </script>
 
 <template>
-  <main class="mx-auto max-w-2xl space-y-4 p-4">
+  <section class="mx-auto max-w-2xl space-y-4 p-4">
     <PageHeader title="Lernwerkzeug wird geöffnet" :level="2" />
-    <StatusNotice v-if="failed || (ready && !session)" tone="destructive">
+    <Alert v-if="failed || (ready && !session)" tone="destructive">
       Die Anmeldung ist fehlgeschlagen. Prüfe Berechtigung und Konfiguration. Starte den Kurslink bei Bedarf
       erneut.
-    </StatusNotice>
+    </Alert>
     <AsyncState v-else state="loading" message="Lernwerkzeug wird geöffnet …" />
-  </main>
+  </section>
 </template>

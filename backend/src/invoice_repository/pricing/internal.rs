@@ -24,12 +24,25 @@ pub(crate) struct Batch {
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts-bindings", ts(rename = "InternalCoursePriceChange"))]
 pub(crate) struct Change {
+    job_id: String,
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     amount: i128,
     #[cfg_attr(feature = "ts-bindings", ts(type = "number | null"))]
     expected: Option<i128>,
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(type = "{ [key: string]: JsonValue }", optional)
+    )]
     calculation: Option<Value>,
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(type = "{ [key: string]: JsonValue }", optional)
+    )]
     fee: Option<Value>,
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(type = "{ [key: string]: JsonValue } | null", optional)
+    )]
     expected_fee: Option<Value>,
 }
 fn decimal(raw: &Value, max: i128) -> Result<i128> {
@@ -74,6 +87,7 @@ impl Batch {
                 return Err(BAD);
             }
             let change = Change {
+                job_id: id.clone(),
                 fee: v.get("fee").map(normalize_fee).transpose()?,
                 expected_fee: v.get("expected_fee").map(normalize_fee).transpose()?,
                 amount: amount(&v["amount"])?,
@@ -322,9 +336,9 @@ struct Writes {
     previous: Vec<Option<String>>,
 }
 impl Writes {
-    fn add(&mut self, id: String, c: Change, previous: Option<Value>) {
+    fn add(&mut self, c: Change, previous: Option<Value>) {
         self.previous.push(previous.map(|v| v.to_string()));
-        self.ids.push(id);
+        self.ids.push(c.job_id);
         self.amounts
             .push(format!("{}.{:02}", c.amount / 100, c.amount % 100));
         self.expected
@@ -410,9 +424,9 @@ pub(super) async fn save(db: &mut PgConnection, batch: Batch) -> Result<Value> {
             continue;
         }
         if existing.is_some() {
-            updates.add(id, c, previous)
+            updates.add(c, previous)
         } else {
-            new.add(id, c, previous)
+            new.add(c, previous)
         }
     }
     let ids = dao::persist(db, new, true)
@@ -438,6 +452,7 @@ mod fee_tests {
     use super::*;
     fn change(mode: &str, rate: f64, total: f64) -> Change {
         Change {
+            job_id: String::new(),
             amount: 60000,
             expected: None,
             calculation: None,

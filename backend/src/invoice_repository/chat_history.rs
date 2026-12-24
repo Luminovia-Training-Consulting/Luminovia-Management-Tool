@@ -285,14 +285,11 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
             }
         }
         let mut totals = vec![0i64; data.len()];
-        let mut stream = dao::unread(db, &room_ids);
-        while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
-            let row = row?;
-            if let Some(&index) = positions.get(row.try_get::<&str, _>(0)?) {
-                totals[index] += 1;
+        for (room_id, count) in dao::unread_counts(db, &room_ids).await? {
+            if let Some(&index) = positions.get(room_id.as_str()) {
+                totals[index] = count;
             }
         }
-        drop(stream);
         drop(positions);
         for (room, total) in data.iter_mut().zip(totals) {
             room["unread_count"] = json!(total);

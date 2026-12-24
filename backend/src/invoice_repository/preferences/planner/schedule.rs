@@ -31,29 +31,35 @@ fn topic(r: &PgRow) -> Result<Value> {
 pub(in super::super) async fn courses(db: &mut PgConnection, w: Window) -> Result<Value> {
     let (start, end) = range(&w.p_from, &w.p_to)?;
     let after = w.p_after_id.as_deref().map(key).transpose()?;
-    let mut runs = course_dao::runs(db, &start, &end, after.as_deref()).await?;
-    if runs.is_empty() {
+    let rows = course_dao::runs_with_slots(db, &start, &end, after.as_deref()).await?;
+    if rows.is_empty() {
         return Ok(json!({"items":[],"next_after":null}));
     }
-    let more = runs.len() > PAGE;
-    runs.truncate(PAGE);
-    let mut ids = vec![];
+    let mut runs = Vec::<&PgRow>::new();
+    let mut ids = Vec::<&str>::new();
     let mut templates = BTreeSet::new();
-    for r in &runs {
-        ids.push(text(r, "id")?);
-        if r.try_get::<Option<&str>, _>("title")?.is_some() {
-            templates.insert(text(r, "template_id")?);
+    let mut slots = BTreeMap::<&str, Vec<Value>>::new();
+    let mut more = false;
+    for row in &rows {
+        let id = text(row, "id")?;
+        if ids.last().copied() != Some(id) {
+            if runs.len() == PAGE {
+                more = true;
+                break;
+            }
+            runs.push(row);
+            ids.push(id);
+            if row.try_get::<Option<&str>, _>("title")?.is_some() {
+                templates.insert(text(row, "template_id")?);
+            }
         }
+        slots.entry(id).or_default().push(json!({
+            "id": text(row, "slot_id")?,
+            "starts_at": date(row, "starts_at")?,
+            "ends_at": date(row, "ends_at")?,
+        }));
     }
     let cursor = if more { ids.last().copied() } else { None };
-    let mut slots = BTreeMap::<String, Vec<Value>>::new();
-    for row in course_dao::slots(db, &ids, &start, &end).await? {
-        slots
-            .entry(row.try_get("course_run_id")?)
-            .or_default()
-            .push(json!({"id":text(&row,"id")?,
- "starts_at":date(&row,"starts_at")?,"ends_at":date(&row,"ends_at")?}));
-    }
     let mut topics = BTreeMap::<String, Vec<Value>>::new();
     if !templates.is_empty() {
         for row in
@@ -81,7 +87,7 @@ pub(in super::super) async fn courses(db: &mut PgConnection, w: Window) -> Resul
             }));
     }
     let mut items = Vec::with_capacity(runs.len());
-    for r in &runs {
+    for r in runs {
         let id = text(r, "id")?;
         let template = text(r, "template_id")?;
         let course=r.try_get::<Option<&str>,_>("title")?.map(|title|

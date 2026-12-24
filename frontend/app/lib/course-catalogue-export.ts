@@ -10,22 +10,29 @@ import {
 } from '../../shared/courses/course-json-package'
 import { exportMaterials } from '../../shared/courses/export-materials'
 import { getCourseJsonRejection } from '../../shared/courses/course-json-import-review'
+import { instant, nonNegativeInt, uuid as id } from '../../shared/wire/zod-primitives'
 import { membershipCompanies } from './company-contracts'
 import { planCompanies } from './course-planning'
 import { companyLimit } from './company-directory'
-import { coursePageSize, courseTitle, type CourseSummary } from './course-library'
-import { templateLimit, templateName, type CourseTemplate } from './template-library'
+import {
+  courseOrderSchema,
+  coursePageSize,
+  courseRunBaseSchema,
+  courseTemplateContentSchema,
+  courseTitle,
+  type CourseSummary,
+} from './course-library'
+import { courseTemplateSchema, templateLimit, templateName, type CourseTemplate } from './template-library'
 import { readCourseResource, readDocument } from './document-download'
 import { saveJson } from './exchange-export'
 import { assertCurrent } from './portal-setup'
+import { withReadRetry } from './read-retry'
+import { fold } from './utils'
 import type { CourseJsonExportInput } from '../../shared/generated/rust'
 import type { ExchangeContext } from './course-exchange'
 import type { NativeRpcArgs, NativeRpcName } from './scoped-rpc'
 
 export type { CourseJsonExportInput }
-
-const id = z.uuid()
-const instant = z.iso.datetime({ offset: true })
 
 export type CourseCatalogueExportRole = 'management' | 'company' | 'lecturer' | 'mixed'
 
@@ -71,66 +78,19 @@ export type CourseCatalogueExportResult = {
   filename: string
 }
 
-const catalogueRunSchema = z.object({
-  id,
-  template_id: id.nullish(),
-  organisation_id: id.nullish(),
-  created_at: instant,
-  archived_at: instant.nullable(),
-  published: z.boolean(),
-  time_zone: z.string().nullable(),
-  venue: z.string().nullable(),
-  delivery_type: z.enum(['online', 'onsite']).nullable(),
-  teaching_language: z.string().nullable(),
-  creation_origin: z.string().nullish(),
-  own_lecturers_only: z.boolean().optional(),
-  organisations: z.object({ name: z.string() }).nullable(),
-  course_sessions: z.array(z.object({ id, starts_at: instant, ends_at: instant })),
-  jobs: z.array(
-    z.object({
-      id,
-      title: z.string(),
-      status: z.string(),
-      company_internal: z.boolean(),
-      capacity: z.number().int().positive().optional(),
-      claim_deadline: instant.nullish(),
-      first_session: z.array(z.object({ starts_at: instant })).optional(),
-      own_claim: z.array(z.object({ lecturer_id: id })).optional(),
-      job_claims: z
-        .array(
-          z.object({
-            status: z.literal('confirmed'),
-            lecturer_id: id.optional(),
-            profiles: z.object({ display_name: z.string() }).nullable(),
-          }),
-        )
-        .optional(),
-    }),
-  ),
-  course_template_summary: z
-    .object({
-      title: z.string().nullable(),
-      description: z.string().nullable(),
-      syllabus: z.string().nullable().optional(),
-      prerequisites: z.string().nullable().optional(),
-      exam_required: z.boolean(),
-    })
-    .nullable(),
-})
+const catalogueRunSchema = courseRunBaseSchema
+  .omit({ course_sessions: true, topics: true, jobs: true })
+  .extend({
+    course_sessions: z.array(z.object({ id, starts_at: instant, ends_at: instant })),
+    jobs: z.array(
+      courseOrderSchema.extend({
+        own_claim: z.array(z.object({ lecturer_id: id })).optional(),
+      }),
+    ),
+    course_template_summary: courseTemplateContentSchema.omit({ archived_at: true }).nullable(),
+  })
 
-const catalogueTemplateSchema = z.object({
-  id,
-  title: z.string().nullable(),
-  description: z.string().nullable(),
-  syllabus: z.string().nullable(),
-  prerequisites: z.string().nullable(),
-  exam_required: z.boolean(),
-  archived_at: instant.nullable(),
-  owner_organisation_id: id.nullable(),
-  building_block_id: id.nullable(),
-  building_block_source_id: id.nullable(),
-  course_template_topics: z.array(z.object({ topic_id: id })),
-})
+const catalogueTemplateSchema = courseTemplateSchema
 
 const lecturerCheckSchema = z.array(
   z.object({
@@ -256,9 +216,9 @@ export const courseCatalogueExportDocumentSchema = z.strictObject({
     include_materials: z.boolean(),
   }),
   summary: z.strictObject({
-    course_count: z.number().int().nonnegative(),
-    template_count: z.number().int().nonnegative(),
-    skipped_count: z.number().int().nonnegative(),
+    course_count: nonNegativeInt,
+    template_count: nonNegativeInt,
+    skipped_count: nonNegativeInt,
   }),
   courses: z.array(
     z.union([exportedManagementCourseSchema, exportedCompanyCourseSchema, exportedLecturerCourseSchema]),
@@ -272,10 +232,6 @@ const MAX_CATALOGUE_PAGES = 10
 
 function deniedError() {
   return Object.assign(new Error('denied'), { code: '42501' })
-}
-
-function fold(value: string) {
-  return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ß', 'ss')
 }
 
 function safeVenue(value: string | null | undefined, delivery: 'online' | 'onsite') {
@@ -320,19 +276,24 @@ function rpcCall<K extends NativeRpcName>(
 ): Promise<unknown>
 async function rpcCall(ctx: ExchangeContext, name: string, args: Record<string, unknown>): Promise<unknown> {
   const { client, session, signal } = ctx
-  signal.throwIfAborted()
-  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)])
-  await assertCurrent(client, session)
-  requestSignal.throwIfAborted()
-  const { data, error } = await client
-    .rpc(name, args)
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(requestSignal)
-  requestSignal.throwIfAborted()
-  if (error) throw error
-  await assertCurrent(client, session)
-  requestSignal.throwIfAborted()
-  return data
+  return withReadRetry(
+    async () => {
+      signal.throwIfAborted()
+      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)])
+      await assertCurrent(client, session)
+      requestSignal.throwIfAborted()
+      const { data, error } = await client
+        .rpc(name, args)
+        .setHeader('Authorization', 'Bearer ' + session.access_token)
+        .abortSignal(requestSignal)
+      requestSignal.throwIfAborted()
+      if (error) throw error
+      await assertCurrent(client, session)
+      requestSignal.throwIfAborted()
+      return data
+    },
+    { signal },
+  )
 }
 
 export function defaultCatalogueExportFilters(): CourseCatalogueExportFilters {

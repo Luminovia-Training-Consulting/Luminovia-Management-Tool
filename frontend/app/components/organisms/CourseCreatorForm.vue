@@ -142,10 +142,8 @@ function change() {
             <option value="en">Englisch</option></Select
           ></label
         >
-        <label v-if="!academy" class="flex items-center gap-2"
-          ><Checkbox v-model="run.exam_required" />Prüfung erforderlich</label
-        >
-        <CourseSessionFields v-model="slots" :time-zone="run.time_zone" />
+        <Checkbox v-if="!academy" v-model="run.exam_required">Prüfung erforderlich</Checkbox>
+        <CourseSessionFields v-model="slots" :time-zone="run.time_zone" :disabled="locked" />
       </template>
       <template v-else>
         <h3 class="wrap-anywhere text-lg font-semibold">{{ selected?.title || content.title }}</h3>

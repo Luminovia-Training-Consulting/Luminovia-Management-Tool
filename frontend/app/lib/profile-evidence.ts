@@ -2,6 +2,7 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
 import { ensureProgress, type DocumentCursor } from './profile'
+import { withReadRetry } from './read-retry'
 
 const instant = z.iso.datetime({ offset: true })
 const proof = z.object({
@@ -33,15 +34,26 @@ type EvidenceRpcName = Extract<
 >
 export function evidenceApi(client: SupabaseClient, session: Session, signal: AbortSignal) {
   const actor = session.user.id
-  async function rpc<K extends EvidenceRpcName>(name: K, params: import('./scoped-rpc').NativeRpcArgs<K>) {
-    signal.throwIfAborted()
-    const { data, error } = await client
-      .rpc(name, params)
-      .setHeader('Authorization', 'Bearer ' + session.access_token)
-      .abortSignal(signal)
-    signal.throwIfAborted()
-    if (error) throw error
-    return data
+  async function rpc<K extends EvidenceRpcName>(
+    name: K,
+    params: import('./scoped-rpc').NativeRpcArgs<K>,
+    retryRead = false,
+  ) {
+    const run = async () => {
+      signal.throwIfAborted()
+      const { data, error, status } = await client
+        .rpc(name, params)
+        .setHeader('Authorization', 'Bearer ' + session.access_token)
+        .abortSignal(signal)
+      signal.throwIfAborted()
+      if (error) {
+        throw typeof error === 'object' && error !== null && status !== undefined
+          ? Object.assign(error, { status })
+          : error
+      }
+      return data
+    }
+    return retryRead ? withReadRetry(run, { signal }) : run()
   }
   function review(data: unknown, topic: string) {
     const row = reviewSchema.parse(data)
@@ -51,18 +63,22 @@ export function evidenceApi(client: SupabaseClient, session: Session, signal: Ab
   return {
     async read(topic: string) {
       return review(
-        await rpc('qualification_review', { p_user_id: actor, p_topic_id: z.uuid().parse(topic) }),
+        await rpc('qualification_review', { p_user_id: actor, p_topic_id: z.uuid().parse(topic) }, true),
         topic,
       )
     },
     async list(cursor?: DocumentCursor) {
       const page = certificates.parse(
-        await rpc('own_qualification_certificates', {
-          p_search: '',
-          p_limit: 20,
-          p_before_at: cursor?.at ?? null,
-          p_before_id: cursor?.id ?? null,
-        }),
+        await rpc(
+          'own_qualification_certificates',
+          {
+            p_search: '',
+            p_limit: 20,
+            p_before_at: cursor?.at ?? null,
+            p_before_id: cursor?.id ?? null,
+          },
+          true,
+        ),
       )
       let last = cursor
       for (const row of page.items) {

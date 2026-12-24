@@ -6,12 +6,10 @@ import {
   LayoutDashboard,
   MessagesSquare,
   BriefcaseBusiness,
-  UserRound,
   Wallet,
   Files,
   ClipboardCheck,
   Building2,
-  FolderOpen,
   UserCog,
   Columns3,
   SlidersHorizontal,
@@ -31,6 +29,7 @@ import {
 } from 'lucide-vue-next'
 import type { Installation } from './installation'
 import { financeWorkspaceAccess } from './finance-routes'
+import type { Tone } from './tones'
 
 type Page = {
   to: string
@@ -43,7 +42,7 @@ type Page = {
   also?: readonly string[]
   finance?: 'personal' | 'company' | 'staff'
 }
-type Group = { label: string; items: Page[] }
+type Group = { id: string; label: string; tone: Tone; items: Page[] }
 const adminAccess = [
   'users.manage',
   'courses.manage',
@@ -69,14 +68,15 @@ const platformAccess = [
 ]
 const portal: Group[] = [
   {
+    id: 'workspace',
     label: 'Arbeitsbereich',
+    tone: 'blue',
     items: [
       { to: '/', label: 'Übersicht', icon: LayoutDashboard },
       { to: '/calendar', label: 'Kalender', icon: CalendarDays },
       { to: '/courses', label: 'Kurse', icon: BookOpen, also: ['/courses/exchange'] },
       { to: '/templates', label: 'Vorlagen', icon: Files },
       { to: '/jobs', label: 'Stellenbörse', icon: BriefcaseBusiness },
-      { to: '/files', label: 'Dateien', icon: FolderOpen },
       {
         to: '/communication',
         label: 'Kommunikation',
@@ -86,7 +86,9 @@ const portal: Group[] = [
     ],
   },
   {
+    id: 'teaching',
     label: 'Unterricht',
+    tone: 'mint',
     items: [
       { to: '/readiness', label: 'Kursvorbereitung', icon: ListChecks },
       { to: '/lms', label: 'Lernplattform', icon: GraduationCap, learning: true },
@@ -95,18 +97,19 @@ const portal: Group[] = [
     ],
   },
   {
-    label: 'Aufträge und Konto',
+    id: 'orders-finance',
+    label: 'Aufträge & Finanzen',
+    tone: 'yellow',
     items: [
       { to: '/orders', label: 'Bestätigte Aufträge', icon: ClipboardCheck, also: ['/changes'] },
       { to: '/finance', label: 'Meine Finanzen', icon: Wallet, finance: 'personal' },
       { to: '/client/finance', label: 'Unternehmensfinanzen', icon: Building2, finance: 'company' },
-      { to: '/profile', label: 'Mein Profil', icon: UserRound, also: ['/profile/contracts'] },
-      { to: '/settings', label: 'Einstellungen', icon: Settings2 },
-      { to: '/assistance', label: 'Hilfe und Support', icon: LifeBuoy, also: ['/help', '/support'] },
     ],
   },
   {
+    id: 'admin',
     label: 'Verwaltung',
+    tone: 'lilac',
     items: [
       {
         to: '/admin',
@@ -119,7 +122,6 @@ const portal: Group[] = [
           '/enquiries',
           '/admin/contracts',
           '/contracts',
-          '/admin/audit',
           '/admin/lecturer-blocks',
           '/admin/assignment-customer',
           '/admin/files',
@@ -147,10 +149,15 @@ const portal: Group[] = [
         any: platformAccess,
         also: [
           '/admin/mail',
+          '/admin/audit',
           '/admin/white-label',
           '/admin/deletions',
           '/admin/platform/system',
+          '/admin/platform/lms',
+          '/admin/platform/branding',
+          '/admin/platform/json',
           '/admin/announcements',
+          '/api',
         ],
       },
     ],
@@ -158,7 +165,9 @@ const portal: Group[] = [
 ]
 const academy: Group[] = [
   {
+    id: 'learning',
     label: 'Lernen',
+    tone: 'sky',
     items: [
       { to: '/learning', label: 'Meine Kurse', icon: Library },
       { to: '/timetable', label: 'Stundenplan', icon: CalendarDays },
@@ -169,7 +178,6 @@ const academy: Group[] = [
         also: ['/finance/analytics/learning'],
       },
       { to: '/settings', label: 'Einstellungen', icon: Settings2 },
-      { to: '/assistance', label: 'Hilfe', icon: LifeBuoy, also: ['/help'] },
       { to: '/support/access', label: 'Supportzugriff', icon: LifeBuoy, academyAdmin: true },
       { to: '/administration', label: 'Verwaltung', icon: ScrollText, academyAdmin: true },
     ],
@@ -201,15 +209,7 @@ const academyRoutes = new Set([
   '/lti/authorize',
   '/lti/selection',
 ])
-const commonRoleRoutes = new Set([
-  '/',
-  '/calendar',
-  '/files',
-  '/communication',
-  '/profile',
-  '/settings',
-  '/assistance',
-])
+const commonRoleRoutes = new Set(['/', '/calendar', '/communication'])
 const clientRoutes = new Set([
   '/courses',
   '/templates',
@@ -251,9 +251,9 @@ export function navigation(
   roles?: readonly string[],
   rolesLoaded = true,
 ) {
+  const isAdminOrOwner = Boolean(roles?.some((r) => r === 'admin' || r === 'owner'))
   const hasStaffOrAdmin =
-    Boolean(roles?.some((r) => r === 'admin' || r === 'owner' || r === 'management')) ||
-    hasAdminAccess(permissions)
+    isAdminOrOwner || Boolean(roles?.includes('management')) || hasAdminAccess(permissions)
   const isClient = Boolean(roles?.includes('client'))
   const isLecturer = Boolean(roles?.some((r) => r === 'lecturer' || r === 'senior_lecturer'))
   const isParticipant = Boolean(roles?.includes('participant'))
@@ -285,7 +285,7 @@ export function navigation(
       ? finance.personal.overview
       : scope === 'company'
         ? finance.company.accounting
-        : finance.staff.overview || finance.staff.analytics
+        : finance.staff.overview || finance.staff.analytics || finance.staff.incoming
   const groups = (flags.academy ? academy : portal)
     .map((group) => ({
       ...group,
@@ -299,11 +299,13 @@ export function navigation(
         if (
           link.to === '/orders' &&
           !isLecturer &&
-          !roles?.some((r) => r === 'admin' || r === 'owner' || r === 'management') &&
+          !isAdminOrOwner &&
+          !roles?.includes('management') &&
           !permissions.includes('jobs.manage')
         )
           return false
         if (roleFiltered) return allowedByRole.has(link.to)
+        if (isAdminOrOwner && (link.to === '/admin' || link.to === '/admin/platform')) return true
         return !link.any || link.any.some((p) => permissions.includes(p))
       }),
     }))
@@ -316,17 +318,42 @@ export function navigation(
     )
     .sort((a, b) => b.length - a.length)[0]?.link
   return groups.map((group) => ({
-    ...group,
+    id: group.id,
+    label: group.label,
+    tone: group.tone,
     items: group.items.map((link) => ({
       to:
-        link.finance === 'staff' && !finance.staff.overview && finance.staff.analytics
-          ? '/admin/finance/analytics'
+        link.finance === 'staff' && !finance.staff.overview
+          ? finance.staff.analytics
+            ? '/admin/finance/analytics'
+            : '/admin/finance/incoming'
           : link.to,
       label: labelFor(link),
       icon: link.icon,
       active: link.to === current?.to,
     })),
   }))
+}
+
+/** Pinned footer navigation items rendered below the scrollable group list. */
+export function footerNavigation(flags: Installation, paths: ReadonlySet<string>, path: string) {
+  if (!paths.has('/assistance') || !editionAllows(flags, '/assistance')) return []
+  const normalized = path.replace(/\/$/, '') || '/'
+  const isSupportRoute =
+    normalized === '/assistance' ||
+    normalized.startsWith('/assistance/') ||
+    normalized === '/help' ||
+    normalized.startsWith('/help/') ||
+    normalized === '/support' ||
+    (normalized.startsWith('/support/') && !normalized.startsWith('/support/access'))
+  return [
+    {
+      to: '/assistance',
+      label: 'Hilfe & Support',
+      icon: LifeBuoy,
+      active: isSupportRoute,
+    },
+  ]
 }
 
 /** Headings for routes that are reachable from hubs or the header but have no sidebar entry of their own. */
@@ -336,11 +363,15 @@ const routeTitles: readonly (readonly [string, string])[] = [
   ['/announcements', 'Ankündigungen'],
   ['/chat', 'Chats'],
   ['/chats/forum', 'Forum'],
+  ['/assistance', 'Hilfe & Support'],
   ['/help', 'Hilfekatalog'],
   ['/support', 'Meine Tickets'],
   ['/support/access', 'Supportzugriff'],
   ['/changes', 'Auftragsänderungen'],
+  ['/profile', 'Mein Profil'],
   ['/profile/contracts', 'Meine Verträge'],
+  ['/files', 'Meine Dateien'],
+  ['/settings', 'Einstellungen'],
   ['/topics', 'Expertisen'],
   ['/people', 'Personen'],
   ['/enquiries', 'Kundenanfragen'],
@@ -400,9 +431,9 @@ export function hubRoutes(
   roles?: readonly string[],
   rolesLoaded = true,
 ): HubRouteEntry[] {
+  const isAdminOrOwner = Boolean(roles?.some((r) => r === 'admin' || r === 'owner'))
   const hasStaffOrAdmin =
-    Boolean(roles?.some((r) => r === 'admin' || r === 'owner' || r === 'management')) ||
-    hasAdminAccess(permissions)
+    isAdminOrOwner || Boolean(roles?.includes('management')) || hasAdminAccess(permissions)
   const isRestrictedRole =
     !flags.academy &&
     !hasStaffOrAdmin &&
@@ -412,21 +443,31 @@ export function hubRoutes(
           (r) => r === 'client' || r === 'lecturer' || r === 'senior_lecturer' || r === 'participant',
         ),
       ))
+  const canViewContracts =
+    hasStaffOrAdmin ||
+    Boolean(roles?.some((r) => r === 'client' || r === 'lecturer' || r === 'senior_lecturer'))
   const has = (perm: string) => permissions.includes(perm)
   const allow = (to: string) => paths.has(to) && editionAllows(flags, to)
   const items: HubRouteEntry[] = []
 
   if (!flags.academy) {
+    if (allow('/profile')) items.push({ to: '/profile', label: 'Mein Profil', group: 'Mein Konto' })
+    if (allow('/profile/contracts') && canViewContracts)
+      items.push({ to: '/profile/contracts', label: 'Meine Verträge', group: 'Mein Konto' })
+    if (allow('/files')) items.push({ to: '/files', label: 'Meine Dateien', group: 'Mein Konto' })
+    if (allow('/settings')) items.push({ to: '/settings', label: 'Einstellungen', group: 'Mein Konto' })
     if (allow('/chats/forum')) items.push({ to: '/chats/forum', label: 'Forum', group: 'Weitere Bereiche' })
     if (allow('/announcements'))
       items.push({ to: '/announcements', label: 'Ankündigungen', group: 'Weitere Bereiche' })
   }
+  if (allow('/assistance'))
+    items.push({ to: '/assistance', label: 'Hilfe & Support', group: 'Weitere Bereiche' })
   if (allow('/support')) items.push({ to: '/support', label: 'Meine Tickets', group: 'Weitere Bereiche' })
 
   if (!flags.academy && !isRestrictedRole) {
-    if (allow('/admin/mail') && has('mail.settings.manage'))
+    if (allow('/admin/mail') && (isAdminOrOwner || has('mail.settings.manage')))
       items.push({ to: '/admin/mail', label: 'E-Mail & Zustellung', group: 'Verwaltung & Hubs' })
-    if (allow('/admin/audit') && (has('audit.read') || has('audit.activity.read')))
+    if (allow('/admin/audit') && (isAdminOrOwner || has('audit.read') || has('audit.activity.read')))
       items.push({ to: '/admin/audit', label: 'Aktivitätsprotokoll', group: 'Verwaltung & Hubs' })
     if (allow('/enquiries') && (has('jobs.manage') || has('organisations.manage') || has('courses.manage')))
       items.push({ to: '/enquiries', label: 'Kundenanfragen', group: 'Verwaltung & Hubs' })
@@ -442,7 +483,7 @@ export function hubRoutes(
     if (allow('/courses/exchange') && has('courses.manage'))
       items.push({ to: '/courses/exchange', label: 'Kursimport und Export', group: 'Verwaltung & Hubs' })
   }
-  if (allow('/api') && (flags.academy ? academyAdmin : hasAdminAccess(permissions))) {
+  if (allow('/api') && (flags.academy ? academyAdmin : isAdminOrOwner || hasAdminAccess(permissions))) {
     items.push({ to: '/api', label: 'API', group: 'Verwaltung & Hubs' })
   }
   return items
@@ -455,13 +496,24 @@ const routeAliases: Readonly<Record<string, string>> = {
   '/client/finance/analytics/learning': '/analytics/learning',
 }
 
-/** Parent navigation link for nested routes derived from sidebar `also`/prefix mappings. */
+const explicitParents: Readonly<Record<string, { to: string; label: string }>> = {
+  '/profile/contracts': { to: '/profile', label: 'Mein Profil' },
+  '/api/docs': { to: '/api', label: 'API' },
+  '/api/swagger': { to: '/api', label: 'API' },
+  '/help': { to: '/assistance', label: 'Hilfe & Support' },
+  '/support': { to: '/assistance', label: 'Hilfe & Support' },
+}
+
+/** Parent navigation link for nested routes derived from explicit mappings and sidebar `also`/prefix entries. */
 export function parentRoute(
   path: string,
   groups: readonly { items: readonly { to: string; label: string; active?: boolean }[] }[],
 ): { to: string; label: string } | null {
   const normalized = path.replace(/\/$/, '') || '/'
-  if (normalized === '/') return null
+  if (normalized === '/' || normalized === '/support/access') return null
+  if (normalized.startsWith('/support/')) return { to: '/support', label: 'Meine Tickets' }
+  const explicit = explicitParents[normalized]
+  if (explicit) return explicit
   const active = groups.flatMap((group) => group.items).find((item) => item.active)
   if (!active || active.to === '/' || active.to === normalized) return null
   if (routeAliases[normalized] === active.to) return null

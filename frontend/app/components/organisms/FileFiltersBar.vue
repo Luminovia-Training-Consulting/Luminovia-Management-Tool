@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { RotateCcw } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { RotateCcw, SlidersHorizontal } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import ActiveFilterChips, { type ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -38,7 +39,7 @@ const tag = defineModel<string>('tag', { required: true })
 const mine = defineModel<boolean>('mine', { required: true })
 const sort = defineModel<FileSortOrder>('sort', { default: 'date_desc' })
 
-defineEmits<{
+const emit = defineEmits<{
   'start-select': []
   'select-all': []
   'clear-selection': []
@@ -52,37 +53,56 @@ defineEmits<{
   'reset-filters': []
 }>()
 
-const hasActiveFilters = computed(
-  () =>
-    !!(
-      search.value.trim() ||
-      kind.value ||
-      scopeFilter.value ||
-      statusFilter.value ||
-      folder.value.trim() ||
-      tag.value.trim() ||
-      mine.value ||
-      sort.value !== 'date_desc'
-    ),
-)
+const showMoreFilters = ref(false)
+const secondaryFilterCount = computed(() => {
+  let total = 0
+  if (scopeFilter.value) total++
+  if (statusFilter.value) total++
+  if (folder.value.trim()) total++
+  if (tag.value.trim()) total++
+  if (mine.value) total++
+  return total
+})
+
+const chips = computed<ActiveFilterChip[]>(() => {
+  const list: ActiveFilterChip[] = []
+  if (search.value.trim()) list.push({ key: 'search', label: `Suche: ${search.value.trim()}` })
+  if (kind.value)
+    list.push({ key: 'kind', label: `Kategorie: ${kinds[kind.value as keyof typeof kinds] ?? kind.value}` })
+  if (scopeFilter.value) {
+    list.push({
+      key: 'scope',
+      label: `Bereich: ${scopes[scopeFilter.value as keyof typeof scopes] ?? scopeFilter.value}`,
+    })
+  }
+  if (statusFilter.value) {
+    list.push({ key: 'status', label: `Status: ${statuses[statusFilter.value] ?? statusFilter.value}` })
+  }
+  if (folder.value.trim()) list.push({ key: 'folder', label: `Ordner: ${folder.value.trim()}` })
+  if (tag.value.trim()) list.push({ key: 'tag', label: `#${tag.value.trim()}` })
+  if (mine.value) list.push({ key: 'mine', label: 'Nur eigene Dateien' })
+  if (sort.value !== 'date_desc') list.push({ key: 'sort', label: 'Benutzerdefinierte Sortierung' })
+  return list
+})
+
+function removeChip(key: string) {
+  if (key === 'search') search.value = ''
+  else if (key === 'kind') kind.value = ''
+  else if (key === 'scope') scopeFilter.value = ''
+  else if (key === 'status') statusFilter.value = ''
+  else if (key === 'folder') folder.value = ''
+  else if (key === 'tag') tag.value = ''
+  else if (key === 'mine') mine.value = false
+  else if (key === 'sort') sort.value = 'date_desc'
+}
+
+const hasActiveFilters = computed(() => chips.value.length > 0)
 </script>
 
 <template>
   <Card accent="pink" class="grid min-w-0 gap-3 rounded-2xl p-4">
-    <div class="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+    <div class="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_14rem_auto]">
       <SearchField v-model="search" label="Dateien suchen" placeholder="Dateien suchen" maxlength="160" />
-      <Select v-model="kind" aria-label="Kategorie">
-        <option value="">Alle Kategorien</option>
-        <option v-for="(label, id) in kinds" :key="id" :value="id">{{ label }}</option>
-      </Select>
-      <Select v-model="scopeFilter" aria-label="Bereich">
-        <option value="">Alle Bereiche</option>
-        <option v-for="(label, id) in scopes" :key="id" :value="id">{{ label }}</option>
-      </Select>
-      <Select v-model="statusFilter" aria-label="Prüfstatus">
-        <option value="">Alle Status</option>
-        <option v-for="(label, id) in statuses" :key="id" :value="id">{{ label }}</option>
-      </Select>
       <Select v-model="sort" aria-label="Sortierung">
         <option value="date_desc">Datum: Neueste zuerst</option>
         <option value="date_asc">Datum: Älteste zuerst</option>
@@ -91,47 +111,105 @@ const hasActiveFilters = computed(
         <option value="size_desc">Größe: Größte zuerst</option>
         <option value="size_asc">Größe: Kleinste zuerst</option>
       </Select>
-      <Input v-model="folder" aria-label="Ordner" placeholder="Ordner" maxlength="80" />
-      <Input v-model="tag" aria-label="Tag" placeholder="Tag" maxlength="60" />
+      <Button
+        type="button"
+        shape="pill"
+        :variant="showMoreFilters || secondaryFilterCount > 0 ? 'tinted' : 'outline'"
+        :aria-expanded="showMoreFilters"
+        @click="showMoreFilters = !showMoreFilters"
+      >
+        <SlidersHorizontal aria-hidden="true" />
+        Weitere Filter
+        <Badge v-if="secondaryFilterCount > 0" variant="info" class="tabular-nums">
+          {{ secondaryFilterCount }}
+        </Badge>
+      </Button>
+    </div>
+    <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Kategorien filtern">
+      <Button
+        type="button"
+        size="sm"
+        shape="pill"
+        :variant="kind === '' ? 'default' : 'outline'"
+        :aria-pressed="kind === ''"
+        @click="kind = ''"
+      >
+        Alle
+      </Button>
+      <Button
+        v-for="(label, id) in kinds"
+        :key="id"
+        type="button"
+        size="sm"
+        shape="pill"
+        :variant="kind === id ? 'default' : 'outline'"
+        :aria-pressed="kind === id"
+        @click="kind = kind === id ? '' : id"
+      >
+        {{ label }}
+      </Button>
     </div>
     <div
-      v-if="folderSuggestions?.length || tagSuggestions?.length"
-      class="flex flex-wrap items-center gap-1.5"
+      v-if="showMoreFilters"
+      class="grid gap-3 rounded-xl border border-hairline/80 bg-surface-muted/35 p-3"
     >
-      <Button
-        v-for="item in folderSuggestions"
-        :key="'f-' + item"
-        type="button"
-        size="sm"
-        shape="pill"
-        :variant="folder === item ? 'secondary' : 'ghost'"
-        @click="folder = folder === item ? '' : item"
-      >
-        Ordner: {{ item }}
-      </Button>
-      <Button
-        v-for="item in tagSuggestions"
-        :key="'t-' + item"
-        type="button"
-        size="sm"
-        shape="pill"
-        :variant="tag === item ? 'secondary' : 'ghost'"
-        @click="tag = tag === item ? '' : item"
-      >
-        #{{ item }}
-      </Button>
+      <div class="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <Select v-model="scopeFilter" aria-label="Bereich">
+          <option value="">Alle Bereiche</option>
+          <option v-for="(label, id) in scopes" :key="id" :value="id">{{ label }}</option>
+        </Select>
+        <Select v-model="statusFilter" aria-label="Prüfstatus">
+          <option value="">Alle Status</option>
+          <option v-for="(label, id) in statuses" :key="id" :value="id">{{ label }}</option>
+        </Select>
+        <Input v-model="folder" aria-label="Ordner" placeholder="Ordner" maxlength="80" />
+        <Input v-model="tag" aria-label="Tag" placeholder="Tag" maxlength="60" />
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <Button
+          size="sm"
+          :variant="mine ? 'secondary' : 'outline'"
+          shape="pill"
+          :aria-pressed="mine"
+          @click="mine = !mine"
+          >Nur eigene Dateien</Button
+        >
+        <Button
+          v-for="item in folderSuggestions"
+          :key="'f-' + item"
+          type="button"
+          size="sm"
+          shape="pill"
+          :variant="folder === item ? 'secondary' : 'ghost'"
+          @click="folder = folder === item ? '' : item"
+        >
+          Ordner: {{ item }}
+        </Button>
+        <Button
+          v-for="item in tagSuggestions"
+          :key="'t-' + item"
+          type="button"
+          size="sm"
+          shape="pill"
+          :variant="tag === item ? 'secondary' : 'ghost'"
+          @click="tag = tag === item ? '' : item"
+        >
+          #{{ item }}
+        </Button>
+      </div>
     </div>
+    <ActiveFilterChips
+      v-if="hasActiveFilters"
+      :chips="chips"
+      :disabled="batchActive"
+      @remove="removeChip"
+      @reset="emit('reset-filters')"
+    />
     <div class="flex flex-wrap items-center gap-2">
-      <Button
-        :variant="mine ? 'secondary' : 'outline'"
-        shape="pill"
-        :aria-pressed="mine"
-        @click="mine = !mine"
-        >Nur eigene Dateien</Button
-      >
       <Button
         v-if="hasActiveFilters"
         variant="ghost"
+        size="sm"
         shape="pill"
         :disabled="batchActive"
         @click="$emit('reset-filters')"

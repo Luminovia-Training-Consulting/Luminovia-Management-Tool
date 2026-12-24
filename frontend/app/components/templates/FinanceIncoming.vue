@@ -7,7 +7,7 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadCsv } from '~/lib/csv-export'
 import { documentEndpoint, downloadIntakePdf, saveBlob } from '~/lib/document-download'
-import { requestKey, type Attempt } from '~/lib/finance-actions'
+import { requestKey, runBounded, type Attempt } from '~/lib/finance-actions'
 import { downloadDatevCsv } from '~/lib/finance-csv'
 import { financeError, invoiceDate, type FinanceError, money } from '~/lib/finance'
 import { intakeDecisionAllowed, reviewIntake } from '~/lib/finance-ledger'
@@ -21,6 +21,7 @@ import {
   type IntakeCursor,
 } from '~/lib/finance-ledger-schema'
 import type { FinanceRequest } from '~/lib/finance-routes'
+import { invalidateDomainCache, scopedCacheKey, swrRead } from '~/lib/query-cache'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -33,6 +34,8 @@ import Button from '~/components/ui/Button.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import Card from '~/components/ui/Card.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 const props = defineProps<{ request: FinanceRequest }>()
 const client = usePortal(),
   { session } = usePortalAuth(),
@@ -304,7 +307,7 @@ function closePreview(open: boolean) {
     }
   }
 }
-async function load(append = false) {
+async function load(append = false, forceRefresh = false) {
   if (busy.value) return
   busy.value = true
   failure.value = undefined
@@ -316,26 +319,54 @@ async function load(append = false) {
     selectedIds.value = []
   }
   try {
-    const access = z
-      .object({ can_review_company_invoice_intakes: z.boolean() })
-      .parse(await props.request('accounting_access'))
-    if (!access.can_review_company_invoice_intakes) {
+    const activeStatus = status.value
+    const activeCursor = cursor.value
+    const userId = session.value?.user.id
+    const fetchPage = async () => {
+      const access = z
+        .object({ can_review_company_invoice_intakes: z.boolean() })
+        .parse(await props.request('accounting_access'))
+      if (!access.can_review_company_invoice_intakes) return { denied: true as const }
+      const page = intakePageSchema.parse(
+        await props.request('company_invoice_intakes', {
+          p_organisation_id: null,
+          p_status: activeStatus === 'all' ? null : activeStatus,
+          p_before_submitted_at: activeCursor?.submitted_at ?? null,
+          p_before_id: activeCursor?.id ?? null,
+        }),
+      )
+      return { denied: false as const, page }
+    }
+    if (forceRefresh) invalidateDomainCache('finance:incoming:')
+    const result =
+      !append && userId && !forceRefresh
+        ? await swrRead(
+            scopedCacheKey(userId, `finance:incoming:${activeStatus}`),
+            30_000,
+            fetchPage,
+            (fresh) => {
+              if (controller.signal.aborted || status.value !== activeStatus || cursor.value) return
+              if (fresh.denied) {
+                failure.value = 'denied'
+                rows.value = []
+              } else {
+                rows.value = fresh.page.items
+                cursor.value = fresh.page.next_cursor
+              }
+            },
+            controller.signal,
+          )
+        : await fetchPage()
+    if (result.denied) {
       failure.value = 'denied'
       return
     }
-    const page = intakePageSchema.parse(
-      await props.request('company_invoice_intakes', {
-        p_organisation_id: null,
-        p_status: status.value === 'all' ? null : status.value,
-        p_before_submitted_at: cursor.value?.submitted_at ?? null,
-        p_before_id: cursor.value?.id ?? null,
-      }),
-    )
+    const { page } = result
     const merged = rows.value.concat(page.items)
     if (
       new Set(merged.map((row) => row.id)).size !== merged.length ||
-      (status.value !== 'all' && merged.some((row) => row.status !== status.value)) ||
-      (page.next_cursor && page.next_cursor.id === cursor.value?.id)
+      (activeStatus !== 'all' && merged.some((row) => row.status !== activeStatus)) ||
+      (page.next_cursor && page.next_cursor.id === activeCursor?.id)
     )
       throw new Error('intake_scope_mismatch')
     rows.value = merged
@@ -386,6 +417,7 @@ async function decide(row: IntakeRow, action: IntakeDecision) {
   try {
     attempt = requestKey([row.id, row.version, action, reason.value.trim()], attempt)
     const updated = await reviewIntake(props.request, row, action, reason.value, confirmed.value, attempt.key)
+    invalidateDomainCache('finance:incoming:', 'finance:')
     rows.value =
       status.value === 'all'
         ? rows.value.map((item) => (item.id === row.id ? updated : item))
@@ -428,29 +460,38 @@ async function confirmBulk() {
   errorText.value = ''
   let ok = 0
   let skipped = 0
+  let denied = false
   const failed: string[] = []
   const resolved = new Map<string, IntakeRow>()
   try {
-    for (const row of targets) {
-      if (controller.signal.aborted) break
-      if (!intakeDecisionAllowed(row, action, text, true)) {
-        skipped++
-        continue
-      }
-      try {
-        const updated = await reviewIntake(props.request, row, action, text, true, crypto.randomUUID())
-        resolved.set(row.id, updated)
-        ok++
-      } catch (error) {
-        if (financeError(error) === 'denied') {
-          failure.value = 'denied'
-          rows.value = []
+    await runBounded(
+      targets,
+      4,
+      async (row) => {
+        if (denied || controller.signal.aborted) return
+        if (!intakeDecisionAllowed(row, action, text, true)) {
+          skipped++
           return
         }
-        failed.push(row.number)
-      }
-    }
+        try {
+          const updated = await reviewIntake(props.request, row, action, text, true, crypto.randomUUID())
+          resolved.set(row.id, updated)
+          ok++
+        } catch (error) {
+          if (financeError(error) === 'denied') {
+            denied = true
+            failure.value = 'denied'
+            rows.value = []
+            return
+          }
+          failed.push(row.number)
+        }
+      },
+      controller.signal,
+    )
+    if (denied) return
     if (resolved.size) {
+      invalidateDomainCache('finance:incoming:', 'finance:')
       rows.value =
         status.value === 'all'
           ? rows.value.map((item) => resolved.get(item.id) ?? item)
@@ -471,6 +512,11 @@ async function confirmBulk() {
   } finally {
     busy.value = false
   }
+}
+function onExportSelect(format: FinanceExportOption) {
+  if (format === 'csv') exportRowsCsv()
+  else if (format === 'datev') exportRowsDatev()
+  else if (format === 'json') exportRowsJson()
 }
 onMounted(() => load())
 </script>
@@ -513,50 +559,43 @@ onMounted(() => load())
         >
           Nur Abweichungen
         </Button>
-        <ExportButton
-          format="csv"
-          class="rounded-full"
+        <FinanceExportMenu
+          :options="['csv', 'datev', 'json']"
+          :label="selectedAllRows.length ? `Exportieren (${selectedAllRows.length})` : 'Exportieren'"
           :disabled="!filteredRows.length"
-          @click="exportRowsCsv"
-        >
-          {{ selectedAllRows.length ? `CSV (${selectedAllRows.length})` : 'CSV' }}
-        </ExportButton>
-        <ExportButton
-          format="csv"
-          class="rounded-full"
-          :disabled="!filteredRows.length"
-          @click="exportRowsDatev"
-        >
-          {{ selectedAllRows.length ? `DATEV CSV (${selectedAllRows.length})` : 'DATEV CSV' }}
-        </ExportButton>
-        <ExportButton
-          format="json"
-          class="rounded-full"
-          :disabled="!filteredRows.length"
-          @click="exportRowsJson"
-        >
-          {{ selectedAllRows.length ? `JSON (${selectedAllRows.length})` : 'JSON' }}
-        </ExportButton>
-        <Button variant="tinted" shape="pill" :disabled="busy" @click="load()">Aktualisieren</Button>
+          @select="onExportSelect"
+        />
+        <Button variant="tinted" shape="pill" :disabled="busy" @click="load(false, true)">
+          Aktualisieren
+        </Button>
       </div>
       <div
         v-if="filteredRows.length"
-        class="flex flex-wrap items-center gap-2 border-t border-hairline/80 pt-3 text-sm"
+        class="flex flex-wrap items-center gap-2 border-t border-hairline/80 pt-2.5"
       >
-        <Badge variant="outline" class="tabular-nums">{{ selectedAllRows.length }} ausgewählt</Badge>
-        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="selectAllLoaded">
-          Alle auswählen ({{ filteredRows.length }})
-        </Button>
-        <Button
-          v-if="selectedAllRows.length"
-          size="sm"
-          variant="ghost"
-          shape="pill"
+        <Checkbox
+          :model-value="filteredRows.length > 0 && selectedAllRows.length === filteredRows.length"
           :disabled="busy"
-          @click="clearSelection"
+          @update:model-value="$event ? selectAllLoaded() : clearSelection()"
         >
-          Auswahl aufheben
-        </Button>
+          Alle auswählen ({{ filteredRows.length }})
+        </Checkbox>
+      </div>
+    </Card>
+    <BulkSelectionBar
+      :count="selectedAllRows.length"
+      :total="filteredRows.length"
+      :busy="busy"
+      @select-all="selectAllLoaded"
+      @clear="clearSelection"
+    >
+      <template v-if="selectedTotals.length">
+        <Badge v-for="sum in selectedTotals" :key="sum.currency" variant="neutral" class="tabular-nums">
+          {{ sum.currency }} · Rechnungsbetrag {{ money(sum.invoiced, sum.currency) }} · Vereinbart
+          {{ money(sum.accepted, sum.currency) }} · Differenz {{ money(sum.difference, sum.currency) }}
+        </Badge>
+      </template>
+      <template #actions>
         <Button
           v-if="selectedPendingRows.length"
           size="sm"
@@ -576,19 +615,8 @@ onMounted(() => load())
         >
           Ablehnen ({{ selectedPendingRows.length }})
         </Button>
-      </div>
-      <div
-        v-if="selectedTotals.length"
-        class="flex flex-wrap items-center gap-2 border-t border-hairline/60 pt-2.5 text-xs tabular-nums"
-        aria-live="polite"
-      >
-        <strong class="font-medium text-muted-foreground">Auswahl-Summe:</strong>
-        <Badge v-for="sum in selectedTotals" :key="sum.currency" variant="neutral">
-          {{ sum.currency }} · Rechnungsbetrag {{ money(sum.invoiced, sum.currency) }} · Vereinbart
-          {{ money(sum.accepted, sum.currency) }} · Differenz {{ money(sum.difference, sum.currency) }}
-        </Badge>
-      </div>
-    </Card>
+      </template>
+    </BulkSelectionBar>
     <AsyncState v-if="failure" :state="failure" @retry="load()" />
     <template v-else>
       <Alert v-if="message" tone="success">{{ message }}</Alert>

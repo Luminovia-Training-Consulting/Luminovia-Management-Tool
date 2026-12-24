@@ -296,12 +296,16 @@ pub(super) async fn lock_completion(
     Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)
 }
 
-pub(super) async fn has_allocation(db: &mut PgConnection, run: &str) -> Result<bool> {
+pub(super) async fn has_allocation(
+    db: &mut PgConnection,
+    run: &str,
+    lecturer_id: &str,
+) -> Result<bool> {
     let query = Query::select()
         .column("id")
         .from(("private", "start_allocations"))
         .and_where(Expr::col("run_id").eq(uuid(run)))
-        .and_where(Expr::col("lecturer_id").eq(Func::cust("auth.uid")))
+        .and_where(Expr::col("lecturer_id").eq(uuid(lecturer_id)))
         .limit(1)
         .to_owned();
     let (sql, args) = statement(Query::select().expr(Expr::exists(query)));
@@ -321,12 +325,17 @@ pub(super) async fn instructions(db: &mut PgConnection, version: i32) -> Result<
         .await?)
 }
 
-pub(super) async fn ack_receipt(db: &mut PgConnection, version: i32) -> Result<Option<String>> {
+pub(super) async fn ack_receipt(
+    db: &mut PgConnection,
+    version: i32,
+    lecturer_id: &str,
+) -> Result<Option<String>> {
     let (sql, args) = statement(
         Query::select()
             .expr_as(text("id"), "id")
             .from(("private", "start_ack_receipts"))
-            .and_where(Expr::col("instruction_version").eq(version)),
+            .and_where(Expr::col("instruction_version").eq(version))
+            .and_where(Expr::col("user_id").eq(uuid(lecturer_id))),
     );
     Ok(sqlx::query_scalar_with(sql, args)
         .fetch_optional(db)
@@ -337,12 +346,13 @@ pub(super) async fn insert_ack_receipt(
     db: &mut PgConnection,
     run: &str,
     version: i32,
+    lecturer_id: &str,
 ) -> Result<String> {
     let (sql, args) = statement(
         Query::insert()
             .into_table(("private", "start_ack_receipts"))
             .columns(["course_run_id", "instruction_version", "user_id"])
-            .values_panic([uuid(run), Expr::val(version), Func::cust("auth.uid").into()])
+            .values_panic([uuid(run), Expr::val(version), uuid(lecturer_id)])
             .returning(Query::returning().expr(text("id"))),
     );
     Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)

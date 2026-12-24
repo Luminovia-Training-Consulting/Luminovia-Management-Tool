@@ -195,7 +195,8 @@ describe('PermanentDeletionDialog', () => {
 
     const dialog = document.body.querySelector('[role="dialog"]')
     expect(dialog?.textContent).toContain('Account endgültig löschen')
-    expect(dialog?.textContent).toContain('public.invoices')
+    expect(dialog?.textContent).toContain('Rechnungen')
+    expect(dialog?.querySelector('[title="public.invoices"]')).not.toBeNull()
     expect(dialog?.textContent).toContain('2')
     expect(dialog?.textContent).toContain('blockiert')
     const buttons = Array.from(dialog?.querySelectorAll('button') ?? [])
@@ -231,7 +232,8 @@ describe('PermanentDeletionDialog', () => {
     const dialog = document.body.querySelector('[role="dialog"]')!
     expect(dialog.textContent).toContain('Vertrag endgültig löschen')
     expect(dialog.textContent).toContain('Dozentenvertrag 2026')
-    expect(dialog.textContent).toContain('public.audit_links')
+    expect(dialog.textContent).toContain('Audit Links')
+    expect(dialog.querySelector('[title="public.audit_links"]')).not.toBeNull()
     expect(dialog.textContent).toContain('3')
 
     const findButton = (label: string) =>

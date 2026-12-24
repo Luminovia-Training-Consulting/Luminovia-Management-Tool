@@ -16,6 +16,7 @@ import {
   UserRound,
 } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import ProgressRing from '~/components/atoms/ProgressRing.vue'
 import ParticipantInvitationList from '~/components/molecules/ParticipantInvitationList.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -43,6 +44,7 @@ const { request } = useScopedRpc(() => Boolean(capabilities.value?.lms))
 const { value, status, reload } = useCourseQuery(
   () => (capabilities.value?.lms ? 'participant-overview' : ''),
   (ctx) => readLearning(ctx, '', null, capabilities.value ?? undefined),
+  { cacheKey: 'participant:overview' },
 )
 
 const invitations = shallowRef<ParticipantInvitation[]>([])
@@ -100,6 +102,15 @@ const totalSessions = computed(() =>
 )
 const elapsedSessions = computed(() =>
   (value.value?.items ?? []).reduce((sum, row) => sum + row.elapsed_session_count, 0),
+)
+const progressPercent = computed(() =>
+  totalSessions.value > 0 ? Math.round((elapsedSessions.value / totalSessions.value) * 100) : 0,
+)
+const primaryCourse = computed(
+  () =>
+    (value.value?.items ?? []).find(
+      (row) => row.lms_enabled && row.elapsed_session_count < row.session_count,
+    ) ?? value.value?.items[0],
 )
 
 const shortcuts = computed<Shortcut[]>(() => {
@@ -197,11 +208,55 @@ const shortcuts = computed<Shortcut[]>(() => {
       verfügbar.
     </Alert>
     <template v-else-if="capabilities?.lms">
-      <AsyncState v-if="value === undefined" :state="status" @retry="reload" />
+      <AsyncState v-if="value === undefined" :state="status" variant="cards" :count="3" @retry="reload" />
       <Alert v-else-if="!value" tone="info">
         Die Lernplattform ist für diese Installation derzeit deaktiviert.
       </Alert>
       <template v-else>
+        <Card
+          accent="mint"
+          surface="hero"
+          class="flex min-w-0 flex-wrap items-center justify-between gap-4 rounded-3xl p-5 sm:p-6"
+        >
+          <div class="flex min-w-0 items-center gap-4">
+            <ProgressRing
+              :value="progressPercent"
+              label="Gesamtfortschritt über alle Kurse"
+              stroke-class="stroke-calendar-mint"
+              size="lg"
+            />
+            <div class="grid min-w-0 gap-1">
+              <p class="text-xs font-semibold uppercase tracking-wide text-tone">Dein Lernfortschritt</p>
+              <h3 class="font-display text-xl font-semibold tracking-tight wrap-anywhere">
+                {{
+                  value.items.length
+                    ? `${elapsedSessions} von ${totalSessions} Kursterminen absolviert`
+                    : 'Bereit für deinen ersten Kurs'
+                }}
+              </h3>
+              <p v-if="primaryCourse" class="text-sm text-muted-foreground wrap-anywhere">
+                Nächster Fokus: <strong class="text-foreground">{{ primaryCourse.title }}</strong>
+                <template v-if="primaryCourse.starts_at">
+                  · {{ courseTime(primaryCourse.starts_at, primaryCourse.time_zone) }}
+                </template>
+              </p>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <Button v-if="primaryCourse" as-child shape="pill" size="sm">
+              <NuxtLink :to="{ path: '/lms', query: { run: primaryCourse.id } }">
+                <BookOpen class="size-4" aria-hidden="true" />
+                Weiterlernen
+              </NuxtLink>
+            </Button>
+            <Button as-child variant="outline" shape="pill" size="sm">
+              <NuxtLink to="/lms">
+                <GraduationCap class="size-4" aria-hidden="true" />
+                Alle Kurse
+              </NuxtLink>
+            </Button>
+          </div>
+        </Card>
         <div class="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Lernkennzahlen">
           <NuxtLink
             to="/lms"

@@ -6,6 +6,7 @@ mod wire_read_dao;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Save {
     p_topic_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_version_id: Option<String>,
     p_request_id: String,
     p_expected_version: i32,
@@ -18,7 +19,9 @@ pub(crate) struct Decision {
     p_user_id: String,
     p_topic_id: String,
     p_verified: bool,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_valid_until: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_evidence_id: Option<String>,
     p_request_id: String,
     p_expected_version: i32,

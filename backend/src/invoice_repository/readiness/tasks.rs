@@ -372,10 +372,17 @@ pub(crate) struct Instructions {
     #[serde(default = "default_true")]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_confirmed: bool,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
+    pub p_lecturer_id: Option<String>,
 }
 pub(super) async fn acknowledge(db: &mut PgConnection, p: Instructions) -> Result<Value> {
     let who = account(db).await?;
-    if !who.lecturer {
+    if !who.lecturer && !who.manager {
+        return Err(DENIED);
+    }
+    let lecturer = super::confirmations::target_lecturer(&who, p.p_lecturer_id.as_deref())?;
+    if !who.lecturer && lecturer == who.key {
         return Err(DENIED);
     }
     let run = id(&p.p_course_run_id)?;
@@ -385,14 +392,13 @@ pub(super) async fn acknowledge(db: &mut PgConnection, p: Instructions) -> Resul
     } else {
         "instructions_reopened"
     };
-    let req = Request::begin(
-        db,
-        &run,
-        &p.p_request_id,
-        json!({"action":action,"run":run,"version":version}),
-    )
-    .await?;
-    if !dao::has_allocation(db, &run).await? {
+    let payload = if p.p_lecturer_id.is_some() {
+        json!({"action":action,"run":run,"version":version,"lecturer_id":lecturer})
+    } else {
+        json!({"action":action,"run":run,"version":version})
+    };
+    let req = Request::begin(db, &run, &p.p_request_id, payload).await?;
+    if !dao::has_allocation(db, &run, &lecturer).await? {
         return Err(DENIED);
     }
     if let Some(result) = req.prior(db).await? {
@@ -401,26 +407,29 @@ pub(super) async fn acknowledge(db: &mut PgConnection, p: Instructions) -> Resul
     let instructions = dao::instructions(db, version)
         .await?
         .ok_or(ReadError::Conflict)?;
+    let event_details = if p.p_lecturer_id.is_some() {
+        json!({"instruction_version":version,"lecturer_id":lecturer})
+    } else {
+        json!({"instruction_version":version})
+    };
     if p.p_confirmed {
         if instructions.trim().is_empty() {
             return Err(ReadError::Conflict);
         }
-        let key = if let Some(row) = dao::ack_receipt(db, version).await? {
+        let key = if let Some(row) = dao::ack_receipt(db, version, &lecturer).await? {
             row
         } else {
-            dao::insert_ack_receipt(db, &run, version).await?
+            dao::insert_ack_receipt(db, &run, version, &lecturer).await?
         };
-        req.record(db, &key, action, json!({"instruction_version":version}))
-            .await
+        req.record(db, &key, action, event_details).await
     } else {
-        let key = if let Some(row) = dao::ack_receipt(db, version).await? {
+        let key = if let Some(row) = dao::ack_receipt(db, version, &lecturer).await? {
             dao::delete_ack_receipt(db, &row, version).await?;
             row
         } else {
             run.clone()
         };
-        req.record(db, &key, action, json!({"instruction_version":version}))
-            .await
+        req.record(db, &key, action, event_details).await
     }
 }
 #[derive(Deserialize)]

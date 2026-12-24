@@ -14,15 +14,23 @@ const props = defineProps<{
 }>()
 defineEmits<{ select: [item: Appointment] }>()
 const today = dayKey(new Date())
+const mdQuery = typeof window === 'undefined' ? undefined : window.matchMedia('(min-width: 48rem)')
+const isDesktopView = ref(Boolean(mdQuery?.matches))
+function syncViewport() {
+  isDesktopView.value = Boolean(mdQuery?.matches)
+}
 const locationSearch = ref(typeof window === 'undefined' ? '' : window.location.search)
 function syncSearch() {
   if (typeof window !== 'undefined') locationSearch.value = window.location.search
 }
 onMounted(() => {
   syncSearch()
+  syncViewport()
+  mdQuery?.addEventListener('change', syncViewport)
   window.addEventListener('popstate', syncSearch)
 })
 onUnmounted(() => {
+  mdQuery?.removeEventListener('change', syncViewport)
   if (typeof window !== 'undefined') window.removeEventListener('popstate', syncSearch)
 })
 watch([() => props.days, () => props.rows], syncSearch)
@@ -75,6 +83,7 @@ const columns = computed(() =>
       >
         <NuxtLink
           :to="dayLink(column.key)"
+          :tabindex="isDesktopView ? -1 : undefined"
           class="grid justify-items-center gap-1 rounded-lg pb-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:pointer-events-none"
           :aria-label="
             column.key +
@@ -102,7 +111,7 @@ const columns = computed(() =>
           >
             <span
               v-for="entry in column.items.slice(0, 4)"
-              :key="entry.item.id"
+              :key="(entry.item.job ? 'job-' : '') + entry.item.id"
               class="size-1.5 rounded-full"
               :class="entry.tone.dot"
             />

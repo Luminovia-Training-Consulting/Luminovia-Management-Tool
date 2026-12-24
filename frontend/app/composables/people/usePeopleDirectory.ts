@@ -3,6 +3,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSelection } from '~/composables/useSelection'
 import { deletionAccess } from '~/lib/entity-removal'
 import {
   activationAllowed,
@@ -12,42 +13,19 @@ import {
 } from '~/lib/people-details'
 import {
   canResend,
+  computeAccountFilterCounts,
+  matchesAccountFilters,
   peopleAccess,
   readAccounts,
+  readAllAccounts,
   readPeople,
   resendSetup,
+  type AccountFilters,
   type Person,
   type SendResult,
 } from '~/lib/people-directory'
 import { canEditRoles, roleChange } from '~/lib/people-management'
 import { readProfileRoles, readTopics } from '~/lib/profile'
-import { assertCurrent } from '~/lib/portal-setup'
-
-const FILTER_BATCH_LIMIT = 100
-const FILTER_SAFETY_CAP = 1000
-
-const batchAccountSchema = z.object({
-  id: z.uuid(),
-  luminovia_user_id: z.string().nullable(),
-  display_name: z.string(),
-  roles: z.array(z.string()),
-  active: z.boolean(),
-  can_assign_roles: z.boolean(),
-  can_change_active: z.boolean().optional(),
-  can_resend_setup: z.boolean().optional(),
-  email: z.string().nullish(),
-  email_confirmed_at: z.string().nullish(),
-  last_sign_in_at: z.string().nullish(),
-  invite_status: z.string().nullish(),
-  invite_sent_at: z.string().nullish(),
-})
-
-const batchAccountPageSchema = z.object({
-  items: z.array(batchAccountSchema).max(FILTER_BATCH_LIMIT),
-  total: z.number().int().nonnegative(),
-  offset: z.number().int().nonnegative(),
-  limit: z.number().int().min(1).max(FILTER_BATCH_LIMIT),
-})
 
 /** Manages directory/account search, filtering, pagination, activation, deletion, bulk roles, and invite resend actions. */
 export function usePeopleDirectory() {
@@ -73,6 +51,7 @@ export function usePeopleDirectory() {
   const notice = ref('')
   const noticeTone = ref<'success' | 'warning'>('success')
   const scanCapped = ref(false)
+  const allLoaded = ref(false)
   const companyId = computed(() =>
     route.query.company === 'new' && permissions.value.includes('organisations.manage')
       ? 'new'
@@ -88,45 +67,28 @@ export function usePeopleDirectory() {
       accounts.value &&
       (statusFilter.value !== 'all' || confirmationFilter.value !== 'all' || roleFilter.value !== ''),
   )
-  const statusScopedRows = computed(() => {
-    if (!accounts.value) return rows.value
-    let items = rows.value
-    if (statusFilter.value !== 'all') {
-      const wantActive = statusFilter.value === 'active'
-      items = items.filter((row) => row.account?.active === wantActive)
-    }
-    if (roleFilter.value) {
-      const wanted = roleFilter.value
-      items = items.filter((row) => row.account?.roles.includes(wanted))
-    }
-    return items
-  })
-  const confirmedCount = computed(
-    () => statusScopedRows.value.filter((row) => Boolean(row.account?.email_confirmed_at)).length,
-  )
-  const failedCount = computed(
-    () =>
-      statusScopedRows.value.filter(
-        (row) => !row.account?.email_confirmed_at && row.account?.invite_status === 'failed',
-      ).length,
-  )
-  const pendingCount = computed(
-    () =>
-      statusScopedRows.value.filter(
-        (row) => !row.account?.email_confirmed_at && row.account?.invite_status !== 'failed',
-      ).length,
+  const activeFilters = computed<AccountFilters>(() => ({
+    status: statusFilter.value,
+    role: roleFilter.value,
+    confirmation: confirmationFilter.value,
+  }))
+  const filterCounts = computed(() =>
+    accounts.value
+      ? computeAccountFilterCounts(rows.value, activeFilters.value)
+      : { active: 0, blocked: 0, confirmed: 0, pending: 0, failed: 0, total: rows.value.length },
   )
   const filteredRows = computed(() => {
-    if (!accounts.value || confirmationFilter.value === 'all') return statusScopedRows.value
-    return statusScopedRows.value.filter((row) => {
-      const confirmed = Boolean(row.account?.email_confirmed_at)
-      if (confirmationFilter.value === 'confirmed') return confirmed
-      if (confirmationFilter.value === 'failed') return !confirmed && row.account?.invite_status === 'failed'
-      return !confirmed && row.account?.invite_status !== 'failed'
-    })
+    if (!accounts.value) return rows.value
+    if (!filterActive.value) return rows.value
+    return rows.value.filter((row) => matchesAccountFilters(row, activeFilters.value))
   })
-  const blockedCount = computed(() => rows.value.filter((row) => row.account && !row.account.active).length)
-  const selectedIds = shallowRef<string[]>([])
+  const activeCount = computed(() => filterCounts.value.active)
+  const blockedCount = computed(() => filterCounts.value.blocked)
+  const confirmedCount = computed(() => filterCounts.value.confirmed)
+  const pendingCount = computed(() => filterCounts.value.pending)
+  const failedCount = computed(() => filterCounts.value.failed)
+  const selection = useSelection()
+  const selectedIds = computed(() => selection.selected.value)
   const bulkBusy = ref(false)
   const bulkNotice = ref('')
   const bulkError = ref('')
@@ -137,29 +99,35 @@ export function usePeopleDirectory() {
   const activationErrors = ref<Record<string, string>>({})
   const blocked = computed(() => !!sending.value || !!changing.value || roleBusy.value || bulkBusy.value)
   const status = ref<Record<string, SendResult>>({})
-  let controller: AbortController | undefined
+  let loadController: AbortController | undefined
+  let sessionController: AbortController | undefined
   let probeController: AbortController | undefined
   let probedDeletionKey = ''
   let consumedCompanyParam = ''
   let timer: ReturnType<typeof setTimeout> | undefined
+  let lastSearch = ''
+  let lastTopic = ''
+  let lastFilterKey = 'all||all'
+
+  function currentFilterKey() {
+    return `${statusFilter.value}|${roleFilter.value}|${confirmationFilter.value}`
+  }
 
   function clearSelection() {
-    selectedIds.value = []
+    selection.clear()
   }
 
   function toggleSelect(id: string, checked: boolean) {
     if (accounts.value && id === actor.value) return
-    if (checked) {
-      if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
-    } else {
-      selectedIds.value = selectedIds.value.filter((item) => item !== id)
-    }
+    selection.toggle(id, checked)
   }
 
   function selectAllVisible() {
-    selectedIds.value = filteredRows.value
-      .filter((person) => (accounts.value ? person.id !== actor.value && Boolean(person.account) : true))
-      .map((person) => person.id)
+    selection.setAll(
+      filteredRows.value
+        .filter((person) => (accounts.value ? person.id !== actor.value && Boolean(person.account) : true))
+        .map((person) => person.id),
+    )
   }
 
   function resetDeletionProbe() {
@@ -169,100 +137,66 @@ export function usePeopleDirectory() {
     canDeleteAccounts.value = false
   }
 
-  function cancel(options?: { keepEditing?: boolean; keepStatus?: boolean }) {
+  function ensureSessionController(): AbortController {
+    if (!sessionController || sessionController.signal.aborted) {
+      sessionController = new AbortController()
+    }
+    return sessionController
+  }
+
+  function resetSessionScope() {
     clearTimeout(timer)
-    controller?.abort()
+    loadController?.abort()
+    loadController = undefined
+    sessionController?.abort()
+    sessionController = undefined
     ctx.value = undefined
-    selectedIds.value = []
+    allLoaded.value = false
+    scanCapped.value = false
+    selection.clear()
     sending.value = ''
     changing.value = ''
+    selected.value = ''
+    editing.value = ''
+    roleBusy.value = false
+    deletingAccount.value = undefined
+    bulkBusy.value = false
+    activationErrors.value = {}
+    status.value = {}
+  }
+
+  function cancel(options?: { keepEditing?: boolean; keepStatus?: boolean }) {
+    clearTimeout(timer)
+    loadController?.abort()
+    loadController = undefined
     if (!options?.keepEditing) {
+      ctx.value = undefined
       selected.value = ''
       editing.value = ''
       roleBusy.value = false
+      deletingAccount.value = undefined
     }
-    deletingAccount.value = undefined
+    selection.clear()
+    sending.value = ''
+    changing.value = ''
     bulkBusy.value = false
     activationErrors.value = {}
     if (!options?.keepStatus) status.value = {}
   }
 
-  async function fetchBatchedAccounts(searchTerm: string, signal: AbortSignal) {
-    if (!client || !session.value) throw new Error('denied')
-    await assertCurrent(client, session.value)
-    signal.throwIfAborted()
-    const collected: Person[] = []
-    const seen = new Set<string>()
-    let cursor = 0
-    let knownTotal = Infinity
-    let capped = false
-    while (cursor < knownTotal && collected.length < FILTER_SAFETY_CAP) {
-      const { data, error } = await client.functions.invoke(
-        'accounts/v1/users?q=' +
-          encodeURIComponent(searchTerm.trim()) +
-          '&limit=' +
-          FILTER_BATCH_LIMIT +
-          '&offset=' +
-          cursor,
-        {
-          method: 'GET',
-          signal,
-          headers: { Authorization: 'Bearer ' + session.value.access_token },
-        },
-      )
-      signal.throwIfAborted()
-      if (error) throw error
-      const parsed = batchAccountPageSchema.parse(data)
-      if (parsed.offset !== cursor) throw new Error('invalid_account_page')
-      knownTotal = parsed.total
-      for (const item of parsed.items) {
-        if (seen.has(item.id)) continue
-        seen.add(item.id)
-        collected.push({
-          id: item.id,
-          display_name: item.display_name,
-          luminovia_user_id: item.luminovia_user_id,
-          country: '',
-          bio_de: null,
-          bio_en: null,
-          account: { ...item },
-        })
-      }
-      cursor += parsed.items.length
-      if (parsed.items.length < FILTER_BATCH_LIMIT) break
-    }
-    if (cursor < knownTotal) capped = true
-    return { rows: collected, total: Number.isFinite(knownTotal) ? knownTotal : collected.length, capped }
-  }
-
   async function loadAllAccountsForCsv(): Promise<{ rows: Person[]; capped: boolean }> {
-    const signal = controller?.signal
-    if (!accounts.value || !canManage.value || !signal) {
+    const signal = loadController?.signal ?? ensureSessionController().signal
+    if (!accounts.value || !canManage.value || !client || !session.value) {
       return { rows: filteredRows.value, capped: false }
     }
-    if (filterActive.value || total.value <= rows.value.length) {
+    if (allLoaded.value || (filterActive.value && !scanCapped.value) || total.value <= rows.value.length) {
       return { rows: filteredRows.value, capped: scanCapped.value }
     }
-    const result = await fetchBatchedAccounts(search.value, signal)
-    let items = result.rows
-    if (statusFilter.value !== 'all') {
-      const wantActive = statusFilter.value === 'active'
-      items = items.filter((row) => row.account?.active === wantActive)
+    const result = await readAllAccounts(client, session.value, search.value, signal)
+    return {
+      rows: result.rows.filter((row) => matchesAccountFilters(row, activeFilters.value)),
+      capped: result.capped,
     }
-    if (roleFilter.value) {
-      const wanted = roleFilter.value
-      items = items.filter((row) => row.account?.roles.includes(wanted))
-    }
-    if (confirmationFilter.value !== 'all') {
-      items = items.filter((row) => {
-        const confirmed = Boolean(row.account?.email_confirmed_at)
-        if (confirmationFilter.value === 'confirmed') return confirmed
-        if (confirmationFilter.value === 'failed')
-          return !confirmed && row.account?.invite_status === 'failed'
-        return !confirmed && row.account?.invite_status !== 'failed'
-      })
-    }
-    return { rows: items, capped: result.capped }
   }
 
   function probeAccountDeletion(currentCtx: PeopleContext) {
@@ -301,11 +235,16 @@ export function usePeopleDirectory() {
       notice.value = ''
       noticeTone.value = 'success'
     }
-    controller = new AbortController()
-    const { signal } = controller
+    const requestController = new AbortController()
+    loadController = requestController
+    const { signal } = requestController
+    const activeSession = ensureSessionController()
     loading.value = !keepEditing
-    if (!keepEditing) rows.value = []
-    scanCapped.value = false
+    if (!keepEditing) {
+      rows.value = []
+      allLoaded.value = false
+      scanCapped.value = false
+    }
     failure.value = undefined
     try {
       if (!client || !actor.value || !session.value) {
@@ -324,41 +263,53 @@ export function usePeopleDirectory() {
           accounts.value = false
         }
       }
-      ctx.value = {
+      const nextCtx: PeopleContext = {
         client,
         session: session.value,
         roles: roles.value,
         permissions: permissions.value,
-        signal,
+        signal: activeSession.signal,
+      }
+      if (!keepEditing || !ctx.value || ctx.value.session.user.id !== nextCtx.session.user.id) {
+        ctx.value = nextCtx
       }
       if (access.value.feedback && !accounts.value) return
       if (accounts.value && canManage.value) {
-        if (filterActive.value) {
-          const batched = await fetchBatchedAccounts(search.value, signal)
-          if (signal.aborted) return
-          rows.value = batched.rows
-          total.value = batched.total
-          scanCapped.value = batched.capped
-        } else {
+        if (offset.value > 0 && !allLoaded.value && !filterActive.value) {
           const pageData = await readAccounts(client, session.value, search.value, offset.value, signal)
           if (signal.aborted) return
           rows.value = pageData.rows
           total.value = pageData.total
+          allLoaded.value = pageData.rows.length >= pageData.total
+          scanCapped.value = false
+        } else {
+          const batched = await readAllAccounts(client, session.value, search.value, signal)
+          if (signal.aborted) return
+          rows.value = batched.rows
+          total.value = batched.total
+          scanCapped.value = batched.capped
+          allLoaded.value = !batched.capped && batched.rows.length >= batched.total
           if (
             route.query.user === search.value &&
-            pageData.rows.length === 1 &&
-            pageData.rows[0]?.id === search.value &&
-            evidenceAllowed(ctx.value, pageData.rows[0])
+            batched.rows.length === 1 &&
+            batched.rows[0]?.id === search.value &&
+            ctx.value &&
+            evidenceAllowed(ctx.value, batched.rows[0])
           )
             selected.value = search.value
         }
-        probeAccountDeletion(ctx.value)
-        if (companyId.value && companyId.value !== consumedCompanyParam && canEditRoles(ctx.value)) {
+        if (ctx.value) probeAccountDeletion(ctx.value)
+        if (
+          companyId.value &&
+          companyId.value !== consumedCompanyParam &&
+          ctx.value &&
+          canEditRoles(ctx.value)
+        ) {
           consumedCompanyParam = companyId.value
           editing.value = 'invite'
         }
       } else {
-        probeAccountDeletion(ctx.value)
+        if (ctx.value) probeAccountDeletion(ctx.value)
         const directory = await readPeople(
           client,
           search.value,
@@ -366,7 +317,11 @@ export function usePeopleDirectory() {
           session.value,
           topicFilter.value || null,
         )
-        if (!signal.aborted) rows.value = directory
+        if (!signal.aborted) {
+          rows.value = directory
+          allLoaded.value = true
+          total.value = directory.length
+        }
       }
     } catch (error) {
       if (!signal.aborted)
@@ -379,31 +334,36 @@ export function usePeopleDirectory() {
   watch(
     [() => session.value?.user.id, () => permissions.value.join(','), () => route.fullPath],
     () => {
+      resetSessionScope()
       roles.value = undefined
       resetDeletionProbe()
       notice.value = ''
       noticeTone.value = 'success'
       bulkNotice.value = ''
       bulkError.value = ''
-      selectedIds.value = []
       statusFilter.value = 'all'
       roleFilter.value = ''
       confirmationFilter.value = 'all'
+      lastFilterKey = 'all||all'
       topicFilter.value = ''
+      lastTopic = ''
       if (!route.query.company) consumedCompanyParam = ''
       accounts.value =
         route.path === '/admin/accounts' || (route.path === '/admin/people' && !!route.query.user)
-      search.value = accounts.value
+      const nextSearch = accounts.value
         ? (z.uuid().safeParse(route.query.user).data?.toLowerCase() ??
           (typeof route.query.q === 'string' ? route.query.q.slice(0, 100) : ''))
         : ''
+      lastSearch = nextSearch
+      search.value = nextSearch
       offset.value = 0
-      status.value = {}
       void load()
     },
     { immediate: true, flush: 'sync' },
   )
-  watch(topicFilter, () => {
+  watch(topicFilter, (next) => {
+    if (next === lastTopic) return
+    lastTopic = next
     if (accounts.value) return
     cancel()
     rows.value = []
@@ -411,9 +371,12 @@ export function usePeopleDirectory() {
     void load()
   })
   watch([statusFilter, roleFilter, confirmationFilter], () => {
-    selectedIds.value = []
+    const nextKey = currentFilterKey()
+    if (nextKey === lastFilterKey) return
+    lastFilterKey = nextKey
+    selection.clear()
     offset.value = 0
-    if (accounts.value) void load({ keepNotice: true, keepStatus: true })
+    if (accounts.value && !allLoaded.value) void load({ keepNotice: true, keepStatus: true })
   })
   watch(
     [() => session.value?.user.id, accounts],
@@ -433,59 +396,93 @@ export function usePeopleDirectory() {
     },
     { immediate: true },
   )
-  watch(search, () => {
+  watch(search, (next) => {
+    if (next === lastSearch) return
+    lastSearch = next
     offset.value = 0
+    allLoaded.value = false
     cancel({ keepStatus: true })
     rows.value = []
     loading.value = true
     timer = setTimeout(() => void load(), 300)
   })
   onScopeDispose(() => {
-    cancel()
+    resetSessionScope()
     resetDeletionProbe()
   })
 
   function page(next: number) {
-    offset.value = next
+    offset.value = Math.max(0, next)
+    if (accounts.value && allLoaded.value) {
+      selection.clear()
+      return
+    }
     void load({ keepStatus: true })
   }
   function refresh() {
     status.value = Object.fromEntries(
       Object.entries(status.value).filter(([, state]) => state === 'requested'),
     )
+    activationErrors.value = {}
     bulkNotice.value = ''
     bulkError.value = ''
     roles.value = undefined
+    allLoaded.value = false
     void load({ keepStatus: true })
+  }
+  function resetFilters() {
+    selection.clear()
+    offset.value = 0
+    if (accounts.value) {
+      const changed =
+        statusFilter.value !== 'all' || roleFilter.value !== '' || confirmationFilter.value !== 'all'
+      statusFilter.value = 'all'
+      roleFilter.value = ''
+      confirmationFilter.value = 'all'
+      lastFilterKey = 'all||all'
+      if (changed && !allLoaded.value) void load({ keepNotice: true, keepStatus: true })
+      return
+    }
+    if (topicFilter.value !== '') {
+      topicFilter.value = ''
+    }
   }
   function changeView() {
     accounts.value = !accounts.value
     statusFilter.value = 'all'
     roleFilter.value = ''
     confirmationFilter.value = 'all'
+    lastFilterKey = 'all||all'
     notice.value = ''
     noticeTone.value = 'success'
     bulkNotice.value = ''
     bulkError.value = ''
-    selectedIds.value = []
-    page(0)
+    selection.clear()
+    allLoaded.value = false
+    offset.value = 0
+    void load({ keepStatus: true })
   }
   function openBlockedAccounts() {
     accounts.value = true
     statusFilter.value = 'blocked'
     roleFilter.value = ''
     confirmationFilter.value = 'all'
+    lastFilterKey = 'blocked||all'
     notice.value = ''
     noticeTone.value = 'success'
     bulkNotice.value = ''
     bulkError.value = ''
-    selectedIds.value = []
+    selection.clear()
+    allLoaded.value = false
+    rows.value = []
     offset.value = 0
+    void load()
   }
   function onAccountDeleted() {
     deletingAccount.value = undefined
     noticeTone.value = 'success'
     notice.value = 'Account endgültig gelöscht.'
+    allLoaded.value = false
     void load({ keepNotice: true })
   }
   function onSavedNotice(msg?: string, tone: 'success' | 'warning' = 'success') {
@@ -493,6 +490,7 @@ export function usePeopleDirectory() {
       notice.value = msg
       noticeTone.value = tone
     }
+    allLoaded.value = false
     void load({ keepEditing: true, keepNotice: true, keepStatus: true })
   }
   async function activate(person: Person) {
@@ -501,19 +499,28 @@ export function usePeopleDirectory() {
       return
     changing.value = person.id
     selected.value = ''
+    if (activationErrors.value[person.id]) {
+      const nextErrors = { ...activationErrors.value }
+      delete nextErrors[person.id]
+      activationErrors.value = nextErrors
+    }
     try {
       await changeActivation(context, person)
       if (context.signal.aborted) return
       delete status.value[person.id]
+      allLoaded.value = false
       await load({ keepNotice: true, keepStatus: true })
     } catch (error) {
       if (!context.signal.aborted)
-        activationErrors.value[person.id] =
-          error instanceof Error && error.message === 'changed'
-            ? 'Kontodaten geändert. Bitte aktualisiere die Liste.'
-            : 'Änderung nicht bestätigt. Bitte aktualisiere die Liste.'
+        activationErrors.value = {
+          ...activationErrors.value,
+          [person.id]:
+            error instanceof Error && error.message === 'changed'
+              ? 'Kontodaten geändert. Bitte aktualisiere die Liste.'
+              : 'Änderung nicht bestätigt. Bitte aktualisiere die Liste.',
+        }
     } finally {
-      if (!context.signal.aborted) changing.value = ''
+      if (!context.signal.aborted && changing.value === person.id) changing.value = ''
     }
   }
   async function bulkChangeActivation(targetActive: boolean) {
@@ -552,6 +559,7 @@ export function usePeopleDirectory() {
         }
       }
       if (context.signal.aborted) return
+      allLoaded.value = false
       await load({ keepNotice: true, keepStatus: true })
       if (succeeded) {
         bulkNotice.value = targetActive
@@ -605,6 +613,7 @@ export function usePeopleDirectory() {
         }
       }
       if (context.signal.aborted) return
+      allLoaded.value = false
       await load({ keepNotice: true, keepStatus: true })
       if (succeeded) {
         const suffix = skipped ? ` (${skipped} unverändert)` : ''
@@ -620,9 +629,9 @@ export function usePeopleDirectory() {
     }
   }
   async function bulkResendSetup() {
-    const signal = controller?.signal
-    if (!access.value.resend || !client || !session.value || !signal || signal.aborted || blocked.value)
-      return
+    const activeSession = ensureSessionController()
+    const signal = activeSession.signal
+    if (!access.value.resend || !client || !session.value || signal.aborted || blocked.value) return
     const idSet = new Set(selectedIds.value)
     const targets = filteredRows.value.filter(
       (person) =>
@@ -651,16 +660,18 @@ export function usePeopleDirectory() {
           person,
           search.value,
           signal,
+          accounts.value ? null : topicFilter.value || null,
         )
         if (signal.aborted) return
-        status.value[person.id] = result
+        status.value = { ...status.value, [person.id]: result }
         if (result === 'requested') requested++
         else failed++
       }
       if (requested) bulkNotice.value = `${requested} Bestätigungsmail(s) erneut angefordert.`
       if (failed) bulkError.value = `${failed} Versandversuch(e) konnten nicht bestätigt werden.`
-      selectedIds.value = []
+      selection.clear()
       if (requested) {
+        allLoaded.value = false
         await load({ keepEditing: true, keepNotice: true, keepStatus: true })
       }
     } finally {
@@ -668,12 +679,12 @@ export function usePeopleDirectory() {
     }
   }
   async function resend(person: Person) {
-    const signal = controller?.signal
+    const activeSession = ensureSessionController()
+    const signal = activeSession.signal
     if (
       !access.value.resend ||
       !client ||
       !session.value ||
-      !signal ||
       signal.aborted ||
       blocked.value ||
       !rows.value.includes(person) ||
@@ -681,11 +692,20 @@ export function usePeopleDirectory() {
     )
       return
     sending.value = person.id
-    const result = await resendSetup(client, session.value, permissions.value, person, search.value, signal)
+    const result = await resendSetup(
+      client,
+      session.value,
+      permissions.value,
+      person,
+      search.value,
+      signal,
+      accounts.value ? null : topicFilter.value || null,
+    )
     if (!signal.aborted) {
-      status.value[person.id] = result
-      sending.value = ''
+      status.value = { ...status.value, [person.id]: result }
+      if (sending.value === person.id) sending.value = ''
       if (result === 'requested') {
+        allLoaded.value = false
         await load({ keepEditing: true, keepNotice: true, keepStatus: true })
       }
     }
@@ -704,6 +724,7 @@ export function usePeopleDirectory() {
     roleFilter,
     confirmationFilter,
     filterActive,
+    allLoaded,
     scanCapped,
     topicFilter,
     topicOptions,
@@ -723,6 +744,7 @@ export function usePeopleDirectory() {
     search,
     rows,
     filteredRows,
+    activeCount,
     blockedCount,
     confirmedCount,
     pendingCount,
@@ -737,6 +759,7 @@ export function usePeopleDirectory() {
     loadAllAccountsForCsv,
     page,
     refresh,
+    resetFilters,
     changeView,
     openBlockedAccounts,
     onAccountDeleted,

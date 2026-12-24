@@ -8,14 +8,21 @@ pub(super) struct Membership {
     p_remove: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetAccountRolesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Roles {
+pub(crate) struct Roles {
     p_user_id: String,
     p_roles: Vec<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SetAccountRolesWithOrganisationInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Company {
+pub(crate) struct Company {
     p_user_id: String,
     p_roles: Vec<String>,
     p_organisation_id: String,

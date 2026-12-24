@@ -3,7 +3,7 @@ import type { HTMLAttributes } from 'vue'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '~/lib/utils'
 const variants = cva(
-  'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap leading-none transition-colors duration-150',
+  'inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-1 text-left text-xs font-semibold leading-tight whitespace-normal wrap-anywhere transition-colors duration-150',
   {
     variants: {
       variant: {

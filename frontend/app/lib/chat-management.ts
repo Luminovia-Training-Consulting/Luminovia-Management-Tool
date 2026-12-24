@@ -1,17 +1,28 @@
 import { pageSchema, type PickerPage } from '../../shared/jobs/job-picker'
+import {
+  retentionHoursSchema as retentionHours,
+  retentionPolicySchema as roomRetention,
+  uuid as id,
+} from '../../shared/wire/zod-primitives'
 import { z } from 'zod'
 import { chatMention, type ChatMessage, type ChatMention, type ChatRoom } from './chat-history'
 import { mentionIds } from './chat-actions'
-const id = z.uuid()
 export type ChatTool = 'message' | 'mentions' | 'settings' | 'directory'
 export type ChatRpc = (name: string, args?: Record<string, unknown>) => Promise<unknown>
 export const quickReactions = ['👍', '❤️', '🎉', '💡', '👀', '✅'] as const
 const denied = (): never => {
   throw Object.assign(new Error('CHAT_DENIED'), { status: 403 })
 }
+const stickerBodyPattern = /^\[\[sticker:[a-z]+\]\]$/
 export function canEdit(message: ChatMessage, actor: string, now = Date.now()) {
   const age = now - Date.parse(message.created_at)
-  return !message.deleted_at && message.sender_id === actor && !!message.content_version && age < 900000
+  return (
+    !message.deleted_at &&
+    message.sender_id === actor &&
+    !!message.content_version &&
+    age < 900000 &&
+    !stickerBodyPattern.test(message.body.trim())
+  )
 }
 export function canManage(room: ChatRoom, actor: string, permissions: readonly string[]) {
   return (
@@ -95,13 +106,6 @@ const contacts = z.array(z.object({ id, display_name: z.string(), roles: z.array
 const staff = ['admin', 'owner', 'management', 'lecturer', 'senior_lecturer']
 const outgoing = z.array(z.object({ id, invitee_name: z.string() }))
 const incoming = z.array(z.object({ id, room_id: id, title: z.string(), inviter_name: z.string() }))
-const retentionHours = z.literal([0, 8, 168, 336])
-const roomRetention = z.object({
-  hours: retentionHours.nullable(),
-  default_hours: retentionHours,
-  version: z.int().nonnegative(),
-  can_edit: z.boolean(),
-})
 export type RoomRetention = z.infer<typeof roomRetention>
 export async function roomDetails(
   request: ChatRpc,

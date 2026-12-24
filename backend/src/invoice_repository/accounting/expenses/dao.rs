@@ -2,6 +2,9 @@
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::PgConnection;
+use std::sync::OnceLock;
+
+static HAS_JOB_CUSTOMER_NAME: OnceLock<bool> = OnceLock::new();
 pub(super) async fn claims(db: &mut PgConnection) -> Result<Vec<(String, String)>, sqlx::Error> {
     let (sql, args) = statement(
         Query::select()
@@ -35,6 +38,18 @@ pub(super) async fn invoices(
 pub(super) async fn actor(
     db: &mut PgConnection,
 ) -> Result<Option<(bool, bool, String, bool)>, sqlx::Error> {
+    if let Some(&has_column) = HAS_JOB_CUSTOMER_NAME.get() {
+        let (sql, args) = statement(
+            Query::select()
+                .columns(["finance", "personal", "time_zone"])
+                .from(("private", "expense_actor")),
+        );
+        let row: Option<(bool, bool, String)> =
+            sqlx::query_as_with(sql, args).fetch_optional(db).await?;
+        return Ok(
+            row.map(|(finance, personal, time_zone)| (finance, personal, time_zone, has_column))
+        );
+    }
     let column = Query::select()
         .column("attname")
         .from(("pg_catalog", "pg_attribute"))
@@ -52,7 +67,12 @@ pub(super) async fn actor(
             .expr(Expr::exists(column))
             .from(("private", "expense_actor")),
     );
-    sqlx::query_as_with(sql, args).fetch_optional(db).await
+    let row: Option<(bool, bool, String, bool)> =
+        sqlx::query_as_with(sql, args).fetch_optional(db).await?;
+    if let Some((_, _, _, has_column)) = row {
+        let _ = HAS_JOB_CUSTOMER_NAME.set(has_column);
+    }
+    Ok(row)
 }
 
 pub(super) async fn slots(

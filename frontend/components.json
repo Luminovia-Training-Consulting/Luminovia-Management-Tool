@@ -11,7 +11,7 @@
   },
   "aliases": {
     "components": "~/components",
-    "ui": "~/components/shadcn",
+    "ui": "~/components/ui",
     "utils": "~/lib/utils",
     "lib": "~/lib",
     "composables": "~/composables"

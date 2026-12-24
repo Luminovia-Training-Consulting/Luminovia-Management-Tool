@@ -5,15 +5,17 @@ import {
   ContactRound,
   ListChecks,
   MessageSquareText,
+  MessagesSquare,
   NotebookPen,
   Star,
+  Users,
   Video,
 } from 'lucide-vue-next'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { courseTime } from '~/lib/course-library'
 import { mayShare, type ClassroomChange, type CourseWorkspace } from '~/lib/course-workspace'
 import Select from '~/components/ui/Select.vue'
@@ -32,12 +34,30 @@ const checkIn = ref('')
 const body = ref(props.room.notebook?.body ?? '')
 const rating = ref(props.room.feedback ? String(props.room.feedback.rating) : '')
 const comment = ref(props.room.feedback?.comment ?? '')
+watch(
+  () => props.room,
+  (next) => {
+    url.value = next.link?.url ?? ''
+    company.value = !!next.link?.company_platform
+    contact.value = next.selectedContact ?? ''
+    body.value = next.notebook?.body ?? ''
+    rating.value = next.feedback ? String(next.feedback.rating) : ''
+    comment.value = next.feedback?.comment ?? ''
+    editing.value = false
+    checkIn.value = ''
+  },
+)
 const statuses: Record<string, string> = {
   reported: 'Gemeldet',
   attended: 'Anwesend',
   present: 'Anwesend',
   absent: 'Abwesend',
   excused: 'Entschuldigt',
+}
+const rosterStatuses: Record<string, string> = {
+  enrolled: 'Eingeschrieben',
+  completed: 'Abgeschlossen',
+  withdrawn: 'Abgemeldet',
 }
 function statusVariant(value: string | null | undefined) {
   if (value === 'attended' || value === 'present') return 'success'
@@ -52,6 +72,60 @@ function statusVariant(value: string | null | undefined) {
     Das LMS ist für diesen Kurs deaktiviert. Reguläre Kursdateien findest du unter Materialien.
   </Alert>
   <fieldset v-else class="grid min-w-0 gap-4 text-sm" :disabled="busy || locked">
+    <Card
+      accent="mint"
+      surface="hero"
+      class="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:p-5"
+    >
+      <div class="grid min-w-0 gap-1">
+        <p class="text-xs font-semibold uppercase tracking-wide text-tone">Kursraum</p>
+        <h3 class="font-display text-lg font-semibold tracking-tight wrap-anywhere">
+          {{ room.title || 'Aktiver Unterrichtsraum' }}
+        </h3>
+        <div class="flex flex-wrap items-center gap-2 pt-0.5">
+          <Badge variant="success">LMS aktiv</Badge>
+          <Badge v-if="zone" variant="neutral">{{ zone }}</Badge>
+          <Badge v-if="room.roster?.length" variant="secondary" class="tabular-nums">
+            {{ room.roster.length }} Teilnehmende
+          </Badge>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <Button v-if="!room.academy" as-child variant="tinted" shape="pill" size="sm">
+          <NuxtLink to="/chat">
+            <MessagesSquare class="size-4" aria-hidden="true" />
+            Kurschat öffnen
+          </NuxtLink>
+        </Button>
+        <Button v-if="room.meeting" as-child variant="outline" shape="pill" size="sm">
+          <a :href="room.meeting" target="_blank" rel="noopener noreferrer">
+            <Video class="size-4" aria-hidden="true" />
+            Online-Kurs
+          </a>
+        </Button>
+      </div>
+    </Card>
+    <Card v-if="room.roster?.length" accent="lilac" class="grid min-w-0 gap-3 rounded-2xl p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-display flex items-center gap-2 font-semibold">
+          <Users class="size-4 text-tone" aria-hidden="true" />
+          Teilnehmende
+        </h3>
+        <Badge variant="secondary" class="tabular-nums">{{ room.roster.length }}</Badge>
+      </div>
+      <ul class="divide-y divide-hairline/80">
+        <li
+          v-for="person in room.roster"
+          :key="person.user_id"
+          class="flex flex-wrap items-center justify-between gap-2 py-2"
+        >
+          <span class="font-medium wrap-anywhere">{{ person.name }}</span>
+          <Badge :variant="person.status === 'completed' ? 'success' : 'secondary'">
+            {{ rosterStatuses[person.status] ?? person.status }}
+          </Badge>
+        </li>
+      </ul>
+    </Card>
     <Card v-if="room.link" accent="blue" class="grid min-w-0 gap-3 rounded-2xl p-4">
       <h3 class="font-display flex items-center gap-2 font-semibold">
         <Video class="size-4 text-tone" aria-hidden="true" />

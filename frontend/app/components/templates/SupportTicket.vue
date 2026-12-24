@@ -6,6 +6,7 @@ import { adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
+import { invalidateDomainCache } from '~/lib/query-cache'
 import {
   ticket,
   ticketDraft,
@@ -245,6 +246,7 @@ async function send() {
     }
     await updateTicket(ctx, snapshot, op, draft, keys, documentId)
     if (ctx.signal.aborted) return
+    invalidateDomainCache('support:')
     if (op === 'delete') {
       close()
       await router.replace('/admin/platform/support')
@@ -479,6 +481,7 @@ async function download(item: SupportTicket['attachments'][number]) {
         :reviewed="reviewed"
         :context="props.ctx.context"
         :staff="props.ctx.staff"
+        :is-admin="Boolean(props.ctx.isAdmin)"
         :busy="busy"
         :loading="loading"
         :stale="stale"

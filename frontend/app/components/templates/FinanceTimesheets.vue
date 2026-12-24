@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { DateTime } from 'luxon'
 import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
-import { Clock, History, Plus, Printer } from 'lucide-vue-next'
-import ExportButton from '~/components/atoms/ExportButton.vue'
+import { Clock, History, Plus } from 'lucide-vue-next'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -18,8 +19,10 @@ import Textarea from '~/components/ui/Textarea.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { saveBlob } from '~/lib/document-download'
+import { runBounded } from '~/lib/finance-actions'
 import { deCollator, formatDateTimeDe } from '~/lib/format-cache'
 import type { FinanceMode } from '~/lib/finance'
+import { invalidateDomainCache, scopedCacheKey, swrRead } from '~/lib/query-cache'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import {
   defaultTimesheetPeriod,
@@ -215,7 +218,7 @@ const historyActionLabels: Record<string, string> = {
   request_correction: 'Korrektur angefordert',
 }
 
-async function load(forceAll?: boolean) {
+async function load(forceAll?: boolean, forceRefresh = false) {
   if (!periodValid.value) return
   listController?.abort()
   const ctrl = new AbortController()
@@ -226,20 +229,32 @@ async function load(forceAll?: boolean) {
   const useAll = forceAll ?? showAll.value
   try {
     const ctx = buildContext(ctrl.signal)
-    const response = await fetchTimesheets(ctx, {
-      from: period.from,
-      until: period.until,
-      all: useAll,
-    })
+    const userId = ctx.session.user.id
+    const cacheKey = scopedCacheKey(userId, `finance:timesheets:${period.from}:${period.until}:${useAll}`)
+    const applyResponse = (response: Awaited<ReturnType<typeof fetchTimesheets>>) => {
+      timeZone.value = response.time_zone
+      canReview.value = response.can_review
+      if (!response.can_review) showAll.value = false
+      items.value = response.items
+      sessions.value = response.sessions
+      applied.value = { from: period.from, until: period.until }
+      selectedIds.value = []
+      loadedOnce.value = true
+    }
+    if (forceRefresh) invalidateDomainCache('finance:timesheets:')
+    const response = forceRefresh
+      ? await fetchTimesheets(ctx, { from: period.from, until: period.until, all: useAll })
+      : await swrRead(
+          cacheKey,
+          30_000,
+          () => fetchTimesheets(ctx, { from: period.from, until: period.until, all: useAll }),
+          (fresh) => {
+            if (!ctrl.signal.aborted) applyResponse(fresh)
+          },
+          ctrl.signal,
+        )
     if (ctrl.signal.aborted) return
-    timeZone.value = response.time_zone
-    canReview.value = response.can_review
-    if (!response.can_review) showAll.value = false
-    items.value = response.items
-    sessions.value = response.sessions
-    applied.value = { from: period.from, until: period.until }
-    selectedIds.value = []
-    loadedOnce.value = true
+    applyResponse(response)
   } catch (error) {
     if (ctrl.signal.aborted) return
     const kind = timesheetError(error)
@@ -350,7 +365,8 @@ async function submitEditor() {
     if (ctrl.signal.aborted) return
     editorOpen.value = false
     notice.value = 'Stundennachweis gespeichert.'
-    await load()
+    invalidateDomainCache('finance:timesheets:', 'finance:')
+    await load(undefined, true)
   } catch (error) {
     if (ctrl.signal.aborted) return
     const kind = timesheetError(error)
@@ -381,34 +397,39 @@ async function runManageBatch(targets: readonly Timesheet[], action: TimesheetAc
   const failedTitles: string[] = []
   try {
     const ctx = buildContext(ctrl.signal)
-    for (const target of targets) {
-      if (ctrl.signal.aborted) return
-      try {
-        await manageTimesheet(ctx, {
-          id: target.id,
-          action,
-          requestId: crypto.randomUUID(),
-          expectedVersion: target.version,
-          reason,
-        })
-        succeeded++
-      } catch {
-        failedTitles.push(`${target.title} (${target.lecturer_name})`)
-      }
-    }
+    await runBounded(
+      targets,
+      4,
+      async (target) => {
+        try {
+          await manageTimesheet(ctx, {
+            id: target.id,
+            action,
+            requestId: crypto.randomUUID(),
+            expectedVersion: target.version,
+            reason,
+          })
+          succeeded++
+        } catch {
+          failedTitles.push(`${target.title} (${target.lecturer_name})`)
+        }
+      },
+      ctrl.signal,
+    )
     if (ctrl.signal.aborted) return
     if (succeeded > 0) {
       notice.value =
         succeeded === 1
           ? `1 Stundennachweis: ${timesheetActionLabels[action]}.`
           : `${succeeded} Stundennachweise: ${timesheetActionLabels[action]}.`
+      invalidateDomainCache('finance:timesheets:', 'finance:')
     }
     if (failedTitles.length) {
       errorText.value = `Nicht verarbeitet (${failedTitles.length}): ${failedTitles.join(', ')}.`
     }
     decisionOpen.value = false
     selectedIds.value = []
-    await load()
+    await load(undefined, true)
   } catch (error) {
     if (ctrl.signal.aborted) return
     const kind = timesheetError(error)
@@ -483,6 +504,12 @@ function printSummary() {
   window.print()
 }
 
+function onExportSelect(format: FinanceExportOption) {
+  if (format === 'csv') exportCsv()
+  else if (format === 'json') exportJson()
+  else if (format === 'print') printSummary()
+}
+
 watch(filteredItems, (next) => {
   const valid = new Set(next.map((item) => item.id))
   selectedIds.value = selectedIds.value.filter((id) => valid.has(id))
@@ -520,15 +547,12 @@ onMounted(() => {
           >
             <Plus aria-hidden="true" />Stunden erfassen
           </Button>
-          <ExportButton format="csv" :disabled="!filteredItems.length || busy" @click="exportCsv">
-            {{ selectedItems.length ? `CSV exportieren (${selectedItems.length})` : 'CSV exportieren' }}
-          </ExportButton>
-          <ExportButton format="json" :disabled="!filteredItems.length || busy" @click="exportJson">
-            {{ selectedItems.length ? `JSON exportieren (${selectedItems.length})` : 'JSON exportieren' }}
-          </ExportButton>
-          <Button type="button" variant="outline" size="sm" shape="pill" @click="printSummary">
-            <Printer aria-hidden="true" />Drucken
-          </Button>
+          <FinanceExportMenu
+            :options="filteredItems.length ? ['csv', 'json', 'print'] : ['print']"
+            :label="selectedItems.length ? `Exportieren (${selectedItems.length})` : 'Exportieren'"
+            :disabled="busy"
+            @select="onExportSelect"
+          />
         </div>
       </div>
 
@@ -575,7 +599,7 @@ onMounted(() => {
         </Button>
       </div>
 
-      <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="load()">
+      <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="load(undefined, true)">
         <label class="grid min-w-36 gap-1 font-medium">
           Von
           <Input v-model="period.from" type="date" required :disabled="loading || busy" />
@@ -604,8 +628,8 @@ onMounted(() => {
     <Alert v-if="notice" tone="success">{{ notice }}</Alert>
     <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
 
-    <AsyncState v-if="failure" :state="failure" @retry="load()" />
-    <AsyncState v-else-if="loading && !loadedOnce" state="loading" />
+    <AsyncState v-if="failure" :state="failure" @retry="load(undefined, true)" />
+    <AsyncState v-else-if="loading && !loadedOnce" state="loading" variant="rows" :count="4" />
     <template v-else>
       <Card v-if="editableSessions.length" accent="mint" class="space-y-3 rounded-2xl p-4">
         <h3 class="font-display text-base font-semibold tracking-tight">
@@ -669,21 +693,35 @@ onMounted(() => {
             </Button>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2 text-sm">
-          <Badge variant="outline" class="tabular-nums">{{ selectedItems.length }} ausgewählt</Badge>
-          <Button
+        <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <Checkbox
             v-if="filteredItems.length"
-            size="sm"
-            variant="outline"
-            shape="pill"
+            :model-value="filteredItems.length > 0 && selectedItems.length === filteredItems.length"
             :disabled="busy"
-            @click="selectAllFiltered"
+            @update:model-value="$event ? selectAllFiltered() : clearSelection()"
           >
             Alle auswählen ({{ filteredItems.length }})
-          </Button>
-          <Button v-if="selectedItems.length" size="sm" variant="ghost" shape="pill" @click="clearSelection">
-            Auswahl aufheben
-          </Button>
+          </Checkbox>
+          <Badge variant="neutral" class="tabular-nums" aria-live="polite">
+            {{ summaryMinutes.selected ? 'Auswahl' : 'Gefiltert' }}: Netto
+            {{ formatTimesheetMinutes(summaryMinutes.net) }} · Pause
+            {{ formatTimesheetMinutes(summaryMinutes.pause) }}
+          </Badge>
+        </div>
+      </Card>
+
+      <BulkSelectionBar
+        :count="selectedItems.length"
+        :total="filteredItems.length"
+        :busy="busy"
+        @select-all="selectAllFiltered"
+        @clear="clearSelection"
+      >
+        <Badge variant="neutral" class="tabular-nums">
+          Netto {{ formatTimesheetMinutes(summaryMinutes.net) }} · Pause
+          {{ formatTimesheetMinutes(summaryMinutes.pause) }}
+        </Badge>
+        <template #actions>
           <Button
             v-if="selectedDraftItems.length"
             size="sm"
@@ -722,13 +760,8 @@ onMounted(() => {
           >
             Korrektur anfordern ({{ selectedApprovedItems.length }})
           </Button>
-          <Badge variant="neutral" class="tabular-nums" aria-live="polite">
-            {{ summaryMinutes.selected ? 'Auswahl' : 'Gefiltert' }}: Netto
-            {{ formatTimesheetMinutes(summaryMinutes.net) }} · Pause
-            {{ formatTimesheetMinutes(summaryMinutes.pause) }}
-          </Badge>
-        </div>
-      </Card>
+        </template>
+      </BulkSelectionBar>
 
       <AsyncState
         v-if="!sortedItems.length"

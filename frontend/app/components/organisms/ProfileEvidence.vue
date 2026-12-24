@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import Select from '~/components/ui/Select.vue'
 import type { Review, Certificate } from '~/lib/profile-evidence'
 const props = defineProps<{
@@ -85,20 +86,9 @@ watch(
         <template v-if="selected">
           <p class="wrap-anywhere tabular-nums">{{ selected.name }} · Version {{ selected.version }}</p>
           <code class="wrap-anywhere text-xs">SHA-256 {{ selected.sha256 }}</code>
-          <Button
-            variant="outline"
-            shape="pill"
-            class="whitespace-normal text-left"
-            role="checkbox"
-            :aria-checked="consent"
-            :disabled="busy"
-            @click="consent = !consent"
-          >
-            <span class="size-5 shrink-0 rounded border border-hairline" aria-hidden="true">{{
-              consent ? '✓' : ''
-            }}</span>
+          <Checkbox v-model="consent" :disabled="busy" class="whitespace-normal text-left">
             Ich gebe diese Version für die Prüfung durch das berechtigte Management frei.
-          </Button>
+          </Checkbox>
           <Button
             class="justify-self-start"
             shape="pill"

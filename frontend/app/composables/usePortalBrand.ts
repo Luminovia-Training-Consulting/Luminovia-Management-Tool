@@ -2,6 +2,7 @@ import { useHead, useState, useRuntimeConfig } from '#imports'
 import { computed, onMounted, onUnmounted } from 'vue'
 import { usePortal } from './usePortal'
 import { readPublicBrand, type PublicBrand, type PublicLogo } from '~/lib/portal-brand'
+import { withReadRetry } from '~/lib/read-retry'
 /** Static Luminovia marks used whenever an installation has not uploaded its own logo. */
 export const brandMarkFallback = '/brand/luminovia-logo-mark-160.webp'
 export const brandFullFallback = '/brand/luminovia-logo-full.webp'
@@ -30,13 +31,15 @@ export function usePortalBrand() {
     const controller = new AbortController()
     request = controller
     try {
-      const next = await readPublicBrand(client, controller.signal, installation.value)
+      const next = await withReadRetry(() => readPublicBrand(client, controller.signal, installation.value), {
+        signal: controller.signal,
+      })
       if (!controller.signal.aborted) {
         pin.value ??= next.appearance?.installation_id ?? next.asset?.installation_id
         state.value = next
       }
     } catch {
-      if (!controller.signal.aborted) state.value = { appearance: null, asset: null }
+      // Preserve existing valid branding on transient failures.
     } finally {
       if (request === controller) {
         request = undefined

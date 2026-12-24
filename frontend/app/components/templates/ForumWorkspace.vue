@@ -42,6 +42,8 @@ const canDeleteThreads = ref(false)
 const deleteQueue = shallowRef<ForumThread[]>([])
 const deleteTotal = ref(0)
 const deleteDone = ref(0)
+const deleteSkipped = ref(0)
+const actionTick = ref(0)
 let advancingDelete = false
 let deleteAbort = new AbortController()
 let deleteAllowed: boolean | undefined
@@ -74,7 +76,7 @@ let request: ForumRequest | undefined
 let key = ''
 watch([message, quote], () => (key = ''))
 watch(
-  [session, authenticated, () => JSON.stringify(permissions.value)],
+  [() => session.value?.user.id, authenticated, () => JSON.stringify(permissions.value)],
   () => {
     deleteAbort.abort()
     deleteAbort = new AbortController()
@@ -83,6 +85,7 @@ watch(
     deleteQueue.value = []
     deleteTotal.value = 0
     deleteDone.value = 0
+    deleteSkipped.value = 0
     advancingDelete = false
     success.value = ''
   },
@@ -106,7 +109,13 @@ function checkDeletionAccessUpfront() {
     })
 }
 watch(
-  [session, authenticated, () => JSON.stringify(permissions.value), () => JSON.stringify(route.query), retry],
+  [
+    () => session.value?.user.id,
+    authenticated,
+    () => JSON.stringify(permissions.value),
+    () => JSON.stringify(route.query),
+    retry,
+  ],
   async (_v, prev, cleanup) => {
     const actor = session.value
     const ctrl = new AbortController()
@@ -114,7 +123,7 @@ watch(
     request = undefined
     const sameIdentity =
       prev &&
-      prev[0]?.user.id === actor?.user.id &&
+      prev[0] === actor?.user.id &&
       prev[1] === authenticated.value &&
       prev[2] === JSON.stringify(permissions.value)
     if (!sameIdentity) {
@@ -133,14 +142,19 @@ watch(
     }
     request = (name, args = {}) => sessionRequest(client, actor, name, args, ctrl.signal)
     try {
-      const value = await readForum(request, actor.user.id, {
-        search: search.value,
-        category: category.value,
-        archived: archive.value,
-        thread: 'thread' in route.query ? text('thread') : undefined,
-        reports: reports.value,
-        compose: compose.value,
-      })
+      const value = await readForum(
+        request,
+        actor.user.id,
+        {
+          search: search.value,
+          category: category.value,
+          archived: archive.value,
+          thread: 'thread' in route.query ? text('thread') : undefined,
+          reports: reports.value,
+          compose: compose.value,
+        },
+        { cache: true, signal: ctrl.signal },
+      )
       if (ctrl.signal.aborted) return
       data.value = value
       if (value.context.moderator) checkDeletionAccessUpfront()
@@ -188,6 +202,10 @@ async function act(input: ForumAction) {
     if (input.action === 'create' && result) {
       await router.push({ query: { ...directory.value, thread: result } })
       return
+    }
+    if (input.action === 'edit' || input.action === 'report' || input.action === 'remove') {
+      actionTick.value++
+      if (input.action === 'report') success.value = 'Beitrag wurde gemeldet.'
     }
     retry.value++
   } catch (reason) {
@@ -308,6 +326,7 @@ async function requestDeleteThreads(rows: ForumThread[]) {
   }
   deleteTotal.value = rows.length
   deleteDone.value = 0
+  deleteSkipped.value = 0
   advancingDelete = false
   deleteQueue.value = [...rows]
 }
@@ -317,6 +336,26 @@ function requestDeleteThread() {
 function requestBulkDelete(rows: ForumThread[]) {
   void requestDeleteThreads(rows)
 }
+function formatDeleteSummary(finished: number, skipped: number) {
+  return skipped
+    ? `${finished} Thema/Themen endgültig gelöscht (${skipped} übersprungen).`
+    : `${finished} Thema/Themen endgültig gelöscht.`
+}
+function finishDeleteQueue(wasSelected = false) {
+  const finished = deleteDone.value
+  const skipped = deleteSkipped.value
+  deleteQueue.value = []
+  deleteTotal.value = 0
+  deleteDone.value = 0
+  deleteSkipped.value = 0
+  advancingDelete = false
+  if (wasSelected) {
+    void router.push({ query: directory.value })
+  } else if (finished || skipped) {
+    retry.value++
+    success.value = formatDeleteSummary(finished, skipped)
+  }
+}
 function onThreadDeleted() {
   const current = deleteQueue.value[0]
   if (!current) return
@@ -325,17 +364,16 @@ function onThreadDeleted() {
   const wasSelected = selected.value?.id === current.id
   const rest = deleteQueue.value.slice(1)
   deleteQueue.value = rest
-  if (!rest.length) {
-    const finished = deleteDone.value
-    deleteTotal.value = 0
-    deleteDone.value = 0
-    if (wasSelected) {
-      void router.push({ query: directory.value })
-    } else {
-      retry.value++
-      success.value = `${finished} Thema/Themen endgültig gelöscht.`
-    }
-  }
+  if (!rest.length) finishDeleteQueue(wasSelected)
+}
+function onThreadSkipped() {
+  const current = deleteQueue.value[0]
+  if (!current) return
+  const rest = deleteQueue.value.slice(1)
+  advancingDelete = rest.length > 0
+  deleteSkipped.value++
+  deleteQueue.value = rest
+  if (!rest.length) finishDeleteQueue(false)
 }
 function onDeleteDialogOpen(open: boolean) {
   if (open) return
@@ -343,14 +381,7 @@ function onDeleteDialogOpen(open: boolean) {
     advancingDelete = false
     return
   }
-  const finished = deleteDone.value
-  deleteQueue.value = []
-  deleteTotal.value = 0
-  deleteDone.value = 0
-  if (finished) {
-    retry.value++
-    success.value = `${finished} Thema/Themen endgültig gelöscht.`
-  }
+  finishDeleteQueue(false)
 }
 function reply() {
   key ||= crypto.randomUUID()
@@ -412,6 +443,7 @@ function topic() {
         :categories="categories"
         :compose="compose"
         :busy="busy"
+        :action-tick="actionTick"
         @action="act"
         @topic="topic"
         @reply="reply"
@@ -451,11 +483,13 @@ function topic() {
         :target-id="activeDeleteTarget.id"
         :target-label="
           deleteTotal > 1
-            ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.title}`
+            ? `${deleteDone + deleteSkipped + 1} / ${deleteTotal}: ${activeDeleteTarget.title}`
             : activeDeleteTarget.title
         "
+        :can-skip="deleteQueue.length > 1"
         @update:open="onDeleteDialogOpen"
         @deleted="onThreadDeleted"
+        @skip="onThreadSkipped"
       />
     </template>
   </section>

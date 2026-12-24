@@ -18,6 +18,7 @@ const preview = ref(false)
 const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
   () => props.id,
   (ctx) => lessonDetail(ctx, props.id),
+  { cacheKey: 'lesson:record' },
 )
 let initializedKey = ''
 watch(

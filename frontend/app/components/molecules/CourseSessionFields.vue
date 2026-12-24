@@ -5,7 +5,7 @@ import Input from '~/components/ui/Input.vue'
 import { localDay } from '~/lib/agenda'
 import { localSlot, type SlotDraft } from '~/lib/course-planning'
 const slots = defineModel<SlotDraft[]>({ required: true })
-defineProps<{ timeZone?: string; lockedIds?: readonly string[] }>()
+defineProps<{ timeZone?: string; lockedIds?: readonly string[]; disabled?: boolean }>()
 function edit(index: number, field: 'start' | 'end', value?: string) {
   slots.value = slots.value.map((s, i) => (i === index ? { ...s, [field]: value ?? '' } : s))
 }
@@ -24,7 +24,7 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
     <fieldset
       v-for="(slot, index) in slots"
       :key="slot.original?.id ?? index"
-      :disabled="!!slot.original && lockedIds?.includes(slot.original.id)"
+      :disabled="disabled || (!!slot.original && lockedIds?.includes(slot.original.id))"
       class="grid min-w-0 gap-2 rounded-lg border border-hairline p-3"
     >
       <legend class="px-1 font-medium">Termin {{ index + 1 }}</legend>
@@ -56,7 +56,7 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
         ><Trash2 aria-hidden="true" />Termin entfernen</Button
       >
     </fieldset>
-    <Button v-if="slots.length < 60" variant="outline" @click="add"
+    <Button v-if="slots.length < 60" variant="outline" :disabled="disabled" @click="add"
       ><Plus aria-hidden="true" />Termin hinzufügen</Button
     >
   </div>

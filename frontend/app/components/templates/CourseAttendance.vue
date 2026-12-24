@@ -23,6 +23,7 @@ const config = useRuntimeConfig().public
 const { value, status, reload, save, busy, notice, warning, transfer, transferError } = useCourseQuery(
   () => id.value,
   (ctx) => readRegister(ctx, props.room, id.value),
+  { cacheKey: 'course:attendance' },
 )
 function mark(row: AttendanceRow, change: RegisterEdit) {
   void save(
@@ -104,6 +105,7 @@ function evidence(key: string) {
       <AsyncState v-if="!value" :state="status" @retry="reload" />
       <CourseRoster
         v-else
+        :key="value.session_id"
         :data="value"
         :disabled="busy || !!warning || !room.writable"
         @save="mark"

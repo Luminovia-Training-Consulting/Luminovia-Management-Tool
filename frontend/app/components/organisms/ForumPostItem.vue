@@ -1,28 +1,61 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { postPermissions, type ForumContext, type ForumPost, type ForumAction } from '~/lib/forum'
 import { formatDateTimeDe } from '~/lib/format-cache'
-import { forumSegments, type ForumNode } from '~/lib/forum-document'
+import { forumMessage, forumToText } from '~/lib/forum-document'
 import ForumDocument from '~/components/molecules/ForumDocument.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
-const props = defineProps<{ context: ForumContext; post: ForumPost; busy: boolean }>()
+const props = defineProps<{
+  context: ForumContext
+  post: ForumPost
+  busy: boolean
+  actionTick?: number
+}>()
 const emit = defineEmits<{ action: [value: ForumAction] }>()
 const rights = computed(() => postPermissions(props.context, props.post))
 const accepted = computed(() => props.context.selected?.accepted_post_id === props.post.id)
 const mode = ref<'edit' | 'remove' | 'report' | null>(null)
 const reason = ref('')
-const draft = ref<ForumNode>()
-const nodes = computed(() => (draft.value ? forumSegments(draft.value) : []))
+const draftText = ref('')
+const editError = ref('')
+function resetForm() {
+  mode.value = null
+  reason.value = ''
+  draftText.value = ''
+  editError.value = ''
+}
+watch(
+  () => props.actionTick,
+  () => {
+    if (mode.value) resetForm()
+  },
+)
+watch(
+  () => [props.post.id, props.post.version],
+  () => {
+    if (mode.value === 'edit') resetForm()
+  },
+)
 function edit() {
-  draft.value = JSON.parse(JSON.stringify(props.post.content))
+  draftText.value = forumToText(props.post.content)
+  editError.value = ''
   mode.value = 'edit'
 }
 function submit() {
   const id = props.post.id
-  if (mode.value === 'edit' && draft.value) emit('action', { action: 'edit', id, content: draft.value })
+  if (mode.value === 'edit') {
+    editError.value = ''
+    try {
+      const content = forumMessage(draftText.value)
+      emit('action', { action: 'edit', id, content })
+    } catch {
+      editError.value = 'Bitte gültigen Beitragstext eingeben.'
+    }
+    return
+  }
   if (mode.value === 'remove') emit('action', { action: 'remove', id })
   if (mode.value === 'report') emit('action', { action: 'report', id, reason: reason.value })
 }
@@ -44,12 +77,25 @@ function submit() {
       </header>
       <ForumDocument :node="post.content" />
       <form v-if="mode" class="grid gap-3" @submit.prevent="submit">
-        <template v-if="mode === 'edit'"
-          ><label v-for="(node, i) in nodes" :key="i" class="grid gap-1 text-sm font-medium"
-            >Textabschnitt {{ i + 1 }}<Textarea v-model="node.text" required maxlength="40000" /></label
-        ></template>
+        <template v-if="mode === 'edit'">
+          <label class="grid gap-1 text-sm font-medium"
+            >Beitrag bearbeiten<Textarea
+              v-model="draftText"
+              required
+              rows="5"
+              maxlength="40000"
+              placeholder="## Überschrift oder > Zitat"
+              :disabled="busy"
+          /></label>
+          <p v-if="editError" role="alert" class="text-xs text-destructive">{{ editError }}</p>
+        </template>
         <label v-else-if="mode === 'report'" class="grid gap-1 text-sm font-medium"
-          >Grund der Meldung<Textarea v-model="reason" required minlength="5" maxlength="2000"
+          >Grund der Meldung<Textarea
+            v-model="reason"
+            required
+            minlength="5"
+            maxlength="2000"
+            :disabled="busy"
         /></label>
         <p v-else>Beitrag endgültig löschen?</p>
         <div class="flex flex-wrap gap-2">

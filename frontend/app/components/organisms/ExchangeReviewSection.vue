@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { Download, LoaderCircle, Search, SlidersHorizontal, X } from 'lucide-vue-next'
+import { Download, LoaderCircle, Search, UserCheck } from 'lucide-vue-next'
 import type { CourseJsonExistingMatch } from '../../../shared/courses/course-json-batch-existing'
 import type { ExchangeLecturerCandidate } from '~/lib/course-exchange'
+import { validClassroomUrl } from '~/lib/course-workspace'
 import { downloadCsv } from '~/lib/csv-export'
 import type { ExchangeDiagnostic } from '~/lib/exchange-errors'
 import type {
@@ -16,10 +17,12 @@ import type {
 } from '~/lib/exchange-review'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import ActiveFilterChips, { type ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
@@ -58,7 +61,6 @@ const approved = defineModel<boolean>('approved', { required: true })
 const bulkAction = defineModel<ExchangeAction>('bulkAction', { required: true })
 const bulkAudience = defineModel<ExchangeAudience>('bulkAudience', { required: true })
 const bulkRequiresContract = defineModel<boolean>('bulkRequiresContract', { required: true })
-const bulkCompany = defineModel<string>('bulkCompany', { required: true })
 const lecturerSearch = defineModel<string>('lecturerSearch', { required: true })
 const lecturerRosterOnly = defineModel<boolean>('lecturerRosterOnly', { required: true })
 
@@ -72,8 +74,9 @@ const emit = defineEmits<{
   updateMeetingLink: [key: string, value: ExchangeMeetingDraft]
   updateBulkAssignee: [value: ExchangeAssignee | null]
   applyBulkAssignee: [targetKeys?: ReadonlySet<string>]
+  applyBulkAssigneeAndAssign: [targetKeys?: ReadonlySet<string>]
+  applyBulkMeetingLink: [draft: ExchangeMeetingDraft, targetKeys?: ReadonlySet<string>]
   applyBulkAction: [targetKeys?: ReadonlySet<string>]
-  applyBulkCompany: [companyId: string, targetKeys?: ReadonlySet<string>]
   applyCopyDuplicates: [copyFlag: boolean, targetKeys?: ReadonlySet<string>]
   applyBulkAudience: [audience: ExchangeAudience, requiresContract: boolean, targetKeys?: ReadonlySet<string>]
   searchLecturers: []
@@ -86,6 +89,32 @@ const reviewSearch = ref('')
 const statusFilter = ref<'all' | 'ready' | 'attention' | 'skip' | 'imported' | 'failed'>('all')
 const selectedKeys = shallowRef<string[]>([])
 const localFeedback = ref('')
+const bulkOpen = ref(false)
+const bulkMeetingUrl = ref('')
+const bulkCompanyPlatform = ref(false)
+
+const statusFilterLabels: Record<Exclude<typeof statusFilter.value, 'all'>, string> = {
+  ready: 'Status: Bereit',
+  attention: 'Status: Hinweise / Konflikte',
+  skip: 'Status: Übersprungen',
+  imported: 'Status: Importiert',
+  failed: 'Status: Fehlgeschlagen',
+}
+
+const activeFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = []
+  const term = reviewSearch.value.trim()
+  if (term) chips.push({ key: 'search', label: `Suche: ${term}` })
+  if (statusFilter.value !== 'all') {
+    chips.push({ key: 'status', label: statusFilterLabels[statusFilter.value] })
+  }
+  return chips
+})
+
+function removeFilterChip(key: string) {
+  if (key === 'search') reviewSearch.value = ''
+  else if (key === 'status') statusFilter.value = 'all'
+}
 
 watch(
   () => props.rows,
@@ -289,20 +318,48 @@ function currentTargetKeys(): ReadonlySet<string> | undefined {
   return selectedKeys.value.length ? new Set(selectedKeys.value) : undefined
 }
 
+const hasMeetingRows = computed(() =>
+  props.rows.some(
+    (row) =>
+      props.enabledKeys.has(row.key) &&
+      props.outcomes[row.key]?.status !== 'imported' &&
+      Boolean(row.needsMeeting),
+  ),
+)
+const bulkMeetingValid = computed(() =>
+  bulkCompanyPlatform.value
+    ? true
+    : Boolean(bulkMeetingUrl.value.trim() && validClassroomUrl(bulkMeetingUrl.value.trim())),
+)
+
 function runBulkAssignee() {
   if (!props.bulkAssignee) return
   localFeedback.value = ''
   emit('applyBulkAssignee', currentTargetKeys())
 }
 
+function runBulkAssigneeAndAssign() {
+  if (!props.bulkAssignee) return
+  localFeedback.value = ''
+  emit('applyBulkAssigneeAndAssign', currentTargetKeys())
+}
+
+function runBulkMeetingLink() {
+  if (!bulkMeetingValid.value) return
+  localFeedback.value = ''
+  emit(
+    'applyBulkMeetingLink',
+    {
+      url: bulkCompanyPlatform.value ? '' : bulkMeetingUrl.value.trim(),
+      companyPlatform: bulkCompanyPlatform.value,
+    },
+    currentTargetKeys(),
+  )
+}
+
 function runBulkAction() {
   localFeedback.value = ''
   emit('applyBulkAction', currentTargetKeys())
-}
-
-function runBulkCompany() {
-  localFeedback.value = ''
-  emit('applyBulkCompany', bulkCompany.value, currentTargetKeys())
 }
 
 function runBulkCopyDuplicates() {
@@ -364,51 +421,15 @@ function runBulkAudience() {
         <option value="failed">Fehlgeschlagen</option>
       </Select>
     </div>
-    <div v-if="reviewSearch.trim() || statusFilter !== 'all'" class="flex flex-wrap items-center gap-1.5">
-      <Button
-        v-if="reviewSearch.trim()"
-        size="sm"
-        variant="secondary"
-        shape="pill"
-        class="h-7 gap-1 px-2.5 text-xs"
-        @click="reviewSearch = ''"
-      >
-        Suche: {{ reviewSearch.trim() }}
-        <X class="size-3" aria-hidden="true" />
-      </Button>
-      <Button
-        v-if="statusFilter !== 'all'"
-        size="sm"
-        variant="secondary"
-        shape="pill"
-        class="h-7 gap-1 px-2.5 text-xs"
-        @click="statusFilter = 'all'"
-      >
-        Statusfilter aktiv
-        <X class="size-3" aria-hidden="true" />
-      </Button>
-      <Button
-        v-if="reviewSearch.trim() && statusFilter !== 'all'"
-        size="sm"
-        variant="ghost"
-        shape="pill"
-        class="h-7 px-2.5 text-xs"
-        @click="resetReviewFilters"
-      >
-        Zurücksetzen
-      </Button>
-    </div>
+    <ActiveFilterChips :chips="activeFilterChips" @remove="removeFilterChip" @reset="resetReviewFilters" />
   </Card>
 
   <Card
     v-if="staff && matches !== null && hasEnabledRows && !locked"
     accent="lilac"
-    class="grid min-w-0 gap-4 rounded-2xl"
+    class="grid min-w-0 gap-3 rounded-2xl"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="flex items-center gap-2 font-display text-base font-semibold tracking-tight">
-        <SlidersHorizontal class="size-4 text-tone" aria-hidden="true" />Stapelaktionen
-      </h3>
       <div class="flex flex-wrap items-center gap-2">
         <Badge variant="secondary" class="tabular-nums">
           {{ selectedKeys.length ? `${selectedKeys.length} markiert` : `${enabledKeys.size} bereit` }}
@@ -429,120 +450,143 @@ function runBulkAudience() {
       </div>
     </div>
 
-    <div
-      class="grid min-w-0 gap-3 border-b border-hairline/80 pb-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
+    <Disclosure
+      v-model:open="bulkOpen"
+      label="Stapelaktionen"
+      class="border-t border-hairline/70 pt-2"
+      trigger-class="text-sm font-semibold"
+      content-class="grid min-w-0 gap-4 pt-3"
     >
-      <FieldLabel
-        :label="selectedKeys.length ? 'Zielunternehmen für Auswahl' : 'Zielunternehmen für alle Kurse'"
-      >
-        <Select v-model="bulkCompany">
-          <option value="">Ohne Unternehmen (nur freie Kurse)</option>
-          <option v-for="c in companyOptions" :key="c.id" :value="c.id">
-            {{ c.name }}
-          </option>
-        </Select>
-      </FieldLabel>
-      <Button variant="outline" shape="pill" @click="runBulkCompany">
-        {{
-          selectedKeys.length
-            ? `Unternehmen für Auswahl (${selectedKeys.length})`
-            : 'Unternehmen für alle übernehmen'
-        }}
-      </Button>
-    </div>
-
-    <div
-      v-if="canManageOffers && hasAudienceEditableRows"
-      class="grid min-w-0 gap-3 border-b border-hairline/80 pb-4"
-    >
-      <div class="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-        <FieldLabel :label="selectedKeys.length ? 'Kanal für markierte Kurse' : 'Kanal für passende Kurse'">
-          <Select :model-value="bulkAudience" @update:model-value="onBulkAudienceChange">
-            <option value="company">Unternehmens-Pool</option>
-            <option value="marketplace">Stellenbörse</option>
-          </Select>
-        </FieldLabel>
-        <Button variant="outline" shape="pill" @click="runBulkAudience">
+      <div v-if="hasMeetingRows" class="grid min-w-0 gap-3 border-b border-hairline/80 pb-4">
+        <p class="text-sm font-medium">
           {{
             selectedKeys.length
-              ? `Kanal für Auswahl (${selectedKeys.length})`
-              : 'Kanal für passende übernehmen'
+              ? 'Online-Meeting-Link für Auswahl'
+              : 'Online-Meeting-Link für passende Online-Kurse'
           }}
-        </Button>
-      </div>
-      <Checkbox v-if="bulkAudience === 'marketplace'" v-model="bulkRequiresContract">
-        Vertrag erforderlich (für Stellenbörse)
-      </Checkbox>
-    </div>
-
-    <div
-      v-if="canManageOffers && hasAssignableRows"
-      class="grid min-w-0 gap-3 border-b border-hairline/80 pb-4"
-    >
-      <div class="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-        <FieldLabel label="Dozierende suchen (global)">
-          <Input
-            v-model="lecturerSearch"
-            placeholder="Name eingeben …"
-            @keydown.enter.prevent="$emit('searchLecturers')"
-          />
-        </FieldLabel>
-        <Button variant="tinted" shape="pill" :disabled="lecturersBusy" @click="$emit('searchLecturers')">
-          <LoaderCircle v-if="lecturersBusy" class="size-4 motion-safe:animate-spin" aria-hidden="true" />
-          <Search v-else class="size-4" aria-hidden="true" />
-          {{ lecturersLoaded ? 'Aktualisieren' : 'Dozierende laden' }}
-        </Button>
+        </p>
+        <Checkbox v-model="bulkCompanyPlatform">Firmenplattform (externer Zugang)</Checkbox>
+        <div class="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <FieldLabel v-if="!bulkCompanyPlatform" label="Meeting-Link (HTTPS)">
+            <Input v-model="bulkMeetingUrl" type="url" placeholder="https://teams.microsoft.com/..." />
+          </FieldLabel>
+          <p v-else class="text-xs text-muted-foreground">Der Zugang wird auf „Firmenplattform“ gesetzt.</p>
+          <Button variant="outline" shape="pill" :disabled="!bulkMeetingValid" @click="runBulkMeetingLink">
+            {{
+              selectedKeys.length
+                ? `Meeting-Link übernehmen (${selectedKeys.length})`
+                : 'Meeting-Link für passende übernehmen'
+            }}
+          </Button>
+        </div>
+        <p v-if="!bulkCompanyPlatform && bulkMeetingUrl && !bulkMeetingValid" class="text-xs text-danger">
+          Bitte eine gültige HTTPS-Meeting-URL eingeben oder „Firmenplattform“ wählen.
+        </p>
       </div>
 
-      <Checkbox v-model="lecturerRosterOnly" :disabled="lecturersBusy">
-        Nur Unternehmens-Pool anzeigen
-      </Checkbox>
+      <div
+        v-if="canManageOffers && hasAudienceEditableRows"
+        class="grid min-w-0 gap-3 border-b border-hairline/80 pb-4"
+      >
+        <div class="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <FieldLabel :label="selectedKeys.length ? 'Kanal für markierte Kurse' : 'Kanal für passende Kurse'">
+            <Select :model-value="bulkAudience" @update:model-value="onBulkAudienceChange">
+              <option value="company">Unternehmens-Pool</option>
+              <option value="marketplace">Stellenbörse</option>
+            </Select>
+          </FieldLabel>
+          <Button variant="outline" shape="pill" @click="runBulkAudience">
+            {{
+              selectedKeys.length
+                ? `Kanal für Auswahl (${selectedKeys.length})`
+                : 'Kanal für passende übernehmen'
+            }}
+          </Button>
+        </div>
+        <Checkbox v-if="bulkAudience === 'marketplace'" v-model="bulkRequiresContract">
+          Vertrag erforderlich (für Stellenbörse)
+        </Checkbox>
+      </div>
 
-      <TransferDiagnostic v-if="lecturersIssue" :issue="lecturersIssue" />
+      <div
+        v-if="canManageOffers && hasAssignableRows"
+        class="grid min-w-0 gap-3 border-b border-hairline/80 pb-4"
+      >
+        <div class="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <FieldLabel label="Dozierende suchen (global)">
+            <Input
+              v-model="lecturerSearch"
+              placeholder="Name eingeben …"
+              @keydown.enter.prevent="emit('searchLecturers')"
+            />
+          </FieldLabel>
+          <Button variant="tinted" shape="pill" :disabled="lecturersBusy" @click="emit('searchLecturers')">
+            <LoaderCircle v-if="lecturersBusy" class="size-4 motion-safe:animate-spin" aria-hidden="true" />
+            <Search v-else class="size-4" aria-hidden="true" />
+            {{ lecturersLoaded ? 'Aktualisieren' : 'Dozierende laden' }}
+          </Button>
+        </div>
+
+        <Checkbox v-model="lecturerRosterOnly" :disabled="lecturersBusy">
+          Nur Unternehmens-Pool anzeigen
+        </Checkbox>
+
+        <TransferDiagnostic v-if="lecturersIssue" :issue="lecturersIssue" />
+
+        <div class="grid min-w-0 gap-3">
+          <FieldLabel label="Dozent für Zuweisung (global)">
+            <Select
+              :model-value="bulkAssignee?.id ?? ''"
+              :disabled="lecturersBusy"
+              @update:model-value="onBulkAssigneeChange($event ?? '')"
+            >
+              <option value="">Keinen globalen Dozenten wählen</option>
+              <option v-for="person in bulkLecturerOptions" :key="person.id" :value="person.id">
+                {{ person.display_name }}
+              </option>
+            </Select>
+          </FieldLabel>
+          <div class="flex flex-wrap gap-2">
+            <Button variant="outline" shape="pill" :disabled="!bulkAssignee" @click="runBulkAssignee">
+              {{
+                selectedKeys.length
+                  ? `Dozent für Auswahl (${selectedKeys.length})`
+                  : 'Dozent für alle übernehmen'
+              }}
+            </Button>
+            <Button variant="brand" shape="pill" :disabled="!bulkAssignee" @click="runBulkAssigneeAndAssign">
+              <UserCheck class="size-4" aria-hidden="true" />
+              {{ selectedKeys.length ? `Direkt zuweisen (${selectedKeys.length})` : 'Alle direkt zuweisen' }}
+            </Button>
+          </div>
+        </div>
+      </div>
 
       <div class="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-        <FieldLabel label="Dozent für Zuweisung (global)">
-          <Select
-            :model-value="bulkAssignee?.id ?? ''"
-            :disabled="lecturersBusy"
-            @update:model-value="onBulkAssigneeChange($event ?? '')"
-          >
-            <option value="">Keinen globalen Dozenten wählen</option>
-            <option v-for="person in bulkLecturerOptions" :key="person.id" :value="person.id">
-              {{ person.display_name }}
+        <FieldLabel
+          :label="selectedKeys.length ? 'Aktion für markierte Kurse' : 'Aktion für alle passenden Kurse'"
+        >
+          <Select :model-value="bulkAction" @update:model-value="onBulkActionChange">
+            <option value="skip">Überspringen</option>
+            <option value="template">Als Vorlage übernehmen</option>
+            <option value="draft">Als Entwurf übernehmen</option>
+            <option v-if="canManageOffers" value="publish">
+              Direkt veröffentlichen (Kanal gemäß Einstellung)
+            </option>
+            <option v-if="canManageOffers" value="assign">
+              Direkt / zwangsweise einem Dozenten zuweisen
             </option>
           </Select>
         </FieldLabel>
-        <Button variant="outline" shape="pill" :disabled="!bulkAssignee" @click="runBulkAssignee">
+        <Button variant="tinted" shape="pill" @click="runBulkAction">
           {{
-            selectedKeys.length ? `Dozent für Auswahl (${selectedKeys.length})` : 'Dozent für alle übernehmen'
+            selectedKeys.length
+              ? `Für Auswahl übernehmen (${selectedKeys.length})`
+              : 'Für alle passenden Kurse übernehmen'
           }}
         </Button>
       </div>
-    </div>
-
-    <div class="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-      <FieldLabel
-        :label="selectedKeys.length ? 'Aktion für markierte Kurse' : 'Aktion für alle passenden Kurse'"
-      >
-        <Select :model-value="bulkAction" @update:model-value="onBulkActionChange">
-          <option value="skip">Überspringen</option>
-          <option value="template">Als Vorlage übernehmen</option>
-          <option value="draft">Als Entwurf übernehmen</option>
-          <option v-if="canManageOffers" value="publish">
-            Direkt veröffentlichen (Kanal gemäß Einstellung)
-          </option>
-          <option v-if="canManageOffers" value="assign">Direkt / zwangsweise einem Dozenten zuweisen</option>
-        </Select>
-      </FieldLabel>
-      <Button variant="tinted" shape="pill" @click="runBulkAction">
-        {{
-          selectedKeys.length
-            ? `Für Auswahl übernehmen (${selectedKeys.length})`
-            : 'Für alle passenden Kurse übernehmen'
-        }}
-      </Button>
-    </div>
+    </Disclosure>
 
     <p v-if="activeFeedback" class="text-xs text-muted-foreground" role="status">{{ activeFeedback }}</p>
   </Card>

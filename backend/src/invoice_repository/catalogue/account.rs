@@ -36,6 +36,7 @@ pub(crate) struct Person {
 #[cfg_attr(feature = "ts-bindings", ts(rename = "SetProfileAvatarInput"))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Version {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_version_id: Option<String>,
 }
 async fn lock(db: &mut PgConnection) -> Result<String> {

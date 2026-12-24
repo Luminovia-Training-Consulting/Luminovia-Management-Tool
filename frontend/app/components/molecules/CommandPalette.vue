@@ -20,7 +20,7 @@ import {
   Sun,
   UserRound,
 } from 'lucide-vue-next'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type Component } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { NavigationGroupData } from '~/components/molecules/NavigationGroup.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -81,7 +81,7 @@ const emit = defineEmits<{
 }>()
 
 const query = ref('')
-const activeIndex = ref(0)
+const activeId = ref('')
 const inputHost = shallowRef<HTMLElement | null>(null)
 const listHost = shallowRef<HTMLElement | null>(null)
 const liveResults = shallowRef<readonly SearchItem[]>([])
@@ -411,11 +411,13 @@ const flatItems = computed<readonly PaletteItem[]>(() => {
   return list
 })
 
-const indexById = computed(() => {
-  const map = new Map<string, number>()
-  flatItems.value.forEach((item, index) => map.set(item.id, index))
-  return map
-})
+const activeItem = computed<PaletteItem | undefined>(
+  () => flatItems.value.find((item) => item.id === activeId.value) ?? flatItems.value[0],
+)
+
+function isActive(id: string) {
+  return activeItem.value?.id === id
+}
 
 function cancelLiveSearch() {
   if (debounceTimer !== undefined) {
@@ -456,19 +458,19 @@ watch([trimmedQuery, () => props.open], ([term, open]) => {
   }, 220)
 })
 
-async function focusInput() {
-  query.value = ''
-  activeIndex.value = 0
-  liveResults.value = []
-  cancelLiveSearch()
-  await nextTick()
-  if (!props.open) return
+function focusSearchInput() {
   inputHost.value?.querySelector('input')?.focus({ preventScroll: true })
 }
 
-onMounted(() => {
-  if (props.open) void focusInput()
-})
+function onOpenAutoFocus(event: Event) {
+  event.preventDefault()
+  focusSearchInput()
+  if (!inputHost.value?.querySelector('input')) {
+    void nextTick(() => {
+      if (props.open) focusSearchInput()
+    })
+  }
+}
 
 onBeforeUnmount(() => {
   cancelLiveSearch()
@@ -477,28 +479,48 @@ onBeforeUnmount(() => {
 watch(
   () => props.open,
   (open) => {
-    if (open) void focusInput()
-    else cancelLiveSearch()
+    if (open) {
+      query.value = ''
+      activeId.value = ''
+      liveResults.value = []
+      cancelLiveSearch()
+    } else {
+      cancelLiveSearch()
+    }
   },
 )
 
 watch(normalizedQuery, () => {
-  activeIndex.value = 0
+  activeId.value = flatItems.value[0]?.id ?? ''
 })
 
 watch(flatItems, (list) => {
-  if (!list.length) activeIndex.value = 0
-  else if (activeIndex.value >= list.length) activeIndex.value = list.length - 1
+  if (!list.length) {
+    activeId.value = ''
+  } else if (!activeId.value || !list.some((item) => item.id === activeId.value)) {
+    activeId.value = list[0]!.id
+  }
 })
 
+function findOptionElement(id: string): HTMLElement | undefined {
+  const nodes = listHost.value?.querySelectorAll<HTMLElement>('[data-palette-id]')
+  if (!nodes) return undefined
+  for (const node of nodes) {
+    if (node.dataset.paletteId === id) return node
+  }
+  return undefined
+}
+
 function move(delta: number) {
-  const count = flatItems.value.length
-  if (!count) return
-  activeIndex.value = (activeIndex.value + delta + count) % count
+  const list = flatItems.value
+  if (!list.length) return
+  const currentIdx = list.findIndex((item) => item.id === activeItem.value?.id)
+  const nextIdx = ((currentIdx === -1 ? 0 : currentIdx) + delta + list.length) % list.length
+  const next = list[nextIdx]
+  if (!next) return
+  activeId.value = next.id
   void nextTick(() => {
-    listHost.value
-      ?.querySelector<HTMLElement>(`[data-palette-index="${activeIndex.value}"]`)
-      ?.scrollIntoView({ block: 'nearest' })
+    findOptionElement(next.id)?.scrollIntoView({ block: 'nearest' })
   })
 }
 
@@ -519,12 +541,28 @@ function executeSearch() {
 }
 
 function activateCurrent() {
-  const el = listHost.value?.querySelector<HTMLElement>(`[data-palette-index="${activeIndex.value}"]`)
+  const target = activeItem.value
+  if (!target) {
+    if (searchEntry.value) executeSearch()
+    return
+  }
+  if (target.kind === 'search') {
+    executeSearch()
+    return
+  }
+  if (target.kind === 'action') {
+    runCommand(target)
+    return
+  }
+  const el = findOptionElement(target.id)
   if (el) {
     el.click()
     return
   }
-  if (searchEntry.value) executeSearch()
+  if (target.to) {
+    emit('update:open', false)
+    emit('follow', target.to)
+  }
 }
 </script>
 
@@ -540,10 +578,12 @@ function activateCurrent() {
       )
     "
     class="w-[min(38rem,calc(100%-2rem))]"
+    body-class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-5"
+    @open-auto-focus="onOpenAutoFocus"
     @update:open="emit('update:open', $event)"
   >
-    <div class="grid gap-4">
-      <div ref="inputHost" class="relative">
+    <div class="flex min-h-0 flex-1 flex-col gap-4">
+      <div ref="inputHost" class="relative shrink-0">
         <Search
           class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
           aria-hidden="true"
@@ -566,7 +606,7 @@ function activateCurrent() {
 
       <div
         ref="listHost"
-        class="grid max-h-[60vh] gap-4 overflow-y-auto pr-1"
+        class="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto overscroll-contain pr-1"
         role="listbox"
         :aria-label="pickText(locale, 'Suchvorschläge', 'Search suggestions')"
       >
@@ -582,16 +622,16 @@ function activateCurrent() {
             :class="
               cn(
                 'h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium',
-                activeIndex === indexById.get(item.id) && 'bg-accent text-accent-foreground',
+                isActive(item.id) && 'bg-accent text-accent-foreground',
               )
             "
           >
             <RouterLink
               :to="item.to ?? homeTo"
               role="option"
-              :aria-selected="activeIndex === indexById.get(item.id)"
-              :data-palette-index="indexById.get(item.id)"
-              @mouseenter="activeIndex = indexById.get(item.id) ?? 0"
+              :aria-selected="isActive(item.id)"
+              :data-palette-id="item.id"
+              @mouseenter="activeId = item.id"
               @click="onLinkClick($event, item.to)"
             >
               <span
@@ -619,16 +659,16 @@ function activateCurrent() {
               :class="
                 cn(
                   'h-auto min-h-10 w-full justify-start gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium',
-                  activeIndex === indexById.get(item.id) && 'bg-accent text-accent-foreground',
+                  isActive(item.id) && 'bg-accent text-accent-foreground',
                 )
               "
             >
               <RouterLink
                 :to="item.to ?? homeTo"
                 role="option"
-                :aria-selected="activeIndex === indexById.get(item.id)"
-                :data-palette-index="indexById.get(item.id)"
-                @mouseenter="activeIndex = indexById.get(item.id) ?? 0"
+                :aria-selected="isActive(item.id)"
+                :data-palette-id="item.id"
+                @mouseenter="activeId = item.id"
                 @click="onLinkClick($event, item.to)"
               >
                 <span
@@ -664,16 +704,16 @@ function activateCurrent() {
             :class="
               cn(
                 'h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium',
-                activeIndex === indexById.get(item.id) && 'bg-accent text-accent-foreground',
+                isActive(item.id) && 'bg-accent text-accent-foreground',
               )
             "
           >
             <RouterLink
               :to="item.to ?? '/search'"
               role="option"
-              :aria-selected="activeIndex === indexById.get(item.id)"
-              :data-palette-index="indexById.get(item.id)"
-              @mouseenter="activeIndex = indexById.get(item.id) ?? 0"
+              :aria-selected="isActive(item.id)"
+              :data-palette-id="item.id"
+              @mouseenter="activeId = item.id"
               @click="onLinkClick($event, item.to)"
             >
               <span
@@ -711,16 +751,16 @@ function activateCurrent() {
             :class="
               cn(
                 'h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium',
-                activeIndex === indexById.get(item.id) && 'bg-accent text-accent-foreground',
+                isActive(item.id) && 'bg-accent text-accent-foreground',
               )
             "
           >
             <RouterLink
               :to="item.to ?? homeTo"
               role="option"
-              :aria-selected="activeIndex === indexById.get(item.id)"
-              :data-palette-index="indexById.get(item.id)"
-              @mouseenter="activeIndex = indexById.get(item.id) ?? 0"
+              :aria-selected="isActive(item.id)"
+              :data-palette-id="item.id"
+              @mouseenter="activeId = item.id"
               @click="onLinkClick($event, item.to)"
             >
               <span
@@ -748,15 +788,15 @@ function activateCurrent() {
             type="button"
             variant="ghost"
             role="option"
-            :aria-selected="activeIndex === indexById.get(item.id)"
-            :data-palette-index="indexById.get(item.id)"
+            :aria-selected="isActive(item.id)"
+            :data-palette-id="item.id"
             :class="
               cn(
                 'h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium',
-                activeIndex === indexById.get(item.id) && 'bg-accent text-accent-foreground',
+                isActive(item.id) && 'bg-accent text-accent-foreground',
               )
             "
-            @mouseenter="activeIndex = indexById.get(item.id) ?? 0"
+            @mouseenter="activeId = item.id"
             @click="runCommand(item)"
           >
             <span
@@ -789,16 +829,15 @@ function activateCurrent() {
             type="button"
             variant="outline"
             role="option"
-            :aria-selected="activeIndex === indexById.get(searchEntry.id)"
-            :data-palette-index="indexById.get(searchEntry.id)"
+            :aria-selected="isActive(searchEntry.id)"
+            :data-palette-id="searchEntry.id"
             :class="
               cn(
                 'h-auto min-h-11 w-full justify-start gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold',
-                activeIndex === indexById.get(searchEntry.id) &&
-                  'border-primary/40 bg-accent text-foreground',
+                isActive(searchEntry.id) && 'border-primary/40 bg-accent text-foreground',
               )
             "
-            @mouseenter="activeIndex = indexById.get(searchEntry.id) ?? 0"
+            @mouseenter="activeId = searchEntry.id"
             @click="executeSearch"
           >
             <Search class="size-4 shrink-0 text-primary" aria-hidden="true" />

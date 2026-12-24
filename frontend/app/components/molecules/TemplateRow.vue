@@ -1,9 +1,19 @@
 <script setup lang="ts">
-import { Archive, ArchiveRestore, ArrowUpRight, Copy, Layers, Pencil, Trash2 } from 'lucide-vue-next'
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowUpRight,
+  Copy,
+  Layers,
+  MoreHorizontal,
+  Pencil,
+  Trash2,
+} from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import { accentCardClass, featureAccent } from '~/lib/feature-accents'
 import { templateName, type CourseTemplate } from '~/lib/template-library'
 import { cn } from '~/lib/utils'
@@ -28,6 +38,40 @@ const emit = defineEmits<{
 }>()
 const shiftPressed = ref(false)
 const accent = computed(() => featureAccent(props.item.id))
+const hasActions = computed(() => Boolean(props.editable || props.removable))
+const actionItems = computed<MenuActionItem[]>(() => [
+  ...(props.editable
+    ? [
+        { key: 'edit', label: 'Bearbeiten', icon: Pencil, disabled: props.busy } satisfies MenuActionItem,
+        { key: 'duplicate', label: 'Duplizieren', icon: Copy, disabled: props.busy } satisfies MenuActionItem,
+        {
+          key: 'archive',
+          label: props.item.archived_at ? 'Wiederherstellen' : 'Archivieren',
+          icon: props.item.archived_at ? ArchiveRestore : Archive,
+          disabled: props.busy,
+          separatorBefore: true,
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  ...(props.removable
+    ? [
+        {
+          key: 'delete',
+          label: 'Löschen',
+          icon: Trash2,
+          destructive: true,
+          disabled: props.busy,
+          separatorBefore: Boolean(props.editable),
+        } satisfies MenuActionItem,
+      ]
+    : []),
+])
+function onMenuAction(key: string) {
+  if (key === 'edit') emit('edit')
+  else if (key === 'duplicate') emit('duplicate')
+  else if (key === 'archive') emit('toggleArchive')
+  else if (key === 'delete') emit('review')
+}
 function onToggle() {
   const withShift = shiftPressed.value
   shiftPressed.value = false
@@ -59,6 +103,23 @@ function onToggle() {
         @update:model-value="onToggle"
       />
     </div>
+    <div v-if="hasActions" class="absolute top-3 right-3 z-10" @click.stop>
+      <DropdownMenu :items="actionItems" align="end" @select="onMenuAction">
+        <template #trigger>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            shape="pill"
+            class="size-8 bg-card/85 backdrop-blur-xs hover:bg-card"
+            :disabled="busy"
+            :aria-label="'Aktionen für ' + templateName(item)"
+          >
+            <MoreHorizontal class="size-4" aria-hidden="true" />
+          </Button>
+        </template>
+      </DropdownMenu>
+    </div>
     <Button
       variant="ghost"
       class="flex h-auto w-full flex-1 flex-col items-stretch justify-start gap-3 rounded-xl p-0 text-left font-normal whitespace-normal hover:bg-transparent"
@@ -70,7 +131,11 @@ function onToggle() {
       >
         {{ templateName(item) }}
       </strong>
-      <span :class="cn('order-1 flex items-start justify-between gap-2', selectable && 'pl-9')">
+      <span
+        :class="
+          cn('order-1 flex items-start justify-between gap-2', selectable && 'pl-9', hasActions && 'pr-9')
+        "
+      >
         <span :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', accent.chip)">
           <Layers class="size-5" aria-hidden="true" />
         </span>
@@ -92,54 +157,5 @@ function onToggle() {
         </span>
       </span>
     </Button>
-    <div v-if="editable || removable" class="mt-2 flex flex-wrap items-center gap-1.5">
-      <Button
-        v-if="editable"
-        variant="ghost"
-        size="sm"
-        shape="pill"
-        :disabled="busy"
-        :aria-label="'Bearbeiten: ' + templateName(item)"
-        @click.stop="emit('edit')"
-      >
-        <Pencil aria-hidden="true" />Bearbeiten
-      </Button>
-      <Button
-        v-if="editable"
-        variant="ghost"
-        size="sm"
-        shape="pill"
-        :disabled="busy"
-        :aria-label="'Duplizieren: ' + templateName(item)"
-        @click.stop="emit('duplicate')"
-      >
-        <Copy aria-hidden="true" />Duplizieren
-      </Button>
-      <Button
-        v-if="editable"
-        variant="ghost"
-        size="sm"
-        shape="pill"
-        :disabled="busy"
-        :aria-label="(item.archived_at ? 'Wiederherstellen: ' : 'Archivieren: ') + templateName(item)"
-        @click.stop="emit('toggleArchive')"
-      >
-        <ArchiveRestore v-if="item.archived_at" aria-hidden="true" />
-        <Archive v-else aria-hidden="true" />
-        {{ item.archived_at ? 'Wiederherstellen' : 'Archivieren' }}
-      </Button>
-      <Button
-        v-if="removable"
-        variant="ghost"
-        size="sm"
-        shape="pill"
-        class="text-danger hover:bg-danger/10 hover:text-danger"
-        :disabled="busy"
-        :aria-label="'Löschen: ' + templateName(item)"
-        @click.stop="emit('review')"
-      >
-        <Trash2 aria-hidden="true" />Löschen
-      </Button>
-    </div>
   </li>
 </template>

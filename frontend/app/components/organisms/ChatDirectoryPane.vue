@@ -77,6 +77,9 @@ const roomKindPills: { value: ChatRoomKindFilter; label: string }[] = [
 const selecting = ref(false)
 const picked = shallowRef<string[]>([])
 const pending = shallowRef<string[]>([])
+const hasLoungeRoom = computed(() =>
+  props.rooms.some((room) => room.kind === 'general' && !room.personal_deleted),
+)
 const sortedVisible = computed(() => {
   const lounge = props.visible.filter((room) => room.kind === 'general')
   if (!lounge.length) return props.visible
@@ -167,13 +170,13 @@ function pendingTitle() {
   >
     <slot v-if="contactsOpen" name="contacts" />
     <template v-else>
-      <header class="space-y-3 border-b border-hairline/80 surface-hero tone-blue p-4">
+      <header class="space-y-2.5 border-b border-hairline/80 surface-hero tone-blue p-3">
         <div class="flex items-center justify-between gap-2">
           <div class="flex min-w-0 items-center gap-2">
-            <h2 class="truncate font-display text-lg font-semibold tracking-tight">Unterhaltungen</h2>
+            <h2 class="truncate font-display text-base font-semibold tracking-tight">Unterhaltungen</h2>
             <Badge variant="tone" class="tabular-nums">{{ filteredCount }}</Badge>
           </div>
-          <div class="flex shrink-0 items-center gap-1.5">
+          <div class="flex shrink-0 items-center gap-1">
             <Button
               variant="outline"
               size="icon-sm"
@@ -206,38 +209,31 @@ function pendingTitle() {
             /></Button>
           </div>
         </div>
-        <div
-          v-if="loungeAvailable"
-          class="space-y-1.5 rounded-2xl border p-2.5 surface-tone tone-blue shadow-2xs"
-          :class="loungeActive ? 'border-primary/50 ring-1 ring-primary/35' : 'border-tone/35'"
-        >
-          <div class="flex items-center justify-between gap-2 px-1">
-            <span class="text-[0.6875rem] font-semibold tracking-[0.1em] text-tone uppercase">
-              Angehefteter Teamraum
-            </span>
-            <Badge variant="tone" class="px-2 py-0.5 text-[0.625rem]">Team</Badge>
-          </div>
+        <div class="flex flex-wrap items-center gap-1.5">
           <Button
+            v-if="loungeAvailable && !hasLoungeRoom"
             :variant="loungeActive ? 'default' : 'tinted'"
+            size="sm"
             shape="pill"
-            class="w-full justify-start font-semibold"
+            class="flex-1 justify-start font-semibold"
             :disabled="actionBusy"
             :aria-pressed="loungeActive"
             @click="$emit('open-lounge')"
           >
-            <GraduationCap aria-hidden="true" /> Dozierenden-Lounge
+            <GraduationCap aria-hidden="true" /> Lounge
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            class="flex-1 justify-start"
+            aria-label="Gruppen und Einladungen"
+            title="Gruppen & Einladungen"
+            @click="$emit('open-directory')"
+          >
+            <UsersRound aria-hidden="true" /> Gruppen &amp; Einladungen
           </Button>
         </div>
-        <Button
-          variant="tinted"
-          shape="pill"
-          class="w-full justify-start"
-          aria-label="Gruppen und Einladungen"
-          title="Gruppen & Einladungen"
-          @click="$emit('open-directory')"
-        >
-          <UsersRound aria-hidden="true" /> Gruppen &amp; Einladungen
-        </Button>
         <div v-if="selecting" class="grid gap-2" role="status">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-sm">{{ picked.length }} ausgewählt</span>

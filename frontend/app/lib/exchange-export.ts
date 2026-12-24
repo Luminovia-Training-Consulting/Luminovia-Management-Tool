@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import { downloadJson } from './csv-export'
 import { exchangeRpc, type ExchangeContext } from './course-exchange'
-import { readCourseResource, readDocument, saveBlob } from './document-download'
+import { readCourseResource, readDocument } from './document-download'
 import {
   courseJsonExportResponseSchema,
   courseJsonPackageSchema,
@@ -75,9 +76,7 @@ export async function portableExport(ctx: ExchangeContext, selection: ExportSele
   return { filename: (filename || 'luminovia-kurs') + '.json', output }
 }
 export function saveJson(value: unknown, filename: string) {
-  const file = new Blob([JSON.stringify(value, null, 2)], {
-    type: 'application/json',
-  })
-  if (file.size > maximumCourseJsonPackageBytes) throw new Error('course_json_material_limit')
-  saveBlob(file, filename)
+  const text = JSON.stringify(value, null, 2)
+  if (new Blob([text]).size > maximumCourseJsonPackageBytes) throw new Error('course_json_material_limit')
+  downloadJson(value, filename)
 }

@@ -12,8 +12,10 @@ pub(super) async fn template(db: &mut PgConnection) -> Result<Record> {
     let r = wire_read_dao::template(db).await?.ok_or(DENIED)?;
     let topics = bounded(wire_read_dao::topics(db).await?)?;
     let owner = r.try_get::<Option<&str>, _>("owner_organisation_id")?;
+    let live = flag(&r, "live")?;
+    let admin = archive::is_admin_or_owner(db).await?;
     let mut editable = vec![];
-    if !flag(&r, "live")? {
+    if !live || admin {
         editable.extend([
             "title",
             "description",
@@ -33,7 +35,11 @@ pub(super) async fn template(db: &mut PgConnection) -> Result<Record> {
     for k in ["title", "description", "syllabus", "prerequisites"] {
         values[k] = json!(text(&r, k)?);
     }
-    Ok(Record::new(editable, values))
+    Ok(Record {
+        editable,
+        values,
+        dependencies: json!({"live": live, "can_admin_override": live && admin}),
+    })
 }
 async fn offers(db: &mut PgConnection) -> Result<Vec<(String, String, i32)>> {
     bounded(wire_read_dao::offers(db).await?)
@@ -60,10 +66,12 @@ pub(super) async fn run(db: &mut PgConnection, a: &PgRow, key: &str) -> Result<R
         values[k] = json!(r.try_get::<Option<&str>, _>(k)?);
     }
     let linked = offers(db).await?;
+    let admin = archive::is_admin_or_owner(db).await?;
     let mut editable = vec!["venue"];
-    if !linked
-        .iter()
-        .any(|(_, s, _)| matches!(s.as_str(), "published" | "filled"))
+    if admin
+        || !linked
+            .iter()
+            .any(|(_, s, _)| matches!(s.as_str(), "published" | "filled"))
     {
         editable.push("archived");
     }
@@ -154,6 +162,13 @@ pub(super) async fn save(
                 v.as_object_mut().ok_or(INVALID)?.remove(name);
             }
         }
+        let live = wire_read_dao::template(db)
+            .await?
+            .ok_or(DENIED)
+            .and_then(|r| flag(&r, "live"))?;
+        if live && archive::is_admin_or_owner(db).await? {
+            v["p_admin_override"] = json!(true);
+        }
         return editor::save_record(db, key, true, v).await;
     }
     let required = v
@@ -200,9 +215,11 @@ pub(in crate::invoice_repository) async fn set_visibility(
     key: &str,
     published: bool,
     archived: bool,
+    admin_override: bool,
 ) -> Result<()> {
     let r = operations_dao::course(db, key).await?.ok_or(DENIED)?;
     if archived
+        && !admin_override
         && offers(db)
             .await?
             .iter()
@@ -253,12 +270,30 @@ pub(super) struct Exam {
     p_expected_version: i32,
 }
 
+pub(in crate::invoice_repository) async fn set_exam(
+    db: &mut PgConnection,
+    key: &str,
+    required: bool,
+) -> Result<()> {
+    exam_inner(db, &id(key)?, required, None).await?;
+    Ok(())
+}
+
 pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
     let key = id(&p.p_run_id)?;
     if p.p_expected_version < 0 {
         return Err(BAD);
     }
-    context(db, &key).await?;
+    exam_inner(db, &key, p.p_required, Some(p.p_expected_version)).await
+}
+
+async fn exam_inner(
+    db: &mut PgConnection,
+    key: &str,
+    required: bool,
+    expected_version: Option<i32>,
+) -> Result<Value> {
+    context(db, key).await?;
     let edition = crate::invoice_repository::projection_dao::exam_lock_installation()
         .scalar_optional::<String>(&mut *db)
         .await?
@@ -291,28 +326,31 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
             .drain(&mut *db)
             .await?;
     }
-    let expires = wire_read_dao::editor_expiry(db, &key)
-        .await?
-        .ok_or(DENIED)?;
+    let expires = wire_read_dao::editor_expiry(db, key).await?.ok_or(DENIED)?;
     if edition != "internal" && stamp(&expires.ok_or(DENIED)?)? <= Timestamp::now() {
         return Err(DENIED);
     }
-    let previous = crate::invoice_repository::projection_dao::exam_lock_settings_for_run_id(&key)
+    let previous = crate::invoice_repository::projection_dao::exam_lock_settings_for_run_id(key)
         .record_optional::<(i32, bool)>(&mut *db)
         .await?;
-    if previous.map(|v| v.0).unwrap_or_default() != p.p_expected_version {
-        return Err(STALE);
+    let current_version = previous.map(|v| v.0).unwrap_or_default();
+    if let Some(expected) = expected_version {
+        if current_version != expected {
+            return Err(STALE);
+        }
+    } else if previous.map(|v| v.1).unwrap_or(false) == required {
+        return Ok(json!({"required": required, "version": current_version}));
     }
-    let next = p.p_expected_version.checked_add(1).ok_or(STALE)?;
+    let next = current_version.checked_add(1).ok_or(STALE)?;
     let milestone = crate::invoice_repository::course_hooks::Milestone::ExamLockSetting
-        .arm(db, p.p_required && previous.is_none_or(|v| !v.1))
+        .arm(db, required && previous.is_none_or(|v| !v.1))
         .await?;
     use crate::invoice_repository::exam_write_dao as commands;
     if commands::execute(
         db,
         commands::requirement(
-            &key,
-            p.p_required,
+            key,
+            required,
             next,
             utc(Timestamp::now()),
             previous.is_some(),
@@ -323,10 +361,9 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
     {
         return Err(STALE);
     }
-    milestone.finish(db, &key).await?;
-    let result = json!({"required":p.p_required,"version":next});
-    crate::invoice_repository::journal_dao::exam_lock_audit(db, &key, &(result.to_string()))
-        .await?;
+    milestone.finish(db, key).await?;
+    let result = json!({"required":required,"version":next});
+    crate::invoice_repository::journal_dao::exam_lock_audit(db, key, &(result.to_string())).await?;
     Ok(result)
 }
 

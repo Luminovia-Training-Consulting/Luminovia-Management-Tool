@@ -1,7 +1,7 @@
 import { z } from 'zod'
+import { instant, uuid as id } from '../../shared/wire/zod-primitives'
 import { financeCurrencies, type FinanceMode, type FinanceInvoice } from './finance'
-const id = z.uuid()
-const timestamp = z.iso.datetime({ offset: true }).or(z.literal('infinity')).or(z.literal('-infinity'))
+const timestamp = instant.or(z.literal('infinity')).or(z.literal('-infinity'))
 const earning = z.object({
   claim_id: id,
   invoice_id: id.nullish(),

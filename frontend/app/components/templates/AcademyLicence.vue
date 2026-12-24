@@ -10,6 +10,7 @@ const { capabilities } = useInstallation()
 const { value, status, reload } = useCourseQuery(
   () => (capabilities.value?.academy ? 'licence' : ''),
   (ctx) => readLicence(ctx, capabilities.value),
+  { cacheKey: 'academy:licence' },
 )
 const refresh = setInterval(() => {
   if (value.value && !document.hidden) reload()

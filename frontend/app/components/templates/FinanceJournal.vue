@@ -17,10 +17,10 @@ import {
 import { invoiceDate, financeCurrencies, money } from '~/lib/finance'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { saveBlob } from '~/lib/document-download'
-import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
@@ -62,6 +62,11 @@ function execute(file?: SettlementJournalFile) {
       }
     },
   )
+}
+function onExportSelect(format: FinanceExportOption) {
+  if (format === 'csv') execute('csv')
+  else if (format === 'summary-csv') execute('totals_csv')
+  else if (format === 'json') execute('json')
 }
 function applyPreset(preset: 'this_month' | 'last_month' | 'last_90' | 'this_year') {
   const today = DateTime.utc().startOf('day')
@@ -140,23 +145,11 @@ function close() {
           >
           <div class="flex flex-wrap gap-2 pt-1">
             <Button type="submit" shape="pill" :disabled="!valid || busy">Vorschau</Button>
-            <ExportButton
-              format="json"
-              class="rounded-full"
+            <FinanceExportMenu
+              :options="['csv', 'summary-csv', 'json']"
               :disabled="!valid || busy"
-              @click="execute('json')"
-              >JSON</ExportButton
-            >
-            <ExportButton format="csv" class="rounded-full" :disabled="!valid || busy" @click="execute('csv')"
-              >CSV</ExportButton
-            >
-            <ExportButton
-              format="csv"
-              class="rounded-full"
-              :disabled="!valid || busy"
-              @click="execute('totals_csv')"
-              >Summen als CSV</ExportButton
-            >
+              @select="onExportSelect"
+            />
           </div>
         </fieldset>
         <Alert v-if="error" tone="destructive"

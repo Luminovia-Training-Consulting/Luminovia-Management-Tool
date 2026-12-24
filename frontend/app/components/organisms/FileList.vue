@@ -1,6 +1,18 @@
 <script setup lang="ts">
-import { ChevronRight, FileText, Trash2 } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import {
+  ChevronRight,
+  Download,
+  File,
+  FileArchive,
+  FileAudio,
+  FileCode,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  FileVideo,
+  Trash2,
+} from 'lucide-vue-next'
+import { computed, ref, type Component } from 'vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -30,6 +42,7 @@ const emit = defineEmits<{
   toggle: [item: LibraryFile, shiftKey?: boolean]
   'toggle-all': [checked: boolean]
   inspect: [item: LibraryFile]
+  download: [item: LibraryFile]
   'soft-delete': [item: LibraryFile]
   'permanent-delete': [item: LibraryFile]
 }>()
@@ -42,6 +55,50 @@ const allSelected = computed(
 )
 const selectedCount = computed(() => props.rows.filter((row) => props.selection.has(row.id)).length)
 
+function mimeIcon(row: LibraryFile): Component {
+  const mime = row.mime_type.toLowerCase()
+  const name = row.original_name.toLowerCase()
+  if (mime.startsWith('image/')) return FileImage
+  if (mime.startsWith('audio/')) return FileAudio
+  if (mime.startsWith('video/')) return FileVideo
+  if (
+    mime.includes('spreadsheet') ||
+    mime.includes('excel') ||
+    mime === 'text/csv' ||
+    /\.(xlsx?|csv|ods)$/.test(name)
+  ) {
+    return FileSpreadsheet
+  }
+  if (
+    mime.includes('zip') ||
+    mime.includes('tar') ||
+    mime.includes('gzip') ||
+    /\.(zip|7z|rar|tar|gz)$/.test(name)
+  ) {
+    return FileArchive
+  }
+  if (
+    mime.includes('json') ||
+    mime.includes('xml') ||
+    mime.includes('javascript') ||
+    /\.(json|xml|html|css|ts|js|md)$/.test(name)
+  ) {
+    return FileCode
+  }
+  if (
+    mime.includes('pdf') ||
+    mime.startsWith('text/') ||
+    mime.includes('word') ||
+    /\.(pdf|docx?|odt|txt|rtf)$/.test(name)
+  ) {
+    return FileText
+  }
+  return File
+}
+
+function canDownloadRow(row: LibraryFile) {
+  return row.status === 'clean' && Boolean(row.current_version_id)
+}
 function canSoftDelete(row: LibraryFile) {
   return Boolean(props.softDeletableIds?.has(row.id))
 }
@@ -113,7 +170,7 @@ function requestPermanentDelete(row: LibraryFile) {
           @click="onRowClick($event, row)"
         >
           <Badge v-if="selecting && selection.has(row.id)">Ausgewählt</Badge>
-          <FileText v-else class="shrink-0 text-tone" aria-hidden="true" />
+          <component :is="mimeIcon(row)" v-else class="shrink-0 text-tone" aria-hidden="true" />
           <span class="grid min-w-0 flex-1 gap-1">
             <strong class="wrap-anywhere">{{ row.original_name }}</strong>
             <span class="text-xs font-normal text-muted-foreground"
@@ -131,8 +188,22 @@ function requestPermanentDelete(row: LibraryFile) {
           }}</Badge>
           <ChevronRight class="shrink-0 text-muted-foreground" aria-hidden="true" />
         </Button>
-        <div v-if="hasRowDeleteActions(row)" class="shrink-0 pe-2">
+        <div v-if="!selecting" class="flex shrink-0 items-center gap-0.5 pe-2">
+          <Button
+            v-if="canDownloadRow(row)"
+            variant="ghost"
+            size="icon-sm"
+            shape="pill"
+            class="text-muted-foreground hover:text-foreground"
+            :aria-label="`${row.original_name} herunterladen`"
+            title="Herunterladen"
+            :disabled="batchActive"
+            @click="emit('download', row)"
+          >
+            <Download aria-hidden="true" />
+          </Button>
           <Popover
+            v-if="hasRowDeleteActions(row)"
             :open="openMenuId === row.id"
             align="end"
             class="grid w-52 gap-1 p-2"

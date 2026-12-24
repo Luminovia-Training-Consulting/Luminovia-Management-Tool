@@ -131,7 +131,7 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
             .await?
             .ok_or(EditError::Locked)?;
         if previous.try_get::<Option<&str>, _>("organisation_id")? != org.as_deref()
-            || input.exam_required.is_some()
+            || (!admin_override && input.exam_required.is_some())
         {
             return Err(EditError::Locked);
         }
@@ -211,6 +211,11 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     update_slots(db, &run, &slots).await?;
     if creating && input.exam_required.unwrap_or(t.try_get("exam_required")?) {
         wire_read_dao::create_exam(db, &run).await?;
+    } else if !creating
+        && admin_override
+        && let Some(required) = input.exam_required
+    {
+        super::super::catalogue::courses::set_exam(db, &run, required).await?;
     }
     if input.published {
         crate::invoice_repository::authoring::publish_run(db, &run).await?;

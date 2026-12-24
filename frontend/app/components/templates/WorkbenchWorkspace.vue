@@ -43,15 +43,26 @@ const { capabilities, state, refresh } = useInstallation()
 
 const hasDetailQuery = computed(() => 'task' in route.query || 'escalation' in route.query)
 const scope = computed(() =>
-  capabilities.value && !capabilities.value.academy ? taskScope(route.query, capabilities.value.lms) : null,
+  capabilities.value && !capabilities.value.academy ? taskScope(route.query, true) : null,
 )
 const allowedBase = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
 
-const tabItems = [
-  { value: 'closeout', label: 'Kursabschluss' },
-  { value: 'tasks', label: 'Aufgaben & Eskalationen' },
-] as const
-const activeTab = ref<string>('closeout')
+const tabItems = computed(() =>
+  capabilities.value?.lms
+    ? ([
+        { value: 'closeout', label: 'Kursabschluss' },
+        { value: 'tasks', label: 'Aufgaben & Eskalationen' },
+      ] as const)
+    : ([{ value: 'tasks', label: 'Aufgaben & Eskalationen' }] as const),
+)
+const activeTab = ref<string>('tasks')
+watch(
+  () => capabilities.value?.lms,
+  (hasLms) => {
+    if (hasLms === false) activeTab.value = 'tasks'
+  },
+  { immediate: true },
+)
 
 const stateLabels: Record<WorkTaskState, string> = {
   open: 'Offen',

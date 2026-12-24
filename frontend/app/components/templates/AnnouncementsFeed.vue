@@ -35,14 +35,17 @@ const onlyUnacknowledged = ref(false)
 const onlyImportant = ref(false)
 const error = ref('')
 const busy = ref(false)
+const refreshing = ref(false)
 const state = ref<'denied' | 'loading' | 'unavailable'>('loading')
 let run = 0
 
+const deepLinkId = computed(() =>
+  typeof route.query.revision === 'string' ? route.query.revision : undefined,
+)
 const baseRows = computed(() => {
   const list = rows.value ?? []
   const now = Date.now()
-  const deepLinkId = typeof route.query.revision === 'string' ? route.query.revision : undefined
-  return list.filter((item) => item.id === deepLinkId || visible(item, now))
+  return list.filter((item) => item.id === deepLinkId.value || visible(item, now))
 })
 const importantCount = computed(() => baseRows.value.filter((item) => item.important).length)
 const activeRows = computed(() =>
@@ -119,42 +122,54 @@ function exportJson() {
   )
 }
 
-async function load() {
+async function load(reset = false) {
   const rpc = request.value
   const id = ++run
   error.value = ''
   busy.value = false
   clearSelection()
-  rows.value = undefined
-  next.value = null
+  if (reset) {
+    rows.value = undefined
+    next.value = null
+  }
   if (!rpc) {
+    rows.value = undefined
+    next.value = null
+    refreshing.value = false
     state.value = online.value ? 'denied' : 'unavailable'
     return
   }
-  state.value = 'loading'
-  const key = route.query.revision
+  if (rows.value) refreshing.value = true
+  else state.value = 'loading'
+  const key = deepLinkId.value
   try {
     const [page, selected] = await Promise.all([
       notices(rpc, filter.value, cursors.value.at(-1)),
-      typeof key === 'string' && key ? noticeRevision(rpc, key).catch(() => null) : undefined,
+      key ? noticeRevision(rpc, key).catch(() => null) : undefined,
     ])
     if (run !== id) return
     if (selected === null) error.value = 'Diese Ausgabe ist nicht verfügbar.'
     rows.value = selected ? [selected, ...page.items.filter((item) => item.id !== selected.id)] : page.items
     next.value = page.has_more ? page.next_cursor : null
   } catch (reason) {
-    if (run === id && !failed(reason)) state.value = 'unavailable'
+    if (run === id && !failed(reason)) {
+      if (rows.value) error.value = 'Aktualisierung fehlgeschlagen. Angezeigter Stand kann veraltet sein.'
+      else state.value = 'unavailable'
+    }
+  } finally {
+    if (run === id) refreshing.value = false
   }
 }
 
 watch(
   [request, () => route.query.revision],
-  () => {
+  ([rpc], prev) => {
+    const identityChanged = prev !== undefined && rpc !== prev[0]
     search.value = filter.value = ''
     onlyImportant.value = false
     clearSelection()
     cursors.value = []
-    void load()
+    void load(identityChanged)
   },
   { immediate: true, flush: 'sync' },
 )
@@ -298,8 +313,9 @@ function confirmSelected() {
       >
     </form>
     <Alert v-if="error" tone="destructive">{{ error }}</Alert>
-    <AsyncState v-if="!rows" :state="state" @retry="retry++" />
+    <AsyncState v-if="!rows" :state="state" variant="cards" @retry="retry++" />
     <template v-else>
+      <p v-if="refreshing" role="status" class="text-xs text-muted-foreground">Wird aktualisiert …</p>
       <div v-if="activeRows.length" class="flex flex-wrap items-center gap-2">
         <Button
           v-if="!allSelected"
@@ -356,6 +372,7 @@ function confirmSelected() {
         :busy="busy"
         selectable
         :selected="selectedIds.has(item.id)"
+        :force-visible="item.id === deepLinkId"
         @toggle-select="toggleSelect"
         @acknowledge="confirm"
       />

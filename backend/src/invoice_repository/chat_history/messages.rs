@@ -182,32 +182,17 @@ async fn decorate(
     Ok(())
 }
 
-// Keep the database's emoji collation, consuming one group at a time.
+// Keep the database's emoji collation with SQL-side grouping.
 // The projection never supplies another person's reaction identity.
 async fn reactions(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<String, Vec<Value>>> {
     let mut result = BTreeMap::<String, Vec<Value>>::new();
     let mut stream = dao::reactions(db, keys);
-    let mut current: Option<(String, String, i64, bool)> = None;
-    let mut emit = |(key, emoji, count, mine): (String, String, i64, bool)| {
+    while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        let (key, emoji, count, mine) = row?;
         result
             .entry(key)
             .or_default()
             .push(json!({"emoji":emoji,"count":count,"mine":mine}));
-    };
-    while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
-        let (key, emoji, own) = row?;
-        if let Some((id, symbol, count, mine)) = &mut current
-            && *id == key
-            && *symbol == emoji
-        {
-            *count += 1;
-            *mine |= own;
-        } else if let Some(previous) = current.replace((key, emoji, 1, own)) {
-            emit(previous);
-        }
-    }
-    if let Some(last) = current {
-        emit(last)
     }
     Ok(result)
 }

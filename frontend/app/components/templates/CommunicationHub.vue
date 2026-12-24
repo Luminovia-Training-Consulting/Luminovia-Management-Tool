@@ -7,47 +7,72 @@ import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { useLocale } from '~/composables/useLocale'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { useUnreadNotifications } from '~/composables/useUnreadNotifications'
 import type { Tone } from '~/lib/tones'
 
 const { word } = useLocale()
+const { permissions } = usePortalAuth()
+const { roles, loaded: rolesLoaded } = useSessionRoles()
 const { unreadCount } = useUnreadNotifications()
+
+const canAccessForum = computed(
+  () =>
+    permissions.value.length > 0 ||
+    (rolesLoaded.value &&
+      roles.value.some((role) => role !== 'client' && role !== 'participant' && role !== 'guest')),
+)
 
 useHead(() => ({ title: word('Kommunikation', 'Communication') }))
 
 const entries = computed<
   { to: string; title: string; description: string; icon: Component; tone: Tone; badge?: number }[]
->(() => [
-  {
-    to: '/chat',
-    title: word('Chats', 'Chats'),
-    description: word('Direktnachrichten und Gruppenchats.', 'Direct messages and group chats.'),
-    icon: MessagesSquare,
-    tone: 'blue',
-  },
-  {
-    to: '/chats/forum',
-    title: word('Forum', 'Forum'),
-    description: word('Themen diskutieren und Wissen teilen.', 'Discuss topics and share knowledge.'),
-    icon: MessageSquareText,
-    tone: 'mint',
-  },
-  {
-    to: '/announcements',
-    title: word('Ankündigungen', 'Announcements'),
-    description: word('Neuigkeiten und wichtige Hinweise.', 'News and important notices.'),
-    icon: Megaphone,
-    tone: 'peach',
-  },
-  {
-    to: '/notifications',
-    title: word('Benachrichtigungen', 'Notifications'),
-    description: word('Deine aktuellen Hinweise und Aufgaben.', 'Your latest alerts and tasks.'),
-    icon: Bell,
-    tone: 'lilac',
-    badge: unreadCount.value > 0 ? unreadCount.value : undefined,
-  },
-])
+>(() => {
+  const list: {
+    to: string
+    title: string
+    description: string
+    icon: Component
+    tone: Tone
+    badge?: number
+  }[] = [
+    {
+      to: '/chat',
+      title: word('Chats', 'Chats'),
+      description: word('Direktnachrichten und Gruppenchats.', 'Direct messages and group chats.'),
+      icon: MessagesSquare,
+      tone: 'blue',
+    },
+  ]
+  if (canAccessForum.value) {
+    list.push({
+      to: '/chats/forum',
+      title: word('Forum', 'Forum'),
+      description: word('Themen diskutieren und Wissen teilen.', 'Discuss topics and share knowledge.'),
+      icon: MessageSquareText,
+      tone: 'mint',
+    })
+  }
+  list.push(
+    {
+      to: '/announcements',
+      title: word('Ankündigungen', 'Announcements'),
+      description: word('Neuigkeiten und wichtige Hinweise.', 'News and important notices.'),
+      icon: Megaphone,
+      tone: 'peach',
+    },
+    {
+      to: '/notifications',
+      title: word('Benachrichtigungen', 'Notifications'),
+      description: word('Deine aktuellen Hinweise und Aufgaben.', 'Your latest alerts and tasks.'),
+      icon: Bell,
+      tone: 'lilac',
+      badge: unreadCount.value > 0 ? unreadCount.value : undefined,
+    },
+  )
+  return list
+})
 </script>
 
 <template>
@@ -57,14 +82,19 @@ const entries = computed<
       :level="2"
       :title="word('Kommunikation', 'Communication')"
       :description="
-        word(
-          'Chats, Forum, Ankündigungen und Benachrichtigungen an einem Ort.',
-          'Chats, forum, announcements and notifications in one place.',
-        )
+        canAccessForum
+          ? word(
+              'Chats, Forum, Ankündigungen und Benachrichtigungen an einem Ort.',
+              'Chats, forum, announcements and notifications in one place.',
+            )
+          : word(
+              'Chats, Ankündigungen und Benachrichtigungen an einem Ort.',
+              'Chats, announcements and notifications in one place.',
+            )
       "
     >
       <template #actions>
-        <Button variant="outline" shape="pill" as-child>
+        <Button v-if="canAccessForum" variant="outline" shape="pill" as-child>
           <NuxtLink to="/chats/forum?compose=1">
             <Plus class="size-4" aria-hidden="true" />
             {{ word('Neues Forenthema', 'New forum topic') }}
@@ -81,7 +111,8 @@ const entries = computed<
     </PageHeader>
     <nav
       :aria-label="word('Kommunikation', 'Communication')"
-      class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      class="grid gap-3 sm:grid-cols-2"
+      :class="canAccessForum ? 'xl:grid-cols-4' : 'xl:grid-cols-3'"
     >
       <NuxtLink
         v-for="entry in entries"

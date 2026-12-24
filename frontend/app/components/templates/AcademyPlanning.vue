@@ -41,6 +41,7 @@ const { value, status, reload, save, warning, notice, busy } = useCourseQuery(
       return { kind: 'schedule' as const, current: await readSchedule(ctx, props.room) }
     return { kind: 'publication' as const, current: await readPublication(ctx, props.room) }
   },
+  { cacheKey: 'academy:planning' },
 )
 const candidate = computed(() =>
   value.value?.kind === 'assignment' ? value.value.rows.find((item) => item.id === target.value) : undefined,

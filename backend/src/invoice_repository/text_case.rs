@@ -4,6 +4,9 @@
 mod dao;
 use super::ReadError;
 use sqlx::PgConnection;
+use std::sync::OnceLock;
+
+static DB_LOCALE: OnceLock<String> = OnceLock::new();
 
 #[derive(Clone, Copy)]
 pub(super) enum Case {
@@ -14,6 +17,23 @@ pub(super) enum Case {
 }
 
 impl Case {
+    fn classify(provider: &str, locale: &str) -> Self {
+        if provider != "i" && matches!(locale, "C" | "POSIX") {
+            return Self::Ascii;
+        }
+        let language = locale
+            .split(['_', '-', '.', '@'])
+            .next()
+            .unwrap_or_default();
+        if matches!(language, "tr" | "az") {
+            Self::Turkic
+        } else if provider == "i" || locale == "PG_UNICODE_FAST" {
+            Self::Full
+        } else {
+            Self::Simple
+        }
+    }
+
     // ASCII is locale-independent except for upper-case I in Turkic locales.
     // Only use this fast path for the supplied terms, never for stored rows.
     pub(super) async fn for_terms(
@@ -32,22 +52,16 @@ impl Case {
     }
 
     pub(super) async fn load(db: &mut PgConnection) -> Result<Self, ReadError> {
-        let (provider, ctype, locale, icu) = dao::locale(db).await?;
-        let locale = locale.or(icu).unwrap_or(ctype);
-        if provider != "i" && matches!(locale.as_str(), "C" | "POSIX") {
-            return Ok(Self::Ascii);
-        }
-        let language = locale
-            .split(['_', '-', '.', '@'])
-            .next()
-            .unwrap_or_default();
-        Ok(if matches!(language, "tr" | "az") {
-            Self::Turkic
-        } else if provider == "i" || locale == "PG_UNICODE_FAST" {
-            Self::Full
+        let cached = if let Some(value) = DB_LOCALE.get() {
+            value.as_str()
         } else {
-            Self::Simple
-        })
+            let (provider, ctype, locale, icu) = dao::locale(db).await?;
+            let locale = locale.or(icu).unwrap_or(ctype);
+            let encoded = format!("{provider}\0{locale}");
+            DB_LOCALE.get_or_init(|| encoded).as_str()
+        };
+        let (provider, locale) = cached.split_once('\0').unwrap_or(("", cached));
+        Ok(Self::classify(provider, locale))
     }
 
     pub(super) fn lower(self, raw: &str) -> String {

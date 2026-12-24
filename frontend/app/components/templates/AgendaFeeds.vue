@@ -16,7 +16,9 @@ import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const config = useRuntimeConfig().public
 const { session } = usePortalAuth()
-const { value, status, reload, save, busy, notice, warning } = useCourseQuery(() => 'feeds', subscriptions)
+const { value, status, reload, save, busy, notice, warning } = useCourseQuery(() => 'feeds', subscriptions, {
+  cacheKey: 'agenda:feeds',
+})
 const selected = ref<Subscription>()
 const mode = ref<'save' | 'revoke'>()
 const label = ref('')
@@ -187,9 +189,7 @@ function replay() {
       <form v-if="mode" class="grid gap-3" @submit.prevent="submit">
         <template v-if="mode === 'save'">
           <label>Bezeichnung<Input v-model="label" required maxlength="80" /></label>
-          <label class="flex items-center gap-2"
-            ><Checkbox v-model="personal" />Private Termine einschließen</label
-          >
+          <Checkbox v-model="personal">Private Termine einschließen</Checkbox>
           <p v-if="selected">Die bisherige Adresse wird ungültig.</p>
         </template>
         <p v-else>Das Abo „{{ label }}“ und den Zugriff über diese Adresse widerrufen?</p>

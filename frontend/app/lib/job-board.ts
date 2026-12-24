@@ -1,7 +1,16 @@
 import { z } from 'zod'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import {
+  cursorPageSchema,
+  instant,
+  nonNegativeInt,
+  personRefSchema,
+  positiveInt,
+  uuid,
+} from '../../shared/wire/zod-primitives'
 import { readJob } from './jobs'
 import { sessionRequest } from './order-request'
+import { invalidateQueryCacheForUser, scopedCacheKey, swrRead } from './query-cache'
 
 export type BoardContext = {
   client: SupabaseClient
@@ -11,32 +20,30 @@ export type BoardContext = {
 }
 export const columns = ['draft', 'published', 'filled', 'archived'] as const
 export const boardPageLimit = 50
-const boardLecturer = z.object({
-  id: z.uuid(),
-  display_name: z.string(),
-})
+const boardCacheTtlMs = 20_000
+const boardLecturer = personRefSchema
 const offer = z.object({
-  id: z.uuid(),
+  id: uuid,
   title: z.string(),
   status: z.enum(columns),
-  version: z.int().nonnegative(),
-  capacity: z.int().positive(),
-  confirmed_count: z.int().nonnegative(),
-  created_at: z.iso.datetime({ offset: true }).optional(),
-  course_run_id: z.uuid().nullish(),
-  assigned_lecturers: z.array(z.object({ id: z.uuid(), name: z.string() })).default([]),
+  version: nonNegativeInt,
+  capacity: positiveInt,
+  confirmed_count: nonNegativeInt,
+  created_at: instant.optional(),
+  course_run_id: uuid.nullish(),
+  assigned_lecturers: z.array(z.object({ id: uuid, name: z.string() })).default([]),
   can_transition: z.boolean(),
 })
 const boardPageOffer = z
   .object({
-    id: z.uuid(),
+    id: uuid,
     title: z.string(),
     status: z.enum(columns),
-    version: z.int().nonnegative(),
-    capacity: z.int().positive(),
-    confirmed_count: z.int().nonnegative(),
-    created_at: z.iso.datetime({ offset: true }),
-    course_run_id: z.uuid().nullable(),
+    version: nonNegativeInt,
+    capacity: positiveInt,
+    confirmed_count: nonNegativeInt,
+    created_at: instant,
+    course_run_id: uuid.nullable(),
     assigned_lecturers: z.array(boardLecturer).default([]),
     can_transition: z.boolean(),
   })
@@ -47,11 +54,7 @@ const boardPageOffer = z
       name: person.display_name,
     })),
   }))
-const boardPageSchema = z.object({
-  items: z.array(boardPageOffer).max(100),
-  has_more: z.boolean(),
-  next_before_at: z.iso.datetime({ offset: true }).nullable(),
-  next_before_id: z.uuid().nullable(),
+const boardPageSchema = cursorPageSchema(boardPageOffer, 100).extend({
   lecturers: z.array(boardLecturer).max(500).default([]),
 })
 export type Offer = z.infer<typeof offer>
@@ -63,6 +66,11 @@ export type BoardPageParams = {
   status?: Offer['status'] | null
   search?: string | null
   lecturer_id?: string | null
+  include_lecturers?: boolean
+}
+export type BoardReadOptions<T> = {
+  force?: boolean
+  onBackgroundUpdate?: (value: T) => void
 }
 export type BoardPageResult = z.infer<typeof boardPageSchema>
 export type Move = { offer: Offer; target: Exclude<Offer['status'], 'filled'>; key: string }
@@ -87,45 +95,83 @@ async function requireManager(ctx: BoardContext) {
     throw Object.assign(new Error('board_denied'), { code: '42501' })
   }
 }
-export async function readBoard(ctx: BoardContext) {
+export async function readBoard(ctx: BoardContext, options: BoardReadOptions<Offer[]> = {}) {
   await requireManager(ctx)
   const { client, session, signal } = ctx
-  const rows = z.array(offer).parse(await sessionRequest(client, session, 'job_board', {}, signal))
-  if (new Set(rows.map((item) => item.id)).size !== rows.length) throw new Error('board_duplicate')
-  return rows
+  const logicalKey = 'orders:job_board:all'
+  if (options.force) invalidateQueryCacheForUser(session.user.id, logicalKey)
+  const loader = async (reqSignal: AbortSignal) => {
+    const rows = z.array(offer).parse(await sessionRequest(client, session, 'job_board', {}, reqSignal))
+    if (new Set(rows.map((item) => item.id)).size !== rows.length) throw new Error('board_duplicate')
+    return rows
+  }
+  return swrRead(
+    scopedCacheKey(session.user.id, logicalKey),
+    boardCacheTtlMs,
+    loader,
+    options.onBackgroundUpdate,
+    signal,
+  )
 }
 export async function readBoardPage(
   ctx: BoardContext,
   params: BoardPageParams = {},
+  options: BoardReadOptions<BoardPageResult> = {},
 ): Promise<BoardPageResult> {
   await requireManager(ctx)
   const { client, session, signal } = ctx
-  const data = boardPageSchema.parse(
-    await sessionRequest(
-      client,
-      session,
-      'job_board_page',
-      {
-        p_limit: params.limit ?? boardPageLimit,
-        ...(params.before_at ? { p_before_at: params.before_at } : {}),
-        ...(params.before_id ? { p_before_id: params.before_id } : {}),
-        ...(params.status ? { p_status: params.status } : {}),
-        ...(params.search?.trim() ? { p_search: params.search.trim() } : {}),
-        ...(params.lecturer_id ? { p_lecturer_id: params.lecturer_id } : {}),
-      },
-      signal,
-    ),
+  const normalizedLimit = params.limit ?? boardPageLimit
+  const normalizedSearch = params.search?.trim() || ''
+  const loader = async (reqSignal: AbortSignal) => {
+    const data = boardPageSchema.parse(
+      await sessionRequest(
+        client,
+        session,
+        'job_board_page',
+        {
+          p_limit: normalizedLimit,
+          ...(params.before_at ? { p_before_at: params.before_at } : {}),
+          ...(params.before_id ? { p_before_id: params.before_id } : {}),
+          ...(params.status ? { p_status: params.status } : {}),
+          ...(normalizedSearch ? { p_search: normalizedSearch } : {}),
+          ...(params.lecturer_id ? { p_lecturer_id: params.lecturer_id } : {}),
+          ...(params.include_lecturers !== undefined
+            ? { p_include_lecturers: params.include_lecturers }
+            : {}),
+        },
+        reqSignal,
+      ),
+    )
+    if (new Set(data.items.map((item) => item.id)).size !== data.items.length)
+      throw new Error('board_duplicate')
+    if (data.has_more && (!data.next_before_at || !data.next_before_id))
+      throw new Error('board_cursor_invalid')
+    return data
+  }
+  if (params.before_at || params.before_id) {
+    return loader(signal)
+  }
+  const logicalKey = `orders:job_board_page:${JSON.stringify({
+    l: normalizedLimit,
+    s: params.status ?? '',
+    q: normalizedSearch,
+    t: params.lecturer_id ?? '',
+    i: params.include_lecturers ?? null,
+  })}`
+  if (options.force) invalidateQueryCacheForUser(session.user.id, 'orders:job_board_page:')
+  return swrRead(
+    scopedCacheKey(session.user.id, logicalKey),
+    boardCacheTtlMs,
+    loader,
+    options.onBackgroundUpdate,
+    signal,
   )
-  if (new Set(data.items.map((item) => item.id)).size !== data.items.length)
-    throw new Error('board_duplicate')
-  if (data.has_more && (!data.next_before_at || !data.next_before_id)) throw new Error('board_cursor_invalid')
-  return data
 }
 export async function transition(ctx: BoardContext, move: Move, prefetchedBoard?: readonly Offer[]) {
   if (prefetchedBoard) {
     await requireManager(ctx)
   }
-  const board = prefetchedBoard ?? (await readBoard(ctx))
+  const board = prefetchedBoard ?? (await readBoard(ctx, { force: true }))
   let current = board.find((row) => row.id === move.offer.id)
   if (!current && board.length === 500) {
     try {

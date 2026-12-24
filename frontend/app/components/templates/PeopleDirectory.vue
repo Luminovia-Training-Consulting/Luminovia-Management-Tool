@@ -2,6 +2,8 @@
 import { Check, Copy } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
+import ConfirmDialog from '~/components/molecules/ConfirmDialog.vue'
 import PeoplePagination from '~/components/molecules/PeoplePagination.vue'
 import PeopleDirectoryHeader from '~/components/organisms/PeopleDirectoryHeader.vue'
 import PeopleResultsList from '~/components/templates/PeopleResultsList.vue'
@@ -10,6 +12,7 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
+import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { usePeopleDirectory } from '~/composables/people/usePeopleDirectory'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
@@ -44,6 +47,7 @@ const {
   roleFilter,
   confirmationFilter,
   filterActive,
+  allLoaded,
   scanCapped,
   topicFilter,
   topicOptions,
@@ -63,6 +67,7 @@ const {
   search,
   rows,
   filteredRows,
+  activeCount,
   blockedCount,
   confirmedCount,
   pendingCount,
@@ -77,6 +82,7 @@ const {
   loadAllAccountsForCsv,
   page,
   refresh,
+  resetFilters,
   changeView,
   openBlockedAccounts,
   onAccountDeleted,
@@ -94,13 +100,11 @@ const {
 const confirmBulkAction = ref<'activate' | 'deactivate' | null>(null)
 const exportBusy = ref(false)
 const sortBy = ref<'name_asc' | 'name_desc' | 'recent_signin' | 'role_asc'>('name_asc')
-const copiedBulk = ref('')
+const { copiedKey: copiedBulk, copy } = useClipboardCopy()
 const quickEditPerson = shallowRef<Person>()
 const quickEditBusy = ref(false)
-let copiedBulkTimer: ReturnType<typeof setTimeout> | undefined
 let quickEditController: AbortController | undefined
 onBeforeUnmount(() => {
-  clearTimeout(copiedBulkTimer)
   quickEditController?.abort()
 })
 
@@ -119,6 +123,28 @@ const sortedRows = computed(() => {
       return list.sort((a, b) => (a.display_name || '').localeCompare(b.display_name || '', 'de'))
   }
 })
+
+const displayedRows = computed(() => {
+  if (accounts.value && allLoaded.value && !filterActive.value && sortedRows.value.length > accountLimit) {
+    return sortedRows.value.slice(offset.value, offset.value + accountLimit)
+  }
+  return sortedRows.value
+})
+
+const headerTotal = computed(() => {
+  if (!accounts.value) return rows.value.length
+  return filterActive.value ? filteredRows.value.length : total.value
+})
+
+const headerOffset = computed(() => (accounts.value && filterActive.value ? 0 : offset.value))
+const showPagination = computed(
+  () =>
+    accounts.value &&
+    !loading.value &&
+    !failure.value &&
+    !filterActive.value &&
+    (offset.value > 0 || total.value > accountLimit),
+)
 
 // Bulk Permanent Delete Queue
 const deleteQueue = shallowRef<Person[]>([])
@@ -159,14 +185,8 @@ async function copyBulk(kind: 'emails' | 'ids') {
       ? selectedEmails.value
       : selectedRows.value.map((person) => person.luminovia_user_id ?? person.id)
   if (!values.length) return
-  try {
-    await navigator.clipboard.writeText(values.join('\n'))
-    copiedBulk.value = kind
-    clearTimeout(copiedBulkTimer)
-    copiedBulkTimer = setTimeout(() => {
-      if (copiedBulk.value === kind) copiedBulk.value = ''
-    }, 2000)
-  } catch {
+  const ok = await copy(values.join('\n'), kind)
+  if (!ok) {
     bulkError.value = 'Kopieren nicht möglich. Bitte manuell kopieren.'
   }
 }
@@ -463,332 +483,317 @@ async function confirmBulkRole() {
 </script>
 
 <template>
-  <Card accent="mint" class="overflow-hidden rounded-2xl p-0">
-    <PeopleDirectoryHeader
-      v-model:search="search"
-      v-model:status-filter="statusFilter"
-      v-model:role-filter="roleFilter"
-      v-model:confirmation-filter="confirmationFilter"
-      v-model:topic-filter="topicFilter"
-      v-model:sort-by="sortBy"
-      :topic-options="topicOptions"
-      :accounts="accounts"
-      :feedback="access.feedback"
-      :loading="loading"
-      :failure="!!failure"
-      :offset="offset"
-      :row-count="rows.length"
-      :total="total"
-      :people-limit="peopleLimit"
-      :blocked="blocked || exportBusy"
-      :blocked-count="blockedCount"
-      :confirmed-count="confirmedCount"
-      :pending-count="pendingCount"
-      :failed-count="failedCount"
-      :can-manage="canManage"
-      :can-invite="accounts && !!ctx && canEditRoles(ctx)"
-      :invite-open="editing === 'invite'"
-      :show-mail-check="
-        accounts && !!ctx && canEditRoles(ctx) && permissions.includes('mail.settings.manage')
-      "
-      :show-company-link="access.company && !accounts && !sending"
-      :inspect="inspect"
-      :has-readiness="rows.some((person) => person.readiness)"
-      :show-export="!access.feedback || accounts"
-      :export-disabled="!sortedRows.length || exportBusy"
-      :selected-count="selectedRows.length"
-      @refresh="refresh"
-      @change-view="changeView"
-      @toggle-invite="editing = 'invite'"
-      @open-blocked="openBlockedAccounts"
-      @export-csv="exportDirectoryCsv"
-      @export-json="exportDirectoryJson"
-    />
-    <Alert v-if="notice" :tone="noticeTone" class="mx-5 mt-4">{{ notice }}</Alert>
-    <Alert v-if="bulkNotice" tone="success" class="mx-5 mt-4">{{ bulkNotice }}</Alert>
-    <Alert v-if="bulkError" tone="destructive" class="mx-5 mt-4">{{ bulkError }}</Alert>
-    <Alert v-if="scanCapped" tone="warning" class="mx-5 mt-4">
-      Es wurden die ersten 1.000 Konten durchsucht. Bitte grenze die Suche ein, um weitere Einträge zu prüfen.
-    </Alert>
-    <div
-      v-if="(!access.feedback || (accounts && canManage)) && !loading && !failure && sortedRows.length"
-      class="flex flex-wrap items-center gap-2 border-b border-hairline/80 bg-surface-muted/35 px-5 py-3 text-sm"
-      role="region"
-      aria-label="Sammelaktionen"
-    >
-      <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
-      <Button
-        variant="outline"
-        size="sm"
-        shape="pill"
-        :disabled="blocked || selectableCount === 0 || selectedIds.length === selectableCount"
-        @click="selectAllVisible"
-      >
-        Alle auswählen
-      </Button>
-      <Button
-        v-if="selectedIds.length"
-        variant="ghost"
-        size="sm"
-        shape="pill"
-        :disabled="blocked"
-        @click="clearSelection"
-      >
-        Auswahl aufheben
-      </Button>
-      <template v-if="selectedIds.length">
-        <Button
-          v-if="selectedEmails.length"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          :disabled="blocked"
-          @click="copyBulk('emails')"
-        >
-          <Check v-if="copiedBulk === 'emails'" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
-          {{ copiedBulk === 'emails' ? 'Kopiert' : 'E-Mails kopieren' }}
-        </Button>
-        <Button variant="outline" size="sm" shape="pill" :disabled="blocked" @click="copyBulk('ids')">
-          <Check v-if="copiedBulk === 'ids'" class="size-3.5" aria-hidden="true" />
-          <Copy v-else class="size-3.5" aria-hidden="true" />
-          {{ copiedBulk === 'ids' ? 'Kopiert' : 'IDs kopieren' }}
-        </Button>
-        <template v-if="accounts && canManage">
-          <Button
-            variant="outline"
-            size="sm"
-            shape="pill"
-            :disabled="blocked"
-            @click="confirmBulkAction = 'activate'"
-          >
-            Ausgewählte aktivieren
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            shape="pill"
-            :disabled="blocked"
-            @click="confirmBulkAction = 'deactivate'"
-          >
-            Ausgewählte deaktivieren
-          </Button>
-          <Button
-            v-if="ctx && canEditRoles(ctx)"
-            variant="outline"
-            size="sm"
-            shape="pill"
-            :disabled="blocked"
-            @click="openBulkRoleDialog"
-          >
-            Rolle zuweisen
-          </Button>
-          <Button
-            v-if="access.resend"
-            variant="tinted"
-            size="sm"
-            shape="pill"
-            :disabled="blocked"
-            @click="bulkResendSetup"
-          >
-            Bestätigungsmail erneut senden
-          </Button>
-          <Button
-            v-if="canDeleteAccounts"
-            variant="destructive"
-            size="sm"
-            shape="pill"
-            :disabled="blocked"
-            @click="startBulkDelete"
-          >
-            Endgültig löschen ({{ selectedIds.length }})
-          </Button>
-        </template>
-      </template>
-    </div>
-    <AsyncState v-if="loading" state="loading" />
-    <AsyncState v-else-if="failure" :state="failure" @retry="load" />
-    <PeopleFeedback v-else-if="ctx && access.feedback && !accounts" :ctx="ctx" :search="search" />
-    <AsyncState v-else-if="!rows.length" state="empty" />
-    <AsyncState
-      v-else-if="!sortedRows.length"
-      state="empty"
-      message="Keine Konten für diesen Filter gefunden."
-    />
-    <PeopleResultsList
-      v-else
-      :rows="sortedRows"
-      :ctx="ctx"
-      :inspect="inspect"
-      :can-resend-allowed="access.resend"
-      :can-delete-accounts="canDeleteAccounts"
-      :actor="actor"
-      :permissions="permissions"
-      :selected="selected"
-      :selected-ids="selectedIds"
-      :selectable="!access.feedback || (accounts && canManage)"
-      :editing="editing"
-      :sending="sending"
-      :blocked="blocked"
-      :activation-errors="activationErrors"
-      :status="status"
-      @toggle="selected = $event"
-      @toggle-select="toggleSelect"
-      @activate="activate"
-      @resend="resend"
-      @toggle-edit="editing = $event"
-      @edit-profile="openQuickEditProfile"
-      @delete-account="((deleteQueue = []), (deletingAccount = $event))"
-      @busy="roleBusy = $event"
-      @saved="onSavedNotice()"
-    />
-    <PeoplePagination
-      v-if="accounts && !loading && !failure && !filterActive && (offset || total > accountLimit)"
-      :offset="offset"
-      :row-count="rows.length"
-      :total="total"
-      :account-limit="accountLimit"
-      :disabled="blocked"
-      @page="page"
-    />
-    <Dialog
-      v-if="accounts && ctx && editing === 'invite'"
-      :open="true"
-      title="Konto einladen oder anlegen"
-      description="Einladungslink per E-Mail senden oder Konto direkt erstellen und Zugangsmail verschicken."
-      class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
-      @update:open="!$event && !roleBusy && (editing = '')"
-    >
-      <PeopleRoles
+  <div class="space-y-4">
+    <Card accent="mint" class="overflow-hidden rounded-2xl p-0">
+      <PeopleDirectoryHeader
+        v-model:search="search"
+        v-model:status-filter="statusFilter"
+        v-model:role-filter="roleFilter"
+        v-model:confirmation-filter="confirmationFilter"
+        v-model:topic-filter="topicFilter"
+        v-model:sort-by="sortBy"
+        :topic-options="topicOptions"
+        :accounts="accounts"
+        :feedback="access.feedback"
+        :loading="loading"
+        :failure="!!failure"
+        :offset="headerOffset"
+        :row-count="displayedRows.length"
+        :total="headerTotal"
+        :people-limit="peopleLimit"
+        :filter-active="filterActive"
+        :all-loaded="allLoaded"
+        :blocked="blocked || exportBusy"
+        :active-count="activeCount"
+        :blocked-count="blockedCount"
+        :confirmed-count="confirmedCount"
+        :pending-count="pendingCount"
+        :failed-count="failedCount"
+        :can-manage="canManage"
+        :can-invite="accounts && !!ctx && canEditRoles(ctx)"
+        :invite-open="editing === 'invite'"
+        :show-mail-check="
+          accounts && !!ctx && canEditRoles(ctx) && permissions.includes('mail.settings.manage')
+        "
+        :show-company-link="access.company && !accounts && !sending"
+        :inspect="inspect"
+        :has-readiness="rows.some((person) => person.readiness)"
+        :show-export="!access.feedback || accounts"
+        :export-disabled="!sortedRows.length || exportBusy"
+        :selected-count="selectedRows.length"
+        @refresh="refresh"
+        @reset-filters="resetFilters"
+        @change-view="changeView"
+        @toggle-invite="editing = 'invite'"
+        @open-blocked="openBlockedAccounts"
+        @export-csv="exportDirectoryCsv"
+        @export-json="exportDirectoryJson"
+      />
+      <Alert v-if="notice" :tone="noticeTone" class="mx-5 mt-4">{{ notice }}</Alert>
+      <Alert v-if="bulkNotice" tone="success" class="mx-5 mt-4">{{ bulkNotice }}</Alert>
+      <Alert v-if="bulkError" tone="destructive" class="mx-5 mt-4">{{ bulkError }}</Alert>
+      <Alert v-if="scanCapped" tone="warning" class="mx-5 mt-4">
+        Es wurden die ersten 1.000 Konten durchsucht. Bitte grenze die Suche ein, um weitere Einträge zu
+        prüfen.
+      </Alert>
+      <AsyncState v-if="loading" state="loading" variant="rows" class="p-5" />
+      <AsyncState v-else-if="failure" :state="failure" @retry="load" />
+      <PeopleFeedback v-else-if="ctx && access.feedback && !accounts" :ctx="ctx" :search="search" />
+      <AsyncState v-else-if="!rows.length" state="empty" />
+      <AsyncState
+        v-else-if="!sortedRows.length"
+        state="empty"
+        message="Keine Konten für diesen Filter gefunden."
+      />
+      <PeopleResultsList
+        v-else
+        :rows="displayedRows"
         :ctx="ctx"
-        :company="companyId"
-        in-dialog
+        :inspect="inspect"
+        :can-resend-allowed="access.resend"
+        :can-delete-accounts="canDeleteAccounts"
+        :actor="actor"
+        :permissions="permissions"
+        :selected="selected"
+        :selected-ids="selectedIds"
+        :selectable="!access.feedback || (accounts && canManage)"
+        :editing="editing"
+        :sending="sending"
+        :blocked="blocked"
+        :activation-errors="activationErrors"
+        :status="status"
+        @toggle="selected = $event"
+        @toggle-select="toggleSelect"
+        @activate="activate"
+        @resend="resend"
+        @refresh="refresh"
+        @toggle-edit="editing = $event"
+        @edit-profile="openQuickEditProfile"
+        @delete-account="((deleteQueue = []), (deletingAccount = $event))"
         @busy="roleBusy = $event"
         @saved="(msg, tone) => onSavedNotice(msg, tone)"
-        @close="editing = ''"
       />
-    </Dialog>
-    <Dialog
-      v-if="bulkRoleOpen"
-      :open="bulkRoleOpen"
-      title="Rollen für ausgewählte Konten anpassen"
-      :description="`${selectedIds.length} ausgewählte Konten (eigenes Konto ausgenommen).`"
-      @update:open="!$event && !bulkBusy && (bulkRoleOpen = false)"
-    >
-      <AsyncState v-if="bulkRoleLoading" state="loading" />
-      <form v-else id="bulk-role-form" class="grid gap-3 text-sm" @submit.prevent="confirmBulkRole">
-        <label class="grid gap-1 font-medium">
-          Rolle
-          <Select v-model="bulkRoleSelected" required :disabled="bulkBusy">
-            <option value="">Bitte auswählen</option>
-            <option v-for="role in bulkRoleOptions" :key="role" :value="role">
-              {{ roleNames[role] ?? role }}
-            </option>
-          </Select>
-        </label>
-        <label class="grid gap-1 font-medium">
-          Modus
-          <Select v-model="bulkRoleMode" :disabled="bulkBusy">
-            <option value="add">Rolle hinzufügen</option>
-            <option value="replace">Vorhandene Rollen ersetzen</option>
-            <option value="remove">Einzelne Rolle entfernen</option>
-          </Select>
-        </label>
-        <label
-          v-if="bulkRoleSelected === 'client' && bulkRoleMode !== 'remove'"
-          class="grid gap-1 font-medium"
-        >
-          Unternehmen (für neue Kundenkonten)
-          <Select v-model="bulkRoleOrg" required :disabled="bulkBusy">
-            <option value="">Bitte auswählen</option>
-            <option v-for="company in bulkRoleCompanies" :key="company.id" :value="company.id">
-              {{ company.name }}
-            </option>
-          </Select>
-        </label>
-        <Alert v-if="bulkRoleError" tone="destructive">{{ bulkRoleError }}</Alert>
-      </form>
-      <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="bulkBusy" @click="bulkRoleOpen = false">
-            Abbrechen
-          </Button>
-          <Button
-            type="submit"
-            form="bulk-role-form"
-            shape="pill"
-            :disabled="bulkBusy || bulkRoleLoading || !bulkRoleSelected"
+      <PeoplePagination
+        v-if="showPagination"
+        :offset="offset"
+        :row-count="displayedRows.length"
+        :total="total"
+        :account-limit="accountLimit"
+        :disabled="blocked"
+        @page="page"
+      />
+      <Dialog
+        v-if="accounts && ctx && editing === 'invite'"
+        :open="true"
+        title="Konto einladen oder anlegen"
+        description="Einladungslink per E-Mail senden oder Konto direkt erstellen und Zugangsmail verschicken."
+        class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+        @update:open="!$event && !roleBusy && (editing = '')"
+      >
+        <PeopleRoles
+          :ctx="ctx"
+          :company="companyId"
+          in-dialog
+          @busy="roleBusy = $event"
+          @saved="(msg, tone) => onSavedNotice(msg, tone)"
+          @close="editing = ''"
+        />
+      </Dialog>
+      <Dialog
+        v-if="bulkRoleOpen"
+        :open="bulkRoleOpen"
+        title="Rollen für ausgewählte Konten anpassen"
+        :description="`${selectedIds.length} ausgewählte Konten (eigenes Konto ausgenommen).`"
+        @update:open="!$event && !bulkBusy && (bulkRoleOpen = false)"
+      >
+        <AsyncState v-if="bulkRoleLoading" state="loading" />
+        <form v-else id="bulk-role-form" class="grid gap-3 text-sm" @submit.prevent="confirmBulkRole">
+          <label class="grid gap-1 font-medium">
+            Rolle
+            <Select v-model="bulkRoleSelected" required :disabled="bulkBusy">
+              <option value="">Bitte auswählen</option>
+              <option v-for="role in bulkRoleOptions" :key="role" :value="role">
+                {{ roleNames[role] ?? role }}
+              </option>
+            </Select>
+          </label>
+          <label class="grid gap-1 font-medium">
+            Modus
+            <Select v-model="bulkRoleMode" :disabled="bulkBusy">
+              <option value="add">Rolle hinzufügen</option>
+              <option value="replace">Vorhandene Rollen ersetzen</option>
+              <option value="remove">Einzelne Rolle entfernen</option>
+            </Select>
+          </label>
+          <label
+            v-if="bulkRoleSelected === 'client' && bulkRoleMode !== 'remove'"
+            class="grid gap-1 font-medium"
           >
-            Rollen anwenden
-          </Button>
-        </div>
-      </template>
-    </Dialog>
-    <Dialog
-      v-if="confirmBulkAction"
-      :open="!!confirmBulkAction"
-      :title="
-        confirmBulkAction === 'activate' ? 'Ausgewählte Konten aktivieren' : 'Ausgewählte Konten deaktivieren'
-      "
-      :description="`${selectedIds.length} ausgewählte Konten (eigenes Konto ausgenommen).`"
-      @update:open="!$event && !bulkBusy && (confirmBulkAction = null)"
-    >
-      <p class="text-sm text-muted-foreground">
-        {{
+            Unternehmen (für neue Kundenkonten)
+            <Select v-model="bulkRoleOrg" required :disabled="bulkBusy">
+              <option value="">Bitte auswählen</option>
+              <option v-for="company in bulkRoleCompanies" :key="company.id" :value="company.id">
+                {{ company.name }}
+              </option>
+            </Select>
+          </label>
+          <Alert v-if="bulkRoleError" tone="destructive">{{ bulkRoleError }}</Alert>
+        </form>
+        <template #footer>
+          <div class="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" shape="pill" :disabled="bulkBusy" @click="bulkRoleOpen = false">
+              Abbrechen
+            </Button>
+            <Button
+              type="submit"
+              form="bulk-role-form"
+              shape="pill"
+              :disabled="bulkBusy || bulkRoleLoading || !bulkRoleSelected"
+            >
+              Rollen anwenden
+            </Button>
+          </div>
+        </template>
+      </Dialog>
+      <ConfirmDialog
+        :open="!!confirmBulkAction"
+        :title="
           confirmBulkAction === 'activate'
-            ? 'Der Portalzugang wird für die ausgewählten gesperrten Konten wieder freigegeben.'
-            : 'Der Portalzugang wird für die ausgewählten aktiven Konten gesperrt.'
-        }}
-      </p>
-      <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="bulkBusy" @click="confirmBulkAction = null">
-            Abbrechen
-          </Button>
-          <Button
-            :variant="confirmBulkAction === 'activate' ? 'default' : 'destructive'"
-            shape="pill"
-            :disabled="bulkBusy"
-            @click="executeBulkActivation"
-          >
-            {{ confirmBulkAction === 'activate' ? 'Aktivieren bestätigen' : 'Deaktivieren bestätigen' }}
-          </Button>
-        </div>
-      </template>
-    </Dialog>
-    <PermanentDeletionDialog
-      v-if="ctx && activeDeleteTarget"
-      :key="activeDeleteTarget.id"
-      :open="!!activeDeleteTarget"
-      :ctx="ctx"
-      kind="account"
-      :target-id="activeDeleteTarget.id"
-      :target-label="
-        deleteQueue.length > 1
-          ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.display_name || activeDeleteTarget.id}`
-          : activeDeleteTarget.display_name || activeDeleteTarget.id
-      "
-      :can-skip="deleteQueue.length > 0"
-      @update:open="onDeleteDialogOpen"
-      @skip="skipDeleteQueue"
-      @deleted="onDialogDeleted"
-    />
-    <Dialog
-      v-if="ctx && quickEditPerson"
-      :open="true"
-      title="Kontoprofil bearbeiten"
-      description="Profilangaben, Kontaktdaten, Kurzprofil, Sprachen und Zeitzone dieses Kontos anpassen."
-      class="max-h-[92dvh] w-[min(42rem,calc(100%-2rem))]"
-      @update:open="!$event && !quickEditBusy && (quickEditPerson = undefined)"
-    >
-      <PeopleManaged
+            ? 'Ausgewählte Konten aktivieren'
+            : 'Ausgewählte Konten deaktivieren'
+        "
+        :description="`${selectedIds.length} ausgewählte Konten (eigenes Konto ausgenommen).`"
+        :variant="confirmBulkAction === 'activate' ? 'default' : 'destructive'"
+        :confirm-label="
+          confirmBulkAction === 'activate' ? 'Aktivieren bestätigen' : 'Deaktivieren bestätigen'
+        "
+        :busy="bulkBusy"
+        @update:open="!$event && !bulkBusy && (confirmBulkAction = null)"
+        @confirm="executeBulkActivation"
+      >
+        <p class="text-sm text-muted-foreground">
+          {{
+            confirmBulkAction === 'activate'
+              ? 'Der Portalzugang wird für die ausgewählten gesperrten Konten wieder freigegeben.'
+              : 'Der Portalzugang wird für die ausgewählten aktiven Konten gesperrt.'
+          }}
+        </p>
+      </ConfirmDialog>
+      <PermanentDeletionDialog
+        v-if="ctx && activeDeleteTarget"
+        :key="activeDeleteTarget.id"
+        :open="!!activeDeleteTarget"
         :ctx="ctx"
-        :person="quickEditPerson"
-        in-dialog
-        @busy="quickEditBusy = $event"
-        @saved="onQuickEditSaved"
-        @cancel="quickEditPerson = undefined"
+        kind="account"
+        :target-id="activeDeleteTarget.id"
+        :target-label="
+          deleteQueue.length > 1
+            ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.display_name || activeDeleteTarget.id}`
+            : activeDeleteTarget.display_name || activeDeleteTarget.id
+        "
+        :can-skip="deleteQueue.length > 0"
+        @update:open="onDeleteDialogOpen"
+        @skip="skipDeleteQueue"
+        @deleted="onDialogDeleted"
       />
-    </Dialog>
-  </Card>
+      <Dialog
+        v-if="ctx && quickEditPerson"
+        :open="true"
+        title="Kontoprofil bearbeiten"
+        description="Profilangaben, Kontaktdaten, Kurzprofil, Sprachen und Zeitzone dieses Kontos anpassen."
+        class="max-h-[92dvh] w-[min(42rem,calc(100%-2rem))]"
+        @update:open="!$event && !quickEditBusy && (quickEditPerson = undefined)"
+      >
+        <PeopleManaged
+          :ctx="ctx"
+          :person="quickEditPerson"
+          in-dialog
+          @busy="quickEditBusy = $event"
+          @saved="onQuickEditSaved"
+          @cancel="quickEditPerson = undefined"
+        />
+      </Dialog>
+    </Card>
+    <BulkSelectionBar
+      v-if="(!access.feedback || (accounts && canManage)) && !loading && !failure && sortedRows.length"
+      :count="selectedIds.length"
+      :total="selectableCount"
+      :busy="blocked"
+      always-show
+      @select-all="selectAllVisible"
+      @clear="clearSelection"
+    >
+      <template #actions>
+        <template v-if="selectedIds.length">
+          <Button
+            v-if="selectedEmails.length"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="blocked"
+            @click="copyBulk('emails')"
+          >
+            <Check v-if="copiedBulk === 'emails'" class="size-3.5" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+            {{ copiedBulk === 'emails' ? 'Kopiert' : 'E-Mails kopieren' }}
+          </Button>
+          <Button variant="outline" size="sm" shape="pill" :disabled="blocked" @click="copyBulk('ids')">
+            <Check v-if="copiedBulk === 'ids'" class="size-3.5" aria-hidden="true" />
+            <Copy v-else class="size-3.5" aria-hidden="true" />
+            {{ copiedBulk === 'ids' ? 'Kopiert' : 'IDs kopieren' }}
+          </Button>
+          <template v-if="accounts && canManage">
+            <Button
+              variant="outline"
+              size="sm"
+              shape="pill"
+              :disabled="blocked"
+              @click="confirmBulkAction = 'activate'"
+            >
+              Ausgewählte aktivieren
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              shape="pill"
+              :disabled="blocked"
+              @click="confirmBulkAction = 'deactivate'"
+            >
+              Ausgewählte deaktivieren
+            </Button>
+            <Button
+              v-if="ctx && canEditRoles(ctx)"
+              variant="outline"
+              size="sm"
+              shape="pill"
+              :disabled="blocked"
+              @click="openBulkRoleDialog"
+            >
+              Rolle zuweisen
+            </Button>
+            <Button
+              v-if="access.resend"
+              variant="tinted"
+              size="sm"
+              shape="pill"
+              :disabled="blocked"
+              @click="bulkResendSetup"
+            >
+              Bestätigungsmail erneut senden
+            </Button>
+            <Button
+              v-if="canDeleteAccounts"
+              variant="destructive"
+              size="sm"
+              shape="pill"
+              :disabled="blocked"
+              @click="startBulkDelete"
+            >
+              Endgültig löschen ({{ selectedIds.length }})
+            </Button>
+          </template>
+        </template>
+      </template>
+    </BulkSelectionBar>
+  </div>
 </template>

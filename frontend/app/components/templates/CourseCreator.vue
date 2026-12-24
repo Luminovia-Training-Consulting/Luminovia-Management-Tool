@@ -24,7 +24,9 @@ const client = usePortal()
 const { session, permissions } = usePortalAuth()
 const key = computed(() => z.uuid().safeParse(route.query.creator).data)
 const library = ref(false)
-const open = computed(() => library.value || route.query.creator !== undefined)
+const open = computed(
+  () => library.value || route.query.creator !== undefined || route.query.startCreator === '1',
+)
 const entries = shallowRef<Draft[]>([])
 const stage = ref<'ready' | 'loading' | 'unavailable' | 'denied'>('loading')
 const error = ref('')
@@ -56,7 +58,10 @@ watch(
     stage.value = 'loading'
     entries.value = []
     if (!open.value) return
-    if (route.query.creator === 'new') {
+    if (
+      route.query.creator === 'new' ||
+      (route.query.startCreator === '1' && route.query.creator === undefined)
+    ) {
       void router.replace({ query: { ...route.query, creator: crypto.randomUUID(), startCreator: '1' } })
       return
     }

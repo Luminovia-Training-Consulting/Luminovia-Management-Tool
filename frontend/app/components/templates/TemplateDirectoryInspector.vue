@@ -137,6 +137,8 @@ function planned(ids: string[]) {
         @edit="editor = 'edit'"
         @duplicate="$emit('duplicate', $event)"
         @plan="editor = $event"
+        @export-json="(row) => void router.push({ path: '/courses/exchange', query: { template: row.id } })"
+        @open-courses="(row) => void router.push({ path: '/courses', query: { template: row.id } })"
         @confirm="$emit('confirm')"
         @cancel-review="$emit('cancelReview')"
         @preview="$emit('preview', $event)"

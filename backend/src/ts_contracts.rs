@@ -9,11 +9,12 @@ use crate::invoice_repository::{
     academy, academy_profile, accounting, analytics, archives, assessments, assistance, attendance,
     branding, catalogue, chat_history, chat_write, claims, comments, commission, control,
     course_series, coursework, deletion_review, discussions, earnings, edge_users, editor, exams,
-    exchange, file_worker, files_admin, forum, framework, grading, import_orders, integrations,
-    jobs, learning, learning_files, lti, mail_settings, materials, messaging, organisations,
-    oversight, packages, participants, people, plan, planner_blocks, portal, preferences, pricing,
-    profiles, progress, readiness, records, search, settlement, staff, staff_api, submission,
-    targets, topics, training, wiki, work, workflow, workspace,
+    exchange, file_worker, files_admin, forum, framework, grading, handover, import_orders,
+    integrations, jobs, learning, learning_files, lti, mail_settings, materials, messaging,
+    organisations, oversight, packages, participants, people, plan, planner_blocks, portal,
+    preferences, pricing, profiles, progress, readiness, records, search, settlement, staff,
+    staff_accounts, staff_api, submission, targets, topics, training, wiki, work, workflow,
+    workspace,
 };
 use crate::invoice_snapshot;
 use crate::platform_split;
@@ -141,6 +142,7 @@ fn modules(cfg: &Config) -> Result<Vec<ModuleSpec>, String> {
                 DeclEntry::of::<assistance::bulletins::Key>(cfg)?,
                 DeclEntry::of::<assistance::publish::Draft>(cfg)?,
                 DeclEntry::of::<assistance::publish::Input>(cfg)?,
+                DeclEntry::of::<staff_api::Tickets>(cfg)?,
             ],
         },
         ModuleSpec {
@@ -247,6 +249,14 @@ fn modules(cfg: &Config) -> Result<Vec<ModuleSpec>, String> {
                 DeclEntry::of::<materials::curriculum::Change>(cfg)?,
                 DeclEntry::of::<progress::status::Key>(cfg)?,
                 DeclEntry::of::<comments::teaching::Exam>(cfg)?,
+                DeclEntry::of::<catalogue::requests::Key>(cfg)?,
+                DeclEntry::of::<catalogue::requests::Page>(cfg)?,
+                DeclEntry::of::<catalogue::requests::Document>(cfg)?,
+                DeclEntry::of::<catalogue::requests::Brief>(cfg)?,
+                DeclEntry::of::<catalogue::requests::Edit>(cfg)?,
+                DeclEntry::of::<catalogue::requests::Publish>(cfg)?,
+                DeclEntry::of::<catalogue::requests::entry::Full>(cfg)?,
+                DeclEntry::of::<packages::wiki::Reference>(cfg)?,
             ],
         },
         ModuleSpec {
@@ -346,6 +356,10 @@ fn modules(cfg: &Config) -> Result<Vec<ModuleSpec>, String> {
                 DeclEntry::of::<jobs::release::handover::Command>(cfg)?,
                 DeclEntry::of::<jobs::briefing::Save>(cfg)?,
                 DeclEntry::of::<jobs::dispatch::Save>(cfg)?,
+                DeclEntry::of::<jobs::creation::Capacity>(cfg)?,
+                DeclEntry::of::<jobs::creation::Linked>(cfg)?,
+                DeclEntry::of::<jobs::creation::Preset>(cfg)?,
+                DeclEntry::of::<jobs::changes::company::Proposal>(cfg)?,
             ],
         },
         ModuleSpec {
@@ -432,6 +446,13 @@ fn modules(cfg: &Config) -> Result<Vec<ModuleSpec>, String> {
                 DeclEntry::of::<framework::feedback::Profile>(cfg)?,
                 DeclEntry::of::<framework::reviews::Submit>(cfg)?,
                 DeclEntry::of::<framework::reviews::Delete>(cfg)?,
+                DeclEntry::of::<handover::Document>(cfg)?,
+                DeclEntry::of::<handover::Company>(cfg)?,
+                DeclEntry::of::<staff_api::History>(cfg)?,
+                DeclEntry::of::<framework::spending::Filter>(cfg)?,
+                DeclEntry::of::<claims::ledger::Company>(cfg)?,
+                DeclEntry::of::<claims::ledger::Page>(cfg)?,
+                DeclEntry::of::<claims::intake::Submit>(cfg)?,
             ],
         },
         ModuleSpec {
@@ -507,6 +528,9 @@ fn modules(cfg: &Config) -> Result<Vec<ModuleSpec>, String> {
                 DeclEntry::of::<catalogue::tokens::Revoke>(cfg)?,
                 DeclEntry::of::<people::Person>(cfg)?,
                 DeclEntry::of::<people::Save>(cfg)?,
+                DeclEntry::of::<profiles::welcome::Save>(cfg)?,
+                DeclEntry::of::<staff_accounts::change::Roles>(cfg)?,
+                DeclEntry::of::<staff_accounts::change::Company>(cfg)?,
             ],
         },
         ModuleSpec {
@@ -675,6 +699,12 @@ fn modules(cfg: &Config) -> Result<Vec<ModuleSpec>, String> {
                 DeclEntry::of::<archives::saved::Delete>(cfg)?,
                 DeclEntry::of::<archives::saved::Read>(cfg)?,
                 DeclEntry::of::<archives::import::Upload>(cfg)?,
+                DeclEntry::of::<wiki::read::List>(cfg)?,
+                DeclEntry::of::<wiki::read::Links>(cfg)?,
+                DeclEntry::of::<wiki::read::Templates>(cfg)?,
+                DeclEntry::of::<wiki::read::Choices>(cfg)?,
+                DeclEntry::of::<wiki::write::Save>(cfg)?,
+                DeclEntry::of::<wiki::write::Attach>(cfg)?,
             ],
         },
     ])
@@ -1627,6 +1657,75 @@ pub const RPC_MAP: &[(&str, &str)] = &[
     ("save_work_task", "SaveWorkTaskInput"),
     ("work_task_detail", "WorkflowTaskIdInput"),
     ("work_task_history", "WorkflowTaskIdInput"),
+    (
+        "assignment_changes_for_view",
+        "AssignmentChangesForViewInput",
+    ),
+    ("cancel_client_request", "ClientRequestKeyInput"),
+    ("client_request_brief", "ClientRequestKeyInput"),
+    ("client_request_history", "ClientRequestHistoryInput"),
+    ("client_requests", "ClientRequestsInput"),
+    ("client_spend_summary", "OrganisationsEmptyInput"),
+    ("commission_report", "CommissionReportSnapshotInput"),
+    (
+        "company_invoice_intake_candidates",
+        "CompanyInvoiceIntakeCandidatesInput",
+    ),
+    (
+        "company_invoice_intake_candidates_page",
+        "CompanyInvoiceIntakeCandidatesPageInput",
+    ),
+    ("company_jobs_for_deletion", "PortalEmptyInput"),
+    (
+        "company_monthly_accepted_spending",
+        "CompanyMonthlyAcceptedSpendingInput",
+    ),
+    ("create_capacity_job", "CreateCapacityJobInput"),
+    (
+        "create_client_request_with_brief",
+        "CreateClientRequestWithBriefInput",
+    ),
+    ("create_course_run_job", "CreateCourseRunJobInput"),
+    (
+        "create_training_offer_from_preset",
+        "CreateTrainingOfferFromPresetInput",
+    ),
+    ("get_welcome_progress", "PortalEmptyInput"),
+    ("manage_wiki_attachment", "ManageWikiAttachmentInput"),
+    (
+        "manage_wiki_course_template",
+        "ManageWikiCourseTemplateInput",
+    ),
+    (
+        "organisation_contract_download",
+        "OrganisationContractDownloadInput",
+    ),
+    ("publish_client_request", "PublishClientRequestInput"),
+    ("save_client_request_brief", "SaveClientRequestBriefInput"),
+    ("save_welcome_progress", "SaveWelcomeProgressInput"),
+    ("save_wiki_page", "SaveWikiPageInput"),
+    ("set_account_roles", "SetAccountRolesInput"),
+    (
+        "set_account_roles_with_organisation",
+        "SetAccountRolesWithOrganisationInput",
+    ),
+    (
+        "submit_company_assignment_change",
+        "SubmitCompanyAssignmentChangeInput",
+    ),
+    (
+        "submit_company_invoice_intake",
+        "SubmitCompanyInvoiceIntakeInput",
+    ),
+    ("support_tickets", "SupportTicketsInput"),
+    ("wiki_attachments", "WikiAttachmentsInput"),
+    (
+        "wiki_course_template_choices",
+        "WikiCourseTemplateChoicesInput",
+    ),
+    ("wiki_course_templates", "WikiCourseTemplatesInput"),
+    ("wiki_page_history", "WikiPageInput"),
+    ("wiki_pages_list", "WikiPagesListInput"),
 ];
 
 pub fn render_all() -> Result<BTreeMap<String, String>, String> {
@@ -2251,6 +2350,31 @@ mod tests {
                 );
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn every_native_rpc_catalogue_entry_is_in_rpc_map() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .ok_or_else(|| "missing repository root".to_owned())?;
+        let catalogue = fs::read_to_string(root.join("backend/data/native-rpc.generated.json"))
+            .map_err(|err| format!("failed to read native-rpc.generated.json: {err}"))?;
+        let json: serde_json::Value = serde_json::from_str(&catalogue)
+            .map_err(|err| format!("failed to parse native-rpc.generated.json: {err}"))?;
+        let routes = json
+            .as_object()
+            .ok_or_else(|| "native-rpc.generated.json must be a JSON object".to_owned())?;
+        let mapped: BTreeSet<&str> = RPC_MAP.iter().map(|&(name, _)| name).collect();
+        let missing: Vec<&str> = routes
+            .keys()
+            .map(String::as_str)
+            .filter(|name| !mapped.contains(name))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "native-rpc.generated.json routes missing from ts_contracts::RPC_MAP: {missing:?}"
+        );
         Ok(())
     }
 }

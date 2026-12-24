@@ -108,15 +108,20 @@ async fn scoped(db: &mut PgConnection, a: &Actor, kind: &str, id: &str) -> Resul
                 return Ok(None);
             };
             if kind == "chat_room" {
+                let admin_topic = !owner && room_kind == "topic" && a.admin;
                 if !owner
+                    && !admin_topic
                     && !(matches!(room_kind.as_str(), "participant_course" | "lecturer_course")
                         && a.has("courses.manage"))
                 {
                     return Ok(None);
                 }
-                Ok(Some(
-                    json!({"room_id":room,"room_kind":room_kind,"requires_owner":owner,"permission":(!owner).then_some("courses.manage")}),
-                ))
+                let permission = (!owner && !admin_topic).then_some("courses.manage");
+                let mut ctx = json!({"room_id":room,"room_kind":room_kind,"requires_owner":owner,"permission":permission});
+                if admin_topic {
+                    ctx["requires_admin"] = json!(true);
+                }
+                Ok(Some(ctx))
             } else {
                 if !author && (room_kind == "dm" || !(owner || a.has("chat.moderate"))) {
                     return Ok(None);
@@ -169,6 +174,9 @@ pub(super) async fn replay(
             // A removed room no longer has members. A removed message still
             // requires visibility of its original room and any moderation role.
             if kind == "chat_room" {
+                if ctx["requires_admin"] == true && !a.admin {
+                    return Err(DENIED);
+                }
                 let include_management = match ctx["room_kind"].as_str() {
                     Some("general") => false,
                     Some("topic" | "lecturer_course") => true,

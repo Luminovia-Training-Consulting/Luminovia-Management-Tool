@@ -1,5 +1,6 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { scopedRpc as rpc } from './scoped-rpc'
+import { scopedReadRpc as readRpc, scopedRpc as rpc } from './scoped-rpc'
+import { withReadRetry } from './read-retry'
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
 import { peopleAccess, readAccounts, type Person } from './people-directory'
@@ -48,7 +49,7 @@ export type CompanyLecturers = z.infer<typeof directory>
 export type CompanyFeedback = z.infer<typeof feedback>
 
 export async function personDetails(ctx: PeopleContext, user: string) {
-  const result = summary.parse(await rpc(ctx, 'person_profile', { p_user_id: id.parse(user) }))
+  const result = summary.parse(await readRpc(ctx, 'person_profile', { p_user_id: id.parse(user) }))
   if (result.id !== user) throw new Error('person_mismatch')
   return result
 }
@@ -63,7 +64,11 @@ function cursor(items: { id: string }[], next: string | null, after: string | nu
 export async function companyLecturers(ctx: PeopleContext, search: string, after: string | null) {
   companyOnly(ctx)
   const page = directory.parse(
-    await rpc(ctx, 'company_lecturer_feedback', { p_user_id: null, p_search: search.trim(), p_after: after }),
+    await readRpc(ctx, 'company_lecturer_feedback', {
+      p_user_id: null,
+      p_search: search.trim(),
+      p_after: after,
+    }),
   )
   // Rust selects by ID, then sorts the visible page by display name.
   cursor(page.lecturers, page.next, after)
@@ -72,7 +77,11 @@ export async function companyLecturers(ctx: PeopleContext, search: string, after
 export async function companyFeedback(ctx: PeopleContext, user: string, after: string | null) {
   companyOnly(ctx)
   const page = feedback.parse(
-    await rpc(ctx, 'company_lecturer_feedback', { p_user_id: id.parse(user), p_search: '', p_after: after }),
+    await readRpc(ctx, 'company_lecturer_feedback', {
+      p_user_id: id.parse(user),
+      p_search: '',
+      p_after: after,
+    }),
   )
   if (page.lecturer.id !== user) throw new Error('person_mismatch')
   cursor(page.reviews, page.next, after)
@@ -109,10 +118,7 @@ export async function changeActivation(ctx: PeopleContext, row: Person) {
     !current?.account ||
     current.id !== row.id ||
     !activationAllowed(ctx, current) ||
-    reviewed.active !== current.account.active ||
-    current.display_name !== row.display_name ||
-    current.account.roles.length !== reviewed.roles.length ||
-    current.account.roles.some((role) => !reviewed.roles.includes(role))
+    reviewed.active !== current.account.active
   )
     throw new Error('changed')
   await rpc(ctx, 'set_user_active', { p_user_id: row.id, p_active: !reviewed.active })
@@ -136,15 +142,25 @@ export async function delegatedTarget(ctx: PeopleContext, row: Person) {
   const { client, session, signal } = ctx
   await assertCurrent(client, session)
   signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc('commercial_people', {})
-    .select('id')
-    .eq('id', id.parse(row.id))
-    .limit(1)
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
+  const data = await withReadRetry(
+    async () => {
+      const { data, error, status } = await client
+        .rpc('commercial_people', {})
+        .select('id')
+        .eq('id', id.parse(row.id))
+        .limit(1)
+        .setHeader('Authorization', 'Bearer ' + session.access_token)
+        .abortSignal(signal)
+      signal.throwIfAborted()
+      if (error) {
+        throw typeof error === 'object' && error !== null && status !== undefined
+          ? Object.assign(error, { status })
+          : error
+      }
+      return data
+    },
+    { signal },
+  )
   const [target] = z.array(z.object({ id })).max(1).parse(data)
   return target?.id === row.id
 }
@@ -175,7 +191,7 @@ export async function changeManagedTopic(ctx: PeopleContext, row: Person, topic:
 export async function managedReview(ctx: PeopleContext, row: Person, topic: string) {
   if (!evidenceAllowed(ctx, row)) throw new Error('denied')
   const review = reviewSchema.parse(
-    await rpc(ctx, 'qualification_review', { p_user_id: id.parse(row.id), p_topic_id: id.parse(topic) }),
+    await readRpc(ctx, 'qualification_review', { p_user_id: id.parse(row.id), p_topic_id: id.parse(topic) }),
   )
   if (review.user_id !== row.id || review.topic_id !== topic) throw new Error('person_mismatch')
   return review

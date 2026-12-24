@@ -66,7 +66,7 @@ it('uses only the granted evidence ID and refuses mismatched bytes without a gen
   })
   expect(rpc).not.toHaveBeenCalled()
 })
-it('rechecks the actor, active status, roles and exact account before activation changes', async () => {
+it('rechecks the actor, active status and exact account before activation changes', async () => {
   const { ctx, rpc } = setup(null)
   const person = { ...row, account: { ...account, can_change_active: true } }
   const invoke = vi.fn()
@@ -74,19 +74,21 @@ it('rechecks the actor, active status, roles and exact account before activation
   expect(activationAllowed(ctx, person)).toBe(true)
   expect(activationAllowed(ctx, { ...person, id: actor })).toBe(false)
   expect(activationAllowed({ ...ctx, roles: ['lecturer'] }, person)).toBe(false)
-  for (const change of [
-    { active: false },
-    { can_change_active: false },
-    { roles: ['admin'] },
-    { display_name: 'Andere Person' },
-  ]) {
+  for (const change of [{ active: false }, { can_change_active: false }]) {
     invoke.mockResolvedValueOnce({
       data: { items: [{ ...person.account, ...change }], total: 1, limit: 25, offset: 0 },
     })
     await expect(changeActivation(ctx, person)).rejects.toThrow('changed')
   }
   expect(rpc).not.toHaveBeenCalled()
-  invoke.mockResolvedValueOnce({ data: { items: [person.account], total: 1, limit: 25, offset: 0 } })
+  invoke.mockResolvedValueOnce({
+    data: {
+      items: [{ ...person.account, display_name: 'Neuer Name', roles: ['lecturer', 'participant'] }],
+      total: 1,
+      limit: 25,
+      offset: 0,
+    },
+  })
   await changeActivation(ctx, person)
   expect(rpc).toHaveBeenCalledExactlyOnceWith('set_user_active', { p_user_id: id, p_active: false })
 })

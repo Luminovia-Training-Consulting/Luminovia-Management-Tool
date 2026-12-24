@@ -26,6 +26,7 @@ const FinancePersonalScenario = defineAsyncComponent(
 const FinanceRevenueReport = defineAsyncComponent(
   () => import('~/components/organisms/FinanceRevenueReport.vue'),
 )
+import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { assertCurrent } from '~/lib/portal-setup'
@@ -35,6 +36,7 @@ import { financeError, type FinanceError } from '~/lib/finance'
 import { fetchReport, reportOrganisations, reportUntil } from '~/lib/finance-reports'
 import type { FinanceRequest, FinanceScope } from '~/lib/finance-routes'
 import type { AnalyticsCurrency } from '~/lib/finance-report-schema'
+import { scopedCacheKey, swrRead } from '~/lib/query-cache'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Card from '~/components/ui/Card.vue'
@@ -47,6 +49,7 @@ const props = defineProps<{
   permissions: readonly string[]
 }>()
 
+const { capabilities } = useInstallation()
 const year = new Date().getFullYear()
 const filter = reactive({
   from: year + '-01-01',
@@ -77,28 +80,22 @@ const { session } = usePortalAuth()
 const controller = new AbortController()
 onScopeDispose(() => controller.abort())
 const downloadFailed = ref(false)
-const accessCache = new WeakMap<FinanceRequest, Map<string, { value: unknown; expiresAt: number }>>()
 const ACCESS_TTL_MS = 60_000
+const REPORT_TTL_MS = 60_000
 
 async function getCachedAccess(
   request: FinanceRequest,
   key: 'analytics_access' | 'learning_analytics_access',
 ) {
-  const now = Date.now()
-  let map = accessCache.get(request)
-  if (!map) {
-    map = new Map()
-    accessCache.set(request, map)
-  }
-  const cached = map.get(key)
-  if (cached && cached.expiresAt > now) {
-    return cached.value
-  }
-  const value = await request(key)
-  if (!controller.signal.aborted) {
-    map.set(key, { value, expiresAt: Date.now() + ACCESS_TTL_MS })
-  }
-  return value
+  const userId = session.value?.user.id
+  if (!userId) return request(key)
+  return swrRead(
+    scopedCacheKey(userId, `finance:${key}:${props.scope}`),
+    ACCESS_TTL_MS,
+    () => request(key),
+    undefined,
+    controller.signal,
+  )
 }
 
 function applyPreset(preset: AnalyticsPreset) {
@@ -134,17 +131,32 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
       failure.value = 'denied'
       return
     }
-    const nextReport = await fetchReport(
-      props.request,
-      props.scope,
-      props.learning,
-      orgs.value.map((o) => o.id),
-      filter,
-      next,
-    )
+    const filterSnapshot = { ...filter }
+    const orgIds = orgs.value.map((o) => o.id)
+    const userId = session.value?.user.id
+    const reportLoader = () =>
+      fetchReport(props.request, props.scope, props.learning, orgIds, filterSnapshot, next)
+    const nextReport =
+      !format && userId
+        ? await swrRead(
+            scopedCacheKey(
+              userId,
+              `finance:report:${props.scope}:${props.learning}:${JSON.stringify(filterSnapshot)}:${next}`,
+            ),
+            REPORT_TTL_MS,
+            reportLoader,
+            (fresh) => {
+              if (controller.signal.aborted) return
+              if (active.value === JSON.stringify(filterSnapshot) && page.value === next) {
+                report.value = fresh
+              }
+            },
+            controller.signal,
+          )
+        : await reportLoader()
     if (controller.signal.aborted) return
     report.value = nextReport
-    active.value = JSON.stringify(filter)
+    active.value = JSON.stringify(filterSnapshot)
     page.value = next
     if (format) {
       try {
@@ -279,6 +291,7 @@ onMounted(() => load())
         v-if="report?.learning"
         :report="report.learning"
         :page="page"
+        :academy="Boolean(capabilities?.academy)"
         @page="load($event)"
       />
       <template v-else-if="report?.analytics">
@@ -311,7 +324,11 @@ onMounted(() => load())
     </template>
     <Card v-if="canViewCommission" accent="mint" class="space-y-4 rounded-2xl">
       <h3 class="font-display text-base font-semibold tracking-tight">Provisionen &amp; Umsatzübersicht</h3>
-      <FinanceRevenueReport :request="request" :organisation-id="filter.organisation" />
+      <FinanceRevenueReport
+        :request="request"
+        :organisation-id="filter.organisation"
+        :user-id="session?.user.id"
+      />
     </Card>
   </section>
 </template>

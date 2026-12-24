@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 const ExchangeReviewSection = defineAsyncComponent(
   () => import('~/components/organisms/ExchangeReviewSection.vue'),
 )
@@ -9,7 +9,7 @@ const ExchangePreviewDialog = defineAsyncComponent(
 )
 import { useCourseExchangeImport } from '~/composables/courses/useCourseExchangeImport'
 import type { ExchangeContext } from '~/lib/course-exchange'
-import type { Access } from '~/lib/exchange-review'
+import type { Access, ExchangeMeetingDraft } from '~/lib/exchange-review'
 
 const props = defineProps<{
   access: Access
@@ -30,7 +30,6 @@ const {
   bulkAssignee,
   bulkAudience,
   bulkRequiresContract,
-  bulkCompany,
   bulkFeedback,
   lecturerSearch,
   lecturerRosterOnly,
@@ -57,7 +56,6 @@ const {
   setRowRequiresContract,
   setRowMeetingLink,
   applyCompanyToAll,
-  applyCompanyToTargets,
   applyCopyToDuplicates,
   applyBulkAudience,
   applyBulkAssignee,
@@ -74,6 +72,34 @@ const {
   initialCompany: computed(() => props.initialCompany),
   makeContext: (signal) => props.makeContext(signal),
 })
+
+const localBulkFeedback = ref('')
+const effectiveBulkFeedback = computed(() => localBulkFeedback.value || bulkFeedback.value)
+
+function handleApplyBulkMeetingLink(draft: ExchangeMeetingDraft, targetKeys?: ReadonlySet<string>) {
+  if (locked.value) return
+  let applied = 0
+  for (const row of rows.value) {
+    if (targetKeys && targetKeys.size > 0 && !targetKeys.has(row.key)) continue
+    if (!enabledKeys.value.has(row.key) || outcomes.value[row.key]?.status === 'imported') continue
+    if (!row.needsMeeting) continue
+    setRowMeetingLink(row.key, draft)
+    applied++
+  }
+  localBulkFeedback.value =
+    applied === 0
+      ? 'Keine passenden Online-Kurse für den Meeting-Link gefunden.'
+      : draft.companyPlatform
+        ? `${applied} ${applied === 1 ? 'Kurs' : 'Kurse'} auf Firmenplattform gesetzt.`
+        : `Meeting-Link für ${applied} ${applied === 1 ? 'Kurs' : 'Kurse'} übernommen.`
+}
+
+function handleApplyBulkAssigneeAndAssign(targetKeys?: ReadonlySet<string>) {
+  if (locked.value || !bulkAssignee.value) return
+  localBulkFeedback.value = ''
+  applyBulkAssignee(targetKeys)
+  applyBulkAction('assign', targetKeys)
+}
 
 const globalCompanyName = computed(
   () => props.access.companies.find((item) => item.id === company.value)?.name ?? null,
@@ -101,7 +127,6 @@ const globalCompanyName = computed(
       v-model:bulk-action="bulkAction"
       v-model:bulk-audience="bulkAudience"
       v-model:bulk-requires-contract="bulkRequiresContract"
-      v-model:bulk-company="bulkCompany"
       v-model:lecturer-search="lecturerSearch"
       v-model:lecturer-roster-only="lecturerRosterOnly"
       :rows="rows"
@@ -122,27 +147,56 @@ const globalCompanyName = computed(
       :lecturers-loaded="lecturersLoaded"
       :lecturers-issue="lecturersIssue"
       :bulk-assignee="bulkAssignee"
-      :bulk-feedback="bulkFeedback"
+      :bulk-feedback="effectiveBulkFeedback"
       :show-commit="Boolean(entries.length && matches)"
       :committing="committing"
       :commit-count="commitCount"
       :complete="complete"
       :busy="!!busy"
       :has-plan="plan.length > 0"
-      @update-action="setAction"
+      @update-action="
+        (key, value) => {
+          localBulkFeedback = ''
+          setAction(key, value)
+        }
+      "
       @update-copy="setCopy"
       @update-company="setRowCompany"
       @update-assignee="setRowAssignee"
       @update-audience="setRowAudience"
       @update-requires-contract="setRowRequiresContract"
-      @update-meeting-link="setRowMeetingLink"
+      @update-meeting-link="
+        (key, value) => {
+          localBulkFeedback = ''
+          setRowMeetingLink(key, value)
+        }
+      "
       @update-bulk-assignee="(value) => (bulkAssignee = value)"
-      @apply-bulk-assignee="applyBulkAssignee"
-      @apply-bulk-action="(targetKeys) => applyBulkAction(bulkAction, targetKeys)"
-      @apply-bulk-company="(companyId, targetKeys) => applyCompanyToTargets(companyId, targetKeys)"
-      @apply-copy-duplicates="(flag, targetKeys) => applyCopyToDuplicates(flag, targetKeys)"
+      @apply-bulk-assignee="
+        (targetKeys) => {
+          localBulkFeedback = ''
+          applyBulkAssignee(targetKeys)
+        }
+      "
+      @apply-bulk-assignee-and-assign="handleApplyBulkAssigneeAndAssign"
+      @apply-bulk-meeting-link="handleApplyBulkMeetingLink"
+      @apply-bulk-action="
+        (targetKeys) => {
+          localBulkFeedback = ''
+          applyBulkAction(bulkAction, targetKeys)
+        }
+      "
+      @apply-copy-duplicates="
+        (flag, targetKeys) => {
+          localBulkFeedback = ''
+          applyCopyToDuplicates(flag, targetKeys)
+        }
+      "
       @apply-bulk-audience="
-        (audience, requiresContract, targetKeys) => applyBulkAudience(audience, requiresContract, targetKeys)
+        (audience, requiresContract, targetKeys) => {
+          localBulkFeedback = ''
+          applyBulkAudience(audience, requiresContract, targetKeys)
+        }
       "
       @search-lecturers="searchLecturers()"
       @preview="openPreview"

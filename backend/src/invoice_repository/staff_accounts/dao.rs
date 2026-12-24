@@ -38,17 +38,11 @@ pub(super) async fn directory(
     let predicate = filter(user, code, folded);
     let (s, a) = statement(
         Query::select()
-            .expr(Expr::Constant(1.into()))
+            .expr(Func::count(Expr::col(sea_query::Asterisk)).cast_as("bigint"))
             .from(("private", "staff_accounts_people"))
             .and_where(predicate.clone()),
     );
-    let mut rows = sqlx::query_with(s, a).fetch(&mut *db);
-    let mut total = 0_i64;
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        row?;
-        total += 1;
-    }
-    drop(rows);
+    let total: i64 = sqlx::query_scalar_with(s, a).fetch_one(&mut *db).await?;
     if i64::from(offset) >= total {
         return Ok((total, Vec::new()));
     }

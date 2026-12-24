@@ -3,6 +3,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { Check, Copy } from 'lucide-vue-next'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
@@ -10,13 +11,7 @@ import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { invoiceDate, money, type FinanceMode } from '~/lib/finance'
-import {
-  expenseActions,
-  expenseNames,
-  expenseStates,
-  type Expense,
-  type expenses,
-} from '~/lib/finance-expenses'
+import { expenseActions, expenseNames, type Expense, type expenses } from '~/lib/finance-expenses'
 import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
 
 export type BulkExpenseAction =
@@ -42,7 +37,6 @@ const emit = defineEmits<{
 }>()
 
 const search = ref('')
-const stateFilter = ref<'' | (typeof expenseStates)[number]>('')
 const selectedIds = shallowRef<string[]>([])
 const selectedSet = computed(() => new Set(selectedIds.value))
 const dialogOpen = ref(false)
@@ -79,7 +73,6 @@ function isBulkSelectable(row: Expense): boolean {
 const filteredItems = computed(() => {
   const term = search.value.trim().toLocaleLowerCase('de')
   return props.items.filter((row) => {
-    if (stateFilter.value && row.state !== stateFilter.value) return false
     if (!term) return true
     return [
       row.title,
@@ -192,7 +185,7 @@ function confirmDialog() {
     {{ money(total.approved, total.currency) }} · Erstattet {{ money(total.paid, total.currency) }} · Offen
     {{ money(total.outstanding, total.currency) }}
   </p>
-  <div v-if="items.length" class="flex flex-wrap items-center gap-2">
+  <div v-if="items.length" class="flex flex-wrap items-center gap-3">
     <SearchField
       v-model="search"
       label="Auslagen filtern"
@@ -200,76 +193,60 @@ function confirmDialog() {
       maxlength="120"
       class="min-w-44 flex-1 basis-52"
     />
-    <div class="flex flex-wrap gap-1.5" role="group" aria-label="Statusfilter">
-      <Button
-        type="button"
-        size="sm"
-        shape="pill"
-        :variant="stateFilter === '' ? 'default' : 'outline'"
-        @click="stateFilter = ''"
-      >
-        Alle
-      </Button>
-      <Button
-        v-for="s in expenseStates"
-        :key="s"
-        type="button"
-        size="sm"
-        shape="pill"
-        :variant="stateFilter === s ? 'default' : 'outline'"
-        @click="stateFilter = s"
-      >
-        {{ expenseNames[s] }}
-      </Button>
-    </div>
-  </div>
-  <div
-    v-if="filteredItems.length"
-    class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3 text-sm"
-  >
-    <Badge variant="outline" class="tabular-nums">{{ selectedRows.length }} ausgewählt</Badge>
-    <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="selectAll">
+    <Checkbox
+      v-if="filteredItems.length"
+      :model-value="filteredItems.length > 0 && selectedRows.length === filteredItems.length"
+      :disabled="busy"
+      @update:model-value="$event ? selectAll() : clearSelection()"
+    >
       Alle auswählen ({{ filteredItems.length }})
-    </Button>
-    <Button v-if="selectedRows.length" size="sm" variant="ghost" shape="pill" @click="clearSelection">
-      Auswahl aufheben
-    </Button>
-    <Button
-      v-if="mode === 'staff' && selectedSubmitted.length"
-      size="sm"
-      shape="pill"
-      :disabled="busy"
-      @click="openDialog('approve')"
-    >
-      Freigeben ({{ selectedSubmitted.length }})
-    </Button>
-    <Button
-      v-if="mode === 'staff' && selectedSubmitted.length"
-      size="sm"
-      variant="destructive"
-      shape="pill"
-      :disabled="busy"
-      @click="openDialog('rejected')"
-    >
-      Ablehnen ({{ selectedSubmitted.length }})
-    </Button>
-    <Button
-      v-if="mode === 'staff' && selectedApproved.length"
-      size="sm"
-      variant="tinted"
-      shape="pill"
-      :disabled="busy"
-      @click="openDialog('reimburse')"
-    >
-      Als erstattet markieren ({{ selectedApproved.length }})
-    </Button>
+    </Checkbox>
+  </div>
+  <BulkSelectionBar
+    :count="selectedRows.length"
+    :total="filteredItems.length"
+    :busy="busy"
+    @select-all="selectAll"
+    @clear="clearSelection"
+  >
     <template v-if="selectedCurrencyTotals.length">
       <Badge v-for="sum in selectedCurrencyTotals" :key="sum.currency" variant="neutral" class="tabular-nums">
         {{ sum.currency }} · Beantragt {{ money(sum.requested, sum.currency) }} · Freigegeben
         {{ money(sum.approved, sum.currency) }}
       </Badge>
     </template>
-  </div>
+    <template #actions>
+      <Button
+        v-if="mode === 'staff' && selectedSubmitted.length"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="openDialog('approve')"
+      >
+        Freigeben ({{ selectedSubmitted.length }})
+      </Button>
+      <Button
+        v-if="mode === 'staff' && selectedSubmitted.length"
+        size="sm"
+        variant="destructive"
+        shape="pill"
+        :disabled="busy"
+        @click="openDialog('rejected')"
+      >
+        Ablehnen ({{ selectedSubmitted.length }})
+      </Button>
+      <Button
+        v-if="mode === 'staff' && selectedApproved.length"
+        size="sm"
+        variant="tinted"
+        shape="pill"
+        :disabled="busy"
+        @click="openDialog('reimburse')"
+      >
+        Als erstattet markieren ({{ selectedApproved.length }})
+      </Button>
+    </template>
+  </BulkSelectionBar>
   <p v-if="!items.length">Keine Auslagen im gewählten Zeitraum.</p>
   <p v-else-if="!filteredItems.length" class="text-sm text-muted-foreground">
     Keine Auslagen entsprechen den aktuellen Filtern.

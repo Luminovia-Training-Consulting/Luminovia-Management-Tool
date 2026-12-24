@@ -1,5 +1,12 @@
 import type { ContractRecordsInput, RegisterExecutedContractInput } from '../../shared/generated/rust'
 import { z } from 'zod'
+import {
+  instant,
+  personRefSchema as person,
+  positiveInt,
+  sha256Hex as hash,
+  uuid,
+} from '../../shared/wire/zod-primitives'
 import type { CompanyContext } from './company-directory'
 import {
   BUSY_RETRY_DELAYS_MS,
@@ -73,16 +80,13 @@ async function pagedRpc(
   }
 }
 
-const uuid = z.uuid()
-const instant = z.iso.datetime({ offset: true })
-const hash = z.string().regex(/^[0-9a-f]{64}$/)
 const contract = z.object({
   id: uuid,
   user_id: uuid,
   user_name: z.string().nullable(),
   kind: z.enum(['master', 'addendum']),
   title: z.string(),
-  version: z.number().int().positive(),
+  version: positiveInt,
   status: z.string(),
   effective_from: instant,
   expires_at: instant.nullable(),
@@ -93,7 +97,6 @@ const contract = z.object({
   sha256: hash.nullable(),
 })
 const candidate = z.object({ version_id: uuid, file_name: z.string() })
-const person = z.object({ id: uuid, display_name: z.string() })
 const pending = z.object({
   id: uuid,
   current_version_id: uuid.nullable(),
@@ -326,4 +329,56 @@ export async function authorizedPdf(ctx: CompanyContext, row: Contract) {
     sha256: row.sha256,
     name: row.title + '.pdf',
   }
+}
+export async function readContractPdf(
+  ctx: CompanyContext,
+  config: { supabaseUrl: string; supabasePublishableKey: string },
+  row: Contract,
+): Promise<Blob> {
+  const { documentEndpoint } = await import('./document-download')
+  const auth = await authorizedPdf(ctx, row)
+  const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(120_000)])
+  const active = (await resolveCurrentSession(ctx.client, ctx.session)).session
+  signal.throwIfAborted()
+  const response = await fetch(documentEndpoint(config.supabaseUrl), {
+    method: 'POST',
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
+    signal,
+    headers: {
+      Authorization: 'Bearer ' + active.access_token,
+      apikey: config.supabasePublishableKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      action: 'download',
+      id: auth.contractId,
+      version_id: auth.versionId,
+    }),
+  })
+  if (!response.ok || response.status !== 200 || !response.body) throw new Error('DOCUMENT_UNAVAILABLE')
+  const reader = response.body.getReader()
+  const parts: BlobPart[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > 100 * 1024 * 1024) {
+      await reader.cancel()
+      throw new Error('DOCUMENT_SIZE')
+    }
+    parts.push(value)
+  }
+  if (!size) throw new Error('DOCUMENT_SIZE')
+  const blob = new Blob(parts, { type: 'application/pdf' })
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))
+  if (Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('') !== auth.sha256)
+    throw new Error('DOCUMENT_MISMATCH')
+  const header = await blob.slice(0, 5).text()
+  if (header !== '%PDF-') throw new Error('DOCUMENT_INVALID_PDF')
+  await resolveCurrentSession(ctx.client, active)
+  signal.throwIfAborted()
+  return blob
 }

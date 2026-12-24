@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import { z } from 'zod'
 import { readCommission, type CommissionRow } from '~/lib/commission-report'
 import { saveBlob } from '~/lib/document-download'
 import { financeError, money, type FinanceError } from '~/lib/finance'
+import { computeTopBreakdowns } from '~/lib/finance-analytics-metrics'
 import { getNumberFormatter } from '~/lib/format-cache'
 import {
   commissionBreakdownSeries,
@@ -12,13 +14,15 @@ import {
 } from '~/lib/finance-charts'
 import { csvText } from '~/lib/finance-csv'
 import type { FinanceRequest } from '~/lib/finance-routes'
-import ExportButton from '~/components/atoms/ExportButton.vue'
+import { scopedCacheKey, swrRead } from '~/lib/query-cache'
 import FinanceBarChart from '~/components/atoms/FinanceBarChart.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
 import ToggleGroup from '~/components/ui/ToggleGroup.vue'
@@ -28,6 +32,7 @@ type ScopeFilter = 'all' | 'confirmed' | 'open'
 const props = defineProps<{
   request: FinanceRequest
   organisationId: string
+  userId?: string
 }>()
 
 const loading = ref(false)
@@ -43,21 +48,43 @@ const limit = ref(25)
 
 let requestToken = 0
 
-async function load() {
+async function fetchCommissionData(): Promise<{ denied: boolean; rows: CommissionRow[] }> {
+  const access = z.object({ can_manage_gross: z.boolean() }).parse(await props.request('commission_access'))
+  if (!access.can_manage_gross) return { denied: true, rows: [] }
+  const data = await readCommission(props.request, { organisation: props.organisationId || null })
+  return { denied: false, rows: data }
+}
+
+async function load(force = false) {
   const token = ++requestToken
   loading.value = true
   failure.value = undefined
   try {
-    const access = z.object({ can_manage_gross: z.boolean() }).parse(await props.request('commission_access'))
+    const result =
+      props.userId && !force
+        ? await swrRead(
+            scopedCacheKey(props.userId, `finance:commission:${props.organisationId || 'all'}`),
+            60_000,
+            fetchCommissionData,
+            (fresh) => {
+              if (token !== requestToken) return
+              if (fresh.denied) {
+                rows.value = []
+                failure.value = 'denied'
+              } else {
+                rows.value = fresh.rows
+                loaded.value = true
+              }
+            },
+          )
+        : await fetchCommissionData()
     if (token !== requestToken) return
-    if (!access.can_manage_gross) {
+    if (result.denied) {
       rows.value = []
       failure.value = 'denied'
       return
     }
-    const data = await readCommission(props.request, { organisation: props.organisationId || null })
-    if (token !== requestToken) return
-    rows.value = data
+    rows.value = result.rows
     loaded.value = true
   } catch (error) {
     if (token === requestToken) failure.value = financeError(error)
@@ -118,6 +145,24 @@ const breakdown = computed(() =>
     ? commissionBreakdownSeries(filteredRows.value, activeChartCurrency.value)
     : { labels: [], series: [] },
 )
+
+const topBreakdowns = computed(() =>
+  activeChartCurrency.value
+    ? computeTopBreakdowns(filteredRows.value, activeChartCurrency.value, 5)
+    : { companies: [], lecturers: [] },
+)
+
+function onBreakdownSelect(index: number) {
+  const label = breakdown.value.labels[index]
+  if (!label) return
+  if (label === 'Bestätigt') {
+    statusFilter.value = statusFilter.value === 'confirmed' ? 'all' : 'confirmed'
+  } else if (label === 'Unbesetzt') {
+    statusFilter.value = statusFilter.value === 'open' ? 'all' : 'open'
+  } else if (label !== 'Ohne Organisation' && label !== 'Weitere') {
+    search.value = search.value === label ? '' : label
+  }
+}
 
 const statusLabels: Record<string, string> = {
   accepted: 'Bestätigt',
@@ -197,12 +242,16 @@ function exportCsv() {
   ])
   saveBlob(new Blob([content], { type: 'text/csv;charset=utf-8' }), 'luminovia-platform-revenue.csv')
 }
+
+function onExportSelect(format: FinanceExportOption) {
+  if (format === 'csv') exportCsv()
+}
 </script>
 
 <template>
   <div class="space-y-4">
-    <AsyncState v-if="loading" state="loading" />
-    <AsyncState v-else-if="failure" :state="failure" @retry="load" />
+    <AsyncState v-if="loading && !rows.length" state="loading" variant="cards" :count="3" />
+    <AsyncState v-else-if="failure" :state="failure" @retry="load(true)" />
     <AsyncState
       v-else-if="loaded && !rows.length"
       state="empty"
@@ -229,9 +278,7 @@ function exportCsv() {
             <option v-for="code in availableCurrencies" :key="code" :value="code">{{ code }}</option>
           </Select>
         </label>
-        <ExportButton format="csv" :disabled="!filteredRows.length" @click="exportCsv">
-          Als CSV exportieren
-        </ExportButton>
+        <FinanceExportMenu :options="['csv']" :disabled="!filteredRows.length" @select="onExportSelect" />
       </div>
 
       <AsyncState
@@ -254,12 +301,24 @@ function exportCsv() {
             <FinanceKpi
               label="Umsatz"
               :value="formatTotal(total.gross, total.currency)"
+              :delta="
+                total.gross && total.platform !== null
+                  ? `Marge ${Math.round((total.platform / total.gross) * 100)} %`
+                  : undefined
+              "
+              delta-tone="lilac"
               :hint="missingHint(total.missingGross)"
               tone="blue"
             />
             <FinanceKpi
               label="Honorare"
               :value="formatTotal(total.lecturerNet, total.currency)"
+              :delta="
+                total.gross && total.lecturerNet !== null
+                  ? `Quote ${Math.round((total.lecturerNet / total.gross) * 100)} %`
+                  : undefined
+              "
+              delta-tone="mint"
               :hint="missingHint(total.missingNet)"
               tone="mint"
             />
@@ -295,8 +354,82 @@ function exportCsv() {
             :labels="breakdown.labels"
             :series="breakdown.series"
             :format="formatChartMoney"
+            @select-index="onBreakdownSelect"
           />
+          <p class="text-xs text-muted-foreground">
+            Klick auf einen Balken filtert die Liste nach Firma oder Zuordnung.
+          </p>
         </Card>
+
+        <div
+          v-if="activeChartCurrency && (topBreakdowns.companies.length || topBreakdowns.lecturers.length)"
+          class="grid gap-4 lg:grid-cols-2"
+        >
+          <Card v-if="topBreakdowns.companies.length" accent="yellow" class="space-y-3 rounded-2xl p-4">
+            <h3 class="font-display text-sm font-semibold tracking-tight">
+              Top-Unternehmen · {{ activeChartCurrency }}
+            </h3>
+            <ul class="divide-y divide-hairline/70 text-sm">
+              <li
+                v-for="company in topBreakdowns.companies"
+                :key="company.key"
+                class="flex flex-wrap items-center justify-between gap-2 py-2"
+              >
+                <div class="min-w-0">
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    class="h-auto p-0 text-left font-medium"
+                    @click="search = search === company.name ? '' : company.name"
+                  >
+                    {{ company.name }}
+                  </Button>
+                  <p class="text-xs text-muted-foreground tabular-nums">
+                    {{ company.count }} Auftrag/Aufträge
+                    <template v-if="company.sharePercent !== null"> · {{ company.sharePercent }} %</template>
+                  </p>
+                </div>
+                <strong class="shrink-0 font-semibold tabular-nums">
+                  {{ formatTotal(company.gross ?? company.net, activeChartCurrency) }}
+                </strong>
+              </li>
+            </ul>
+          </Card>
+
+          <Card v-if="topBreakdowns.lecturers.length" accent="mint" class="space-y-3 rounded-2xl p-4">
+            <h3 class="font-display text-sm font-semibold tracking-tight">
+              Top-Lehrkräfte · {{ activeChartCurrency }}
+            </h3>
+            <ul class="divide-y divide-hairline/70 text-sm">
+              <li
+                v-for="lecturer in topBreakdowns.lecturers"
+                :key="lecturer.key"
+                class="flex flex-wrap items-center justify-between gap-2 py-2"
+              >
+                <div class="min-w-0">
+                  <RouterLink
+                    v-if="lecturer.id"
+                    :to="`/people/${lecturer.id}`"
+                    class="font-medium text-primary hover:underline"
+                  >
+                    {{ lecturer.name }}
+                  </RouterLink>
+                  <span v-else class="font-medium">{{ lecturer.name }}</span>
+                  <p class="text-xs text-muted-foreground tabular-nums">
+                    {{ lecturer.count }} Einsatz/Einsätze
+                    <template v-if="lecturer.sharePercent !== null">
+                      · {{ lecturer.sharePercent }} %</template
+                    >
+                  </p>
+                </div>
+                <strong class="shrink-0 font-semibold tabular-nums">
+                  {{ formatTotal(lecturer.net ?? lecturer.gross, activeChartCurrency) }}
+                </strong>
+              </li>
+            </ul>
+          </Card>
+        </div>
 
         <div class="grid gap-3">
           <Card
@@ -306,7 +439,12 @@ function exportCsv() {
             class="list-row-virtual grid gap-2 rounded-xl p-4 text-sm"
           >
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <strong class="font-semibold wrap-anywhere">{{ item.title }}</strong>
+              <RouterLink
+                :to="{ path: '/job-board', query: { job: item.job_id } }"
+                class="font-semibold text-primary hover:underline wrap-anywhere"
+              >
+                {{ item.title }}
+              </RouterLink>
               <div class="flex flex-wrap items-center gap-1.5">
                 <Badge :variant="item.claim_id ? 'success' : 'warning'">
                   {{ item.claim_id ? 'Bestätigt' : 'Unbesetzt' }}
@@ -355,6 +493,13 @@ function exportCsv() {
                 </dd>
               </div>
             </dl>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <Button as-child variant="outline" size="sm" shape="pill">
+                <RouterLink :to="{ path: '/job-board', query: { job: item.job_id } }">
+                  {{ item.claim_id ? 'Provision & Split bearbeiten' : 'Auftrag bearbeiten' }}
+                </RouterLink>
+              </Button>
+            </div>
           </Card>
         </div>
         <InfiniteSentinel v-if="limit < filteredRows.length" @visible="limit += 25" />

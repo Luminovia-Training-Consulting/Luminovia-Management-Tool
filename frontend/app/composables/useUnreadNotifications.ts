@@ -4,6 +4,16 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { appendNotifications, type NotificationItem } from '~/lib/notifications'
 import { assertCurrent } from '~/lib/portal-setup'
+import { withReadRetry } from '~/lib/read-retry'
+
+export interface NotificationMutationEvent {
+  seq: number
+  actorId: string
+  kind: 'item' | 'all'
+  id?: string
+  readAt?: string | null
+  cutoff?: string
+}
 
 const POPOVER_LIMIT = 8
 const POLL_INTERVAL_MS = 60_000
@@ -17,7 +27,9 @@ const unreadOnly = ref(false)
 const loading = ref(false)
 const busy = ref(false)
 const lastFetchedAt = ref(0)
+const lastMutation = shallowRef<NotificationMutationEvent | null>(null)
 
+let mutationSeq = 0
 let activeActorId = ''
 let subscribers = 0
 let pollTimer: ReturnType<typeof setTimeout> | undefined
@@ -41,17 +53,26 @@ function clearTimer() {
   }
 }
 
+function abortActiveFetch() {
+  if (activeController) {
+    activeController.abort()
+    activeController = undefined
+  }
+  loading.value = false
+}
+
 function resetState() {
-  activeController?.abort()
-  activeController = undefined
+  abortActiveFetch()
   clearTimer()
   items.value = []
   asOf.value = ''
   quietActive.value = false
   attentionCount.value = 0
+  unreadOnly.value = false
   loading.value = false
   busy.value = false
   lastFetchedAt.value = 0
+  lastMutation.value = null
   activeActorId = ''
 }
 
@@ -84,8 +105,10 @@ export function useUnreadNotifications() {
       return
     }
     if (typeof navigator !== 'undefined' && !navigator.onLine) return
-    const nextUnreadOnly = options?.unreadOnly ?? unreadOnly.value
     const actorChanged = activeActorId !== actor.user.id
+    const nextUnreadOnly = actorChanged
+      ? (options?.unreadOnly ?? false)
+      : (options?.unreadOnly ?? unreadOnly.value)
     const filterChanged = nextUnreadOnly !== unreadOnly.value
     if (actorChanged) {
       resetState()
@@ -103,28 +126,36 @@ export function useUnreadNotifications() {
       scheduleNext()
       return
     }
-    activeController?.abort()
+    abortActiveFetch()
     const controller = new AbortController()
     activeController = controller
     loading.value = true
     try {
-      await assertCurrent(client, actor)
-      controller.signal.throwIfAborted()
-      const { data, error } = await client
-        .rpc('notification_inbox', {
-          p_limit: POPOVER_LIMIT,
-          p_unread_only: nextUnreadOnly,
-          p_before_at: null,
-          p_before_id: null,
-        })
-        .setHeader('Authorization', 'Bearer ' + actor.access_token)
-        .abortSignal(controller.signal)
-      controller.signal.throwIfAborted()
-      if (error) return
+      const data = await withReadRetry(
+        async () => {
+          await assertCurrent(client, actor)
+          controller.signal.throwIfAborted()
+          const result = await client
+            .rpc('notification_inbox', {
+              p_limit: POPOVER_LIMIT,
+              p_unread_only: nextUnreadOnly,
+              p_before_at: null,
+              p_before_id: null,
+            })
+            .setHeader('Authorization', 'Bearer ' + actor.access_token)
+            .abortSignal(controller.signal)
+          controller.signal.throwIfAborted()
+          if (result.error) {
+            throw Object.assign(result.error, { status: result.status })
+          }
+          return result.data
+        },
+        { signal: controller.signal },
+      )
       await assertCurrent(client, actor)
       controller.signal.throwIfAborted()
       const parsed = appendNotifications(data, nextUnreadOnly)
-      if (session.value?.user.id !== actor.user.id) return
+      if (session.value?.user.id !== actor.user.id || activeActorId !== actor.user.id) return
       items.value = parsed.items
       asOf.value = parsed.as_of
       unreadCount.value = parsed.unread_count
@@ -149,20 +180,21 @@ export function useUnreadNotifications() {
   async function markRead(id: string, read = true) {
     const actor = session.value
     if (!client || !authenticated.value || !actor || busy.value) return
+    const actorId = actor.user.id
     const previousItems = items.value
     const previousCount = unreadCount.value
     const target = previousItems.find((row) => row.id === id)
     if (!target) return
     const wasUnread = target.read_at === null
     if (wasUnread === !read) return
-    activeController?.abort()
-    activeController = undefined
-    const nextReadAt = read ? new Date().toISOString() : null
+    abortActiveFetch()
+    const nextReadAt = read ? asOf.value || new Date().toISOString() : null
     items.value =
       read && unreadOnly.value
         ? previousItems.filter((row) => row.id !== id)
         : previousItems.map((row) => (row.id === id ? { ...row, read_at: nextReadAt } : row))
     unreadCount.value = Math.max(0, previousCount + (read ? -1 : 1))
+    lastMutation.value = { seq: ++mutationSeq, actorId, kind: 'item', id, readAt: nextReadAt }
     busy.value = true
     try {
       await assertCurrent(client, actor)
@@ -171,21 +203,30 @@ export function useUnreadNotifications() {
         .setHeader('Authorization', 'Bearer ' + actor.access_token)
         .abortSignal(AbortSignal.timeout(15_000))
       if (error) throw error
-      lastFetchedAt.value = Date.now()
+      if (session.value?.user.id === actorId && activeActorId === actorId) {
+        lastFetchedAt.value = Date.now()
+      }
     } catch {
-      items.value = previousItems
-      unreadCount.value = previousCount
+      if (session.value?.user.id === actorId && activeActorId === actorId) {
+        items.value = previousItems
+        unreadCount.value = previousCount
+        lastMutation.value = { seq: ++mutationSeq, actorId, kind: 'item', id, readAt: target.read_at }
+      }
     } finally {
-      busy.value = false
+      if (session.value?.user.id === actorId || activeActorId === '') busy.value = false
     }
   }
 
   async function markAllRead() {
     const actor = session.value
     if (!client || !authenticated.value || !actor || busy.value || unreadCount.value === 0) return
-    activeController?.abort()
-    activeController = undefined
-    const cutoff = asOf.value || new Date().toISOString()
+    const actorId = actor.user.id
+    if (!asOf.value) {
+      await refresh({ force: true })
+      if (session.value?.user.id !== actorId || !asOf.value) return
+    }
+    abortActiveFetch()
+    const cutoff = asOf.value
     const previousItems = items.value
     const previousCount = unreadCount.value
     const previousAttention = attentionCount.value
@@ -194,6 +235,7 @@ export function useUnreadNotifications() {
       : previousItems.map((row) => (row.read_at ? row : { ...row, read_at: cutoff }))
     unreadCount.value = 0
     attentionCount.value = 0
+    lastMutation.value = { seq: ++mutationSeq, actorId, kind: 'all', cutoff }
     busy.value = true
     try {
       await assertCurrent(client, actor)
@@ -202,13 +244,18 @@ export function useUnreadNotifications() {
         .setHeader('Authorization', 'Bearer ' + actor.access_token)
         .abortSignal(AbortSignal.timeout(15_000))
       if (error) throw error
-      lastFetchedAt.value = Date.now()
+      if (session.value?.user.id === actorId && activeActorId === actorId) {
+        lastFetchedAt.value = Date.now()
+      }
     } catch {
-      items.value = previousItems
-      unreadCount.value = previousCount
-      attentionCount.value = previousAttention
+      if (session.value?.user.id === actorId && activeActorId === actorId) {
+        items.value = previousItems
+        unreadCount.value = previousCount
+        attentionCount.value = previousAttention
+        void refresh({ force: true })
+      }
     } finally {
-      busy.value = false
+      if (session.value?.user.id === actorId || activeActorId === '') busy.value = false
     }
   }
 
@@ -231,6 +278,10 @@ export function useUnreadNotifications() {
       : items.value.map((row) => (row.read_at ? row : { ...row, read_at: cutoff }))
     unreadCount.value = 0
     attentionCount.value = 0
+  }
+
+  function syncAsOf(serverAsOf: string) {
+    if (serverAsOf) asOf.value = serverAsOf
   }
 
   function reset() {
@@ -262,8 +313,7 @@ export function useUnreadNotifications() {
       if (subscribers === 0) {
         activeRefresh = undefined
         clearTimer()
-        activeController?.abort()
-        activeController = undefined
+        abortActiveFetch()
         if (listenersAttached && typeof window !== 'undefined' && typeof document !== 'undefined') {
           listenersAttached = false
           document.removeEventListener('visibilitychange', handleGlobalVisibility)
@@ -281,6 +331,7 @@ export function useUnreadNotifications() {
     unreadOnly: readonly(unreadOnly),
     loading: readonly(loading),
     busy: readonly(busy),
+    lastMutation: readonly(lastMutation),
     refresh,
     toggleUnreadFilter,
     markRead,
@@ -288,6 +339,7 @@ export function useUnreadNotifications() {
     syncUnreadCount,
     syncItemReadState,
     syncAllReadState,
+    syncAsOf,
     startPolling,
     reset,
   }

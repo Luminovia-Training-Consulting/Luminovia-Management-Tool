@@ -3,6 +3,7 @@ import { effectScope, onScopeDispose, readonly, ref, shallowRef, watch } from 'v
 import { usePortalAuth } from './usePortalAuth'
 import { usePortal } from './usePortal'
 import { readInstallation, type Installation } from '~/lib/installation'
+import { withReadRetry } from '~/lib/read-retry'
 import { courseFailure } from '~/lib/course-library'
 function installationState() {
   const client = usePortal()
@@ -34,16 +35,27 @@ function installationState() {
       const refresh = async () => {
         try {
           if (!navigator.onLine) throw new Error('offline')
-          const current = session.value
-          if (!current || current.user.id !== userId) throw new Error('denied')
-          const flags = await readInstallation({ client, session: current, signal }, config)
+          const flags = await withReadRetry(
+            () => {
+              const current = session.value
+              if (!current || current.user.id !== userId) throw new Error('denied')
+              return readInstallation({ client, session: current, signal }, config)
+            },
+            { signal },
+          )
           if (signal.aborted) return
           capabilities.value = flags
           state.value = 'ready'
         } catch (error) {
           if (signal.aborted) return
-          capabilities.value = null
-          state.value = error instanceof Error && error.message === 'denied' ? 'denied' : courseFailure(error)
+          const failure =
+            error instanceof Error && error.message === 'denied' ? 'denied' : courseFailure(error)
+          if (failure === 'denied') {
+            capabilities.value = null
+            state.value = 'denied'
+          } else if (capabilities.value === null) {
+            state.value = failure
+          }
         }
         if (config.installationEdition !== 'internal' && !signal.aborted) timer = setTimeout(refresh, 10000)
       }

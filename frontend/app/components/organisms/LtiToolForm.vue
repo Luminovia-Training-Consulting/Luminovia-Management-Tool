@@ -5,7 +5,7 @@ import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import StatusNotice from '~/components/atoms/StatusNotice.vue'
+import Alert from '~/components/ui/Alert.vue'
 import type { LtiTool, LtiToolDraft } from '~/lib/lti'
 
 const props = defineProps<{
@@ -82,7 +82,7 @@ function submit() {
           </Button>
         </div>
       </fieldset>
-      <StatusNotice v-if="error" tone="destructive">{{ error }}</StatusNotice>
+      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     </form>
   </Card>
 </template>

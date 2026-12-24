@@ -124,9 +124,13 @@ pub(crate) struct Period {
     p_as_of: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ClientRequestsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Filter {
+pub(crate) struct Filter {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_organisation_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_request_id: Option<String>,
 }
 struct Calendar {

@@ -43,6 +43,7 @@ import Checkbox from '~/components/ui/Checkbox.vue'
 import Input from '~/components/ui/Input.vue'
 import Popover from '~/components/ui/Popover.vue'
 import Select from '~/components/ui/Select.vue'
+import ActiveFilterChips, { type ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const portal = usePortal()
 const { session } = usePortalAuth()
@@ -122,6 +123,8 @@ const popoverFilterCount = computed(() => {
   if (companyFilter.value !== 'all') count++
   if (responsibleFilter.value !== 'all') count++
   if (checkFilter.value !== 'all') count++
+  if (own.value) count++
+  if (past.value) count++
   if (sortBy.value !== 'deadline') count++
   return count
 })
@@ -325,6 +328,14 @@ const activeFilters = computed(() => {
   return pills
 })
 
+const activeFilterChips = computed<ActiveFilterChip[]>(() =>
+  activeFilters.value.map(({ key, label }) => ({ key, label })),
+)
+
+function removeFilter(key: string) {
+  activeFilters.value.find((pill) => pill.key === key)?.clear()
+}
+
 function resetFilters() {
   search.value = ''
   statusFilter.value = 'all'
@@ -436,14 +447,14 @@ function openChecks(row: ReadinessOverviewItem) {
 }
 </script>
 <template>
-  <Card accent="blue" class="grid gap-3 rounded-2xl p-4">
-    <div v-if="value?.length" class="flex flex-wrap items-center gap-2" aria-label="Vorbereitungsstatus">
+  <Card accent="blue" class="grid gap-2.5 rounded-2xl p-3 sm:p-4">
+    <div v-if="value?.length" class="flex flex-wrap items-center gap-1.5" aria-label="Vorbereitungsstatus">
       <Button
         size="sm"
         shape="pill"
         :variant="statusFilter === 'all' ? 'default' : 'outline'"
         :aria-pressed="statusFilter === 'all'"
-        class="tabular-nums"
+        class="h-7 px-2.5 text-xs tabular-nums"
         @click="toggleStatusKpi('all')"
       >
         Gesamt: {{ kpis.total }}
@@ -453,7 +464,7 @@ function openChecks(row: ReadinessOverviewItem) {
         shape="pill"
         :variant="statusFilter === 'ready' ? 'default' : 'outline'"
         :aria-pressed="statusFilter === 'ready'"
-        class="tabular-nums"
+        class="h-7 px-2.5 text-xs tabular-nums"
         @click="toggleStatusKpi('ready')"
       >
         Bereit: {{ kpis.ready }}
@@ -463,7 +474,7 @@ function openChecks(row: ReadinessOverviewItem) {
         shape="pill"
         :variant="statusFilter === 'attention_required' ? 'default' : 'outline'"
         :aria-pressed="statusFilter === 'attention_required'"
-        class="tabular-nums"
+        class="h-7 px-2.5 text-xs tabular-nums"
         @click="toggleStatusKpi('attention_required')"
       >
         {{ progressLabels.attention_required }}: {{ kpis.attention }}
@@ -473,7 +484,7 @@ function openChecks(row: ReadinessOverviewItem) {
         shape="pill"
         :variant="statusFilter === 'blocked' ? 'default' : 'outline'"
         :aria-pressed="statusFilter === 'blocked'"
-        class="tabular-nums"
+        class="h-7 px-2.5 text-xs tabular-nums"
         @click="toggleStatusKpi('blocked')"
       >
         Blockiert: {{ kpis.blocked }}
@@ -484,13 +495,13 @@ function openChecks(row: ReadinessOverviewItem) {
         shape="pill"
         :variant="statusFilter === 'completed' ? 'default' : 'outline'"
         :aria-pressed="statusFilter === 'completed'"
-        class="tabular-nums"
+        class="h-7 px-2.5 text-xs tabular-nums"
         @click="toggleStatusKpi('completed')"
       >
         Abgeschlossen: {{ kpis.completed }}
       </Button>
     </div>
-    <div class="flex flex-wrap items-center gap-3">
+    <div class="flex flex-wrap items-center gap-2">
       <SearchField
         v-model="search"
         class="min-w-40 flex-1"
@@ -508,7 +519,7 @@ function openChecks(row: ReadinessOverviewItem) {
             :aria-expanded="filterOpen"
           >
             <SlidersHorizontal class="size-4" aria-hidden="true" />
-            Filter &amp; Sortierung
+            Filter
             <Badge
               v-if="popoverFilterCount > 0"
               variant="info"
@@ -531,6 +542,10 @@ function openChecks(row: ReadinessOverviewItem) {
             >
               Zurücksetzen
             </Button>
+          </div>
+          <div class="grid gap-2 border-b border-hairline/70 pb-3">
+            <Checkbox v-model="own">Meine Kurse</Checkbox>
+            <Checkbox v-model="past">Vergangene einschließen</Checkbox>
           </div>
           <label v-if="companies.length > 1" class="grid gap-1 text-xs font-medium text-muted-foreground">
             Unternehmen
@@ -618,8 +633,6 @@ function openChecks(row: ReadinessOverviewItem) {
           </div>
         </div>
       </Popover>
-      <Checkbox v-model="own">Meine Kurse</Checkbox>
-      <Checkbox v-model="past">Vergangene einschließen</Checkbox>
       <Button
         v-if="rows?.length"
         :variant="selectionMode ? 'brand' : 'outline'"
@@ -643,7 +656,7 @@ function openChecks(row: ReadinessOverviewItem) {
       </Button>
       <Button
         variant="tinted"
-        size="icon"
+        size="icon-sm"
         shape="pill"
         aria-label="Vorbereitung aktualisieren"
         @click="reload"
@@ -651,30 +664,7 @@ function openChecks(row: ReadinessOverviewItem) {
         <RefreshCw aria-hidden="true" />
       </Button>
     </div>
-    <div v-if="activeFilters.length" class="flex flex-wrap items-center gap-1.5">
-      <Button
-        v-for="pill in activeFilters"
-        :key="pill.key"
-        size="sm"
-        variant="secondary"
-        shape="pill"
-        class="h-7 gap-1 px-2.5 text-xs"
-        @click="pill.clear()"
-      >
-        {{ pill.label }}
-        <X class="size-3" aria-hidden="true" />
-      </Button>
-      <Button
-        v-if="activeFilters.length > 1"
-        size="sm"
-        variant="ghost"
-        shape="pill"
-        class="h-7 px-2.5 text-xs"
-        @click="resetFilters"
-      >
-        Filter zurücksetzen
-      </Button>
-    </div>
+    <ActiveFilterChips :chips="activeFilterChips" @remove="removeFilter" @reset="resetFilters" />
     <div
       v-if="rows?.length && (selectionMode || selectedIds.length > 0)"
       class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/70 bg-surface-muted/30 px-3 py-2 text-xs"
@@ -701,6 +691,8 @@ function openChecks(row: ReadinessOverviewItem) {
   <AsyncState
     v-if="!rows || (needsFallback && fallbackLoading)"
     :state="!rows ? status : 'loading'"
+    variant="cards"
+    :count="4"
     @retry="reload"
   />
   <template v-else-if="!rows.length && isClient && filteredFallbackRuns.length">

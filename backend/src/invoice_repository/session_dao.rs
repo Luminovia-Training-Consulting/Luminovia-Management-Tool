@@ -190,21 +190,68 @@ pub(super) async fn public_read(
     route: &'static str,
     method: Method,
 ) -> Result<Transaction<'static, Postgres>, super::ReadError> {
-    use super::context_dao::{Marker, anonymous};
-    let mut tx = begin(pool, Isolation::Read).await?;
-    request(&mut tx, r#"{"role":"anon"}"#, route).await?;
-    if !anonymous(
-        &mut tx,
-        Marker::text(
-            "request.method",
-            match method {
-                Method::Get => "GET",
-                Method::Post => "POST",
-            },
-        ),
-    )
-    .await?
+    use sea_query::{CommonTableExpression, Func, WithQuery};
+    let mut tx = TxProfile::Snapshot.pool(pool).await?;
+    let method_str = match method {
+        Method::Get => "GET",
+        Method::Post => "POST",
+    };
+    let mut apply = Query::select();
+    for (i, (key, value)) in [
+        ("role", "authenticated"),
+        ("statement_timeout", "3000ms"),
+        ("DateStyle", "ISO, YMD"),
+        ("TimeZone", "UTC"),
+        ("jit", "off"),
+        ("random_page_cost", "1.1"),
+        ("work_mem", "8MB"),
+        ("request.jwt.claims", r#"{"role":"anon"}"#),
+        ("request.path", route),
+        ("request.method", method_str),
+    ]
+    .into_iter()
+    .enumerate()
     {
+        let expr = Func::cust("pg_catalog.set_config")
+            .arg(key)
+            .arg(value)
+            .arg(true);
+        match i {
+            0 => {
+                apply.expr_as(expr, "applied_role");
+            }
+            7 => {
+                apply.expr_as(expr, "applied_claims");
+            }
+            _ => {
+                apply.expr(expr);
+            }
+        }
+    }
+    let mut cte = CommonTableExpression::new();
+    cte.table_name("ctx").materialized(true).query(apply);
+    // Referencing ctx columns inside CASE prevents PostgreSQL from hoisting
+    // current_user / auth.uid() into a one-time filter before ctx executes.
+    let check = Query::select()
+        .expr(
+            Expr::case(
+                Expr::col(("ctx", "applied_role"))
+                    .eq("authenticated")
+                    .and(Expr::col(("ctx", "applied_claims")).eq(r#"{"role":"anon"}"#)),
+                Expr::from(Func::cust("pg_catalog.current_user"))
+                    .cast_as("text")
+                    .eq("authenticated")
+                    .and(Expr::from(Func::cust("auth.uid")).is_null()),
+            )
+            .finally(false),
+        )
+        .from("ctx")
+        .take();
+    let (sql, args) = statement(WithQuery::new().cte(cte).query(check));
+    let ok: bool = sqlx::query_scalar_with(sql, args)
+        .fetch_one(&mut *tx)
+        .await?;
+    if !ok {
         return Err(super::ReadError::Denied);
     }
     Ok(tx)

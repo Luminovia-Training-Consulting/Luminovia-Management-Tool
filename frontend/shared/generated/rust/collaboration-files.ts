@@ -708,3 +708,39 @@ export type ImportChatArchiveInput = {
   p_request_id: string
   p_apply: boolean
 }
+
+export type WikiPagesListInput = {
+  p_search?: string | null
+  p_locale?: string | null
+  p_category_id?: string | null
+  p_include_archived?: boolean | null
+}
+
+export type WikiAttachmentsInput = { p_page_id: string }
+
+export type WikiCourseTemplatesInput = {
+  p_page_id: string
+  p_organisation_id?: string | null
+}
+
+export type WikiCourseTemplateChoicesInput = {
+  p_page_id: string
+  p_organisation_id: string | null
+}
+
+export type SaveWikiPageInput = {
+  p_id: string | null
+  p_title: string
+  p_locale: string
+  p_category_id: string
+  p_content: JsonValue
+  p_status: string
+  p_expected_version?: number | null
+}
+
+export type ManageWikiAttachmentInput = {
+  p_page_id: string
+  p_revision: number
+  p_version_id: string
+  p_remove: boolean
+}

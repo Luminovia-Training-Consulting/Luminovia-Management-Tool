@@ -18,6 +18,7 @@ pub(crate) struct Kind {
 #[cfg_attr(feature = "ts-bindings", ts(rename = "SaveKnowledgeCategoryInput"))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Save {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_id: Option<String>,
     p_kind: String,
     p_slug: String,
@@ -32,6 +33,7 @@ pub(crate) struct Save {
 #[cfg_attr(feature = "ts-bindings", ts(rename = "TaxonomyCatalogueInput"))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Filter {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_search: Option<String>,
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
@@ -45,6 +47,7 @@ pub(crate) struct Filter {
 #[cfg_attr(feature = "ts-bindings", ts(rename = "SaveTaxonomyTopicInput"))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Topic {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_id: Option<String>,
     p_payload: Value,
     #[serde(default)]

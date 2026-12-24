@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FileDown, ExternalLink, ClipboardCheck } from 'lucide-vue-next'
+import { BookMarked, ClipboardCheck, ExternalLink, FileDown, GraduationCap } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { preparationIds, checklist, type Lesson, type TeachingDay, type PreparationId } from '~/lib/dashboard'
 import { meetingHref } from '~/lib/agenda-command'
@@ -8,7 +8,12 @@ import Checkbox from '~/components/ui/Checkbox.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Badge from '~/components/ui/Badge.vue'
-const props = defineProps<{ day: TeachingDay; disabled: boolean; downloading: boolean }>()
+const props = withDefaults(
+  defineProps<{ day: TeachingDay; disabled: boolean; downloading: boolean; lms?: boolean }>(),
+  {
+    lms: true,
+  },
+)
 defineEmits<{
   change: [lesson: Lesson, item: PreparationId, done: boolean]
   download: [lesson: Lesson, kind: 'document' | 'resource', id: string]
@@ -36,7 +41,10 @@ const lessons = computed(() =>
           ><ClipboardCheck class="size-5 text-calendar-mint" aria-hidden="true" /></span
         >Unterricht heute
       </h2>
-      <span class="text-xs text-muted-foreground">{{ day.time_zone }}</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <slot name="header-actions" />
+        <span class="text-xs text-muted-foreground">{{ day.time_zone }}</span>
+      </div>
     </header>
     <p v-if="!lessons.length" class="text-sm text-muted-foreground">
       Heute sind keine Unterrichtstermine eingetragen.
@@ -109,6 +117,16 @@ const lessons = computed(() =>
         >
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <Button v-if="session.course_run_id && lms" as-child variant="tinted" size="sm" shape="pill"
+          ><NuxtLink :to="{ path: '/lms', query: { run: session.course_run_id } }"
+            ><GraduationCap aria-hidden="true" />Kursraum / LMS</NuxtLink
+          ></Button
+        >
+        <Button v-if="lms" as-child variant="outline" size="sm" shape="pill"
+          ><NuxtLink :to="{ path: '/delivery', query: { log: session.id } }"
+            ><BookMarked aria-hidden="true" />Klassenbuch</NuxtLink
+          ></Button
+        >
         <Button as-child variant="outline" size="sm"
           ><NuxtLink :to="{ path: '/orders', query: { job: session.job_id } }"
             >Auftrag und Dateien</NuxtLink

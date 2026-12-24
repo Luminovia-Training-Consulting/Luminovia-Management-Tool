@@ -243,7 +243,11 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
         "id,creator_id,title,shared,archived,items,version",
         "private.work_task_templates",
         pair(["id", "creator_id"], ["template_id", "id"])
-            .and(Expr::col("shared").not().or(gate(ACTOR, Expr::col("jobs")))),
+            .and(Expr::col("shared").not().or(gate(ACTOR, Expr::col("jobs"))))
+            .or(Expr::col("id")
+                .eq(setting_uuid("luminovia.workflow_template"))
+                .and(Expr::col("shared"))
+                .and(gate(ACTOR, Expr::col("jobs")))),
         "select,insert(id,creator_id,title,shared,archived,items),update(title,shared,archived,items,version)",
     )];
     c.install_built("workflow_template_write_", route(SAVE), &defs)?;

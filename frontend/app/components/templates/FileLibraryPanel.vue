@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
+import { Upload } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -12,9 +13,10 @@ import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
+import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { downloadCsv } from '~/lib/csv-export'
-import { saveBlob } from '~/lib/document-download'
+import { downloadDocument, saveBlob } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { deletionAccess } from '~/lib/entity-removal'
 import { fileArchive } from '~/lib/file-batch'
@@ -31,7 +33,16 @@ import {
   type LibraryFile,
 } from '~/lib/files'
 import type { DocumentCursor } from '~/lib/profile'
+import { invalidateQueryCacheForUser, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
 import type { RequestContext } from '~/lib/scoped-rpc'
+
+const FILES_CACHE_PREFIX = 'files:discovery'
+const FILES_TTL_MS = 30_000
+type DropFileKind = 'material' | 'cv' | 'certificate' | 'contract' | 'invoice'
+interface CachedDiscoveryPage {
+  items: LibraryFile[]
+  next_cursor: DocumentCursor | null
+}
 
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
@@ -43,6 +54,7 @@ const props = defineProps<{
   revision: number
   initialSearch: string
   searchRevision?: number
+  teaching?: boolean
 }>()
 
 const issue = defineModel<string>('issue', { required: true })
@@ -98,10 +110,15 @@ const bulkTags = ref('')
 const deleteQueue = shallowRef<LibraryFile[]>([])
 const deleteTotal = ref(0)
 const deleteDone = ref(0)
+const deleteSkipped = ref(0)
 const dropDragging = ref(false)
 const dropQueue = shallowRef<File[]>([])
 const dropDialogOpen = ref(false)
+const dropKind = ref<DropFileKind>('material')
+const dropFolder = ref('')
 let advancingDelete = false
+let paginated = false
+let activeCacheKey = ''
 let request: AbortController | undefined
 
 const folderSuggestions = computed(() => {
@@ -251,9 +268,28 @@ function clearSelection() {
   deleteQueue.value = []
   deleteTotal.value = 0
   deleteDone.value = 0
+  deleteSkipped.value = 0
   advancingDelete = false
   lastToggledId = undefined
   selection.value = new Set()
+}
+async function downloadRow(item: LibraryFile) {
+  if (!item.current_version_id || item.status !== 'clean' || batch.value) return
+  issue.value = message.value = ''
+  try {
+    await downloadDocument({
+      ...props.ctx,
+      config,
+      documentId: item.id,
+      expectedVersionId: item.current_version_id,
+      ownerId: item.owner_id,
+      roomId: item.room_id ?? undefined,
+    })
+  } catch {
+    if (!props.ctx.signal.aborted) {
+      issue.value = 'Datei konnte nicht heruntergeladen werden.'
+    }
+  }
 }
 function exportCsv() {
   const targets = selecting.value && selection.value.size ? selectedRows.value : sortedRows.value
@@ -353,7 +389,10 @@ async function runArchive(targets: LibraryFile[]) {
       const remaining = new Set(selection.value)
       for (const id of removedIds) remaining.delete(id)
       selection.value = remaining
-      if (removedIds.size) emit('removed', [...removedIds], true)
+      if (removedIds.size) {
+        invalidateQueryCacheForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
+        emit('removed', [...removedIds], true)
+      }
       if (done) {
         const suffix = skipped ? ` (${skipped} übersprungen)` : ''
         message.value = `${done} Datei(en) archiviert${suffix}.`
@@ -464,6 +503,7 @@ async function confirmBulkLabels() {
             personal_version: patch.version,
           }
         })
+        invalidateQueryCacheForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
         emit('updated', patches)
       }
       if (done) message.value = `Ordner/Tags für ${done} Datei(en) gespeichert.`
@@ -495,13 +535,22 @@ function onLibraryDrop(event: DragEvent) {
   if (!files.length) return
   event.preventDefault()
   dropQueue.value = files
+  dropKind.value = 'material'
+  dropFolder.value = ''
   dropDialogOpen.value = true
+}
+function closeDropDialog() {
+  dropDialogOpen.value = false
+  dropQueue.value = []
+  dropKind.value = 'material'
+  dropFolder.value = ''
 }
 async function confirmDropUpload() {
   const files = [...dropQueue.value]
   if (!files.length || batch.value) return
-  dropDialogOpen.value = false
-  dropQueue.value = []
+  const selectedKind = dropKind.value
+  const folderName = dropFolder.value.trim()
+  closeDropDialog()
   const controller = new AbortController()
   batch.value = controller
   batchKind.value = undefined
@@ -511,20 +560,45 @@ async function confirmDropUpload() {
   const signal = AbortSignal.any([props.ctx.signal, controller.signal])
   let done = 0
   let failed = 0
+  let labelFailed = 0
   let lastError = ''
   try {
     for (const file of files) {
       if (signal.aborted) break
       try {
-        await uploadDocument(
+        const uploaded = await uploadDocument(
           props.ctx.client,
           props.ctx.session,
           config,
-          { scope: 'personal', kind: 'material' },
+          { scope: 'personal', kind: selectedKind },
           file,
           crypto.randomUUID(),
           signal,
         )
+        if (folderName) {
+          try {
+            const target: LibraryFile = {
+              id: uploaded.id,
+              owner_id: uploaded.owner_id,
+              uploaded_by: props.ctx.session.user.id,
+              scope: 'personal',
+              kind: uploaded.kind,
+              room_id: null,
+              job_id: null,
+              original_name: file.name,
+              mime_type: file.type || 'application/octet-stream',
+              size_bytes: file.size,
+              status: uploaded.status,
+              current_version_id: uploaded.current_version_id,
+              created_at: new Date().toISOString(),
+              deleted_at: null,
+              personal_version: 0,
+            }
+            await saveLabels({ ...props.ctx, signal }, target, folderName, [])
+          } catch {
+            labelFailed++
+          }
+        }
         done++
       } catch (cause) {
         failed++
@@ -534,12 +608,23 @@ async function confirmDropUpload() {
     }
     if (!signal.aborted) {
       if (done) {
-        message.value = `${done} Datei(en) als persönliches Material hochgeladen.`
+        const kindLabel = kinds[selectedKind] ?? selectedKind
+        invalidateQueryCacheForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
+        message.value = folderName
+          ? `${done} Datei(en) als ${kindLabel} in „${folderName}“ hochgeladen.`
+          : `${done} Datei(en) als ${kindLabel} hochgeladen.`
         localRevision.value++
       }
+      const issues: string[] = []
       if (failed) {
-        issue.value = `${failed} Datei(en) konnten nicht hochgeladen werden${lastError ? `: ${lastError}` : '.'}`
+        issues.push(
+          `${failed} Datei(en) konnten nicht hochgeladen werden${lastError ? `: ${lastError}` : '.'}`,
+        )
       }
+      if (labelFailed) {
+        issues.push(`${labelFailed} Ordner-Zuweisung(en) konnten nicht gespeichert werden.`)
+      }
+      if (issues.length) issue.value = issues.join(' ')
     }
   } finally {
     if (batch.value === controller) {
@@ -549,11 +634,18 @@ async function confirmDropUpload() {
     }
   }
 }
+function formatDeleteSummary(done: number, skipped: number) {
+  if (!done && !skipped) return ''
+  const parts = [`${done} Datei(en) endgültig gelöscht`]
+  if (skipped) parts.push(`${skipped} übersprungen`)
+  return `${parts.join(', ')}.`
+}
 function startBulkDelete() {
   if (!canDeleteDocs.value || !selectedRows.value.length || batch.value) return
   issue.value = message.value = ''
   deleteTotal.value = selectedRows.value.length
   deleteDone.value = 0
+  deleteSkipped.value = 0
   advancingDelete = false
   deleteQueue.value = [...selectedRows.value]
 }
@@ -562,8 +654,18 @@ function startSinglePermanentDelete(item: LibraryFile) {
   issue.value = message.value = ''
   deleteTotal.value = 1
   deleteDone.value = 0
+  deleteSkipped.value = 0
   advancingDelete = false
   deleteQueue.value = [item]
+}
+function finishDeleteQueue(finished: number, skipped: number) {
+  clearSelection()
+  const summary = formatDeleteSummary(finished, skipped)
+  if (summary) message.value = summary
+  if (finished) {
+    invalidateQueryCacheForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
+    localRevision.value++
+  }
 }
 function onItemDeleted() {
   const current = deleteQueue.value[0]
@@ -578,10 +680,17 @@ function onItemDeleted() {
   const rest = deleteQueue.value.slice(1)
   deleteQueue.value = rest
   if (!rest.length) {
-    const finished = deleteDone.value
-    clearSelection()
-    message.value = `${finished} Datei(en) endgültig gelöscht.`
-    localRevision.value++
+    finishDeleteQueue(deleteDone.value, deleteSkipped.value)
+  }
+}
+function onItemSkipped() {
+  if (deleteQueue.value.length <= 1) return
+  advancingDelete = true
+  deleteSkipped.value++
+  const rest = deleteQueue.value.slice(1)
+  deleteQueue.value = rest
+  if (!rest.length) {
+    finishDeleteQueue(deleteDone.value, deleteSkipped.value)
   }
 }
 function onDeleteDialogOpen(open: boolean) {
@@ -591,24 +700,65 @@ function onDeleteDialogOpen(open: boolean) {
     return
   }
   const finished = deleteDone.value
+  const skipped = deleteSkipped.value
   deleteQueue.value = []
   deleteTotal.value = 0
   deleteDone.value = 0
+  deleteSkipped.value = 0
+  const summary = formatDeleteSummary(finished, skipped)
+  if (summary) message.value = summary
   if (finished) {
-    message.value = `${finished} Datei(en) endgültig gelöscht.`
+    invalidateQueryCacheForUser(props.ctx.session.user.id, FILES_CACHE_PREFIX)
     localRevision.value++
   }
 }
 
-async function load() {
+function discoveryCacheKey(userId: string) {
+  return scopedCacheKey(userId, `${FILES_CACHE_PREFIX}:${JSON.stringify(filters.value)}`)
+}
+
+async function load(append = false) {
   request?.abort()
   request = new AbortController()
   const signal = AbortSignal.any([props.ctx.signal, request.signal])
-  loading.value = true
+  const cacheKey = discoveryCacheKey(props.ctx.session.user.id)
+  activeCacheKey = cacheKey
   error.value = undefined
+  if (!append) {
+    if (!rows.value.length) loading.value = true
+    paginated = false
+    try {
+      const page = await swrRead<CachedDiscoveryPage>(
+        cacheKey,
+        FILES_TTL_MS,
+        async (loaderSignal) => {
+          const result = await discoverFiles({ ...props.ctx, signal: loaderSignal }, filters.value)
+          return { items: result.items, next_cursor: result.next_cursor }
+        },
+        (fresh) => {
+          if (signal.aborted || activeCacheKey !== cacheKey || paginated) return
+          rows.value = fresh.items
+          more.value = fresh.next_cursor ?? undefined
+        },
+        signal,
+      )
+      if (signal.aborted || activeCacheKey !== cacheKey) return
+      rows.value = page.items
+      more.value = page.next_cursor ?? undefined
+    } catch (cause) {
+      if (!signal.aborted)
+        error.value = (cause as { code?: string })?.code === '42501' ? 'denied' : 'unavailable'
+    } finally {
+      if (!signal.aborted) loading.value = false
+    }
+    return
+  }
+  if (!more.value) return
+  loading.value = true
   try {
     const page = await discoverFiles({ ...props.ctx, signal }, filters.value, more.value)
-    if (signal.aborted) return
+    if (signal.aborted || activeCacheKey !== cacheKey) return
+    paginated = true
     const known = new Set(rows.value.map((row) => row.id))
     rows.value = [...rows.value, ...page.items.filter((item) => !known.has(item.id))]
     more.value = page.next_cursor ?? undefined
@@ -640,21 +790,36 @@ watch(
 
 watch(
   [() => props.ctx, () => ({ ...filters.value }), () => props.revision, localRevision],
-  ([context], prev, cleanup) => {
+  ([context, , revision, localRev], prev, cleanup) => {
     request?.abort()
-    if (context !== prev?.[0]) {
+    const userChanged = context !== prev?.[0]
+    const forcedRefresh = prev !== undefined && !userChanged && (revision !== prev[2] || localRev !== prev[3])
+    if (userChanged) {
       canDeleteDocs.value = false
       deleteAccessCheckedFor = undefined
       ensureDeleteAccess()
     }
     clearSelection()
-    rows.value = []
-    more.value = undefined
     error.value = undefined
-    loading.value = true
+    paginated = false
+    const cacheKey = discoveryCacheKey(context.session.user.id)
+    activeCacheKey = cacheKey
+    if (forcedRefresh) {
+      invalidateQueryCacheForUser(context.session.user.id, FILES_CACHE_PREFIX)
+    }
+    const cached = forcedRefresh ? undefined : peekCached<CachedDiscoveryPage>(cacheKey)
+    if (cached) {
+      rows.value = cached.items
+      more.value = cached.next_cursor ?? undefined
+      loading.value = false
+    } else {
+      rows.value = []
+      more.value = undefined
+      loading.value = true
+    }
     const timer = setTimeout(
-      () => void load(),
-      context === prev?.[0] && props.revision === prev?.[2] && localRevision.value === prev?.[3] ? 250 : 0,
+      () => void load(false),
+      context === prev?.[0] && revision === prev?.[2] && localRev === prev?.[3] ? 250 : 0,
     )
     cleanup(() => {
       clearTimeout(timer)
@@ -667,19 +832,27 @@ watch(
 
 <template>
   <div
-    class="grid min-w-0 gap-4 rounded-2xl transition-colors"
+    class="relative grid min-w-0 gap-4 rounded-2xl transition-colors"
     :class="dropDragging ? 'ring-2 ring-primary ring-offset-2' : ''"
     @dragover="onLibraryDragOver"
     @dragleave="onLibraryDragLeave"
     @drop="onLibraryDrop"
   >
-    <p
+    <div
       v-if="dropDragging"
       role="status"
-      class="rounded-xl border border-dashed border-primary bg-accent/40 px-4 py-3 text-center text-sm font-medium"
+      class="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-primary bg-background/80 p-6 backdrop-blur-md"
     >
-      Dateien hier ablegen, um sie als persönliches Material hochzuladen.
-    </p>
+      <div class="grid justify-items-center gap-2 text-center">
+        <span class="grid size-12 place-items-center rounded-2xl bg-primary/15 text-primary">
+          <Upload class="size-6" aria-hidden="true" />
+        </span>
+        <p class="text-base font-semibold">Dateien hier ablegen</p>
+        <p class="text-sm text-muted-foreground">
+          Kategorie und optionalen Ordner im nächsten Schritt wählen.
+        </p>
+      </div>
+    </div>
     <FileFiltersBar
       v-model:search="filters.search"
       v-model:kind="filters.kind"
@@ -730,28 +903,54 @@ watch(
       @toggle="toggle"
       @toggle-all="toggleAll"
       @inspect="$emit('inspect', $event)"
+      @download="downloadRow"
       @soft-delete="openSingleArchive"
       @permanent-delete="startSinglePermanentDelete"
     />
-    <AsyncState v-if="loading" state="loading" />
-    <AsyncState v-else-if="error" :state="error" @retry="load" />
+    <AsyncState v-if="loading" state="loading" variant="rows" />
+    <AsyncState v-else-if="error" :state="error" @retry="load(Boolean(more))" />
+    <div v-else-if="!sortedRows.length && more" class="grid justify-items-center gap-2">
+      <AsyncState state="empty" message="Auf den bisher geladenen Seiten keine passenden Dateien gefunden." />
+      <Button type="button" variant="outline" size="sm" shape="pill" @click="load(true)">
+        Weitere Dateien durchsuchen
+      </Button>
+    </div>
     <AsyncState v-else-if="!sortedRows.length" state="empty" message="Keine passenden Dateien gefunden." />
-    <InfiniteSentinel v-else-if="more" @visible="load" />
+    <InfiniteSentinel v-else-if="more" @visible="load(true)" />
   </div>
   <Dialog
     :open="dropDialogOpen && dropQueue.length > 0"
     title="Abgelegte Dateien hochladen?"
-    :description="`${dropQueue.length} Datei(en) als persönliches Material hochladen.`"
-    @update:open="(value: boolean) => !value && ((dropDialogOpen = false), (dropQueue = []))"
+    :description="`${dropQueue.length} Datei(en) als persönliches Dokument hochladen.`"
+    @update:open="(value: boolean) => !value && closeDropDialog()"
   >
-    <ul class="grid gap-1 text-sm">
-      <li v-for="file in dropQueue" :key="file.name + file.size" class="wrap-anywhere">
-        {{ file.name }} ({{ fileSize(file.size) }})
-      </li>
-    </ul>
+    <div class="grid gap-3 text-sm">
+      <label class="grid gap-1 font-medium">
+        Kategorie
+        <Select v-model="dropKind" aria-label="Kategorie wählen" :disabled="!!batch">
+          <option value="material">Material</option>
+          <option value="cv">Lebenslauf</option>
+          <option value="certificate">Zertifikat</option>
+          <option value="contract">Vertrag (nur PDF)</option>
+          <option v-if="teaching" value="invoice">Rechnung (nur PDF)</option>
+        </Select>
+      </label>
+      <label class="grid gap-1 font-medium">
+        Ordner (optional)
+        <Input v-model="dropFolder" maxlength="80" placeholder="z. B. Kursunterlagen" :disabled="!!batch" />
+      </label>
+      <p v-if="dropKind === 'contract' || dropKind === 'invoice'" class="text-xs text-muted-foreground">
+        Hinweis: Für Verträge und Rechnungen sind nur PDF-Dateien zulässig.
+      </p>
+      <ul class="grid gap-1 text-sm">
+        <li v-for="file in dropQueue" :key="file.name + file.size" class="wrap-anywhere">
+          {{ file.name }} ({{ fileSize(file.size) }})
+        </li>
+      </ul>
+    </div>
     <template #footer>
       <div class="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" @click="((dropDialogOpen = false), (dropQueue = []))">Abbrechen</Button>
+        <Button variant="outline" @click="closeDropDialog">Abbrechen</Button>
         <Button :disabled="!!batch" @click="confirmDropUpload">Hochladen</Button>
       </div>
     </template>
@@ -852,10 +1051,12 @@ watch(
     :target-id="activeDeleteTarget.id"
     :target-label="
       deleteTotal > 1
-        ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.original_name}`
+        ? `${deleteDone + deleteSkipped + 1} / ${deleteTotal}: ${activeDeleteTarget.original_name}`
         : activeDeleteTarget.original_name
     "
+    :can-skip="deleteQueue.length > 1"
     @update:open="onDeleteDialogOpen"
     @deleted="onItemDeleted"
+    @skip="onItemSkipped"
   />
 </template>

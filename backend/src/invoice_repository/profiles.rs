@@ -13,7 +13,7 @@ mod courses;
 pub(crate) mod details;
 pub(crate) mod directory;
 pub(crate) mod managed;
-mod welcome;
+pub(crate) mod welcome;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const INVALID: ReadError = ReadError::Invalid;

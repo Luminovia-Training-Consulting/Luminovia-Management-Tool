@@ -3,8 +3,8 @@ import { useRuntimeConfig } from '#app'
 import { DateTime } from 'luxon'
 import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
 import { Plus, Wallet } from 'lucide-vue-next'
-import ExportButton from '~/components/atoms/ExportButton.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 const FinanceExpenseEditor = defineAsyncComponent(
   () => import('~/components/organisms/FinanceExpenseEditor.vue'),
@@ -20,9 +20,10 @@ import { useScopedAction } from '~/composables/useScopedAction'
 import { downloadExpenseReceipt, saveBlob } from '~/lib/document-download'
 import { uploadDocument } from '~/lib/document-upload'
 import { invoiceDate, type FinanceMode } from '~/lib/finance'
-import { financeGuard } from '~/lib/finance-actions'
+import { financeGuard, runBounded } from '~/lib/finance-actions'
 import { downloadDatevCsv } from '~/lib/finance-csv'
 import { accountingCents } from '~/lib/finance-ledger-schema'
+import { invalidateDomainCache, scopedCacheKey, swrRead } from '~/lib/query-cache'
 import {
   expenseActions,
   expenseCsv,
@@ -37,9 +38,10 @@ import {
 } from '~/lib/finance-expenses'
 
 const emit = defineEmits<{ editing: [value: boolean]; expanded: [value: boolean] }>()
-const props = defineProps<{ mode: FinanceMode }>()
+const props = withDefaults(defineProps<{ mode: FinanceMode; embedded?: boolean }>(), { embedded: false })
 const config = useRuntimeConfig().public
-const visible = ref(false)
+const visible = ref(props.embedded)
+const isOpen = computed(() => props.embedded || visible.value)
 const limit = ref(25)
 const sortBy = ref<'date_desc' | 'date_asc' | 'amount_desc' | 'title_asc'>('date_desc')
 const correctionOpen = ref(false)
@@ -60,17 +62,31 @@ const form = reactive<ExpenseFilters>({ ...period('year'), ...filters() })
 const applied = shallowRef({ ...form })
 const selectedExportRows = shallowRef<Expense[]>([])
 const { run, state, error, busy, data, retry } = useScopedAction(
-  () => (visible.value ? JSON.stringify([props.mode, applied.value]) : undefined),
+  () => (isOpen.value ? JSON.stringify([props.mode, applied.value]) : undefined),
   async (rpc, ctx) => {
     const mode = props.mode
     const actor = ctx.session.user.id
     const f = applied.value
-    await financeGuard(ctx, mode, mode === 'personal')
-    return { ctx, actor, mode, f, report: await expenses(rpc, mode, actor, f) }
+    const cacheKey = scopedCacheKey(actor, `finance:expenses:${mode}:${JSON.stringify(f)}`)
+    const report = await swrRead(
+      cacheKey,
+      30_000,
+      async () => {
+        await financeGuard(ctx, mode, mode === 'personal')
+        return expenses(rpc, mode, actor, f)
+      },
+      (fresh) => {
+        if (data.value && data.value.actor === actor && data.value.mode === mode) {
+          data.value = { ...data.value, report: fresh }
+        }
+      },
+      ctx.signal,
+    )
+    return { ctx, actor, mode, f, report }
   },
 )
 
-watch(visible, (open) => emit('expanded', open), { immediate: true })
+watch(isOpen, (open) => emit('expanded', open), { immediate: true })
 watch([editor, busy], () => emit('editing', !!editor.value || busy.value))
 const dimensions = shallowRef<Expense[]>([])
 watch(
@@ -152,6 +168,9 @@ const filtersMatchApplied = computed(() => JSON.stringify(form) === JSON.stringi
 const exportTargets = computed(() =>
   selectedExportRows.value.length ? selectedExportRows.value : (data.value?.report.items ?? []),
 )
+const exportLabel = computed(() =>
+  selectedExportRows.value.length ? `Exportieren (${selectedExportRows.value.length})` : 'Exportieren',
+)
 const sortedItems = computed(() => {
   const list = data.value?.report.items ?? []
   return [...list].sort((a, b) => {
@@ -174,6 +193,7 @@ function apply() {
   if (!valid.value || busy.value) return
   saved.value = ''
   actionError.value = ''
+  invalidateDomainCache('finance:expenses:')
   if (JSON.stringify(applied.value) === JSON.stringify(form)) retry.value++
   else applied.value = { ...form }
 }
@@ -279,6 +299,11 @@ function exportJson() {
     'lecturer-expenses.json',
   )
 }
+function onExportSelect(format: FinanceExportOption) {
+  if (format === 'csv') exportCsv()
+  else if (format === 'datev') exportDatev()
+  else if (format === 'json') exportJson()
+}
 function save() {
   const value = editor.value
   if (!value) return
@@ -293,6 +318,7 @@ function save() {
       saved.value = 'Auslage gespeichert.'
       retry.value++
     },
+    { invalidate: ['finance:expenses:', 'finance:'] },
   )
 }
 function runBulkExpense(
@@ -310,42 +336,46 @@ function runBulkExpense(
       await financeGuard(ctx, mode, false)
       let succeeded = 0
       const failed: string[] = []
-      for (const row of rows) {
-        if (ctx.signal.aborted) break
-        const actions = expenseActions(mode, actor, row)
-        if (!actions.includes(action)) {
-          failed.push(row.title)
-          continue
-        }
-        const editorState: ExpenseEditor = {
-          row,
-          actions,
-          options: [],
-          invoices: [],
-          draft: {
-            action,
-            claim: row.claim_id,
-            session: row.session_id ?? '',
-            category: row.category,
-            spent: row.spent_on,
-            currency: row.currency,
-            description: row.description,
-            amount: action === 'approve' ? row.requested_amount : '',
-            receipt: row.receipt_version_id ?? '',
-            name: row.receipt_name ?? '',
-            note: action === 'reimburse' ? '' : note,
-            invoice: '',
-            paid: action === 'reimburse' ? paidOn : '',
-            reference: action === 'reimburse' ? reference : '',
-          },
-        }
-        try {
-          await saveExpense(rpc, editorState, key)
-          succeeded++
-        } catch {
-          failed.push(row.title)
-        }
-      }
+      await runBounded(
+        rows,
+        4,
+        async (row) => {
+          const actions = expenseActions(mode, actor, row)
+          if (!actions.includes(action)) {
+            failed.push(row.title)
+            return
+          }
+          const editorState: ExpenseEditor = {
+            row,
+            actions,
+            options: [],
+            invoices: [],
+            draft: {
+              action,
+              claim: row.claim_id,
+              session: row.session_id ?? '',
+              category: row.category,
+              spent: row.spent_on,
+              currency: row.currency,
+              description: row.description,
+              amount: action === 'approve' ? row.requested_amount : '',
+              receipt: row.receipt_version_id ?? '',
+              name: row.receipt_name ?? '',
+              note: action === 'reimburse' ? '' : note,
+              invoice: '',
+              paid: action === 'reimburse' ? paidOn : '',
+              reference: action === 'reimburse' ? reference : '',
+            },
+          }
+          try {
+            await saveExpense(rpc, editorState, key)
+            succeeded++
+          } catch {
+            failed.push(row.title)
+          }
+        },
+        ctx.signal,
+      )
       return { succeeded, failed }
     },
     ({ succeeded, failed }) => {
@@ -361,6 +391,7 @@ function runBulkExpense(
       if (failed.length) actionError.value = `Nicht aktualisiert: ${failed.join(', ')}.`
       retry.value++
     },
+    { invalidate: ['finance:expenses:', 'finance:'] },
   )
 }
 function bulkAction(payload: BulkExpenseAction) {
@@ -393,8 +424,9 @@ function close() {
 </script>
 
 <template>
-  <section class="space-y-3" :class="{ 'w-full': visible }">
+  <section class="space-y-3" :class="{ 'w-full': isOpen }">
     <Button
+      v-if="!embedded"
       variant="tinted"
       shape="pill"
       :aria-expanded="visible"
@@ -402,7 +434,7 @@ function close() {
       @click="visible = !visible"
       ><Wallet aria-hidden="true" />Auslagen</Button
     >
-    <Card v-if="visible" accent="peach" class="space-y-3 rounded-2xl p-4">
+    <Card v-if="isOpen" accent="peach" class="space-y-3 rounded-2xl p-4">
       <div class="flex flex-wrap items-center gap-2">
         <h2 class="me-auto font-display text-lg font-semibold tracking-tight">
           {{ mode === 'staff' ? 'Auslagen prüfen' : 'Meine Auslagen' }}
@@ -426,36 +458,13 @@ function close() {
         >
           Korrektur anfordern ({{ correctionTargets.length }})
         </Button>
-        <ExportButton
+        <FinanceExportMenu
           v-if="data"
-          format="csv"
-          class="rounded-full"
+          :options="['csv', 'datev', 'json']"
+          :label="exportLabel"
           :disabled="busy || !filtersMatchApplied || !exportTargets.length"
-          @click="exportCsv"
-          >{{
-            selectedExportRows.length ? `CSV (${selectedExportRows.length})` : 'Auslagen als CSV'
-          }}</ExportButton
-        >
-        <ExportButton
-          v-if="data"
-          format="csv"
-          class="rounded-full"
-          :disabled="busy || !filtersMatchApplied || !exportTargets.length"
-          @click="exportDatev"
-          >{{
-            selectedExportRows.length ? `DATEV CSV (${selectedExportRows.length})` : 'DATEV CSV'
-          }}</ExportButton
-        >
-        <ExportButton
-          v-if="data"
-          format="json"
-          class="rounded-full"
-          :disabled="busy || !filtersMatchApplied || !exportTargets.length"
-          @click="exportJson"
-          >{{
-            selectedExportRows.length ? `JSON (${selectedExportRows.length})` : 'Auslagen als JSON'
-          }}</ExportButton
-        >
+          @select="onExportSelect"
+        />
       </div>
       <FinanceExpenseFilterBar
         :model-value="form"
@@ -468,7 +477,7 @@ function close() {
       />
       <Alert v-if="saved" tone="success">{{ saved }}</Alert>
       <Alert v-if="(actionError || error) && !editor" tone="destructive">{{ actionError || error }}</Alert>
-      <AsyncState v-if="!data" :state="state" @retry="retry++" />
+      <AsyncState v-if="!data" :state="state" variant="rows" :count="4" @retry="retry++" />
       <FinanceExpenseList
         v-else
         :mode="mode"

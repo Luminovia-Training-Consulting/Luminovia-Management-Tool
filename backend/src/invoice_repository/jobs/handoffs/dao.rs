@@ -1,6 +1,6 @@
 //! Persistence operations for leaving a waitlist.
 use super::super::{DENIED, Result};
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query};
 use sqlx::PgConnection;
 
@@ -81,7 +81,7 @@ async fn details(
             .expr(text("job_id"))
             .expr(text(field))
             .from(("private", table))
-            .and_where(Expr::col("job_id").is_in(ids.iter().map(|id| uuid(id))))
+            .and_where(uuid_set("job_id", ids))
             .limit(50001),
     );
     Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)

@@ -19,7 +19,9 @@ pub(crate) struct Search {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_id: Option<String>,
     #[serde(default = "limit")]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
@@ -32,7 +34,9 @@ pub(crate) struct Search {
 pub(crate) struct History {
     p_user_id: String,
     p_topic_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_id: Option<String>,
     #[serde(default = "limit")]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]

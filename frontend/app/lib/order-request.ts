@@ -1,21 +1,16 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import {
-  BUSY_RETRY_DELAYS_MS,
-  RPC_TIMEOUT_MS,
-  isAuthTokenError,
-  resolveCurrentSession,
-  shouldRetryBusyRpc,
-  sleepAbortable,
-  type NativeRpcArgs,
-  type NativeRpcName,
-  type ScopedRpc,
-} from './scoped-rpc'
+import { executeScopedRpc, type NativeRpcArgs, type NativeRpcName, type ScopedRpc } from './scoped-rpc'
 
 export type SessionRpcArgs<R extends string> = [R] extends [NativeRpcName]
   ? NativeRpcArgs<R>
   : Record<string, unknown>
 
-export async function sessionRequestRaw(
+function wrapRequestError(error: unknown, status: number | undefined): Error {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
+  return Object.assign(new Error('request_failed'), { code, status })
+}
+
+export function sessionRequestRaw(
   client: SupabaseClient,
   session: Session,
   name: string,
@@ -23,39 +18,10 @@ export async function sessionRequestRaw(
   signal: AbortSignal,
   rowId?: string,
 ): Promise<unknown> {
-  signal.throwIfAborted()
-  let activeSession = (await resolveCurrentSession(client, session)).session
-  signal.throwIfAborted()
-  let tokenRetried = false
-  let busyAttempt = 0
-  for (;;) {
-    const query = client.rpc(name, args)
-    const { data, error, status } = await (rowId ? query.eq('id', rowId) : query)
-      .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
-      .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
-    signal.throwIfAborted()
-    if (!error) {
-      await resolveCurrentSession(client, activeSession)
-      signal.throwIfAborted()
-      return data
-    }
-    if (!tokenRetried && isAuthTokenError(error, status)) {
-      const resolved = await resolveCurrentSession(client, activeSession)
-      signal.throwIfAborted()
-      if (resolved.rotated) {
-        activeSession = resolved.session
-        tokenRetried = true
-        continue
-      }
-    }
-    const delay = BUSY_RETRY_DELAYS_MS[busyAttempt++]
-    if (delay === undefined || !shouldRetryBusyRpc(error, status, args)) {
-      throw Object.assign(new Error('request_failed'), { code: error.code, status })
-    }
-    await sleepAbortable(delay, signal)
-    activeSession = (await resolveCurrentSession(client, activeSession)).session
-    signal.throwIfAborted()
-  }
+  return executeScopedRpc({ client, session, signal, permissions: [] }, name, args, {
+    rowId,
+    wrapError: wrapRequestError,
+  })
 }
 
 export function asScopedRpc(
@@ -89,4 +55,26 @@ export function sessionRequest(
   rowId?: string,
 ): Promise<unknown> {
   return sessionRequestRaw(client, session, name, args, signal, rowId)
+}
+
+export function sessionReadRequest<R extends string>(
+  client: SupabaseClient,
+  session: Session,
+  name: R,
+  args: SessionRpcArgs<R>,
+  signal: AbortSignal,
+  rowId?: string,
+): Promise<unknown>
+export function sessionReadRequest(
+  client: SupabaseClient,
+  session: Session,
+  name: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+  rowId?: string,
+): Promise<unknown> {
+  return executeScopedRpc({ client, session, signal, permissions: [], retry: 'read' }, name, args, {
+    rowId,
+    wrapError: wrapRequestError,
+  })
 }

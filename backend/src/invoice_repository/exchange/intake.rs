@@ -29,6 +29,7 @@ pub(crate) mod package {
     pub(crate) struct Package {
         format: String,
         version: u8,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         organisation_name: Option<String>,
         pub course: Course,
         pub run: Run,
@@ -62,6 +63,7 @@ pub(crate) mod package {
         #[serde(default)]
         #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Vec<Topic>>", optional))]
         pub topics: Vec<Topic>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub planning_budget: Option<Budget>,
     }
     #[derive(Deserialize)]
@@ -81,6 +83,7 @@ pub(crate) mod package {
         pub currency: String,
         #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
         pub amount: Number,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub rate_unit: Option<String>,
     }
     #[derive(Deserialize)]
@@ -93,13 +96,16 @@ pub(crate) mod package {
         #[serde(default)]
         #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
         pub venue: String,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub teaching_language: Option<String>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub exam_required: Option<bool>,
         #[cfg_attr(
             feature = "ts-bindings",
             ts(type = "Array<{ starts_at: string; ends_at: string }>")
         )]
         pub sessions: Vec<Value>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub delivery: Option<super::delivery::Delivery>,
     }
     #[derive(Deserialize)]
@@ -108,6 +114,7 @@ pub(crate) mod package {
     #[serde(deny_unknown_fields)]
     pub(crate) struct Assignee {
         pub display_name: String,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub account_id: Option<String>,
     }
     #[derive(Deserialize)]
@@ -117,11 +124,17 @@ pub(crate) mod package {
     pub(crate) struct Offer {
         pub linked_course: bool,
         audience: String,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub title: Option<String>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub description: Option<String>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub terms: Option<String>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub topics: Option<Vec<Topic>>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub location: Option<String>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub claim_deadline: Option<String>,
         #[serde(default)]
         #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
@@ -132,8 +145,11 @@ pub(crate) mod package {
         pub assignee: Assignee,
         #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
         pub internal_customer_price: Number,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pub existing_job_id: Option<String>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         pricing: Option<Value>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         training_components: Option<Value>,
     }
     fn publication<'de, D: serde::Deserializer<'de>>(

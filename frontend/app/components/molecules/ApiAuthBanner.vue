@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import StatusNotice from '~/components/atoms/StatusNotice.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 
 defineProps<{
@@ -16,7 +16,7 @@ defineEmits<{
 
 <template>
   <div v-if="mode === 'docs'" class="flex flex-wrap items-center justify-between gap-3">
-    <StatusNotice :tone="interactive ? 'warning' : 'info'" class="min-w-0 flex-1">
+    <Alert :tone="interactive ? 'warning' : 'info'" class="min-w-0 flex-1">
       <template v-if="!signedIn">
         Bitte melde dich an, um API-Anfragen auszuführen. Der Katalog bleibt schreibgeschützt lesbar.
       </template>
@@ -26,7 +26,7 @@ defineEmits<{
       <template v-else>
         Anfragen sind deaktiviert. Du kannst den Katalog durchsuchen und Anfragen bei Bedarf aktivieren.
       </template>
-    </StatusNotice>
+    </Alert>
     <Button
       :variant="authorized ? 'tinted' : 'default'"
       shape="pill"
@@ -37,7 +37,7 @@ defineEmits<{
       {{ authorized ? 'Anfragen deaktivieren' : 'Mit meinem Konto autorisieren' }}
     </Button>
   </div>
-  <StatusNotice v-else tone="info">
+  <Alert v-else tone="info">
     Nur Leseansicht: In dieser Ansicht werden keine API-Anfragen an das Backend ausgeführt.
-  </StatusNotice>
+  </Alert>
 </template>

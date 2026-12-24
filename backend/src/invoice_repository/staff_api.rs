@@ -32,23 +32,33 @@ super::api_routes::api_routes! {
  Mail(Mail),"queue_mail_connection_test",true,mail;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AssignmentChangesForViewInput"))]
 #[serde(deny_unknown_fields)]
-struct History {
+pub(crate) struct History {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_history: Option<bool>,
 }
 async fn changes(db: &mut PgConnection, p: History) -> Result<Value> {
     jobs::changes::desk(db, p.p_history.unwrap_or(false)).await
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SupportTicketsInput"))]
 #[serde(deny_unknown_fields)]
-struct Tickets {
+pub(crate) struct Tickets {
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_status: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_id: Option<String>,
     #[serde(default = "forty")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 fn forty() -> i64 {

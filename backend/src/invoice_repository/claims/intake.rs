@@ -20,8 +20,13 @@ pub(crate) enum List {
     },
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SubmitCompanyInvoiceIntakeInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Submit {
+pub(crate) struct Submit {
     p_organisation_id: String,
     p_request_id: String,
     p_payload: Value,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check, Copy, Eye, EyeOff, RefreshCw } from 'lucide-vue-next'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, useId, watch } from 'vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
@@ -22,6 +22,21 @@ import { readProfileRoles } from '~/lib/profile'
 
 const props = defineProps<{ ctx: CompanyContext; company?: Company; person?: CompanyContact | null }>()
 const emit = defineEmits<{ cancel: []; saved: [id: string, note?: string] }>()
+const timeZoneListId = useId()
+const fallbackTimeZones = [
+  'Europe/Berlin',
+  'Europe/Vienna',
+  'Europe/Zurich',
+  'Europe/London',
+  'Europe/Paris',
+  'Europe/Amsterdam',
+  'UTC',
+  'America/New_York',
+  'America/Chicago',
+  'America/Los_Angeles',
+  'Asia/Tokyo',
+  'Australia/Sydney',
+] as const
 const original = shallowRef<CompanyDraft>()
 const draft = ref(editFields())
 const failed = ref(false)
@@ -40,6 +55,15 @@ const createdCompanyId = ref('')
 const inviteError = ref('')
 const keys = new Map<string, string>()
 let context: CompanyContext | undefined
+
+const timeZoneSuggestions = computed(() => {
+  const supported = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : []
+  const current = draft.value.time_zone.trim()
+  const browser = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return Array.from(
+    new Set([current, browser, 'Europe/Berlin', 'UTC', ...supported, ...fallbackTimeZones].filter(Boolean)),
+  )
+})
 
 const isCreatingCompany = computed(() => props.person === undefined && !props.company)
 const peopleCtx = computed<PeopleContext | undefined>(() =>
@@ -237,7 +261,18 @@ async function submit() {
           <label class="grid gap-1 font-medium"
             >Branche<Input v-model="draft.industry" maxlength="120"
           /></label>
-          <label class="grid gap-1 font-medium">Zeitzone<Input v-model="draft.time_zone" required /></label>
+          <label class="grid gap-1 font-medium">
+            Zeitzone
+            <Input
+              v-model="draft.time_zone"
+              :list="timeZoneListId"
+              placeholder="z. B. Europe/Berlin"
+              required
+            />
+            <datalist :id="timeZoneListId">
+              <option v-for="zone in timeZoneSuggestions" :key="zone" :value="zone" />
+            </datalist>
+          </label>
         </div>
         <label class="grid gap-1 font-medium"
           >Schlagwörter, mit Komma getrennt<Input v-model="draft.tags" maxlength="1200"

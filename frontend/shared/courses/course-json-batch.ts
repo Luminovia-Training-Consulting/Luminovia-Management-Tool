@@ -230,9 +230,20 @@ async function batchRequestId(
 }
 
 const courseJsonBundleFormats = new Set([
+  'luminovia-course-bundle-v1',
   'luminovia-course-runs-bundle-v1',
   'luminovia-course-templates-bundle-v1',
 ])
+
+export type RawCourseJsonEntry = {
+  name: string
+  source: 'zip' | 'file'
+  bytes?: ArrayBuffer
+  text?: string
+  sha256?: string
+  oversized?: boolean
+  readFailed?: boolean
+}
 
 function tryUnwrapCourseJsonBundle(text: string): unknown[] | null {
   let parsed: unknown
@@ -260,22 +271,12 @@ function serializeBundleItem(item: unknown, index: number): File {
   return new File([serialized ?? ''], `bundle-item-${index + 1}.json`, { type: 'application/json' })
 }
 
-/** Read and verify every file before exposing any selections for import. */
-export async function readCourseJsonBatch(
-  files: readonly File[],
-  signal?: AbortSignal,
-): Promise<CourseJsonBatchEntry[]> {
-  signal?.throwIfAborted()
-  if (files.length > maxArchiveEntries) throw new CourseJsonBatchLimitError('course_json_batch_file_count')
-  if (files.reduce((bytes, file) => bytes + file.size, 0) > maxCourseJsonBatchBytes)
-    throw new CourseJsonBatchLimitError('course_json_batch_bytes')
-
+function createBatchReviewer(signal?: AbortSignal) {
   const firstFiles = new Map<string, string>()
   const entries: CourseJsonBatchEntry[] = []
   const encoder = new TextEncoder()
   let courseCount = 0
   let size = 0
-  let hasArchive = false
 
   function reserveBytes(bytes: number) {
     size += bytes
@@ -334,6 +335,68 @@ export async function readCourseJsonBatch(
       await review(`${name} #${index + 1}`, () => readCourseJsonPackage(itemFile))
     }
   }
+
+  return { entries, reserveBytes, review, reviewBundle }
+}
+
+/** Validate pre-extracted raw archive/file buffers on the main thread. */
+export async function readCourseJsonFromRawEntries(
+  rawEntries: readonly RawCourseJsonEntry[],
+  hasArchive: boolean,
+  signal?: AbortSignal,
+): Promise<CourseJsonBatchEntry[]> {
+  signal?.throwIfAborted()
+  const { entries, review, reviewBundle } = createBatchReviewer(signal)
+  const decoder = new TextDecoder()
+
+  for (const item of rawEntries) {
+    signal?.throwIfAborted()
+    if (item.source === 'zip') {
+      const bytes = item.bytes ? new Uint8Array(item.bytes) : new Uint8Array()
+      const text = item.text ?? decoder.decode(bytes)
+      const bundleItems = tryUnwrapCourseJsonBundle(text)
+      if (bundleItems) {
+        await reviewBundle(item.name, bundleItems)
+      } else {
+        await review(item.name, () => readArchivedCourseJsonPackage(bytes))
+      }
+      continue
+    }
+    if (item.oversized) {
+      const sentinel = new File([], item.name, { type: 'application/json' })
+      await review(item.name, () => readCourseJsonPackage(sentinel))
+      continue
+    }
+    const bytes = item.bytes ? new Uint8Array(item.bytes) : new Uint8Array()
+    const text = item.readFailed ? '' : (item.text ?? decoder.decode(bytes))
+    const bundleItems =
+      bytes.byteLength > 0 && bytes.byteLength <= maximumCourseJsonPackageBytes
+        ? tryUnwrapCourseJsonBundle(text)
+        : null
+    if (bundleItems) {
+      await reviewBundle(item.name, bundleItems)
+    } else {
+      const file = new File([item.readFailed ? '' : bytes], item.name, { type: 'application/json' })
+      await review(item.name, () => readCourseJsonPackage(file))
+    }
+  }
+  signal?.throwIfAborted()
+  if (hasArchive && !entries.length) throw new CourseJsonArchiveError(null)
+  return entries
+}
+
+/** Read and verify every file before exposing any selections for import. */
+export async function readCourseJsonBatch(
+  files: readonly File[],
+  signal?: AbortSignal,
+): Promise<CourseJsonBatchEntry[]> {
+  signal?.throwIfAborted()
+  if (files.length > maxArchiveEntries) throw new CourseJsonBatchLimitError('course_json_batch_file_count')
+  if (files.reduce((bytes, file) => bytes + file.size, 0) > maxCourseJsonBatchBytes)
+    throw new CourseJsonBatchLimitError('course_json_batch_bytes')
+
+  const { entries, reserveBytes, review, reviewBundle } = createBatchReviewer(signal)
+  let hasArchive = false
 
   for (const file of files) {
     signal?.throwIfAborted()

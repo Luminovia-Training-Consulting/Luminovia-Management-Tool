@@ -1,13 +1,19 @@
 <script setup lang="ts">
 import { X } from 'lucide-vue-next'
 import { onMounted, onUnmounted, ref } from 'vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Sheet from '~/components/ui/Sheet.vue'
 
 const props = withDefaults(
-  defineProps<{ open?: boolean; title: string; description?: string; wide?: boolean }>(),
-  { open: false, wide: false },
+  defineProps<{
+    open?: boolean
+    title: string
+    description?: string
+    wide?: boolean
+    closeLabel?: string
+  }>(),
+  { open: false, wide: false, closeLabel: 'Details schließen' },
 )
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
@@ -45,7 +51,7 @@ onUnmounted(() => query?.removeEventListener('change', resize))
           size="icon"
           variant="ghost"
           shape="pill"
-          aria-label="Details schließen"
+          :aria-label="props.closeLabel"
           class="-mt-1.5 -mr-1.5 shrink-0"
           @click="emit('update:open', false)"
         >
@@ -63,11 +69,12 @@ onUnmounted(() => query?.removeEventListener('change', resize))
       </footer>
     </Card>
   </aside>
-  <PanelDrawer
+  <Sheet
     v-else-if="!isDesktop"
     :open="open"
     :title="title"
     :description="description"
+    :close-label="props.closeLabel"
     @update:open="emit('update:open', $event)"
   >
     <div v-if="$slots.metadata" class="mb-5 flex flex-wrap gap-2 border-b border-hairline/80 pb-4">
@@ -75,5 +82,5 @@ onUnmounted(() => query?.removeEventListener('change', resize))
     </div>
     <slot />
     <template v-if="$slots.footer" #footer><slot name="footer" /></template>
-  </PanelDrawer>
+  </Sheet>
 </template>

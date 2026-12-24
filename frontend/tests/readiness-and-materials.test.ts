@@ -85,9 +85,8 @@ describe('lecturer navigation, readiness checkboxes, and optional ownership', ()
     expect(readinessSource).toContain('Zugang für Lehrkraft (Unternehmen &amp; Management)')
     expect(readinessSource).toContain('prepareExam')
     expect(readinessSource).toContain('<Checkbox')
-    expect(startPlanningSource).toContain('Optionale Einzelzuständigkeit')
+    expect(startPlanningSource).toContain('Zuständigkeit zuweisen / ändern')
     expect(startPlanningSource).toContain('Management (Team)')
-    expect(startPlanningSource).toContain('<Disclosure')
   })
 
   it('supports 3-state task status, reversible instruction confirmation, and management day/access overrides', async () => {

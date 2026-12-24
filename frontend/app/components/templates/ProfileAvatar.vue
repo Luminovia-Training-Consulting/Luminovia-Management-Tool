@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { shallowRef, ref, computed, onUnmounted, onMounted } from 'vue'
 import { useRuntimeConfig } from '#imports'
+import { useProfileAvatar } from '~/composables/useProfileAvatar'
 import { avatarVersion, readAvatar, selectAvatar } from '~/lib/profile-avatar'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import Card from '~/components/ui/Card.vue'
@@ -8,6 +9,7 @@ import FilePicker from '~/components/ui/FilePicker.vue'
 import Button from '~/components/ui/Button.vue'
 const { ctx } = defineProps<{ ctx: RequestContext }>()
 const config = useRuntimeConfig().public
+const profileAvatar = useProfileAvatar()
 const saved = ref<string | null>(),
   src = ref(''),
   previewSrc = ref(''),
@@ -44,7 +46,12 @@ async function load() {
     saved.value = await avatarVersion(ctx)
     if (saved.value) {
       const image = await readAvatar(ctx, config, saved.value)
-      if (!ctx.signal.aborted) src.value = URL.createObjectURL(image)
+      if (!ctx.signal.aborted) {
+        src.value = URL.createObjectURL(image)
+        profileAvatar.setAvatar(saved.value, image, ctx.session.user.id)
+      }
+    } else if (!ctx.signal.aborted) {
+      profileAvatar.setAvatar(null, null, ctx.session.user.id)
     }
   } catch {
     failed.value = true
@@ -57,13 +64,16 @@ onMounted(load)
 async function save() {
   if (busy.value || saved.value === undefined || !navigator.onLine || (!clearing.value && !asset.value))
     return
+  const cleared = clearing.value
   busy.value = true
   message.value = ''
   failed.value = false
   try {
-    await selectAvatar(ctx, config, saved.value, clearing.value ? undefined : asset.value)
+    await selectAvatar(ctx, config, saved.value, cleared ? undefined : asset.value)
+    if (cleared) profileAvatar.setAvatar(null, null, ctx.session.user.id)
     await load()
-    if (!failed.value) message.value = 'Profilbild aktualisiert.'
+    if (failed.value) profileAvatar.invalidate(ctx.session.user.id)
+    else message.value = 'Profilbild aktualisiert.'
   } catch {
     failed.value = true
     message.value = 'Änderung nicht bestätigt. Bitte Bildformat und aktuellen Stand prüfen.'

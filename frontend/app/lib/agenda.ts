@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { globalEventSchema, type GlobalEvent } from '../../shared/calendar/publications-schema'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isBusyRpcError, sleepAbortable, type ScopedRpcArgTuple } from './scoped-rpc'
+import { withReadRetry } from './read-retry'
+import type { ScopedRpcArgTuple } from './scoped-rpc'
 const instant = z.iso.datetime({ offset: true })
 const slot = z.object({ id: z.uuid(), starts_at: instant, ends_at: instant })
 const shapes = {
@@ -21,6 +22,7 @@ const shapes = {
       course_run_id: z.uuid().nullable().optional(),
       organisation_id: z.uuid().nullish(),
       organisation_name: z.string().nullish(),
+      customer_name_fallback: z.string().nullish(),
     }),
   }),
 }
@@ -90,11 +92,11 @@ const metadata = z
       course_run_id: z.uuid().nullable(),
       organisation_id: z.uuid().nullish(),
       organisation_name: z.string().nullish(),
+      customer_name_fallback: z.string().nullish(),
     }),
   )
   .max(1000)
 
-const BUSY_RETRY_DELAYS_MS = [250, 750, 1500] as const
 const REQUEST_TIMEOUT_MS = 20_000
 
 function request<R extends string>(
@@ -103,23 +105,27 @@ function request<R extends string>(
   params: ScopedRpcArgTuple<R>[0],
   signal: AbortSignal,
 ): Promise<unknown>
-async function request(
+function request(
   client: SupabaseClient,
   name: string,
   params: Record<string, unknown> | undefined,
   signal: AbortSignal,
 ): Promise<unknown> {
-  signal.throwIfAborted()
-  for (let attempt = 0; ; attempt++) {
-    // A slow read fails visibly after the timeout, a caller abort still stays silent.
-    const guarded = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
-    const { data, error, status } = await client.rpc(name, params ?? {}).abortSignal(guarded)
-    signal.throwIfAborted()
-    if (!error) return data
-    const delay = BUSY_RETRY_DELAYS_MS[attempt]
-    if (delay === undefined || !isBusyRpcError(error, status)) throw error
-    await sleepAbortable(delay, signal)
-  }
+  return withReadRetry(
+    async () => {
+      // A slow read fails visibly after the timeout, a caller abort still stays silent.
+      const guarded = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+      const { data, error, status } = await client.rpc(name, params ?? {}).abortSignal(guarded)
+      signal.throwIfAborted()
+      if (error) {
+        throw typeof error === 'object' && error !== null && status !== undefined
+          ? Object.assign(error, { status })
+          : error
+      }
+      return data
+    },
+    { signal },
+  )
 }
 
 export async function courseRows(client: SupabaseClient, from: Date, to: Date, signal: AbortSignal) {
@@ -226,10 +232,7 @@ export async function assignmentRows(
   const ids = [
     ...new Set(
       rows.flatMap((row) =>
-        row.job &&
-        (!row.title || row.title === FALLBACK_ASSIGNMENT_TITLE || (row.customer === undefined && !row.run))
-          ? [row.job]
-          : [],
+        row.job && (!row.title || row.title === FALLBACK_ASSIGNMENT_TITLE) ? [row.job] : [],
       ),
     ),
   ]
@@ -254,11 +257,12 @@ export async function assignmentRows(
   return rows.map((row) => {
     const job = row.job && jobs.get(row.job)
     if (!job) return row
-    const orgName = job.organisation_name?.trim()
+    const orgName = job.organisation_name?.trim() || job.customer_name_fallback?.trim()
+    const run = job.course_run_id ?? row.run
     return {
       ...row,
-      title: job.title || row.title,
-      run: job.course_run_id ?? row.run,
+      title: job.title.trim() || row.title,
+      ...(run ? { run } : {}),
       ...(orgName ? { context: orgName } : {}),
       ...(job.organisation_id || orgName ? { customer: true } : {}),
     }
@@ -355,34 +359,35 @@ export async function windowRows(
       if (seen.has(item.id) || ('user_id' in item && item.user_id !== actor))
         throw new Error('Inconsistent calendar window')
       seen.add(item.id)
-      result.push({
-        id: item.id,
-        start: item.starts_at,
-        end: item.ends_at,
-        ...('title' in item
-          ? {
-              title: item.title,
-              description: item.description ?? '',
-              personal: {
-                owner: item.user_id,
-                version: item.edit_version,
-                meeting: item.meeting_url ?? '',
-                series: item.recurrence_series_id ?? undefined,
-              },
-            }
-          : {
-              title: item.job_claims.title?.trim() || FALLBACK_ASSIGNMENT_TITLE,
-              job: item.job_claims.job_id,
-              ...(item.job_claims.course_run_id ? { run: item.job_claims.course_run_id } : {}),
-              ...(item.job_claims.organisation_name?.trim()
-                ? { context: item.job_claims.organisation_name.trim() }
-                : {}),
-              ...(item.job_claims.organisation_id || item.job_claims.organisation_name?.trim()
-                ? { customer: true }
-                : {}),
-              description: '',
-            }),
-      })
+      if ('title' in item) {
+        result.push({
+          id: item.id,
+          start: item.starts_at,
+          end: item.ends_at,
+          title: item.title,
+          description: item.description ?? '',
+          personal: {
+            owner: item.user_id,
+            version: item.edit_version,
+            meeting: item.meeting_url ?? '',
+            series: item.recurrence_series_id ?? undefined,
+          },
+        })
+      } else {
+        const orgName =
+          item.job_claims.organisation_name?.trim() || item.job_claims.customer_name_fallback?.trim()
+        result.push({
+          id: item.id,
+          start: item.starts_at,
+          end: item.ends_at,
+          title: item.job_claims.title?.trim() || FALLBACK_ASSIGNMENT_TITLE,
+          job: item.job_claims.job_id,
+          ...(item.job_claims.course_run_id ? { run: item.job_claims.course_run_id } : {}),
+          ...(orgName ? { context: orgName } : {}),
+          ...(item.job_claims.organisation_id || orgName ? { customer: true } : {}),
+          description: '',
+        })
+      }
     }
     if (!has_more) return result
   }

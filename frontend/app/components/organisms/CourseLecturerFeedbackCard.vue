@@ -241,7 +241,12 @@ function onReviewDeleted() {
       message="Rolleninformationen konnten nicht geladen werden."
       @retry="retryRoles"
     />
-    <AsyncState v-else-if="!rolesLoaded || (!value && status === 'loading')" state="loading" />
+    <AsyncState
+      v-else-if="!rolesLoaded || (!value && status === 'loading')"
+      state="loading"
+      variant="cards"
+      :count="1"
+    />
     <template v-else-if="value">
       <div v-if="value.summaries.length" class="grid gap-3">
         <section

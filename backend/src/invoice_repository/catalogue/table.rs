@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 pub(crate) struct RowInput {
     p_row_key: String,
     p_kind: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_scope: Option<String>,
     p_payload: Value,
 }

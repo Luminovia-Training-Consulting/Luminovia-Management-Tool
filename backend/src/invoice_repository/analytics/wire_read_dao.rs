@@ -8,11 +8,10 @@ fn bound(value: &str, ty: &'static str) -> Expr {
     Expr::val(value.to_owned()).cast_as("text").cast_as(ty)
 }
 
-fn optional_scope(column: &'static str, value: Option<&str>) -> Expr {
-    let input = Expr::val(value.map(str::to_owned))
-        .cast_as("text")
-        .cast_as("uuid");
-    input.clone().is_null().or(Expr::col(column).eq(input))
+fn add_optional_scope(q: &mut SelectStatement, column: &'static str, value: Option<&str>) {
+    if let Some(value) = value {
+        q.and_where(Expr::col(column).eq(bound(value, "uuid")));
+    }
 }
 
 pub(super) async fn organisations(
@@ -39,17 +38,16 @@ pub(super) fn sessions(
     org: Option<&str>,
     limit: i64,
 ) -> SelectStatement {
-    Query::select()
-        .expr_as(text("id"), "id")
+    let mut q = Query::select();
+    q.expr_as(text("id"), "id")
         .expr_as(text("starts_at"), "starts_at")
         .expr_as(text("ends_at"), "ends_at")
         .from(("private", "analytics_sessions"))
         .and_where(Expr::col("starts_at").lt(bound(stop, "timestamptz")))
-        .and_where(Expr::col("ends_at").gt(bound(start, "timestamptz")))
-        .and_where(optional_scope("lecturer_id", owner))
-        .and_where(optional_scope("organisation_id", org))
-        .limit(limit as u64)
-        .take()
+        .and_where(Expr::col("ends_at").gt(bound(start, "timestamptz")));
+    add_optional_scope(&mut q, "lecturer_id", owner);
+    add_optional_scope(&mut q, "organisation_id", org);
+    q.limit(limit as u64).take()
 }
 
 #[derive(Clone, Copy)]
@@ -110,9 +108,8 @@ pub(super) fn cash(
             },
         ));
     }
-    q.and_where(optional_scope(scope_column, scope))
-        .limit(limit as u64);
-    q.take()
+    add_optional_scope(&mut q, scope_column, scope);
+    q.limit(limit as u64).take()
 }
 
 pub(super) async fn rows(
@@ -147,15 +144,14 @@ pub(super) async fn actor(
     sqlx::query_as_with(sql, args).fetch_optional(db).await
 }
 fn heads(ids: &[&str], owner: Option<&str>, org: Option<&str>) -> SelectStatement {
-    Query::select()
-        .expr(text("id"))
+    let mut q = Query::select();
+    q.expr(text("id"))
         .column("version")
         .from(("private", "analytics_revisions"))
-        .and_where(crate::invoice_repository::builder::uuid_set("id", ids))
-        .and_where(optional_scope("lecturer_id", owner))
-        .and_where(optional_scope("organisation_id", org))
-        .limit(50001)
-        .take()
+        .and_where(crate::invoice_repository::builder::uuid_set("id", ids));
+    add_optional_scope(&mut q, "lecturer_id", owner);
+    add_optional_scope(&mut q, "organisation_id", org);
+    q.limit(50001).take()
 }
 pub(super) async fn revisions(
     db: &mut PgConnection,
@@ -229,11 +225,10 @@ pub(super) fn claims(
             Expr::col(("c", "id"))
                 .equals(("p", "claim_key"))
                 .and(matches),
-        )
-        .and_where(optional_scope("lecturer_id", owner))
-        .and_where(optional_scope("organisation_id", org))
-        .limit(limit as u64)
-        .take()
+        );
+    add_optional_scope(&mut q, "lecturer_id", owner);
+    add_optional_scope(&mut q, "organisation_id", org);
+    q.limit(limit as u64).take()
 }
 fn job_query(start: &str, stop: &str, org: Option<&str>) -> SelectStatement {
     let slots = Query::select()
@@ -241,14 +236,14 @@ fn job_query(start: &str, stop: &str, org: Option<&str>) -> SelectStatement {
         .from(("private", "analytics_job_times"))
         .and_where(window("starts_at", start, stop, "timestamptz"))
         .take();
-    Query::select()
-        .expr_as(text("id"), "job_id")
+    let mut q = Query::select();
+    q.expr_as(text("id"), "job_id")
         .expr_as(Expr::col("capacity").cast_as("bigint"), "capacity")
         .expr_as(text("claim_deadline"), "claim_deadline")
         .from(("private", "analytics_jobs_v2"))
-        .and_where(Expr::col("id").in_subquery(slots))
-        .and_where(optional_scope("organisation_id", org))
-        .take()
+        .and_where(Expr::col("id").in_subquery(slots));
+    add_optional_scope(&mut q, "organisation_id", org);
+    q.take()
 }
 pub(super) fn jobs(
     start: &str,
@@ -261,43 +256,77 @@ pub(super) fn jobs(
 }
 pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'static str] {
     use std::sync::LazyLock;
-    static SQL: LazyLock<[String; 3]> = LazyLock::new(|| {
+    const SCOPES: [(Option<&str>, Option<&str>); 4] = [
+        (None, None),
+        (Some(""), None),
+        (None, Some("")),
+        (Some(""), Some("")),
+    ];
+    static SQL: LazyLock<[String; 10]> = LazyLock::new(|| {
         [
-            statement(&heads(&[], None, None)).0.0,
-            statement(&claims(Default::default(), None, None, "", 1))
+            statement(&heads(&[], SCOPES[0].0, SCOPES[0].1)).0.0,
+            statement(&heads(&[], SCOPES[1].0, SCOPES[1].1)).0.0,
+            statement(&heads(&[], SCOPES[2].0, SCOPES[2].1)).0.0,
+            statement(&heads(&[], SCOPES[3].0, SCOPES[3].1)).0.0,
+            statement(&claims(Default::default(), SCOPES[0].0, SCOPES[0].1, "", 1))
+                .0
+                .0,
+            statement(&claims(Default::default(), SCOPES[1].0, SCOPES[1].1, "", 1))
+                .0
+                .0,
+            statement(&claims(Default::default(), SCOPES[2].0, SCOPES[2].1, "", 1))
+                .0
+                .0,
+            statement(&claims(Default::default(), SCOPES[3].0, SCOPES[3].1, "", 1))
                 .0
                 .0,
             statement(&job_query("", "", None)).0.0,
+            statement(&job_query("", "", Some(""))).0.0,
         ]
     });
-    static ALLOWED: LazyLock<[&str; 3]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    static ALLOWED: LazyLock<[&str; 10]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
     match view {
-        "analytics_revisions" => &ALLOWED[..1],
-        "analytics_terms" => &ALLOWED[1..2],
-        "analytics_job_times" => &ALLOWED[2..],
+        "analytics_revisions" => &ALLOWED[..4],
+        "analytics_terms" => &ALLOWED[4..8],
+        "analytics_job_times" => &ALLOWED[8..],
         _ => &[],
     }
 }
 #[test]
-fn report_signatures_do_not_depend_on_scope_or_page_contents() {
-    let versions = [("first".into(), Some(0)), ("second".into(), None)]
-        .into_iter()
-        .collect();
-    let (sql, _) = statement(&claims(
-        versions,
-        Some("owner"),
-        Some("org"),
-        "begin",
-        50001,
-    ));
-    assert_eq!(sql.0, signatures("analytics_terms")[0]);
-    assert!(sql.0.contains(r#""c"."version" IS NULL"#));
-    assert_eq!(
-        statement(&heads(&["first"], Some("owner"), None)).0.0,
-        signatures("analytics_revisions")[0]
-    );
-    assert_eq!(
-        statement(&job_query("start", "stop", Some("org"))).0.0,
-        signatures("analytics_job_times")[0]
-    );
+fn report_signatures_match_each_optional_scope_combination() {
+    let versions: crate::invoice_repository::amendments::Versions =
+        [("first".into(), Some(0)), ("second".into(), None)]
+            .into_iter()
+            .collect();
+    for owner in [None, Some("owner")] {
+        for org in [None, Some("org")] {
+            let (sql, _) = statement(&claims(versions.clone(), owner, org, "begin", 50001));
+            assert!(
+                signatures("analytics_terms").contains(&sql.0.as_str()),
+                "{}",
+                sql.0
+            );
+            assert!(sql.0.contains(r#""c"."version" IS NULL"#));
+            assert_eq!(sql.0.contains(r#""lecturer_id""#), owner.is_some());
+            assert_eq!(sql.0.contains(r#""organisation_id""#), org.is_some());
+            let head_sql = statement(&heads(&["first"], owner, org)).0.0;
+            assert!(
+                signatures("analytics_revisions").contains(&head_sql.as_str()),
+                "{head_sql}"
+            );
+        }
+    }
+    let job_none = statement(&job_query("start", "stop", None)).0.0;
+    let job_some = statement(&job_query("start", "stop", Some("org"))).0.0;
+    assert!(signatures("analytics_job_times").contains(&job_none.as_str()));
+    assert!(signatures("analytics_job_times").contains(&job_some.as_str()));
+    assert!(!job_none.contains(r#""organisation_id""#));
+    assert!(job_some.contains(r#""organisation_id""#));
+    let unguarded = statement(&sessions("start", "stop", None, None, 10)).0.0;
+    assert!(!unguarded.contains("lecturer_id"));
+    assert!(!unguarded.contains("organisation_id"));
+    let cash_sql = statement(&cash(Cash::Payments, "start", "stop", None, 10))
+        .0
+        .0;
+    assert!(!cash_sql.contains("user_id"));
 }

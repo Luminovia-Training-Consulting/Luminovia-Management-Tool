@@ -1,5 +1,6 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
+import { instant, nonNegativeInt, uuid as id } from '../../shared/wire/zod-primitives'
 import { sessionRequestRaw } from './order-request'
 import { cachedRead } from './query-cache'
 import { resolveCurrentSession } from './scoped-rpc'
@@ -13,8 +14,6 @@ import {
   type SendResult,
 } from './people-directory'
 
-const id = z.uuid()
-const instant = z.iso.datetime({ offset: true })
 const company = z.object({
   id,
   name: z.string(),
@@ -24,6 +23,14 @@ const company = z.object({
   time_zone: z.string().nullable(),
   tags: z.array(z.string()),
   archived_at: instant.nullable(),
+  contact_count: nonNegativeInt.optional(),
+  primary_contact_email: z.string().nullable().optional(),
+  primary_contact_name: z.string().nullable().optional(),
+  active_course_count: nonNegativeInt.optional(),
+  active_order_count: nonNegativeInt.optional(),
+  active_contract_count: nonNegativeInt.optional(),
+  member_count: nonNegativeInt.optional(),
+  lms_enabled: z.boolean().optional(),
 })
 const contact = z.object({
   id,
@@ -72,6 +79,16 @@ export function rosterAccess(permissions: readonly string[]) {
 }
 export function canCheckCompanySetup(company: Company, member: CompanyEmployee, actor: string) {
   return !!actor && !company.archived_at && member.active && member.can_manage && member.id !== actor
+}
+/** Derive up to two uppercase initials for a company Avatar fallback. */
+export function companyInitials(name: string): string {
+  const words = name
+    .trim()
+    .split(/[\s\-_/.,&]+/)
+    .filter((word) => word.length > 0)
+  if (!words.length) return 'U'
+  if (words.length === 1) return words[0]!.slice(0, 2).toLocaleUpperCase('de')
+  return (words[0]!.slice(0, 1) + words[1]!.slice(0, 1)).toLocaleUpperCase('de')
 }
 
 function ordered<T extends { id: string }>(rows: T[], after?: string) {
@@ -145,23 +162,10 @@ type CompanyRpcName = Extract<
   | 'commission_access'
   | 'company_employee_accounts'
 >
-type CompanyRpcArgs<K extends CompanyRpcName> = K extends 'organisation_directory'
-  ? | (Omit<Extract<import('./scoped-rpc').NativeRpcArgs<K>, { p_lookup: 'companies' }>, 'after'> & {
-        after?: string | null
-      })
-    | (Omit<Extract<import('./scoped-rpc').NativeRpcArgs<K>, { p_lookup: 'contacts' }>, 'after'> & {
-        after?: string | null
-      })
-    | Exclude<import('./scoped-rpc').NativeRpcArgs<K>, { p_lookup: 'companies' | 'contacts' }>
-  : K extends 'company_employee_accounts'
-    ? Omit<import('./scoped-rpc').NativeRpcArgs<K>, 'p_before_at' | 'p_before_id'> &
-        Partial<Pick<import('./scoped-rpc').NativeRpcArgs<K>, 'p_before_at' | 'p_before_id'>>
-    : import('./scoped-rpc').NativeRpcArgs<K>
-
 async function rpc<K extends CompanyRpcName>(
   ctx: CompanyContext,
   route: K,
-  args: CompanyRpcArgs<K>,
+  args: import('./scoped-rpc').NativeRpcArgs<K>,
   allowSelfService = false,
 ) {
   const { client, session, signal } = ctx
@@ -186,7 +190,7 @@ export async function readCompanies(ctx: CompanyContext, after?: string, force =
         await rpc({ ...ctx, signal }, 'organisation_directory', {
           p_lookup: 'companies',
           active: false,
-          after: cursor,
+          ...(cursor ? { after: cursor } : {}),
         }),
         cursor,
       ),
@@ -197,7 +201,7 @@ export async function readCompanyContacts(ctx: CompanyContext, companyId: string
     await rpc(ctx, 'organisation_directory', {
       p_lookup: 'contacts',
       company: id.parse(companyId),
-      after: after && id.parse(after),
+      ...(after ? { after: id.parse(after) } : {}),
     }),
     companyId,
     after,

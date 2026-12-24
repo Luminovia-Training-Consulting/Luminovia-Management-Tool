@@ -9,6 +9,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{
   report: LearningAnalyticsReport
   page: number
+  academy?: boolean
 }>()
 
 const emit = defineEmits<{ page: [next: number] }>()
@@ -126,7 +127,7 @@ const sortedCourses = computed(() => {
         </p>
         <h3 class="font-display font-semibold tracking-tight">
           <NuxtLink
-            :to="{ path: '/courses', query: { run: course.id } }"
+            :to="{ path: academy ? '/lms' : '/courses', query: { run: course.id } }"
             class="hover:text-primary hover:underline"
           >
             {{ course.title }}
@@ -134,7 +135,7 @@ const sortedCourses = computed(() => {
         </h3>
       </div>
       <div class="flex flex-wrap gap-1.5">
-        <Button as-child variant="outline" size="sm" shape="pill">
+        <Button v-if="!academy" as-child variant="outline" size="sm" shape="pill">
           <NuxtLink :to="{ path: '/courses', query: { run: course.id } }">Kurs</NuxtLink>
         </Button>
         <Button as-child variant="tinted" size="sm" shape="pill">

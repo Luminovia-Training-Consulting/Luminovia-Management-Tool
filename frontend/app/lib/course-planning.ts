@@ -26,10 +26,6 @@ type PlanningRpcName = Extract<
   NativeRpcName,
   'save_course_run' | 'save_course_template' | 'organisation_directory' | 'plan_course_series'
 >
-type PlanningRpcArgs<K extends PlanningRpcName> = K extends 'organisation_directory'
-  ? | (Omit<Extract<NativeRpcArgs<K>, { p_lookup: 'companies' }>, 'after'> & { after?: string | null })
-    | Exclude<NativeRpcArgs<K>, { p_lookup: 'companies' }>
-  : NativeRpcArgs<K>
 
 export type PlannerContext = TemplateContext & {
   permissions: readonly string[]
@@ -45,7 +41,7 @@ export function canManageTemplates(permissions: readonly string[], roles: readon
 async function rpc<K extends PlanningRpcName>(
   ctx: PlannerContext,
   name: K,
-  args: PlanningRpcArgs<K>,
+  args: NativeRpcArgs<K>,
   allowCompany = false,
 ) {
   if (!(allowCompany ? canManageTemplates(ctx.permissions, ctx.roles) : mayPlan(ctx.permissions)))
@@ -116,7 +112,7 @@ export async function planCompanies(ctx: PlannerContext, after?: string) {
     await rpc(ctx, 'organisation_directory', {
       p_lookup: 'companies',
       active: true,
-      after: after && uuid.parse(after),
+      ...(after ? { after: uuid.parse(after) } : {}),
     }),
     after,
   )

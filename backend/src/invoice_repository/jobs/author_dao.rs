@@ -265,10 +265,30 @@ pub(super) fn edit(key: &str, template: Option<&str>, zone: &str, delivery: &str
     )
 }
 pub(super) fn owner(key: &str, company: &str) -> Mutation {
+    owner_opt(key, Some(company))
+}
+pub(super) fn owner_opt(key: &str, company: Option<&str>) -> Mutation {
     revise_as(
         Query::update()
             .table(("private", "lifecycle_runs"))
-            .value("organisation_id", uuid(company))
+            .value(
+                "organisation_id",
+                Expr::val(company.map(str::to_owned))
+                    .cast_as("text")
+                    .cast_as("uuid"),
+            )
+            .and_where(Expr::col("id").eq(uuid(key)))
+            .take(),
+        "course_runs",
+        "lifecycle_runs",
+        one(),
+    )
+}
+pub(super) fn language(key: &str, lang: Option<&str>) -> Mutation {
+    revise_as(
+        Query::update()
+            .table(("private", "lifecycle_runs"))
+            .value("teaching_language", Expr::val(lang.map(str::to_owned)))
             .and_where(Expr::col("id").eq(uuid(key)))
             .take(),
         "course_runs",
@@ -699,6 +719,7 @@ pub enum JobCommand {
     Subjects,
     Copy,
     Replacement,
+    Language,
 }
 impl JobCommand {
     pub fn signature(self) -> &'static str {
@@ -723,7 +744,7 @@ impl JobCommand {
         )
     }
 }
-static SQL: LazyLock<[String; 25]> = LazyLock::new(|| {
+static SQL: LazyLock<[String; 26]> = LazyLock::new(|| {
     let topic = |kind: Topic| statement(&kind.query("", &[""])).0.0;
     [
         wire(run("", "", [""; 3], false, false, "").0),
@@ -751,9 +772,12 @@ static SQL: LazyLock<[String; 25]> = LazyLock::new(|| {
         topic(Topic::Edit),
         topic(Topic::Copy("")),
         topic(Topic::Replacement),
+        wire(language("", None).0),
     ]
 });
-static QUERIES: LazyLock<[&str; 25]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+static QUERIES: LazyLock<[&str; 26]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+static COURSE_RUN_QUERIES: LazyLock<[&str; 5]> =
+    LazyLock::new(|| [QUERIES[0], QUERIES[1], QUERIES[2], QUERIES[3], QUERIES[25]]);
 type Hook = (
     &'static str,
     &'static str,
@@ -763,7 +787,7 @@ type Hook = (
 pub fn job_command_hooks() -> &'static [Hook] {
     static LIST: LazyLock<[Hook; 7]> = LazyLock::new(|| {
         [
-            ("public.course_runs", "id", "all", &QUERIES[..4]),
+            ("public.course_runs", "id", "all", &*COURSE_RUN_QUERIES),
             ("public.jobs", "id", "all", &QUERIES[4..7]),
             ("public.job_claims", "id", "all", &QUERIES[7..9]),
             ("public.job_sessions", "id", "all", &QUERIES[9..11]),
@@ -781,7 +805,7 @@ fn command_shapes_are_distinct_and_independent_of_payloads() {
             .iter()
             .collect::<std::collections::BTreeSet<_>>()
             .len(),
-        25
+        26
     );
     assert_eq!(
         JobCommand::Offer.signature(),

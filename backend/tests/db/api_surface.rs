@@ -2279,6 +2279,41 @@ fn reader_supports_job_matching_admin_override(root: &Path) -> Result<bool, QaEr
         && src.contains("p_admin_override: bool"))
 }
 
+fn reader_supports_acknowledge_instructions_lecturer(root: &Path) -> Result<bool, QaError> {
+    let src = fs::read_to_string(root.join("backend/src/invoice_repository/readiness/tasks.rs"))?;
+    Ok(src.contains("struct Instructions")
+        && src.contains("p_course_run_id: String")
+        && src.contains("p_instruction_version: i32")
+        && src.contains("p_request_id: String")
+        && src.contains("p_confirmed: bool")
+        && src.contains("p_lecturer_id: Option<String>"))
+}
+
+fn reader_supports_support_ticket_admin_override(root: &Path) -> Result<bool, QaError> {
+    let src =
+        fs::read_to_string(root.join("backend/src/invoice_repository/assistance/changes.rs"))?;
+    Ok(src.contains("struct Update")
+        && src.contains("p_request_id: String")
+        && src.contains("p_payload: Value")
+        && src.contains("p_action: String")
+        && src.contains("p_ticket_id: String")
+        && src.contains("p_expected_version: i32")
+        && src.contains("p_admin_override: bool"))
+}
+
+fn reader_supports_archive_course_runs_admin_override(root: &Path) -> Result<bool, QaError> {
+    let src = fs::read_to_string(root.join("backend/src/invoice_repository/catalogue/archive.rs"))?;
+    Ok(src.contains("struct Batch")
+        && src.contains("p_items: Vec<Value>")
+        && src.contains("p_archive: bool")
+        && src.contains("p_admin_override: bool"))
+}
+
+fn reader_supports_board_page_include_lecturers(root: &Path) -> Result<bool, QaError> {
+    let src = fs::read_to_string(root.join("backend/src/invoice_repository/jobs/discovery.rs"))?;
+    Ok(src.contains("struct BoardPage") && src.contains("pub p_include_lecturers: Option<bool>"))
+}
+
 async fn build_native_rpc_catalogue(
     db: &TestDatabase,
     references: &[RpcReference],
@@ -2626,6 +2661,15 @@ fn assert_rpc_argument_shapes(
     let contract_candidate_version_supported = reader_supports_contract_candidate_version(root)?;
     let job_matching_override_supported = reader_routes.contains("save_job_matching_requirements")
         && reader_supports_job_matching_admin_override(root)?;
+    let ack_instructions_lecturer_supported = reader_routes
+        .contains("acknowledge_course_instructions")
+        && reader_supports_acknowledge_instructions_lecturer(root)?;
+    let support_ticket_override_supported = reader_routes.contains("update_support_ticket")
+        && reader_supports_support_ticket_admin_override(root)?;
+    let archive_course_runs_override_supported = reader_routes.contains("archive_course_runs")
+        && reader_supports_archive_course_runs_admin_override(root)?;
+    let board_page_include_lecturers_supported = reader_routes.contains("job_board_page")
+        && reader_supports_board_page_include_lecturers(root)?;
     for reference in references {
         let Some(entry) = entries.get(&reference.name) else {
             assert!(
@@ -2690,7 +2734,67 @@ fn assert_rpc_argument_shapes(
                     })
                     && ["p_job_id", "p_expected_version", "p_payload"]
                         .iter()
-                        .all(|req| shape.required.iter().any(|s| s == req)));
+                        .all(|req| shape.required.iter().any(|s| s == req)))
+                || (ack_instructions_lecturer_supported
+                    && reference.name == "acknowledge_course_instructions"
+                    && shape.possible.iter().all(|k| {
+                        matches!(
+                            k.as_str(),
+                            "p_course_run_id"
+                                | "p_instruction_version"
+                                | "p_request_id"
+                                | "p_confirmed"
+                                | "p_lecturer_id"
+                        )
+                    })
+                    && ["p_course_run_id", "p_instruction_version", "p_request_id"]
+                        .iter()
+                        .all(|req| shape.required.iter().any(|s| s == req)))
+                || (support_ticket_override_supported
+                    && reference.name == "update_support_ticket"
+                    && shape.possible.iter().all(|k| {
+                        matches!(
+                            k.as_str(),
+                            "p_request_id"
+                                | "p_payload"
+                                | "p_action"
+                                | "p_ticket_id"
+                                | "p_expected_version"
+                                | "p_admin_override"
+                        )
+                    })
+                    && [
+                        "p_request_id",
+                        "p_payload",
+                        "p_action",
+                        "p_ticket_id",
+                        "p_expected_version",
+                    ]
+                    .iter()
+                    .all(|req| shape.required.iter().any(|s| s == req)))
+                || (archive_course_runs_override_supported
+                    && reference.name == "archive_course_runs"
+                    && shape.possible.iter().all(|k| {
+                        matches!(k.as_str(), "p_items" | "p_archive" | "p_admin_override")
+                    })
+                    && ["p_items", "p_archive"]
+                        .iter()
+                        .all(|req| shape.required.iter().any(|s| s == req)))
+                || (board_page_include_lecturers_supported
+                    && reference.name == "job_board_page"
+                    && shape.possible.iter().all(|k| {
+                        matches!(
+                            k.as_str(),
+                            "p_limit"
+                                | "p_before_at"
+                                | "p_before_id"
+                                | "p_status"
+                                | "p_search"
+                                | "p_lecturer_id"
+                                | "p_confirmed_only"
+                                | "p_include_lecturers"
+                        )
+                    }));
             assert!(
                 matches_sql || matches_reader_projection,
                 "{}:{} cannot call {} with these RPC arguments: {}",

@@ -76,11 +76,13 @@ mod dao;
 pub(super) mod draft;
 mod linked;
 mod write;
-pub(in crate::invoice_repository) use linked::{Linked, linked};
-pub(super) use linked::{Preset, preset};
+pub(in crate::invoice_repository) use linked::linked;
+pub(super) use linked::preset;
+pub(crate) use linked::{Linked, Preset};
 mod standalone;
+pub(crate) use standalone::Capacity;
 pub(in crate::invoice_repository) use standalone::publish_request;
-pub(super) use standalone::{Capacity, Commission, Plain, capacity, commission, plain};
+pub(super) use standalone::{Commission, Plain, capacity, commission, plain};
 
 fn string<'a>(p: &'a Value, k: &str, fallback: &'a str, max: usize) -> Result<&'a str> {
     let s = match p.get(k) {

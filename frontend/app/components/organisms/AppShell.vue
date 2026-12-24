@@ -25,9 +25,10 @@ import { RouterLink } from 'vue-router'
 import ShellNavigation from '~/components/organisms/ShellNavigation.vue'
 import type { NavigationGroupData, NavigationItem } from '~/components/molecules/NavigationGroup.vue'
 import HeaderSearch from '~/components/molecules/HeaderSearch.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Sheet from '~/components/ui/Sheet.vue'
+import Skeleton from '~/components/ui/Skeleton.vue'
 import Toast from '~/components/ui/Toast.vue'
 import { useToast } from '~/composables/useToast'
 import { pickText, type AppLocale } from '~/lib/i18n'
@@ -42,6 +43,7 @@ type Theme = 'light' | 'dark' | 'system'
 const props = withDefaults(
   defineProps<{
     groups: readonly NavigationGroupData[]
+    footerItems?: readonly NavigationItem[]
     hubRoutes?: readonly HubRouteEntry[]
     recentRoutes?: readonly string[]
     title: string
@@ -65,9 +67,12 @@ const props = withDefaults(
     showSignOut?: boolean
     signingOut?: boolean
     authNotice?: string
+    /** Render a non-interactive chrome skeleton while initial session state resolves. */
+    booting?: boolean
     searchLive?: (term: string, signal: AbortSignal) => Promise<readonly SearchItem[]>
   }>(),
   {
+    footerItems: () => [],
     hubRoutes: () => [],
     recentRoutes: () => [],
     parentLink: null,
@@ -83,6 +88,7 @@ const props = withDefaults(
     showSignOut: false,
     signingOut: false,
     authNotice: '',
+    booting: false,
   },
 )
 const emit = defineEmits<{
@@ -118,6 +124,7 @@ watch(
 )
 const navigation = computed(() => ({
   groups: props.groups,
+  footerItems: props.footerItems,
   build: props.build,
   locale: props.locale,
   showSignOut: props.showSignOut,
@@ -183,7 +190,11 @@ const mobileBottomItems = computed<readonly (NavigationItem & { shortLabel: stri
 })
 
 const chordTargets = computed<Record<string, string>>(() => {
-  const allowed = new Set(props.groups.flatMap((group) => group.items.map((item) => item.to)))
+  const allowed = new Set([
+    ...props.groups.flatMap((group) => group.items.map((item) => item.to)),
+    ...props.hubRoutes.map((hub) => hub.to),
+    ...props.footerItems.map((item) => item.to),
+  ])
   const targets: Record<string, string> = {}
   if (props.homeTo && (props.groups.length > 0 || allowed.has(props.homeTo))) targets.o = props.homeTo
   if (allowed.has('/courses')) targets.c = '/courses'
@@ -290,7 +301,7 @@ function handleOnline() {
 }
 
 function onGlobalKeydown(event: KeyboardEvent) {
-  if (event.isComposing) return
+  if (props.booting || event.isComposing) return
   if (
     !event.altKey &&
     !event.shiftKey &&
@@ -431,8 +442,9 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
 </script>
 
 <template>
-  <div class="flex min-h-dvh bg-canvas text-foreground">
+  <div class="flex min-h-dvh overflow-x-clip bg-canvas text-foreground">
     <Button
+      v-if="!booting"
       as-child
       class="portal-shell-chrome fixed start-3 top-3 z-50 -translate-y-24 focus-visible:translate-y-0"
     >
@@ -442,6 +454,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
     </Button>
     <aside
       id="desktop-navigation"
+      :aria-label="pickText(locale, 'Seitenleiste', 'Sidebar')"
       :class="
         cn(
           'portal-shell-chrome dark sidebar-surface sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-hairline/60 text-foreground motion-safe:transition-[width] duration-200 lg:flex',
@@ -473,6 +486,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           >{{ brand }}</span
         >
         <Button
+          v-if="!booting"
           type="button"
           variant="ghost"
           size="icon"
@@ -495,16 +509,21 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           <component :is="collapsed ? PanelLeftOpen : PanelLeftClose" class="size-5" aria-hidden="true" />
         </Button>
       </div>
-      <ShellNavigation
-        v-bind="navigation"
-        :collapsed="collapsed"
-        rail
-        @follow="onFollow($event)"
-        @update:theme="emit('update:theme', $event)"
-      />
+      <div v-if="booting" class="flex-1 space-y-3 px-3 py-4" aria-hidden="true">
+        <div
+          v-for="group in 3"
+          :key="group"
+          class="space-y-2 rounded-2xl border border-hairline/40 bg-surface/25 p-2.5"
+        >
+          <Skeleton v-if="!collapsed" class="h-3 w-24 bg-white/10" />
+          <Skeleton v-for="row in 3" :key="row" :class="cn('h-8 bg-white/10', collapsed && 'w-full')" />
+        </div>
+      </div>
+      <ShellNavigation v-else v-bind="navigation" :collapsed="collapsed" rail @follow="onFollow($event)" />
     </aside>
 
-    <PanelDrawer
+    <Sheet
+      v-if="!booting"
       :open="mobileOpen"
       :title="brand"
       :description="pickText(locale, 'Hauptnavigation', 'Main navigation')"
@@ -529,19 +548,25 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           <span class="truncate">{{ pickText(locale, 'Schnellsuche', 'Quick search') }}</span>
         </Button>
       </div>
-      <ShellNavigation
-        v-bind="navigation"
-        @follow="onFollow($event)"
-        @update:theme="emit('update:theme', $event)"
-        @sign-out="emit('signOut')"
-      />
-    </PanelDrawer>
+      <ShellNavigation v-bind="navigation" @follow="onFollow($event)" @sign-out="emit('signOut')" />
+    </Sheet>
 
     <div class="min-w-0 flex-1">
       <header
         class="portal-shell-chrome sticky top-0 z-30 border-b border-hairline bg-surface/90 px-3 pt-[env(safe-area-inset-top)] shadow-2xs backdrop-blur-md sm:px-5 lg:px-6"
       >
-        <div class="flex min-h-16 flex-wrap items-center gap-2 py-2 sm:gap-3">
+        <div v-if="booting" class="flex min-h-16 items-center justify-between gap-3 py-2" aria-hidden="true">
+          <div class="flex min-w-0 items-center gap-3">
+            <Skeleton class="size-10 shrink-0 rounded-xl" />
+            <Skeleton class="h-5 w-36 rounded-lg" />
+          </div>
+          <div class="flex shrink-0 items-center gap-2">
+            <Skeleton class="hidden h-10 w-56 rounded-full sm:block lg:w-72" />
+            <Skeleton class="size-10 rounded-xl" />
+            <Skeleton class="size-10 rounded-full" />
+          </div>
+        </div>
+        <div v-else class="flex min-h-16 flex-wrap items-center gap-1.5 py-2 sm:flex-nowrap sm:gap-3">
           <Button
             as-child
             variant="outline"
@@ -556,7 +581,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
               <House aria-hidden="true" />
             </RouterLink>
           </Button>
-          <div class="min-w-0 flex-1 lg:max-w-xs lg:flex-none xl:max-w-sm">
+          <div class="min-w-0 flex-1">
             <RouterLink
               v-if="parentLink"
               :to="parentLink.to"
@@ -577,39 +602,32 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           </div>
           <HeaderSearch
             v-if="search"
-            class="mx-auto hidden w-full max-w-xl flex-1 lg:flex"
+            compact-mobile
+            show-palette
+            class="shrink-0 sm:w-52 md:w-60 lg:w-72 xl:w-96"
+            :placeholder="pickText(locale, 'Im Portal suchen', 'Search portal')"
+            :label="pickText(locale, 'Im Portal suchen', 'Search portal')"
+            :link-label="pickText(locale, 'Portal durchsuchen', 'Search portal')"
+            :clear-label="pickText(locale, 'Suche leeren', 'Clear search')"
+            :palette-label="pickText(locale, 'Schnellsuche öffnen', 'Open quick search')"
+            :palette-title="pickText(locale, 'Schnellsuche (Strg+K / ⌘K)', 'Quick search (Ctrl+K / ⌘K)')"
             @submit="emit('search', $event)"
+            @open-palette="paletteOpen = true"
           />
-          <div v-else class="hidden flex-1 lg:block" />
           <Button
-            v-if="search"
-            as-child
-            variant="outline"
-            size="icon"
-            shape="pill"
-            class="shrink-0 text-muted-foreground hover:text-foreground lg:hidden"
-          >
-            <RouterLink
-              to="/search"
-              :aria-label="pickText(locale, 'Portal durchsuchen', 'Search portal')"
-              :title="pickText(locale, 'Portal durchsuchen', 'Search portal')"
-            >
-              <Search class="size-4" aria-hidden="true" />
-            </RouterLink>
-          </Button>
-          <Button
+            v-else
             type="button"
             variant="outline"
             size="sm"
             shape="pill"
-            class="hidden shrink-0 gap-2 text-muted-foreground hover:text-foreground sm:inline-flex"
+            class="hidden h-10 shrink-0 gap-2 text-muted-foreground hover:text-foreground sm:inline-flex"
             :aria-label="pickText(locale, 'Schnellsuche öffnen', 'Open quick search')"
             aria-keyshortcuts="Control+K Meta+K"
             :title="pickText(locale, 'Schnellsuche (Strg+K / ⌘K)', 'Quick search (Ctrl+K / ⌘K)')"
             @click="paletteOpen = true"
           >
             <Search class="size-4" aria-hidden="true" />
-            <span class="hidden sm:inline">{{ pickText(locale, 'Schnellsuche', 'Quick search') }}</span>
+            <span>{{ pickText(locale, 'Schnellsuche', 'Quick search') }}</span>
             <kbd
               class="hidden rounded border border-hairline bg-surface-muted px-1.5 py-0.5 font-sans text-[0.65rem] font-medium text-muted-foreground md:inline"
             >
@@ -621,7 +639,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             variant="ghost"
             size="icon-sm"
             shape="pill"
-            class="hidden shrink-0 text-muted-foreground hover:text-foreground sm:inline-flex"
+            class="hidden shrink-0 text-muted-foreground hover:text-foreground lg:inline-flex"
             :aria-label="pickText(locale, 'Tastaturkürzel anzeigen', 'Show keyboard shortcuts')"
             aria-keyshortcuts="?"
             :title="pickText(locale, 'Tastaturkürzel (?)', 'Keyboard shortcuts (?)')"
@@ -631,7 +649,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           </Button>
           <div
             v-if="$slots.actions"
-            class="order-last flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto"
+            class="order-last flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto sm:flex-nowrap"
           >
             <slot name="actions" />
           </div>
@@ -655,7 +673,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       </header>
 
       <div
-        v-if="!isOnline || reconnected || authNotice"
+        v-if="!booting && (!isOnline || reconnected || authNotice)"
         class="portal-shell-chrome sticky top-16 z-20 space-y-2 border-b border-hairline bg-canvas/95 px-3 py-2 backdrop-blur-sm sm:px-5 lg:px-6"
       >
         <div
@@ -701,18 +719,18 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
     </div>
 
     <nav
-      v-if="mobileBottomItems.length"
+      v-if="!booting && mobileBottomItems.length"
       :aria-label="pickText(locale, 'Schnellnavigation', 'Quick navigation')"
       class="portal-shell-chrome fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-surface/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
     >
       <ul class="grid auto-cols-fr grid-flow-col">
-        <li v-for="item in mobileBottomItems" :key="item.to">
+        <li v-for="item in mobileBottomItems" :key="item.to" class="min-w-0">
           <RouterLink
             :to="item.to"
             :aria-current="item.active ? 'page' : undefined"
             :class="
               cn(
-                'flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[0.6875rem] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[0.6875rem] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 item.active ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
               )
             "
@@ -743,7 +761,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
     </div>
 
     <CommandPalette
-      v-if="paletteLoaded || paletteOpen"
+      v-if="!booting && (paletteLoaded || paletteOpen)"
       v-model:open="paletteOpen"
       :groups="groups"
       :hub-routes="hubRoutes"
@@ -762,7 +780,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       @show-shortcuts="openShortcutsFromPalette"
     />
     <ShortcutsDialog
-      v-if="shortcutsLoaded"
+      v-if="!booting && shortcutsLoaded"
       v-model:open="shortcutsOpen"
       :chord-targets="chordTargets"
       :locale="locale"

@@ -1,87 +1,25 @@
 import { z } from 'zod'
+import {
+  boundedDeliveryConfig as config,
+  boundedDeliveryView as viewSchema,
+  deliveryMode as mode,
+  deliveryModeLabels as modes,
+  deliveryPlatformLabels as platforms,
+  venueDetails as details,
+  venueSchema,
+  type BoundedDeliveryConfig as DeliveryConfig,
+  type BoundedDeliveryView as DeliveryView,
+  type Venue as CourseVenue,
+} from '../../shared/courses/delivery-schema'
+import { uuid } from '../../shared/wire/zod-primitives'
 import type { CourseDetail } from './course-library'
 import { sessionRequestRaw } from './order-request'
 import { meetingHref } from './agenda-command'
 import { mayPlan, type PlannerContext } from './course-planning'
 import { cachedRead, invalidateQueryCache } from './query-cache'
 
-const uuid = z.uuid()
-const instant = z.iso.datetime({ offset: true })
-const field = z
-  .string()
-  .max(2000)
-  .refine((value) => !value.includes('\0'))
-const fields = [
-  'name',
-  'street',
-  'house_number',
-  'address_line',
-  'postal_code',
-  'city',
-  'region',
-  'country',
-  'building',
-  'floor',
-  'room',
-  'time_zone',
-  'contact_name',
-  'contact_phone',
-  'contact_email',
-  'reception',
-  'access',
-  'parking',
-  'transport',
-  'accessibility',
-  'equipment',
-  'notes',
-] as const
-const details = z.partialRecord(z.enum(fields), z.string().max(1000))
-const venueSchema = z.object({
-  id: uuid,
-  revision: z.int().positive(),
-  details,
-  is_default: z.boolean(),
-  archived_at: instant.nullable(),
-})
-export type CourseVenue = z.infer<typeof venueSchema>
-export const modes = { online: 'Online', onsite: 'Vor Ort', hybrid: 'Hybrid' } as const
-export const platforms = {
-  teams: 'Microsoft Teams',
-  zoom: 'Zoom',
-  meet: 'Google Meet',
-  webex: 'Webex',
-  other: 'Andere Plattform',
-} as const
-const mode = z.enum(['online', 'onsite', 'hybrid'])
-const config = z.object({
-  mode: mode.optional(),
-  venue_id: uuid.nullish(),
-  venue: details.nullish(),
-  meeting_platform: z.enum(['teams', 'zoom', 'meet', 'webex', 'other', 'company']).nullish(),
-  meeting_url: field.nullish(),
-  meeting_id: field.nullish(),
-  meeting_access: field.nullish(),
-  teaching_instructions: field.nullish(),
-})
-export type DeliveryConfig = z.infer<typeof config>
-const viewSchema = z.object({
-  organisation_id: uuid.nullable(),
-  revision: z.int().nonnegative(),
-  can_edit: z.boolean(),
-  can_admin_override: z.boolean().optional(),
-  overrides_enabled: z.boolean(),
-  defaults: config.nullable(),
-  sessions: z.array(
-    z.object({
-      id: uuid,
-      starts_at: instant,
-      ends_at: instant,
-      effective: config.nullable(),
-      override: config.nullable(),
-    }),
-  ),
-})
-export type DeliveryView = z.infer<typeof viewSchema>
+export { modes, platforms }
+export type { CourseVenue, DeliveryConfig, DeliveryView }
 export function canEditDelivery(view: Pick<DeliveryView, 'can_edit' | 'can_admin_override'>) {
   return view.can_edit || Boolean(view.can_admin_override)
 }

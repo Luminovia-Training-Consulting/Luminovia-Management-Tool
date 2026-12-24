@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import Select from '~/components/ui/Select.vue'
 import type { LedgerStatusFilter } from '~/composables/useFinanceLedger'
 import { money } from '~/lib/finance'
@@ -39,6 +41,10 @@ const statusPills: { value: LedgerStatusFilter; label: string }[] = [
   { value: 'submitted', label: 'Eingereicht' },
   { value: 'closed', label: 'Storniert/Abgelehnt' },
 ]
+
+function onExportSelect(format: FinanceExportOption) {
+  if (format === 'csv' || format === 'json') emit('export', format)
+}
 </script>
 <template>
   <form class="flex flex-wrap gap-2" @submit.prevent="emit('searchSubmit')">
@@ -88,7 +94,7 @@ const statusPills: { value: LedgerStatusFilter; label: string }[] = [
         {{ money(sum.paid, sum.currency) }} · Offen {{ money(sum.outstanding, sum.currency) }}
       </Badge>
     </div>
-    <div class="flex flex-wrap gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <Button
         variant="outline"
         size="sm"
@@ -107,68 +113,46 @@ const statusPills: { value: LedgerStatusFilter; label: string }[] = [
       >
         Auswahl aufheben
       </Button>
-      <ExportButton
-        format="csv"
+      <FinanceExportMenu
         variant="default"
-        class="rounded-full"
+        :options="['csv', 'json']"
+        :label="selectedCount ? `Exportieren (${selectedCount})` : 'Exportieren'"
         :disabled="busy || !selectedCount"
-        @click="emit('export', 'csv')"
-        >CSV exportieren</ExportButton
-      >
-      <ExportButton
-        format="json"
-        class="rounded-full"
-        :disabled="busy || !selectedCount"
-        @click="emit('export', 'json')"
-        >JSON exportieren</ExportButton
-      >
+        @select="onExportSelect"
+      />
     </div>
     <Alert v-if="success" tone="success">{{ success }}</Alert>
   </Card>
-  <Card v-else-if="loadedCount" accent="yellow" class="space-y-2 rounded-2xl p-3">
+  <template v-else-if="loadedCount">
     <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
-      <div class="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" class="tabular-nums">{{ selectedCount }} ausgewählt</Badge>
-        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('selectAll')">
-          Alle geladenen auswählen ({{ loadedCount }})
-        </Button>
-        <Button
-          v-if="selectedCount"
-          variant="ghost"
-          size="sm"
-          shape="pill"
-          :disabled="busy"
-          @click="emit('clearSelection')"
-        >
-          Auswahl aufheben
-        </Button>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <ExportButton
-          format="csv"
-          class="rounded-full"
-          :disabled="busy || !loadedCount"
-          @click="emit('export', 'csv')"
-        >
-          {{ selectedCount ? `CSV (${selectedCount})` : 'CSV' }}
-        </ExportButton>
-        <ExportButton
-          format="json"
-          class="rounded-full"
-          :disabled="busy || !loadedCount"
-          @click="emit('export', 'json')"
-        >
-          {{ selectedCount ? `JSON (${selectedCount})` : 'JSON' }}
-        </ExportButton>
-      </div>
+      <Checkbox
+        :model-value="Boolean(loadedCount && selectedCount === loadedCount)"
+        :disabled="busy"
+        @update:model-value="$event ? emit('selectAll') : emit('clearSelection')"
+      >
+        Alle geladenen auswählen ({{ loadedCount }})
+      </Checkbox>
+      <FinanceExportMenu
+        :options="['csv', 'json']"
+        :label="selectedCount ? `Exportieren (${selectedCount})` : 'Exportieren'"
+        :disabled="busy || !loadedCount"
+        @select="onExportSelect"
+      />
     </div>
-    <div v-if="selectedTotals?.length" class="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-      <strong class="font-medium text-muted-foreground">Auswahl-Summe:</strong>
-      <Badge v-for="sum in selectedTotals" :key="sum.currency" variant="neutral">
-        {{ sum.currency }} · Gesamt {{ money(sum.total, sum.currency) }} · Bezahlt
-        {{ money(sum.paid, sum.currency) }} · Offen {{ money(sum.outstanding, sum.currency) }}
-      </Badge>
-    </div>
-  </Card>
+    <BulkSelectionBar
+      :count="selectedCount"
+      :total="loadedCount"
+      :busy="busy"
+      @select-all="emit('selectAll')"
+      @clear="emit('clearSelection')"
+    >
+      <template v-if="selectedTotals?.length">
+        <Badge v-for="sum in selectedTotals" :key="sum.currency" variant="neutral" class="tabular-nums">
+          {{ sum.currency }} · Gesamt {{ money(sum.total, sum.currency) }} · Bezahlt
+          {{ money(sum.paid, sum.currency) }} · Offen {{ money(sum.outstanding, sum.currency) }}
+        </Badge>
+      </template>
+    </BulkSelectionBar>
+  </template>
   <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
 </template>

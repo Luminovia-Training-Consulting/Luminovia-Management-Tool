@@ -28,9 +28,10 @@ const props = withDefaults(
     title?: string
     message?: string
     dismissible?: boolean
+    closeLabel?: string
     class?: HTMLAttributes['class']
   }>(),
-  { variant: 'info', dismissible: false },
+  { variant: 'info', dismissible: false, closeLabel: 'Meldung schließen' },
 )
 const emit = defineEmits<{ dismiss: [] }>()
 </script>
@@ -51,7 +52,7 @@ const emit = defineEmits<{ dismiss: [] }>()
       type="button"
       size="icon"
       variant="ghost"
-      aria-label="Meldung schließen"
+      :aria-label="props.closeLabel"
       class="-mt-1 -mr-1 size-8 shrink-0 text-muted-foreground"
       @click="emit('dismiss')"
     >

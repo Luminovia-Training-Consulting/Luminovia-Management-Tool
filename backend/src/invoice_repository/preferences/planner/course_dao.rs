@@ -1,9 +1,10 @@
 //! Course calendar pages and the related rows on the same connection.
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use sea_query::{
-    Expr, ExprTrait, Func, Order, Query, SelectStatement, extension::postgres::PgExpr,
+    CommonTableExpression, Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement,
+    WithQuery, extension::postgres::PgExpr,
 };
-use sqlx::{PgConnection, Row, postgres::PgRow};
+use sqlx::{PgConnection, postgres::PgRow};
 pub(super) const PAGE: usize = 250;
 fn overlap(start: &str, end: &str) -> SelectStatement {
     let at = |s: &str| {
@@ -21,66 +22,67 @@ async fn load(db: &mut PgConnection, q: &mut SelectStatement) -> sqlx::Result<Ve
     let (sql, args) = statement(q);
     sqlx::query_with(sql, args).fetch_all(db).await
 }
-/// Drives from the requested session window. Visibility is enforced by the
-/// `planner_course_slots` view, so only runs that own a visible session in range are
-/// resolved, never the whole run table.
-pub(super) async fn runs(
+/// Drives from the requested session window in a single CTE so
+/// `planner_course_slots` and `planner_runs` are scanned once per page.
+/// Visibility is enforced by the underlying planner views.
+pub(super) async fn runs_with_slots(
     db: &mut PgConnection,
     start: &str,
     end: &str,
     after: Option<&str>,
 ) -> sqlx::Result<Vec<PgRow>> {
-    let mut windowed = overlap(start, end);
-    windowed
-        .expr_as(text("course_run_id"), "course_run_id")
-        .group_by_col(("s", "course_run_id"));
+    let mut windowed_slots = overlap(start, end);
+    windowed_slots.columns([
+        ("s", "id"),
+        ("s", "course_run_id"),
+        ("s", "starts_at"),
+        ("s", "ends_at"),
+    ]);
     if let Some(after) = after {
-        windowed.and_where(Expr::col(("s", "course_run_id")).gt(uuid(after)));
+        windowed_slots.and_where(Expr::col(("s", "course_run_id")).gt(uuid(after)));
     }
-    let ids = load(
-        db,
-        windowed
-            .order_by(("s", "course_run_id"), Order::Asc)
-            .limit(PAGE as u64 + 1),
-    )
-    .await?
-    .iter()
-    .map(|row| row.try_get::<String, _>("course_run_id"))
-    .collect::<sqlx::Result<Vec<_>>>()?;
-    if ids.is_empty() {
-        return Ok(vec![]);
-    }
+    let mut slots_cte = CommonTableExpression::new();
+    slots_cte
+        .table_name("windowed_slots")
+        .materialized(true)
+        .query(windowed_slots);
+
+    let mut windowed_runs = Query::select();
+    windowed_runs
+        .column(("ws", "course_run_id"))
+        .from_as("windowed_slots", "ws")
+        .group_by_col(("ws", "course_run_id"))
+        .order_by(("ws", "course_run_id"), Order::Asc)
+        .limit(PAGE as u64 + 1);
+    let mut runs_cte = CommonTableExpression::new();
+    runs_cte.table_name("windowed_runs").query(windowed_runs);
+
     let mut q = Query::select();
     for field in ["id", "template_id", "organisation_id"] {
-        q.expr_as(text(field), field);
+        q.expr_as(Expr::col(("r", field)).cast_as("text"), field);
     }
-    load(
-        db,
-        q.columns(["time_zone", "title", "name"])
-            .from_as(("private", "planner_runs"), "r")
-            .and_where(uuid_set("id", &ids))
-            .order_by(("r", "id"), Order::Asc),
-    )
-    .await
-}
-pub(super) async fn slots(
-    db: &mut PgConnection,
-    ids: &[&str],
-    start: &str,
-    end: &str,
-) -> sqlx::Result<Vec<PgRow>> {
-    let mut q = overlap(start, end);
-    for field in ["course_run_id", "id", "starts_at", "ends_at"] {
-        q.expr_as(text(field), field);
-    }
-    load(
-        db,
-        q.and_where(uuid_set("course_run_id", ids))
-            .order_by(("s", "course_run_id"), Order::Asc)
-            .order_by(("s", "starts_at"), Order::Asc)
-            .order_by(("s", "id"), Order::Asc),
-    )
-    .await
+    q.columns([("r", "time_zone"), ("r", "title"), ("r", "name")])
+        .expr_as(Expr::col(("ws", "id")).cast_as("text"), "slot_id")
+        .expr_as(Expr::col(("ws", "starts_at")).cast_as("text"), "starts_at")
+        .expr_as(Expr::col(("ws", "ends_at")).cast_as("text"), "ends_at")
+        .from_as("windowed_runs", "wr")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "planner_runs"),
+            "r",
+            Expr::col(("r", "id")).equals(("wr", "course_run_id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            "windowed_slots",
+            "ws",
+            Expr::col(("ws", "course_run_id")).equals(("wr", "course_run_id")),
+        )
+        .order_by(("r", "id"), Order::Asc)
+        .order_by(("ws", "starts_at"), Order::Asc)
+        .order_by(("ws", "id"), Order::Asc);
+    let (sql, args) = statement(WithQuery::new().cte(slots_cte).cte(runs_cte).query(q));
+    sqlx::query_with(sql, args).fetch_all(db).await
 }
 pub(super) async fn template_topics(
     db: &mut PgConnection,

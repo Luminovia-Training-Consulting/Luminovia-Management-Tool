@@ -326,15 +326,20 @@ mod task {
                 .eq("/rpc/acknowledge_course_instructions")
                 .and(Expr::exists(
                     allowed()
-                        .join_as(
-                            JoinType::InnerJoin,
-                            ("private", "start_allocations"),
-                            "x",
-                            Expr::col(("x", "run_id"))
-                                .equals(("r", "id"))
-                                .and(Expr::col(("x", "lecturer_id")).equals(("a", "id"))),
+                        .and_where(
+                            Expr::col(("a", "manager"))
+                                .and(Expr::col(("a", "internal")))
+                                .or(Expr::col(("a", "lecturer")).and(Expr::exists(
+                                    Query::select()
+                                        .expr(Expr::val(1))
+                                        .from_as(("private", "start_allocations"), "x")
+                                        .and_where(Expr::col(("x", "run_id")).equals(("r", "id")))
+                                        .and_where(
+                                            Expr::col(("x", "lecturer_id")).equals(("a", "id")),
+                                        )
+                                        .take(),
+                                ))),
                         )
-                        .and_where(Expr::col(("a", "lecturer")))
                         .take(),
                 )),
             &[
@@ -349,9 +354,17 @@ mod task {
                     "receipts",
                     "id,course_run_id,instruction_version,user_id",
                     "private.course_instruction_receipts",
-                    Expr::col("course_run_id")
-                        .eq(target())
-                        .and(Expr::col("user_id").eq(uid())),
+                    Expr::col("course_run_id").eq(target()).and(
+                        Expr::col("user_id").eq(uid()).or(internal_manager().and(
+                            Expr::col("user_id").in_subquery(
+                                Query::select()
+                                    .column("lecturer_id")
+                                    .from(("private", "start_allocations"))
+                                    .and_where(Expr::col("run_id").eq(target()))
+                                    .take(),
+                            ),
+                        )),
+                    ),
                     "select,insert(course_run_id,instruction_version,user_id),delete",
                 ),
             ],

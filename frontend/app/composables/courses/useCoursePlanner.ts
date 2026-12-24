@@ -40,7 +40,7 @@ export function useCoursePlanner(opts: CoursePlannerOptions) {
       ? { client, session: initial, permissions: permissions.value, signal }
       : undefined
   onScopeDispose(() => controller.abort())
-  watch([() => session.value?.access_token, () => permissions.value.join(',')], () => {
+  watch([() => session.value?.user.id, () => permissions.value.join(',')], () => {
     controller.abort()
     opts.onClose()
   })
@@ -59,6 +59,7 @@ export function useCoursePlanner(opts: CoursePlannerOptions) {
   } = useCourseQuery(
     () => (pickClasses.value && capabilities.value?.lms ? draft.value.company : ''),
     (context) => readClasses(context, draft.value.company),
+    { cacheKey: 'course-planner:classes' },
   )
   watch(
     () => draft.value.company,

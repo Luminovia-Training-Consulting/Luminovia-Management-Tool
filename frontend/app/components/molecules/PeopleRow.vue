@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Check, Copy, ExternalLink, LoaderCircle, MailPlus, Star } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { Check, Copy, ExternalLink, LoaderCircle, MailPlus, RefreshCw, Star } from 'lucide-vue-next'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import type { Person, SendResult } from '~/lib/people-directory'
 import { roleNames as roles } from '~/lib/people-management'
@@ -21,11 +22,16 @@ const props = defineProps<{
   activation: boolean
   activationError?: string
 }>()
-defineEmits<{ resend: []; toggle: []; activate: [] }>()
+defineEmits<{ resend: []; toggle: []; activate: []; refresh: [] }>()
 const confirm = ref(false)
-const copiedKey = ref('')
-let copyTimer: ReturnType<typeof setTimeout> | undefined
-onBeforeUnmount(() => clearTimeout(copyTimer))
+const { copiedKey, copy } = useClipboardCopy()
+
+watch(
+  () => [props.person.account?.active, props.activationError] as const,
+  () => {
+    confirm.value = false
+  },
+)
 
 const verifiedTopics = computed(() => (props.person.topics ?? []).filter((topic) => topic.verified))
 const languages = computed(() => (props.person.languages ?? []).filter(Boolean))
@@ -36,20 +42,10 @@ const ratingLabel = computed(() => {
   return `${average.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} (${count})`
 })
 const copyIdValue = computed(() => props.person.luminovia_user_id ?? props.person.id)
-
-async function copyField(key: string, value: string) {
-  if (!value) return
-  try {
-    await navigator.clipboard.writeText(value)
-    copiedKey.value = key
-    clearTimeout(copyTimer)
-    copyTimer = setTimeout(() => {
-      if (copiedKey.value === key) copiedKey.value = ''
-    }, 2000)
-  } catch {
-    copiedKey.value = ''
-  }
-}
+const showResendAction = computed(
+  () => props.allowed && props.status !== 'requested' && props.status !== 'denied',
+)
+const showActivationAction = computed(() => props.activation && Boolean(props.person.account))
 
 const booking = {
   setup: 'Konto noch offen',
@@ -85,7 +81,7 @@ const outcomes = {
           variant="ghost"
           shape="pill"
           aria-label="E-Mail kopieren"
-          @click="copyField('email', person.account.email)"
+          @click="copy(person.account.email, 'email')"
         >
           <Check v-if="copiedKey === 'email'" class="size-3.5" aria-hidden="true" />
           <Copy v-else class="size-3.5" aria-hidden="true" />
@@ -99,7 +95,7 @@ const outcomes = {
           variant="ghost"
           shape="pill"
           aria-label="ID kopieren"
-          @click="copyField('id', copyIdValue)"
+          @click="copy(copyIdValue, 'id')"
         >
           <Check v-if="copiedKey === 'id'" class="size-3.5" aria-hidden="true" />
           <Copy v-else class="size-3.5" aria-hidden="true" />
@@ -161,9 +157,12 @@ const outcomes = {
         <Badge v-for="role in person.account.roles" :key="role" variant="outline">{{
           roles[role] ?? role
         }}</Badge>
-        <Badge v-if="!person.account.active" variant="destructive">Gesperrt</Badge>
-        <Badge v-else-if="allowed" variant="warning">Einrichtung offen</Badge>
-        <Badge v-else variant="success">Aktiv</Badge>
+        <Badge :variant="person.account.active ? 'success' : 'destructive'">{{
+          person.account.active ? 'Aktiv' : 'Gesperrt'
+        }}</Badge>
+        <Badge v-if="person.account.active && (allowed || person.account.setup_pending)" variant="warning">
+          Einrichtung offen
+        </Badge>
         <Badge v-if="person.account.email_confirmed_at" variant="success">
           E-Mail bestätigt · {{ formatDateTimeDe(person.account.email_confirmed_at) }}
         </Badge>
@@ -176,6 +175,7 @@ const outcomes = {
             · {{ formatDateTimeDe(person.account.invite_sent_at) }}
           </template>
         </Badge>
+        <Badge v-else variant="secondary">E-Mail nicht bestätigt</Badge>
       </div>
       <dl v-else-if="person.readiness" class="grid gap-3 sm:grid-cols-3">
         <div>
@@ -207,21 +207,52 @@ const outcomes = {
           </dd>
         </div>
       </dl>
-      <Alert v-if="status" :tone="status === 'requested' ? 'success' : 'destructive'" role="status">
-        {{ outcomes[status] }}
+      <Alert
+        v-if="status"
+        :tone="status === 'requested' ? 'success' : 'destructive'"
+        role="status"
+        class="flex flex-wrap items-center justify-between gap-2"
+      >
+        <span>{{ outcomes[status] }}</span>
+        <Button
+          v-if="status === 'changed' || status === 'unavailable'"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          type="button"
+          class="text-foreground"
+          :disabled="blocked"
+          @click="$emit('refresh')"
+        >
+          <RefreshCw class="size-3.5" aria-hidden="true" />
+          Liste aktualisieren
+        </Button>
       </Alert>
-      <Alert v-if="activation && person.account && activationError" tone="destructive">
-        {{ activationError }}
+      <Alert
+        v-if="showActivationAction && activationError"
+        tone="destructive"
+        class="flex flex-wrap items-center justify-between gap-2"
+      >
+        <span>{{ activationError }}</span>
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          type="button"
+          class="text-foreground"
+          :disabled="blocked"
+          @click="$emit('refresh')"
+        >
+          <RefreshCw class="size-3.5" aria-hidden="true" />
+          Liste aktualisieren
+        </Button>
       </Alert>
       <div
-        v-if="
-          (!confirm && allowed && status !== 'requested' && status !== 'changed' && status !== 'denied') ||
-          (activation && person.account && !activationError && !confirm)
-        "
+        v-if="!confirm && (showResendAction || showActivationAction)"
         class="flex flex-wrap items-center gap-2"
       >
         <Button
-          v-if="!confirm && allowed && status !== 'requested' && status !== 'changed' && status !== 'denied'"
+          v-if="showResendAction"
           variant="outline"
           size="sm"
           shape="pill"
@@ -234,7 +265,7 @@ const outcomes = {
           {{ person.account ? 'Bestätigungsmail erneut senden' : 'Einrichtungslink erneut senden' }}
         </Button>
         <Button
-          v-if="activation && person.account && !activationError && !confirm"
+          v-if="showActivationAction && person.account"
           variant="outline"
           size="sm"
           shape="pill"
@@ -243,10 +274,7 @@ const outcomes = {
           >{{ person.account.active ? 'Konto deaktivieren' : 'Konto aktivieren' }}</Button
         >
       </div>
-      <div
-        v-else-if="activation && person.account && !activationError && confirm"
-        class="flex flex-wrap gap-2 text-sm"
-      >
+      <div v-else-if="showActivationAction && person.account && confirm" class="flex flex-wrap gap-2 text-sm">
         <p class="w-full wrap-anywhere">
           {{ person.display_name }}
           {{

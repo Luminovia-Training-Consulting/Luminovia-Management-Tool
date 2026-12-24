@@ -27,7 +27,9 @@ const {
   value: presets,
   state,
   reload,
-} = useScopedRead(rpc, () => (open.value ? props.offer.organisation_id : ''), presetsFor)
+} = useScopedRead(rpc, () => (open.value ? props.offer.organisation_id : ''), presetsFor, 0, {
+  cacheKey: 'training:presets',
+})
 const selected = ref('')
 const name = ref('')
 const current = computed(() => presets.value?.find((p) => p.id === selected.value))

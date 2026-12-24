@@ -40,7 +40,7 @@ export function useLecturerDecisions(
     controller = undefined
     states.value = {}
   }
-  watch([scopeKey, () => session.value?.access_token], reset)
+  watch([scopeKey, () => session.value?.user.id], reset)
   onScopeDispose(reset)
 
   function stateFor(jobId: string): JobDecisionState {

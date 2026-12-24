@@ -17,6 +17,7 @@ pub(crate) struct Target {
 pub(crate) struct Grant {
     p_user_id: String,
     p_scopes: Vec<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_expected_scopes: Option<Vec<String>>,
 }
 #[derive(Deserialize)]

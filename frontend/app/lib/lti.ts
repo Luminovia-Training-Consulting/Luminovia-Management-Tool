@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { withReadRetry } from './read-retry'
 
 export type LtiAuthSession = {
   user: { id: string }
@@ -174,9 +175,19 @@ export async function loadCourseLtiTools(
 ): Promise<LtiToolList> {
   requireOnline()
   const args: import('./scoped-rpc').NativeRpcArgs<'course_lti_tools'> = { p_run_id: runId }
-  const request = client.rpc('course_lti_tools' satisfies import('./scoped-rpc').NativeRpcName, args)
-  const { data, error } = signal ? await request.abortSignal(signal) : await request
-  if (error) throw error
+  const data = await withReadRetry(
+    async () => {
+      const request = client.rpc('course_lti_tools' satisfies import('./scoped-rpc').NativeRpcName, args)
+      const { data, error, status } = signal ? await request.abortSignal(signal) : await request
+      if (error) {
+        throw typeof error === 'object' && error !== null && status !== undefined
+          ? Object.assign(error, { status })
+          : error
+      }
+      return data
+    },
+    { signal },
+  )
   return data as LtiToolList
 }
 
@@ -320,13 +331,23 @@ export async function loadCourseLtiAgsGrades(
 ): Promise<LtiAgsGradeLineItem[]> {
   requireOnline()
   const limit = Math.min(20, Math.max(1, input.limit ?? 10))
-  const request = client.rpc('course_lti_ags_grades', {
-    p_registration_id: input.registrationId,
-    p_after: input.after ?? null,
-    p_limit: limit,
-  })
-  const { data, error } = signal ? await request.abortSignal(signal) : await request
-  if (error) throw error
+  const data = await withReadRetry(
+    async () => {
+      const request = client.rpc('course_lti_ags_grades', {
+        p_registration_id: input.registrationId,
+        p_after: input.after ?? null,
+        p_limit: limit,
+      })
+      const { data, error, status } = signal ? await request.abortSignal(signal) : await request
+      if (error) {
+        throw typeof error === 'object' && error !== null && status !== undefined
+          ? Object.assign(error, { status })
+          : error
+      }
+      return data
+    },
+    { signal },
+  )
   return (Array.isArray(data) ? data : []) as LtiAgsGradeLineItem[]
 }
 
@@ -337,9 +358,19 @@ export async function loadCourseXapiDeliveryMonitor(
   signal?: AbortSignal,
 ): Promise<XapiDeliveryMonitor | null> {
   requireOnline()
-  const request = client.rpc('course_xapi_delivery_monitor', { p_run_id: runId })
-  const { data, error } = signal ? await request.abortSignal(signal) : await request
-  if (error) throw error
+  const data = await withReadRetry(
+    async () => {
+      const request = client.rpc('course_xapi_delivery_monitor', { p_run_id: runId })
+      const { data, error, status } = signal ? await request.abortSignal(signal) : await request
+      if (error) {
+        throw typeof error === 'object' && error !== null && status !== undefined
+          ? Object.assign(error, { status })
+          : error
+      }
+      return data
+    },
+    { signal },
+  )
   return (data ?? null) as XapiDeliveryMonitor | null
 }
 
@@ -354,13 +385,23 @@ export async function loadCourseXapiStatements(
   signal?: AbortSignal,
 ): Promise<XapiStatementsResult> {
   requireOnline()
-  const request = client.rpc('course_xapi_statements', {
-    p_run_id: input.runId,
-    p_from: input.from,
-    p_until: input.until,
-  })
-  const { data, error } = signal ? await request.abortSignal(signal) : await request
-  if (error) throw error
+  const data = await withReadRetry(
+    async () => {
+      const request = client.rpc('course_xapi_statements', {
+        p_run_id: input.runId,
+        p_from: input.from,
+        p_until: input.until,
+      })
+      const { data, error, status } = signal ? await request.abortSignal(signal) : await request
+      if (error) {
+        throw typeof error === 'object' && error !== null && status !== undefined
+          ? Object.assign(error, { status })
+          : error
+      }
+      return data
+    },
+    { signal },
+  )
   return data as XapiStatementsResult
 }
 

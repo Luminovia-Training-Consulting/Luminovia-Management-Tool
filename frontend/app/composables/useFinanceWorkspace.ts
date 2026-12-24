@@ -1,5 +1,5 @@
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
-import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { useFinanceEarnings } from '~/composables/finance/useFinanceEarnings'
 import { useFinanceHistory } from '~/composables/finance/useFinanceHistory'
@@ -54,7 +54,6 @@ export function useFinanceWorkspace() {
   const panel = ref<string>()
   const saved = ref('')
   let directory: AbortController | undefined
-  let checkedAt = 0
 
   const history = useFinanceHistory({
     client,
@@ -144,7 +143,6 @@ export function useFinanceWorkspace() {
 
   async function refresh(requested?: FinanceMode) {
     reset()
-    checkedAt = Date.now()
     const owner = actor.value
     const ownSession = session.value
     if (!client || !owner || !ownSession) {
@@ -268,23 +266,9 @@ export function useFinanceWorkspace() {
     },
     { immediate: true, flush: 'sync' },
   )
-  function focus() {
-    if (
-      !payments.reversing.value &&
-      !series.value &&
-      !panel.value &&
-      !earnings.reconciling.value &&
-      !earnings.confirmationBusy.value &&
-      actor.value &&
-      Date.now() - checkedAt > 30_000
-    )
-      void refresh(mode.value)
-  }
-  onMounted(() => window.addEventListener('focus', focus))
   onScopeDispose(() => {
     payments.clearPayments()
     earnings.abortEarnings()
-    window.removeEventListener('focus', focus)
     directory?.abort()
     history.abortHistory()
   })

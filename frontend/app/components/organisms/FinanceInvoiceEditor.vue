@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Check, ReceiptText } from 'lucide-vue-next'
+import { ReceiptText } from 'lucide-vue-next'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import Input from '~/components/ui/Input.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
@@ -30,10 +31,12 @@ watch(search, () => {
 const visible = computed(() =>
   props.choices.filter((item) => item.title.toLowerCase().includes(search.value.trim().toLowerCase())),
 )
-function toggle(id: string) {
-  const claims = model.value.claims.includes(id)
-    ? model.value.claims.filter((c) => c !== id)
-    : [...model.value.claims, id]
+function setClaimChecked(id: string, checked: boolean) {
+  const claims = checked
+    ? model.value.claims.includes(id)
+      ? model.value.claims
+      : [...model.value.claims, id]
+    : model.value.claims.filter((c) => c !== id)
   model.value = { ...model.value, claims }
 }
 </script>
@@ -54,24 +57,18 @@ function toggle(id: string) {
         class="max-h-60 divide-y divide-hairline/80 overflow-y-auto rounded-xl border border-hairline bg-surface-muted/40"
       >
         <li v-for="row in visible.slice(0, limit)" :key="row.claim_id">
-          <Button
-            class="w-full justify-start gap-2 rounded-none whitespace-normal text-left"
-            variant="ghost"
-            role="checkbox"
-            :aria-checked="model.claims.includes(row.claim_id)"
+          <Checkbox
+            class="w-full px-3 py-2 transition-colors hover:bg-card/60 [&>span:last-child]:flex [&>span:last-child]:min-w-0 [&>span:last-child]:flex-1 [&>span:last-child]:items-center [&>span:last-child]:gap-2"
+            :model-value="model.claims.includes(row.claim_id)"
             :disabled="
               !model.claims.includes(row.claim_id) &&
               ((!!quote && quote.currency !== row.currency) || model.claims.length >= 50)
             "
-            @click="toggle(row.claim_id)"
+            @update:model-value="setClaimChecked(row.claim_id, $event)"
           >
-            <span class="grid size-4 shrink-0 place-items-center rounded border border-input bg-card"
-              ><Check v-if="model.claims.includes(row.claim_id)" aria-hidden="true"
-            /></span>
-            <span class="min-w-0 flex-1 wrap-anywhere">{{ row.title }}</span><span class="tabular-nums">{{
-              money(row.total_amount, row.currency)
-            }}</span>
-          </Button>
+            <span class="min-w-0 flex-1 wrap-anywhere">{{ row.title }}</span>
+            <span class="shrink-0 tabular-nums">{{ money(row.total_amount, row.currency) }}</span>
+          </Checkbox>
         </li>
         <li v-if="visible.length > limit" aria-hidden="true">
           <InfiniteSentinel margin="120px" @visible="limit += 25" />

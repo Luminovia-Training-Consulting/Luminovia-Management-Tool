@@ -2,10 +2,12 @@
 import { useRoute, useRouter } from '#app'
 import { RefreshCw, Upload } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
 import FileLibraryPanel from '~/components/templates/FileLibraryPanel.vue'
 import Button from '~/components/ui/Button.vue'
+import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 const FileArchive = defineAsyncComponent(() => import('~/components/templates/FileArchive.vue'))
 const FileDetails = defineAsyncComponent(() => import('~/components/templates/FileDetails.vue'))
 const FileTransfer = defineAsyncComponent(() => import('~/components/templates/FileTransfer.vue'))
@@ -14,6 +16,20 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { exactFile, linkedFile, type LibraryFile } from '~/lib/files'
 import { readProfileRoles } from '~/lib/profile'
 import type { RequestContext } from '~/lib/scoped-rpc'
+
+const ADMIN_FILES_PERMISSIONS = new Set([
+  'jobs.manage',
+  'courses.manage',
+  'users.manage',
+  'organisations.manage',
+  'qualifications.verify',
+  'taxonomy.manage',
+  'contracts.manage',
+  'finance.manage',
+  'announcements.manage',
+  'support.manage',
+  'mail.settings.manage',
+])
 
 const route = useRoute()
 const router = useRouter()
@@ -31,13 +47,16 @@ const issue = ref('')
 const teaching = ref(false)
 const revision = ref(0)
 const archiveRevision = ref(0)
-const archive = ref(false)
+const activeTab = ref('files')
+const tabItems: readonly TabItem[] = [
+  { value: 'files', label: 'Dateien' },
+  { value: 'archive', label: 'Archiv' },
+]
 const anchor = computed(() =>
   /^#document=[a-f0-9-]{36}$/i.test(route.hash) ? route.hash.slice(1) : undefined,
 )
 const allowed = computed(
-  () =>
-    route.path === '/files' || permissions.value.some((p) => p === 'jobs.manage' || p === 'courses.manage'),
+  () => route.path === '/files' || permissions.value.some((p) => ADMIN_FILES_PERMISSIONS.has(p)),
 )
 const open = computed({
   get: () => !!selected.value || uploading.value || opening.value,
@@ -77,7 +96,7 @@ async function inspect(item?: LibraryFile) {
 }
 
 watch(
-  [session, permissions, () => route.path],
+  [() => session.value?.user.id, permissions, () => route.path],
   (_, _previous, cleanup) => {
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())
@@ -85,7 +104,7 @@ watch(
     selected.value = ctx.value = undefined
     issue.value = message.value = ''
     uploading.value = opening.value = teaching.value = false
-    archive.value = false
+    activeTab.value = 'files'
     if (!session.value || !client || !allowed.value) return
     ctx.value = { client, session: session.value, permissions: permissions.value, signal }
     void readProfileRoles(client, session.value, signal)
@@ -157,45 +176,46 @@ function add() {
   <AsyncState v-if="!ctx" state="denied" />
   <div v-else :id="anchor" class="flex min-w-0 items-start gap-4">
     <section class="grid min-w-0 flex-1 gap-4">
-      <header
-        class="flex flex-wrap items-center justify-between gap-3 rounded-3xl border surface-hero tone-pink p-5 shadow-xs"
+      <PageHeader
+        accent="pink"
+        :level="2"
+        title="Dateibibliothek"
+        description="Dateien, Kursmaterialien, Zertifikate und archivierte Dokumente verwalten."
       >
-        <h2 class="font-display text-2xl font-semibold tracking-tight">Dateibibliothek</h2>
-        <div class="flex gap-2">
+        <template #actions>
           <Button
             size="icon"
             shape="pill"
             aria-label="Dateien aktualisieren"
             variant="tinted"
             :disabled="loading"
-            @click="revision++"
+            @click="activeTab === 'archive' ? archiveRevision++ : revision++"
             ><RefreshCw aria-hidden="true"
           /></Button>
           <Button shape="pill" @click="add"><Upload aria-hidden="true" />Hochladen</Button>
-        </div>
-      </header>
-      <Button
-        class="justify-self-start"
-        variant="outline"
-        shape="pill"
-        :aria-expanded="archive"
-        @click="archive = !archive"
-        >{{ archive ? 'Archiv schließen' : 'Archivierte Materialien' }}</Button
-      >
-      <FileArchive v-if="archive" :key="archiveRevision" :ctx="ctx" @restored="revision++" />
-      <FileLibraryPanel
-        v-model:issue="issue"
-        v-model:message="message"
-        v-model:loading="loading"
-        :ctx="ctx"
-        :selected-id="selected?.id"
-        :revision="revision"
-        :initial-search="initialSearch"
-        :search-revision="searchRevision"
-        @inspect="inspect"
-        @removed="onFilesRemoved"
-        @updated="onFilesUpdated"
-      />
+        </template>
+      </PageHeader>
+      <Tabs v-model="activeTab" :items="tabItems" label="Dateibereiche" content-class="pt-1">
+        <template #files>
+          <FileLibraryPanel
+            v-model:issue="issue"
+            v-model:message="message"
+            v-model:loading="loading"
+            :ctx="ctx"
+            :selected-id="selected?.id"
+            :revision="revision"
+            :initial-search="initialSearch"
+            :search-revision="searchRevision"
+            :teaching="teaching"
+            @inspect="inspect"
+            @removed="onFilesRemoved"
+            @updated="onFilesUpdated"
+          />
+        </template>
+        <template #archive>
+          <FileArchive :key="archiveRevision" :ctx="ctx" @restored="revision++" />
+        </template>
+      </Tabs>
     </section>
     <DetailInspector v-model:open="open" wide :title="uploading ? 'Upload' : 'Dateidetails'">
       <AsyncState v-if="opening" state="loading" />

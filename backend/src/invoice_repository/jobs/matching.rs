@@ -150,8 +150,10 @@ async fn is_admin_or_owner(db: &mut PgConnection) -> Result<bool> {
 async fn job(db: &mut PgConnection, key: &str) -> Result<Value> {
     let (status, version, topics, languages, evidence) =
         dao::requirements(db, key).await?.ok_or(DENIED)?;
-    let can_admin_override = matches!(status.as_str(), "draft" | "published" | "filled")
-        && is_admin_or_owner(db).await?;
+    let can_admin_override = matches!(
+        status.as_str(),
+        "draft" | "published" | "filled" | "archived"
+    ) && is_admin_or_owner(db).await?;
     Ok(
         json!({"version":version,"can_edit":status=="draft","can_admin_override":can_admin_override,
         "qualification_topics":topics.unwrap_or_default(),"teaching_languages":languages.unwrap_or_default(),
@@ -177,8 +179,8 @@ pub(in crate::invoice_repository) async fn edit(db: &mut PgConnection, p: Edit) 
     let key = id(&p.p_job_id)?;
     let version = dao::lock_job(db, &key).await?.ok_or(DENIED)?;
     let (status, _, _, _, _) = dao::requirements(db, &key).await?.ok_or(DENIED)?;
-    let allowed_status =
-        status == "draft" || (admin_override && matches!(status.as_str(), "published" | "filled"));
+    let allowed_status = status == "draft"
+        || (admin_override && matches!(status.as_str(), "published" | "filled" | "archived"));
     if !allowed_status {
         return Err(DENIED);
     }

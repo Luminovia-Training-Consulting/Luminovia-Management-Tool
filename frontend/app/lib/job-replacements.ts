@@ -99,11 +99,13 @@ export async function loadReplacementBoard(rpc: ScopedRpc) {
 }
 
 export async function searchReplacementCandidates(rpc: ScopedRpc, claimId: string, search: string) {
-  const rows = await rpc('job_replacement_candidates', {
+  const sanitized = search.replaceAll('\0', '').trim()
+  const rows = await rpc('substitution_candidates', {
     p_claim_id: uuid.parse(claimId),
-    p_search: z.string().trim().max(120).parse(search),
+    p_search: z.string().max(120).parse(sanitized),
+    p_limit: 50,
   })
-  return z.array(replacementCandidateSchema).parse(rows)
+  return z.array(replacementCandidateSchema).parse(rows ?? [])
 }
 
 export function isValidReplacementRequest(input: ReplacementRequestInput) {

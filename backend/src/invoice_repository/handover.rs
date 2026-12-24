@@ -30,14 +30,25 @@ struct Transfer {
     p_replacement_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "OrganisationContractDownloadInput")
+)]
 #[serde(deny_unknown_fields)]
-struct Document {
+pub(crate) struct Document {
     p_organisation_id: String,
     p_document_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CompanyMonthlyAcceptedSpendingInput")
+)]
 #[serde(deny_unknown_fields)]
-struct Company {
+pub(crate) struct Company {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_organisation_id: Option<String>,
 }
 enum Action {

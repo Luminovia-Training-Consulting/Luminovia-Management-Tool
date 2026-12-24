@@ -1,5 +1,10 @@
 import { z } from 'zod'
 import { forumDocument, forumMessage, type ForumNode } from './forum-document'
+import { cachedRead, invalidateQueryCacheForUser } from './query-cache'
+
+const FORUM_ACCESS_CACHE_KEY = 'forum:access'
+const FORUM_CATEGORIES_CACHE_KEY = 'forum:categories'
+const FORUM_CACHE_TTL_MS = 5 * 60_000
 const id = z.uuid(),
   instant = z.iso.datetime({ offset: true })
 export const forumAccess = z.object({ can_author: z.literal(true), can_moderate_forum: z.boolean() })
@@ -67,6 +72,9 @@ export type ForumContext = {
 const denied = (): never => {
   throw Object.assign(new Error('forum_denied'), { status: 403 })
 }
+export function invalidateForumCategories(actor: string) {
+  invalidateQueryCacheForUser(actor, FORUM_CATEGORIES_CACHE_KEY)
+}
 export async function readForum(
   request: ForumRequest,
   actor: string,
@@ -78,12 +86,35 @@ export async function readForum(
     reports?: boolean
     compose?: boolean
   },
+  options?: { cache?: boolean; signal?: AbortSignal },
 ) {
-  const access = forumAccess.safeParse(await request('knowledge_access'))
+  const accessRaw = options?.cache
+    ? await cachedRead(
+        {
+          userId: actor,
+          key: FORUM_ACCESS_CACHE_KEY,
+          ttlMs: FORUM_CACHE_TTL_MS,
+          signal: options.signal,
+        },
+        () => request('knowledge_access'),
+      )
+    : await request('knowledge_access')
+  const access = forumAccess.safeParse(accessRaw)
   if (!access.success) return denied()
   const moderator = access.data.can_moderate_forum
   if (filter.reports && !moderator) return denied()
-  const categories = z.array(category).parse(await request('knowledge_categories', { p_kind: 'forum' }))
+  const categoriesRaw = options?.cache
+    ? await cachedRead(
+        {
+          userId: actor,
+          key: FORUM_CATEGORIES_CACHE_KEY,
+          ttlMs: FORUM_CACHE_TTL_MS,
+          signal: options.signal,
+        },
+        () => request('knowledge_categories', { p_kind: 'forum' }),
+      )
+    : await request('knowledge_categories', { p_kind: 'forum' })
+  const categories = z.array(category).parse(categoriesRaw)
   const context: ForumContext = { actor, moderator, categories, posts: [], reports: [] }
   const unavailable =
     !!filter.category && !categories.some((item) => !item.archived && item.id === filter.category)
@@ -175,7 +206,7 @@ export async function forumAction(request: ForumRequest, state: ForumContext, in
     if (!moderator || (input.id !== null && !state.categories.some((row) => row.id === input.id)))
       return denied()
     const data = forumCategorySchema.parse(input.value)
-    return write('save_knowledge_category', {
+    const result = await write('save_knowledge_category', {
       p_id: input.id,
       p_kind: 'forum',
       p_slug: data.slug,
@@ -183,6 +214,8 @@ export async function forumAction(request: ForumRequest, state: ForumContext, in
       p_label_en: data.label_en,
       p_archived: data.archived,
     })
+    invalidateForumCategories(actor)
+    return result
   }
   if (input.action === 'resolve') {
     const found = state.reports.find((row) => row.id === input.id)

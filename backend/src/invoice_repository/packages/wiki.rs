@@ -1,11 +1,14 @@
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ManageWikiCourseTemplateInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Reference {
+pub(crate) struct Reference {
     p_page_id: String,
     p_revision: i32,
     p_template_id: String,
     p_remove: bool,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_organisation_id: Option<String>,
 }
 pub(super) async fn reference(db: &mut PgConnection, p: Reference) -> Result<Value> {

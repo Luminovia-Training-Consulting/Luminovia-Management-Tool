@@ -33,7 +33,34 @@ export const SWR_STALE_WINDOW_MS = 5 * 60_000
 
 const entries = new Map<string, CacheEntry>()
 const inflight = new Map<string, InflightEntry>()
+const clearHooks = new Set<() => void>()
+const invalidateDomainHooks = new Set<(prefixes: readonly string[]) => void>()
 let globalEpoch = 0
+
+export function onClearQueryCache(cb: () => void): () => void {
+  clearHooks.add(cb)
+  return () => {
+    clearHooks.delete(cb)
+  }
+}
+
+export function onInvalidateDomainCache(cb: (prefixes: readonly string[]) => void): () => void {
+  invalidateDomainHooks.add(cb)
+  return () => {
+    invalidateDomainHooks.delete(cb)
+  }
+}
+
+/** Compute a deterministic FNV-1a identifier for a reader function when no explicit cacheKey is set. */
+export function hashReader(fn: (...args: never[]) => unknown): string {
+  const source = `${fn.name}:${Function.prototype.toString.call(fn)}`
+  let hash = 0x811c9dc5
+  for (let i = 0; i < source.length; i++) {
+    hash ^= source.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16)
+}
 
 function makeCacheKey(userId: string, key: string): string {
   return `${userId.length}:${userId}::${key}`
@@ -341,6 +368,13 @@ export function invalidateDomainCache(...prefixes: string[]): void {
       inflight.delete(cacheKey)
     }
   }
+  for (const hook of invalidateDomainHooks) {
+    try {
+      hook(prefixes)
+    } catch {
+      // Listener errors must not block cache invalidation.
+    }
+  }
 }
 
 export function invalidateQueryCacheForUser(userId: string, prefix?: string): void {
@@ -365,6 +399,13 @@ export function clearQueryCache(): void {
   for (const record of active) {
     record.invalidated = true
     record.controller.abort(new DOMException('Cache cleared', 'AbortError'))
+  }
+  for (const hook of clearHooks) {
+    try {
+      hook()
+    } catch {
+      // Listener errors must not block cache clearing.
+    }
   }
 }
 

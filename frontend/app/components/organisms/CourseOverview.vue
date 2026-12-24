@@ -13,11 +13,13 @@ import {
   MapPin,
   MessageSquare,
   Monitor,
+  MoreHorizontal,
   UserRound,
 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import { compareScheduleInstants, dateTimeRange } from '../../../shared/courses/dates'
 import {
   courseLecturers,
@@ -27,7 +29,7 @@ import {
   showCourseStatusBadge,
   type CourseDetail,
 } from '~/lib/course-library'
-import { saveBlob } from '~/lib/document-download'
+import { downloadCourseIcs } from '~/lib/ics-export'
 import { featureAccent } from '~/lib/feature-accents'
 import { cn } from '~/lib/utils'
 import { useInstallation } from '~/composables/useInstallation'
@@ -37,7 +39,7 @@ const CourseLecturerFeedbackCard = defineAsyncComponent(
 )
 
 const props = defineProps<{ course: CourseDetail; canOpenJob: boolean; feeSummary?: string | null }>()
-defineEmits<{ openJobs: [] }>()
+const emit = defineEmits<{ openJobs: []; openReviews: [] }>()
 const { capabilities } = useInstallation()
 const copiedSummary = ref(false)
 const lmsAvailable = computed(
@@ -77,73 +79,23 @@ const deliveryLabel = computed(() =>
       : 'Nicht festgelegt',
 )
 
-function escapeIcsText(value: string): string {
-  return value
-    .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
-    .replace(/\\/g, '\\\\')
-    .replace(/\n/g, '\\n')
-    .replace(/;/g, '\\;')
-    .replace(/,/g, '\\,')
-}
-
-function foldIcsLine(line: string): string {
-  let result = ''
-  let bytes = 0
-  for (const char of line) {
-    const point = char.codePointAt(0)!
-    const size = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4
-    if (bytes + size > 75) {
-      result += '\r\n '
-      bytes = 1
-    }
-    result += char
-    bytes += size
-  }
-  return result
-}
-
-function formatIcsUtc(iso: string): string | null {
-  const ms = Date.parse(iso)
-  if (!Number.isFinite(ms)) return null
-  return new Date(ms)
-    .toISOString()
-    .replace(/[-:]/g, '')
-    .replace(/\.\d{3}Z$/, 'Z')
-}
-
 function exportCourseIcs() {
   const sessions = props.course.course_sessions
   if (!sessions.length) return
   const title = courseTitle(props.course)
-  const stamp = formatIcsUtc(new Date().toISOString()) ?? ''
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Luminovia//Portal Course//DE',
-    'CALSCALE:GREGORIAN',
-    `X-WR-CALNAME:${escapeIcsText(title)}`,
-  ]
-  for (const slot of sessions) {
-    const start = formatIcsUtc(slot.starts_at)
-    const end = formatIcsUtc(slot.ends_at)
-    if (!start || !end || Date.parse(slot.ends_at) <= Date.parse(slot.starts_at)) continue
-    lines.push(
-      'BEGIN:VEVENT',
-      `UID:course.${props.course.id}.${slot.id}@luminovia.org`,
-      `DTSTAMP:${stamp}`,
-      `DTSTART:${start}`,
-      `DTEND:${end}`,
-      `SUMMARY:${escapeIcsText(title)}`,
-      ...(props.course.venue ? [`LOCATION:${escapeIcsText(props.course.venue)}`] : []),
-      ...(props.course.time_zone ? [`X-LUMINOVIA-TIME-ZONE:${escapeIcsText(props.course.time_zone)}`] : []),
-      'END:VEVENT',
-    )
-  }
-  lines.push('END:VCALENDAR', '')
-  const ics = lines.map(foldIcsLine).join('\r\n')
-  saveBlob(
-    new Blob([ics], { type: 'text/calendar;charset=utf-8' }),
+  downloadCourseIcs(
+    {
+      prodId: '-//Luminovia//Portal Course//DE',
+      calendarName: title,
+      events: sessions.map((slot) => ({
+        uid: `course.${props.course.id}.${slot.id}@luminovia.org`,
+        startsAt: slot.starts_at,
+        endsAt: slot.ends_at,
+        summary: title,
+        location: props.course.venue,
+        timeZone: props.course.time_zone,
+      })),
+    },
     `luminovia-kurs-${props.course.id.slice(0, 8)}.ics`,
   )
 }
@@ -170,6 +122,26 @@ async function copyCourseSummary() {
   } catch {
     copiedSummary.value = false
   }
+}
+
+const secondaryActions = computed<MenuActionItem[]>(() => [
+  ...(lmsAvailable.value
+    ? [{ key: 'reviews', label: 'Bewertungen & Rückmeldungen', icon: MessageSquare } satisfies MenuActionItem]
+    : []),
+  ...(props.course.course_sessions.length
+    ? [{ key: 'ics', label: 'Termine als ICS', icon: CalendarArrowDown } satisfies MenuActionItem]
+    : []),
+  {
+    key: 'copy',
+    label: copiedSummary.value ? 'Zusammenfassung kopiert' : 'Zusammenfassung kopieren',
+    icon: copiedSummary.value ? Check : Copy,
+  },
+])
+
+function onSecondaryAction(key: string) {
+  if (key === 'reviews') emit('openReviews')
+  else if (key === 'ics') exportCourseIcs()
+  else if (key === 'copy') void copyCourseSummary()
 }
 </script>
 
@@ -282,27 +254,20 @@ async function copyCourseSummary() {
         <ListChecks class="size-4" aria-hidden="true" />
         Aufträge ansehen ({{ course.jobs.length }})
       </Button>
-      <Button v-if="lmsAvailable" variant="outline" shape="pill" as-child>
-        <NuxtLink to="/my-reviews">
-          <MessageSquare class="size-4" aria-hidden="true" />
-          Bewertungen &amp; Rückmeldungen
-        </NuxtLink>
-      </Button>
-      <Button
-        v-if="course.course_sessions.length"
-        type="button"
-        variant="outline"
-        shape="pill"
-        @click="exportCourseIcs"
+      <DropdownMenu
+        v-if="secondaryActions.length"
+        :items="secondaryActions"
+        align="start"
+        label="Weitere Aktionen"
+        @select="onSecondaryAction"
       >
-        <CalendarArrowDown class="size-4" aria-hidden="true" />
-        Termine als ICS
-      </Button>
-      <Button type="button" variant="outline" shape="pill" @click="copyCourseSummary">
-        <Check v-if="copiedSummary" class="size-4" aria-hidden="true" />
-        <Copy v-else class="size-4" aria-hidden="true" />
-        {{ copiedSummary ? 'Kopiert' : 'Zusammenfassung kopieren' }}
-      </Button>
+        <template #trigger>
+          <Button type="button" variant="outline" shape="pill">
+            <MoreHorizontal class="size-4" aria-hidden="true" />
+            Weitere Aktionen
+          </Button>
+        </template>
+      </DropdownMenu>
     </div>
     <section v-if="course.jobs.length" class="space-y-2 rounded-xl border border-hairline/80 p-4">
       <h3 class="font-display font-bold tracking-tight">Verknüpfte Aufträge</h3>

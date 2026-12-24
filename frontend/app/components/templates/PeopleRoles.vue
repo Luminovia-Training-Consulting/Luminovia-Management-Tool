@@ -230,7 +230,7 @@ async function save() {
       }
     }
   } catch {
-    error.value = 'Änderung nicht bestätigt. Bitte prüfe die Eingaben und den aktuellen Kontostand.'
+    error.value = 'Änderung nicht bestätigt. Bitte prüfe die Eingaben und den aktuellen Kontostatus.'
   } finally {
     pending.value = false
     emit('busy', false)

@@ -17,6 +17,7 @@ export function watchChat(
   let active = true
   let running = false
   let queued = false
+  let hasSubscribed = false
   let timer: ReturnType<typeof setTimeout> | undefined
   function schedule() {
     if (!active) return
@@ -29,6 +30,8 @@ export function watchChat(
       queued = false
       try {
         await events.refresh()
+      } catch {
+        // Keep invalidation loop alive on transient refresh errors.
       } finally {
         running = false
         if (queued) schedule()
@@ -39,7 +42,7 @@ export function watchChat(
     if (!active) return
     active = false
     clearTimeout(timer)
-    void client.removeChannel(channel)
+    void Promise.resolve(client.removeChannel(channel)).catch(() => {})
   }
   const filter = 'room_id=eq.' + room
   const channel = client
@@ -61,8 +64,12 @@ export function watchChat(
     )
   channel.subscribe((status) => {
     if (!active) return
-    events.connected(status === 'SUBSCRIBED')
-    if (status === 'SUBSCRIBED') schedule()
+    const ready = status === 'SUBSCRIBED'
+    events.connected(ready)
+    if (ready) {
+      if (hasSubscribed) schedule()
+      else hasSubscribed = true
+    }
   })
   return stop
 }

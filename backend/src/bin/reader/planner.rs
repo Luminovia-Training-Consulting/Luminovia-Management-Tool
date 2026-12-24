@@ -78,6 +78,11 @@ mod facts {
             ])
             .expr_as(Expr::col(("m", "title")), "job_title")
             .column(("m", "course_run_id"))
+            .columns([
+                ("m", "organisation_id"),
+                ("m", "organisation_name"),
+                ("m", "customer_name_fallback"),
+            ])
             .from_as(("private", "planner_access"), "a")
             .join_as(
                 JoinType::InnerJoin,
@@ -675,6 +680,9 @@ fn calendar_metadata_uses_optional_customer_scope() {
     let slots = facts::planner_slots().to_string(PostgresQueryBuilder);
     assert!(slots.contains(r#""m"."title" AS "job_title""#), "{slots}");
     assert!(slots.contains(r#""m"."course_run_id""#), "{slots}");
+    assert!(slots.contains(r#""m"."organisation_id""#), "{slots}");
+    assert!(slots.contains(r#""m"."organisation_name""#), "{slots}");
+    assert!(slots.contains(r#""m"."customer_name_fallback""#), "{slots}");
     assert!(
         !access::planner_links()
             .to_string(PostgresQueryBuilder)

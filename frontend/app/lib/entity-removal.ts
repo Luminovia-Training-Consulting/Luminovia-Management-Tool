@@ -66,43 +66,107 @@ export function isDeletableKind(kind: string): kind is DeletableKind {
 
 const idSchema = z.uuid()
 const countSchema = z.int().nonnegative()
-const accessSchema = z.object({ can_admin: z.boolean(), kinds: z.array(z.string()) })
-const receiptSchema = z.object({
+export const deletionIdSchema = idSchema
+export const deletionCountSchema = countSchema
+export const deletionAccessSchema = z.object({ can_admin: z.boolean(), kinds: z.array(z.string()) })
+export const deletionReceiptSchema = z.object({
   operation_id: idSchema,
   kind: z.string(),
   id: idSchema,
   status: z.enum(['pending', 'failed', 'completed']),
 })
-const planSchema = z.object({
+export const deletionPlanBaseSchema = z.object({
   plan_id: idSchema,
   id: idSchema,
-  kind: deletableKindSchema,
+  kind: z.string(),
   label: z.string(),
   expires_at: z.iso.datetime({ offset: true }),
   can_confirm: z.boolean(),
   blockers: z.array(z.object({ kind: z.string(), count: countSchema })),
   counts: z.record(z.string(), countSchema),
 })
+const planSchema = deletionPlanBaseSchema.extend({
+  kind: deletableKindSchema,
+})
+
+export const deletableKindPluralLabels: Record<string, string> = {
+  account: 'Konten',
+  announcement: 'Ankündigungen',
+  assignment: 'Einsätze',
+  availability: 'Verfügbarkeiten',
+  building_block: 'Bausteine',
+  chat_room: 'Chaträume',
+  contract: 'Verträge',
+  course_review: 'Kursbewertungen',
+  course_run: 'Kursdurchführungen',
+  course_session: 'Unterrichtstermine',
+  course_template: 'Kursvorlagen',
+  document: 'Dateien',
+  forum_post: 'Beiträge',
+  forum_thread: 'Diskussionen',
+  global_event: 'Globale Termine',
+  invoice: 'Rechnungen',
+  job: 'Aufträge',
+  message: 'Nachrichten',
+  organisation: 'Unternehmen',
+  organisation_contact: 'Ansprechpersonen',
+  payment: 'Zahlungen',
+  personal_event: 'Persönliche Termine',
+  resource_comment: 'Kommentare',
+  saved_job_view: 'Gespeicherte Ansichten',
+  topic: 'Themen',
+  wiki_page: 'Wikiseiten',
+}
+
+const dependencyTableLabels: Record<string, string> = {
+  'public.course_templates': 'Kursvorlagen',
+  'public.course_template_topics': 'Vorlagenthemen',
+  'private.course_template_planning_budgets': 'Planungsbudgets',
+  'public.course_runs': 'Kursdurchführungen',
+  'public.course_sessions': 'Unterrichtstermine',
+  'public.jobs': 'Aufträge',
+  'public.job_claims': 'Einsätze / Zusagen',
+  'public.assignment_sessions': 'Einsatztermine',
+  'public.organisations': 'Unternehmen',
+  'public.organisation_contacts': 'Ansprechpersonen',
+  'public.organisation_memberships': 'Unternehmensmitgliedschaften',
+  'public.documents': 'Dateien',
+  'public.document_versions': 'Dateiversionen',
+  'public.invoices': 'Rechnungen',
+  'public.payments': 'Zahlungen',
+  'public.contracts': 'Verträge',
+  'public.chat_rooms': 'Chaträume',
+  'public.chat_messages': 'Nachrichten',
+  'public.forum_threads': 'Forendiskussionen',
+  'public.forum_posts': 'Forenbeiträge',
+  'public.wiki_pages': 'Wikiseiten',
+  'public.announcements': 'Ankündigungen',
+  'public.course_reviews': 'Kursbewertungen',
+  'public.topics': 'Themen',
+  'public.profiles': 'Konten',
+  'public.global_events': 'Globale Termine',
+  'public.personal_events': 'Persönliche Termine',
+  'public.resource_comments': 'Kommentare',
+}
+
+/** Convert backend schema-qualified table names or blocker codes into readable German labels. */
+export function humanizeDeletionDependency(raw: string): string {
+  if (Object.hasOwn(dependencyTableLabels, raw)) return dependencyTableLabels[raw]!
+  if (Object.hasOwn(deletableKindPluralLabels, raw)) return deletableKindPluralLabels[raw]!
+  const bare = raw.replace(/^(?:public|private|auth|storage)\./, '')
+  if (Object.hasOwn(deletableKindPluralLabels, bare)) return deletableKindPluralLabels[bare]!
+  return bare
+    .split('_')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+}
 
 export type DeletableKind = z.infer<typeof deletableKindSchema>
 export type DeletionContext = { client: SupabaseClient; session: Session; signal: AbortSignal }
-export type DeletionAccess = { can_admin: boolean; kinds: string[] }
-export type DeletionPlan = {
-  plan_id: string
-  id: string
-  kind: DeletableKind
-  label: string
-  expires_at: string
-  can_confirm: boolean
-  blockers: { kind: string; count: number }[]
-  counts: Record<string, number>
-}
-export type DeletionReceipt = {
-  operation_id: string
-  kind: string
-  id: string
-  status: 'pending' | 'failed' | 'completed'
-}
+export type DeletionAccess = z.infer<typeof deletionAccessSchema>
+export type DeletionPlan = z.infer<typeof planSchema>
+export type DeletionReceipt = z.infer<typeof deletionReceiptSchema>
 export type DeletionAttempt = { target: string; plan_id: string; request_id: string }
 
 function parsePlan(data: unknown, expectedKind: DeletableKind, targetId: string): DeletionPlan {
@@ -111,13 +175,13 @@ function parsePlan(data: unknown, expectedKind: DeletableKind, targetId: string)
   return parsed
 }
 
-function parseReceipt(
-  expectedKind: DeletableKind,
+export function parseDeletionReceipt(
+  expectedKind: string,
   data: unknown,
   targetId: string,
   operationId?: string,
 ): DeletionReceipt {
-  const parsed = receiptSchema.parse(data)
+  const parsed = deletionReceiptSchema.parse(data)
   if (
     parsed.kind !== expectedKind ||
     parsed.id !== targetId ||
@@ -128,21 +192,39 @@ function parseReceipt(
   return parsed
 }
 
-async function request(
+export function checkDeletionAttempt(
+  checked: Pick<DeletionPlan, 'can_confirm' | 'blockers' | 'expires_at' | 'plan_id'>,
+  targetId: string,
+  acknowledged: boolean,
+  confirmationText: string,
+  options?: { trim?: boolean },
+): DeletionAttempt {
+  const text = options?.trim === false ? confirmationText : confirmationText.trim()
+  if (!checked.can_confirm || checked.blockers.length > 0 || !acknowledged || text !== 'DELETE') {
+    throw new Error('confirmation_required')
+  }
+  if (Date.parse(checked.expires_at) <= Date.now()) {
+    throw new Error('review_expired')
+  }
+  return { target: targetId, plan_id: checked.plan_id, request_id: crypto.randomUUID() }
+}
+
+export async function deletionRequest(
   { client, session, signal }: DeletionContext,
   path: string,
   body?: Record<string, string>,
+  options?: { mapError?: (error: { context?: { status?: number } }) => Error },
 ) {
   await assertCurrent(client, session)
   signal.throwIfAborted()
   const { data, error } = await client.functions.invoke('accounts/v1/deletions/' + path, {
     method: body ? 'POST' : 'GET',
-    body,
+    ...(body ? { body } : {}),
     signal,
     headers: { Authorization: 'Bearer ' + session.access_token },
   })
   signal.throwIfAborted()
-  if (error) throw error
+  if (error) throw options?.mapError ? options.mapError(error) : error
   await assertCurrent(client, session)
   signal.throwIfAborted()
   return data
@@ -156,7 +238,8 @@ export async function deletionAccess(ctx: DeletionContext): Promise<DeletionAcce
       ttlMs: 60_000,
       signal: ctx.signal,
     },
-    async (sharedSignal) => accessSchema.parse(await request({ ...ctx, signal: sharedSignal }, 'access')),
+    async (sharedSignal) =>
+      deletionAccessSchema.parse(await deletionRequest({ ...ctx, signal: sharedSignal }, 'access')),
   )
 }
 
@@ -167,7 +250,7 @@ export async function previewEntityDeletion(
 ): Promise<DeletionPlan> {
   const validKind = deletableKindSchema.parse(kind)
   const validId = idSchema.parse(targetId)
-  const data = await request(ctx, 'preview', { kind: validKind, id: validId })
+  const data = await deletionRequest(ctx, 'preview', { kind: validKind, id: validId })
   return parsePlan(data, validKind, validId)
 }
 
@@ -179,16 +262,7 @@ export function buildDeletionAttempt(
 ): DeletionAttempt {
   const validTarget = idSchema.parse(targetId)
   const checked = parsePlan(plan, plan.kind, validTarget)
-  if (!checked.can_confirm || checked.blockers.length > 0 || !acknowledged) {
-    throw new Error('confirmation_required')
-  }
-  if (confirmationText.trim() !== 'DELETE') {
-    throw new Error('confirmation_required')
-  }
-  if (Date.parse(checked.expires_at) <= Date.now()) {
-    throw new Error('review_expired')
-  }
-  return { target: validTarget, plan_id: checked.plan_id, request_id: crypto.randomUUID() }
+  return checkDeletionAttempt(checked, validTarget, acknowledged, confirmationText)
 }
 
 // Reusing the exact plan and request ID is the only safe retry after a lost response.
@@ -199,12 +273,12 @@ export async function confirmEntityDeletion(
 ): Promise<DeletionReceipt> {
   const validKind = deletableKindSchema.parse(kind)
   const validTarget = idSchema.parse(attempt.target)
-  const data = await request(ctx, 'confirm', {
+  const data = await deletionRequest(ctx, 'confirm', {
     plan_id: idSchema.parse(attempt.plan_id),
     request_id: idSchema.parse(attempt.request_id),
     confirmation: 'DELETE',
   })
-  return parseReceipt(validKind, data, validTarget)
+  return parseDeletionReceipt(validKind, data, validTarget)
 }
 
 export async function resumeEntityDeletion(
@@ -213,10 +287,10 @@ export async function resumeEntityDeletion(
   receipt: DeletionReceipt,
 ): Promise<DeletionReceipt> {
   const validKind = deletableKindSchema.parse(kind)
-  const current = parseReceipt(validKind, receipt, receipt.id)
+  const current = parseDeletionReceipt(validKind, receipt, receipt.id)
   if (current.status === 'completed') throw new Error('already_completed')
-  const data = await request(ctx, 'operations/' + current.operation_id, {})
-  return parseReceipt(validKind, data, current.id, current.operation_id)
+  const data = await deletionRequest(ctx, 'operations/' + current.operation_id, {})
+  return parseDeletionReceipt(validKind, data, current.id, current.operation_id)
 }
 
 export function deletionFailure(error: unknown): 'session' | 'denied' | 'changed' | 'unavailable' {

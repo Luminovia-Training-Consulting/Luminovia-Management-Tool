@@ -34,13 +34,29 @@ fn empty() -> Value {
     json!({})
 }
 impl Request {
-    fn validate(&self) -> Result<()> {
+    fn validate(&self, admin_override: bool) -> Result<()> {
         let fields = self.p_payload.as_object().ok_or(BAD)?;
         let allowed: &[&str] = match self.p_action.as_str() {
             "draft" | "published" | "archived" => &["reason"],
             "reopen" => &["reason", "claim_deadline"],
             "duplicate" => &["reason", "title"],
             "edit_metadata" => &["title", "description"],
+            "edit" if admin_override => &[
+                "reason",
+                "title",
+                "description",
+                "location",
+                "terms",
+                "claim_deadline",
+                "organisation_id",
+                "class_id",
+                "course_template_id",
+                "time_zone",
+                "delivery_type",
+                "sessions",
+                "topic_ids",
+                "teaching_language",
+            ],
             "edit" => &[
                 "reason",
                 "title",
@@ -69,7 +85,10 @@ impl Request {
                 }
                 continue;
             }
-            if matches!(k, "class_id" | "claim_deadline") && value.is_null() {
+            if (matches!(k, "class_id" | "claim_deadline")
+                || (admin_override && matches!(k, "organisation_id" | "teaching_language")))
+                && value.is_null()
+            {
                 continue;
             }
             let s = value.as_str().ok_or(BAD)?;
@@ -82,6 +101,7 @@ impl Request {
                 "description" | "terms" if s.chars().count() > 12000 => return Err(BAD),
                 "location" if s.chars().count() > 500 => return Err(BAD),
                 "delivery_type" if !matches!(s, "online" | "onsite") => return Err(BAD),
+                "teaching_language" if !matches!(s, "" | "de" | "en") => return Err(BAD),
                 "time_zone" if TimeZone::get(s).is_err() => return Err(BAD),
                 "course_template_id" | "organisation_id" | "class_id" => {
                     id(s)?;
@@ -125,6 +145,7 @@ async fn transition(
     row: &PgRow,
     p: &Request,
     reason: &str,
+    admin_override: bool,
 ) -> Result<()> {
     let status: &str = row.try_get("status")?;
     let capacity: i32 = row.try_get("capacity")?;
@@ -169,7 +190,10 @@ async fn transition(
         {
             return Err(BAD);
         }
-    } else if !staffed && (confirmed > 0 || (has_claims && action != "archived")) {
+    } else if !staffed
+        && !(admin_override && action == "edit")
+        && (confirmed > 0 || (has_claims && action != "archived"))
+    {
         return Err(BAD);
     }
     let patch = &p.p_payload;
@@ -193,13 +217,15 @@ async fn transition(
     };
     let now = Timestamp::now();
     if deadline.zip(first).is_some_and(|(d, f)| d > f)
-        || (matches!(action, "edit" | "published" | "reopen") && deadline.is_some_and(|d| d <= now))
+        || (matches!(action, "edit" | "published" | "reopen")
+            && !(admin_override && action == "edit")
+            && deadline.is_some_and(|d| d <= now))
         || (matches!(action, "published" | "reopen") && first.is_none_or(|t| t <= now))
     {
         return Err(BAD);
     }
     if action == "edit" {
-        return edit::apply(db, key, row, patch, deadline).await;
+        return edit::apply(db, key, row, patch, deadline, admin_override).await;
     }
     let next = match action {
         "published" if confirmed >= capacity => "filled",
@@ -238,8 +264,11 @@ async fn transition(
     Ok(())
 }
 pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
+    manage_inner(db, p, false).await
+}
+async fn manage_inner(db: &mut PgConnection, p: Request, admin_override: bool) -> Result<Value> {
     authorize(db, Scope::Manager, true).await?;
-    p.validate()?;
+    p.validate(admin_override)?;
     let key = id(&p.p_job_id)?;
     let req = id(&p.p_request_id)?;
     let values = &p.p_payload;
@@ -290,7 +319,7 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
             key.clone()
         }
         _ => {
-            transition(db, &key, &row, &p, reason).await?;
+            transition(db, &key, &row, &p, reason, admin_override).await?;
             key.clone()
         }
     };
@@ -304,13 +333,12 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
             return Err(STALE);
         }
     }
-    audit(
-        db,
-        &format!("job.lifecycle.{action}"),
-        &result,
-        json!({"source_job_id":key,"prior_version":version,"reason":reason}),
-    )
-    .await?;
+    let details = if admin_override {
+        json!({"source_job_id":key,"prior_version":version,"reason":reason,"admin_override":true})
+    } else {
+        json!({"source_job_id":key,"prior_version":version,"reason":reason})
+    };
+    audit(db, &format!("job.lifecycle.{action}"), &result, details).await?;
     crate::invoice_repository::insert_dao::market_write_actions(
         db,
         &req,
@@ -419,8 +447,9 @@ pub(super) async fn linked(
     version: i32,
     req: &str,
     patch: Value,
+    admin_override: bool,
 ) -> Result<()> {
-    manage(
+    manage_inner(
         db,
         Request {
             p_job_id: key.to_owned(),
@@ -429,6 +458,7 @@ pub(super) async fn linked(
             p_request_id: req.to_owned(),
             p_payload: patch,
         },
+        admin_override,
     )
     .await?;
     Ok(())

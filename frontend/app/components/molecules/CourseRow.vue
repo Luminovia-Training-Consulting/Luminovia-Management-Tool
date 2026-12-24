@@ -10,6 +10,7 @@ import {
   GraduationCap,
   MapPin,
   Monitor,
+  MoreHorizontal,
   Pencil,
   Trash2,
   UserRound,
@@ -18,6 +19,7 @@ import { computed, inject, ref, type ShallowRef } from 'vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import {
   courseOfferBadge,
   courseStatus,
@@ -78,6 +80,36 @@ const readinessBadge = computed(() => {
   }
   return { label: 'Offen', variant: 'warning' as const, detail }
 })
+const actionItems = computed<MenuActionItem[]>(() => [
+  { key: 'edit', label: 'Bearbeiten', icon: Pencil, disabled: props.busy },
+  ...(canTogglePublish.value
+    ? [
+        {
+          key: 'publish',
+          label: props.entry.row.published ? 'Auf Entwurf setzen' : 'Veröffentlichen',
+          icon: props.entry.row.published ? EyeOff : Eye,
+          disabled: props.busy,
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  { key: 'duplicate', label: 'Duplizieren', icon: Copy, disabled: props.busy },
+  {
+    key: 'archive',
+    label: props.entry.row.archived_at ? 'Wiederherstellen' : 'Archivieren',
+    icon: props.entry.row.archived_at ? ArchiveRestore : Archive,
+    disabled: props.busy,
+    separatorBefore: true,
+  },
+  { key: 'delete', label: 'Löschen', icon: Trash2, destructive: true, disabled: props.busy },
+])
+function onMenuAction(key: string) {
+  const id = props.entry.row.id
+  if (key === 'edit') emit('editCourse', id)
+  else if (key === 'publish') emit('togglePublish', id, !props.entry.row.published)
+  else if (key === 'duplicate') emit('duplicate', id)
+  else if (key === 'archive') emit('toggleArchive', id, !props.entry.row.archived_at)
+  else if (key === 'delete') emit('deleteCourse', id)
+}
 function onToggle() {
   const withShift = shiftPressed.value
   shiftPressed.value = false
@@ -109,13 +141,30 @@ function onToggle() {
         @update:model-value="onToggle"
       />
     </div>
+    <div v-if="selectable" class="absolute top-3 right-3 z-10" @click.stop>
+      <DropdownMenu :items="actionItems" align="end" @select="onMenuAction">
+        <template #trigger>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            shape="pill"
+            class="size-8 bg-card/85 backdrop-blur-xs hover:bg-card"
+            :disabled="busy"
+            :aria-label="'Aktionen für ' + entry.title"
+          >
+            <MoreHorizontal class="size-4" aria-hidden="true" />
+          </Button>
+        </template>
+      </DropdownMenu>
+    </div>
     <Button
       variant="ghost"
       class="flex h-auto w-full flex-1 flex-col items-stretch justify-start gap-3 rounded-none p-5 text-left font-normal whitespace-normal hover:bg-transparent"
       :aria-current="active ? 'true' : undefined"
       @click="emit('select', entry.row.id)"
     >
-      <span :class="cn('flex items-start justify-between gap-2', selectable && 'pl-9')">
+      <span :class="cn('flex items-start justify-between gap-2', selectable && 'pr-9 pl-9')">
         <span :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', accent.chip)">
           <GraduationCap class="size-5" aria-hidden="true" />
         </span>
@@ -187,70 +236,5 @@ function onToggle() {
         </span>
       </span>
     </Button>
-    <div v-if="selectable" class="flex flex-wrap items-center gap-1 border-t border-hairline/70 px-4 py-2.5">
-      <Button
-        variant="ghost"
-        size="sm"
-        shape="pill"
-        class="h-7 px-2 text-xs"
-        :disabled="busy"
-        :aria-label="'Bearbeiten: ' + entry.title"
-        @click.stop="emit('editCourse', entry.row.id)"
-      >
-        <Pencil class="size-3.5" aria-hidden="true" />
-        Bearbeiten
-      </Button>
-      <Button
-        v-if="canTogglePublish"
-        variant="ghost"
-        size="sm"
-        shape="pill"
-        class="h-7 px-2 text-xs"
-        :disabled="busy"
-        :aria-label="(entry.row.published ? 'Verbergen: ' : 'Veröffentlichen: ') + entry.title"
-        @click.stop="emit('togglePublish', entry.row.id, !entry.row.published)"
-      >
-        <EyeOff v-if="entry.row.published" class="size-3.5" aria-hidden="true" />
-        <Eye v-else class="size-3.5" aria-hidden="true" />
-        {{ entry.row.published ? 'Entwurf' : 'Veröffentlichen' }}
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        shape="pill"
-        class="h-7 px-2 text-xs"
-        :disabled="busy"
-        :aria-label="'Duplizieren: ' + entry.title"
-        @click.stop="emit('duplicate', entry.row.id)"
-      >
-        <Copy class="size-3.5" aria-hidden="true" />
-        Duplizieren
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        shape="pill"
-        class="h-7 px-2 text-xs"
-        :disabled="busy"
-        :aria-label="(entry.row.archived_at ? 'Wiederherstellen: ' : 'Archivieren: ') + entry.title"
-        @click.stop="emit('toggleArchive', entry.row.id, !entry.row.archived_at)"
-      >
-        <ArchiveRestore v-if="entry.row.archived_at" class="size-3.5" aria-hidden="true" />
-        <Archive v-else class="size-3.5" aria-hidden="true" />
-        {{ entry.row.archived_at ? 'Wiederherstellen' : 'Archivieren' }}
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        shape="pill"
-        class="h-7 px-2 text-xs text-danger hover:bg-danger/10 hover:text-danger"
-        :disabled="busy"
-        :aria-label="'Löschen: ' + entry.title"
-        @click.stop="emit('deleteCourse', entry.row.id)"
-      >
-        <Trash2 class="size-3.5" aria-hidden="true" />
-        Löschen
-      </Button>
-    </div>
   </div>
 </template>

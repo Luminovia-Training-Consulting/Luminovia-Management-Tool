@@ -1,8 +1,23 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import type { NativeRpcName, NativeRpcRequestMap } from '../../shared/generated/rust'
 import { assertCurrent } from './portal-setup'
+import {
+  classifyRpcError,
+  defaultReadRetryDelays,
+  errorMessage,
+  httpStatus,
+  isReadErrorExhausted,
+  isTransientReadError,
+  markReadErrorExhausted,
+  refreshSessionOnAuthError,
+  sleepWithSignal,
+  type RpcErrorKind,
+} from './read-retry'
 
-export type { NativeRpcName, NativeRpcRequestMap }
+export type { NativeRpcName, NativeRpcRequestMap, RpcErrorKind }
+export { classifyRpcError, errorMessage, httpStatus }
+
+export type RpcRetryMode = 'busy-only' | 'read'
 
 // Normalize ts-rs empty-struct markers (Record<symbol, never>) so empty RPC calls accept {}
 // or omitted args while rejecting unexpected properties on literal native RPC names.
@@ -29,6 +44,7 @@ export type RequestContext = {
   session: Session
   signal: AbortSignal
   permissions: readonly string[]
+  retry?: RpcRetryMode
 }
 
 export const BUSY_RETRY_DELAYS_MS = [180, 420] as const
@@ -58,8 +74,8 @@ export function hasExplicitTransientCode(error: unknown): boolean {
 
 export function isBusyRpcError(error: unknown, status?: number): boolean {
   if (typeof error !== 'object' || error === null) return false
-  const effectiveStatus = status ?? ('status' in error ? Number(error.status) : undefined)
-  if (effectiveStatus !== undefined && !Number.isNaN(effectiveStatus)) {
+  const effectiveStatus = httpStatus(error, status)
+  if (effectiveStatus !== undefined) {
     return TRANSIENT_HTTP_STATUSES.has(effectiveStatus)
   }
   return hasExplicitTransientCode(error)
@@ -77,7 +93,7 @@ export function shouldRetryBusyRpc(
 
 export function isAuthTokenError(error: unknown, status?: number): boolean {
   if (typeof error !== 'object' || error === null) return false
-  const effectiveStatus = status ?? ('status' in error ? Number(error.status) : undefined)
+  const effectiveStatus = httpStatus(error, status)
   if (effectiveStatus === 401) return true
   const code = 'code' in error && typeof error.code === 'string' ? error.code : ''
   return code === 'PGRST301' || code === 'PT401'
@@ -107,40 +123,58 @@ export async function resolveCurrentSession(
 }
 
 export function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer)
-      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort)
-      resolve()
-    }, ms)
-    signal.addEventListener('abort', onAbort, { once: true })
-  })
+  return sleepWithSignal(ms, signal)
 }
 
-export function scopedRpc<R extends string>(
-  ctx: RequestContext,
-  route: R,
-  ...rest: ScopedRpcArgTuple<R>
-): Promise<unknown>
-export async function scopedRpc(
+export interface ExecuteScopedRpcOptions {
+  rowId?: string
+  retry?: RpcRetryMode
+  wrapError?: (error: unknown, status: number | undefined) => unknown
+}
+
+export async function executeScopedRpc(
   ctx: RequestContext,
   route: string,
   args: Record<string, unknown> = {},
+  options: ExecuteScopedRpcOptions = {},
 ): Promise<unknown> {
   const { client, session, signal } = ctx
+  const retryMode = options.retry ?? ctx.retry ?? 'busy-only'
+  const delays = retryMode === 'read' ? defaultReadRetryDelays() : BUSY_RETRY_DELAYS_MS
+  signal.throwIfAborted()
   let activeSession = (await resolveCurrentSession(client, session)).session
   signal.throwIfAborted()
   let tokenRetried = false
-  let busyAttempt = 0
+  let retryAttempt = 0
   for (;;) {
-    const { data, error, status } = await client
-      .rpc(route, args)
+    const query = client.rpc(route, args)
+    const builder = (options.rowId ? query.eq('id', options.rowId) : query)
       .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
       .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
+    let data: unknown
+    let error: unknown
+    let status: number | undefined
+    if (retryMode === 'read') {
+      try {
+        ;({ data, error, status } = await builder)
+      } catch (thrown) {
+        signal.throwIfAborted()
+        if (isReadErrorExhausted(thrown) || !isTransientReadError(thrown)) {
+          throw thrown
+        }
+        const delay = delays[retryAttempt++]
+        if (delay === undefined) {
+          markReadErrorExhausted(thrown)
+          throw thrown
+        }
+        await sleepWithSignal(delay, signal)
+        activeSession = (await resolveCurrentSession(client, activeSession)).session
+        signal.throwIfAborted()
+        continue
+      }
+    } else {
+      ;({ data, error, status } = await builder)
+    }
     signal.throwIfAborted()
     if (!error) {
       await resolveCurrentSession(client, activeSession)
@@ -155,13 +189,57 @@ export async function scopedRpc(
         tokenRetried = true
         continue
       }
+      const refreshed = await refreshSessionOnAuthError(client, activeSession)
+      signal.throwIfAborted()
+      if (refreshed) {
+        activeSession = refreshed
+        tokenRetried = true
+        continue
+      }
     }
-    const delay = BUSY_RETRY_DELAYS_MS[busyAttempt++]
-    if (delay === undefined || !shouldRetryBusyRpc(error, status, args)) throw error
-    await sleepAbortable(delay, signal)
+    const retryable =
+      retryMode === 'read'
+        ? !isReadErrorExhausted(error) && isTransientReadError(error, status)
+        : shouldRetryBusyRpc(error, status, args)
+    const delay = delays[retryAttempt++]
+    if (delay === undefined || !retryable) {
+      const finalError = options.wrapError ? options.wrapError(error, status) : error
+      if (retryMode === 'read' && delay === undefined && retryable) {
+        markReadErrorExhausted(error)
+        markReadErrorExhausted(finalError)
+      }
+      throw finalError
+    }
+    await sleepWithSignal(delay, signal)
     activeSession = (await resolveCurrentSession(client, activeSession)).session
     signal.throwIfAborted()
   }
+}
+
+export function scopedRpc<R extends string>(
+  ctx: RequestContext,
+  route: R,
+  ...rest: ScopedRpcArgTuple<R>
+): Promise<unknown>
+export function scopedRpc(
+  ctx: RequestContext,
+  route: string,
+  args: Record<string, unknown> = {},
+): Promise<unknown> {
+  return executeScopedRpc(ctx, route, args)
+}
+
+export function scopedReadRpc<R extends string>(
+  ctx: RequestContext,
+  route: R,
+  ...rest: ScopedRpcArgTuple<R>
+): Promise<unknown>
+export function scopedReadRpc(
+  ctx: RequestContext,
+  route: string,
+  args: Record<string, unknown> = {},
+): Promise<unknown> {
+  return executeScopedRpc(ctx, route, args, { retry: 'read' })
 }
 
 export type ScopedRpc = <R extends string>(method: R, ...args: ScopedRpcArgTuple<R>) => Promise<unknown>

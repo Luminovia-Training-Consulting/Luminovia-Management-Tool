@@ -110,6 +110,22 @@ function runBulkSetup() {
   if (targets.length) emit('bulk-setup', targets)
 }
 
+const inviteStatusLabels: Readonly<Record<string, string>> = {
+  sent: 'Einladung gesendet',
+  failed: 'Mail-Zustellung fehlgeschlagen',
+  pending: 'Ausstehend',
+  accepted: 'Angenommen',
+  expired: 'Abgelaufen',
+  revoked: 'Widerrufen',
+}
+
+function formatInviteStatus(meta: AccountStatusMeta | undefined): string {
+  if (meta?.email_confirmed_at) return 'Bestätigt'
+  const status = meta?.invite_status
+  if (!status) return ''
+  return inviteStatusLabels[status] ?? status
+}
+
 function exportMembersCsv() {
   const targets = selectedMembers.value.length ? selectedMembers.value : props.rows
   if (!targets.length) return
@@ -123,7 +139,7 @@ function exportMembersCsv() {
         meta?.email ?? '',
         member.active ? 'Aktiv' : 'Deaktiviert',
         meta?.email_confirmed_at ?? '',
-        meta?.invite_status ?? '',
+        formatInviteStatus(meta),
         meta?.last_sign_in_at ?? '',
         member.id,
       ]

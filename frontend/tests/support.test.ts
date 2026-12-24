@@ -1,8 +1,11 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { afterEach, it, expect, vi } from 'vitest'
 import {
+  adminOverrideTransitions,
+  availableStatusTargets,
   desk,
   inbox,
+  needsAdminOverride,
   ticket,
   permittedActions,
   ticketDraft,
@@ -221,6 +224,48 @@ it('permits permanent deletion only for staff managers with a valid reason and s
       p_expected_version: 7,
       p_action: 'delete',
       p_payload: { reason: 'Doppeltes Ticket' },
+    }),
+  )
+})
+
+it('sends p_admin_override only for authorized admin/owner direct status transitions', async () => {
+  const { ctx, rpc } = fixture()
+  expect(adminOverrideTransitions.open).toEqual(['resolved', 'closed'])
+  expect(needsAdminOverride('open', 'closed')).toBe(true)
+  expect(needsAdminOverride('open', 'in_progress')).toBe(false)
+  const nonAdminStaff = await desk(ctx, true, false)
+  expect(availableStatusTargets(nonAdminStaff, row)).toEqual([{ status: 'in_progress', override: false }])
+  await expect(
+    updateTicket(
+      nonAdminStaff,
+      row,
+      'status',
+      { ...ticketDraft(row), status: 'closed', reason: 'Direkt' },
+      new Map(),
+    ),
+  ).rejects.toThrow('transition')
+
+  const adminStaff = await desk(ctx, true, true)
+  expect(availableStatusTargets(adminStaff, row)).toEqual([
+    { status: 'in_progress', override: false },
+    { status: 'resolved', override: true },
+    { status: 'closed', override: true },
+  ])
+  await updateTicket(
+    adminStaff,
+    row,
+    'status',
+    { ...ticketDraft(row), status: 'closed', reason: 'Direkt geschlossen' },
+    new Map(),
+  )
+  expect(rpc).toHaveBeenLastCalledWith(
+    'update_support_ticket',
+    expect.objectContaining({
+      p_ticket_id: id,
+      p_expected_version: 7,
+      p_action: 'status',
+      p_payload: { status: 'closed', reason: 'Direkt geschlossen' },
+      p_admin_override: true,
     }),
   )
 })

@@ -11,7 +11,7 @@ pub(crate) mod academy;
 mod dao;
 mod downloads;
 mod imports;
-mod wiki;
+pub(crate) mod wiki;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;

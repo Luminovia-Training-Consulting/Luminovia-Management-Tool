@@ -11,9 +11,13 @@ use std::collections::HashMap;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Page {
     actor: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     company: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     run: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     before_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     before_id: Option<String>,
     assignments: bool,
     metadata: bool,

@@ -8,8 +8,8 @@ export type SupportInboxInput = {
   p_scope: string
   p_search?: string
   p_status?: string
-  p_before_at: string | null
-  p_before_id: string | null
+  p_before_at?: string | null
+  p_before_id?: string | null
   p_limit?: number
 }
 
@@ -26,21 +26,22 @@ export type UpdateSupportTicketInput = {
   p_action: string
   p_ticket_id: string
   p_expected_version: number
+  p_admin_override?: boolean
 }
 
 export type AnnouncementsListInput = {
   p_search?: string
   p_unacknowledged?: boolean
-  p_before_at: string | null
-  p_before_id: string | null
+  p_before_at?: string | null
+  p_before_id?: string | null
   p_limit?: number
 }
 
 export type AdminAnnouncementsListInput = {
   p_search?: string
   p_state?: string
-  p_before_at: string | null
-  p_before_id: string | null
+  p_before_at?: string | null
+  p_before_id?: string | null
   p_limit?: number
 }
 
@@ -61,9 +62,17 @@ export type AnnouncementDraftPayload = {
 }
 
 export type ManageAnnouncementInput = {
-  p_id: string | null
+  p_id?: string | null
   p_request_id: string
   p_expected_version: number
   p_action: string
   p_payload?: AnnouncementDraftPayload | Record<string, never>
+}
+
+export type SupportTicketsInput = {
+  p_search?: string
+  p_status?: string
+  p_before_at?: string | null
+  p_before_id?: string | null
+  p_limit?: number
 }

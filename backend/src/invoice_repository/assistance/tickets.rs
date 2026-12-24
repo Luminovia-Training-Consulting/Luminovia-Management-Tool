@@ -18,7 +18,9 @@ pub(crate) struct Inbox {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_status: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_id: Option<String>,
     #[serde(default = "forty")]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]

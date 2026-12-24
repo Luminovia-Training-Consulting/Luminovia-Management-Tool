@@ -1,22 +1,33 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { courseGradePolicySchema, type GradeBook, type GradeChange } from '~/lib/course-gradebook'
 import Select from '~/components/ui/Select.vue'
 import Input from '~/components/ui/Input.vue'
 import Button from '~/components/ui/Button.vue'
 const props = defineProps<{ book: GradeBook }>()
 defineEmits<{ change: [action: GradeChange] }>()
+const defaultBands = () => [
+  { minimum: '50', label: 'Bestanden' },
+  { minimum: '0', label: 'Nicht bestanden' },
+]
 const scheme = ref(props.book.policy?.scheme ?? 'percentage')
 const bands = ref(
   props.book.policy?.bands.length
     ? props.book.policy.bands.map((b) => ({ ...b, minimum: String(b.minimum) }))
-    : [
-        { minimum: '50', label: 'Bestanden' },
-        { minimum: '0', label: 'Nicht bestanden' },
-      ],
+    : defaultBands(),
 )
 const preview = ref(false)
+watch(
+  () => props.book.policy,
+  (next) => {
+    scheme.value = next?.scheme ?? 'percentage'
+    bands.value = next?.bands.length
+      ? next.bands.map((b) => ({ ...b, minimum: String(b.minimum) }))
+      : defaultBands()
+    preview.value = false
+  },
+)
 const policy = computed(
   () =>
     courseGradePolicySchema.safeParse({

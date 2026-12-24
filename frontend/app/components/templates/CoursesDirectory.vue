@@ -67,16 +67,31 @@ function clearTemplate() {
 watch(
   [directory, selected],
   () => {
-    if (directory.value === 'learning')
+    if (directory.value === 'learning') {
+      const rawSection = route.query.section
+      const forwardedSection =
+        rawSection === 'materials' ||
+        rawSection === 'teaching' ||
+        rawSection === 'assignments' ||
+        rawSection === 'submissions' ||
+        rawSection === 'lti'
+          ? rawSection
+          : undefined
+      const forwardedAssignment =
+        typeof route.query.assignment === 'string' && route.query.assignment
+          ? route.query.assignment
+          : undefined
       void router.replace({
         path: '/lms',
         query: {
           run: selected.value || undefined,
           creator: capabilities.value?.academy ? route.query.creator : undefined,
           startCreator: capabilities.value?.academy ? route.query.startCreator : undefined,
-          section: route.query.section === 'materials' ? 'materials' : undefined,
+          section: forwardedSection,
+          assignment: forwardedAssignment,
         },
       })
+    }
   },
   { immediate: true },
 )
@@ -103,9 +118,9 @@ function select(id: string) {
 }
 
 const moreOpen = ref(false)
-// A creator deep link (?creator=…) must find the creator mounted inside the collapsed actions.
+// A creator deep link (?creator=… or ?startCreator=1) must find the creator mounted inside the collapsed actions.
 watch(
-  () => route.query.creator !== undefined,
+  () => route.query.creator !== undefined || route.query.startCreator === '1',
   (active) => {
     if (active) moreOpen.value = true
   },

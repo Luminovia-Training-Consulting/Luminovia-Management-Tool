@@ -7,7 +7,7 @@ mod directory {
     //! Catalogue actor capabilities and account/company directory facts.
     use crate::commands::setting_uuid;
     use crate::reader_scope::grant;
-    use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
+    use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement};
 
     fn exists(select: SelectStatement) -> Expr {
         Expr::exists(select)
@@ -49,6 +49,111 @@ mod directory {
     }
 
     pub(super) fn company_directory() -> SelectStatement {
+        let staff = grant("organisations.manage");
+        let staff_only = |sub: SelectStatement| {
+            Expr::case(staff.clone(), Expr::SubQuery(None, Box::new(sub.into())))
+        };
+        let active_contact = || {
+            Query::select()
+                .from_as(("public", "organisation_contacts"), "c")
+                .and_where(Expr::col(("c", "organisation_id")).equals(("o", "id")))
+                .and_where(Expr::col(("c", "archived_at")).is_null())
+                .order_by(("c", "created_at"), Order::Asc)
+                .order_by(("c", "id"), Order::Asc)
+                .limit(1)
+                .take()
+        };
+        let contact_count = Query::select()
+            .expr(Func::count(Expr::col(Asterisk)).cast_as("bigint"))
+            .from_as(("public", "organisation_contacts"), "c")
+            .and_where(Expr::col(("c", "organisation_id")).equals(("o", "id")))
+            .and_where(Expr::col(("c", "archived_at")).is_null())
+            .take();
+        let mut primary_contact_email = active_contact();
+        primary_contact_email.expr(
+            Func::cust("nullif")
+                .arg(Func::cust("pg_catalog.btrim").arg(Expr::col(("c", "email"))))
+                .arg(""),
+        );
+        let mut primary_contact_name = active_contact();
+        primary_contact_name.column(("c", "name"));
+        let active_course_count = Query::select()
+            .expr(Func::count(Expr::col(Asterisk)).cast_as("bigint"))
+            .from_as(("public", "course_runs"), "r")
+            .and_where(Expr::col(("r", "organisation_id")).equals(("o", "id")))
+            .and_where(Expr::col(("r", "archived_at")).is_null())
+            .take();
+        let active_order_count = Query::select()
+            .expr(Func::count(Expr::col(Asterisk)).cast_as("bigint"))
+            .from_as(("private", "client_course_requests"), "q")
+            .and_where(Expr::col(("q", "organisation_id")).equals(("o", "id")))
+            .and_where(Expr::col(("q", "status")).is_in(["submitted", "published"]))
+            .take();
+        let active_contract_count = Query::select()
+            .expr(Func::count(Expr::col(Asterisk)).cast_as("bigint"))
+            .from_as(("private", "organisation_contract_files"), "f")
+            .join_as(
+                JoinType::InnerJoin,
+                ("public", "documents"),
+                "d",
+                Expr::col(("d", "id"))
+                    .equals(("f", "document_id"))
+                    .and(Expr::col(("d", "current_version_id")).equals(("f", "version_id"))),
+            )
+            .join_as(
+                JoinType::InnerJoin,
+                ("public", "document_versions"),
+                "v",
+                Expr::col(("v", "id"))
+                    .equals(("f", "version_id"))
+                    .and(Expr::col(("v", "document_id")).equals(("d", "id"))),
+            )
+            .join_as(
+                JoinType::LeftJoin,
+                ("private", "organisation_contract_reviews"),
+                "rev",
+                Expr::col(("rev", "document_id")).equals(("d", "id")),
+            )
+            .and_where(Expr::col(("f", "organisation_id")).equals(("o", "id")))
+            .and_where(Expr::col(("f", "retained_at")).is_not_null())
+            .and_where(Expr::col(("d", "kind")).eq("organisation_contract"))
+            .and_where(Expr::col(("d", "deleted_at")).is_null())
+            .and_where(Expr::col(("d", "status")).eq("clean"))
+            .and_where(Expr::col(("v", "status")).eq("clean"))
+            .and_where(Expr::col(("v", "mime_type")).eq("application/pdf"))
+            .and_where(Expr::col(("v", "version")).eq(1))
+            .and_where(Expr::col(("v", "sha256")).equals(("f", "expected_sha256")))
+            .and_where(Expr::from(Func::coalesce([
+                Expr::col(("rev", "approved")),
+                Expr::col(("f", "shared_with_company")).not(),
+            ])))
+            .and_where(
+                Expr::col(("rev", "valid_until"))
+                    .is_null()
+                    .or(Expr::col(("rev", "valid_until")).gte(
+                        Expr::from(
+                            Func::cust("pg_catalog.timezone")
+                                .arg(Func::coalesce([
+                                    Expr::col(("o", "time_zone")),
+                                    Expr::val("UTC"),
+                                ]))
+                                .arg(Func::cust("pg_catalog.statement_timestamp")),
+                        )
+                        .cast_as("date"),
+                    )),
+            )
+            .take();
+        let member_count = Query::select()
+            .expr(Func::count(Expr::col(Asterisk)).cast_as("bigint"))
+            .from_as(("public", "client_organisation_memberships"), "m")
+            .and_where(Expr::col(("m", "organisation_id")).equals(("o", "id")))
+            .and_where(Expr::col(("m", "removed_at")).is_null())
+            .take();
+        let lms_enabled = Query::select()
+            .expr(Expr::col(("p", "enabled")).and(Expr::col(("p", "activation"))))
+            .from_as(("private", "company_premium_settings"), "p")
+            .and_where(Expr::col(("p", "organisation_id")).equals(("o", "id")))
+            .take();
         let delivery = exists(
             Query::select()
                 .expr(Expr::val(1))
@@ -101,6 +206,23 @@ mod directory {
                 ("o", "tags"),
                 ("o", "archived_at"),
             ])
+            .expr_as(staff_only(contact_count), "contact_count")
+            .expr_as(staff_only(primary_contact_email), "primary_contact_email")
+            .expr_as(staff_only(primary_contact_name), "primary_contact_name")
+            .expr_as(staff_only(active_course_count), "active_course_count")
+            .expr_as(staff_only(active_order_count), "active_order_count")
+            .expr_as(staff_only(active_contract_count), "active_contract_count")
+            .expr_as(staff_only(member_count), "member_count")
+            .expr_as(
+                Expr::case(
+                    staff.clone(),
+                    Expr::from(Func::coalesce([
+                        Expr::SubQuery(None, Box::new(lms_enabled.into())),
+                        Expr::val(false),
+                    ])),
+                ),
+                "lms_enabled",
+            )
             .from_as(("public", "organisations"), "o")
             .and_where(crate::commands::path().eq("/rpc/organisation_directory"))
             .and_where(exists(
@@ -110,11 +232,7 @@ mod directory {
                     .and_where(Expr::col("operational"))
                     .take(),
             ))
-            .and_where(
-                grant("organisations.manage")
-                    .or(delivery)
-                    .or(released_course),
-            )
+            .and_where(staff.or(delivery).or(released_course))
             .take()
     }
 

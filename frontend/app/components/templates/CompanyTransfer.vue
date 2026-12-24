@@ -12,20 +12,28 @@ import {
   directoryTransferAccess,
   pageSize,
 } from '~/lib/company-transfer'
-import { downloadCsv } from '~/lib/csv-export'
-import { saveBlob } from '~/lib/document-download'
+import { downloadCsv, downloadJson } from '~/lib/csv-export'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 const TableTransfer = defineAsyncComponent(() => import('./TableTransfer.vue'))
 const TakeoverExemption = defineAsyncComponent(() => import('./TakeoverExemption.vue'))
-const props = defineProps<{ ctx: CompanyContext; company?: Company; contacts?: CompanyContact[] }>()
+const props = withDefaults(
+  defineProps<{
+    ctx: CompanyContext
+    company?: Company
+    contacts?: CompanyContact[]
+    hideTrigger?: boolean
+  }>(),
+  { hideTrigger: false },
+)
 defineEmits<{ changed: [] }>()
 const config = useRuntimeConfig().public
 const visible = ref(false),
   admin = ref(false),
   failed = ref(false),
   busy = ref(false)
+const canImport = computed(() => config.installationEdition === 'internal')
 const activeContacts = computed(
   () => props.contacts?.filter((row) => !row.archived_at && row.organisation_id === props.company?.id) ?? [],
 )
@@ -46,28 +54,19 @@ function exportContactsCsv() {
 }
 function exportAllContactsJson() {
   if (!activeContacts.value.length || !props.company) return
-  saveBlob(
-    new Blob(
-      [
-        JSON.stringify(
-          {
-            company_id: props.company.id,
-            company_name: props.company.name,
-            exported_at: new Date().toISOString(),
-            count: activeContacts.value.length,
-            contacts: activeContacts.value,
-          },
-          null,
-          2,
-        ),
-      ],
-      { type: 'application/json' },
-    ),
+  downloadJson(
+    {
+      company_id: props.company.id,
+      company_name: props.company.name,
+      exported_at: new Date().toISOString(),
+      count: activeContacts.value.length,
+      contacts: activeContacts.value,
+    },
     `luminovia-kontakte-${props.company.id.slice(0, 8)}.json`,
   )
 }
 async function open() {
-  if (busy.value) return
+  if (busy.value || !canImport.value) return
   busy.value = true
   failed.value = false
   try {
@@ -79,12 +78,18 @@ async function open() {
     busy.value = false
   }
 }
+defineExpose({ open, busy, canImport })
 </script>
 <template>
-  <div v-if="config.installationEdition === 'internal'" class="grid min-w-0 gap-2 text-sm">
-    <Button variant="outline" class="h-auto whitespace-normal" :disabled="busy" @click="open">{{
-      company ? 'Datenaustausch und Einstellungen' : 'Unternehmen importieren'
-    }}</Button>
+  <div v-if="canImport && (!hideTrigger || visible || failed)" class="grid min-w-0 gap-2 text-sm">
+    <Button
+      v-if="!hideTrigger"
+      variant="outline"
+      class="h-auto whitespace-normal"
+      :disabled="busy"
+      @click="open"
+      >{{ company ? 'Datenaustausch und Einstellungen' : 'Unternehmen importieren' }}</Button
+    >
     <Alert v-if="failed" tone="destructive">
       Berechtigung für den Datenaustausch konnte nicht bestätigt werden.
     </Alert>

@@ -1,22 +1,24 @@
 <script setup lang="ts">
-import { defineAsyncComponent, shallowRef, watch, ref } from 'vue'
+import { UserRound } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import AccountDelivery from '~/components/templates/AccountDelivery.vue'
+import AccountPanel from '~/components/templates/AccountPanel.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Button from '~/components/ui/Button.vue'
+import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
+import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { useInstallation } from '~/composables/useInstallation'
 import type { SettingsContext } from '~/lib/account-settings'
-import AccountPanel from '~/components/templates/AccountPanel.vue'
-import AccountDelivery from '~/components/templates/AccountDelivery.vue'
+
 const AccountAuthenticator = defineAsyncComponent(
   () => import('~/components/templates/AccountAuthenticator.vue'),
 )
 const AccountLayout = defineAsyncComponent(() => import('~/components/templates/AccountLayout.vue'))
 const AccountPush = defineAsyncComponent(() => import('~/components/templates/AccountPush.vue'))
 const AccountRetention = defineAsyncComponent(() => import('~/components/templates/AccountRetention.vue'))
-import { UserRound } from 'lucide-vue-next'
-import PageHeader from '~/components/atoms/PageHeader.vue'
-import AsyncState from '~/components/molecules/AsyncState.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Button from '~/components/ui/Button.vue'
 
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
@@ -24,6 +26,32 @@ const { capabilities } = useInstallation()
 const ctx = shallowRef<SettingsContext>()
 const revision = ref(0)
 const factorCount = ref<number>()
+const activeTab = ref('account')
+
+const tabItems = computed<readonly TabItem[]>(() => {
+  const active = ctx.value
+  if (!active) return []
+  return [
+    { value: 'account', label: 'Konto' },
+    ...(active.writable ? [{ value: 'security', label: 'Sicherheit' }] : []),
+    ...(!active.academy ? [{ value: 'appearance', label: 'Darstellung' }] : []),
+    { value: 'notifications', label: 'Benachrichtigungen' },
+    ...(!active.academy && active.permissions.includes('users.manage')
+      ? [{ value: 'retention', label: 'Aufbewahrung' }]
+      : []),
+  ]
+})
+
+watch(
+  tabItems,
+  (items) => {
+    if (items.length && !items.some((item) => item.value === activeTab.value)) {
+      activeTab.value = items[0]!.value
+    }
+  },
+  { immediate: true },
+)
+
 watch(
   [
     () => session.value?.user.id,
@@ -68,11 +96,25 @@ watch(
       </template>
     </PageHeader>
     <Alert v-if="!ctx.writable" tone="info">Die Einstellungen sind momentan schreibgeschützt.</Alert>
-    <AccountPanel :ctx="ctx" :factor-count="factorCount" />
-    <AccountAuthenticator v-if="ctx.writable" :ctx="ctx" @factors-changed="factorCount = $event" />
-    <AccountLayout v-if="!ctx.academy" :ctx="ctx" />
-    <AccountDelivery :ctx="ctx" />
-    <AccountPush v-if="!ctx.academy" :ctx="ctx" />
-    <AccountRetention v-if="!ctx.academy && ctx.permissions.includes('users.manage')" :ctx="ctx" />
+    <Tabs v-model="activeTab" :items="tabItems" label="Einstellungsbereiche" content-class="grid gap-5 pt-2">
+      <template #account>
+        <AccountPanel :ctx="ctx" :factor-count="factorCount" />
+      </template>
+      <template #security>
+        <AccountAuthenticator v-if="ctx.writable" :ctx="ctx" @factors-changed="factorCount = $event" />
+      </template>
+      <template #appearance>
+        <AccountLayout v-if="!ctx.academy" :ctx="ctx" />
+      </template>
+      <template #notifications>
+        <div class="grid gap-5">
+          <AccountDelivery :ctx="ctx" />
+          <AccountPush v-if="!ctx.academy" :ctx="ctx" />
+        </div>
+      </template>
+      <template #retention>
+        <AccountRetention v-if="!ctx.academy && ctx.permissions.includes('users.manage')" :ctx="ctx" />
+      </template>
+    </Tabs>
   </section>
 </template>

@@ -8,23 +8,23 @@ export type AccountingInvoiceSource = 'own' | 'lecturer_all' | 'customer' | 'com
 
 export type AccountingInvoicesInput = {
   p_source?: AccountingInvoiceSource
-  p_before_at: string | null
-  p_before_id: string | null
+  p_before_at?: string | null
+  p_before_id?: string | null
   p_limit?: number
 }
 
 export type AccountingInvoiceSearchInput = {
   p_source: AccountingInvoiceSource
   p_search?: string
-  p_before_at: string | null
-  p_before_id: string | null
+  p_before_at?: string | null
+  p_before_id?: string | null
   p_limit?: number
 }
 
 export type AccountingCustomerCreditNotesInput = {
   p_invoice_id: string
-  p_before_at: string | null
-  p_before_id: string | null
+  p_before_at?: string | null
+  p_before_id?: string | null
   p_limit?: number
 }
 
@@ -452,4 +452,34 @@ export type SubmitCourseReviewInput = {
 export type DeleteCourseReviewInput = {
   p_review_id: string
   p_version: number
+}
+
+export type OrganisationContractDownloadInput = {
+  p_organisation_id: string
+  p_document_id: string
+}
+
+export type CompanyMonthlyAcceptedSpendingInput = { p_organisation_id?: string | null }
+
+export type AssignmentChangesForViewInput = { p_history?: boolean | null }
+
+export type ClientRequestsInput = {
+  p_organisation_id?: string | null
+  p_request_id?: string | null
+}
+
+export type CompanyInvoiceIntakeCandidatesInput = { p_organisation_id: string }
+
+export type CompanyInvoiceIntakeCandidatesPageInput = {
+  p_organisation_id: string
+  p_search: string
+  p_before_at: string | null
+  p_before_id: string | null
+  p_selected_ids: Array<string>
+}
+
+export type SubmitCompanyInvoiceIntakeInput = {
+  p_organisation_id: string
+  p_request_id: string
+  p_payload: JsonValue
 }

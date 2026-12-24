@@ -1,18 +1,20 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue'
+import { computed } from 'vue'
 import type { Appointment } from '~/lib/agenda'
 import type { Palette } from '~/lib/agenda-display'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AgendaList from '~/components/organisms/AgendaList.vue'
 import AgendaMonth from '~/components/organisms/AgendaMonth.vue'
-const AgendaWeek = defineAsyncComponent(() => import('~/components/organisms/AgendaWeek.vue'))
+import AgendaWeek from '~/components/organisms/AgendaWeek.vue'
 
-defineProps<{
+const props = defineProps<{
   status?: 'loading' | 'unavailable' | 'denied' | 'empty'
+  hydrating?: boolean
   message?: string
   monthly: boolean
   compact?: boolean
   hideList?: boolean
+  canOpenOrders?: boolean
   day: string
   days: string[]
   weekDays?: string[]
@@ -31,33 +33,60 @@ const emit = defineEmits<{
   select: [item: Appointment]
   open: [item: Appointment, day?: string]
 }>()
+
+const showGrid = computed(
+  () => props.monthly || (!props.compact && Boolean(props.weekDays?.length && props.weekRows)),
+)
+const showProgressBar = computed(() => Boolean(props.hydrating || props.status === 'loading'))
 </script>
 <template>
   <p v-if="status === 'loading' && items.length" role="status" class="text-sm text-muted-foreground">
     Weitere Termine werden geladen …
   </p>
-  <AsyncState v-else-if="status" :state="status" :message="message" @retry="emit('retry')" />
-  <AgendaMonth
-    v-if="monthly"
-    :day="day"
-    :days="days"
-    :palette="palette"
-    :rows="monthRows"
-    :selected="selected"
-    @select="emit('navigate', $event)"
-    @open="(item, cellDay) => emit('open', item, cellDay)"
+  <AsyncState
+    v-else-if="status && (status !== 'loading' || (!showGrid && !items.length))"
+    :state="status"
+    :message="message"
+    @retry="emit('retry')"
   />
-  <AgendaWeek
-    v-else-if="!compact && weekDays?.length && weekRows"
-    :days="weekDays"
-    :rows="weekRows"
-    :zone="zone"
-    :palette="palette"
-    @select="emit('open', $event)"
-  />
+  <div v-if="showGrid" class="relative min-w-0" :aria-busy="showProgressBar || undefined">
+    <div
+      v-if="showProgressBar"
+      role="progressbar"
+      aria-label="Termine werden geladen"
+      class="pointer-events-none absolute inset-x-0 top-0 z-20 h-0.5 overflow-hidden rounded-t-2xl bg-calendar/20"
+    >
+      <div class="h-full w-full animate-pulse bg-calendar" />
+    </div>
+    <AgendaMonth
+      v-if="monthly"
+      :day="day"
+      :days="days"
+      :palette="palette"
+      :rows="monthRows"
+      :selected="selected"
+      @select="emit('navigate', $event)"
+      @open="(item, cellDay) => emit('open', item, cellDay)"
+    />
+    <AgendaWeek
+      v-else-if="!compact && weekDays?.length && weekRows"
+      :days="weekDays"
+      :rows="weekRows"
+      :zone="zone"
+      :palette="palette"
+      @select="emit('open', $event)"
+    />
+  </div>
+  <div
+    v-else-if="showProgressBar && items.length"
+    class="relative h-0.5 overflow-hidden rounded-full bg-calendar/20"
+  >
+    <div class="h-full w-full animate-pulse bg-calendar" />
+  </div>
   <AgendaList
     v-if="!hideList && display.length"
     :compact="compact"
+    :can-open-orders="canOpenOrders"
     :zone="zone"
     :items="display"
     :palette="palette"

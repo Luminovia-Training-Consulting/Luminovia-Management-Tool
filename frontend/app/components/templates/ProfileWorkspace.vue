@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   CalendarDays,
+  Camera,
   Check,
   CheckCircle2,
   CircleDashed,
@@ -9,14 +10,13 @@ import {
   FileJson,
   FolderOpen,
   History,
-  Palette,
   SlidersHorizontal,
 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import ThemePicker from '~/components/atoms/ThemePicker.vue'
+import ProgressRing from '~/components/atoms/ProgressRing.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileEditor from '~/components/organisms/ProfileEditor.vue'
 import ProfileDetailsCard from '~/components/templates/ProfileDetailsCard.vue'
@@ -31,12 +31,11 @@ import { useInstallation } from '~/composables/useInstallation'
 import { useLocale } from '~/composables/useLocale'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { hydrateTheme, useThemePreference, type ThemeChoice } from '~/composables/useTheme'
-import { persistUiPreferencePatch } from '~/lib/account-settings'
+import { useProfileAvatar } from '~/composables/useProfileAvatar'
+import { useToast } from '~/composables/useToast'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateDe, formatDateTimeDe } from '~/lib/format-cache'
-import type { AppLocale } from '~/lib/i18n'
 import {
   hasProfileDocuments,
   readProfile,
@@ -128,56 +127,19 @@ const passportStatusLabels: Record<'verified' | 'expired' | 'unverified', string
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
 const { capabilities } = useInstallation()
-const { locale, setLocale, word } = useLocale()
-const theme = useThemePreference()
-const appearanceNotice = ref('')
-const appearanceSaving = ref(false)
-async function chooseProfileTheme(value: ThemeChoice) {
-  hydrateTheme(value, { force: true })
-  if (!client || !session.value || !capabilities.value?.writable || !controller) {
-    appearanceNotice.value = word('Farbschema aktualisiert.', 'Colour scheme updated.')
-    return
-  }
-  appearanceSaving.value = true
-  appearanceNotice.value = ''
-  try {
-    await persistUiPreferencePatch(
-      {
-        client,
-        session: session.value,
-        permissions: permissions.value,
-        signal: controller.signal,
-        academy: capabilities.value.academy,
-        writable: capabilities.value.writable,
-      },
-      { theme: value },
-    )
-    appearanceNotice.value = word('Farbschema gespeichert.', 'Colour scheme saved.')
-  } catch {
-    appearanceNotice.value = word(
-      'Farbschema lokal geändert (Synchronisierung derzeit nicht verfügbar).',
-      'Colour scheme updated locally (sync currently unavailable).',
-    )
-  } finally {
-    appearanceSaving.value = false
-  }
-}
-async function chooseProfileLocale(raw: string | undefined) {
-  if (raw !== 'de' && raw !== 'en') return
-  const next: AppLocale = raw
-  appearanceSaving.value = true
-  appearanceNotice.value = ''
-  try {
-    const saved = await setLocale(next)
-    appearanceNotice.value = saved
-      ? word('Standardsprache gespeichert.', 'Default language saved.')
-      : word(
-          'Sprache lokal geändert (Synchronisierung derzeit nicht verfügbar).',
-          'Language updated locally (sync currently unavailable).',
-        )
-  } finally {
-    appearanceSaving.value = false
-  }
+const { locale, word } = useLocale()
+const profileAvatar = useProfileAvatar()
+const toast = useToast()
+const avatarDialogOpen = ref(false)
+const roleLabels: Record<string, string> = {
+  owner: 'Inhaber',
+  admin: 'Admin',
+  management: 'Leitung',
+  senior_lecturer: 'Senior-Dozierend',
+  lecturer: 'Dozierend',
+  client: 'Kunde',
+  participant: 'Teilnehmend',
+  guest: 'Gast',
 }
 const roles = shallowRef<string[]>()
 const rolesFailed = ref(false)
@@ -305,15 +267,18 @@ async function save(fields: ProfileFields) {
     if (signal.aborted) return
     profile.value = saved
     notice.value = 'Profil gespeichert.'
+    toast.success('Profil gespeichert.')
   } catch (reason) {
     if (signal.aborted) return
     const code = reason instanceof Error ? reason.message : ''
-    error.value =
+    const message =
       code === 'profile_conflict'
         ? 'Dein Profil wurde inzwischen geändert. Sichere deinen Entwurf und lade den aktuellen Stand neu.'
         : code === 'profile_invalid'
           ? 'Prüfe deine Eingaben und die Zeitzone.'
           : 'Speichern nicht bestätigt. Bitte prüfe den aktuellen Stand.'
+    error.value = message
+    toast.danger(message)
   } finally {
     if (!signal.aborted) saving.value = false
   }
@@ -507,6 +472,21 @@ const hasTeachingRole = computed(() =>
     ),
   ),
 )
+const hasContractsTab = computed(
+  () =>
+    capabilities.value?.edition === 'internal' &&
+    Boolean(
+      roles.value?.some((role) =>
+        ['lecturer', 'senior_lecturer', 'admin', 'owner', 'management', 'client'].includes(role),
+      ),
+    ),
+)
+const profileInitials = computed(() => {
+  const source = (profile.value?.display_name || session.value?.user.email || '?').trim()
+  const parts = source.split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) return `${parts[0]![0] ?? ''}${parts[1]![0] ?? ''}`.toUpperCase()
+  return source.slice(0, 2).toUpperCase()
+})
 const showPreferences = computed(
   () =>
     capabilities.value?.edition === 'internal' &&
@@ -538,10 +518,13 @@ const completeness = computed(() => {
 const activeTab = ref('profile')
 const tabItems = computed(() => [
   { value: 'profile', label: word('Profil', 'Profile') },
-  ...(capabilities.value?.edition === 'internal'
-    ? [{ value: 'contracts', label: word('Meine Verträge', 'My contracts') }]
-    : []),
+  ...(hasContractsTab.value ? [{ value: 'contracts', label: word('Meine Verträge', 'My contracts') }] : []),
 ])
+watch(tabItems, (items) => {
+  if (!items.some((item) => item.value === activeTab.value)) {
+    activeTab.value = 'profile'
+  }
+})
 </script>
 
 <template>
@@ -595,34 +578,76 @@ const tabItems = computed(() => [
           <Card
             :accent="completeness.percent === 100 ? 'mint' : 'blue'"
             surface="tinted"
-            class="flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3"
-            :aria-label="word('Profil-Vollständigkeit', 'Profile completeness')"
+            class="grid gap-4 rounded-2xl p-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+            :aria-label="word('Profilübersicht', 'Profile overview')"
           >
-            <div class="flex min-w-0 flex-wrap items-center gap-2.5">
-              <span class="text-sm font-semibold">{{
-                word('Profil-Vollständigkeit', 'Profile completeness')
-              }}</span>
-              <Badge :variant="completeness.percent === 100 ? 'success' : 'tone'" class="tabular-nums">
-                {{ completeness.percent }} %
-              </Badge>
-              <span v-if="completeness.missing.length" class="text-xs text-muted-foreground">
-                {{ word('Noch offen:', 'Still open:') }} {{ completeness.missing.join(', ') }}
-              </span>
-              <span v-else class="text-xs text-muted-foreground">{{
-                word('Alle Basisangaben hinterlegt.', 'All basic details completed.')
-              }}</span>
-            </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <Badge
-                v-for="item in completeness.checks"
-                :key="item.label"
-                :variant="item.complete ? 'success' : 'warning'"
-                class="tabular-nums"
+            <div class="flex min-w-0 items-center gap-4">
+              <Button
+                type="button"
+                variant="ghost"
+                shape="square"
+                class="group relative size-20 shrink-0 overflow-hidden rounded-full border-2 border-hairline bg-surface-muted p-0 shadow-sm hover:border-primary"
+                :aria-label="word('Profilbild bearbeiten', 'Edit profile picture')"
+                @click="avatarDialogOpen = true"
               >
-                <CheckCircle2 v-if="item.complete" aria-hidden="true" class="size-3.5" />
-                <CircleDashed v-else aria-hidden="true" class="size-3.5" />
-                {{ item.label }}
-              </Badge>
+                <img
+                  v-if="profileAvatar.url.value"
+                  :src="profileAvatar.url.value"
+                  :alt="profile.display_name || word('Profilbild', 'Profile picture')"
+                  class="size-full object-cover"
+                />
+                <span
+                  v-else
+                  class="grid size-full place-items-center bg-tone/15 font-display text-xl font-semibold text-tone"
+                >
+                  {{ profileInitials }}
+                </span>
+                <span
+                  class="absolute inset-x-0 bottom-0 grid place-items-center bg-background/80 py-1 text-foreground transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-visible:opacity-100"
+                >
+                  <Camera class="size-3.5" aria-hidden="true" />
+                </span>
+              </Button>
+              <div class="grid min-w-0 gap-1.5">
+                <h3 class="truncate font-display text-xl font-semibold tracking-tight">
+                  {{ profile.display_name || session?.user.email || word('Mein Profil', 'My profile') }}
+                </h3>
+                <p v-if="session?.user.email" class="truncate text-sm text-muted-foreground">
+                  {{ session.user.email }}
+                </p>
+                <div v-if="roles?.length" class="flex flex-wrap gap-1.5">
+                  <Badge v-for="role in roles" :key="role" variant="tone">
+                    {{ roleLabels[role] ?? role }}
+                  </Badge>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                  <Badge
+                    v-for="item in completeness.checks"
+                    :key="item.label"
+                    :variant="item.complete ? 'success' : 'warning'"
+                    class="tabular-nums"
+                  >
+                    <CheckCircle2 v-if="item.complete" aria-hidden="true" class="size-3.5" />
+                    <CircleDashed v-else aria-hidden="true" class="size-3.5" />
+                    {{ item.label }}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 sm:flex-col sm:items-end sm:gap-1.5">
+              <ProgressRing
+                :value="completeness.percent"
+                :label="word('Profil-Vollständigkeit', 'Profile completeness')"
+                :stroke-class="completeness.percent === 100 ? 'stroke-success' : 'stroke-primary'"
+                size="md"
+              />
+              <span class="max-w-44 text-xs text-muted-foreground sm:text-right">
+                {{
+                  completeness.missing.length
+                    ? `${word('Noch offen:', 'Still open:')} ${completeness.missing.join(', ')}`
+                    : word('Alle Basisangaben hinterlegt.', 'All basic details completed.')
+                }}
+              </span>
             </div>
           </Card>
           <div class="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -642,11 +667,7 @@ const tabItems = computed(() => [
                 v-if="client && session && controller"
                 :key="'details-' + profile.id"
                 :ctx="{ client, session, permissions, signal: controller.signal }"
-              />
-              <ProfileAvatar
-                v-if="client && session && controller"
-                :key="profile.id"
-                :ctx="{ client, session, permissions, signal: controller.signal }"
+                :show-teaching-experience="hasTeachingRole"
               />
               <ProfilePrivacy
                 v-if="client && session && controller"
@@ -655,44 +676,6 @@ const tabItems = computed(() => [
               />
             </div>
             <div class="grid min-w-0 content-start gap-5">
-              <Card accent="lilac" class="grid gap-4 rounded-2xl p-5">
-                <div class="flex items-start gap-3">
-                  <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
-                    <Palette class="size-5" aria-hidden="true" />
-                  </span>
-                  <div class="grid gap-0.5">
-                    <h3 class="font-display text-base font-semibold tracking-tight">
-                      {{ word('Darstellung & Standardsprache', 'Appearance & default language') }}
-                    </h3>
-                    <p class="text-xs text-muted-foreground">
-                      {{
-                        word(
-                          'Wähle Farbschema und Standardsprache für Portal, Hilfe und Dokumente.',
-                          'Choose the colour scheme and default language for the portal, help and documents.',
-                        )
-                      }}
-                    </p>
-                  </div>
-                </div>
-                <div class="grid gap-2">
-                  <span class="text-sm font-medium">{{ word('Farbschema', 'Colour scheme') }}</span>
-                  <ThemePicker :model-value="theme" @update:model-value="chooseProfileTheme" />
-                </div>
-                <label class="grid gap-1.5 text-sm font-medium">
-                  {{ word('Standardsprache der Website', 'Website default language') }}
-                  <Select
-                    :model-value="locale"
-                    :disabled="appearanceSaving"
-                    @update:model-value="chooseProfileLocale"
-                  >
-                    <option value="de">Deutsch</option>
-                    <option value="en">English</option>
-                  </Select>
-                </label>
-                <p v-if="appearanceNotice" role="status" class="text-xs text-muted-foreground">
-                  {{ appearanceNotice }}
-                </p>
-              </Card>
               <JobPreferences v-if="showPreferences" />
               <AsyncState v-if="rolesFailed" state="unavailable" @retry="load" />
               <AsyncState v-else-if="!roles" state="loading" />
@@ -705,8 +688,23 @@ const tabItems = computed(() => [
           </div>
         </div>
       </template>
-      <template #contracts><ContractsWorkspace /></template>
+      <template #contracts><ContractsWorkspace embedded /></template>
     </Tabs>
+    <Dialog
+      v-if="avatarDialogOpen && client && session && controller"
+      :open="avatarDialogOpen"
+      :title="word('Profilbild bearbeiten', 'Edit profile picture')"
+      :description="
+        word(
+          'Lade ein neues Profilbild hoch oder blende dein aktuelles Bild aus.',
+          'Upload a new profile picture or hide your current image.',
+        )
+      "
+      class="w-[min(32rem,calc(100%-2rem))]"
+      @update:open="avatarDialogOpen = $event"
+    >
+      <ProfileAvatar :key="profile.id" :ctx="{ client, session, permissions, signal: controller.signal }" />
+    </Dialog>
     <Dialog
       v-if="passportOpen"
       :open="passportOpen"

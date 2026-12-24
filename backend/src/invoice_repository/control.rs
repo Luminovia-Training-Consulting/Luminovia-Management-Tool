@@ -45,16 +45,10 @@ struct Window {
 }
 impl Window {
     async fn missing_material(&self, db: &mut PgConnection) -> Result<Vec<Value>, ReadError> {
-        // Count distinct jobs against the safety bound, retaining only the
-        // displayed titles even when many sessions lack materials.
-        let mut missing = Vec::new();
-        wire_read_dao::missing_material(db, &self.start, &self.end, |row| {
-            if missing.len() < DISPLAY {
-                missing.push(json!({"id":text(&row,0)?,"title":text(&row,1)?}));
-            }
-            Ok(())
-        })
-        .await?;
+        let mut missing = Vec::with_capacity(DISPLAY);
+        for row in wire_read_dao::missing_material(db, &self.start, &self.end).await? {
+            missing.push(json!({"id":text(&row,0)?,"title":text(&row,1)?}));
+        }
         Ok(missing)
     }
 
@@ -101,44 +95,23 @@ impl Window {
     }
 
     async fn courses(&self, db: &mut PgConnection) -> Result<(Vec<Value>, Vec<Value>), ReadError> {
-        // A shared set of eligible slots keeps feedback and preparation
-        // independent. A join of both sources would multiply the counts.
-        let mut rows = wire_read_dao::courses(db, &self.start, &self.end);
-        let mut preparation = BTreeMap::<String, (usize, usize, usize)>::new();
-        let mut quality = BTreeMap::<String, (i64, i64)>::new();
-        let mut counts = [0usize; 2];
-        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-            let row = row?;
-            let rating = row.try_get::<Option<i64>, _>(3)?;
-            let count = &mut counts[usize::from(rating.is_some())];
-            *count += 1;
-            if *count > MAX_PAYMENTS {
-                return Err(ReadError::TooLarge);
-            }
-            if let Some(value) = rating {
-                let (responses, sum) = quality.entry(row.try_get(0)?).or_default();
-                *responses += 1;
-                *sum = sum.checked_add(value).ok_or(ReadError::Invalid)?;
-            } else {
-                let (total, complete, visible) = preparation.entry(row.try_get(0)?).or_default();
-                *total += 1;
-                *complete += usize::from(row.try_get::<bool, _>(1)?);
-                *visible += usize::from(row.try_get::<bool, _>(2)?);
-            }
-        }
-        let preparation = preparation.into_iter().take(DISPLAY)
-            .map(|(id,(total,complete,visible))|json!({"run_id":id,"total":total,"complete":complete,"customer_visible":visible})).collect();
-        let quality = quality
-            .into_iter()
-            .take(DISPLAY)
-            .map(|(id, (count, sum))| {
+        let mut preparation = Vec::new();
+        let mut quality = Vec::new();
+        for row in wire_read_dao::courses(db, &self.start, &self.end).await? {
+            let run_id = text(&row, 0)?;
+            let count = row.try_get::<i64, _>(1)?;
+            if let Some(sum) = row.try_get::<Option<i64>, _>(4)? {
                 let average = (count >= 3).then(|| {
                     ((i128::from(sum) * 100 + i128::from(count / 2)) / i128::from(count)) as f64
                         / 100.
                 });
-                json!({"run_id":id,"responses":count,"average_rating":average})
-            })
-            .collect();
+                quality.push(json!({"run_id":run_id,"responses":count,"average_rating":average}));
+            } else {
+                let complete = row.try_get::<Option<i64>, _>(2)?.unwrap_or_default();
+                let visible = row.try_get::<Option<i64>, _>(3)?.unwrap_or_default();
+                preparation.push(json!({"run_id":run_id,"total":count,"complete":complete,"customer_visible":visible}));
+            }
+        }
         Ok((preparation, quality))
     }
 }
@@ -173,33 +146,42 @@ impl InvoiceRepository {
                 )?;
                 Value::Array(rows.into_iter().map(|(id,title,name)|json!({"request_id":id,"title":title,"lecturer_name":name})).collect())
             }
-            ControlRequest::Queues(from, until) if jobs => {
+            ControlRequest::Queues(from, until)
+                if jobs || courses || contracts || qualifications =>
+            {
                 let zone = TimeZone::get(&name).map_err(|_| ReadError::Invalid)?;
                 let window = Window {
                     start: midnight(from, &zone)?.to_string(),
                     end: midnight(until, &zone)?.to_string(),
                 };
-                let unstaffed = window.jobs(&mut tx).await?;
-                let missing = window.missing_material(&mut tx).await?;
-                let mut cancellations = vec![];
-                for r in wire_read_dao::cancellations(&mut tx, &window.start, &window.end).await? {
-                    cancellations.push(json!({"id":text(&r,0)?,"job_id":text(&r,1)?,"title":text(&r,2)?,"lecturer_id":text(&r,3)?,"event_type":text(&r,4)?,"created_at":instant(text(&r,5)?)?}));
-                }
-                let mut tasks = vec![];
-                for r in wire_read_dao::tasks(
-                    &mut tx,
-                    &window.start,
-                    &window.end,
-                    Timestamp::now().to_string(),
-                )
-                .await?
-                {
-                    tasks.push(json!({"id":text(&r,0)?,"title":text(&r,1)?,"due_at":instant(text(&r,2)?)?,"state":text(&r,3)?,"assignee_id":text(&r,4)?}));
-                }
-                let mut requests = vec![];
-                for r in wire_read_dao::requests(&mut tx, &window.start, &window.end).await? {
-                    requests.push(json!({"id":text(&r,0)?,"organisation_id":text(&r,1)?,"organisation_name":text(&r,2)?,"title":text(&r,3)?,"status":text(&r,4)?,"job_id":r.try_get::<Option<&str>,_>(5)?,"created_at":instant(text(&r,6)?)?}));
-                }
+                let (unstaffed, missing, cancellations, tasks, requests) = if jobs {
+                    let unstaffed = window.jobs(&mut tx).await?;
+                    let missing = window.missing_material(&mut tx).await?;
+                    let mut cancellations = vec![];
+                    for r in
+                        wire_read_dao::cancellations(&mut tx, &window.start, &window.end).await?
+                    {
+                        cancellations.push(json!({"id":text(&r,0)?,"job_id":text(&r,1)?,"title":text(&r,2)?,"lecturer_id":text(&r,3)?,"event_type":text(&r,4)?,"created_at":instant(text(&r,5)?)?}));
+                    }
+                    let mut tasks = vec![];
+                    for r in wire_read_dao::tasks(
+                        &mut tx,
+                        &window.start,
+                        &window.end,
+                        Timestamp::now().to_string(),
+                    )
+                    .await?
+                    {
+                        tasks.push(json!({"id":text(&r,0)?,"title":text(&r,1)?,"due_at":instant(text(&r,2)?)?,"state":text(&r,3)?,"assignee_id":text(&r,4)?}));
+                    }
+                    let mut requests = vec![];
+                    for r in wire_read_dao::requests(&mut tx, &window.start, &window.end).await? {
+                        requests.push(json!({"id":text(&r,0)?,"organisation_id":text(&r,1)?,"organisation_name":text(&r,2)?,"title":text(&r,3)?,"status":text(&r,4)?,"job_id":r.try_get::<Option<&str>,_>(5)?,"created_at":instant(text(&r,6)?)?}));
+                    }
+                    (unstaffed, missing, cancellations, tasks, requests)
+                } else {
+                    (vec![], vec![], vec![], vec![], vec![])
+                };
                 let mut expiring = vec![];
                 if contracts {
                     for r in wire_read_dao::contracts(&mut tx, &window.start, &window.end).await? {

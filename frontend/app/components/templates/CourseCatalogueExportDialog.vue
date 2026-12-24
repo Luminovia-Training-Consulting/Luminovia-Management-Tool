@@ -66,7 +66,7 @@ const scopeNotice = computed(() => {
     class="w-[min(42rem,calc(100%-2rem))]"
   >
     <div class="grid min-w-0 gap-4">
-      <AsyncState v-if="state === 'loading' || state === 'idle'" state="loading" />
+      <AsyncState v-if="state === 'loading' || state === 'idle'" state="loading" variant="detail" />
       <AsyncState v-else-if="state === 'denied' || state === 'unavailable'" :state="state" @retry="load" />
       <template v-else-if="scope">
         <Alert tone="info">{{ scopeNotice }}</Alert>

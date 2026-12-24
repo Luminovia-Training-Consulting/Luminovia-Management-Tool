@@ -11,15 +11,20 @@ import type {
   AccountingSettlementWithExpensesInput,
   AcknowledgeContractInput,
   ApplyCustomerInvoiceCreditNoteInput,
+  AssignmentChangesForViewInput,
   AssignmentFinanceExportInput,
   AssignmentFinanceReconciliationInput,
   ClaimsEmptyInput,
+  ClientRequestsInput,
   CommissionReportSnapshotInput,
+  CompanyInvoiceIntakeCandidatesInput,
+  CompanyInvoiceIntakeCandidatesPageInput,
   CompanyInvoiceIntakesInput,
   CompanyLecturerBlocksInput,
   CompanyLecturerDecisionsInput,
   CompanyLecturerFeedbackInput,
   CompanyLecturerRosterInput,
+  CompanyMonthlyAcceptedSpendingInput,
   CompanyMonthlySpendingWindowInput,
   CompanyRejectedLecturersInput,
   ContractRecordsInput,
@@ -45,6 +50,7 @@ import type {
   ManageTimesheetInput,
   ModerateCourseReviewInput,
   MyFavouritesInput,
+  OrganisationContractDownloadInput,
   OrganisationContractsInput,
   QueueMailConnectionTestInput,
   RecordCustomerInvoicePaymentInput,
@@ -71,6 +77,7 @@ import type {
   SetInvoiceLabelsInput,
   StaffLecturerFinanceAccountsInput,
   StaffLecturerFinancePeriodInput,
+  SubmitCompanyInvoiceIntakeInput,
   SubmitCourseReviewInput,
   SubmitExceptionInvoiceInput,
   SubmitInvoiceInput,
@@ -89,6 +96,7 @@ import type {
   ManageAnnouncementInput,
   SupportInboxInput,
   SupportTicketKeyInput,
+  SupportTicketsInput,
   UpdateSupportTicketInput,
 } from './assistance'
 import type {
@@ -177,6 +185,7 @@ import type {
   InvoiceSeriesRecordsInput,
   ManageChatMemberInput,
   ManageGlobalEventInput,
+  ManageWikiAttachmentInput,
   MarkChatReadInput,
   MarkNotificationsInput,
   MessagingEmptyInput,
@@ -214,6 +223,7 @@ import type {
   SaveMyCalendarColorPreferencesInput,
   SaveNotificationChannelPreferencesInput,
   SaveNotificationPreferencesInput,
+  SaveWikiPageInput,
   SendChatReplyInput,
   SendMessageWithMentionsInput,
   SetCalendarInvitationInput,
@@ -230,7 +240,11 @@ import type {
   UnifiedSearchInput,
   UpdateChatGroupSettingsInput,
   VoidInvoiceSeriesRepaymentInput,
+  WikiAttachmentsInput,
+  WikiCourseTemplateChoicesInput,
+  WikiCourseTemplatesInput,
   WikiPageInput,
+  WikiPagesListInput,
   WithdrawInvoiceSeriesCorrectionInput,
 } from './collaboration-files'
 import type {
@@ -250,6 +264,8 @@ import type {
   ArchiveCourseRunsInput,
   ArchivedPersonalMaterialsInput,
   BulkWorkTaskStateInput,
+  ClientRequestHistoryInput,
+  ClientRequestKeyInput,
   CompanyCourseDraftSnapshotInput,
   CompleteReadinessTaskInput,
   ConfirmCourseCloseoutInput,
@@ -284,20 +300,24 @@ import type {
   CourseWorkspaceActionInput,
   CourseWorkspaceDetailInput,
   CourseWorkspaceNavigationInput,
+  CreateClientRequestWithBriefInput,
   DashboardNextCoursePreparationInput,
   DuplicateCourseTemplateInput,
   EscalateTrainingIssueInput,
   ImportTableRowInput,
+  ManageWikiCourseTemplateInput,
   MarkCourseDayPreparedInput,
   MarkCourseExamPreparedInput,
   MyCourseWorkspacesInput,
   PlanCourseSeriesInput,
   PlatformJsonPlanInput,
   PlatformJsonTargetsInput,
+  PublishClientRequestInput,
   ReadinessCourseInput,
   ReadinessEmptyInput,
   RestorePersonalMaterialInput,
   ReviseCourseSeriesInput,
+  SaveClientRequestBriefInput,
   SaveCourseQuizDraftInput,
   SaveCourseSessionAttendanceInput,
   SaveReadinessSettingsInput,
@@ -354,6 +374,9 @@ import type {
   ClaimJobInput,
   ClaimReplacementInput,
   ConfigureCompensationPolicyInput,
+  CreateCapacityJobInput,
+  CreateCourseRunJobInput,
+  CreateTrainingOfferFromPresetInput,
   DecideCompanyAssignmentChangeInput,
   DecideCompanyLecturerInput,
   DuplicateCourseRunInput,
@@ -397,6 +420,7 @@ import type {
   SetJobCommissionInput,
   SetJobWaitlistInput,
   SubmitAssignmentRemovalAppealInput,
+  SubmitCompanyAssignmentChangeInput,
   SubstitutionCandidatesInput,
   TrainingAssignmentCompensationInput,
   TrainingCommercialPresetsInput,
@@ -455,9 +479,12 @@ import type {
   SaveQualificationEvidenceInput,
   SaveTaxonomyTopicInput,
   SaveUiPreferencesInput,
+  SaveWelcomeProgressInput,
   SessionDirectoryInput,
   SetAccountApiAccessInput,
   SetAccountRolesCheckedInput,
+  SetAccountRolesInput,
+  SetAccountRolesWithOrganisationInput,
   SetCompanyParticipantClassInput,
   SetCompanyParticipantReferenceInput,
   SetLecturerExpertiseInput,
@@ -541,6 +568,7 @@ export interface NativeRpcRequestMap {
   assignment_change_action: AssignmentChangeActionInput
   assignment_change_cases_page: AssignmentChangeCasesPageInput
   assignment_changes: AssignmentChangesInput
+  assignment_changes_for_view: AssignmentChangesForViewInput
   assignment_confirmation: AssignmentConfirmationInput
   assignment_customer_settings: JobsEmptyInput
   assignment_finance_export: AssignmentFinanceExportInput
@@ -557,6 +585,7 @@ export interface NativeRpcRequestMap {
   calendar_course_runs: CalendarCourseRunsInput
   calendar_invitation_recipients: CalendarInvitationRecipientsInput
   calendar_invitations: CalendarInvitationsInput
+  cancel_client_request: ClientRequestKeyInput
   cancel_job_assignment: CancelJobAssignmentInput
   cancel_my_future_personal_events: CancelMyFuturePersonalEventsInput
   cancel_replacement: CancelReplacementInput
@@ -586,10 +615,15 @@ export interface NativeRpcRequestMap {
   clear_chat_manual_unread: MessagingRoomInput
   clear_personal_chat: MessagingRoomInput
   client_organisations: OrganisationsEmptyInput
+  client_request_brief: ClientRequestKeyInput
+  client_request_history: ClientRequestHistoryInput
+  client_requests: ClientRequestsInput
+  client_spend_summary: OrganisationsEmptyInput
   commercial_access: OrganisationsEmptyInput
   commercial_people: OrganisationsEmptyInput
   commission_access: PortalEmptyInput
   commission_offer_policy: PricingJobKeyInput
+  commission_report: CommissionReportSnapshotInput
   commission_report_snapshot: CommissionReportSnapshotInput
   company_accounting_webhook_subscribe: CompanyAccountingWebhookSubscribeInput
   company_class_directory: CatalogueOrganisationInput
@@ -601,12 +635,16 @@ export interface NativeRpcRequestMap {
   company_import_course_json: CompanyImportCourseJsonInput
   company_import_course_json_batch_item: CompanyImportCourseJsonBatchItemInput
   company_integration_keys: CompanyIntegrationKeysInput
+  company_invoice_intake_candidates: CompanyInvoiceIntakeCandidatesInput
+  company_invoice_intake_candidates_page: CompanyInvoiceIntakeCandidatesPageInput
   company_invoice_intakes: CompanyInvoiceIntakesInput
   company_invoice_reviews: JobsEmptyInput
+  company_jobs_for_deletion: PortalEmptyInput
   company_lecturer_blocks: CompanyLecturerBlocksInput
   company_lecturer_decisions: CompanyLecturerDecisionsInput
   company_lecturer_feedback: CompanyLecturerFeedbackInput
   company_lecturer_roster: CompanyLecturerRosterInput
+  company_monthly_accepted_spending: CompanyMonthlyAcceptedSpendingInput
   company_monthly_spending_window: CompanyMonthlySpendingWindowInput
   company_participant_access: ParticipantsCompanyInput
   company_participant_assignable_courses: CompanyParticipantAssignableCoursesInput
@@ -667,12 +705,16 @@ export interface NativeRpcRequestMap {
   course_xapi_statements: CourseXapiStatementsInput
   create_account_organisation: CreateAccountOrganisationInput
   create_accounting_export: CreateAccountingExportInput
+  create_capacity_job: CreateCapacityJobInput
   create_chat_group: CreateChatGroupInput
+  create_client_request_with_brief: CreateClientRequestWithBriefInput
+  create_course_run_job: CreateCourseRunJobInput
   create_dm: CreateDmInput
   create_forum_thread: CreateForumThreadInput
   create_invitation_only_topic: CreateInvitationOnlyTopicInput
   create_my_personal_event_series: CreateMyPersonalEventSeriesInput
   create_support_ticket: CreateSupportTicketInput
+  create_training_offer_from_preset: CreateTrainingOfferFromPresetInput
   dashboard_financial_summary: PortalEmptyInput
   dashboard_next_course_preparation: DashboardNextCoursePreparationInput
   dashboard_preferences: CatalogueEmptyInput
@@ -716,6 +758,7 @@ export interface NativeRpcRequestMap {
   get_mail_configuration: OversightEmptyInput
   get_my_calendar_color_preferences: PreferencesEmptyInput
   get_my_permissions: PortalEmptyInput
+  get_welcome_progress: PortalEmptyInput
   global_calendar_events: GlobalCalendarEventsInput
   hide_chat_message: HideChatMessageInput
   import_chat_archive: ImportChatArchiveInput
@@ -782,6 +825,8 @@ export interface NativeRpcRequestMap {
   manage_global_event: ManageGlobalEventInput
   manage_job_offer: ManageJobOfferInput
   manage_timesheet: ManageTimesheetInput
+  manage_wiki_attachment: ManageWikiAttachmentInput
+  manage_wiki_course_template: ManageWikiCourseTemplateInput
   managed_profile: ManagedProfileInput
   managed_profile_details: PersonProfileInput
   manual_assign_job: ManualAssignJobInput
@@ -809,6 +854,7 @@ export interface NativeRpcRequestMap {
   notification_channel_preferences: PreferencesEmptyInput
   notification_inbox: NotificationInboxInput
   notification_preferences: PreferencesEmptyInput
+  organisation_contract_download: OrganisationContractDownloadInput
   organisation_contracts: OrganisationContractsInput
   organisation_directory: OrganisationDirectoryInput
   own_lecturer_matching_preferences: JobsEmptyInput
@@ -830,6 +876,7 @@ export interface NativeRpcRequestMap {
   profile_topic_preferences: CatalogueEmptyInput
   propose_invoice_series_correction: ProposeInvoiceSeriesCorrectionInput
   propose_job_substitution: ProposeJobSubstitutionInput
+  publish_client_request: PublishClientRequestInput
   qualification_history: QualificationHistoryInput
   qualification_review: QualificationReviewInput
   queue_mail_connection_test: QueueMailConnectionTestInput
@@ -892,6 +939,7 @@ export interface NativeRpcRequestMap {
   save_assignment_change: SaveAssignmentChangeInput
   save_attention_preferences: SaveAttentionPreferencesInput
   save_calendar_subscription: SaveCalendarSubscriptionInput
+  save_client_request_brief: SaveClientRequestBriefInput
   save_company_dispatch_class: SaveCompanyDispatchClassInput
   save_company_dispatch_settings: SaveCompanyDispatchSettingsInput
   save_contact_visibility_preferences: CatalogueSettingsEditInput
@@ -936,13 +984,17 @@ export interface NativeRpcRequestMap {
   save_training_operational_preset: SaveTrainingOperationalPresetInput
   save_training_venue: SaveTrainingVenueInput
   save_ui_preferences: SaveUiPreferencesInput
+  save_welcome_progress: SaveWelcomeProgressInput
+  save_wiki_page: SaveWikiPageInput
   save_work_task: SaveWorkTaskInput
   saved_job_views: JobsEmptyInput
   send_chat_reply: SendChatReplyInput
   send_message_with_mentions: SendMessageWithMentionsInput
   session_directory: SessionDirectoryInput
   set_account_api_access: SetAccountApiAccessInput
+  set_account_roles: SetAccountRolesInput
   set_account_roles_checked: SetAccountRolesCheckedInput
+  set_account_roles_with_organisation: SetAccountRolesWithOrganisationInput
   set_calendar_invitation: SetCalendarInvitationInput
   set_chat_personal_archive: SetChatPersonalArchiveInput
   set_chat_pin: SetChatPinInput
@@ -981,6 +1033,8 @@ export interface NativeRpcRequestMap {
   staff_lecturer_finance_report: StaffLecturerFinancePeriodInput
   start_course_quiz_pool: StartCourseQuizPoolInput
   submit_assignment_removal_appeal: SubmitAssignmentRemovalAppealInput
+  submit_company_assignment_change: SubmitCompanyAssignmentChangeInput
+  submit_company_invoice_intake: SubmitCompanyInvoiceIntakeInput
   submit_course_review: SubmitCourseReviewInput
   submit_delivery: DeliveryActionRequestInput
   submit_exception_invoice: SubmitExceptionInvoiceInput
@@ -991,6 +1045,7 @@ export interface NativeRpcRequestMap {
   support_context: AssistanceEmptyInput
   support_inbox: SupportInboxInput
   support_ticket: SupportTicketKeyInput
+  support_tickets: SupportTicketsInput
   takeover_exemption: TakeoverExemptionInput
   taxonomy_catalogue: TaxonomyCatalogueInput
   teaching_day: ReadinessEmptyInput
@@ -1018,7 +1073,12 @@ export interface NativeRpcRequestMap {
   update_support_ticket: UpdateSupportTicketInput
   void_invoice_payment: VoidInvoicePaymentInput
   void_invoice_series_repayment: VoidInvoiceSeriesRepaymentInput
+  wiki_attachments: WikiAttachmentsInput
+  wiki_course_template_choices: WikiCourseTemplateChoicesInput
+  wiki_course_templates: WikiCourseTemplatesInput
   wiki_page: WikiPageInput
+  wiki_page_history: WikiPageInput
+  wiki_pages_list: WikiPagesListInput
   withdraw_course_submission: WithdrawCourseSubmissionInput
   withdraw_invoice_series_correction: WithdrawInvoiceSeriesCorrectionInput
   work_task_detail: WorkflowTaskIdInput

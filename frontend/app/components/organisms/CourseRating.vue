@@ -1,25 +1,37 @@
 <script setup lang="ts">
+import { Star } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
+import FieldLabel from '~/components/atoms/FieldLabel.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
+import Textarea from '~/components/ui/Textarea.vue'
 import type { OwnReview, ReviewChange } from '~/lib/course-learning'
 import { courseTime } from '~/lib/course-library'
 import { featureAccent } from '~/lib/feature-accents'
-import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import Alert from '~/components/ui/Alert.vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
-import Textarea from '~/components/ui/Textarea.vue'
+
 const props = defineProps<{ course: OwnReview; disabled: boolean }>()
 defineEmits<{ change: [action: ReviewChange] }>()
 const previous = computed(() => (props.course.review?.deleted ? null : props.course.review))
 const rating = ref(previous.value ? String(previous.value.rating) : '')
+const hovered = ref(0)
 const comment = ref(previous.value?.comment ?? '')
 const withdrawing = ref(false)
+const activeStars = computed(() => hovered.value || Number(rating.value) || 0)
+
+function stepRating(delta: number) {
+  if (props.disabled) return
+  const current = Number(rating.value) || 0
+  const next = Math.min(5, Math.max(1, current ? current + delta : delta > 0 ? 1 : 5))
+  rating.value = String(next)
+}
+
 watch(
   () => [props.course.review?.id, props.course.review?.version, props.course.review?.deleted] as const,
   () => {
     const next = previous.value
     rating.value = next ? String(next.rating) : ''
+    hovered.value = 0
     comment.value = next?.comment ?? ''
     withdrawing.value = false
   },
@@ -58,30 +70,47 @@ watch(
     <form
       v-else
       class="grid min-w-0 gap-3.5"
-      @submit.prevent="$emit('change', { kind: 'save', rating: Number(rating), comment })"
+      @submit.prevent="rating && $emit('change', { kind: 'save', rating: Number(rating), comment })"
     >
       <FieldLabel label="Bewertung">
-        <div class="grid gap-2">
-          <div class="flex flex-wrap gap-1.5" role="group" aria-label="Schnellauswahl Bewertung">
+        <div class="flex flex-wrap items-center gap-3">
+          <div
+            class="inline-flex items-center gap-1"
+            role="radiogroup"
+            aria-label="Sternebewertung"
+            @mouseleave="hovered = 0"
+            @keydown.arrow-right.prevent="stepRating(1)"
+            @keydown.arrow-up.prevent="stepRating(1)"
+            @keydown.arrow-left.prevent="stepRating(-1)"
+            @keydown.arrow-down.prevent="stepRating(-1)"
+          >
             <Button
               v-for="n in 5"
               :key="n"
               type="button"
-              size="sm"
+              variant="ghost"
+              size="icon-sm"
               shape="pill"
+              role="radio"
               :disabled="disabled"
-              :variant="rating === String(n) ? 'default' : 'outline'"
-              :aria-pressed="rating === String(n)"
+              :aria-checked="Number(rating) === n"
               :aria-label="`${n} von 5 Sternen`"
+              class="transition-transform hover:scale-110"
+              @mouseenter="hovered = n"
+              @focus="hovered = n"
+              @blur="hovered = 0"
               @click="rating = String(n)"
             >
-              {{ n }}
+              <Star
+                class="size-5 transition-colors"
+                :class="n <= activeStars ? 'fill-warning text-warning' : 'text-muted-foreground/50'"
+                aria-hidden="true"
+              />
             </Button>
           </div>
-          <Select v-model="rating" :disabled="disabled" required>
-            <option value="">Bitte wählen</option>
-            <option v-for="n in 5" :key="n" :value="String(n)">{{ n }} von 5</option>
-          </Select>
+          <span class="text-xs font-medium text-muted-foreground tabular-nums">
+            {{ rating ? `${rating} / 5 Sterne` : 'Bitte wählen' }}
+          </span>
         </div>
       </FieldLabel>
       <FieldLabel label="Kommentar">

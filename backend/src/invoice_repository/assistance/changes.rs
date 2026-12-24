@@ -40,6 +40,9 @@ pub(crate) struct Update {
     p_action: String,
     p_ticket_id: String,
     p_expected_version: i32,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    pub p_admin_override: bool,
 }
 
 fn keys(v: &Value, allowed: &[&str]) -> Result<()> {
@@ -216,6 +219,14 @@ async fn notify(
     dao::notify(db, key, requester, target, &at).await?;
     Ok(())
 }
+async fn is_admin_or_owner(db: &mut PgConnection) -> Result<bool> {
+    let roles: Vec<String> = crate::invoice_repository::projection_dao::reader_roles()
+        .scalar_all(&mut *db)
+        .await?;
+    Ok(roles
+        .iter()
+        .any(|r| matches!(r.as_str(), "admin" | "owner")))
+}
 async fn transition(
     db: &mut PgConnection,
     key: &str,
@@ -223,6 +234,7 @@ async fn transition(
     to: &str,
     reopen: bool,
     expired: bool,
+    admin_override: bool,
 ) -> Result<()> {
     let change = if reopen {
         if expired || !matches!(from, "resolved" | "closed") {
@@ -237,7 +249,13 @@ async fn transition(
             ("in_progress" | "waiting_for_user", "resolved") => {
                 Change::Resolve(crate::invoice_repository::period::write_time())
             }
+            ("open", "resolved") if admin_override => {
+                Change::Resolve(crate::invoice_repository::period::write_time())
+            }
             ("resolved", "closed") => {
+                Change::Close(crate::invoice_repository::period::write_time())
+            }
+            ("open" | "in_progress", "closed") if admin_override => {
                 Change::Close(crate::invoice_repository::period::write_time())
             }
             _ => return Err(BAD),
@@ -257,6 +275,15 @@ fn delete_reason(v: &Value) -> Result<&str> {
 
 pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
     let manager = lock(db).await?.0;
+    let admin_override = if p.p_admin_override {
+        if manager && is_admin_or_owner(db).await? {
+            true
+        } else {
+            return Err(DENIED);
+        }
+    } else {
+        false
+    };
     let key = id(&p.p_ticket_id)?;
     let token = id(&p.p_request_id)?;
     let action = p.p_action.as_str();
@@ -280,9 +307,12 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
     if action == "delete" && !manager {
         return Err(DENIED);
     }
-    let signature =
+    let signature = if admin_override {
+        json!({"ticket":key,"action":action,"payload":v,"version":p.p_expected_version,"admin_override":true})
+    } else {
         json!({"ticket":key,"action":action,"payload":v,"version":p.p_expected_version})
-            .to_string();
+    }
+    .to_string();
     local_context!(&mut *db, "support_ticket" => &key).await?;
     crate::invoice_repository::row_dao::assist_tickets(&key)
         .optional(&mut *db)
@@ -353,7 +383,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
                     .map(stamp)
                     .transpose()?
                     .is_some_and(|t| t <= cutoff);
-            transition(db, &key, status, next, reopen, expired).await?;
+            transition(db, &key, status, next, reopen, expired, admin_override).await?;
             previous = Some(status);
             target = Some(next);
         }
@@ -461,5 +491,22 @@ mod tests {
                 .contains(r#"DELETE FROM "private"."assist_delete_ticket""#)
         );
         assert!(ticket_sql.0.contains(r#""version" = $2"#));
+    }
+
+    #[test]
+    fn update_admin_override_defaults_false_and_accepts_true() {
+        let base = json!({
+            "p_request_id": "00000000-0000-0000-0000-000000000001",
+            "p_payload": { "status": "closed", "reason": "Close directly" },
+            "p_action": "status",
+            "p_ticket_id": "00000000-0000-0000-0000-000000000002",
+            "p_expected_version": 1
+        });
+        let default_input: Update = serde_json::from_value(base.clone()).unwrap();
+        assert!(!default_input.p_admin_override);
+        let mut with_override = base;
+        with_override["p_admin_override"] = json!(true);
+        let override_input: Update = serde_json::from_value(with_override).unwrap();
+        assert!(override_input.p_admin_override);
     }
 }

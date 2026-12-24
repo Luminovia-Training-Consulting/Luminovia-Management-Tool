@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import EmptyHint from '~/components/atoms/EmptyHint.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import EmptyState from '~/components/ui/EmptyState.vue'
 import type { LtiTool } from '~/lib/lti'
 
 defineProps<{
@@ -46,5 +46,5 @@ const emit = defineEmits<{
       </li>
     </ul>
   </Card>
-  <EmptyHint v-else message="Für diesen Kurs sind keine Lernwerkzeuge verfügbar." />
+  <EmptyState v-else message="Für diesen Kurs sind keine Lernwerkzeuge verfügbar." />
 </template>

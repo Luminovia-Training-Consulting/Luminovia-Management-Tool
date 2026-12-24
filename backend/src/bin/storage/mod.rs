@@ -46,6 +46,6 @@ pub(crate) fn options(
         .username(user)
         .database(db)
         .password(password)
-        .statement_cache_capacity(512);
+        .statement_cache_capacity(1024);
     Ok(options)
 }

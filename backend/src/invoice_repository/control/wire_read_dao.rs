@@ -1,8 +1,7 @@
 //! Scoped control-center projections in the caller's transaction.
 use super::ReadError;
 use crate::invoice_repository::builder::{statement, text};
-use crate::invoice_repository::period::visit_limited;
-use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
+use sea_query::{Asterisk, Expr, ExprTrait, Func, Order, Query, SelectStatement};
 use sqlx::{PgConnection, postgres::PgRow};
 
 fn timestamp(value: &str) -> Expr {
@@ -28,16 +27,14 @@ pub(super) async fn missing_material(
     db: &mut PgConnection,
     start: &str,
     end: &str,
-    visit: impl FnMut(PgRow) -> Result<(), ReadError>,
-) -> Result<(), ReadError> {
+) -> Result<Vec<PgRow>, ReadError> {
     let mut q = window("control_material", "starts_at", start, end);
     q.distinct()
         .expr(text("id"))
         .column("title")
         .order_by_expr(text("id"), Order::Asc)
-        .limit(super::LIMIT as u64);
-    let (sql, args) = statement(&q);
-    visit_limited(db, sqlx::query_with(sql, args), visit).await
+        .limit(super::DISPLAY as u64);
+    rows(db, &q).await
 }
 
 pub(super) async fn cancellations(
@@ -169,32 +166,46 @@ fn course_query(start: &str, end: &str) -> sea_query::WithQuery {
     let slice = |view: &'static str| {
         Query::select()
             .expr(text("run_id"))
+            .expr(Func::count(Expr::col(Asterisk)).cast_as("bigint"))
             .from(("private", view))
             .and_where(
                 Expr::col("run_id")
                     .in_subquery(Query::select().column("course_run_id").from("slots").take()),
             )
-            .limit(super::LIMIT as u64)
+            .group_by_col("run_id")
+            .order_by_expr(text("run_id"), Order::Asc)
+            .limit(super::DISPLAY as u64)
             .take()
     };
-    let null = |ty: &'static str| Expr::Keyword(Keyword::Null).cast_as(ty);
+    let null_bigint = || Expr::Keyword(Keyword::Null).cast_as("bigint");
+    let flag_sum = |col: &'static str| {
+        Expr::from(Func::coalesce([
+            Expr::from(Func::sum(Expr::case(Expr::col(col), 1_i64).finally(0_i64))),
+            Expr::val(0_i64),
+        ]))
+        .cast_as("bigint")
+    };
     let mut prep = slice("control_preparation");
-    prep.columns(["done", "client_visible"])
-        .expr_as(null("bigint"), "rating");
+    prep.expr(flag_sum("done"))
+        .expr(flag_sum("client_visible"))
+        .expr(null_bigint());
     let mut feedback = slice("control_feedback");
-    feedback
-        .expr(null("boolean"))
-        .expr(null("boolean"))
-        .expr(Expr::col("rating").cast_as("bigint"));
-    // Both branches need their own row bound.
+    feedback.expr(null_bigint()).expr(null_bigint()).expr(
+        Expr::from(Func::coalesce([
+            Expr::from(Func::sum(Expr::col("rating").cast_as("bigint"))),
+            Expr::val(0_i64),
+        ]))
+        .cast_as("bigint"),
+    );
+    // Both branches aggregate and apply their own LIMIT 200.
     let mut rows = Query::select()
-        .column(sea_query::Asterisk)
+        .column(Asterisk)
         .from_subquery(prep, "preparation")
         .take();
     rows.union(
         UnionType::All,
         Query::select()
-            .column(sea_query::Asterisk)
+            .column(Asterisk)
             .from_subquery(feedback, "feedback")
             .take(),
     );
@@ -202,18 +213,19 @@ fn course_query(start: &str, end: &str) -> sea_query::WithQuery {
     result.cte(slots).query(rows);
     result
 }
-pub(super) fn courses<'a>(
-    db: &'a mut PgConnection,
+pub(super) async fn courses(
+    db: &mut PgConnection,
     start: &str,
     end: &str,
-) -> std::pin::Pin<Box<dyn futures_core::Stream<Item = sqlx::Result<PgRow>> + Send + 'a>> {
+) -> Result<Vec<PgRow>, ReadError> {
     let (s, a) = statement(&course_query(start, end));
-    sqlx::query_with(s, a).fetch(db)
+    Ok(sqlx::query_with(s, a).fetch_all(db).await?)
 }
 #[test]
 fn queues_are_bounded_by_source() {
     assert_eq!(job_signature(), statement(&job_query("first", "last")).0.0);
     let sql = statement(&course_query("first", "last")).0.0;
     assert_eq!(sql.matches("LIMIT").count(), 2);
+    assert!(sql.contains("GROUP BY"));
     assert!(sql.contains("UNION ALL") && sql.contains("MATERIALIZED"));
 }

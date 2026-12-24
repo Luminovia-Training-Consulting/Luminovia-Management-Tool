@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Copy, Pencil, Trash2 } from 'lucide-vue-next'
-import { courseTitle, type CourseDetail } from '~/lib/course-library'
+import { CalendarDays, Copy, Layers, MoreHorizontal, Pencil, Trash2 } from 'lucide-vue-next'
+import type { CourseDetail } from '~/lib/course-library'
 import type { RunPlan } from '~/lib/template-removal'
 import TemplateReview from '~/components/organisms/TemplateReview.vue'
 import Button from '~/components/ui/Button.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 
 const props = defineProps<{
   course?: CourseDetail
@@ -27,15 +28,17 @@ const props = defineProps<{
 const acknowledged = defineModel<boolean>('acknowledged', { required: true })
 const confirmation = defineModel<string>('confirmation', { required: true })
 
-defineEmits<{
+const emit = defineEmits<{
   edit: [run: CourseDetail]
   adminEdit: [run: CourseDetail]
   duplicate: [run: CourseDetail]
+  openTemplates: [run: CourseDetail]
   cancel: []
   confirm: []
   review: []
 }>()
 
+const busyOrPending = computed(() => props.saving || props.hasAttempt || props.hasPendingSelected)
 const showDeleteButton = computed(
   () => !props.reviewing && Boolean(props.course) && (props.allowed || Boolean(props.canRemove)),
 )
@@ -47,6 +50,77 @@ const deleteDisabledReason = computed(() => {
   if (props.deleteLoading) return 'Löschberechtigung wird geprüft …'
   return 'Löschen ist derzeit nicht verfügbar.'
 })
+
+const canEditRun = computed(() =>
+  Boolean(!props.reviewing && props.canPlan && props.course?.template_id && !props.course.jobs.length),
+)
+const canEditLinkedDates = computed(() =>
+  Boolean(
+    !props.reviewing &&
+    !canEditRun.value &&
+    props.manageOrders &&
+    props.course &&
+    !props.course.archived_at &&
+    props.course.jobs.length === 1 &&
+    props.course.jobs[0]?.status !== 'archived',
+  ),
+)
+
+const secondaryMenuItems = computed<MenuActionItem[]>(() => {
+  const course = props.course
+  if (!course || props.reviewing) return []
+  const items: MenuActionItem[] = []
+  if (canEditRun.value) {
+    items.push({
+      key: 'edit',
+      label: 'Durchführung bearbeiten',
+      icon: CalendarDays,
+      disabled: busyOrPending.value,
+    })
+  } else if (canEditLinkedDates.value) {
+    items.push({
+      key: 'edit',
+      label: 'Kurstermine ändern',
+      icon: CalendarDays,
+      disabled: busyOrPending.value,
+    })
+  }
+  if (props.canPlan) {
+    items.push({
+      key: 'duplicate',
+      label: props.duplicating ? 'Wird dupliziert …' : 'Duplizieren',
+      icon: Copy,
+      disabled: busyOrPending.value || Boolean(props.duplicating),
+    })
+    if (course.template_id) {
+      items.push({
+        key: 'templates',
+        label: 'Kursvorlagen verwalten',
+        icon: Layers,
+      })
+    }
+  }
+  if (showDeleteButton.value) {
+    items.push({
+      key: 'delete',
+      label: props.deleteLoading && !props.allowed ? 'Löschen wird geprüft …' : 'Durchführung löschen',
+      icon: Trash2,
+      destructive: true,
+      disabled: !props.allowed,
+      separatorBefore: items.length > 0,
+    })
+  }
+  return items
+})
+
+function onMenuAction(key: string) {
+  const course = props.course
+  if (!course) return
+  if (key === 'edit') emit('edit', course)
+  else if (key === 'duplicate') emit('duplicate', course)
+  else if (key === 'templates') emit('openTemplates', course)
+  else if (key === 'delete') emit('review')
+}
 </script>
 
 <template>
@@ -62,71 +136,43 @@ const deleteDisabledReason = computed(() => {
       :busy="checking"
       :plan="plan"
       :failure="previewError"
-      @cancel="$emit('cancel')"
-      @confirm="$emit('confirm')"
-      @retry="$emit('review')"
+      @cancel="emit('cancel')"
+      @confirm="emit('confirm')"
+      @retry="emit('review')"
     />
-    <Button
-      v-if="!reviewing && canPlan && course"
-      variant="brand"
-      size="sm"
-      shape="pill"
-      :disabled="saving || hasAttempt || hasPendingSelected"
-      @click="$emit('adminEdit', course)"
-    >
-      <Pencil class="size-4" aria-hidden="true" />
-      Kurs &amp; Auftrag bearbeiten
-    </Button>
-    <Button
-      v-if="!reviewing && canPlan && course?.template_id && !course.jobs.length"
-      :disabled="saving || hasAttempt || hasPendingSelected"
-      variant="outline"
-      @click="$emit('edit', course)"
-      >Durchführung bearbeiten</Button
-    >
-    <Button
-      v-else-if="
-        !reviewing &&
-        manageOrders &&
-        course &&
-        !course.archived_at &&
-        course.jobs.length === 1 &&
-        course.jobs[0]?.status !== 'archived'
-      "
-      variant="outline"
-      :disabled="saving || hasAttempt || hasPendingSelected"
-      @click="$emit('edit', course)"
-      >Kurstermine ändern</Button
-    >
-    <p v-else-if="!reviewing && canPlan && course?.jobs.length" class="text-sm text-muted-foreground">
-      Änderungen an verknüpften Durchführungen erfordern eine Prüfung der Aufträge.
-    </p>
-    <Button
-      v-if="!reviewing && canPlan && course"
-      variant="outline"
-      :disabled="saving || duplicating || hasAttempt || hasPendingSelected"
-      @click="$emit('duplicate', course)"
-    >
-      <Copy class="size-4" aria-hidden="true" />
-      {{ duplicating ? 'Wird dupliziert …' : 'Duplizieren' }}
-    </Button>
-    <Button v-if="!reviewing && canPlan && course?.template_id" variant="outline" as-child>
-      <NuxtLink :to="{ path: '/templates', query: { search: courseTitle(course) } }">
-        Kursvorlagen verwalten
-      </NuxtLink>
-    </Button>
-    <template v-if="showDeleteButton">
+    <template v-else>
       <Button
-        variant="outline"
-        class="border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
-        :disabled="!allowed"
-        :title="deleteDisabledReason || undefined"
-        @click="$emit('review')"
+        v-if="canPlan && course"
+        variant="brand"
+        size="sm"
+        shape="pill"
+        :disabled="busyOrPending"
+        @click="emit('adminEdit', course)"
       >
-        <Trash2 class="size-4" aria-hidden="true" />
-        {{ deleteLoading && !allowed ? 'Löschen wird geprüft …' : 'Durchführung löschen' }}
+        <Pencil class="size-4" aria-hidden="true" />
+        Kurs &amp; Auftrag bearbeiten
       </Button>
-      <span v-if="!allowed && deleteDisabledReason" class="text-xs text-muted-foreground">
+      <DropdownMenu
+        v-if="secondaryMenuItems.length"
+        :items="secondaryMenuItems"
+        align="start"
+        label="Weitere Aktionen"
+        @select="onMenuAction"
+      >
+        <template #trigger>
+          <Button type="button" variant="outline" size="sm" shape="pill" :disabled="saving">
+            <MoreHorizontal class="size-4" aria-hidden="true" />
+            Aktionen
+          </Button>
+        </template>
+      </DropdownMenu>
+      <p
+        v-if="!canEditRun && !canEditLinkedDates && canPlan && course?.jobs.length"
+        class="text-xs text-muted-foreground"
+      >
+        Änderungen an verknüpften Durchführungen erfordern eine Prüfung der Aufträge.
+      </p>
+      <span v-if="showDeleteButton && !allowed && deleteDisabledReason" class="text-xs text-muted-foreground">
         {{ deleteDisabledReason }}
       </span>
     </template>

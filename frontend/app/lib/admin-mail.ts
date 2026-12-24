@@ -1,7 +1,8 @@
 import type { JsonValue, SaveMailConfigurationInput } from '../../shared/generated/rust'
 import { z } from 'zod'
 import { requireAdminRoute, type AdminContext } from './admin'
-import { scopedRpc } from './scoped-rpc'
+import { withReadRetry } from './read-retry'
+import { scopedReadRpc, scopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 const at = z.iso.datetime({ offset: true })
 const status = z.enum(['pending', 'running', 'succeeded', 'failed'])
@@ -39,20 +40,24 @@ export function availableProtocols(ctx: AdminContext): Protocol[] {
 }
 export async function mailConfig(ctx: AdminContext) {
   requireAdminRoute(ctx, '/admin/mail')
-  return configuration.parse(await scopedRpc(ctx, 'get_mail_configuration'))
+  return configuration.parse(await scopedReadRpc(ctx, 'get_mail_configuration'))
 }
 async function invoke(ctx: AdminContext, endpoint: string, body?: Record<string, unknown>) {
   requireAdminRoute(ctx, '/admin/mail')
   await assertCurrent(ctx.client, ctx.session)
   ctx.signal.throwIfAborted()
-  const { data, error } = await ctx.client.functions.invoke(endpoint, {
-    method: body ? 'POST' : 'GET',
-    signal: ctx.signal,
-    headers: { Authorization: 'Bearer ' + ctx.session.access_token },
-    ...(body && { body }),
-  })
-  ctx.signal.throwIfAborted()
-  if (error) throw error
+  const call = async () => {
+    const { data, error } = await ctx.client.functions.invoke(endpoint, {
+      method: body ? 'POST' : 'GET',
+      signal: ctx.signal,
+      headers: { Authorization: 'Bearer ' + ctx.session.access_token },
+      ...(body && { body }),
+    })
+    ctx.signal.throwIfAborted()
+    if (error) throw error
+    return data
+  }
+  const data = body ? await call() : await withReadRetry(call, { signal: ctx.signal })
   await assertCurrent(ctx.client, ctx.session)
   return data
 }
@@ -71,7 +76,7 @@ export async function failures(ctx: AdminContext) {
   return z
     .array(failure)
     .max(80)
-    .parse(await scopedRpc(ctx, 'mail_delivery_failures'))
+    .parse(await scopedReadRpc(ctx, 'mail_delivery_failures'))
 }
 export function mayRetry(ctx: AdminContext, row: Delivery) {
   if (ctx.academy) return ctx.academy.writable && row.status === 'failed' && row.retry_allowed
@@ -83,9 +88,15 @@ export function mayRetry(ctx: AdminContext, row: Delivery) {
       (ctx.permissions.includes('users.manage') && ctx.permissions.includes('users.roles.manage')))
   )
 }
-export async function retryDelivery(ctx: AdminContext, row: Delivery, request: string) {
+export async function retryDelivery(
+  ctx: AdminContext,
+  row: Delivery,
+  request: string,
+  preloadedFailures?: readonly Delivery[],
+) {
   if (!mayRetry(ctx, row)) throw new Error('denied')
-  const fresh = (await failures(ctx)).find((item) => item.id === row.id && item.kind === row.kind)
+  const snapshot = preloadedFailures ?? (await failures(ctx))
+  const fresh = snapshot.find((item) => item.id === row.id && item.kind === row.kind)
   if (
     !fresh ||
     !mayRetry(ctx, fresh) ||

@@ -79,5 +79,7 @@ describe('Finanzübersicht', () => {
     expect(money('1.2', 'CHF')).toContain('1,20')
     expect(invoiceDate('2026-12-01')).toBe('01.12.2026')
     expect(financeError({ code: '42501' })).toBe('denied')
+    expect(financeError({ code: 'PGRST301' })).toBe('denied')
+    expect(financeError({ code: 'PT401' })).toBe('denied')
   })
 })

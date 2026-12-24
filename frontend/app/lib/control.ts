@@ -74,7 +74,11 @@ export function queueGroups(report: ControlCenter, permissions: readonly string[
     },
     {
       title: 'Überfällige Aufgaben',
-      items: report.overdue_tasks.map((i) => ({ title: i.title, detail: date(i.due_at), to: '' })),
+      items: report.overdue_tasks.map((i) => ({
+        title: i.title,
+        detail: date(i.due_at),
+        to: '/workbench?task=' + i.id,
+      })),
     },
     {
       title: 'Auslaufende Verträge',

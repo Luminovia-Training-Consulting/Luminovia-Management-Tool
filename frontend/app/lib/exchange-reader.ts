@@ -1,4 +1,4 @@
-import type { ReadResult, WorkerReadPayload } from './exchange-inspect'
+import type { RawArchiveWorkerMessage, ReadResult, WorkerReadPayload } from './exchange-inspect'
 
 export const archiveWorkerTimeoutMs = 45_000
 
@@ -32,10 +32,15 @@ export async function inspectInBrowser(
         reject(new Error('archive_worker_timeout'))
       }, timeoutMs)
       signal.addEventListener('abort', cancel, { once: true })
-      worker.onmessage = (event: MessageEvent<WorkerReadPayload | ReadResult>) => {
+      worker.onmessage = (event: MessageEvent<RawArchiveWorkerMessage | WorkerReadPayload | ReadResult>) => {
         cleanup()
         const data = event.data
-        if ('result' in data) {
+        if ('kind' in data) {
+          import('./exchange-inspect').then(
+            ({ inspectRawArchiveMessage }) => inspectRawArchiveMessage(data, signal).then(resolve, reject),
+            reject,
+          )
+        } else if ('result' in data) {
           import('./exchange-inspect').then(({ hydrateWorkerReadPayload }) => {
             resolve(hydrateWorkerReadPayload(data))
           }, reject)

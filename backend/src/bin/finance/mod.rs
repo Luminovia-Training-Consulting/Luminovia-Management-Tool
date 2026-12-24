@@ -335,7 +335,8 @@ pub(super) async fn configured_routes(
         let options = crate::storage::options(
             [socket, db, Some(login), Some(secret)],
             "Invalid xAPI identity configuration",
-        )?;
+        )?
+        .statement_cache_capacity(128);
         repository = repository
             .with_xapi_key(options)
             .await
@@ -346,7 +347,8 @@ pub(super) async fn configured_routes(
         let options = crate::storage::options(
             [socket, db, Some(login), Some(secret)],
             "Invalid dependency review configuration",
-        )?;
+        )?
+        .statement_cache_capacity(128);
         repository = repository
             .with_deletion(options)
             .await
@@ -357,7 +359,8 @@ pub(super) async fn configured_routes(
         let options = crate::storage::options(
             [socket, db, Some(login), Some(secret)],
             "Invalid content key configuration",
-        )?;
+        )?
+        .statement_cache_capacity(128);
         repository = repository
             .with_chat_keys(options)
             .await

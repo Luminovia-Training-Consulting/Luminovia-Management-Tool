@@ -4,7 +4,13 @@ import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 const props = defineProps<{ label: string; day: string; monthly?: boolean }>()
 const shared = defineModel<boolean>('shared', { required: true })
-const emit = defineEmits<{ move: [number]; jump: [day: string]; create: []; toggle: [] }>()
+const emit = defineEmits<{
+  move: [number]
+  jump: [day: string]
+  create: []
+  toggle: []
+  prefetch: [number]
+}>()
 function show(month: boolean) {
   if (month !== !!props.monthly) emit('toggle')
 }
@@ -17,6 +23,8 @@ function show(month: boolean) {
         size="icon"
         class="size-10 rounded-xl bg-card"
         :aria-label="monthly ? 'Vorheriger Monat' : 'Vorherige Woche'"
+        @pointerenter="emit('prefetch', -1)"
+        @focus="emit('prefetch', -1)"
         @click="$emit('move', -1)"
         ><ChevronLeft /></Button
       ><Button variant="outline" class="h-10 rounded-xl bg-card px-4" @click="$emit('move', 0)">Heute</Button
@@ -25,6 +33,8 @@ function show(month: boolean) {
         size="icon"
         class="size-10 rounded-xl bg-card"
         :aria-label="monthly ? 'Nächster Monat' : 'Nächste Woche'"
+        @pointerenter="emit('prefetch', 1)"
+        @focus="emit('prefetch', 1)"
         @click="$emit('move', 1)"
         ><ChevronRight
       /></Button>

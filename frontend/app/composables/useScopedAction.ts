@@ -5,6 +5,7 @@ import type { ScopedRpc, RequestContext } from '~/lib/scoped-rpc'
 import { createScopedSessionRpc } from '~/lib/order-request'
 import { accessDenied } from '~/lib/scoped-rpc'
 import { invalidateDomainCache } from '~/lib/query-cache'
+import { withReadRetry } from '~/lib/read-retry'
 import { retries } from '~/lib/request-key'
 export function useScopedAction<T>(
   scope: () => string | undefined,
@@ -18,31 +19,53 @@ export function useScopedAction<T>(
     state = ref<'denied' | 'unavailable' | 'loading'>('loading')
   const data = shallowRef<T>()
   let request: ScopedRpc | undefined,
-    key = retries()
+    key = retries(),
+    previousTarget: string | undefined,
+    previousUserId = ''
   watch(
     [scope, authenticated, () => session.value?.user.id, () => JSON.stringify(permissions.value), retry],
-    async ([target], _, cleanup) => {
+    async ([target, , userId], _, cleanup) => {
       const actor = session.value
+      const sameEntry =
+        Boolean(target) &&
+        Boolean(userId) &&
+        target === previousTarget &&
+        userId === previousUserId &&
+        data.value !== undefined
+      previousTarget = target
+      previousUserId = userId ?? ''
       busy.value = false
       error.value = ''
       state.value = 'loading'
-      data.value = undefined
+      if (!sameEntry) data.value = undefined
       request = undefined
       key = retries()
       if (!target) return
       if (!actor || !authenticated.value || !client) {
+        data.value = undefined
         state.value = 'denied'
         return
       }
       const controller = new AbortController()
       const { signal } = controller
       cleanup(() => controller.abort())
-      request = createScopedSessionRpc(client, actor, signal)
+      const scoped = createScopedSessionRpc(client, actor, signal)
+      request = scoped
       try {
-        const value = await load(request, { client, session: actor, signal, permissions: permissions.value })
+        const value = await withReadRetry(
+          () => load(scoped, { client, session: actor, signal, permissions: permissions.value }),
+          { signal },
+        )
         if (!signal.aborted) data.value = value
       } catch (reason) {
-        if (!signal.aborted) state.value = accessDenied(reason) ? 'denied' : 'unavailable'
+        if (!signal.aborted) {
+          if (accessDenied(reason)) {
+            data.value = undefined
+            state.value = 'denied'
+          } else if (data.value === undefined) {
+            state.value = 'unavailable'
+          }
+        }
       }
     },
     { immediate: true, flush: 'sync' },

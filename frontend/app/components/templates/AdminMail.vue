@@ -8,6 +8,7 @@ import { adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
+import { invalidateQueryCacheForUser, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import {
   failures,
@@ -32,12 +33,22 @@ import Select from '~/components/ui/Select.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import ConfirmDialog from '~/components/molecules/ConfirmDialog.vue'
 
 const AdminMailEdit = defineAsyncComponent(() => import('~/components/templates/AdminMailEdit.vue'))
 
 const props = defineProps<{ ctx: AdminContext }>()
 const protocols = availableProtocols(props.ctx)
 const readOnly = props.ctx.academy?.writable === false
+const mailCacheLogicalKey = props.ctx.academy
+  ? `admin-mail:academy:${props.ctx.academy.installationId}`
+  : `admin-mail:internal:${props.ctx.permissions.join(',')}`
+const MAIL_CACHE_TTL_MS = 20_000
+type MailSnapshot = {
+  config: MailConfig
+  runtime: MailRuntime | undefined
+  failed: Delivery[] | undefined
+}
 const route = useRoute()
 const router = useRouter()
 const config = shallowRef<MailConfig>()
@@ -174,8 +185,34 @@ function exportFailuresJson() {
   )
 }
 
-async function load(options?: { keepFeedback?: boolean }) {
-  busy.value = true
+function applySnapshot(snapshot: MailSnapshot) {
+  config.value = snapshot.config
+  runtime.value = snapshot.runtime
+  failed.value = snapshot.failed
+}
+
+function mailEntryKey() {
+  return scopedCacheKey(props.ctx.session.user.id, mailCacheLogicalKey)
+}
+
+async function fetchMailSnapshot(signal: AbortSignal): Promise<MailSnapshot> {
+  const scoped = { ...props.ctx, signal }
+  const [configResult, runtimeResult, failuresResult] = await Promise.allSettled([
+    mailConfig(scoped),
+    mailRuntime(scoped),
+    failures(scoped),
+  ])
+  if (configResult.status === 'rejected') throw configResult.reason
+  return {
+    config: configResult.value,
+    runtime: runtimeResult.status === 'fulfilled' ? runtimeResult.value : undefined,
+    failed: failuresResult.status === 'fulfilled' ? failuresResult.value : undefined,
+  }
+}
+
+async function load(options?: { keepFeedback?: boolean; force?: boolean }) {
+  const force = options?.force ?? false
+  const entryKey = mailEntryKey()
   editing.value = false
   error.value = undefined
   retry.value = undefined
@@ -184,17 +221,29 @@ async function load(options?: { keepFeedback?: boolean }) {
   if (!options?.keepFeedback) {
     queueFeedback.value = undefined
   }
-  config.value = runtime.value = failed.value = undefined
   clearSelection()
+  if (force) {
+    invalidateQueryCacheForUser(props.ctx.session.user.id, mailCacheLogicalKey)
+  } else {
+    const cached = peekCached<MailSnapshot>(entryKey)
+    if (cached) applySnapshot(cached)
+  }
+  busy.value = true
   try {
-    const result = await mailConfig(props.ctx)
-    const [a, b] = await Promise.allSettled([mailRuntime(props.ctx), failures(props.ctx)])
+    const snapshot = await swrRead(
+      entryKey,
+      MAIL_CACHE_TTL_MS,
+      (sharedSignal) => fetchMailSnapshot(sharedSignal),
+      (fresh) => {
+        if (props.ctx.signal.aborted) return
+        applySnapshot(fresh)
+      },
+      props.ctx.signal,
+    )
     if (props.ctx.signal.aborted) return
-    config.value = result
-    if (a.status === 'fulfilled') runtime.value = a.value
-    if (b.status === 'fulfilled') failed.value = b.value
+    applySnapshot(snapshot)
   } catch (cause) {
-    if (!props.ctx.signal.aborted) error.value = adminFailure(cause)
+    if (!props.ctx.signal.aborted && !config.value) error.value = adminFailure(cause)
   } finally {
     busy.value = false
   }
@@ -205,7 +254,7 @@ async function onSaved() {
   editing.value = false
   message.value = 'E-Mail-Einstellungen gespeichert.'
   messageTone.value = 'success'
-  await load({ keepFeedback: true })
+  await load({ keepFeedback: true, force: true })
 }
 
 async function queueConnectionTest(target: Protocol) {
@@ -234,6 +283,7 @@ async function queueConnectionTest(target: Protocol) {
         ? `${target.toUpperCase()}-Verbindungstest eingereiht (Ticket ${ticket.data}). Der Status wird unter „Letzter Test“ aktualisiert.`
         : `${target.toUpperCase()}-Verbindungstest wurde eingereiht. Der Status wird unter „Letzter Test“ aktualisiert.`,
     }
+    invalidateQueryCacheForUser(props.ctx.session.user.id, mailCacheLogicalKey)
     try {
       const updated = await mailConfig(props.ctx)
       if (!props.ctx.signal.aborted) config.value = updated
@@ -286,7 +336,7 @@ async function confirm() {
     message.value = 'Nicht bestätigt. Prüfe den aktuellen Zustellstatus vor einem weiteren Versuch.'
     messageTone.value = 'destructive'
   }
-  if (!props.ctx.signal.aborted) await load({ keepFeedback: true })
+  if (!props.ctx.signal.aborted) await load({ keepFeedback: true, force: true })
 }
 
 async function runBulkRetry() {
@@ -298,13 +348,15 @@ async function runBulkRetry() {
   let ok = 0
   let errCount = 0
   try {
+    const freshFailures = await failures(props.ctx)
+    if (props.ctx.signal.aborted) return
     for (const row of targets) {
       if (props.ctx.signal.aborted) return
       const signature = [row.kind, row.id, row.failed_at, row.recipient].join('|')
       const key = keys.get(signature) ?? crypto.randomUUID()
       keys.set(signature, key)
       try {
-        await retryDelivery(props.ctx, row, key)
+        await retryDelivery(props.ctx, row, key, freshFailures)
         ok++
       } catch {
         errCount++
@@ -320,7 +372,12 @@ async function runBulkRetry() {
       message.value = `${ok} Zustellung(en) erneut angefordert.`
       messageTone.value = 'success'
     }
-    await load({ keepFeedback: true })
+    await load({ keepFeedback: true, force: true })
+  } catch {
+    if (!props.ctx.signal.aborted) {
+      message.value = 'Aktueller Zustellstatus konnte nicht geladen werden. Bitte später erneut versuchen.'
+      messageTone.value = 'destructive'
+    }
   } finally {
     if (!props.ctx.signal.aborted) bulkBusy.value = false
   }
@@ -337,11 +394,16 @@ function cancel() {
     <PageHeader
       :level="2"
       accent="peach"
+      compact
       title="E-Mail und Zustellung"
       description="Versandserver prüfen, Einstellungen anpassen und Zustellprobleme einsehen."
     >
       <template v-if="config && !error" #actions>
-        <Button variant="tinted" shape="pill" :disabled="busy || bulkBusy || !!queueBusy" @click="load()"
+        <Button
+          variant="tinted"
+          shape="pill"
+          :disabled="busy || bulkBusy || !!queueBusy"
+          @click="load({ force: true })"
           >Aktualisieren</Button
         >
         <Button
@@ -356,8 +418,8 @@ function cancel() {
     </PageHeader>
     <Alert v-if="message" :tone="messageTone">{{ message }}</Alert>
     <Alert v-if="queueFeedback" :tone="queueFeedback.tone">{{ queueFeedback.text }}</Alert>
-    <AsyncState v-if="error" :state="error" @retry="load()" />
-    <AsyncState v-else-if="!config" state="loading" />
+    <AsyncState v-if="error" :state="error" @retry="load({ force: true })" />
+    <AsyncState v-else-if="!config" state="loading" variant="cards" :count="2" />
     <template v-else>
       <Card v-if="runtime" accent="blue" surface="tinted" class="rounded-2xl p-4 text-sm">
         Relay {{ runtime.relay_configured ? 'konfiguriert' : 'nicht konfiguriert' }} · Einladungen
@@ -425,28 +487,6 @@ function cancel() {
           </div>
         </Card>
       </div>
-      <Card
-        v-if="protocol || retry"
-        accent="peach"
-        surface="tinted"
-        class="grid min-w-0 gap-3 rounded-2xl p-4 text-sm wrap-anywhere"
-      >
-        <p>
-          {{
-            protocol
-              ? sendToSelf
-                ? 'Test-E-Mail an dein Konto senden?'
-                : protocol.toUpperCase() + '-Verbindung prüfen?'
-              : 'Zustellung erneut anfordern für ' + (retry?.recipient || 'Kursbenachrichtigung') + '?'
-          }}
-        </p>
-        <div class="flex flex-wrap gap-2">
-          <Button shape="pill" :disabled="busy || bulkBusy" @click="confirm">Bestätigen</Button
-          ><Button variant="outline" shape="pill" :disabled="busy || bulkBusy" @click="cancel"
-            >Abbrechen</Button
-          >
-        </div>
-      </Card>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="font-display text-lg font-semibold tracking-tight">Zustellprobleme</h3>
@@ -546,7 +586,7 @@ function cancel() {
           {{ bulkBusy ? 'Wird erneut gesendet …' : `Auswahl erneut senden (${selectedRetryable.length})` }}
         </Button>
       </div>
-      <AsyncState v-if="!failed" state="unavailable" @retry="load()" />
+      <AsyncState v-if="!failed" state="unavailable" @retry="load({ force: true })" />
       <template v-else>
         <p v-if="!visibleFailures.length" class="text-sm text-muted-foreground">
           Keine Zustellprobleme gemeldet.
@@ -587,6 +627,26 @@ function cancel() {
         </Card>
       </template>
     </template>
+    <ConfirmDialog
+      :open="Boolean(protocol || retry)"
+      :title="
+        protocol
+          ? sendToSelf
+            ? 'Test-E-Mail senden?'
+            : protocol.toUpperCase() + '-Verbindung prüfen?'
+          : 'Zustellung erneut anfordern?'
+      "
+      :description="
+        protocol
+          ? sendToSelf
+            ? 'Test-E-Mail an dein Konto senden?'
+            : 'Sofortigen Verbindungstest für ' + protocol.toUpperCase() + ' ausführen?'
+          : 'Zustellung erneut anfordern für ' + (retry?.recipient || 'Kursbenachrichtigung') + '?'
+      "
+      :busy="busy || bulkBusy"
+      @update:open="!$event && cancel()"
+      @confirm="confirm"
+    />
     <Dialog
       v-if="editing && config"
       :open="editing"

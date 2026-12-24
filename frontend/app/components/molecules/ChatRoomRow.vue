@@ -13,10 +13,15 @@ defineEmits<{ select: [id: string]; remove: [id: string]; toggle: [id: string] }
 
 const kindTone: Record<string, Tone> = {
   dm: 'blue',
-  topic: 'mint',
+  topic: 'sky',
   lecturer_course: 'lilac',
-  participant_course: 'lilac',
+  participant_course: 'mint',
   general: 'peach',
+}
+const kindBadge: Record<string, { label: string; variant: 'tone' | 'info' | 'success' | 'warning' }> = {
+  general: { label: 'Teamraum', variant: 'warning' },
+  lecturer_course: { label: 'Intern · Dozierende', variant: 'tone' },
+  participant_course: { label: 'Kurs · Teilnehmende', variant: 'success' },
 }
 </script>
 
@@ -33,15 +38,15 @@ const kindTone: Record<string, Tone> = {
       variant="ghost"
       :class="
         cn(
-          'h-auto min-w-0 flex-1 justify-start gap-3 rounded-none p-3.5 text-left transition-colors',
-          toneClass[kindTone[room.kind] ?? 'mint'],
+          'h-auto min-w-0 flex-1 justify-start gap-3 rounded-none p-3 text-left transition-colors',
+          toneClass[kindTone[room.kind] ?? 'sky'],
           selected && 'bg-tone/10 ring-1 ring-inset ring-tone/30',
         )
       "
       :aria-current="selected ? 'true' : undefined"
       @click="selectMode ? $emit('toggle', room.id) : $emit('select', room.id)"
     >
-      <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-tone/15 text-tone">
+      <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-tone/15 text-tone">
         <MessageCircle v-if="room.kind === 'dm'" aria-hidden="true" />
         <Users v-else aria-hidden="true" />
       </span>
@@ -57,7 +62,12 @@ const kindTone: Record<string, Tone> = {
             aria-label="Stummgeschaltet"
           />
         </span>
-        <span v-if="room.kind !== 'general'" class="block truncate text-xs text-muted-foreground">{{
+        <span v-if="kindBadge[room.kind]" class="mt-0.5 block">
+          <Badge :variant="kindBadge[room.kind]!.variant" class="px-1.5 py-0 text-[0.625rem]">
+            {{ kindBadge[room.kind]!.label }}
+          </Badge>
+        </span>
+        <span v-else-if="room.kind !== 'general'" class="block truncate text-xs text-muted-foreground">{{
           chatKinds[room.kind]
         }}</span>
         <span class="block truncate text-xs font-normal text-muted-foreground">{{

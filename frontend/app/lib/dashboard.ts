@@ -16,7 +16,7 @@ import {
 } from '../../shared/settings/personal-schema'
 import { dashboardNextCoursePreparationSchema } from './course-readiness'
 import { financeCurrencies } from './finance'
-import { invalidateDomainCache, scopedCacheKey, swrRead } from './query-cache'
+import { invalidateQueryCacheForUser, scopedCacheKey, swrRead } from './query-cache'
 import { type ScopedRpc } from './scoped-rpc'
 
 export type Dashboard = z.infer<typeof jobDashboardSchema>
@@ -35,6 +35,7 @@ export const dashboardFinancialSummarySchema = z.array(
   }),
 )
 export const DASHBOARD_SWR_TTL_MS = 60_000
+export const DASHBOARD_LAYOUT_TTL_MS = 5 * 60_000
 export const checklist: Record<PreparationId, string> = {
   materials_ready: 'Material vorbereitet',
   location_ready: 'Ort und Zugang geprüft',
@@ -190,5 +191,18 @@ export function invalidateDashboardCache(
   target: 'summary' | 'fees' | 'next' | 'teaching-day',
 ): void {
   if (!actor || !target) return
-  invalidateDomainCache('dashboard')
+  if (target === 'summary') {
+    invalidateQueryCacheForUser(actor, 'sr:dashboard:summary:')
+    invalidateQueryCacheForUser(actor, 'dashboard:job_dashboard:')
+    return
+  }
+  if (target === 'fees') {
+    invalidateQueryCacheForUser(actor, 'sr:dashboard:fees:')
+    return
+  }
+  if (target === 'next') {
+    invalidateQueryCacheForUser(actor, 'sr:dashboard:next:')
+    return
+  }
+  invalidateQueryCacheForUser(actor, 'sr:dashboard:teaching-day:')
 }

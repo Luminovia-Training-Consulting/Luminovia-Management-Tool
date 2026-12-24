@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { markText, type GradeBook, type GradeChange } from '~/lib/course-gradebook'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
@@ -13,6 +13,14 @@ defineEmits<{ change: [action: GradeChange] }>()
 const reason = ref('')
 const mark = ref('')
 const action = ref<'publish' | 'correct'>()
+watch(
+  () => [props.row.user_id, props.row.grade?.revision ?? 0, props.row.best_attempt?.id ?? ''] as const,
+  () => {
+    reason.value = ''
+    mark.value = ''
+    action.value = undefined
+  },
+)
 const valid = computed(
   () =>
     (!props.row.grade || reason.value.trim().length >= 3) &&

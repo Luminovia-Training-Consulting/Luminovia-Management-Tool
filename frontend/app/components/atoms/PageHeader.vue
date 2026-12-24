@@ -11,9 +11,11 @@ const props = withDefaults(
     level?: 1 | 2
     /** Tone of the hero wash (defaults to the primary blue). */
     accent?: Tone
+    /** Tighter vertical spacing for nested/secondary sections. */
+    compact?: boolean
     class?: HTMLAttributes['class']
   }>(),
-  { accent: 'blue' },
+  { accent: 'blue', compact: false },
 )
 </script>
 
@@ -21,25 +23,36 @@ const props = withDefaults(
   <header
     :class="
       cn(
-        'flex min-w-0 flex-col items-start justify-between gap-4 rounded-3xl border surface-hero px-5 py-5 shadow-xs sm:flex-row sm:flex-wrap sm:items-center sm:px-7 sm:py-6',
+        'flex min-w-0 flex-col items-start justify-between gap-4 border surface-hero shadow-xs sm:flex-row sm:flex-wrap sm:items-center',
+        props.compact ? 'rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4' : 'rounded-3xl px-5 py-5 sm:px-7 sm:py-6',
         toneClass[props.accent],
         props.class,
       )
     "
   >
-    <div class="min-w-0 flex-1 space-y-1.5">
+    <div class="min-w-0 flex-1 space-y-1.5 sm:min-w-60 sm:basis-64">
       <p v-if="eyebrow" class="text-xs font-semibold tracking-[0.14em] text-tone uppercase">
         {{ eyebrow }}
       </p>
       <h1
         v-if="level === 1"
-        class="font-display text-3xl leading-tight font-semibold tracking-tight wrap-anywhere sm:text-4xl"
+        :class="
+          cn(
+            'font-display leading-tight font-semibold tracking-tight wrap-anywhere',
+            props.compact ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl',
+          )
+        "
       >
         {{ title }}
       </h1>
       <h2
         v-else
-        class="font-display text-2xl leading-tight font-semibold tracking-tight wrap-anywhere sm:text-3xl"
+        :class="
+          cn(
+            'font-display leading-tight font-semibold tracking-tight wrap-anywhere',
+            props.compact ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl',
+          )
+        "
       >
         {{ title }}
       </h2>

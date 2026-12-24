@@ -330,7 +330,7 @@ function init() {
   }
 }
 
-watch([session, () => props.roles], init, { immediate: true, flush: 'sync' })
+watch([() => session.value?.user.id, () => props.roles], init, { immediate: true, flush: 'sync' })
 onScopeDispose(() => {
   controller?.abort()
   previewController?.abort()

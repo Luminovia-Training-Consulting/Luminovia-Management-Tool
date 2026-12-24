@@ -233,7 +233,7 @@ async function run(action: 'export' | 'read' | 'import', file?: File) {
     <Alert v-if="rangeInvalidMessage" tone="warning">{{ rangeInvalidMessage }}</Alert>
     <h3 class="border-t pt-3 font-semibold">Kalender exportieren</h3>
     <p>Der Export umfasst bis zu 500 Termine innerhalb eines Monats.</p>
-    <label class="flex items-center gap-2"><Checkbox v-model="personal" />Private Termine einschließen</label>
+    <Checkbox v-model="personal">Private Termine einschließen</Checkbox>
     <ExportButton format="ics" :disabled="!!rangeInvalidMessage" @click="run('export')">
       ICS herunterladen
     </ExportButton>

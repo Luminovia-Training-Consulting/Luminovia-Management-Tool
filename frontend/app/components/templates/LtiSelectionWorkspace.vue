@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import StatusNotice from '~/components/atoms/StatusNotice.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import LtiSelectionCard from '~/components/organisms/LtiSelectionCard.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -100,11 +100,11 @@ async function publishSelection() {
 </script>
 
 <template>
-  <main class="mx-auto max-w-2xl space-y-4 p-4">
+  <section class="mx-auto max-w-2xl space-y-4 p-4">
     <PageHeader title="Gewähltes Lernmaterial prüfen" :level="2" />
-    <StatusNotice v-if="state === 'invalid'" tone="destructive">
+    <Alert v-if="state === 'invalid'" tone="destructive">
       {{ failedMessage }}
-    </StatusNotice>
+    </Alert>
     <AsyncState v-else-if="state === 'loading'" state="loading" />
     <AsyncState
       v-else-if="state === 'unavailable'"
@@ -128,5 +128,5 @@ async function publishSelection() {
         </Button>
       </template>
     </LtiSelectionCard>
-  </main>
+  </section>
 </template>

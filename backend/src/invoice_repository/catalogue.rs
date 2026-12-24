@@ -37,7 +37,7 @@ pub use profile::profile_activity_hooks;
 pub(crate) mod qualifications;
 mod ratings;
 pub(crate) mod records;
-mod requests;
+pub(crate) mod requests;
 pub use requests::{cancellation_hooks, cancellation_signature, submission_hooks};
 pub(crate) mod settings;
 pub(crate) mod table;

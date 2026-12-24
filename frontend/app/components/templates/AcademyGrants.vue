@@ -17,6 +17,7 @@ const { capabilities } = useInstallation()
 const { value, status, reload, reloadAndWait, save, busy, notice, warning } = useCourseQuery(
   () => props.id,
   (ctx) => readGrants({ ...ctx, directory: props.directory, flags: capabilities.value }, props.id),
+  { cacheKey: 'academy:grants' },
 )
 const scope = ref<Scope>({ role: 'lecturer', organisation_id: null })
 const revoke = ref<AcademyRoleAssignment>()

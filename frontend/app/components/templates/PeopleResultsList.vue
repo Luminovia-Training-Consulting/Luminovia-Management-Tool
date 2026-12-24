@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { navigateTo } from '#app'
-import { Trash2, UserPen } from 'lucide-vue-next'
 import PeopleRow from '~/components/molecules/PeopleRow.vue'
 import PeopleRowActions from '~/components/organisms/PeopleRowActions.vue'
 import PeopleAccountExtras from '~/components/templates/PeopleAccountExtras.vue'
-import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import { apiAllowed, editProfileAllowed } from '~/lib/managed-account'
 import { activationAllowed, evidenceAllowed, type PeopleContext } from '~/lib/people-details'
@@ -30,16 +28,17 @@ const props = defineProps<{
   status: Record<string, SendResult>
 }>()
 
-const emit = defineEmits<{
+defineEmits<{
   toggle: [id: string]
   'toggle-select': [id: string, checked: boolean]
   activate: [person: Person]
   resend: [person: Person]
+  refresh: []
   'toggle-edit': [key: string]
   'edit-profile': [person: Person]
   'delete-account': [person: Person]
   busy: [active: boolean]
-  saved: []
+  saved: [message?: string, tone?: 'success' | 'warning']
 }>()
 
 function isHigherPrivilegeTarget(person: Person): boolean {
@@ -62,14 +61,6 @@ function canQuickDelete(person: Person): boolean {
   return Boolean(
     props.canDeleteAccounts && props.actor && person.id !== props.actor && !isHigherPrivilegeTarget(person),
   )
-}
-
-function onQuickEdit(person: Person) {
-  if (person.account) {
-    emit('toggle-edit', props.editing === 'profile-' + person.id ? '' : 'profile-' + person.id)
-    return
-  }
-  emit('edit-profile', person)
 }
 
 function openContracts(personId: string) {
@@ -108,57 +99,37 @@ function openContracts(personId: string) {
           @toggle="$emit('toggle', selected === person.id ? '' : person.id)"
           @activate="$emit('activate', person)"
           @resend="$emit('resend', person)"
+          @refresh="$emit('refresh')"
         />
       </div>
-      <div
-        v-if="ctx && (canQuickEdit(person) || canQuickDelete(person))"
-        class="flex flex-wrap items-center gap-2 px-5 pb-3"
-        :class="person.account && !person.account.active ? 'bg-danger/5' : undefined"
-      >
-        <Button
-          v-if="canQuickEdit(person)"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          :disabled="blocked"
-          @click="onQuickEdit(person)"
-        >
-          <UserPen class="size-3.5" aria-hidden="true" />
-          {{ editing === 'profile-' + person.id ? 'Profil schließen' : 'Bearbeiten' }}
-        </Button>
-        <Button
-          v-if="canQuickDelete(person)"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          class="border-danger/40 text-danger hover:bg-danger/10 hover:text-danger"
-          :disabled="blocked"
-          @click="$emit('delete-account', person)"
-        >
-          <Trash2 class="size-3.5" aria-hidden="true" />
-          Account löschen
-        </Button>
-      </div>
       <PeopleRowActions
-        v-if="person.account && ctx"
-        :class="!person.account.active ? 'bg-danger/5' : undefined"
+        v-if="ctx && (person.account || canQuickEdit(person) || canQuickDelete(person))"
+        :class="person.account && !person.account.active ? 'bg-danger/5' : undefined"
         :person-id="person.id"
-        :can-edit-profile="editProfileAllowed(ctx, person)"
-        :can-edit-api="apiAllowed(ctx, person)"
-        :can-edit-roles="canEditRoles(ctx, person)"
+        :can-edit-profile="canQuickEdit(person)"
+        :use-profile-dialog="!person.account"
+        :can-edit-api="Boolean(person.account && apiAllowed(ctx, person))"
+        :can-edit-roles="Boolean(person.account && canEditRoles(ctx, person))"
         :can-manage-contracts="
-          permissions.includes('contracts.manage') &&
-          person.account.roles.some((role) => ['lecturer', 'senior_lecturer'].includes(role))
+          Boolean(
+            person.account &&
+            permissions.includes('contracts.manage') &&
+            person.account.roles.some((role) => ['lecturer', 'senior_lecturer'].includes(role)),
+          )
         "
         :can-manage-takeover="
-          canManageTakeover(ctx.roles, permissions, 'lecturer') &&
-          person.account.active &&
-          person.account.roles.some((role) => role === 'lecturer' || role === 'senior_lecturer')
+          Boolean(
+            person.account &&
+            canManageTakeover(ctx.roles, permissions, 'lecturer') &&
+            person.account.active &&
+            person.account.roles.some((role) => role === 'lecturer' || role === 'senior_lecturer'),
+          )
         "
         :can-delete-account="canQuickDelete(person)"
         :editing="editing"
         :blocked="blocked"
         @toggle-edit="$emit('toggle-edit', $event)"
+        @edit-profile="$emit('edit-profile', person)"
         @open-contracts="openContracts"
         @delete-account="$emit('delete-account', person)"
       />
@@ -169,7 +140,7 @@ function openContracts(personId: string) {
         :editing="editing"
         :selected="selected === person.id"
         @busy="$emit('busy', $event)"
-        @saved="$emit('saved')"
+        @saved="(msg, tone) => $emit('saved', msg, tone)"
         @close="$emit('toggle-edit', '')"
       />
     </li>

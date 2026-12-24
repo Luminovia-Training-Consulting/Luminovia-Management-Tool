@@ -153,7 +153,7 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
                 link.try_get::<Option<&str>, _>("status")?,
                 Some("published" | "filled")
             );
-            if org_mismatch || company_live || (job_live && !admin_override) {
+            if org_mismatch || (company_live && !admin_override) || (job_live && !admin_override) {
                 return Err(EditError::Locked);
             }
         }

@@ -296,6 +296,6 @@ export async function saveInternalCoursePrices(
   changes: InternalCoursePriceWrite[],
   signal: AbortSignal,
 ) {
-  const payload = { p_prices: changes } as unknown as SaveInternalCoursePricesInput
+  const payload: SaveInternalCoursePricesInput = { p_prices: changes }
   return sessionRequest(client, session, 'save_internal_course_prices', payload, signal)
 }

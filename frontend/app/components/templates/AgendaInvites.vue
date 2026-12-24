@@ -53,6 +53,7 @@ const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
           ...(await recipients({ ...ctx, permissions: permissions.value }, props.event, search.value)),
         }
       : { kind: 'own' as const, ...(await invitations(ctx, pages.value.at(-1), props.direct)) },
+  { cacheKey: 'agenda:invites' },
 )
 watch(value, () => {
   selectedIds.value = []

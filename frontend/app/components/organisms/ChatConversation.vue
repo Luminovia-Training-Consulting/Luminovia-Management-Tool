@@ -18,6 +18,7 @@ import {
   type ChatMessage,
   type ChatRoom,
 } from '~/lib/chat-history'
+import { canEdit } from '~/lib/chat-management'
 
 const props = defineProps<{
   room: ChatRoom
@@ -35,6 +36,7 @@ const props = defineProps<{
   reply?: ChatMessage
   pinsAvailable: boolean
   anchor?: string
+  searchOpen?: boolean
 }>()
 const draft = defineModel<string>('draft', { required: true })
 const emit = defineEmits<{
@@ -48,6 +50,8 @@ const emit = defineEmits<{
   refresh: []
   older: []
   reply: [id?: string]
+  'toggle-search': []
+  'open-archive': []
   act: [action: ChatAction, id?: string]
 }>()
 
@@ -93,6 +97,10 @@ function onRemoveMessage(id: string, mode: 'remove' | 'hide') {
 }
 function onSticker(id: StickerId) {
   inlineActions?.sendSticker(id)
+}
+async function onSaveEdit(id: string, body: string): Promise<boolean> {
+  if (!inlineActions) return false
+  return inlineActions.edit(id, body)
 }
 
 watch(
@@ -161,12 +169,16 @@ watch([() => props.messages, () => props.anchor], async ([current, anchor], [pre
       :busy="!!action"
       :pins-available="pinsAvailable"
       :anchor="anchor"
+      :search-open="searchOpen"
       @close="$emit('close')"
       @settings="$emit('settings')"
       @refresh="$emit('refresh')"
       @context="$emit('context')"
+      @toggle-search="$emit('toggle-search')"
+      @open-archive="$emit('open-archive')"
       @act="$emit('act', $event)"
     />
+    <slot name="search" />
     <div
       v-if="pinnedMessages.length"
       role="region"
@@ -251,6 +263,8 @@ watch([() => props.messages, () => props.anchor], async ([current, anchor], [pre
             :mine="message.sender_id === actor"
             :busy="!!action || loading"
             :anchor="anchor"
+            :editable="canEdit(message, actor)"
+            :on-save-edit="onSaveEdit"
             @context="$emit('context', $event)"
             @options="$emit('options', $event)"
             @download="$emit('act', 'download', $event)"

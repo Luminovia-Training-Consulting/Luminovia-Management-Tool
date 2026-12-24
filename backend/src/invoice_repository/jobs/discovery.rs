@@ -882,6 +882,9 @@ pub(crate) struct BoardPage {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_confirmed_only: Option<bool>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    pub p_include_lecturers: Option<bool>,
 }
 
 fn default_board_limit() -> usize {
@@ -953,7 +956,10 @@ pub(super) async fn board_page(db: &mut PgConnection, p: BoardPage) -> Result<Va
     })
     .await?;
 
-    let lecturers = if p.p_before_at.is_none() {
+    let include_lecturers = p
+        .p_include_lecturers
+        .unwrap_or(p.p_before_at.is_none() && p.p_search.is_none() && p.p_lecturer_id.is_none());
+    let lecturers = if include_lecturers {
         dao::board_lecturers(db)
             .await?
             .into_iter()

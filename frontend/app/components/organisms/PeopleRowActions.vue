@@ -12,12 +12,14 @@ const props = defineProps<{
   canManageContracts: boolean
   canManageTakeover?: boolean
   canDeleteAccount?: boolean
+  useProfileDialog?: boolean
   editing: string
   blocked: boolean
 }>()
 
 const emit = defineEmits<{
   'toggle-edit': [key: string]
+  'edit-profile': []
   'open-contracts': [personId: string]
   'delete-account': []
 }>()
@@ -64,6 +66,10 @@ const menuItems = computed<MenuActionItem[]>(() => {
 function onSelect(key: string) {
   switch (key) {
     case 'profile':
+      if (props.useProfileDialog) {
+        emit('edit-profile')
+        return
+      }
       emit('toggle-edit', props.editing === 'profile-' + props.personId ? '' : 'profile-' + props.personId)
       return
     case 'takeover':

@@ -55,19 +55,22 @@ pub(super) async fn search(
     cursor: &Cursor,
 ) -> Result<Vec<String>> {
     let mut q = Query::select();
-    let (source, filter) = if customer {
-        (
-            "register_customer",
+    let source = if customer {
+        "register_customer"
+    } else {
+        "register_lecturer"
+    };
+    q.expr(text("id")).from(("private", source));
+    if pattern != "%%" {
+        let filter = if customer {
             Expr::col("number")
                 .ilike(pattern.clone())
-                .or(Expr::col("organisation_name").ilike(pattern)),
-        )
-    } else {
-        ("register_lecturer", Expr::col("number").ilike(pattern))
-    };
-    q.expr(text("id"))
-        .from(("private", source))
-        .and_where(filter);
+                .or(Expr::col("organisation_name").ilike(pattern))
+        } else {
+            Expr::col("number").ilike(pattern)
+        };
+        q.and_where(filter);
+    }
     page(&mut q, source, cursor);
     let (sql, args) = statement(&q);
     Ok(sqlx::query_scalar_with(sql, args).fetch_all(db).await?)

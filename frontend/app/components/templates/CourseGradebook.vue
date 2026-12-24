@@ -24,6 +24,7 @@ const gradeFilter = ref<'all' | 'published' | 'open' | 'passed' | 'failed'>('all
 const { value, status, reload, busy, notice, warning, save, transfer, transferError } = useCourseQuery(
   () => (open.value ? `${props.room.id}:${String(offset.value)}` : ''),
   (ctx) => readGrades(ctx, props.room, offset.value),
+  { cacheKey: 'course:gradebook' },
 )
 const filteredLearners = computed(() => {
   const list = value.value?.learners ?? []
@@ -54,8 +55,32 @@ function exportVisibleCsv() {
     ]),
   )
 }
+const publishableLearners = computed(() =>
+  (value.value?.learners ?? []).filter((person) =>
+    Boolean(person.best_attempt && person.preview && !person.grade),
+  ),
+)
 function change(action: GradeChange) {
   void save((ctx, data) => changeGrade(ctx, props.room, data, action))
+}
+function bulkPublish() {
+  const targets = publishableLearners.value
+  if (!targets.length || !value.value?.policy) return
+  void save(async (ctx, data) => {
+    let published = 0
+    let failed = 0
+    for (const person of targets) {
+      if (ctx.signal.aborted) return
+      try {
+        await changeGrade(ctx, props.room, data, { kind: 'publish', user: person.user_id, reason: '' })
+        published++
+      } catch {
+        failed++
+      }
+    }
+    if (published === 0 && failed > 0) throw new Error('bulk_publish_failed')
+    if (failed > 0) throw new Error('bulk_publish_partial')
+  }, `${targets.length} Noten veröffentlicht.`)
 }
 </script>
 <template>
@@ -75,12 +100,27 @@ function change(action: GradeChange) {
     >
     <template v-if="open">
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
-      <AsyncState v-if="!value" :state="status" @retry="reload" />
+      <AsyncState v-if="!value" :state="status" variant="rows" :count="4" @retry="reload" />
       <fieldset v-else :disabled="busy || !!warning" class="grid min-w-0 gap-3">
         <template v-if="room.access.staff">
           <p v-if="value.policy">Bewertungsschlüssel · Version {{ value.policy.version }}</p>
-          <CourseGradePolicy v-if="value.can_manage && room.writable" :book="value" @change="change" />
+          <CourseGradePolicy
+            v-if="value.can_manage && room.writable"
+            :key="`${room.id}:${value.policy?.version ?? 0}`"
+            :book="value"
+            @change="change"
+          />
           <div class="flex flex-wrap items-center gap-2">
+            <Button
+              v-if="value.can_manage && room.writable && value.policy && publishableLearners.length"
+              variant="tinted"
+              shape="pill"
+              size="sm"
+              :disabled="busy"
+              @click="bulkPublish"
+            >
+              Alle offenen Ergebnisse veröffentlichen ({{ publishableLearners.length }})
+            </Button>
             <ExportButton
               format="csv"
               class="justify-self-start"
@@ -122,7 +162,7 @@ function change(action: GradeChange) {
           />
           <CourseGradeRow
             v-for="person in filteredLearners"
-            :key="person.user_id"
+            :key="`${person.user_id}:${person.grade?.revision ?? 0}:${person.best_attempt?.id ?? ''}`"
             :row="person"
             :policy="value.policy"
             :editable="value.can_manage && room.writable"

@@ -143,7 +143,9 @@ pub(crate) struct List {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Source>", optional))]
     p_source: Source,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_id: Option<String>,
     #[serde(default = "default_limit")]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
@@ -158,7 +160,9 @@ pub(crate) struct Search {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_id: Option<String>,
     #[serde(default = "default_limit")]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
@@ -173,7 +177,9 @@ pub(crate) struct Search {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Notes {
     p_invoice_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_at: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before_id: Option<String>,
     #[serde(default = "default_limit")]
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]

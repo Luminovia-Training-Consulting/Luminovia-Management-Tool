@@ -10,7 +10,6 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { usePlatformTransfer } from '~/composables/platform/usePlatformTransfer'
 import type { AdminContext } from '~/lib/admin'
-import { platformDocumentSchema } from '../../../shared/platform/contracts'
 import { linkedPlanExample, publishAssignmentExample } from '../../../shared/platform/resources'
 
 const props = defineProps<{ ctx: AdminContext }>()
@@ -48,6 +47,11 @@ const {
   save,
   saveSource,
 } = usePlatformTransfer(props.ctx)
+
+async function saveSchema() {
+  const { platformDocumentSchema } = await import('../../../shared/platform/document-schema')
+  save(platformDocumentSchema(resources.value), 'schema')
+}
 </script>
 
 <template>
@@ -82,7 +86,7 @@ const {
         @search="search()"
         @next="search(true)"
         @scaffold="scaffold"
-        @save-schema="save(platformDocumentSchema(resources), 'schema')"
+        @save-schema="saveSchema()"
         @save-linked="save(linkedPlanExample, 'beispiel')"
         @save-assignment="save(publishAssignmentExample, 'auftrag')"
       />

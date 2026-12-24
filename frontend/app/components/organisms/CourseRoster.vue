@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   type AttendanceRegister,
   type AttendanceRow,
@@ -34,6 +34,16 @@ const search = ref('')
 const statusFilter = ref<StatusFilter>('all')
 const invalid = ref(false)
 const edit = ref<RegisterEdit>()
+watch(
+  () => props.data.session_id,
+  () => {
+    current.value = ''
+    edit.value = undefined
+    invalid.value = false
+    search.value = ''
+    statusFilter.value = 'all'
+  },
+)
 const started = computed(() => Date.parse(props.data.starts_at) <= Date.now())
 const openRows = computed(() => props.data.rows.filter((row) => !row.status && row.version === 0))
 const filterCounts = computed(() => {
@@ -80,6 +90,23 @@ function start(row: AttendanceRow) {
     note: row.note,
     reason: '',
   }
+}
+function quickMark(row: AttendanceRow, status: 'present' | 'excused' | 'absent') {
+  if (!started.value || props.disabled || row.version !== 0) return
+  const payload: RegisterEdit = {
+    status,
+    arrival: '',
+    departure: '',
+    note: row.note,
+    reason: '',
+  }
+  try {
+    registerChange(props.data, row, payload)
+  } catch {
+    start(row)
+    return
+  }
+  emit('save', row, payload)
 }
 function save(row: AttendanceRow) {
   if (!edit.value) return
@@ -141,9 +168,22 @@ function save(row: AttendanceRow) {
             {{ row.status ? labels[row.status] : 'Offen' }}
           </Badge>
         </div>
-        <Button v-if="started && current !== row.user_id" size="sm" variant="outline" @click="start(row)">{{
-          row.version ? 'Korrigieren' : 'Erfassen'
-        }}</Button>
+        <div v-if="started && current !== row.user_id" class="flex flex-wrap items-center gap-1.5">
+          <template v-if="!row.version">
+            <Button size="sm" variant="tinted" shape="pill" @click="quickMark(row, 'present')">
+              Anwesend
+            </Button>
+            <Button size="sm" variant="outline" shape="pill" @click="quickMark(row, 'excused')">
+              Entschuldigt
+            </Button>
+            <Button size="sm" variant="outline" shape="pill" @click="quickMark(row, 'absent')">
+              Abwesend
+            </Button>
+          </template>
+          <Button size="sm" variant="ghost" shape="pill" @click="start(row)">{{
+            row.version ? 'Korrigieren' : 'Details'
+          }}</Button>
+        </div>
       </div>
       <p v-if="row.note" class="text-muted-foreground wrap-anywhere">{{ row.note }}</p>
       <form v-if="current === row.user_id && edit" class="grid min-w-0 gap-3" @submit.prevent="save(row)">

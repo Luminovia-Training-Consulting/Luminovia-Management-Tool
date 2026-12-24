@@ -161,7 +161,11 @@ async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'sha
       v-bind="group"
       v-model:removing="removing"
       :busy="busy"
-      :acknowledge="workspace.lms && workspace.writable && (workspace.academy || mayShare(workspace))"
+      :acknowledge="
+        workspace.lms &&
+        workspace.writable &&
+        (workspace.academy || workspace.access.learner || mayShare(workspace))
+      "
       :read-only="!workspace.writable || (workspace.academy && !mayShare(workspace))"
       @download="$emit('download', $event)"
       @ack="execute('resource_acknowledge', $event)"

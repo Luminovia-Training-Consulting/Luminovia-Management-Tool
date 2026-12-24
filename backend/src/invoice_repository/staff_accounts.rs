@@ -7,7 +7,7 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
-mod change;
+pub(crate) mod change;
 mod dao;
 pub use dao::account_membership_hooks;
 type Result<T> = std::result::Result<T, ReadError>;

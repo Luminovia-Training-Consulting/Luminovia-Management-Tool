@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { compactNumber, donutSlices, paletteAt } from '~/lib/finance-charts'
+import { compactNumber, donutSlices, paletteAt, type DonutSlice } from '~/lib/finance-charts'
 
 const props = defineProps<{
   label: string
   entries: readonly { label: string; value: number }[]
   format?: (value: number) => string
 }>()
+const emit = defineEmits<{ selectSlice: [index: number, slice: DonutSlice] }>()
+
 const slices = computed(() => donutSlices(props.entries))
 const total = computed(() =>
   props.entries.reduce((sum, entry) => sum + (entry.value > 0 ? entry.value : 0), 0),
@@ -17,6 +19,11 @@ const show = (value: number) => (props.format ? props.format(value) : value.toLo
 const centerText = computed(() =>
   activeSlice.value ? `${Math.round(activeSlice.value.share)} %` : compactNumber(total.value),
 )
+
+function selectSlice(index: number, slice: DonutSlice) {
+  activeIndex.value = index
+  emit('selectSlice', index, slice)
+}
 </script>
 
 <template>
@@ -66,6 +73,9 @@ const centerText = computed(() =>
             @pointerenter="activeIndex = index"
             @focus="activeIndex = index"
             @blur="activeIndex = activeIndex === index ? null : activeIndex"
+            @click="selectSlice(index, slice)"
+            @keydown.enter.prevent="selectSlice(index, slice)"
+            @keydown.space.prevent="selectSlice(index, slice)"
           >
             <title>{{ slice.label }}: {{ show(slice.value) }} ({{ Math.round(slice.share) }} %)</title>
           </circle>
@@ -87,6 +97,9 @@ const centerText = computed(() =>
           @pointerenter="activeIndex = index"
           @focus="activeIndex = index"
           @blur="activeIndex = activeIndex === index ? null : activeIndex"
+          @click="selectSlice(index, slice)"
+          @keydown.enter.prevent="selectSlice(index, slice)"
+          @keydown.space.prevent="selectSlice(index, slice)"
         >
           <span :class="['size-2.5 shrink-0 rounded-sm', paletteAt(index).swatch]" aria-hidden="true" />
           <span class="text-muted-foreground">{{ slice.label }}</span>

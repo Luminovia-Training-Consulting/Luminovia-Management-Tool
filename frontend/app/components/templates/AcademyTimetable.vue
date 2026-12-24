@@ -5,6 +5,7 @@ import { calendarFile } from '../../../shared/calendar/ical'
 import PageTitle from '~/components/atoms/PageTitle.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
@@ -21,6 +22,7 @@ import { localMinute } from '~/lib/agenda-command'
 import { courseTime } from '~/lib/course-library'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 
 const { capabilities, state, refresh } = useInstallation()
 const from = ref(localMinute(new Date()).slice(0, 10))
@@ -40,6 +42,7 @@ const { value, status, reload } = useCourseQuery(
       ...(cursor && { p_after_start: cursor.start, p_after_id: cursor.id }),
     })
   },
+  { cacheKey: 'academy:timetable' },
 )
 
 const filteredRows = computed(() => {
@@ -49,6 +52,33 @@ const filteredRows = computed(() => {
     if (!term) return true
     return [row.course_title, row.venue].some((text) => text.toLocaleLowerCase('de').includes(term))
   })
+})
+
+const groupedDays = computed(() => {
+  const groups = new Map<string, { key: string; label: string; rows: typeof filteredRows.value }>()
+  for (const row of filteredRows.value) {
+    const date = new Date(row.starts_at)
+    const key = getDateTimeFormatter('en-CA', {
+      timeZone: row.time_zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date)
+    let group = groups.get(key)
+    if (!group) {
+      const label = getDateTimeFormatter('de-DE', {
+        timeZone: row.time_zone,
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(date)
+      group = { key, label, rows: [] }
+      groups.set(key, group)
+    }
+    group.rows.push(row)
+  }
+  return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key))
 })
 
 function applyPreset(preset: 'today' | 'week' | 'next7' | 'month') {
@@ -182,26 +212,37 @@ function exportIcs() {
           </Button>
         </div>
       </div>
-      <AsyncState v-if="!value" :state="status" @retry="reload" />
+      <AsyncState v-if="!value" :state="status" variant="rows" :count="4" @retry="reload" />
       <template v-else>
         <AsyncState v-if="!filteredRows.length" state="empty" />
-        <Card v-else accent="blue" class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0">
-          <NuxtLink
-            v-for="row in filteredRows"
-            :key="row.session_id"
-            :to="{ path: '/lms', query: { run: row.course_run_id } }"
-            class="list-row-virtual grid min-w-0 gap-1 px-5 py-4 text-sm transition-colors wrap-anywhere hover:bg-muted/40 hover:text-primary"
-          >
-            <h2 class="font-display font-semibold">{{ row.course_title }}</h2>
-            <p>
-              {{ courseTime(row.starts_at, row.time_zone) }} – {{ courseTime(row.ends_at, row.time_zone) }} ·
-              {{ row.time_zone }}
-            </p>
-            <p class="text-muted-foreground">
-              {{ row.delivery_type === 'online' ? 'Online' : 'Präsenz' }} {{ row.venue }}
-            </p>
-          </NuxtLink>
-        </Card>
+        <div v-else class="grid gap-4">
+          <section v-for="day in groupedDays" :key="day.key" class="grid gap-2">
+            <header class="flex flex-wrap items-center gap-2 px-1">
+              <h2 class="font-display text-base font-semibold tracking-tight">{{ day.label }}</h2>
+              <Badge variant="secondary" class="tabular-nums">{{ day.rows.length }}</Badge>
+            </header>
+            <Card accent="blue" class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0">
+              <NuxtLink
+                v-for="row in day.rows"
+                :key="row.session_id"
+                :to="{ path: '/lms', query: { run: row.course_run_id } }"
+                class="list-row-virtual grid min-w-0 gap-1 px-5 py-4 text-sm transition-colors wrap-anywhere hover:bg-muted/40 hover:text-primary"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="font-display font-semibold">{{ row.course_title }}</h3>
+                  <Badge :variant="row.delivery_type === 'online' ? 'info' : 'outline'">
+                    {{ row.delivery_type === 'online' ? 'Online' : 'Präsenz' }}
+                  </Badge>
+                </div>
+                <p class="tabular-nums">
+                  {{ courseTime(row.starts_at, row.time_zone) }} –
+                  {{ courseTime(row.ends_at, row.time_zone) }} · {{ row.time_zone }}
+                </p>
+                <p v-if="row.venue" class="text-muted-foreground">{{ row.venue }}</p>
+              </NuxtLink>
+            </Card>
+          </section>
+        </div>
         <nav
           v-if="value.next || filter.pages.length"
           class="flex items-center justify-between"

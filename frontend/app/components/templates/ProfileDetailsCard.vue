@@ -7,10 +7,18 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
+import { useToast } from '~/composables/useToast'
 import { readOwnProfileDetails, saveOwnProfileDetails, type ProfileDetails } from '~/lib/profile'
 import type { RequestContext } from '~/lib/scoped-rpc'
 
-const props = defineProps<{ ctx: RequestContext }>()
+const props = withDefaults(
+  defineProps<{
+    ctx: RequestContext
+    showTeachingExperience?: boolean
+  }>(),
+  { showTeachingExperience: true },
+)
+const toast = useToast()
 
 const details = shallowRef<ProfileDetails>()
 const country = ref('')
@@ -116,12 +124,15 @@ async function save() {
     labelsText.value = refreshed.labels.join(', ')
     experience.value = refreshed.teaching_experience
     notice.value = 'Weitere Angaben gespeichert.'
+    toast.success('Weitere Angaben gespeichert.')
   } catch (reason) {
     if (signal.aborted) return
-    error.value =
+    const message =
       reason instanceof Error && reason.message === 'profile_details_invalid'
         ? 'Bitte prüfe Land (max. 100 Zeichen), Sprachen (max. 15 Einträge à 50 Zeichen), Schwerpunkte (max. 20 Einträge à 40 Zeichen) und Lehrerfahrung (max. 4000 Zeichen).'
         : 'Angaben konnten nicht gespeichert werden. Bitte versuche es erneut.'
+    error.value = message
+    toast.danger(message)
   } finally {
     if (!signal.aborted) saving.value = false
   }
@@ -148,7 +159,10 @@ onScopeDispose(() => controller?.abort())
     >
       <header class="flex flex-wrap items-baseline justify-between gap-2">
         <h2 class="text-lg font-semibold">Weitere Angaben</h2>
-        <p v-if="details.teaching_minutes !== null" class="text-sm text-muted-foreground tabular-nums">
+        <p
+          v-if="showTeachingExperience && details.teaching_minutes !== null"
+          class="text-sm text-muted-foreground tabular-nums"
+        >
           Unterrichtszeit:
           <strong class="font-medium text-foreground">{{
             formatTeachingMinutes(details.teaching_minutes)
@@ -195,7 +209,7 @@ onScopeDispose(() => controller?.abort())
           {{ parsedLabelsCount }} / 20
         </p>
       </div>
-      <div class="space-y-2">
+      <div v-if="showTeachingExperience" class="space-y-2">
         <label class="text-sm font-medium" for="profile-teaching-experience">Lehrerfahrung</label>
         <Textarea
           id="profile-teaching-experience"

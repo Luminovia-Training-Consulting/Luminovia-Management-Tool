@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import { ArrowLeft, Plus, Inbox, LifeBuoy } from 'lucide-vue-next'
 import { useRoute, useRouter } from '#app'
-import { useHead } from '#imports'
 import { ref, computed, defineAsyncComponent, shallowRef, watch } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { desk, type Desk } from '~/lib/support'
+import { useSessionRoles } from '~/composables/useSessionRoles'
+import { peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import {
+  desk,
+  inboxRaw,
+  states,
+  type Desk,
+  type Inbox as SupportInboxPage,
+  type SupportContext,
+} from '~/lib/support'
 import { adminFailure } from '~/lib/admin'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -18,33 +26,131 @@ const route = useRoute()
 const router = useRouter()
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
+const { roles } = useSessionRoles(() => props.staff)
+const isAdmin = computed(() => roles.value.includes('admin') || roles.value.includes('owner'))
 const canManage = computed(() => permissions.value.includes('support.manage'))
 const base = computed(() => (props.staff ? '/admin/platform/support' : '/support'))
 const title = computed(() => (props.staff ? 'Support-Posteingang' : 'Meine Supporttickets'))
-useHead(() => ({ title: title.value }))
 const id = computed(() => (typeof route.params.id === 'string' ? route.params.id.toLowerCase() : ''))
 const creating = computed(() => !id.value && !props.staff && route.query.new === '1')
-const ctx = shallowRef<Desk>()
+const isInboxView = computed(() => !id.value && !creating.value)
+const rawDesk = shallowRef<Desk>()
+const ctx = computed<Desk | undefined>(() =>
+  rawDesk.value ? { ...rawDesk.value, isAdmin: isAdmin.value } : undefined,
+)
+const prefetchedInbox = shallowRef<SupportInboxPage>()
+const prefetchedKey = ref('')
 const failed = ref<'unavailable' | 'denied'>()
 const retry = ref(0)
 const back = computed(() => ({ path: base.value, query: { q: route.query.q, status: route.query.status } }))
+
+const initialChoices: Record<string, string> = props.staff
+  ? { active: 'Aktiv', finished: 'Abgeschlossen', ...states }
+  : states
+function initialFilters() {
+  const search = typeof route.query.q === 'string' ? route.query.q.slice(0, 200).trim() : ''
+  const rawStatus = route.query.status
+  const status =
+    typeof rawStatus === 'string' && (rawStatus === '' || Object.hasOwn(initialChoices, rawStatus))
+      ? rawStatus
+      : props.staff
+        ? 'active'
+        : ''
+  return { search, status }
+}
+
+const DESK_TTL_MS = 30_000
+const INBOX_TTL_MS = 15_000
+
 watch(
   [() => session.value?.user.id, () => permissions.value.join(','), () => props.staff, retry],
-  async (_, __, cleanup) => {
+  async ([userId, permsKey, staff], _, cleanup) => {
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())
     const signal = ctrl.signal
-    ctx.value = undefined
+    rawDesk.value = undefined
+    prefetchedInbox.value = undefined
+    prefetchedKey.value = ''
     failed.value = undefined
     try {
-      if (!client || !session.value) throw new Error('denied')
-      const result = await desk(
-        { client, session: session.value, permissions: permissions.value, signal },
-        props.staff,
+      const currentSession = session.value
+      if (!client || !currentSession || !userId) throw new Error('denied')
+      if (staff && !permissions.value.includes('support.manage')) throw new Error('denied')
+      const scope = staff ? 'staff' : 'own'
+      const reqCtx = { client, session: currentSession, permissions: permissions.value, signal }
+      const deskLogicalKey = `support:desk:${scope}:${permsKey}`
+      const deskCacheKey = scopedCacheKey(userId, deskLogicalKey)
+      const cachedContext = peekCached<SupportContext>(deskCacheKey)
+      if (cachedContext && (!staff || cachedContext.can_manage)) {
+        rawDesk.value = { ...reqCtx, staff, context: cachedContext }
+      }
+      const filters = initialFilters()
+      const inboxKey = `support:inbox:${scope}:${filters.search}:${filters.status}:`
+      const inboxCacheKey = scopedCacheKey(userId, inboxKey)
+      const shouldPrefetchInbox = isInboxView.value
+      if (shouldPrefetchInbox) {
+        const cachedPage = peekCached<SupportInboxPage>(inboxCacheKey)
+        if (cachedPage) {
+          prefetchedInbox.value = cachedPage
+          prefetchedKey.value = inboxKey
+        }
+      }
+      const deskPromise = swrRead(
+        deskCacheKey,
+        DESK_TTL_MS,
+        async (sharedSignal) => {
+          const loaded = await desk({ ...reqCtx, signal: sharedSignal }, staff)
+          return loaded.context
+        },
+        (freshContext) => {
+          if (signal.aborted) return
+          if (staff && !freshContext.can_manage) {
+            rawDesk.value = undefined
+            prefetchedInbox.value = undefined
+            failed.value = 'denied'
+            return
+          }
+          rawDesk.value = { ...reqCtx, staff, context: freshContext }
+        },
+        signal,
       )
-      if (!signal.aborted) ctx.value = result
+      const inboxPromise = shouldPrefetchInbox
+        ? swrRead(
+            inboxCacheKey,
+            INBOX_TTL_MS,
+            (sharedSignal) =>
+              inboxRaw({ ...reqCtx, signal: sharedSignal }, staff, filters.search, filters.status, null),
+            (freshPage) => {
+              if (!signal.aborted && prefetchedKey.value === inboxKey) {
+                prefetchedInbox.value = freshPage
+              }
+            },
+            signal,
+          )
+        : undefined
+      const [contextResult, inboxResult] = await Promise.allSettled([
+        deskPromise,
+        inboxPromise ?? Promise.resolve(undefined),
+      ])
+      if (signal.aborted) return
+      if (contextResult.status === 'rejected') {
+        throw contextResult.reason
+      }
+      const context = contextResult.value
+      if (staff && !context.can_manage) {
+        throw new Error('denied')
+      }
+      rawDesk.value = { ...reqCtx, staff, context }
+      if (shouldPrefetchInbox && inboxResult.status === 'fulfilled' && inboxResult.value) {
+        prefetchedInbox.value = inboxResult.value
+        prefetchedKey.value = inboxKey
+      }
     } catch (cause) {
-      if (!signal.aborted) failed.value = adminFailure(cause)
+      if (!signal.aborted) {
+        rawDesk.value = undefined
+        prefetchedInbox.value = undefined
+        failed.value = adminFailure(cause)
+      }
     }
   },
   { immediate: true },
@@ -52,20 +158,25 @@ watch(
 </script>
 <template>
   <section class="grid min-w-0 gap-4">
-    <PageHeader :level="2" accent="pink" :title="title">
+    <PageHeader :level="2" accent="pink" compact :title="title">
       <template #actions>
-        <Button v-if="!id && !creating && canManage && !staff" variant="outline" shape="pill" as-child
+        <Button
+          v-if="!id && !creating && canManage && !staff"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          as-child
           ><NuxtLink to="/admin/platform/support"
             ><Inbox aria-hidden="true" />Support-Posteingang</NuxtLink
           ></Button
         >
-        <Button v-else-if="!id && !creating && staff" variant="outline" shape="pill" as-child
+        <Button v-else-if="!id && !creating && staff" variant="outline" size="sm" shape="pill" as-child
           ><NuxtLink to="/support"><LifeBuoy aria-hidden="true" />Meine Tickets</NuxtLink></Button
         >
-        <Button v-if="id || creating" variant="outline" shape="pill" as-child
+        <Button v-if="id || creating" variant="outline" size="sm" shape="pill" as-child
           ><NuxtLink :to="back"><ArrowLeft aria-hidden="true" />Zur Übersicht</NuxtLink></Button
         >
-        <Button v-else-if="ctx && !staff" variant="brand" shape="pill" as-child
+        <Button v-else-if="ctx && !staff" variant="brand" size="sm" shape="pill" as-child
           ><NuxtLink :to="{ path: base, query: { ...back.query, new: '1' } }"
             ><Plus aria-hidden="true" />Neues Ticket</NuxtLink
           ></Button
@@ -73,9 +184,16 @@ watch(
       </template>
     </PageHeader>
     <AsyncState v-if="failed" :state="failed" @retry="retry++" />
-    <AsyncState v-else-if="!ctx" state="loading" />
+    <AsyncState v-else-if="!ctx" state="loading" :variant="id || creating ? 'detail' : 'rows'" />
     <SupportTicket v-else-if="id" :key="id" :ctx="ctx" :id="id" />
     <SupportCreate v-else-if="creating" :ctx="ctx" @created="router.replace('/support/' + $event)" />
-    <SupportInbox v-else :key="base" :ctx="ctx" :base="base" />
+    <SupportInbox
+      v-else
+      :key="base"
+      :ctx="ctx"
+      :base="base"
+      :initial-inbox="prefetchedInbox"
+      :initial-query-key="prefetchedKey"
+    />
   </section>
 </template>

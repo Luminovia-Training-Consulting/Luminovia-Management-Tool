@@ -6,13 +6,17 @@ pub(in crate::invoice_repository::jobs) struct Plain {
     p_payload: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CreateCapacityJobInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Capacity {
+pub(crate) struct Capacity {
     p_payload: Value,
     p_capacity: i32,
     p_request_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_organisation_id: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue", optional))]
     p_platform_percent: Value,
 }
 #[derive(Deserialize)]

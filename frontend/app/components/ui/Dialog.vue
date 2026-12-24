@@ -19,10 +19,15 @@ const props = withDefaults(
     title: string
     description?: string
     class?: HTMLAttributes['class']
+    bodyClass?: HTMLAttributes['class']
+    closeLabel?: string
   }>(),
-  { open: false },
+  { open: false, closeLabel: 'Schließen' },
 )
-const emit = defineEmits<{ 'update:open': [value: boolean] }>()
+const emit = defineEmits<{
+  'update:open': [value: boolean]
+  openAutoFocus: [event: Event]
+}>()
 </script>
 
 <template>
@@ -38,6 +43,7 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
             props.class,
           )
         "
+        @open-auto-focus="emit('openAutoFocus', $event)"
       >
         <div
           class="flex shrink-0 items-start justify-between gap-4 rounded-t-2xl border-b border-hairline surface-hero tone-blue px-5 py-4"
@@ -56,14 +62,14 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
               size="icon"
               variant="ghost"
               shape="pill"
-              aria-label="Schließen"
+              :aria-label="props.closeLabel"
               class="size-10 shrink-0"
             >
               <X class="size-5" aria-hidden="true" />
             </Button>
           </DialogClose>
         </div>
-        <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
+        <div :class="cn('min-h-0 flex-1 overflow-y-auto overscroll-contain p-5', props.bodyClass)">
           <slot />
         </div>
         <div

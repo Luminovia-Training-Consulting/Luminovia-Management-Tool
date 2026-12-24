@@ -53,12 +53,12 @@ export type CourseJsonTopic = {
 export type CourseJsonBudget = {
   currency: string
   amount: number
-  rate_unit: string | null
+  rate_unit?: string | null
 }
 
 export type CourseJsonAssignee = {
   display_name: string
-  account_id: string | null
+  account_id?: string | null
 }
 
 export type CourseJsonCourse = {
@@ -68,41 +68,41 @@ export type CourseJsonCourse = {
   prerequisites?: string
   exam_required?: boolean
   topics?: Array<CourseJsonTopic>
-  planning_budget: CourseJsonBudget | null
+  planning_budget?: CourseJsonBudget | null
 }
 
 export type CourseJsonRun = {
   time_zone: string
   delivery_type: string
   venue?: string
-  teaching_language: string | null
-  exam_required: boolean | null
+  teaching_language?: string | null
+  exam_required?: boolean | null
   sessions: Array<{ starts_at: string; ends_at: string }>
-  delivery: CourseJsonDelivery | null
+  delivery?: CourseJsonDelivery | null
 }
 
 export type CourseJsonOffer = {
   linked_course: boolean
   audience: string
-  title: string | null
-  description: string | null
-  terms: string | null
-  topics: Array<CourseJsonTopic> | null
-  location: string | null
-  claim_deadline: string | null
+  title?: string | null
+  description?: string | null
+  terms?: string | null
+  topics?: Array<CourseJsonTopic> | null
+  location?: string | null
+  claim_deadline?: string | null
   requires_contract?: boolean
   publication: 'published' | 'recorded'
   assignee: CourseJsonAssignee
   internal_customer_price: number
-  existing_job_id: string | null
-  pricing: JsonValue | null
-  training_components: JsonValue | null
+  existing_job_id?: string | null
+  pricing?: JsonValue | null
+  training_components?: JsonValue | null
 }
 
 export type CourseJsonPackage = {
   format: string
   version: number
-  organisation_name: string | null
+  organisation_name?: string | null
   course: CourseJsonCourse
   run: CourseJsonRun
   offer: CourseJsonOffer

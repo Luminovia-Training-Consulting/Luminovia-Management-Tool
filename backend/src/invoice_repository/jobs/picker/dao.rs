@@ -1,4 +1,4 @@
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, JoinType, Order, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
@@ -113,7 +113,7 @@ pub(super) async fn times(
             .expr(text(key))
             .expr(text("starts_at"))
             .from(("private", table))
-            .and_where(Expr::col(key).is_in(keys.iter().map(|id| uuid(id))))
+            .and_where(uuid_set(key, keys))
             .limit(limit),
     );
     sqlx::query_as_with(sql, args).fetch_all(db).await

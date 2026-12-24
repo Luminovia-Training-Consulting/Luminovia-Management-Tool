@@ -54,6 +54,7 @@ const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
         ])
       : '',
   (ctx) => archivePage(ctx, archived.value, offset.value, props.rows),
+  { cacheKey: 'course:archive' },
 )
 watch(
   value,

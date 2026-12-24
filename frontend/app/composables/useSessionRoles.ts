@@ -3,11 +3,11 @@ import { computed, effectScope, onScopeDispose, ref, shallowRef, watch } from 'v
 import { z } from 'zod'
 import { usePortal } from './usePortal'
 import { usePortalAuth } from './usePortalAuth'
-import { sessionRequest } from '~/lib/order-request'
-import { accessDenied, sleepAbortable } from '~/lib/scoped-rpc'
+import { sessionReadRequest } from '~/lib/order-request'
+import { withReadRetry } from '~/lib/read-retry'
+import { accessDenied } from '~/lib/scoped-rpc'
 
 const roleListSchema = z.array(z.string())
-const ROLE_RETRY_DELAY_MS = 250
 
 type RoleFailure = 'denied' | 'unavailable'
 type InflightLookup = { controller: AbortController; promise: Promise<readonly string[]> }
@@ -47,30 +47,25 @@ function createSessionRolesState() {
   async function fetchRolesForUser(userId: string, signal: AbortSignal): Promise<readonly string[]> {
     const portalClient = client
     if (!portalClient) throw Object.assign(new Error('denied'), { code: '42501' })
-    let lastError: unknown
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const currentSession = session.value
-      if (!currentSession || currentSession.user.id !== userId) {
-        throw new Error('session_changed')
-      }
-      try {
-        const raw = await sessionRequest(
+    const parsed = await withReadRetry(
+      async () => {
+        const currentSession = session.value
+        if (!currentSession || currentSession.user.id !== userId) {
+          throw new Error('session_changed')
+        }
+        const raw = await sessionReadRequest(
           portalClient,
           currentSession,
           'session_directory',
           { p_lookup: 'roles', user: userId },
           signal,
         )
-        const parsed = roleListSchema.parse(raw)
-        if (activeUser === userId) cache.set(userId, parsed)
-        return parsed
-      } catch (err) {
-        lastError = err
-        if (signal.aborted || attempt === 1 || accessDenied(err)) throw err
-        await sleepAbortable(ROLE_RETRY_DELAY_MS, signal)
-      }
-    }
-    throw lastError
+        return roleListSchema.parse(raw)
+      },
+      { signal },
+    )
+    if (activeUser === userId) cache.set(userId, parsed)
+    return parsed
   }
 
   watch(

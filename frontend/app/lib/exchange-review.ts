@@ -22,11 +22,14 @@ import {
 } from '../../shared/courses/course-json-package'
 import type { CourseJsonExistingMatch } from '../../shared/courses/course-json-batch-existing'
 import { labels } from '../../shared/courses/labels'
+import { kinds as componentKindLabels } from './compensation'
 import type { ExchangeScope } from './course-exchange'
 import { validClassroomUrl } from './course-workspace'
 import type { ExchangeDiagnostic } from './exchange-errors'
 import type { ReviewEntry } from './exchange-inspect'
 import { formatCurrencyDe, formatDateTimeDe, getDateTimeFormatter } from './format-cache'
+import { topicLabels } from './topics'
+import { basisNames, treatmentNames } from './training-price'
 
 export const NO_COMPANY_VALUE = '__none__'
 
@@ -529,7 +532,10 @@ export function buildExchangePreview(
         : run?.teaching_language === 'en'
           ? 'Englisch'
           : 'Nicht angegeben',
-    courseTopics: course.topics ?? [],
+    courseTopics: (course.topics ?? []).map((topic) => ({
+      ...topic,
+      kindLabel: topicLabels[topic.kind as keyof typeof topicLabels] ?? topic.kind,
+    })),
     planningBudget: course.planning_budget
       ? {
           amountLabel: formatCurrency(course.planning_budget.amount, course.planning_budget.currency),
@@ -577,7 +583,10 @@ export function buildExchangePreview(
             terms: offer.terms?.trim() || null,
             claimDeadline: deadlineLabel ?? null,
             requiresContract: Boolean(row.effectiveRequiresContract ?? offer.requires_contract),
-            topics: offer.topics ?? [],
+            topics: (offer.topics ?? []).map((topic) => ({
+              ...topic,
+              kindLabel: topicLabels[topic.kind as keyof typeof topicLabels] ?? topic.kind,
+            })),
             internalCustomerPriceLabel:
               offer.internal_customer_price !== undefined
                 ? formatCurrency(offer.internal_customer_price, 'EUR')
@@ -603,9 +612,9 @@ export function buildExchangePreview(
                   unpaidBreakCount: offer.training_components.unpaid_breaks.length,
                   physicalSessionCount: offer.training_components.physical_sessions.length,
                   items: offer.training_components.configuration.components.map((c) => ({
-                    kind: c.kind,
-                    basis: c.basis,
-                    treatment: c.treatment,
+                    kind: componentKindLabels[c.kind] ?? c.kind,
+                    basis: basisNames[c.basis] ?? c.basis,
+                    treatment: treatmentNames[c.treatment] ?? c.treatment,
                     customerRate: c.customer_rate,
                     agreedRate: c.agreed_rate ?? null,
                     quantity: c.quantity ?? null,

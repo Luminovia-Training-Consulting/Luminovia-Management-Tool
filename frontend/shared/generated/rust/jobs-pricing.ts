@@ -36,11 +36,12 @@ export type InternalCoursePriceBreak = {
 }
 
 export type InternalCoursePriceChange = {
+  job_id: string
   amount: number
   expected: number | null
-  calculation: JsonValue | null
-  fee: JsonValue | null
-  expected_fee: JsonValue | null
+  calculation?: { [key: string]: JsonValue }
+  fee?: { [key: string]: JsonValue }
+  expected_fee?: { [key: string]: JsonValue } | null
 }
 
 export type SaveInternalCoursePricesInput = { p_prices: Array<InternalCoursePriceChange> }
@@ -136,6 +137,7 @@ export type JobBoardPageInput = {
   p_search?: string
   p_lecturer_id?: string
   p_confirmed_only?: boolean
+  p_include_lecturers?: boolean
 }
 
 export type JobSourceMetadataInput = {
@@ -428,4 +430,34 @@ export type SaveJobDispatchInput = {
   p_job_id: string
   p_class_id: string | null
   p_expected_version: number
+}
+
+export type CreateCapacityJobInput = {
+  p_payload: JsonValue
+  p_capacity: number
+  p_request_id: string
+  p_organisation_id?: string | null
+  p_platform_percent?: JsonValue
+}
+
+export type CreateCourseRunJobInput = {
+  p_course_run_id: string
+  p_payload: JsonValue
+  p_client_id: string
+  p_platform_percent?: JsonValue
+}
+
+export type CreateTrainingOfferFromPresetInput = {
+  p_course_run_id: string
+  p_payload: JsonValue
+  p_client_id: string
+  p_platform_percent: JsonValue
+  p_preset_id: string
+  p_preset_revision: number
+}
+
+export type SubmitCompanyAssignmentChangeInput = {
+  p_claim_id: string
+  p_payload: JsonValue
+  p_request_id: string
 }

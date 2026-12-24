@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { DateTime } from 'luxon'
+import { computed, ref } from 'vue'
 import { analyticsPresets, staffAnalyticsPresets, type AnalyticsPreset } from '../../../shared/finance/period'
 import { financeCurrencies } from '~/lib/finance'
 import type { FinanceScope } from '~/lib/finance-routes'
 import { learningReportStatus, type AnalyticsCurrency } from '~/lib/finance-report-schema'
-import ExportButton from '~/components/atoms/ExportButton.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
 import Button from '~/components/ui/Button.vue'
@@ -19,9 +20,9 @@ type AnalyticsFilter = {
   search: string
 }
 
-type QuickPeriod = '3m' | '6m' | '12m' | 'currentYear' | '24m'
+type QuickPeriod = '3m' | '6m' | 'currentYear' | '24m'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     scope: FinanceScope
     learning: boolean
@@ -49,12 +50,27 @@ const emit = defineEmits<{
   export: [format: 'csv' | 'json' | 'xlsx' | 'print']
 }>()
 
+const selectedPreset = ref('')
+
+const presets: Record<AnalyticsPreset, string> = {
+  around: 'Rund um heute',
+  historyYear: 'Letzte 12 Monate',
+  nextQuarter: 'Nächste 90 Tage',
+  nextCalendarYear: 'Nächstes Jahr',
+  yearToDate: 'Seit Jahresbeginn',
+  previousQuarter: 'Vorheriges Quartal',
+}
+
 const quickPeriods: readonly { id: QuickPeriod; label: string }[] = [
-  { id: '3m', label: '3M' },
-  { id: '6m', label: '6M' },
+  { id: '3m', label: 'Letzte 3 Monate' },
+  { id: '6m', label: 'Letzte 6 Monate' },
   { id: 'currentYear', label: 'Aktuelles Jahr' },
-  { id: '24m', label: '24M' },
+  { id: '24m', label: 'Letzte 24 Monate' },
 ]
+
+const presetOptions = computed(() =>
+  props.scope === 'staff' ? [...analyticsPresets, ...staffAnalyticsPresets] : analyticsPresets,
+)
 
 function applyQuickPeriod(period: QuickPeriod) {
   const now = DateTime.now()
@@ -66,7 +82,7 @@ function applyQuickPeriod(period: QuickPeriod) {
     emit('submit')
     return
   }
-  const monthCount = period === '3m' ? 3 : period === '6m' ? 6 : period === '12m' ? 12 : 24
+  const monthCount = period === '3m' ? 3 : period === '6m' ? 6 : 24
   let from = now.startOf('month').minus({ months: monthCount - 1 })
   // Keep inclusive window strictly below the API's 731-day cap.
   if (now.diff(from, 'days').days >= 730) from = now.minus({ days: 730 })
@@ -77,13 +93,24 @@ function applyQuickPeriod(period: QuickPeriod) {
   emit('submit')
 }
 
-const presets = {
-  around: 'Rund um heute',
-  historyYear: 'Letzte 12 Monate',
-  nextQuarter: 'Nächste 90 Tage',
-  nextCalendarYear: 'Nächstes Jahr',
-  yearToDate: 'Seit Jahresbeginn',
-  previousQuarter: 'Vorheriges Quartal',
+function onPresetChange(raw: string | undefined) {
+  selectedPreset.value = raw ?? ''
+  if (!raw) return
+  if (raw.startsWith('quick:')) {
+    applyQuickPeriod(raw.slice(6) as QuickPeriod)
+  } else if (raw.startsWith('preset:')) {
+    emit('preset', raw.slice(7) as AnalyticsPreset)
+  }
+}
+
+const exportOptions = computed<FinanceExportOption[]>(() =>
+  props.learning ? ['csv', 'xlsx', 'print'] : ['csv', 'xlsx', 'json', 'print'],
+)
+
+function onExportSelect(format: FinanceExportOption) {
+  if (format === 'csv' || format === 'xlsx' || format === 'json' || format === 'print') {
+    emit('export', format)
+  }
 }
 
 const statusLabels = {
@@ -97,39 +124,36 @@ const statusLabels = {
 </script>
 <template>
   <Card v-if="showForm" accent="lilac" class="space-y-3 rounded-2xl p-4">
-    <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Schnellauswahl Zeitraum">
-      <Button
-        v-for="entry in quickPeriods"
-        :key="entry.id"
-        size="sm"
-        variant="outline"
-        shape="pill"
-        :disabled="busy"
-        @click="applyQuickPeriod(entry.id)"
-        >{{ entry.label }}</Button
-      >
-      <span class="mx-1 hidden h-4 w-px bg-hairline sm:inline-block" aria-hidden="true" />
-      <Button
-        v-for="preset in scope === 'staff'
-          ? [...analyticsPresets, ...staffAnalyticsPresets]
-          : analyticsPresets"
-        :key="preset"
-        size="sm"
-        variant="tinted"
-        shape="pill"
-        :disabled="busy"
-        @click="emit('preset', preset)"
-        >{{ presets[preset] }}</Button
-      >
-    </div>
     <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="emit('submit')">
+      <label class="grid min-w-0 flex-1 basis-44 gap-1 font-medium">
+        Zeitraum
+        <Select
+          :model-value="selectedPreset"
+          aria-label="Schnellauswahl Zeitraum"
+          :disabled="busy"
+          @update:model-value="onPresetChange"
+        >
+          <option value="">Benutzerdefiniert</option>
+          <option v-for="entry in quickPeriods" :key="entry.id" :value="'quick:' + entry.id">
+            {{ entry.label }}
+          </option>
+          <option v-for="preset in presetOptions" :key="preset" :value="'preset:' + preset">
+            {{ presets[preset] }}
+          </option>
+        </Select>
+      </label>
       <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium"
         >Von<Input
           type="date"
           :model-value="filter.from"
           :disabled="busy"
           required
-          @update:model-value="emit('updateFilter', { from: $event ?? '' })"
+          @update:model-value="
+            (val) => {
+              selectedPreset = ''
+              emit('updateFilter', { from: val ?? '' })
+            }
+          "
       /></label>
       <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium"
         >Bis einschließlich<Input
@@ -137,7 +161,12 @@ const statusLabels = {
           :model-value="filter.through"
           :disabled="busy"
           required
-          @update:model-value="emit('updateFilter', { through: $event ?? '' })"
+          @update:model-value="
+            (val) => {
+              selectedPreset = ''
+              emit('updateFilter', { through: val ?? '' })
+            }
+          "
       /></label>
       <label v-if="orgs.length" class="grid min-w-0 flex-1 basis-52 gap-1 font-medium"
         >Firma<Select
@@ -177,45 +206,15 @@ const statusLabels = {
         ></label
       >
       <Button type="submit" shape="pill" :disabled="busy || !valid">Bericht laden</Button>
+      <FinanceExportMenu
+        v-if="showExport"
+        :options="exportOptions"
+        :disabled="!canExport"
+        @select="onExportSelect"
+      />
     </form>
-    <div
-      v-if="showExport"
-      class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3"
-    >
-      <div class="flex flex-wrap gap-2">
-        <ExportButton
-          format="csv"
-          class="rounded-full"
-          :disabled="!canExport"
-          @click="emit('export', 'csv')"
-          >{{ learning ? 'Aktuelle Seite als CSV' : 'Bericht als CSV' }}</ExportButton
-        >
-        <ExportButton
-          format="xlsx"
-          class="rounded-full"
-          :disabled="!canExport"
-          @click="emit('export', 'xlsx')"
-          >{{ learning ? 'Aktuelle Seite als XLSX' : 'Bericht als XLSX' }}</ExportButton
-        >
-        <ExportButton
-          format="print"
-          class="rounded-full"
-          :disabled="!canExport"
-          @click="emit('export', 'print')"
-          >{{ learning ? 'Aktuelle Seite drucken' : 'Bericht drucken' }}</ExportButton
-        >
-        <ExportButton
-          v-if="!learning"
-          format="json"
-          class="rounded-full"
-          :disabled="!canExport"
-          @click="emit('export', 'json')"
-          >Bericht als JSON</ExportButton
-        >
-      </div>
-      <span v-if="modified" class="text-xs text-muted-foreground">
-        Filter geändert — Bericht neu laden für aktuellen Export.
-      </span>
-    </div>
+    <p v-if="showExport && modified" class="text-xs text-muted-foreground">
+      Filter geändert — Bericht neu laden für aktuellen Export.
+    </p>
   </Card>
 </template>

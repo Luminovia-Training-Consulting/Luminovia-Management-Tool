@@ -12,10 +12,13 @@ pub(crate) enum Query {
     Runs(runs::Page),
     Export {
         company: String,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         run: Option<String>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         template: Option<String>,
     },
     Codes {
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         after: Option<String>,
     },
     Block {
@@ -25,12 +28,16 @@ pub(crate) enum Query {
         template: String,
     },
     Templates {
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         company: Option<String>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         after: Option<String>,
     },
     Linked {
         template: String,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         before_at: Option<String>,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         before_id: Option<String>,
     },
     Facets {

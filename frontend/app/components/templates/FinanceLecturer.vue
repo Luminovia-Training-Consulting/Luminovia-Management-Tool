@@ -14,12 +14,12 @@ import { saveLecturerFinance } from '~/lib/finance-lecturer-export'
 import type { FinanceRequest } from '~/lib/finance-routes'
 import { accountingAmount, accountingCents } from '~/lib/finance-ledger-schema'
 import { reportUntil } from '~/lib/finance-reports'
-import { Printer } from 'lucide-vue-next'
-import ExportButton from '~/components/atoms/ExportButton.vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import FinanceLecturerReport from '~/components/organisms/FinanceLecturerReport.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
@@ -153,6 +153,10 @@ function exportVisible(format: 'csv' | 'json') {
 function printSummary() {
   window.print()
 }
+function onExportSelect(format: FinanceExportOption) {
+  if (format === 'csv' || format === 'json') exportVisible(format)
+  else if (format === 'print') printSummary()
+}
 async function find() {
   abortActive()
   const ctrl = new AbortController()
@@ -268,7 +272,13 @@ onMounted(() => {
     <Alert v-if="!reportUntil(period.from, period.through)" tone="warning" role="alert">
       Bitte höchstens 731 Kalendertage auswählen.
     </Alert>
-    <AsyncState v-if="busy || failure" :state="failure ?? 'loading'" @retry="selected ? load() : find()" />
+    <AsyncState
+      v-if="busy || failure"
+      :state="failure ?? 'loading'"
+      variant="cards"
+      :count="3"
+      @retry="selected ? load() : find()"
+    />
     <AsyncState v-else-if="!accounts.length" state="empty" />
     <template v-else-if="visible">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -281,24 +291,12 @@ onMounted(() => {
             {{ visible.report.totals.teaching_minutes }} Minuten
           </p>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <ExportButton format="csv" class="rounded-full" @click="exportVisible('csv')">
-            {{ selectedAssignments.length ? `CSV (${selectedAssignments.length})` : 'CSV' }}
-          </ExportButton>
-          <ExportButton format="json" class="rounded-full" @click="exportVisible('json')">
-            {{ selectedAssignments.length ? `JSON (${selectedAssignments.length})` : 'JSON' }}
-          </ExportButton>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            shape="pill"
-            class="print:hidden"
-            @click="printSummary"
-          >
-            <Printer aria-hidden="true" />Drucken
-          </Button>
-        </div>
+        <FinanceExportMenu
+          class="print:hidden"
+          :options="['csv', 'json', 'print']"
+          :label="selectedAssignments.length ? `Exportieren (${selectedAssignments.length})` : 'Exportieren'"
+          @select="onExportSelect"
+        />
       </div>
       <FinanceLecturerReport :report="visible.report" />
       <p v-if="visible.assignments.summary" class="text-sm text-muted-foreground tabular-nums">
@@ -329,45 +327,36 @@ onMounted(() => {
               {{ assignmentStateLabels[item] }}
             </Button>
           </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 text-xs">
-          <Badge variant="outline" class="tabular-nums">{{ selectedAssignments.length }} ausgewählt</Badge>
-          <Button
+          <Checkbox
             v-if="filteredAssignments.length"
-            type="button"
-            size="sm"
-            variant="outline"
-            shape="pill"
-            @click="selectAllAssignments"
+            :model-value="
+              filteredAssignments.length > 0 && selectedAssignments.length === filteredAssignments.length
+            "
+            @update:model-value="$event ? selectAllAssignments() : clearAssignments()"
           >
             Alle auswählen ({{ filteredAssignments.length }})
-          </Button>
-          <Button
-            v-if="selectedAssignments.length"
-            type="button"
-            size="sm"
-            variant="ghost"
-            shape="pill"
-            @click="clearAssignments"
-          >
-            Auswahl aufheben
-          </Button>
-          <template v-if="selectedAssignments.length">
-            <Badge variant="info" class="tabular-nums">{{ selectedTotals.minutes }} Min.</Badge>
-            <Badge
-              v-for="sum in selectedTotals.currencies"
-              :key="sum.currency"
-              variant="neutral"
-              class="tabular-nums"
-            >
-              {{ sum.currency }} · Honorar {{ money(sum.fee, sum.currency)
-              }}<template v-if="sum.gross !== null">
-                · Auftragswert {{ money(sum.gross, sum.currency) }}</template
-              >
-            </Badge>
-          </template>
+          </Checkbox>
         </div>
       </Card>
+      <BulkSelectionBar
+        :count="selectedAssignments.length"
+        :total="filteredAssignments.length"
+        @select-all="selectAllAssignments"
+        @clear="clearAssignments"
+      >
+        <Badge variant="info" class="tabular-nums">{{ selectedTotals.minutes }} Min.</Badge>
+        <Badge
+          v-for="sum in selectedTotals.currencies"
+          :key="sum.currency"
+          variant="neutral"
+          class="tabular-nums"
+        >
+          {{ sum.currency }} · Honorar {{ money(sum.fee, sum.currency)
+          }}<template v-if="sum.gross !== null">
+            · Auftragswert {{ money(sum.gross, sum.currency) }}</template
+          >
+        </Badge>
+      </BulkSelectionBar>
       <Card
         v-for="item in filteredAssignments"
         :key="item.claim_id"

@@ -335,7 +335,17 @@ fn import_deadline_is_exact_and_inside_the_proxy_window() {
 #[cfg(feature = "finance-db")]
 const GZIP_MIN_BYTES: u64 = 1024;
 #[cfg(feature = "finance-db")]
+const GZIP_BLOCKING_THRESHOLD: usize = 16_384;
+#[cfg(feature = "finance-db")]
 const MAX_GZIP_BODY: usize = 16 * 1024 * 1024;
+
+#[cfg(feature = "finance-db")]
+fn gzip_compress(input: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Write as _;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(input).ok()?;
+    encoder.finish().ok()
+}
 
 /// Parse an RFC 9110 quality value (`0`, `1`, `0.xxx`, `1.000`).
 #[cfg(feature = "finance-db")]
@@ -528,13 +538,17 @@ async fn maybe_gzip_response(
         return Response::from_parts(parts, Body::from(raw));
     }
 
-    use std::io::Write as _;
-    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-    if encoder.write_all(&raw).is_err() {
-        return Response::from_parts(parts, Body::from(raw));
-    }
-    let Ok(compressed) = encoder.finish() else {
-        return Response::from_parts(parts, Body::from(raw));
+    let compressed = if raw.len() >= GZIP_BLOCKING_THRESHOLD {
+        let input = raw.clone();
+        match tokio::task::spawn_blocking(move || gzip_compress(&input)).await {
+            Ok(Some(bytes)) => bytes,
+            _ => return Response::from_parts(parts, Body::from(raw)),
+        }
+    } else {
+        let Some(bytes) = gzip_compress(&raw) else {
+            return Response::from_parts(parts, Body::from(raw));
+        };
+        bytes
     };
     if compressed.len() >= raw.len() {
         return Response::from_parts(parts, Body::from(raw));
@@ -657,6 +671,7 @@ async fn serve(
             Some(_) = tasks.join_next(), if !tasks.is_empty() => {},
             accepted = listener.accept() => {
                 let (stream, _) = accepted.map_err(|_| "HTTP server failed")?;
+                let _ = stream.set_nodelay(true);
                 let mut rx = shutdown.clone();
                 let service = hyper_util::service::TowerToHyperService::new(app.clone());
                 tasks.spawn(async move {
@@ -1254,5 +1269,38 @@ mod tests {
 
         stop.send(()).unwrap();
         server.await.unwrap().unwrap();
+    }
+
+    #[cfg(feature = "finance-db")]
+    #[tokio::test]
+    async fn gzip_offloads_payloads_at_or_above_blocking_threshold() {
+        use std::io::Read as _;
+
+        let raw = serde_json::to_vec(&serde_json::json!({
+            "items": vec!["luminovia-blocking-threshold-entry"; 600]
+        }))
+        .unwrap();
+        assert!(raw.len() >= GZIP_BLOCKING_THRESHOLD);
+
+        let response = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(raw.clone()))
+            .unwrap();
+        let compressed =
+            maybe_gzip_response(response, &axum::http::Method::GET, "/api/huge", true).await;
+        assert_eq!(
+            compressed.headers().get(header::CONTENT_ENCODING),
+            Some(&HeaderValue::from_static("gzip"))
+        );
+        let body = to_bytes(compressed.into_body(), MAX_GZIP_BODY)
+            .await
+            .unwrap();
+        assert!(body.len() < raw.len());
+        let mut decoded = Vec::new();
+        flate2::read::GzDecoder::new(body.as_ref())
+            .read_to_end(&mut decoded)
+            .unwrap();
+        assert_eq!(decoded, raw);
     }
 }

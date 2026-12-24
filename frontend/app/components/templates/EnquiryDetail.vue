@@ -42,8 +42,12 @@ const { request, online, refresh } = useScopedRpc(() => permissions.value.includ
 const canPlan = computed(
   () => permissions.value.includes('courses.manage') && permissions.value.includes('jobs.manage'),
 )
-const { value: item, state } = useScopedRead(request, () => props.id, fetchEnquiry, 30_000)
-const { value: directory, state: contextState } = useScopedRead(request, () => props.id, fetchDirectory)
+const { value: item, state } = useScopedRead(request, () => props.id, fetchEnquiry, 30_000, {
+  cacheKey: 'enquiry-detail:item',
+})
+const { value: directory, state: contextState } = useScopedRead(request, () => props.id, fetchDirectory, 0, {
+  cacheKey: 'enquiry-detail:directory',
+})
 const editing = shallowRef<Enquiry>()
 const form = ref<Decision>()
 const busy = ref(false)
@@ -216,7 +220,7 @@ async function submit() {
     <template v-else>
       <div class="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
         <EnquiryInfo :item="item" :directory="directory" />
-        <Card accent="peach" class="grid gap-2 rounded-2xl">
+        <Card accent="peach" class="grid gap-2 rounded-2xl xl:sticky xl:top-20">
           <h3 class="mb-1 font-display text-lg font-bold tracking-tight">Anfrage bearbeiten</h3>
           <Button v-if="canAssignSelf" shape="pill" variant="tinted" :disabled="busy" @click="assignSelf">
             <UserCheck class="size-4" aria-hidden="true" />

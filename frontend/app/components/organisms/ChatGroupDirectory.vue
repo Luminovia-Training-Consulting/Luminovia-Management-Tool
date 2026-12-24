@@ -39,13 +39,6 @@ function toggle(id: string) {
 </script>
 <template>
   <div class="grid gap-4">
-    <Button
-      v-if="data.lounge"
-      variant="outline"
-      :disabled="busy"
-      @click="$emit('apply', { action: 'lounge' })"
-      >Dozierenden-Lounge öffnen</Button
-    >
     <section class="space-y-3">
       <h3 class="font-medium">Einladungen</h3>
       <p v-if="!data.inbox.length" class="text-sm text-muted-foreground">Keine offenen Einladungen.</p>

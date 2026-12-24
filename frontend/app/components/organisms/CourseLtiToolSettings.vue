@@ -5,8 +5,8 @@ import ExportButton from '~/components/atoms/ExportButton.vue'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
 import KeyValue from '~/components/atoms/KeyValue.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import StatusNotice from '~/components/atoms/StatusNotice.vue'
 const LtiToolForm = defineAsyncComponent(() => import('~/components/organisms/LtiToolForm.vue'))
+import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -509,9 +509,9 @@ function submitXapiWindow() {
               </div>
             </div>
 
-            <StatusNotice v-if="localErrors[tool.id]" tone="destructive" role="alert">
+            <Alert v-if="localErrors[tool.id]" tone="destructive" role="alert">
               {{ localErrors[tool.id] }}
-            </StatusNotice>
+            </Alert>
 
             <div
               v-if="tool.ags_enabled || tool.view_grades"
@@ -650,7 +650,7 @@ function submitXapiWindow() {
             {{ xapiStatementsLoading ? 'Lädt …' : 'Statements laden' }}
           </Button>
         </form>
-        <StatusNotice v-if="xapiError" tone="destructive" role="alert">{{ xapiError }}</StatusNotice>
+        <Alert v-if="xapiError" tone="destructive" role="alert">{{ xapiError }}</Alert>
         <template v-if="xapiStatements && filteredXapiPreview">
           <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
             <SearchField

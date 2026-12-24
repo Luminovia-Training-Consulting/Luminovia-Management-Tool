@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { Check, Copy } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import EmptyHint from '~/components/atoms/EmptyHint.vue'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import StatusNotice from '~/components/atoms/StatusNotice.vue'
 import ApiOperationRow from '~/components/molecules/ApiOperationRow.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import EmptyState from '~/components/ui/EmptyState.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -326,7 +326,7 @@ function resultSummary(entry: ExplorerExecutionResult) {
       </template>
     </p>
 
-    <EmptyHint v-if="!filtered.length" message="Keine passenden API-Operationen gefunden." />
+    <EmptyState v-if="!filtered.length" message="Keine passenden API-Operationen gefunden." />
 
     <div v-else class="grid min-w-0 gap-3">
       <ApiOperationRow
@@ -399,9 +399,9 @@ function resultSummary(entry: ExplorerExecutionResult) {
               />
             </div>
 
-            <StatusNotice v-if="localErrors[operation.id]" tone="destructive" role="alert">
+            <Alert v-if="localErrors[operation.id]" tone="destructive" role="alert">
               {{ localErrors[operation.id] }}
-            </StatusNotice>
+            </Alert>
 
             <div class="flex flex-wrap items-center gap-2">
               <Button type="submit" shape="pill" :disabled="Boolean(busy[operation.id])">
@@ -411,13 +411,13 @@ function resultSummary(entry: ExplorerExecutionResult) {
 
             <div v-if="result[operation.id]" class="grid min-w-0 gap-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <StatusNotice
+                <Alert
                   class="flex-1"
                   :tone="result[operation.id]!.ok ? 'success' : 'destructive'"
                   :role="result[operation.id]!.ok ? 'status' : 'alert'"
                 >
                   {{ resultSummary(result[operation.id]!) }}
-                </StatusNotice>
+                </Alert>
                 <Button
                   v-if="result[operation.id]!.json !== undefined || result[operation.id]!.text"
                   type="button"

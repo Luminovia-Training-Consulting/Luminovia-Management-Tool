@@ -55,7 +55,7 @@ export function useCourseSubmissions(opts: CourseSubmissionsOptions) {
   }
 
   watch(
-    [opened, () => opts.room.value.id, () => opts.ctx.value.session.access_token, currentCursor, reloadTick],
+    [opened, () => opts.room.value.id, () => opts.ctx.value.session.user.id, currentCursor, reloadTick],
     ([isOpen]) => {
       if (!isOpen) return
       activeLoad?.abort()

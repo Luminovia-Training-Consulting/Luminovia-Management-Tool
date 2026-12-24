@@ -30,7 +30,7 @@ export {
   type SupportContext,
   type Cursor,
 }
-export type Desk = RequestContext & { staff: boolean; context: SupportContext }
+export type Desk = RequestContext & { staff: boolean; context: SupportContext; isAdmin?: boolean }
 export type Draft = z.infer<typeof newTicketSchema>
 export type Inbox = z.infer<typeof supportPageSchema>
 export type Action = SupportAction
@@ -76,16 +76,53 @@ export const transitions: Record<SupportTicket['status'], SupportTicket['status'
   resolved: ['closed'],
   closed: [],
 }
+/** Extra direct transitions allowed only when `p_admin_override: true` and the actor is admin/owner. */
+export const adminOverrideTransitions: Record<SupportTicket['status'], SupportTicket['status'][]> = {
+  open: ['resolved', 'closed'],
+  in_progress: ['closed'],
+  waiting_for_user: [],
+  resolved: [],
+  closed: [],
+}
+export const supportReasonPresets = [
+  'In Bearbeitung übernommen',
+  'Rückfrage geklärt',
+  'Problem behoben',
+  'Duplikat / zusammengeführt',
+  'Keine Rückmeldung erhalten',
+] as const
+export function needsAdminOverride(from: SupportTicket['status'], to: string): boolean {
+  return (
+    !transitions[from].some((state) => state === to) &&
+    adminOverrideTransitions[from].some((state) => state === to)
+  )
+}
+export function availableStatusTargets(
+  ctx: Pick<Desk, 'staff' | 'permissions' | 'context' | 'isAdmin'>,
+  row: { status: SupportTicket['status']; can_manage?: boolean },
+): Array<{ status: SupportTicket['status']; override: boolean }> {
+  if (
+    !ctx.staff ||
+    !ctx.permissions.includes('support.manage') ||
+    !ctx.context.can_manage ||
+    row.can_manage === false
+  )
+    return []
+  const normal = transitions[row.status].map((status) => ({ status, override: false }))
+  if (!ctx.isAdmin) return normal
+  const overrides = adminOverrideTransitions[row.status].map((status) => ({ status, override: true }))
+  return [...normal, ...overrides]
+}
 function manager(ctx: Desk) {
   return ctx.staff && ctx.permissions.includes('support.manage') && ctx.context.can_manage
 }
 function guard(ctx: Desk) {
   if (ctx.staff && !manager(ctx)) throw new Error('denied')
 }
-export async function desk(ctx: RequestContext, staff: boolean): Promise<Desk> {
+export async function desk(ctx: RequestContext, staff: boolean, isAdmin?: boolean): Promise<Desk> {
   if (staff && !ctx.permissions.includes('support.manage')) throw new Error('denied')
   const context = supportContextSchema.parse(await rpc(ctx, 'support_context'))
-  const result = { ...ctx, staff, context }
+  const result: Desk = { ...ctx, staff, context, ...(isAdmin !== undefined ? { isAdmin } : {}) }
   guard(result)
   if (!staff) {
     context.report = []
@@ -93,13 +130,19 @@ export async function desk(ctx: RequestContext, staff: boolean): Promise<Desk> {
   }
   return result
 }
-export async function inbox(ctx: Desk, search: string, status: string, before: Cursor) {
-  guard(ctx)
-  if (!['', ...supportStatuses, ...(ctx.staff ? ['active', 'finished'] : [])].includes(status))
+export async function inboxRaw(
+  ctx: RequestContext,
+  staff: boolean,
+  search: string,
+  status: string,
+  before: Cursor,
+) {
+  if (staff && !ctx.permissions.includes('support.manage')) throw new Error('denied')
+  if (!['', ...supportStatuses, ...(staff ? ['active', 'finished'] : [])].includes(status))
     throw new Error('status')
   const result = supportPageSchema.parse(
     await rpc(ctx, 'support_inbox', {
-      p_scope: ctx.staff ? 'staff' : 'own',
+      p_scope: staff ? 'staff' : 'own',
       p_search: search.trim().slice(0, 200),
       p_status: status,
       p_limit: 40,
@@ -109,7 +152,7 @@ export async function inbox(ctx: Desk, search: string, status: string, before: C
   )
   let last = before ?? undefined
   for (const item of result.items) {
-    if (!ctx.staff && !item.mine) throw new Error('denied')
+    if (!staff && !item.mine) throw new Error('denied')
     const current = { at: item.updated_at, id: item.id }
     ensureProgress(last, current)
     last = current
@@ -121,6 +164,10 @@ export async function inbox(ctx: Desk, search: string, status: string, before: C
   )
     throw new Error('cursor')
   return result
+}
+export async function inbox(ctx: Desk, search: string, status: string, before: Cursor) {
+  guard(ctx)
+  return inboxRaw(ctx, ctx.staff, search, status, before)
 }
 export async function ticket(ctx: Desk, id: string) {
   guard(ctx)
@@ -219,8 +266,11 @@ function actionBody(
       return { user_id: draft.assignee }
     case 'status':
     case 'reopen':
-      if (action === 'status' && !transitions[row.status].some((state) => state === draft.status))
-        throw new Error('transition')
+      if (action === 'status') {
+        const isNormal = transitions[row.status].some((state) => state === draft.status)
+        const isOverride = needsAdminOverride(row.status, draft.status)
+        if (!isNormal && !(isOverride && manager(ctx) && ctx.isAdmin)) throw new Error('transition')
+      }
       return {
         status: action === 'reopen' ? 'open' : draft.status,
         reason: z.string().trim().min(1).max(2000).parse(draft.reason),
@@ -248,7 +298,10 @@ export async function updateTicket(
   documentId?: string,
 ) {
   const payload = actionBody(ctx, row, action, draft, documentId)
-  const signature = JSON.stringify([row.id, row.version, action, payload])
+  const adminOverride = action === 'status' && needsAdminOverride(row.status, draft.status)
+  const signature = JSON.stringify(
+    adminOverride ? [row.id, row.version, action, payload, true] : [row.id, row.version, action, payload],
+  )
   const request = keys.get(signature) ?? crypto.randomUUID()
   keys.set(signature, request)
   const result = await rpc(ctx, 'update_support_ticket', {
@@ -257,6 +310,7 @@ export async function updateTicket(
     p_request_id: request,
     p_action: action,
     p_payload: payload,
+    ...(adminOverride ? { p_admin_override: true } : {}),
   })
   if (result !== row.id) throw new Error('changed')
 }

@@ -17,7 +17,9 @@ watch(
   { flush: 'sync' },
 )
 const { request, online } = useScopedRpc(() => open.value)
-const { value, state, reload } = useScopedRead(request, () => props.claim, readAcceptedBreakdown, 60000)
+const { value, state, reload } = useScopedRead(request, () => props.claim, readAcceptedBreakdown, 60000, {
+  cacheKey: 'assignment-compensation',
+})
 const units = getNumberFormatter('de-DE', { maximumFractionDigits: 4 })
 </script>
 <template>

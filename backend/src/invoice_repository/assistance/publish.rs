@@ -10,6 +10,7 @@ fn empty() -> Value {
 #[cfg_attr(feature = "ts-bindings", ts(rename = "ManageAnnouncementInput"))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Input {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_id: Option<String>,
     p_request_id: String,
     p_expected_version: i32,

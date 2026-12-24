@@ -110,11 +110,11 @@ onScopeDispose(() => {
         >
       </template>
     </PageHeader>
-    <AsyncState v-if="opening" state="loading" />
+    <AsyncState v-if="opening" state="loading" variant="detail" />
     <AsyncState v-else-if="!access" :state="denied ? 'denied' : 'unavailable'" @retry="initialize(true)" />
     <div v-else class="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <CourseExchangeImport :access="access" :initial-company="initialCompany" :make-context="context" />
-      <aside class="grid min-w-0 gap-4">
+      <aside aria-label="Exportaktionen" class="grid min-w-0 gap-4">
         <template v-if="access.scope === 'staff'">
           <ExchangeExport v-if="exportContext" :context="exportContext" :offers="access.offers" />
           <Card v-else accent="blue" class="grid gap-3 rounded-2xl"

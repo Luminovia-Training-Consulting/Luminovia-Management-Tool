@@ -1,13 +1,21 @@
 import { z } from 'zod'
 import { type AdminContext, requireAdminRoute } from './admin'
-import { assertCurrent } from './portal-setup'
+import {
+  deletableKindPluralLabels,
+  deletionAccessSchema,
+  deletionReceiptSchema,
+  deletionRequest,
+  isDeletableKind,
+  resumeEntityDeletion,
+} from './entity-removal'
+import { withReadRetry } from './read-retry'
+
 const kind = z.string().regex(/^[a-z_]{1,40}$/)
-const access = z.object({ can_admin: z.boolean(), kinds: z.array(kind) })
-const receipt = z.object({
+const access = deletionAccessSchema.extend({ kinds: z.array(kind) })
+const receipt = deletionReceiptSchema.extend({
   operation_id: z.guid(),
   kind,
   id: z.guid(),
-  status: z.enum(['pending', 'failed', 'completed']),
 })
 const operations = z.object({ items: z.array(receipt).max(50000) })
 const resources = z.object({
@@ -26,6 +34,7 @@ const resources = z.object({
 })
 export type Receipt = z.infer<typeof receipt>
 export type ResourcePage = z.infer<typeof resources>
+
 // Only the three read operations. Single-operation execution, preview and confirmation are intentionally absent.
 async function get(
   ctx: AdminContext,
@@ -33,33 +42,42 @@ async function get(
   query?: URLSearchParams,
 ) {
   requireAdminRoute(ctx, '/admin/deletions')
-  const { client, session, signal } = ctx
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  const { data, error } = await client.functions.invoke(
-    'accounts/v1/deletions/' + resource + (query ? '?' + query.toString() : ''),
-    {
-      method: 'GET',
-      signal,
-      headers: { Authorization: 'Bearer ' + session.access_token },
-    },
-  )
-  signal.throwIfAborted()
-  if (error) throw new Error(error.context?.status === 403 ? 'denied' : 'unavailable')
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  return data
+  try {
+    return await withReadRetry(() => deletionRequest(ctx, resource + (query ? '?' + query.toString() : '')), {
+      signal: ctx.signal,
+    })
+  } catch (error) {
+    const status = (error as { context?: { status?: number } } | null)?.context?.status
+    throw new Error(status === 403 ? 'denied' : 'unavailable', { cause: error })
+  }
 }
+
 async function types(ctx: AdminContext) {
   const info = access.parse(await get(ctx, 'access'))
   if (!info.can_admin) throw new Error('denied')
   return info.kinds
 }
+
 export async function deletionStatus(ctx: AdminContext) {
-  const kinds = await types(ctx)
-  const { items } = operations.parse(await get(ctx, 'operations'))
-  return { kinds, items }
+  requireAdminRoute(ctx, '/admin/deletions')
+  const [accessResult, operationsResult] = await Promise.allSettled([
+    get(ctx, 'access'),
+    get(ctx, 'operations'),
+  ])
+  if (accessResult.status === 'rejected') throw accessResult.reason
+  const info = access.parse(accessResult.value)
+  if (!info.can_admin) throw new Error('denied')
+  if (operationsResult.status === 'rejected') throw operationsResult.reason
+  const { items } = operations.parse(operationsResult.value)
+  return { kinds: info.kinds, items }
 }
+
+export async function resumeDeletionOperation(ctx: AdminContext, row: Receipt) {
+  requireAdminRoute(ctx, '/admin/deletions')
+  if (!isDeletableKind(row.kind) || row.status === 'completed') throw new Error('denied')
+  return resumeEntityDeletion(ctx, row.kind, row)
+}
+
 export async function deletionResources(ctx: AdminContext, selected: string, query: string, cursor?: string) {
   const kinds = await types(ctx)
   if (!kinds.includes(selected)) throw new Error('denied')
@@ -78,31 +96,5 @@ export async function deletionResources(ctx: AdminContext, selected: string, que
     throw new Error('changed')
   return page
 }
-export const kindNames: Record<string, string> = {
-  account: 'Konten',
-  announcement: 'Ankündigungen',
-  assignment: 'Einsätze',
-  availability: 'Verfügbarkeiten',
-  building_block: 'Bausteine',
-  chat_room: 'Chaträume',
-  contract: 'Verträge',
-  course_review: 'Kursbewertungen',
-  course_run: 'Kursdurchführungen',
-  course_session: 'Unterrichtstermine',
-  course_template: 'Kursvorlagen',
-  document: 'Dateien',
-  forum_post: 'Beiträge',
-  forum_thread: 'Diskussionen',
-  global_event: 'Globale Termine',
-  invoice: 'Rechnungen',
-  job: 'Aufträge',
-  message: 'Nachrichten',
-  organisation: 'Unternehmen',
-  organisation_contact: 'Ansprechpersonen',
-  payment: 'Zahlungen',
-  personal_event: 'Persönliche Termine',
-  resource_comment: 'Kommentare',
-  saved_job_view: 'Gespeicherte Ansichten',
-  topic: 'Themen',
-  wiki_page: 'Wikiseiten',
-}
+
+export const kindNames: Record<string, string> = deletableKindPluralLabels

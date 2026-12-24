@@ -4,7 +4,8 @@ import type { PeopleContext } from './people-details'
 import { peopleAccess, type Person } from './people-directory'
 import { assertCurrent } from './portal-setup'
 import { invalidateQueryCache } from './query-cache'
-import { scopedRpc, type RequestContext } from './scoped-rpc'
+import { withReadRetry } from './read-retry'
+import { scopedReadRpc, scopedRpc, type RequestContext } from './scoped-rpc'
 export const roleNames: Record<string, string> = {
   admin: 'Administration',
   management: 'Management',
@@ -127,12 +128,18 @@ async function account(
   const { client, signal, session } = ctx
   await assertCurrent(client, session)
   signal.throwIfAborted()
-  const { data, error } = await client.functions.invoke('accounts/v1/' + path, {
-    method,
-    signal,
-    headers: { Authorization: 'Bearer ' + session.access_token },
-    ...(body && { body }),
-  })
+  const invoke = async () => {
+    const result = await client.functions.invoke('accounts/v1/' + path, {
+      method,
+      signal,
+      headers: { Authorization: 'Bearer ' + session.access_token },
+      ...(body && { body }),
+    })
+    signal.throwIfAborted()
+    if (method === 'GET' && result.error) throw result.error
+    return result
+  }
+  const { data, error } = method === 'GET' ? await withReadRetry(invoke, { signal }) : await invoke()
   signal.throwIfAborted()
   if (error) {
     if (path === 'invitations' && error.context instanceof Response) {
@@ -174,7 +181,7 @@ export async function accountRoles(ctx: PeopleContext, person?: Person) {
 async function membershipGrant(ctx: PeopleContext) {
   if (!canEditRoles(ctx)) throw new Error('denied')
   z.object({ can_manage_client_memberships: z.literal(true) }).parse(
-    await scopedRpc(ctx, 'commission_access'),
+    await scopedReadRpc(ctx, 'commission_access'),
   )
 }
 export async function accountCompanies(ctx: PeopleContext) {
@@ -189,7 +196,7 @@ export async function activeCompanies(ctx: RequestContext) {
       .array(company)
       .max(250)
       .parse(
-        await scopedRpc(ctx, 'organisation_directory', {
+        await scopedReadRpc(ctx, 'organisation_directory', {
           p_lookup: 'companies',
           active: true,
           after: after ?? null,
@@ -284,7 +291,7 @@ export async function accountLinks(ctx: PeopleContext, row: Person) {
   await membershipGrant(ctx)
   return z
     .array(z.object({ organisation_id: z.uuid() }))
-    .parse(await scopedRpc(ctx, 'organisation_directory', { p_lookup: 'memberships', user: row.id }))
+    .parse(await scopedReadRpc(ctx, 'organisation_directory', { p_lookup: 'memberships', user: row.id }))
     .map((link) => link.organisation_id)
 }
 export async function changeLink(ctx: PeopleContext, row: Person, companyId: string, remove: boolean) {

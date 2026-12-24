@@ -12,8 +12,10 @@ pub use wire_read_dao::class_activity_hooks;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Save {
     p_organisation_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_class_id: Option<String>,
     p_name: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_meeting_url: Option<String>,
 }
 #[derive(Deserialize)]
@@ -32,7 +34,9 @@ pub(super) struct Note {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Selection {
     p_organisation_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_contact_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_new_contact: Option<Contact>,
 }
 #[derive(Deserialize)]

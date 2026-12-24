@@ -5,7 +5,7 @@ use crate::invoice_repository::{
     period::Cursor,
 };
 use futures_core::stream::BoxStream;
-use sea_query::{Expr, ExprTrait, JoinType, Order, Query, SelectStatement};
+use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement};
 use sqlx::{Error, PgConnection, postgres::PgRow};
 type Rows<'a, T> = BoxStream<'a, Result<T, Error>>;
 
@@ -42,14 +42,19 @@ pub(super) fn rooms(db: &mut PgConnection, previews: bool) -> Rows<'_, PgRow> {
     let (sql, args) = statement(&room_query(previews));
     sqlx::query_with(sql, args).fetch(db)
 }
-pub(super) fn unread<'a>(db: &'a mut PgConnection, ids: &[&str]) -> Rows<'a, PgRow> {
+pub(super) async fn unread_counts(
+    db: &mut PgConnection,
+    ids: &[&str],
+) -> Result<Vec<(String, i64)>, Error> {
     let (sql, args) = statement(
         Query::select()
             .expr(text("room_id"))
+            .expr(Func::count(Expr::col(Asterisk)).cast_as("bigint"))
             .from(("private", "history_unread_facts"))
-            .and_where(uuid_set("room_id", ids)),
+            .and_where(uuid_set("room_id", ids))
+            .group_by_col("room_id"),
     );
-    sqlx::query_with(sql, args).fetch(db)
+    sqlx::query_as_with(sql, args).fetch_all(db).await
 }
 pub(super) async fn anchor(db: &mut PgConnection, key: &str) -> Result<Option<String>, Error> {
     let (sql, args) = statement(
@@ -124,13 +129,17 @@ pub(super) async fn page(
 pub(super) fn reactions<'a>(
     db: &'a mut PgConnection,
     keys: &[String],
-) -> Rows<'a, (String, String, bool)> {
+) -> Rows<'a, (String, String, i64, bool)> {
     let (sql, args) = statement(
         Query::select()
             .expr(text("id"))
-            .columns(["emoji", "mine"])
+            .column("emoji")
+            .expr(Func::count(Expr::col(Asterisk)).cast_as("bigint"))
+            .expr(Func::cust("pg_catalog.bool_or").arg(Expr::col("mine")))
             .from(("private", "history_reaction_facts"))
             .and_where(uuid_set("id", keys))
+            .group_by_col("id")
+            .group_by_col("emoji")
             .order_by("id", Order::Asc)
             .order_by("emoji", Order::Asc),
     );

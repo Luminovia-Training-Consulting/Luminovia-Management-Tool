@@ -1,20 +1,34 @@
 <script setup lang="ts">
-import { Download, Trash2 } from 'lucide-vue-next'
+import {
+  Ban,
+  CheckCircle2,
+  CheckSquare,
+  ChevronDown,
+  Download,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Upload,
+} from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import ActiveFilterChips, { type ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import CompanyListCard from '~/components/organisms/CompanyListCard.vue'
+import CompanyTransfer from '~/components/templates/CompanyTransfer.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import Select from '~/components/ui/Select.vue'
 import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import { useCompanyDirectory } from '~/composables/company/useCompanyDirectory'
+import { useSelection } from '~/composables/useSelection'
 import type { Company } from '~/lib/company-directory'
-import { downloadCsv } from '~/lib/csv-export'
-import { saveBlob } from '~/lib/document-download'
+import { downloadCsv, downloadJson } from '~/lib/csv-export'
 import { deCollator } from '~/lib/format-cache'
 import { invalidateQueryCache } from '~/lib/query-cache'
 
@@ -23,7 +37,6 @@ const CompanyInspectorBody = defineAsyncComponent(
   () => import('~/components/templates/CompanyInspectorBody.vue'),
 )
 const CompanySelfService = defineAsyncComponent(() => import('~/components/templates/CompanySelfService.vue'))
-const CompanyTransfer = defineAsyncComponent(() => import('~/components/templates/CompanyTransfer.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
@@ -62,20 +75,40 @@ const {
   removeMemberLocal,
   dispatchTick,
   loadCompanies,
+  refreshCompanies: resetAndLoadCompanies,
   loadContacts,
   loadMembers,
   loadMemberMeta,
   toggleCompanyBlock,
   bulkSetArchived,
-  toggleSelect,
-  clearSelection,
   setup,
   bulkSetup,
 } = useCompanyDirectory()
 
+const selection = useSelection()
+const transferRef = ref<{ open: () => Promise<void>; busy: boolean; canImport: boolean }>()
+
+function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, index) => b[index] === item)
+}
+
+function syncSelectionToComposable() {
+  if (!arraysEqual(selection.selected.value, selectedIds.value)) {
+    selectedIds.value = [...selection.selected.value]
+  }
+}
+
+watch(selection.selected, syncSelectionToComposable)
+watch(selectedIds, (next) => {
+  if (!arraysEqual(next, selection.selected.value)) {
+    selection.setAll(next)
+  }
+})
+
 const industryFilter = ref('')
 const sortBy = ref<'name_asc' | 'name_desc' | 'city_asc' | 'status'>('name_asc')
 const confirmBulk = ref<'block' | 'unblock' | null>(null)
+const confirmSingleBlock = shallowRef<Company>()
 const deleteQueue = shallowRef<Company[]>([])
 const deleteTotal = ref(0)
 const deleteDone = ref(0)
@@ -86,6 +119,19 @@ const deleteCtx = computed(() => directory.value)
 onScopeDispose(() => {
   deleteQueue.value = []
 })
+
+const sortLabels: Readonly<Record<typeof sortBy.value, string>> = {
+  name_asc: 'Name (A–Z)',
+  name_desc: 'Name (Z–A)',
+  city_asc: 'Stadt (A–Z)',
+  status: 'Status (Aktiv zuerst)',
+}
+
+const statusLabels: Readonly<Record<typeof statusFilter.value, string>> = {
+  all: 'Alle',
+  active: 'Aktiv',
+  blocked: 'Gesperrt',
+}
 
 const industries = computed(() => {
   const unique = new Set<string>()
@@ -118,21 +164,61 @@ const displayedRows = computed(() => {
   })
 })
 
-watch(industryFilter, () => {
+watch([displayedRows], () => {
   const allowed = new Set(displayedRows.value.map((row) => row.id))
-  const pruned = selectedIds.value.filter((id) => allowed.has(id))
-  if (pruned.length !== selectedIds.value.length) selectedIds.value = pruned
+  const pruned = selection.selected.value.filter((id) => allowed.has(id))
+  if (pruned.length !== selection.count.value) selection.setAll(pruned)
 })
 
+const activeFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = []
+  if (search.value.trim()) {
+    chips.push({ key: 'search', label: `Suche: ${search.value.trim()}` })
+  }
+  if (industryFilter.value) {
+    chips.push({ key: 'industry', label: `Branche: ${industryFilter.value}` })
+  }
+  if (statusFilter.value !== 'all') {
+    chips.push({ key: 'status', label: `Status: ${statusLabels[statusFilter.value]}` })
+  }
+  if (sortBy.value !== 'name_asc') {
+    chips.push({ key: 'sort', label: `Sortierung: ${sortLabels[sortBy.value]}` })
+  }
+  return chips
+})
+
+function removeFilterChip(key: string) {
+  if (key === 'search') search.value = ''
+  else if (key === 'industry') industryFilter.value = ''
+  else if (key === 'status') statusFilter.value = 'all'
+  else if (key === 'sort') sortBy.value = 'name_asc'
+}
+
+function resetFilters() {
+  search.value = ''
+  industryFilter.value = ''
+  statusFilter.value = 'all'
+  sortBy.value = 'name_asc'
+}
+
 function selectAllDisplayed() {
-  selectedIds.value = displayedRows.value.map((row) => row.id)
+  selection.setAll(displayedRows.value.map((row) => row.id))
+}
+
+function openCompany(company: Company, startEdit = false) {
+  if (selected.value?.id === company.id) {
+    contact.value = undefined
+    edit.value = startEdit
+    return
+  }
+  selected.value = company
+  // useCompanyDirectory watches `selected` with flush: 'sync' and calls closeEdit().
+  if (startEdit) edit.value = true
 }
 
 const exportTargets = computed(() => {
-  const idSet = new Set(selectedIds.value)
-  return selectedIds.value.length
-    ? displayedRows.value.filter((row) => idSet.has(row.id))
-    : displayedRows.value
+  const idSet = selection.selectedSet.value
+  return selection.count.value ? displayedRows.value.filter((row) => idSet.has(row.id)) : displayedRows.value
 })
 
 const statusItems = computed<ToggleGroupChoice[]>(() => [
@@ -141,8 +227,101 @@ const statusItems = computed<ToggleGroupChoice[]>(() => [
   { value: 'blocked', label: blockedCount.value > 0 ? `Gesperrt (${blockedCount.value})` : 'Gesperrt' },
 ])
 
+const transferCanImport = computed(() => Boolean(directory.value && transferRef.value?.canImport))
+
+const headerActionItems = computed<MenuActionItem[]>(() => {
+  const suffix = selection.count.value ? ` (${selection.count.value})` : ''
+  const items: MenuActionItem[] = []
+  if (transferCanImport.value) {
+    items.push({
+      key: 'import',
+      label: 'Unternehmen importieren',
+      icon: Upload,
+      disabled: Boolean(transferRef.value?.busy || page.value.loading),
+    })
+  }
+  items.push(
+    {
+      key: 'export-csv',
+      label: `CSV exportieren${suffix}`,
+      icon: Download,
+      disabled: page.value.loading || !displayedRows.value.length,
+    },
+    {
+      key: 'export-json',
+      label: `JSON exportieren${suffix}`,
+      icon: Download,
+      disabled: page.value.loading || !displayedRows.value.length,
+    },
+    {
+      key: 'select-all',
+      label: 'Alle auswählen',
+      icon: CheckSquare,
+      separatorBefore: true,
+      disabled:
+        blocking.value ||
+        bulkBusy.value ||
+        !displayedRows.value.length ||
+        selection.count.value === displayedRows.value.length,
+    },
+    {
+      key: 'refresh',
+      label: 'Aktualisieren',
+      icon: RefreshCw,
+      disabled: page.value.loading,
+    },
+  )
+  return items
+})
+
+const bulkActionItems = computed<MenuActionItem[]>(() => {
+  const items: MenuActionItem[] = [
+    {
+      key: 'unblock',
+      label: 'Ausgewählte entsperren',
+      icon: CheckCircle2,
+      disabled: blocking.value || bulkBusy.value,
+    },
+    {
+      key: 'block',
+      label: 'Ausgewählte sperren',
+      icon: Ban,
+      destructive: true,
+      disabled: blocking.value || bulkBusy.value,
+    },
+  ]
+  if (canDeleteCompanies.value) {
+    items.push({
+      key: 'delete',
+      label: 'Ausgewählte löschen',
+      icon: Trash2,
+      destructive: true,
+      separatorBefore: true,
+      disabled: blocking.value || bulkBusy.value,
+    })
+  }
+  return items
+})
+
 function onStatusChange(value: unknown) {
   if (value === 'all' || value === 'active' || value === 'blocked') statusFilter.value = value
+}
+
+async function refreshCompanies() {
+  await resetAndLoadCompanies()
+}
+
+function onHeaderAction(key: string) {
+  if (key === 'import') void transferRef.value?.open()
+  else if (key === 'export-csv') exportCompaniesCsv()
+  else if (key === 'export-json') exportCompaniesJson()
+  else if (key === 'select-all') selectAllDisplayed()
+  else if (key === 'refresh') void refreshCompanies()
+}
+
+function onBulkAction(key: string) {
+  if (key === 'block' || key === 'unblock') confirmBulk.value = key
+  else if (key === 'delete') startBulkDelete()
 }
 
 function exportCompaniesCsv() {
@@ -150,7 +329,23 @@ function exportCompaniesCsv() {
   if (!targets.length) return
   downloadCsv(
     'luminovia-unternehmen.csv',
-    ['Name', 'Stadt', 'Land', 'Branche', 'Zeitzone', 'Tags', 'Status'],
+    [
+      'Name',
+      'Stadt',
+      'Land',
+      'Branche',
+      'Zeitzone',
+      'Tags',
+      'Status',
+      'Ansprechperson',
+      'Kontakt-E-Mail',
+      'Kontakte',
+      'Mitarbeitende',
+      'Aktive Kurse',
+      'Aktive Aufträge',
+      'Aktive Verträge',
+      'LMS',
+    ],
     targets.map((row) => [
       row.name,
       row.city ?? '',
@@ -159,6 +354,14 @@ function exportCompaniesCsv() {
       row.time_zone ?? '',
       row.tags.join(', '),
       row.archived_at ? 'Gesperrt' : 'Aktiv',
+      row.primary_contact_name ?? '',
+      row.primary_contact_email ?? '',
+      row.contact_count ?? '',
+      row.member_count ?? '',
+      row.active_course_count ?? '',
+      row.active_order_count ?? '',
+      row.active_contract_count ?? '',
+      row.lms_enabled === undefined ? '' : row.lms_enabled ? 'Aktiv' : 'Aus',
     ]),
   )
 }
@@ -166,21 +369,12 @@ function exportCompaniesCsv() {
 function exportCompaniesJson() {
   const targets = exportTargets.value
   if (!targets.length) return
-  saveBlob(
-    new Blob(
-      [
-        JSON.stringify(
-          {
-            exported_at: new Date().toISOString(),
-            count: targets.length,
-            companies: targets,
-          },
-          null,
-          2,
-        ),
-      ],
-      { type: 'application/json' },
-    ),
+  downloadJson(
+    {
+      exported_at: new Date().toISOString(),
+      count: targets.length,
+      companies: targets,
+    },
     'luminovia-unternehmen.json',
   )
 }
@@ -189,20 +383,36 @@ async function runBulkBlock() {
   const action = confirmBulk.value
   confirmBulk.value = null
   if (!action) return
+  syncSelectionToComposable()
   await bulkSetArchived(action === 'block')
 }
 
-function startBulkDelete() {
-  if (!canDeleteCompanies.value || !selectedIds.value.length || bulkBusy.value || blocking.value) return
-  const idSet = new Set(selectedIds.value)
-  const targets = displayedRows.value.filter((row) => idSet.has(row.id))
-  if (!targets.length) return
+async function runSingleBlock() {
+  const target = confirmSingleBlock.value
+  confirmSingleBlock.value = undefined
+  if (!target) return
+  await toggleCompanyBlock(target)
+}
+
+function startDeleteQueue(targets: Company[]) {
+  if (!canDeleteCompanies.value || !targets.length || bulkBusy.value || blocking.value) return
   notice.value = ''
   blockError.value = ''
   deleteTotal.value = targets.length
   deleteDone.value = 0
   advancingDelete = false
   deleteQueue.value = targets
+}
+
+function startSingleDelete(company: Company) {
+  startDeleteQueue([company])
+}
+
+function startBulkDelete() {
+  if (!selection.count.value) return
+  const idSet = selection.selectedSet.value
+  const targets = displayedRows.value.filter((row) => idSet.has(row.id))
+  startDeleteQueue(targets)
 }
 
 async function finishBulkDelete(finished: number) {
@@ -212,7 +422,8 @@ async function finishBulkDelete(finished: number) {
   if (!finished) return
   invalidateQueryCache('companies:')
   selected.value = undefined
-  clearSelection()
+  selection.clear()
+  syncSelectionToComposable()
   await saved(undefined, `${finished} Unternehmen endgültig gelöscht.`)
 }
 
@@ -221,12 +432,24 @@ function onCompanyDeleted() {
   if (!current) return
   advancingDelete = true
   deleteDone.value++
-  toggleSelect(current.id, false)
+  selection.toggle(current.id, false)
+  syncSelectionToComposable()
   const rest = deleteQueue.value.slice(1)
   deleteQueue.value = rest
   if (!rest.length) {
     void finishBulkDelete(deleteDone.value)
   }
+}
+
+function skipDeleteQueue() {
+  if (!deleteQueue.value.length) return
+  advancingDelete = false
+  const rest = deleteQueue.value.slice(1)
+  if (!rest.length) {
+    void finishBulkDelete(deleteDone.value)
+    return
+  }
+  deleteQueue.value = rest
 }
 
 function onDeleteDialogOpen(open: boolean) {
@@ -250,73 +473,79 @@ function onDeleteDialogOpen(open: boolean) {
         description="Kundenorganisationen durchsuchen, bearbeiten und Kontakte verwalten."
       >
         <template #actions>
-          <div class="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              shape="pill"
-              :disabled="page.loading || !displayedRows.length"
-              @click="exportCompaniesCsv"
-            >
-              <Download class="size-4" aria-hidden="true" />
-              CSV exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              shape="pill"
-              :disabled="page.loading || !displayedRows.length"
-              @click="exportCompaniesJson"
-            >
-              <Download class="size-4" aria-hidden="true" />
-              JSON exportieren{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
-            </Button>
-          </div>
+          <Button shape="pill" :disabled="page.loading" @click="create = true">
+            <Plus class="size-4" aria-hidden="true" />
+            Unternehmen anlegen
+          </Button>
+          <DropdownMenu :items="headerActionItems" align="end" @select="onHeaderAction">
+            <template #trigger>
+              <Button variant="outline" shape="pill">
+                Aktionen
+                <ChevronDown class="size-4" aria-hidden="true" />
+              </Button>
+            </template>
+          </DropdownMenu>
+          <CompanyTransfer
+            v-if="directory"
+            ref="transferRef"
+            :ctx="directory"
+            hide-trigger
+            @changed="saved()"
+          />
         </template>
       </PageHeader>
-      <Card accent="mint" class="flex flex-wrap items-center gap-3 rounded-2xl p-4">
-        <SearchField
-          v-model="search"
-          class="w-full sm:min-w-56 sm:flex-1"
-          label="Geladene Unternehmen durchsuchen"
-          placeholder="Name, Ort oder Branche"
-        />
-        <Select
-          v-if="industries.length"
-          v-model="industryFilter"
-          class="w-full sm:w-44"
-          aria-label="Nach Branche filtern"
-        >
-          <option value="">Alle Branchen</option>
-          <option v-for="industry in industries" :key="industry" :value="industry">
-            {{ industry }}
-          </option>
-        </Select>
-        <Select v-model="sortBy" class="w-full sm:w-44" aria-label="Unternehmen sortieren">
-          <option value="name_asc">Name (A–Z)</option>
-          <option value="name_desc">Name (Z–A)</option>
-          <option value="city_asc">Stadt (A–Z)</option>
-          <option value="status">Status (Aktiv zuerst)</option>
-        </Select>
-        <ToggleGroup
-          :model-value="statusFilter"
-          :items="statusItems"
-          label="Unternehmensstatus filtern"
-          @update:model-value="onStatusChange"
-        />
+
+      <Card accent="mint" class="grid gap-3 rounded-2xl p-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <SearchField
+            v-model="search"
+            class="w-full sm:min-w-56 sm:flex-1"
+            label="Geladene Unternehmen durchsuchen"
+            placeholder="Name, Ort oder Branche"
+          />
+          <Select
+            v-if="industries.length"
+            v-model="industryFilter"
+            class="w-full sm:w-44"
+            aria-label="Nach Branche filtern"
+          >
+            <option value="">Alle Branchen</option>
+            <option v-for="industry in industries" :key="industry" :value="industry">
+              {{ industry }}
+            </option>
+          </Select>
+          <Select v-model="sortBy" class="w-full sm:w-44" aria-label="Unternehmen sortieren">
+            <option value="name_asc">Name (A–Z)</option>
+            <option value="name_desc">Name (Z–A)</option>
+            <option value="city_asc">Stadt (A–Z)</option>
+            <option value="status">Status (Aktiv zuerst)</option>
+          </Select>
+          <ToggleGroup
+            :model-value="statusFilter"
+            :items="statusItems"
+            label="Unternehmensstatus filtern"
+            @update:model-value="onStatusChange"
+          />
+        </div>
+        <ActiveFilterChips :chips="activeFilterChips" @remove="removeFilterChip" @reset="resetFilters" />
       </Card>
+
       <CompanyListCard
         :filtered="displayedRows"
         :total-loaded="page.rows.length"
         :selected-id="selected?.id"
-        :selected-ids="selectedIds"
+        :selected-set="selection.selectedSet.value"
         :selectable="displayedRows.length > 0"
         :busy="blocking || bulkBusy"
+        :can-delete="canDeleteCompanies"
         :loading="page.loading"
         :failure="page.failure"
         :more="page.more"
-        @select="selected = $event"
-        @toggle-select="toggleSelect"
+        @select="openCompany($event, false)"
+        @edit="openCompany($event, true)"
+        @toggle-block="confirmSingleBlock = $event"
+        @delete="startSingleDelete"
+        @toggle-select="selection.toggle"
         @retry="loadCompanies"
         @load-more="loadCompanies"
       >
@@ -326,71 +555,18 @@ function onDeleteDialogOpen(open: boolean) {
           <Alert v-if="activeDeleteTarget && deleteTotal > 1" tone="info" role="status">
             Löschfortschritt: {{ deleteDone }} / {{ deleteTotal }} abgeschlossen.
           </Alert>
-          <div class="flex flex-wrap items-center gap-2">
-            <Button shape="pill" :disabled="page.loading" @click="create = true">Unternehmen anlegen</Button>
-            <CompanyTransfer v-if="directory" :ctx="directory" @changed="saved()" />
-          </div>
-          <div
-            v-if="displayedRows.length"
-            class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
-            role="region"
-            aria-label="Sammelaktionen für Unternehmen"
-          >
-            <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
-            <Button
-              size="sm"
-              variant="outline"
-              shape="pill"
-              :disabled="blocking || bulkBusy || selectedIds.length === displayedRows.length"
-              @click="selectAllDisplayed"
-            >
-              Alle auswählen
-            </Button>
-            <Button
-              v-if="selectedIds.length"
-              size="sm"
-              variant="ghost"
-              shape="pill"
-              :disabled="blocking || bulkBusy"
-              @click="clearSelection"
-            >
-              Auswahl aufheben
-            </Button>
-            <template v-if="selectedIds.length">
-              <Button
-                size="sm"
-                variant="outline"
-                shape="pill"
-                :disabled="blocking || bulkBusy"
-                @click="confirmBulk = 'unblock'"
-              >
-                Ausgewählte entsperren
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                shape="pill"
-                class="border-danger/40 text-danger hover:bg-danger/10"
-                :disabled="blocking || bulkBusy"
-                @click="confirmBulk = 'block'"
-              >
-                Ausgewählte sperren
-              </Button>
-              <Button
-                v-if="canDeleteCompanies"
-                size="sm"
-                variant="destructive"
-                shape="pill"
-                :disabled="blocking || bulkBusy"
-                @click="startBulkDelete"
-              >
-                <Trash2 class="size-3.5" aria-hidden="true" />
-                Ausgewählte löschen
-              </Button>
-            </template>
-          </div>
         </template>
       </CompanyListCard>
+
+      <BulkSelectionBar
+        :count="selection.count.value"
+        :total="displayedRows.length"
+        :busy="blocking || bulkBusy"
+        :items="bulkActionItems"
+        @select-all="selectAllDisplayed"
+        @clear="selection.clear()"
+        @action="onBulkAction"
+      />
     </section>
 
     <Dialog
@@ -456,12 +632,43 @@ function onDeleteDialogOpen(open: boolean) {
     </Dialog>
 
     <Dialog
+      v-if="confirmSingleBlock"
+      :open="!!confirmSingleBlock"
+      :title="confirmSingleBlock.archived_at ? 'Unternehmen entsperren' : 'Unternehmen sperren'"
+      :description="confirmSingleBlock.name"
+      @update:open="!$event && !blocking && (confirmSingleBlock = undefined)"
+    >
+      <p class="text-sm text-muted-foreground">
+        {{
+          confirmSingleBlock.archived_at
+            ? `${confirmSingleBlock.name} wieder freigeben?`
+            : 'Gesperrte Unternehmen bleiben im Verzeichnis sichtbar, sind jedoch für Buchungen und Self-Service deaktiviert.'
+        }}
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="blocking" @click="confirmSingleBlock = undefined">
+            Abbrechen
+          </Button>
+          <Button
+            :variant="confirmSingleBlock.archived_at ? 'default' : 'destructive'"
+            shape="pill"
+            :disabled="blocking"
+            @click="runSingleBlock"
+          >
+            {{ confirmSingleBlock.archived_at ? 'Entsperrung bestätigen' : 'Sperrung bestätigen' }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+
+    <Dialog
       v-if="confirmBulk"
       :open="!!confirmBulk"
       :title="
         confirmBulk === 'block' ? 'Ausgewählte Unternehmen sperren' : 'Ausgewählte Unternehmen entsperren'
       "
-      :description="`${selectedIds.length} ausgewählte Unternehmen.`"
+      :description="`${selection.count.value} ausgewählte Unternehmen.`"
       @update:open="!$event && !bulkBusy && (confirmBulk = null)"
     >
       <p class="text-sm text-muted-foreground">
@@ -500,7 +707,9 @@ function onDeleteDialogOpen(open: boolean) {
           ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.name}`
           : activeDeleteTarget.name
       "
+      :can-skip="deleteQueue.length > 0"
       @update:open="onDeleteDialogOpen"
+      @skip="skipDeleteQueue"
       @deleted="onCompanyDeleted"
     />
   </div>

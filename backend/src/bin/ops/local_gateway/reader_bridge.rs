@@ -761,7 +761,7 @@ async fn personal_calendar_window(
         }
         "assignments" => {
             let query = format!(
-                "select=id,starts_at,ends_at,job_claims!inner(job_id,status,jobs(title,course_run_id,course_runs(course_templates(title))))&lecturer_id=eq.{actor}&released_at=is.null&job_claims.status=eq.confirmed&starts_at=lt.{to_enc}&ends_at=gt.{from_enc}{cursor}&order=starts_at.asc,id.asc&limit=251"
+                "select=id,starts_at,ends_at,job_claims!inner(job_id,status,jobs(title,customer_name,course_run_id,course_runs(organisation_id,organisations(name),course_templates(title))))&lecturer_id=eq.{actor}&released_at=is.null&job_claims.status=eq.confirmed&starts_at=lt.{to_enc}&ends_at=gt.{from_enc}{cursor}&order=starts_at.asc,id.asc&limit=251"
             );
             let rows = state
                 .caller_rest_get(token, "assignment_sessions", &query)
@@ -773,12 +773,12 @@ async fn personal_calendar_window(
                 .map(|r| {
                     let claim = r.get("job_claims");
                     let job = claim.and_then(|c| c.get("jobs"));
+                    let course_run = job.and_then(|j| j.get("course_runs"));
                     let job_title = job
                         .and_then(|j| j.get("title"))
                         .and_then(Value::as_str)
                         .map(str::to_owned);
-                    let template_title = job
-                        .and_then(|j| j.get("course_runs"))
+                    let template_title = course_run
                         .and_then(|cr| cr.get("course_templates"))
                         .and_then(|ct| ct.get("title"))
                         .and_then(Value::as_str)
@@ -796,6 +796,21 @@ async fn personal_calendar_window(
                         .and_then(|j| j.get("course_run_id"))
                         .cloned()
                         .unwrap_or(Value::Null);
+                    let organisation_id = course_run
+                        .and_then(|cr| cr.get("organisation_id"))
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    let organisation_name = course_run
+                        .and_then(|cr| cr.get("organisations"))
+                        .and_then(|o| o.get("name"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            job.and_then(|j| j.get("customer_name"))
+                                .and_then(Value::as_str)
+                                .map(str::to_owned)
+                        })
+                        .map_or(Value::Null, Value::String);
                     json!({
                         "id": r.get("id").cloned().unwrap_or(Value::Null),
                         "starts_at": r.get("starts_at").cloned().unwrap_or(Value::Null),
@@ -803,7 +818,9 @@ async fn personal_calendar_window(
                         "job_claims": {
                             "job_id": job_id,
                             "title": title,
-                            "course_run_id": course_run_id
+                            "course_run_id": course_run_id,
+                            "organisation_id": organisation_id,
+                            "organisation_name": organisation_name
                         }
                     })
                 })

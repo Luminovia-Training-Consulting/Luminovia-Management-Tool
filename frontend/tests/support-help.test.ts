@@ -2,8 +2,14 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import HelpBrowser from '../app/components/organisms/HelpBrowser.vue'
-import catalog from '../shared/help/catalog'
-import lmsHelpGuides from '../shared/help/lms-catalog'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import type { GuideModule, HelpCatalogue } from '../shared/help/guide'
+
+const catalog = JSON.parse(readFileSync(resolve('public/help/catalog.json'), 'utf8')) as HelpCatalogue
+const lmsHelpGuides = JSON.parse(
+  readFileSync(resolve('public/help/lms-catalog.json'), 'utf8'),
+) as GuideModule[]
 
 const lmsIds = new Set(lmsHelpGuides.map((item) => item.id))
 const staffIds = new Set([

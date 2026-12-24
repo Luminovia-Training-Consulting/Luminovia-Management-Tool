@@ -1,25 +1,133 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { Star } from 'lucide-vue-next'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { z } from 'zod'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-import CourseRating from '~/components/organisms/CourseRating.vue'
-import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
+import CourseRating from '~/components/organisms/CourseRating.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
+import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { readReviews, changeReview, type ReviewChange, type OwnReview } from '~/lib/course-learning'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
-import { deCollator } from '~/lib/format-cache'
+import { deCollator, formatDateDe } from '~/lib/format-cache'
+import { scopedRpc } from '~/lib/scoped-rpc'
 
 type ReviewFilter = 'all' | 'open' | 'rated' | 'hidden'
 type ReviewSort = 'date_desc' | 'date_asc' | 'title_asc' | 'rating_desc'
 
-const { value, status, reload, save, busy, notice, warning } = useCourseQuery(() => 'reviews', readReviews)
+const receivedReviewSchema = z.object({
+  id: z.string(),
+  course_run_id: z.string().nullable(),
+  course_title: z.string().nullable(),
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().nullable(),
+  version: z.number().int(),
+  created_at: z.string().nullable(),
+  updated_at: z.string().nullable(),
+  mine: z.boolean(),
+  reviewer_label: z.string(),
+  reviewer_id: z.string().nullable(),
+  hidden: z.boolean(),
+  moderation_reason: z.string().nullable(),
+})
+type ReceivedReview = z.infer<typeof receivedReviewSchema>
+
+const client = usePortal()
+const { session, permissions } = usePortalAuth()
+const { roles } = useSessionRoles()
+const hasLecturerRole = computed(() =>
+  roles.value.some((role) => role === 'lecturer' || role === 'senior_lecturer'),
+)
+
+const activeTab = ref('given')
+const tabItems = computed<readonly TabItem[]>(() => [
+  { value: 'given', label: 'Abgegebene Bewertungen' },
+  ...(hasLecturerRole.value ? [{ value: 'received', label: 'Erhaltene Bewertungen' }] : []),
+])
+watch(tabItems, (items) => {
+  if (!items.some((item) => item.value === activeTab.value)) activeTab.value = 'given'
+})
+
+const received = shallowRef<ReceivedReview[]>()
+const receivedLoading = ref(false)
+const receivedError = ref<'denied' | 'unavailable'>()
+let receivedController: AbortController | undefined
+
+async function loadReceived() {
+  const actor = session.value
+  if (!client || !actor || !hasLecturerRole.value) return
+  receivedController?.abort()
+  const ctrl = new AbortController()
+  receivedController = ctrl
+  receivedLoading.value = true
+  receivedError.value = undefined
+  try {
+    const raw = await scopedRpc(
+      { client, session: actor, permissions: permissions.value, signal: ctrl.signal },
+      'lecturer_reviews',
+      { p_user_id: actor.user.id },
+    )
+    if (ctrl.signal.aborted) return
+    received.value = receivedReviewSchema.array().parse(raw)
+  } catch (cause) {
+    if (!ctrl.signal.aborted) {
+      const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : ''
+      receivedError.value = code === '42501' ? 'denied' : 'unavailable'
+    }
+  } finally {
+    if (receivedController === ctrl) receivedController = undefined
+    if (!ctrl.signal.aborted) receivedLoading.value = false
+  }
+}
+
+watch(
+  [activeTab, hasLecturerRole, () => session.value?.user.id ?? ''],
+  ([tab, isLecturer, userId], prev) => {
+    if (prev && prev[2] !== userId) {
+      receivedController?.abort()
+      received.value = undefined
+      receivedError.value = undefined
+    }
+    if (
+      tab === 'received' &&
+      isLecturer &&
+      userId &&
+      received.value === undefined &&
+      !receivedLoading.value
+    ) {
+      void loadReceived()
+    }
+  },
+  { immediate: true },
+)
+onScopeDispose(() => receivedController?.abort())
+
+const receivedKpis = computed(() => {
+  const rows = received.value ?? []
+  const count = rows.length
+  const sum = rows.reduce((total, row) => total + row.rating, 0)
+  const average = count > 0 ? (sum / count).toFixed(1).replace('.', ',') : null
+  const buckets = [5, 4, 3, 2, 1].map((stars) => ({
+    stars,
+    count: rows.filter((row) => row.rating === stars).length,
+  }))
+  return { count, average, buckets }
+})
+
+const { value, status, reload, save, busy, notice, warning } = useCourseQuery(() => 'reviews', readReviews, {
+  cacheKey: 'course:reviews',
+})
 const search = ref('')
 const statusFilter = ref<ReviewFilter>('all')
 const sort = ref<ReviewSort>('date_desc')
@@ -132,85 +240,246 @@ function review(course: OwnReview, change: ReviewChange) {
     <PageHeader
       :level="2"
       accent="pink"
-      title="Lehrkräfte bewerten"
-      description="Rückmeldungen zu abgeschlossenen Kursen abgeben, aktualisieren oder zurückziehen."
+      :title="hasLecturerRole ? 'Bewertungen' : 'Lehrkräfte bewerten'"
+      :description="
+        hasLecturerRole
+          ? 'Abgegebene Rückmeldungen verwalten und erhaltene Kursbewertungen einsehen.'
+          : 'Rückmeldungen zu abgeschlossenen Kursen abgeben, aktualisieren oder zurückziehen.'
+      "
     />
-    <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
-    <AsyncState v-if="!value" :state="status" @retry="reload" />
-    <AsyncState v-else-if="!value.length" state="empty" message="Zurzeit kannst du keine Kurse bewerten." />
-    <template v-else>
-      <Card accent="pink" class="grid gap-3 rounded-2xl p-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
-            <Badge variant="neutral">Gesamt: {{ kpis.total }}</Badge>
-            <Badge variant="warning">Offen: {{ kpis.open }}</Badge>
-            <Badge variant="success">Bewertet: {{ kpis.rated }}</Badge>
-            <Badge v-if="kpis.hidden" variant="destructive">Ausgeblendet: {{ kpis.hidden }}</Badge>
-            <Badge v-if="kpis.average" variant="info">Ø {{ kpis.average }} / 5</Badge>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <ExportButton format="csv" :disabled="!filteredRows.length" @click="exportCsv">CSV</ExportButton>
-            <ExportButton format="json" :disabled="!filteredRows.length" @click="exportJson"
-              >JSON</ExportButton
-            >
-          </div>
-        </div>
-        <div class="grid gap-2 sm:grid-cols-[1fr_13rem]">
-          <SearchField
-            v-model="search"
-            label="Kurse oder Lehrkräfte suchen"
-            placeholder="Kurs, Lehrkraft oder Kommentar"
-            maxlength="120"
+    <Tabs
+      v-if="hasLecturerRole"
+      v-model="activeTab"
+      :items="tabItems"
+      label="Bewertungsbereiche"
+      content-class="grid gap-6 pt-2"
+    >
+      <template #given>
+        <div class="grid gap-6">
+          <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
+          <AsyncState v-if="!value" :state="status" variant="cards" @retry="reload" />
+          <AsyncState
+            v-else-if="!value.length"
+            state="empty"
+            message="Zurzeit kannst du keine Kurse bewerten."
           />
-          <Select v-model="sort" aria-label="Sortierung">
-            <option value="date_desc">Kursende: Neueste zuerst</option>
-            <option value="date_asc">Kursende: Älteste zuerst</option>
-            <option value="title_asc">Titel: A–Z</option>
-            <option value="rating_desc">Bewertung: Höchste zuerst</option>
-          </Select>
+          <template v-else>
+            <Card accent="pink" class="grid gap-3 rounded-2xl p-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
+                  <Badge variant="neutral">Gesamt: {{ kpis.total }}</Badge>
+                  <Badge variant="warning">Offen: {{ kpis.open }}</Badge>
+                  <Badge variant="success">Bewertet: {{ kpis.rated }}</Badge>
+                  <Badge v-if="kpis.hidden" variant="destructive">Ausgeblendet: {{ kpis.hidden }}</Badge>
+                  <Badge v-if="kpis.average" variant="info">Ø {{ kpis.average }} / 5</Badge>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <ExportButton format="csv" :disabled="!filteredRows.length" @click="exportCsv"
+                    >CSV</ExportButton
+                  >
+                  <ExportButton format="json" :disabled="!filteredRows.length" @click="exportJson"
+                    >JSON</ExportButton
+                  >
+                </div>
+              </div>
+              <div class="grid gap-2 sm:grid-cols-[1fr_13rem]">
+                <SearchField
+                  v-model="search"
+                  label="Kurse oder Lehrkräfte suchen"
+                  placeholder="Kurs, Lehrkraft oder Kommentar"
+                  maxlength="120"
+                />
+                <Select v-model="sort" aria-label="Sortierung">
+                  <option value="date_desc">Kursende: Neueste zuerst</option>
+                  <option value="date_asc">Kursende: Älteste zuerst</option>
+                  <option value="title_asc">Titel: A–Z</option>
+                  <option value="rating_desc">Bewertung: Höchste zuerst</option>
+                </Select>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-1.5" role="group" aria-label="Bewertungsstatus">
+                  <Button
+                    v-for="pill in filterPills"
+                    :key="pill.value"
+                    type="button"
+                    size="sm"
+                    shape="pill"
+                    :variant="statusFilter === pill.value ? 'default' : 'outline'"
+                    :aria-pressed="statusFilter === pill.value"
+                    @click="statusFilter = pill.value"
+                  >
+                    {{ pill.label }}
+                  </Button>
+                </div>
+                <Button
+                  v-if="hasActiveFilters"
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  shape="pill"
+                  @click="resetFilters"
+                >
+                  Filter zurücksetzen
+                </Button>
+              </div>
+            </Card>
+            <div v-if="!filteredRows.length" class="grid justify-items-center gap-2">
+              <AsyncState state="empty" message="Keine Kurse entsprechen den aktuellen Filtern." />
+              <Button type="button" size="sm" variant="outline" shape="pill" @click="resetFilters">
+                Filter zurücksetzen
+              </Button>
+            </div>
+            <div v-else class="grid gap-4 lg:grid-cols-2">
+              <CourseRating
+                v-for="row in filteredRows"
+                :key="rowKey(row)"
+                :course="row"
+                :disabled="busy || !!warning"
+                @change="review(row, $event)"
+              />
+            </div>
+          </template>
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap gap-1.5" role="group" aria-label="Bewertungsstatus">
+      </template>
+      <template #received>
+        <div class="grid gap-6">
+          <AsyncState v-if="receivedLoading && !received" state="loading" variant="cards" />
+          <AsyncState v-else-if="receivedError" :state="receivedError" @retry="loadReceived" />
+          <AsyncState
+            v-else-if="!received?.length"
+            state="empty"
+            message="Noch keine Bewertungen für deine Kurse vorhanden."
+          />
+          <template v-else>
+            <Card accent="peach" class="flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+              <div class="flex flex-wrap items-center gap-2">
+                <Badge v-if="receivedKpis.average" variant="info" class="tabular-nums">
+                  Ø {{ receivedKpis.average }} / 5
+                </Badge>
+                <Badge variant="neutral" class="tabular-nums">
+                  {{ receivedKpis.count }} Bewertung{{ receivedKpis.count === 1 ? '' : 'en' }}
+                </Badge>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
+                <span v-for="bucket in receivedKpis.buckets" :key="bucket.stars">
+                  {{ bucket.stars }}★: {{ bucket.count }}
+                </span>
+              </div>
+            </Card>
+            <div class="grid gap-4 lg:grid-cols-2">
+              <Card
+                v-for="item in received"
+                :key="item.id"
+                accent="pink"
+                class="grid min-w-0 content-start gap-2 rounded-2xl p-5 text-sm"
+              >
+                <header class="flex flex-wrap items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <h3 class="font-display font-semibold wrap-anywhere">
+                      {{ item.course_title || 'Kursbewertung' }}
+                    </h3>
+                    <p v-if="item.created_at" class="text-xs text-muted-foreground tabular-nums">
+                      {{ formatDateDe(item.created_at) }}
+                    </p>
+                  </div>
+                  <div class="inline-flex items-center gap-0.5" :aria-label="`${item.rating} von 5 Sternen`">
+                    <Star
+                      v-for="n in 5"
+                      :key="n"
+                      class="size-4"
+                      :class="n <= item.rating ? 'fill-warning text-warning' : 'text-muted-foreground/40'"
+                      aria-hidden="true"
+                    />
+                  </div>
+                </header>
+                <p v-if="item.comment" class="whitespace-pre-line wrap-anywhere">{{ item.comment }}</p>
+                <p v-else class="text-xs text-muted-foreground">Kein Kommentar hinterlassen.</p>
+              </Card>
+            </div>
+          </template>
+        </div>
+      </template>
+    </Tabs>
+    <template v-else>
+      <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
+      <AsyncState v-if="!value" :state="status" variant="cards" @retry="reload" />
+      <AsyncState v-else-if="!value.length" state="empty" message="Zurzeit kannst du keine Kurse bewerten." />
+      <template v-else>
+        <Card accent="pink" class="grid gap-3 rounded-2xl p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
+              <Badge variant="neutral">Gesamt: {{ kpis.total }}</Badge>
+              <Badge variant="warning">Offen: {{ kpis.open }}</Badge>
+              <Badge variant="success">Bewertet: {{ kpis.rated }}</Badge>
+              <Badge v-if="kpis.hidden" variant="destructive">Ausgeblendet: {{ kpis.hidden }}</Badge>
+              <Badge v-if="kpis.average" variant="info">Ø {{ kpis.average }} / 5</Badge>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <ExportButton format="csv" :disabled="!filteredRows.length" @click="exportCsv"
+                >CSV</ExportButton
+              >
+              <ExportButton format="json" :disabled="!filteredRows.length" @click="exportJson"
+                >JSON</ExportButton
+              >
+            </div>
+          </div>
+          <div class="grid gap-2 sm:grid-cols-[1fr_13rem]">
+            <SearchField
+              v-model="search"
+              label="Kurse oder Lehrkräfte suchen"
+              placeholder="Kurs, Lehrkraft oder Kommentar"
+              maxlength="120"
+            />
+            <Select v-model="sort" aria-label="Sortierung">
+              <option value="date_desc">Kursende: Neueste zuerst</option>
+              <option value="date_asc">Kursende: Älteste zuerst</option>
+              <option value="title_asc">Titel: A–Z</option>
+              <option value="rating_desc">Bewertung: Höchste zuerst</option>
+            </Select>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap gap-1.5" role="group" aria-label="Bewertungsstatus">
+              <Button
+                v-for="pill in filterPills"
+                :key="pill.value"
+                type="button"
+                size="sm"
+                shape="pill"
+                :variant="statusFilter === pill.value ? 'default' : 'outline'"
+                :aria-pressed="statusFilter === pill.value"
+                @click="statusFilter = pill.value"
+              >
+                {{ pill.label }}
+              </Button>
+            </div>
             <Button
-              v-for="pill in filterPills"
-              :key="pill.value"
+              v-if="hasActiveFilters"
               type="button"
               size="sm"
+              variant="ghost"
               shape="pill"
-              :variant="statusFilter === pill.value ? 'default' : 'outline'"
-              :aria-pressed="statusFilter === pill.value"
-              @click="statusFilter = pill.value"
+              @click="resetFilters"
             >
-              {{ pill.label }}
+              Filter zurücksetzen
             </Button>
           </div>
-          <Button
-            v-if="hasActiveFilters"
-            type="button"
-            size="sm"
-            variant="ghost"
-            shape="pill"
-            @click="resetFilters"
-          >
+        </Card>
+        <div v-if="!filteredRows.length" class="grid justify-items-center gap-2">
+          <AsyncState state="empty" message="Keine Kurse entsprechen den aktuellen Filtern." />
+          <Button type="button" size="sm" variant="outline" shape="pill" @click="resetFilters">
             Filter zurücksetzen
           </Button>
         </div>
-      </Card>
-      <div v-if="!filteredRows.length" class="grid justify-items-center gap-2">
-        <AsyncState state="empty" message="Keine Kurse entsprechen den aktuellen Filtern." />
-        <Button type="button" size="sm" variant="outline" shape="pill" @click="resetFilters">
-          Filter zurücksetzen
-        </Button>
-      </div>
-      <div v-else class="grid gap-4 lg:grid-cols-2">
-        <CourseRating
-          v-for="row in filteredRows"
-          :key="rowKey(row)"
-          :course="row"
-          :disabled="busy || !!warning"
-          @change="review(row, $event)"
-        />
-      </div>
+        <div v-else class="grid gap-4 lg:grid-cols-2">
+          <CourseRating
+            v-for="row in filteredRows"
+            :key="rowKey(row)"
+            :course="row"
+            :disabled="busy || !!warning"
+            @change="review(row, $event)"
+          />
+        </div>
+      </template>
     </template>
   </section>
 </template>

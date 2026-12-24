@@ -9,6 +9,7 @@ function authority() {
   const { value, status, reload } = useCourseQuery(
     () => (capabilities.value?.academy ? capabilities.value.edition + ':' + capabilities.value.writable : ''),
     (ctx) => readAcademyAdmin(ctx, capabilities.value),
+    { cacheKey: 'academy:authority' },
   )
   return { directory: value, status, reload }
 }

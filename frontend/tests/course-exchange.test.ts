@@ -454,5 +454,67 @@ describe('nuxt course import and durable file references', () => {
     ])
     expect(emptyEntries).toHaveLength(1)
     expect(emptyEntries[0]?.status).toBe('invalid')
+
+    const exportBundle = {
+      format: 'luminovia-course-bundle-v1',
+      kind: 'run',
+      exported_at: '2026-12-24T00:00:00.000Z',
+      items: [first, second],
+    }
+    const exportBundleEntries = await readCourseJsonBatch([
+      new File([JSON.stringify(exportBundle)], 'luminovia-export-run-auswahl.json', {
+        type: 'application/json',
+      }),
+    ])
+    expect(exportBundleEntries).toHaveLength(2)
+    expect(exportBundleEntries.map((item) => item.status)).toEqual(['ready', 'ready'])
+    expect(exportBundleEntries[0]?.name).toBe('luminovia-export-run-auswahl.json #1')
+  })
+  it('humanizes topic kinds and training component enums in buildExchangePreview and formats course ICS', async () => {
+    const { buildExchangePreview } = await import('../app/lib/exchange-review')
+    const { buildCourseIcs, escapeIcsText } = await import('../app/lib/ics-export')
+    const sample = courseJsonExample('priced')
+    sample.course.topics = [{ kind: 'tool', label_de: 'Docker', label_en: 'Docker' }]
+    sample.offer!.topics = [{ kind: 'language', label_de: 'Deutsch', label_en: 'German' }]
+    const read = await inspectPackages([new File([JSON.stringify(sample)], 'preview.json')])
+    if (!('entries' in read)) throw new Error('invalid fixture')
+    const review = localReview(read.entries, { ...staff, companies: [...staff.companies] }, company)
+    const entry = read.entries[0]!
+    if (entry.status !== 'ready') throw new Error('expected ready')
+    const preview = buildExchangePreview(entry.packageData, review.rows[0]!, 'draft', 'Company', null)
+    expect(preview.courseTopics[0]?.kindLabel).toBe('Werkzeug')
+    expect(preview.offer?.topics[0]?.kindLabel).toBe('Sprache')
+    const firstComponent = preview.offer?.trainingComponents?.items[0]
+    expect(firstComponent).toMatchObject({
+      kind: 'Präsenz',
+      basis: 'Präsenztermin',
+      treatment: 'Vollständig an die Lehrkraft',
+    })
+
+    expect(escapeIcsText('A; B, C\\D\u0007\nE')).toBe('A\\; B\\, C\\\\D\\nE')
+    const ics = buildCourseIcs({
+      prodId: '-//Luminovia//Portal Course//DE',
+      calendarName: 'Kurs A',
+      generatedAt: '2026-12-24T12:00:00Z',
+      events: [
+        {
+          uid: 'course.1.1@luminovia.org',
+          startsAt: '2026-12-25T09:00:00Z',
+          endsAt: '2026-12-25T11:00:00Z',
+          summary: 'Kurs A, Teil 1',
+          location: 'Berlin; Raum 2',
+          timeZone: 'Europe/Berlin',
+        },
+        {
+          uid: 'course.1.bad@luminovia.org',
+          startsAt: '2026-12-25T11:00:00Z',
+          endsAt: '2026-12-25T09:00:00Z',
+          summary: 'Invalid',
+        },
+      ],
+    })
+    expect(ics).toContain('SUMMARY:Kurs A\\, Teil 1')
+    expect(ics).toContain('LOCATION:Berlin\\; Raum 2')
+    expect(ics).not.toContain('course.1.bad@luminovia.org')
   })
 })

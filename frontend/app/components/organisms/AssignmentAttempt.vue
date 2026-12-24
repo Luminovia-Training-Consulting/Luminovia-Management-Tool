@@ -52,6 +52,18 @@ watch(
         {{ states[row.review.state] }} · {{ row.review.scores.reduce((a, b) => a + b, 0) }} /
         {{ row.rubric.reduce((sum, c) => sum + (c.levels.at(-1)?.points ?? 0), 0) }} Punkte
       </p>
+      <ul v-if="row.rubric.length" class="grid gap-1 rounded-lg bg-surface-muted/50 px-3 py-2 text-xs">
+        <li
+          v-for="(criterion, index) in row.rubric"
+          :key="criterion.label"
+          class="flex items-center justify-between gap-2"
+        >
+          <span class="min-w-0 truncate text-muted-foreground">{{ criterion.label }}</span>
+          <span class="shrink-0 font-medium tabular-nums">
+            {{ row.review.scores[index] ?? 0 }} / {{ criterion.levels.at(-1)?.points ?? 0 }}
+          </span>
+        </li>
+      </ul>
       <p v-if="row.review.feedback" class="whitespace-pre-wrap wrap-anywhere">{{ row.review.feedback }}</p>
       <p
         v-if="review && row.review.private_note"

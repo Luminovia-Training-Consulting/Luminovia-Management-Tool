@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Trash2 } from 'lucide-vue-next'
+import { Eye, Trash2 } from 'lucide-vue-next'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -8,6 +8,8 @@ import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import { contractStatusLabel, type Contract } from '~/lib/contracts'
 import { getDateTimeFormatter } from '~/lib/format-cache'
+
+const EXPIRING_SOON_MS = 30 * 86_400_000
 
 const props = defineProps<{
   contract: Contract
@@ -22,6 +24,7 @@ const props = defineProps<{
   timeZone?: string
 }>()
 const emit = defineEmits<{
+  preview: [contract: Contract]
   download: [contract: Contract]
   update: [contract: Contract, action: 'status' | 'receipt']
   cancelConfirm: []
@@ -51,6 +54,15 @@ const display = (instant: string) => date.value.format(new Date(instant))
 
 const isPastExpiry = computed(() =>
   Boolean(props.contract.expires_at && Date.parse(props.contract.expires_at) <= Date.now()),
+)
+const isExpiringSoon = computed(() => {
+  if (props.contract.status !== 'active' || !props.contract.expires_at) return false
+  const expiresMs = Date.parse(props.contract.expires_at)
+  const now = Date.now()
+  return Number.isFinite(expiresMs) && expiresMs > now && expiresMs - now <= EXPIRING_SOON_MS
+})
+const hasPdf = computed(() =>
+  Boolean(props.contract.sha256 && props.contract.document_id && props.contract.document_version_id),
 )
 const statusActionDisabled = computed(
   () => props.busy || (props.contract.status !== 'active' && isPastExpiry.value),
@@ -82,7 +94,13 @@ function statusVariant(status: string) {
         />
         <h3 class="font-display font-semibold wrap-anywhere">{{ contract.title }}</h3>
       </div>
-      <Badge :variant="statusVariant(contract.status)">{{ contractStatusLabel(contract.status) }}</Badge>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <Badge :variant="statusVariant(contract.status)">{{ contractStatusLabel(contract.status) }}</Badge>
+        <Badge v-if="isExpiringSoon" variant="warning">Bald ablaufend</Badge>
+        <Badge :variant="contract.acknowledged_at ? 'success' : 'warning'">
+          {{ contract.acknowledged_at ? 'Bestätigt' : 'Bestätigung offen' }}
+        </Badge>
+      </div>
     </div>
     <p v-if="manager" class="font-medium wrap-anywhere">{{ contract.user_name }}</p>
     <p class="text-muted-foreground tabular-nums">
@@ -98,7 +116,16 @@ function statusVariant(status: string) {
     </p>
     <div class="flex flex-wrap gap-2">
       <Button
-        v-if="contract.sha256 && contract.document_id && contract.document_version_id"
+        v-if="hasPdf"
+        size="sm"
+        shape="pill"
+        variant="tinted"
+        :disabled="busy"
+        @click="emit('preview', contract)"
+        ><Eye aria-hidden="true" />Vorschau</Button
+      >
+      <Button
+        v-if="hasPdf"
         size="sm"
         shape="pill"
         variant="outline"

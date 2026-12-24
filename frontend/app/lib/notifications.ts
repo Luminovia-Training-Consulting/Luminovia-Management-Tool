@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { inboxPageSchema } from '../../shared/settings/schema'
 import { assertCurrent } from './portal-setup'
 import { getDateTimeFormatter } from './format-cache'
+import { isTransientReadError, withReadRetry } from './read-retry'
 
 export type { MarkNotificationsInput, NotificationInboxInput }
 
@@ -57,18 +58,40 @@ export async function readNotifications(
   await assertCurrent(client, session)
   signal.throwIfAborted()
   const cursor = previous?.items.at(-1)
-  const { data, error, status } = await client
-    .rpc('notification_inbox', {
-      p_limit: limit,
-      p_unread_only: unreadOnly,
-      p_before_at: cursor?.created_at ?? null,
-      p_before_id: cursor?.id ?? null,
-    })
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (status === 401 || status === 403 || error?.code === '42501') throw new Error('inbox_denied')
-  if (error) throw new Error('inbox_read')
+  let data: unknown
+  try {
+    data = await withReadRetry(
+      async () => {
+        const result = await client
+          .rpc('notification_inbox', {
+            p_limit: limit,
+            p_unread_only: unreadOnly,
+            p_before_at: cursor?.created_at ?? null,
+            p_before_id: cursor?.id ?? null,
+          })
+          .setHeader('Authorization', 'Bearer ' + session.access_token)
+          .abortSignal(signal)
+        signal.throwIfAborted()
+        if (result.status === 401 || result.status === 403 || result.error?.code === '42501') {
+          throw new Error('inbox_denied')
+        }
+        if (result.error) {
+          if (isTransientReadError(result.error, result.status)) {
+            throw Object.assign(result.error, { status: result.status })
+          }
+          throw new Error('inbox_read')
+        }
+        return result.data
+      },
+      { signal },
+    )
+  } catch (error) {
+    signal.throwIfAborted()
+    if (error instanceof Error && (error.message === 'inbox_denied' || error.message === 'inbox_read')) {
+      throw error
+    }
+    throw new Error('inbox_read', { cause: error })
+  }
   await assertCurrent(client, session)
   signal.throwIfAborted()
   return appendNotifications(data, unreadOnly, previous)

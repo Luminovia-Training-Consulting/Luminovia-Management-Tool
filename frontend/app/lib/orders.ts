@@ -1,11 +1,15 @@
 import { z } from 'zod'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import {
+  cursorPageSchema,
+  instant as date,
+  personRefSchema as confirmedBoardLecturer,
+  uuid as id,
+} from '../../shared/wire/zod-primitives'
 import { windowRows } from './agenda'
 import { sessionRequest as request } from './order-request'
 import { resolveCurrentSession } from './scoped-rpc'
 
-const id = z.uuid()
-const date = z.iso.datetime({ offset: true })
 const slot = z.object({ id, claim_id: id, starts_at: date, ends_at: date, released_at: z.null() })
 const claim = z.object({
   id,
@@ -34,7 +38,6 @@ const document = z.object({
 })
 const upcoming = z.array(z.object({ job_id: id, jobs: z.object({ title: z.string() }) })).max(100)
 const titles = z.array(z.object({ id, title: z.string() })).max(1000)
-const confirmedBoardLecturer = z.object({ id, display_name: z.string() })
 const confirmedBoardItem = z
   .object({
     id,
@@ -51,11 +54,7 @@ const confirmedBoardItem = z
       name: person.display_name,
     })),
   }))
-const confirmedBoardPageSchema = z.object({
-  items: z.array(confirmedBoardItem).max(100),
-  has_more: z.boolean(),
-  next_before_at: date.nullable(),
-  next_before_id: id.nullable(),
+const confirmedBoardPageSchema = cursorPageSchema(confirmedBoardItem, 100).extend({
   lecturers: z.array(confirmedBoardLecturer).max(500).default([]),
 })
 export type Order = {

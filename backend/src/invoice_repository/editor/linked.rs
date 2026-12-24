@@ -58,11 +58,10 @@ pub(super) async fn save_if_linked(
         }
         return Ok(false);
     }
-    if p.exam_required.is_some()
-        || set_language
-            && row.try_get::<Option<&str>, _>("teaching_language")?
-                != p.teaching_language.as_deref().filter(|s| !s.is_empty())
-    {
+    let next_lang = p.teaching_language.as_deref().filter(|s| !s.is_empty());
+    let lang_changed =
+        set_language && row.try_get::<Option<&str>, _>("teaching_language")? != next_lang;
+    if !admin_override && (p.exam_required.is_some() || lang_changed) {
         return Err(EditError::Locked);
     }
     let mut patch = json!({});
@@ -71,7 +70,14 @@ pub(super) async fn save_if_linked(
         patch["course_template_id"] = json!(template);
     }
     if current != next.as_deref() {
-        patch["organisation_id"] = json!(next.ok_or(EditError::Locked)?);
+        patch["organisation_id"] = match next {
+            Some(org) => json!(org),
+            None if admin_override => Value::Null,
+            None => return Err(EditError::Locked),
+        };
+    }
+    if admin_override && lang_changed {
+        patch["teaching_language"] = json!(next_lang);
     }
     for (k, v) in [
         ("time_zone", &p.time_zone),
@@ -89,19 +95,53 @@ pub(super) async fn save_if_linked(
         patch["sessions"] = p.sessions.clone();
     }
     if patch != json!({}) {
-        let [job] = jobs.as_slice() else {
+        if jobs.len() == 1 {
+            let job = &jobs[0];
+            let version = match p.expected_job_version {
+                Some(v) => v,
+                None if admin_override => {
+                    crate::invoice_repository::projection_dao::lifecycle_offer_for_id_details(job)
+                        .scalar_one(&mut *db)
+                        .await?
+                }
+                None => return Err(EditError::Locked),
+            };
+            let request_id = match req.clone() {
+                Some(r) => r,
+                None if admin_override => crate::invoice_repository::request_keys::fresh()?,
+                None => return Err(EditError::Locked),
+            };
+            jobs::edit_linked(db, job, version, &request_id, patch, admin_override).await?;
+        } else if admin_override {
+            let mut rest_patch = patch.clone();
+            if let Some(obj) = rest_patch.as_object_mut() {
+                obj.remove("sessions");
+                obj.remove("course_template_id");
+                obj.remove("teaching_language");
+            }
+            for (idx, job) in jobs.iter().enumerate() {
+                let version: i32 =
+                    crate::invoice_repository::projection_dao::lifecycle_offer_for_id_details(job)
+                        .scalar_one(&mut *db)
+                        .await?;
+                let request_id: String = crate::invoice_repository::request_keys::fresh()?;
+                let job_patch = if idx == 0 {
+                    patch.clone()
+                } else {
+                    rest_patch.clone()
+                };
+                if job_patch != json!({}) {
+                    jobs::edit_linked(db, job, version, &request_id, job_patch, true).await?;
+                }
+            }
+        } else {
             return Err(EditError::Locked);
-        };
-        jobs::edit_linked(
-            db,
-            job,
-            p.expected_job_version.ok_or(EditError::Locked)?,
-            req.as_deref().ok_or(EditError::Locked)?,
-            patch,
-        )
-        .await?;
+        }
     }
-    set_visibility(db, key, p.published, p.archived).await?;
+    set_visibility(db, key, p.published, p.archived, admin_override).await?;
+    if admin_override && let Some(required) = p.exam_required {
+        super::super::catalogue::courses::set_exam(db, key, required).await?;
+    }
     if CourseWrite::Venue
         .update(
             db,
@@ -117,6 +157,11 @@ pub(super) async fn save_if_linked(
     {
         return Err(STALE);
     }
-    audit(db, "course.run.saved", key, json!({"linked":true})).await?;
+    let details = if admin_override {
+        json!({"linked":true,"admin_override":true})
+    } else {
+        json!({"linked":true})
+    };
+    audit(db, "course.run.saved", key, details).await?;
     Ok(true)
 }

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import ChatGroupDirectory from '~/components/organisms/ChatGroupDirectory.vue'
 import ChatMentionsEditor from '~/components/organisms/ChatMentionsEditor.vue'
 import ChatMessageActions from '~/components/organisms/ChatMessageActions.vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import Sheet from '~/components/ui/Sheet.vue'
 import { useChatTools } from '~/composables/chat/useChatTools'
 import type { ChatMention, ChatMessage, ChatRoom } from '~/lib/chat-history'
 import { checkedMentions, type ChatTool } from '~/lib/chat-management'
@@ -88,7 +88,7 @@ const {
       <p v-if="error" role="alert" class="mt-4 text-destructive">{{ error }}</p>
     </template>
   </Dialog>
-  <PanelDrawer v-else open :title="title[props.mode]" @update:open="!busy && emit('close')">
+  <Sheet v-else open :title="title[props.mode]" @update:open="!busy && emit('close')">
     <AsyncState v-if="state" :state="state" @retry="retry++" />
     <template v-else>
       <ChatRoomSettings
@@ -130,5 +130,5 @@ const {
       />
       <p v-if="error" role="alert" class="mt-4 text-destructive">{{ error }}</p>
     </template>
-  </PanelDrawer>
+  </Sheet>
 </template>

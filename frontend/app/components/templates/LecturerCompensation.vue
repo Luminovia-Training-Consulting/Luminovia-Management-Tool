@@ -14,7 +14,9 @@ const props = defineProps<{ ctx: PeopleContext; person: Person }>()
 const allowed = computed(() => mayEditCompensation(props.ctx, props.person))
 const open = ref(false)
 const { request, online } = useScopedRpc(() => open.value && allowed.value)
-const { value, state, reload } = useScopedRead(request, () => props.person.id, readCompensation)
+const { value, state, reload } = useScopedRead(request, () => props.person.id, readCompensation, 0, {
+  cacheKey: 'lecturer-compensation',
+})
 const busy = ref(false),
   saved = ref(false),
   issue = ref('')

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { BookOpen, Check, CheckCircle2, CircleAlert, Handshake } from 'lucide-vue-next'
+import { BookOpen, CheckCircle2, CircleAlert, Handshake, Info } from 'lucide-vue-next'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import { featureAccent } from '~/lib/feature-accents'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import type { ClaimCheck } from '~/lib/job-claim'
@@ -90,10 +91,15 @@ const confirmedSessionCount = computed(() =>
     </template>
     <Alert
       v-else-if="review.state === 'conflict' || review.state === 'restricted' || review.state === 'closed'"
-      tone="destructive"
+      :tone="review.state === 'conflict' ? 'destructive' : review.state === 'restricted' ? 'info' : 'default'"
       class="flex items-start gap-2"
     >
-      <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <CircleAlert v-if="review.state === 'conflict'" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <Info
+        v-else
+        :class="cn('mt-0.5 size-4 shrink-0', review.state === 'closed' && 'text-muted-foreground')"
+        aria-hidden="true"
+      />
       <span v-if="review.state === 'conflict'">Es gibt eine Überschneidung mit einem anderen Auftrag.</span>
       <span v-else-if="review.state === 'restricted'"
         >Dieser Auftrag kann nicht selbst angenommen werden.</span
@@ -101,25 +107,13 @@ const confirmedSessionCount = computed(() =>
       <span v-else>Aktuell ist keine Annahme möglich.</span>
     </Alert>
     <template v-else>
-      <Button
-        role="checkbox"
-        :aria-checked="agreed"
+      <Checkbox
+        v-model="agreed"
         :disabled="busy"
-        variant="outline"
-        class="h-auto w-full justify-start gap-3 rounded-xl py-3 text-left whitespace-normal"
-        @click="agreed = !agreed"
+        class="min-h-11 w-full rounded-xl border border-input bg-card px-3 py-2.5 text-left transition-colors hover:border-foreground/30"
       >
-        <span
-          :class="
-            cn(
-              'grid size-5 shrink-0 place-items-center rounded-md border border-hairline transition-colors',
-              agreed && 'border-primary bg-primary text-primary-foreground',
-            )
-          "
-          ><Check v-if="agreed" class="size-3.5" aria-hidden="true"
-        /></span>
         Ich akzeptiere die Termine und Konditionen (Version {{ version }}).
-      </Button>
+      </Checkbox>
       <Button
         variant="brand"
         shape="pill"

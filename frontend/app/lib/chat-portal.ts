@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
 import { chatContext, chatPage, chatRequest, chatRooms, type ChatMessage } from './chat-history'
 import type { archiveRequest, preferenceRequest, readRequest, textRequest } from './chat-actions'
+import { withReadRetry } from './read-retry'
 import type { ScopedRpcArgTuple } from './scoped-rpc'
 
 type Context = { client: SupabaseClient; session: Session; signal: AbortSignal }
@@ -31,13 +32,18 @@ async function request(
   return data
 }
 
+function readChat<R extends string>(ctx: Context, name: R, ...rest: ScopedRpcArgTuple<R>): Promise<unknown>
+function readChat(ctx: Context, name: string, args: Record<string, unknown> = {}): Promise<unknown> {
+  return withReadRetry(() => request(ctx, name, args), { signal: ctx.signal })
+}
+
 export async function chatDirectory(ctx: Context) {
   await current(ctx)
   // Never label archived conversations as active when the archive projection fails.
   const [rooms, archives, pins] = await Promise.all([
-    request(ctx, 'chat_rooms_with_manual_unread'),
-    request(ctx, 'chat_personal_archives'),
-    request(ctx, 'chat_pinned_rooms').catch(() => undefined),
+    readChat(ctx, 'chat_rooms_with_manual_unread'),
+    readChat(ctx, 'chat_personal_archives'),
+    readChat(ctx, 'chat_pinned_rooms').catch(() => undefined),
   ])
   await current(ctx)
   return { rooms: chatRooms(rooms, archives, pins), pinsAvailable: pins !== undefined }
@@ -50,8 +56,8 @@ export async function readConversation(ctx: Context, room: string, before?: Chat
   await current(ctx)
   const data =
     anchor === undefined
-      ? await request(ctx, 'chat_history_page', args)
-      : await request(ctx, 'chat_history_context', { p_room_id: room, p_message_id: anchor })
+      ? await readChat(ctx, 'chat_history_page', args)
+      : await readChat(ctx, 'chat_history_context', { p_room_id: room, p_message_id: anchor })
   await current(ctx)
   return anchor === undefined ? chatPage(data, room, before) : chatContext(data, room, anchor)
 }
@@ -64,12 +70,16 @@ export async function executeChat(ctx: Context, command: ChatCommand) {
   return data
 }
 
-const chatContact = z.object({ id: z.uuid(), display_name: z.string() })
+const chatContact = z.object({
+  id: z.uuid(),
+  display_name: z.string(),
+  roles: z.array(z.string()).optional(),
+})
 export type ChatContact = z.infer<typeof chatContact>
 
 export async function chatContacts(ctx: Context) {
   await current(ctx)
-  const data = await request(ctx, 'chat_contacts')
+  const data = await readChat(ctx, 'chat_contacts')
   await current(ctx)
   return z
     .array(chatContact)

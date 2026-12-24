@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { financeError, type FinanceError } from '~/lib/finance'
 import { reportOrganisations } from '~/lib/finance-reports'
 import { financeWorkspaceAccess, type FinanceRequest, type FinanceScope } from '~/lib/finance-routes'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import FinanceAnalytics from '~/components/templates/FinanceAnalytics.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Skeleton from '~/components/ui/Skeleton.vue'
+
+const FinanceAnalytics = defineAsyncComponent({
+  loader: () => import('~/components/templates/FinanceAnalytics.vue'),
+  loadingComponent: Skeleton,
+})
 
 const props = defineProps<{
   scope: FinanceScope

@@ -3,7 +3,7 @@ import { sessionRequest } from './order-request'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { formatCurrencyDe, getDateTimeFormatter } from './format-cache'
-import { cachedRead } from './query-cache'
+import { cachedRead, invalidateQueryCacheForUser, scopedCacheKey, swrRead } from './query-cache'
 
 const id = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -168,6 +168,11 @@ export function discoveryFilters(query: string, history: boolean, filters: JobFi
   })
 }
 
+export type DiscoverJobsOptions = {
+  force?: boolean
+  onBackgroundUpdate?: (page: ReturnType<typeof parseJobs>) => void
+}
+
 export async function discoverJobs(
   client: SupabaseClient,
   session: Session,
@@ -177,20 +182,44 @@ export async function discoverJobs(
   existing: readonly JobCard[],
   signal: AbortSignal,
   filters: JobFilters = defaultJobFilters,
+  options: DiscoverJobsOptions = {},
 ) {
-  const data = await sessionRequest(
-    client,
-    session,
-    'job_discovery',
-    {
-      p_filters: discoveryFilters(query, history, filters),
-      p_projection: 'card',
-      p_limit: 50,
-      p_cursor: after,
-    },
+  const normalizedFilters = discoveryFilters(query, history, filters)
+  const fetchPage = async (reqSignal: AbortSignal) => {
+    const data = await sessionRequest(
+      client,
+      session,
+      'job_discovery',
+      {
+        p_filters: normalizedFilters,
+        p_projection: 'card',
+        p_limit: 50,
+        p_cursor: after,
+      },
+      reqSignal,
+    )
+    return parseJobs(data, after === null ? [] : existing)
+  }
+  if (after !== null) {
+    return fetchPage(signal)
+  }
+  const logicalKey = `orders:job_discovery:${JSON.stringify(normalizedFilters)}`
+  if (options.force) invalidateQueryCacheForUser(session.user.id, logicalKey)
+  const result = await swrRead(
+    scopedCacheKey(session.user.id, logicalKey),
+    20_000,
+    fetchPage,
+    options.onBackgroundUpdate,
     signal,
   )
-  return parseJobs(data, existing)
+  if (existing.length > 0) {
+    const seen = new Set(existing.map((item) => item.id))
+    for (const item of result.items) {
+      if (seen.has(item.id)) throw new Error('duplicate_job')
+      seen.add(item.id)
+    }
+  }
+  return result
 }
 
 export async function readJob(

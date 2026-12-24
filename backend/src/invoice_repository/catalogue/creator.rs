@@ -28,6 +28,7 @@ pub(crate) struct Copy {
 #[cfg_attr(feature = "ts-bindings", ts(rename = "CourseCreatorDraftsInput"))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Selector {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_draft_id: Option<String>,
 }
 pub(super) async fn budget(db: &mut PgConnection, p: Template) -> Result<Value> {

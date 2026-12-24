@@ -1,5 +1,7 @@
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement};
+use sea_query::{
+    Expr, ExprTrait, Func, Order, Query, SelectStatement, extension::postgres::PgExpr,
+};
 use sqlx::{Error, PgConnection, postgres::PgRow};
 
 async fn all(db: &mut PgConnection, query: &SelectStatement) -> Result<Vec<PgRow>, Error> {
@@ -20,18 +22,70 @@ pub(super) async fn companies(
     let mut query = Query::select();
     query
         .expr_as(Expr::col(("o", "id")).cast_as("text"), "id")
-        .columns([
-            ("o", "name"),
-            ("o", "country"),
-            ("o", "time_zone"),
-            ("o", "industry"),
-            ("o", "city"),
-            ("o", "tags"),
-        ])
-        .expr_as(
-            Expr::col(("o", "archived_at")).cast_as("text"),
-            "archived_at",
-        )
+        .column(("o", "name"));
+    if !active {
+        let row_json = Expr::from(Func::cust("to_jsonb").arg(Expr::col("o")));
+        query
+            .columns([
+                ("o", "country"),
+                ("o", "time_zone"),
+                ("o", "industry"),
+                ("o", "city"),
+                ("o", "tags"),
+            ])
+            .expr_as(
+                Expr::col(("o", "archived_at")).cast_as("text"),
+                "archived_at",
+            )
+            .expr_as(
+                row_json
+                    .clone()
+                    .cast_json_field("contact_count")
+                    .cast_as("bigint"),
+                "contact_count",
+            )
+            .expr_as(
+                row_json.clone().cast_json_field("primary_contact_email"),
+                "primary_contact_email",
+            )
+            .expr_as(
+                row_json.clone().cast_json_field("primary_contact_name"),
+                "primary_contact_name",
+            )
+            .expr_as(
+                row_json
+                    .clone()
+                    .cast_json_field("active_course_count")
+                    .cast_as("bigint"),
+                "active_course_count",
+            )
+            .expr_as(
+                row_json
+                    .clone()
+                    .cast_json_field("active_order_count")
+                    .cast_as("bigint"),
+                "active_order_count",
+            )
+            .expr_as(
+                row_json
+                    .clone()
+                    .cast_json_field("active_contract_count")
+                    .cast_as("bigint"),
+                "active_contract_count",
+            )
+            .expr_as(
+                row_json
+                    .clone()
+                    .cast_json_field("member_count")
+                    .cast_as("bigint"),
+                "member_count",
+            )
+            .expr_as(
+                row_json.cast_json_field("lms_enabled").cast_as("boolean"),
+                "lms_enabled",
+            );
+    }
+    query
         .from_as(("private", "company_directory"), "o")
         .order_by(("o", "id"), Order::Asc)
         .limit(250);
@@ -120,10 +174,14 @@ mod tests {
     fn directory_queries_preserve_order_and_membership_scope() {
         let user = "untrusted-user";
         let (sql, _) = statement(&intake_query(user));
-        assert!(!sql.0.contains(user));
-        assert!(sql.0.contains("$1"));
-        assert!(sql.0.contains("EXISTS"));
-        assert!(sql.0.contains(r#""m"."organisation_id" = "c"."id""#));
-        assert!(sql.0.contains(r#""m"."user_id" = auth.uid()"#));
+        assert!(!sql.0.as_str().contains(user));
+        assert!(sql.0.as_str().contains("$1"));
+        assert!(sql.0.as_str().contains("EXISTS"));
+        assert!(
+            sql.0
+                .as_str()
+                .contains(r#""m"."organisation_id" = "c"."id""#)
+        );
+        assert!(sql.0.as_str().contains(r#""m"."user_id" = auth.uid()"#));
     }
 }

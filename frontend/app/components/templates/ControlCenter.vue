@@ -18,6 +18,7 @@ import { getDateTimeFormatter } from '~/lib/format-cache'
 import { toneAt } from '~/lib/tones'
 import { exportForecast } from '~/lib/finance-forecast'
 import { invoiceDate, money } from '~/lib/finance'
+import { invalidateQueryCacheForUser, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -317,16 +318,43 @@ onScopeDispose(() => {
   financeController?.abort()
 })
 
-async function loadFinance(targetPeriod: { from: string; until: string }, signal: AbortSignal) {
+const CONTROL_SWR_TTL_MS = 60_000
+
+async function loadFinance(
+  targetPeriod: { from: string; until: string },
+  signal: AbortSignal,
+  force = false,
+) {
   if (!showFinanceSection.value) return
   const key = `${targetPeriod.from}:${targetPeriod.until}`
+  const cacheKey = scopedCacheKey(props.ctx.session.user.id, `control-center:finance:${key}`)
+  if (force) invalidateQueryCacheForUser(props.ctx.session.user.id, `control-center:finance:${key}`)
+  else {
+    const cached = peekCached<Awaited<ReturnType<typeof confirmedFinance>>>(cacheKey)
+    if (cached) {
+      finance.value = cached
+      financePeriodKey.value = key
+    }
+  }
   financeController?.abort()
   const current = new AbortController()
   financeController = current
   const combined = AbortSignal.any([current.signal, signal, props.ctx.signal])
   financeError.value = false
   try {
-    const nextFinance = await confirmedFinance({ ...props.ctx, signal: combined }, targetPeriod)
+    const nextFinance = await swrRead(
+      cacheKey,
+      CONTROL_SWR_TTL_MS,
+      (reqSignal) =>
+        confirmedFinance({ ...props.ctx, signal: AbortSignal.any([combined, reqSignal]) }, targetPeriod),
+      (fresh) => {
+        if (!combined.aborted) {
+          finance.value = fresh
+          financePeriodKey.value = key
+        }
+      },
+      combined,
+    )
     if (!combined.aborted) {
       finance.value = nextFinance
       financePeriodKey.value = key
@@ -348,7 +376,7 @@ watch(
   },
 )
 
-async function refresh() {
+async function refresh(force = false) {
   if (!validPeriod(draft.value) || exporting.value) return
   controller?.abort()
   financeController?.abort()
@@ -358,6 +386,21 @@ async function refresh() {
   const nextPeriod = { ...draft.value }
   period.value = nextPeriod
   const periodKey = `${nextPeriod.from}:${nextPeriod.until}`
+  const reportCacheKey = scopedCacheKey(props.ctx.session.user.id, `control-center:report:${periodKey}`)
+  if (force) {
+    invalidateQueryCacheForUser(props.ctx.session.user.id, `control-center:report:${periodKey}`)
+  } else {
+    const cached = peekCached<ControlCenter>(reportCacheKey)
+    if (cached) {
+      report.value = cached
+      if (!hasSavedOnlyActive.value) {
+        const hasActive =
+          cached.requests.length > 0 ||
+          queueGroups(cached, props.ctx.permissions).some((g) => g.items.length > 0)
+        onlyActiveSections.value = hasActive
+      }
+    }
+  }
   refreshing.value = true
   error.value = undefined
   financeError.value = false
@@ -365,20 +408,27 @@ async function refresh() {
     finance.value = undefined
     financePeriodKey.value = ''
   }
+  const applyReport = (nextReport: ControlCenter) => {
+    if (ctx.signal.aborted) return
+    report.value = nextReport
+    if (!hasSavedOnlyActive.value) {
+      const hasActive =
+        nextReport.requests.length > 0 ||
+        queueGroups(nextReport, props.ctx.permissions).some((g) => g.items.length > 0)
+      onlyActiveSections.value = hasActive
+    }
+  }
   const tasks: Promise<unknown>[] = [
-    controlReport(ctx, nextPeriod).then((nextReport) => {
-      if (ctx.signal.aborted) return
-      report.value = nextReport
-      if (!hasSavedOnlyActive.value) {
-        const hasActive =
-          nextReport.requests.length > 0 ||
-          queueGroups(nextReport, props.ctx.permissions).some((g) => g.items.length > 0)
-        onlyActiveSections.value = hasActive
-      }
-    }),
+    swrRead(
+      reportCacheKey,
+      CONTROL_SWR_TTL_MS,
+      (reqSignal) => controlReport({ ...ctx, signal: AbortSignal.any([ctx.signal, reqSignal]) }, nextPeriod),
+      applyReport,
+      ctx.signal,
+    ).then(applyReport),
   ]
   if (showFinanceSection.value && sectionOpen.value.finance) {
-    tasks.push(loadFinance(nextPeriod, ctx.signal))
+    tasks.push(loadFinance(nextPeriod, ctx.signal, force))
   }
   try {
     await Promise.all(tasks)
@@ -430,7 +480,7 @@ void refresh()
       </template>
     </PageHeader>
     <div class="flex flex-wrap items-end justify-between gap-3">
-      <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="refresh">
+      <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="refresh(true)">
         <label class="grid gap-1 text-sm">Von<Input v-model="draft.from" type="date" required /></label
         ><label class="grid gap-1 text-sm"
           >Bis (exklusiv)<Input v-model="draft.until" type="date" required /></label
@@ -456,8 +506,8 @@ void refresh()
     <Alert v-if="!validPeriod(draft)" tone="warning" role="alert">
       Bitte einen Zeitraum von 1 bis 93 Tagen wählen.
     </Alert>
-    <AsyncState v-if="error && !report" :state="error" @retry="refresh" />
-    <AsyncState v-else-if="!report" state="loading" />
+    <AsyncState v-if="error && !report" :state="error" @retry="refresh(true)" />
+    <AsyncState v-else-if="!report" state="loading" variant="grid" :count="6" />
     <template v-else>
       <Alert v-if="error" tone="destructive">
         Aktualisierung fehlgeschlagen. Der zuletzt geladene Stand bleibt sichtbar.

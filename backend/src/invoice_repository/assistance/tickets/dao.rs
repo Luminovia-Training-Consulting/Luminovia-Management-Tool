@@ -26,7 +26,12 @@ pub(super) async fn inbox(
         q.and_where(Expr::col("mine").eq(true));
     }
     if let Some(filters) = status {
-        q.and_where(Expr::col("status").is_in(filters.iter().copied()));
+        q.and_where(
+            text("status").eq(sea_query::extension::postgres::PgFunc::any(
+                Expr::val(filters.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
+                    .cast_as("text[]"),
+            )),
+        );
     }
     if let (Some(at), Some(key)) = (&page.cursor.at, &page.cursor.key) {
         q.and_where(

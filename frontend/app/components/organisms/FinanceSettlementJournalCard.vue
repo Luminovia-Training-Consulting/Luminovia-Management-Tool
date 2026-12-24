@@ -2,8 +2,9 @@
 import { DateTime } from 'luxon'
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { Check, Copy, RefreshCw, Search } from 'lucide-vue-next'
-import ExportButton from '~/components/atoms/ExportButton.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -183,6 +184,19 @@ function exportDatev() {
     },
   )
 }
+const exportOptions = computed<FinanceExportOption[]>(() => {
+  const list: FinanceExportOption[] = []
+  if (filteredItems.value.length) list.push('csv', 'datev', 'json')
+  if (scopedReport.value?.totals.length) list.push('summary-csv')
+  return list
+})
+
+function onExportSelect(format: FinanceExportOption) {
+  if (format === 'csv') emitExport('csv')
+  else if (format === 'datev') exportDatev()
+  else if (format === 'summary-csv') emitExport('totals_csv')
+  else if (format === 'json') emitExport('json')
+}
 </script>
 
 <template>
@@ -195,36 +209,12 @@ function exportDatev() {
           Zeitraum.
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <ExportButton
-          format="csv"
-          :disabled="!report || !filteredItems.length || loading"
-          @click="emitExport('csv')"
-        >
-          {{ selectedItems.length ? `CSV exportieren (${selectedItems.length})` : 'CSV exportieren' }}
-        </ExportButton>
-        <ExportButton
-          format="csv"
-          :disabled="!report || !filteredItems.length || loading"
-          @click="exportDatev"
-        >
-          {{ selectedItems.length ? `DATEV CSV (${selectedItems.length})` : 'DATEV CSV' }}
-        </ExportButton>
-        <ExportButton
-          format="csv"
-          :disabled="!report || !scopedReport?.totals.length || loading"
-          @click="emitExport('totals_csv')"
-        >
-          Summen als CSV
-        </ExportButton>
-        <ExportButton
-          format="json"
-          :disabled="!report || !filteredItems.length || loading"
-          @click="emitExport('json')"
-        >
-          {{ selectedItems.length ? `JSON exportieren (${selectedItems.length})` : 'JSON exportieren' }}
-        </ExportButton>
-      </div>
+      <FinanceExportMenu
+        :options="exportOptions"
+        :label="selectedItems.length ? `Exportieren (${selectedItems.length})` : 'Exportieren'"
+        :disabled="!report || !exportOptions.length || loading"
+        @select="onExportSelect"
+      />
     </header>
 
     <div class="flex flex-wrap gap-2" role="group" aria-label="Zeitraum-Schnellauswahl">
@@ -354,33 +344,34 @@ function exportDatev() {
           {{ kindLabels[total.kind] }}: Saldo {{ money(total.net, total.currency) }}
         </Badge>
       </div>
-      <div
-        class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+      <BulkSelectionBar
+        :count="selectedItems.length"
+        :total="filteredItems.length"
+        @select-all="selectAllFiltered"
+        @clear="clearSelection"
       >
-        <Badge variant="outline" class="tabular-nums">{{ selectedItems.length }} ausgewählt</Badge>
-        <Button size="sm" variant="outline" shape="pill" @click="selectAllFiltered">
-          Alle auswählen ({{ filteredItems.length }})
-        </Button>
-        <Button v-if="selectedItems.length" size="sm" variant="ghost" shape="pill" @click="clearSelection">
-          Auswahl aufheben
-        </Button>
         <template v-if="selectedTotals.length">
-          <strong class="font-medium text-muted-foreground">Auswahl-Saldo:</strong>
           <Badge v-for="sum in selectedTotals" :key="sum.currency" variant="info" class="tabular-nums">
             {{ sum.currency }}: {{ money(sum.net, sum.currency) }}
           </Badge>
         </template>
-      </div>
+      </BulkSelectionBar>
       <DataTable caption="Abrechnungsjournal">
         <thead>
           <tr>
-            <th class="w-10 px-3 py-2.5"><span class="sr-only">Auswahl</span></th>
-            <th class="px-4 py-2.5">Datum</th>
-            <th class="px-4 py-2.5">Vorgang</th>
-            <th class="px-4 py-2.5">Referenz</th>
-            <th class="px-4 py-2.5">Status</th>
-            <th class="px-4 py-2.5 text-right">Betrag</th>
-            <th class="px-4 py-2.5">Buchung</th>
+            <th scope="col" class="w-10 px-3 py-2.5">
+              <Checkbox
+                :model-value="filteredItems.length > 0 && selectedItems.length === filteredItems.length"
+                aria-label="Alle Buchungen auswählen"
+                @update:model-value="$event ? selectAllFiltered() : clearSelection()"
+              />
+            </th>
+            <th scope="col" class="px-4 py-2.5">Datum</th>
+            <th scope="col" class="px-4 py-2.5">Vorgang</th>
+            <th scope="col" class="px-4 py-2.5">Referenz</th>
+            <th scope="col" class="px-4 py-2.5">Status</th>
+            <th scope="col" class="px-4 py-2.5 text-right">Betrag</th>
+            <th scope="col" class="px-4 py-2.5">Buchung</th>
           </tr>
         </thead>
         <tbody>

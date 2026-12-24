@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { shallowRef, watch, ref } from 'vue'
-import { useRuntimeConfig, useHead } from '#imports'
+import { computed, shallowRef, watch, ref } from 'vue'
+import { useRoute, useRuntimeConfig } from '#imports'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { usePortal } from '~/composables/usePortal'
@@ -8,8 +8,11 @@ import type { AdminContext } from '~/lib/admin'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import Alert from '~/components/ui/Alert.vue'
-const { title } = defineProps<{ title: string }>()
-useHead({ title })
+const props = withDefaults(defineProps<{ title: string; hideHeader?: boolean }>(), { hideHeader: false })
+const route = useRoute()
+const childOwnsHeader = computed(
+  () => props.hideHeader || route.path === '/administration/audit' || route.path === '/administration/mail',
+)
 const client = usePortal()
 const { ready: authReady, session, permissions } = usePortalAuth()
 const { capabilities, state: installState, refresh: refreshInstall } = useInstallation()
@@ -45,7 +48,7 @@ watch(
 </script>
 <template>
   <section v-if="ctx" :key="revision" class="grid min-w-0 gap-4">
-    <PageHeader :level="2" accent="mint" :title="title" />
+    <PageHeader v-if="!childOwnsHeader" :level="2" accent="mint" compact :title="props.title" />
     <Alert v-if="!ctx.academy?.writable" tone="info">
       Die Lizenz befindet sich in der Kulanzphase. Änderungen sind eingeschränkt.
     </Alert>

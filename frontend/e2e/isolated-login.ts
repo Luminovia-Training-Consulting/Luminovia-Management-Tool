@@ -71,6 +71,7 @@ export async function signIn(
         return customInstallation ? route.fallback() : reply({ edition: 'internal', lms_available: true })
       case 'academy_public_branding':
       case 'academy_public_logo':
+      case 'profile_avatar':
         return reply(null)
       case 'human-login':
         return reply({ access_token: token, refresh_token: 'isolated' })

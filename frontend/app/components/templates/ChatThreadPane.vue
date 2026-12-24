@@ -14,6 +14,7 @@ const props = defineProps<{
   order: string[]
   refreshVersion: number
   hiddenOnMobile?: boolean
+  searchOpen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -24,6 +25,8 @@ const emit = defineEmits<{
   denied: [roomId: string]
   revoke: [roomId: string]
   changed: [room?: string, leave?: boolean]
+  'toggle-search': []
+  'open-archive': []
 }>()
 
 const {
@@ -75,6 +78,7 @@ const {
     :notice="notice"
     :pins-available="pinsAvailable"
     :anchor="anchor"
+    :search-open="searchOpen"
     :action="action"
     :reply="reply"
     :actor="actor"
@@ -94,7 +98,13 @@ const {
     @close="$emit('close')"
     @older="loadHistory(true)"
     @refresh="$emit('refresh')"
-  />
+    @toggle-search="$emit('toggle-search')"
+    @open-archive="$emit('open-archive')"
+  >
+    <template #search>
+      <slot name="search" />
+    </template>
+  </ChatConversation>
   <ChatTools
     v-if="tool"
     :actor="actor"

@@ -3,7 +3,7 @@ use crate::invoice_repository::{
     builder::{statement, text, uuid},
     period::first_session_start,
 };
-use sea_query::{Expr, ExprTrait, Order, Query};
+use sea_query::{Expr, ExprTrait, Func, Order, Query, extension::postgres::PgExpr};
 use sqlx::{PgConnection, postgres::PgRow};
 fn actor_access(actor: &str) -> Expr {
     Expr::exists(
@@ -58,9 +58,22 @@ pub(super) async fn page(
                 .and_where(Expr::col("user_id").eq(uuid(actor)));
         }
         Kind::Assignments => {
+            let row_json = Expr::from(Func::cust("to_jsonb").arg(Expr::col("s")));
             q.expr_as(text("job_id"), "job_id")
                 .column("job_title")
                 .expr_as(text("course_run_id"), "course_run_id")
+                .expr_as(
+                    row_json.clone().cast_json_field("organisation_id"),
+                    "organisation_id",
+                )
+                .expr_as(
+                    row_json.clone().cast_json_field("organisation_name"),
+                    "organisation_name",
+                )
+                .expr_as(
+                    row_json.cast_json_field("customer_name_fallback"),
+                    "customer_name_fallback",
+                )
                 .from_as(("private", "planner_slots"), "s")
                 .and_where(actor_access(actor));
         }

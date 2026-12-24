@@ -8,13 +8,13 @@ export type CatalogueEmptyInput = Record<symbol, never>
 
 export type ProfileAvatarInput = { p_user_id: string }
 
-export type SetProfileAvatarInput = { p_version_id: string | null }
+export type SetProfileAvatarInput = { p_version_id?: string | null }
 
 export type SaveCompanyDispatchClassInput = {
   p_organisation_id: string
-  p_class_id: string | null
+  p_class_id?: string | null
   p_name: string
-  p_meeting_url: string | null
+  p_meeting_url?: string | null
 }
 
 export type CompanyDispatchContactPayload = {
@@ -25,8 +25,8 @@ export type CompanyDispatchContactPayload = {
 
 export type SaveCompanyDispatchSettingsInput = {
   p_organisation_id: string
-  p_contact_id: string | null
-  p_new_contact: CompanyDispatchContactPayload | null
+  p_contact_id?: string | null
+  p_new_contact?: CompanyDispatchContactPayload | null
 }
 
 export type TakeoverTargetKind = 'lecturer' | 'organisation'
@@ -51,7 +51,7 @@ export type SetUserActiveInput = {
 export type OrganisationDirectoryInput =
   | {
       p_lookup: 'companies'
-      after: string | null
+      after?: string | null
       active: boolean
     }
   | {
@@ -61,7 +61,7 @@ export type OrganisationDirectoryInput =
   | {
       p_lookup: 'contacts'
       company: string
-      after: string | null
+      after?: string | null
     }
   | {
       p_lookup: 'notes'
@@ -81,8 +81,8 @@ export type EnquiryDetailInput = { p_enquiry_id: string }
 export type EnquiryInboxInput = {
   p_search?: string
   p_status?: string
-  p_before_at: string | null
-  p_before_id: string | null
+  p_before_at?: string | null
+  p_before_id?: string | null
   p_limit?: number
 }
 
@@ -98,21 +98,21 @@ export type SetAccountRolesCheckedInput = {
   p_user_id: string
   p_roles: Array<string>
   p_expected_roles: Array<string>
-  p_organisation_id: string | null
-  p_participant_organisation_id: string | null
-  p_participant_class_id: string | null
+  p_organisation_id?: string | null
+  p_participant_organisation_id?: string | null
+  p_participant_class_id?: string | null
 }
 
 export type KnowledgeCategoriesInput = { p_kind: string }
 
 export type TaxonomyCatalogueInput = {
-  p_search: string | null
+  p_search?: string | null
   p_kind?: string
   p_include_archived?: boolean
 }
 
 export type SaveTaxonomyTopicInput = {
-  p_id: string | null
+  p_id?: string | null
   p_payload: JsonValue
   p_version?: number
 }
@@ -136,8 +136,8 @@ export type SaveOwnExpertiseInput = {
 
 export type OwnQualificationCertificatesInput = {
   p_search?: string
-  p_before_at: string | null
-  p_before_id: string | null
+  p_before_at?: string | null
+  p_before_id?: string | null
   p_limit?: number
 }
 
@@ -149,8 +149,8 @@ export type QualificationReviewInput = {
 export type QualificationHistoryInput = {
   p_user_id: string
   p_topic_id: string
-  p_before_at: string | null
-  p_before_id: string | null
+  p_before_at?: string | null
+  p_before_id?: string | null
   p_limit?: number
 }
 
@@ -162,7 +162,7 @@ export type OwnQualificationPassportInput = {
 
 export type SaveQualificationEvidenceInput = {
   p_topic_id: string
-  p_version_id: string | null
+  p_version_id?: string | null
   p_request_id: string
   p_expected_version: number
 }
@@ -171,8 +171,8 @@ export type AttestQualificationInput = {
   p_user_id: string
   p_topic_id: string
   p_verified: boolean
-  p_valid_until: string | null
-  p_evidence_id: string | null
+  p_valid_until?: string | null
+  p_evidence_id?: string | null
   p_request_id: string
   p_expected_version: number
 }
@@ -253,8 +253,8 @@ export type ParticipantsCompanyInput = { p_organisation_id: string }
 
 export type CompanyEmployeeAccountsInput = {
   p_organisation_id: string
-  p_before_at: string | null
-  p_before_id: string | null
+  p_before_at?: string | null
+  p_before_id?: string | null
   p_limit?: number
 }
 
@@ -354,7 +354,7 @@ export type SaveOrganisationContactInput = {
 }
 
 export type SaveKnowledgeCategoryInput = {
-  p_id: string | null
+  p_id?: string | null
   p_kind: string
   p_slug: string
   p_label_de: string
@@ -382,7 +382,7 @@ export type AccountApiAccessInput = { p_user_id: string }
 export type SetAccountApiAccessInput = {
   p_user_id: string
   p_scopes: Array<string>
-  p_expected_scopes: Array<string> | null
+  p_expected_scopes?: Array<string> | null
 }
 
 export type IssueAccountApiTokenInput = {
@@ -403,4 +403,21 @@ export type SavePersonRatingInput = {
   p_person_id: string
   p_stars: number
   p_comment: string | null
+}
+
+export type SaveWelcomeProgressInput = {
+  p_step: string
+  p_status: string
+  p_expected_version: number
+}
+
+export type SetAccountRolesInput = {
+  p_user_id: string
+  p_roles: Array<string>
+}
+
+export type SetAccountRolesWithOrganisationInput = {
+  p_user_id: string
+  p_roles: Array<string>
+  p_organisation_id: string
 }

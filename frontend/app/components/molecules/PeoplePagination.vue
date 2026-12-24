@@ -15,14 +15,20 @@ defineEmits<{
 </script>
 
 <template>
-  <div class="flex justify-between gap-3 border-t border-hairline/80 p-4">
+  <nav
+    aria-label="Seitennavigation"
+    class="flex flex-wrap items-center justify-between gap-3 border-t border-hairline/80 p-4"
+  >
     <Button
       variant="outline"
       shape="pill"
-      :disabled="disabled || offset === 0"
-      @click="$emit('page', offset - accountLimit)"
+      :disabled="disabled || offset <= 0"
+      @click="$emit('page', Math.max(0, offset - accountLimit))"
       >Zurück</Button
     >
+    <span class="text-xs text-muted-foreground tabular-nums">
+      {{ total ? `${offset + 1}–${offset + rowCount} von ${total}` : '0 Einträge' }}
+    </span>
     <Button
       variant="outline"
       shape="pill"
@@ -30,5 +36,5 @@ defineEmits<{
       @click="$emit('page', offset + accountLimit)"
       >Weiter</Button
     >
-  </div>
+  </nav>
 </template>

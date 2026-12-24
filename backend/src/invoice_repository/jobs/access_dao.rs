@@ -151,45 +151,39 @@ pub(super) async fn people(
         "urgent_cover",
     ])
     .from_as(("private", "publication_people"), "p");
-    for (table, person, scope, id, label) in [
-        (
-            "publication_roster",
-            "lecturer_id",
-            "organisation_id",
-            org,
-            "member",
-        ),
-        (
-            "publication_invited",
-            "lecturer_id",
-            "job_id",
-            Some(key),
-            "invited",
-        ),
-        (
-            "publication_subjects",
-            "user_id",
-            "job_id",
-            Some(key),
-            "subject",
-        ),
+    if let Some(org_id) = org {
+        let matching = Query::select()
+            .column("lecturer_id")
+            .from(("private", "publication_roster"))
+            .and_where(Expr::col("lecturer_id").equals(("p", "id")))
+            .and_where(Expr::col("organisation_id").eq(uuid(org_id)))
+            .take();
+        q.expr_as(Expr::exists(matching), "member");
+    } else {
+        q.expr_as(Expr::val(false), "member");
+    }
+    for (table, person, label) in [
+        ("publication_invited", "lecturer_id", "invited"),
+        ("publication_subjects", "user_id", "subject"),
     ] {
         let matching = Query::select()
             .column(person)
             .from(("private", table))
             .and_where(Expr::col(person).equals(("p", "id")))
-            .and_where(Expr::col(scope).eq(cast(id.map(str::to_owned), "uuid")))
+            .and_where(Expr::col("job_id").eq(uuid(key)))
             .take();
         q.expr_as(Expr::exists(matching), label);
     }
-    q.and_where(
-        Expr::from(
-            Func::cust("pg_catalog.strpos")
-                .arg(Func::lower(Expr::col("display_name")))
-                .arg(search),
-        )
-        .gt(0),
-    );
+    if !search.is_empty() {
+        q.and_where(
+            Expr::from(
+                Func::cust("pg_catalog.strpos")
+                    .arg(Func::lower(Expr::col("display_name")))
+                    .arg(search),
+            )
+            .gt(0),
+        );
+    }
     if let Some(ids) = selected {
         q.and_where(uuid_set("id", ids));
     }

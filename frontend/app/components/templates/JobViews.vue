@@ -66,17 +66,17 @@ function topic(id: string) {
     <Disclosure
       :open="showTopics"
       :label="`Themen (${filters.topic_ids.length}/20)`"
-      class="rounded-lg text-sm"
-      content-class="space-y-3"
+      class="min-w-0 rounded-lg text-sm"
+      content-class="min-w-0 space-y-3"
       @toggle="toggleTopics"
     >
       <AsyncState v-if="!topics.data.value" :state="topics.state.value" @retry="topics.retry.value++" />
-      <div v-else class="flex max-h-60 flex-wrap gap-2 overflow-auto">
+      <div v-else class="flex max-h-60 min-w-0 flex-wrap gap-2 overflow-auto">
         <Button
           v-for="row in topics.data.value.filter((t) => !t.archived_at || filters.topic_ids.includes(t.id))"
           :key="row.id"
           size="sm"
-          class="max-w-full"
+          class="min-w-0 max-w-full"
           :aria-pressed="filters.topic_ids.includes(row.id)"
           :disabled="!filters.topic_ids.includes(row.id) && filters.topic_ids.length >= 20"
           :variant="filters.topic_ids.includes(row.id) ? 'default' : 'outline'"
@@ -89,8 +89,8 @@ function topic(id: string) {
     <Disclosure
       :open="open"
       label="Gespeicherte Ansichten"
-      class="rounded-lg text-sm"
-      content-class="space-y-3"
+      class="min-w-0 rounded-lg text-sm"
+      content-class="min-w-0 space-y-3"
       @toggle="toggle"
     >
       <AsyncState v-if="!data" :state="state" @retry="retry++" />
@@ -107,9 +107,10 @@ function topic(id: string) {
         </div>
       </template>
       <template v-else>
-        <form v-if="data.length < 20" class="flex flex-wrap gap-2" @submit.prevent="save">
+        <form v-if="data.length < 20" class="flex min-w-0 flex-wrap gap-2" @submit.prevent="save">
           <Input
             v-model="name"
+            class="min-w-40 flex-1"
             aria-label="Name der Ansicht"
             placeholder="Name der Ansicht"
             maxlength="80"
@@ -117,11 +118,11 @@ function topic(id: string) {
           />
           <Button type="submit" :disabled="busy || invalid || !name.trim()">Aktuelle Filter speichern</Button>
         </form>
-        <div v-for="row in data" :key="row.id" class="flex flex-wrap gap-1">
+        <div v-for="row in data" :key="row.id" class="flex min-w-0 flex-wrap items-center gap-1">
           <Button
             variant="secondary"
             size="sm"
-            class="max-w-full"
+            class="min-w-0 max-w-full"
             :disabled="busy"
             @click="$emit('apply', row)"
             ><span class="truncate">{{ row.name }}</span></Button
@@ -142,7 +143,7 @@ function topic(id: string) {
           >
         </div>
       </template>
-      <p v-if="error" role="alert">{{ error }}</p>
+      <p v-if="error" role="alert" class="text-danger wrap-anywhere">{{ error }}</p>
     </Disclosure>
   </div>
 </template>

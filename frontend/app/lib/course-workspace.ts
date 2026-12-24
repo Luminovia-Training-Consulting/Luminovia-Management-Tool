@@ -385,7 +385,7 @@ export async function changeMaterial(
     (name === 'resource_remove'
       ? !row.can_remove || (workspace.academy && !mayShare(workspace))
       : !workspace.lms ||
-        (!workspace.academy && !mayShare(workspace)) ||
+        (!workspace.academy && !workspace.access.learner && !mayShare(workspace)) ||
         !downloadable(row) ||
         row.acknowledged)
   )

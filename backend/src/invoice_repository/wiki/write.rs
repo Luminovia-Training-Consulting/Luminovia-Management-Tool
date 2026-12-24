@@ -5,20 +5,26 @@ use crate::invoice_repository::write_limits::Rate;
 pub use dao::wiki_activity_hooks;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveWikiPageInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "string | null"))]
     p_id: Value,
     p_title: String,
     p_locale: String,
     p_category_id: String,
     p_content: Value,
     p_status: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_expected_version: Option<i32>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ManageWikiAttachmentInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Attach {
+pub(crate) struct Attach {
     p_page_id: String,
     p_revision: i32,
     p_version_id: String,

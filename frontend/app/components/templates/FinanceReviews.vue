@@ -9,6 +9,7 @@ import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import type { FinanceMode } from '~/lib/finance'
 import { financeGuard } from '~/lib/finance-actions'
@@ -21,8 +22,11 @@ import {
   type ReviewTab,
 } from '~/lib/finance-review'
 import type { WorksheetSummary } from '~/lib/finance-worksheet'
+import { invalidateDomainCache, scopedCacheKey, swrRead } from '~/lib/query-cache'
 
-const props = defineProps<{ mode: FinanceMode; linked?: unknown }>()
+const props = withDefaults(defineProps<{ mode: FinanceMode; linked?: unknown; embedded?: boolean }>(), {
+  embedded: false,
+})
 const emit = defineEmits<{ clear: []; editing: [value: boolean]; expanded: [value: boolean] }>()
 const tabs = {
   personal: 'Meine Klärungen',
@@ -38,23 +42,58 @@ const actions = {
   company: 'Reklamation abschließen',
 }
 
-const tab = ref<ReviewTab>()
+const tab = ref<ReviewTab | undefined>(
+  props.linked !== undefined
+    ? 'staff'
+    : props.embedded
+      ? props.mode === 'staff'
+        ? 'staff'
+        : 'personal'
+      : undefined,
+)
 const decision = ref<Decision>()
 const title = ref('')
 const saved = ref('')
 const attachment = shallowRef<WorksheetSummary>()
 
+const staffSubTabs = computed<TabItem[]>(() => [
+  { value: 'staff', label: tabs.staff },
+  { value: 'approved', label: tabs.approved },
+  { value: 'company', label: tabs.company },
+])
+
 watch(
-  [() => props.mode, () => props.linked],
-  () => {
-    tab.value = props.linked === undefined ? undefined : 'staff'
+  [() => props.mode, () => props.linked, () => props.embedded],
+  ([nextMode, nextLinked, isEmbedded]) => {
+    if (nextLinked !== undefined) tab.value = 'staff'
+    else if (isEmbedded) tab.value = nextMode === 'staff' ? 'staff' : 'personal'
+    else tab.value = undefined
   },
   { immediate: true, flush: 'sync' },
 )
 watch(tab, (current) => emit('expanded', !!current), { immediate: true })
 const { data, state, retry, busy, error, run } = useScopedAction(
   () => (tab.value ? JSON.stringify([tab.value, props.linked]) : undefined),
-  async (rpc, ctx) => ({ queue: await financeReviews(ctx, rpc, tab.value!, props.linked), ctx }),
+  async (rpc, ctx) => {
+    const activeTab = tab.value!
+    const linked = props.linked
+    const cacheKey = scopedCacheKey(
+      ctx.session.user.id,
+      `finance:reviews:${activeTab}:${JSON.stringify(linked ?? null)}`,
+    )
+    const queue = await swrRead(
+      cacheKey,
+      30_000,
+      () => financeReviews(ctx, rpc, activeTab, linked),
+      (fresh) => {
+        if (data.value && tab.value === activeTab) {
+          data.value = { ...data.value, queue: fresh }
+        }
+      },
+      ctx.signal,
+    )
+    return { queue, ctx }
+  },
 )
 watch([decision, busy], () => emit('editing', !!decision.value || busy.value))
 const queue = computed(() => data.value?.queue)
@@ -97,7 +136,17 @@ function start(action: Decision['action'], id: string, name: string) {
 }
 function toggle(next: ReviewTab) {
   saved.value = ''
-  tab.value = next === tab.value ? undefined : next
+  tab.value = props.embedded ? next : next === tab.value ? undefined : next
+}
+function onSubTabChange(value: string | undefined) {
+  if (value === 'staff' || value === 'approved' || value === 'company') {
+    saved.value = ''
+    tab.value = value
+  }
+}
+function refreshQueue() {
+  invalidateDomainCache('finance:reviews:')
+  retry.value++
 }
 
 const worksheetCurrency = computed(() =>
@@ -141,6 +190,7 @@ function submit() {
       saved.value = 'Vorgang gespeichert.'
       retry.value++
     },
+    { invalidate: ['finance:reviews:', 'finance:'] },
   )
 }
 function close() {
@@ -150,32 +200,37 @@ function close() {
 
 <template>
   <section class="space-y-3" aria-label="Abrechnungsprüfung">
-    <div class="flex flex-wrap gap-2">
-      <Button v-if="linked !== undefined" variant="tinted" shape="pill" @click="emit('clear')"
-        >Einzelprüfung schließen</Button
+    <div v-if="linked !== undefined" class="flex flex-wrap gap-2">
+      <Button variant="tinted" shape="pill" @click="emit('clear')">Einzelprüfung schließen</Button>
+    </div>
+    <Tabs
+      v-else-if="embedded && mode === 'staff'"
+      :model-value="tab"
+      :items="staffSubTabs"
+      label="Prüfbereiche"
+      @update:model-value="onSubTabChange"
+    />
+    <div v-else-if="!embedded" class="flex flex-wrap gap-2">
+      <Button
+        v-for="key in (mode === 'staff' ? ['staff', 'approved', 'company'] : ['personal']) as ReviewTab[]"
+        :key="key"
+        :variant="tab === key ? 'default' : 'tinted'"
+        shape="pill"
+        :aria-pressed="tab === key"
+        :disabled="busy"
+        @click="toggle(key)"
+        >{{ tabs[key] }}</Button
       >
-      <template v-else>
-        <Button
-          v-for="key in (mode === 'staff' ? ['staff', 'approved', 'company'] : ['personal']) as ReviewTab[]"
-          :key="key"
-          :variant="tab === key ? 'default' : 'tinted'"
-          shape="pill"
-          :aria-pressed="tab === key"
-          :disabled="busy"
-          @click="toggle(key)"
-          >{{ tabs[key] }}</Button
-        >
-      </template>
     </div>
     <Alert v-if="saved" tone="success">{{ saved }}</Alert>
     <Card v-if="tab" accent="lilac" class="space-y-3 rounded-2xl p-4">
       <header class="flex items-center justify-between gap-2">
         <h2 class="font-display text-lg font-semibold tracking-tight">{{ tabs[tab] }}</h2>
-        <Button size="sm" shape="pill" variant="ghost" :disabled="busy" @click="retry++"
-          >Aktualisieren</Button
-        >
+        <Button size="sm" shape="pill" variant="ghost" :disabled="busy" @click="refreshQueue">
+          Aktualisieren
+        </Button>
       </header>
-      <AsyncState v-if="!queue" :state="state" @retry="retry++" />
+      <AsyncState v-if="!queue" :state="state" variant="rows" :count="3" @retry="refreshQueue" />
       <FinanceReviewQueue v-else :queue="queue" @start="start" />
     </Card>
     <Dialog

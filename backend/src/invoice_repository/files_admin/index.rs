@@ -146,8 +146,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             ));
         }
         Query::JobPdf { job, sha256 } => {
-            let candidates = wire_read_dao::job_pdf(db, id(&job)?, hash(sha256)?).await?;
-            let pair = candidates.into_iter().min_by(|a, b| a.0.cmp(&b.0));
+            let pair = wire_read_dao::job_pdf(db, id(&job)?, hash(sha256)?).await?;
             return Ok(json!(pair.map(
                 |(id, document_id)| json!({"id":id,"document_id":document_id})
             )));
@@ -160,11 +159,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             if bytes < 1 {
                 return Err(BAD);
             }
-            let versions = wire_read_dao::own_pdf(db, id(&owner)?, hash(sha256)?, bytes).await?;
-            let version = versions
-                .into_iter()
-                .min_by(|a, b| a.0.cmp(&b.0))
-                .map(|(_, id)| id);
+            let version = wire_read_dao::own_pdf(db, id(&owner)?, hash(sha256)?, bytes).await?;
             return Ok(json!(version));
         }
         Query::Retry {

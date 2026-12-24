@@ -19,7 +19,7 @@ pub use change_activity_dao::{job_change_hooks, replanned_course_signatures};
 mod author_dao;
 pub(crate) mod changes;
 pub(crate) mod correction;
-pub(super) mod creation;
+pub(crate) mod creation;
 pub(crate) mod discovery;
 pub(crate) mod dispatch;
 pub(crate) mod handoffs;
@@ -183,8 +183,9 @@ pub(super) async fn edit_linked(
     version: i32,
     req: &str,
     patch: Value,
+    admin_override: bool,
 ) -> Result<()> {
-    lifecycle::linked(db, job, version, req, patch).await
+    lifecycle::linked(db, job, version, req, patch, admin_override).await
 }
 
 // Block review and assignment participate in the caller's transaction so

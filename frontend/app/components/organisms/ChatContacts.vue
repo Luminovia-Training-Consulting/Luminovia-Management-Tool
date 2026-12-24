@@ -12,6 +12,32 @@ import { deCollator } from '~/lib/format-cache'
 
 const props = defineProps<{ people: ChatContact[]; target?: string; busy: boolean; failure?: ChatError }>()
 defineEmits<{ close: []; retry: []; start: [id: string] }>()
+const roleLabels: Record<string, string> = {
+  owner: 'Inhaber',
+  admin: 'Admin',
+  management: 'Leitung',
+  senior_lecturer: 'Senior-Dozierend',
+  lecturer: 'Dozierend',
+  client: 'Kunde',
+  participant: 'Teilnehmend',
+  guest: 'Gast',
+}
+function contactRoleLabel(roles?: readonly string[]): string {
+  if (!roles?.length) return ''
+  for (const key of [
+    'owner',
+    'admin',
+    'management',
+    'senior_lecturer',
+    'lecturer',
+    'client',
+    'participant',
+    'guest',
+  ]) {
+    if (roles.includes(key)) return roleLabels[key] ?? ''
+  }
+  return ''
+}
 const search = ref('')
 const limit = ref(50)
 const filtered = computed(() =>
@@ -49,13 +75,16 @@ watch(search, () => (limit.value = 50))
       <ul class="divide-y">
         <li v-for="person in filtered.slice(0, limit)" :key="person.id" class="list-row-virtual">
           <Button
-            class="h-auto w-full justify-start rounded-none p-3"
+            class="h-auto w-full justify-start gap-2 rounded-none p-3"
             variant="ghost"
             :disabled="busy"
             @click="$emit('start', person.id)"
           >
             <MessageSquarePlus aria-hidden="true" /><span class="sr-only">Gespräch öffnen mit </span
-            ><span class="truncate">{{ person.display_name || 'Kontakt' }}</span>
+            ><span class="min-w-0 flex-1 truncate text-left">{{ person.display_name || 'Kontakt' }}</span>
+            <Badge v-if="contactRoleLabel(person.roles)" variant="secondary" class="shrink-0 text-[0.65rem]">
+              {{ contactRoleLabel(person.roles) }}
+            </Badge>
           </Button>
         </li>
       </ul>

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Archive, ExternalLink, Pencil, ReceiptText, Trash2 } from 'lucide-vue-next'
+import { Archive, ExternalLink, MoreHorizontal, Pencil, ReceiptText, Trash2 } from 'lucide-vue-next'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import type { CourseOrder, PriceView } from '~/lib/course-library'
 
@@ -22,7 +23,7 @@ const props = withDefaults(
   { canOpenJob: null, canEdit: false, canArchive: false, canDelete: false, actionBusy: false },
 )
 
-defineEmits<{
+const emit = defineEmits<{
   priceRequest: [id: string]
   edit: [id: string]
   archive: [id: string]
@@ -46,11 +47,69 @@ const statuses: Record<string, string> = {
   filled: 'Besetzt',
   archived: 'Archiviert',
 }
+
+const manageItems = computed<MenuActionItem[]>(() => [
+  ...(props.canEdit
+    ? [
+        {
+          key: 'edit',
+          label: 'Auftrag bearbeiten',
+          icon: Pencil,
+          disabled: props.actionBusy,
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  ...(props.canArchive
+    ? [
+        {
+          key: 'archive',
+          label: 'Archivieren',
+          icon: Archive,
+          disabled: props.actionBusy,
+        } satisfies MenuActionItem,
+      ]
+    : []),
+  ...(props.canDelete
+    ? [
+        {
+          key: 'delete',
+          label: 'Auftrag löschen',
+          icon: Trash2,
+          destructive: true,
+          disabled: props.actionBusy,
+          separatorBefore: Boolean(props.canEdit || props.canArchive),
+        } satisfies MenuActionItem,
+      ]
+    : []),
+])
+
+function onManageAction(key: string) {
+  if (key === 'edit') emit('edit', props.order.id)
+  else if (key === 'archive') emit('archive', props.order.id)
+  else if (key === 'delete') emit('delete', props.order.id)
+}
 </script>
 
 <template>
   <li class="list-row-virtual space-y-2 rounded-lg border p-3">
-    <h4 class="text-sm font-medium wrap-anywhere">{{ order.title }}</h4>
+    <div class="flex items-start justify-between gap-2">
+      <h4 class="min-w-0 text-sm font-medium wrap-anywhere">{{ order.title }}</h4>
+      <DropdownMenu v-if="manageItems.length" :items="manageItems" align="end" @select="onManageAction">
+        <template #trigger>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            shape="pill"
+            class="size-8 shrink-0"
+            :disabled="actionBusy"
+            :aria-label="'Aktionen für ' + order.title"
+          >
+            <MoreHorizontal class="size-4" aria-hidden="true" />
+          </Button>
+        </template>
+      </DropdownMenu>
+    </div>
     <div class="flex flex-wrap items-center gap-2">
       <Badge variant="secondary">{{ statuses[order.status] ?? order.status }}</Badge>
       <Badge v-if="order.company_internal" variant="outline">Firmenintern</Badge>
@@ -58,8 +117,8 @@ const statuses: Record<string, string> = {
         {{ order.job_claims.length }} von {{ order.capacity }} besetzt
       </span>
     </div>
-    <div class="flex flex-wrap gap-2">
-      <Button v-if="allowJobLink" as-child size="sm" variant="outline">
+    <div v-if="allowJobLink || (showPrices && !order.company_internal)" class="flex flex-wrap gap-2">
+      <Button v-if="allowJobLink" as-child size="sm" variant="outline" shape="pill">
         <NuxtLink :to="{ path: '/jobs', query: { job: order.id } }">
           <ExternalLink class="size-4" aria-hidden="true" />
           Auftrag öffnen
@@ -69,10 +128,11 @@ const statuses: Record<string, string> = {
         v-if="showPrices && !order.company_internal"
         size="sm"
         variant="outline"
+        shape="pill"
         class="w-fit"
         :disabled="price?.state === 'loading'"
         :aria-expanded="!!price"
-        @click="$emit('priceRequest', order.id)"
+        @click="emit('priceRequest', order.id)"
       >
         <ReceiptText aria-hidden="true" />
         {{
@@ -84,37 +144,6 @@ const statuses: Record<string, string> = {
                 ? 'Preis ausblenden'
                 : 'Preis anzeigen'
         }}
-      </Button>
-      <Button
-        v-if="canEdit"
-        size="sm"
-        variant="outline"
-        :disabled="actionBusy"
-        @click="$emit('edit', order.id)"
-      >
-        <Pencil class="size-4" aria-hidden="true" />
-        Auftrag bearbeiten
-      </Button>
-      <Button
-        v-if="canArchive"
-        size="sm"
-        variant="outline"
-        :disabled="actionBusy"
-        @click="$emit('archive', order.id)"
-      >
-        <Archive class="size-4" aria-hidden="true" />
-        Archivieren
-      </Button>
-      <Button
-        v-if="canDelete"
-        size="sm"
-        variant="outline"
-        class="border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
-        :disabled="actionBusy"
-        @click="$emit('delete', order.id)"
-      >
-        <Trash2 class="size-4" aria-hidden="true" />
-        Auftrag löschen
       </Button>
     </div>
     <div v-for="(claim, index) in order.job_claims" :key="index" class="grid gap-1 text-xs wrap-anywhere">

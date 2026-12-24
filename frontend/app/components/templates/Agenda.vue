@@ -6,13 +6,23 @@ import { z } from 'zod'
 import { DateTime } from 'luxon'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import {
-  cachedRead,
   invalidateDomainCache,
   invalidateQueryCacheForUser,
   peekCached,
   scopedCacheKey,
   swrRead,
 } from '~/lib/query-cache'
+import {
+  adjacentMonths,
+  agendaSourceNames,
+  loadAgendaSource,
+  monthsForDayRange,
+  monthWindowBounds,
+  peekAgendaSource,
+  sliceAppointmentsToRange,
+  type AgendaScope,
+  type AgendaSourceName,
+} from '~/lib/agenda-cache'
 import { agendaRange } from '~/lib/agenda-tools'
 import { globalEventCalendarFile, calendarFile } from '../../../shared/calendar/ical'
 import { saveBlob } from '~/lib/document-download'
@@ -24,8 +34,11 @@ import {
   saveAppointment,
 } from '~/lib/agenda-command'
 import { calendarCourseHref } from '../../../shared/calendar/course-calendar-link'
+import { canReadOrders } from '~/lib/orders'
+import { accessDenied } from '~/lib/scoped-rpc'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import {
   calendarDate,
   dayKey,
@@ -54,7 +67,7 @@ const AgendaAvailability = defineAsyncComponent(() => import('./AgendaAvailabili
 
 const COLOR_PREFS_TTL_MS = 5 * 60_000
 
-const props = defineProps<{ compact?: boolean }>()
+const props = defineProps<{ compact?: boolean; defaultScope?: AgendaScope }>()
 const availabilityOpen = ref(false)
 const client = usePortal()
 const { session, authenticated, permissions } = usePortalAuth()
@@ -99,6 +112,7 @@ onUnmounted(() => {
   desktopQuery?.removeEventListener('change', onViewportResize)
   window.removeEventListener('keydown', onCalendarKeydown)
   actionController?.abort()
+  clearIdlePrefetch()
 })
 const day = computed(() =>
   !props.compact && calendarDate(route.query.day) ? String(route.query.day) : today,
@@ -118,10 +132,14 @@ const days = computed(() => (month.value ? monthDays(month.value) : []))
 const weekDays = computed(() =>
   props.compact ? [] : Array.from({ length: 7 }, (_, i) => dayKey(localDay(first.value, i))),
 )
+const activeEndDay = computed(() => dayKey(localDay(first.value, 6)))
+const visibleMonths = computed(() =>
+  monthly.value ? [month.value] : monthsForDayRange(day.value, activeEndDay.value),
+)
 const range = computed(() =>
   monthly.value
     ? agendaRange(days.value[0]!, days.value.at(-1)!, zone.value)
-    : agendaRange(day.value, dayKey(localDay(first.value, 6)), zone.value),
+    : agendaRange(day.value, activeEndDay.value, zone.value),
 )
 const palette = shallowRef<Palette>()
 watch(
@@ -167,7 +185,12 @@ function toggleView() {
     query: { ...route.query, day: day.value, view: monthly.value ? 'week' : undefined },
   })
 }
-const shared = computed(() => !props.compact && route.query.scope === 'courses')
+const shared = computed(() => {
+  if (props.compact) return props.defaultScope === 'courses'
+  if (route.query.scope === 'courses') return true
+  if (route.query.scope === 'personal') return false
+  return props.defaultScope === 'courses'
+})
 const run = computed(() => (shared.value ? z.uuid().safeParse(route.query.run).data : undefined))
 const pendingDay = ref('')
 watch(
@@ -183,8 +206,9 @@ const activeDate = computed(() => calendarDate(activeDay.value) ?? first.value)
 function navigate(value: string, courses = shared.value, focus = run.value) {
   if (!calendarDate(value) || props.compact) return
   pendingDay.value = value
+  const scopeParam = courses ? 'courses' : props.defaultScope === 'courses' ? 'personal' : undefined
   void router.replace({
-    query: { ...route.query, day: value, scope: courses ? 'courses' : undefined, run: focus || undefined },
+    query: { ...route.query, day: value, scope: scopeParam, run: focus || undefined },
   })
 }
 const search = ref('')
@@ -216,6 +240,12 @@ const message = ref<string>()
 const selected = shallowRef<Appointment>()
 const meeting = computed(() => meetingHref(selected.value?.personal?.meeting ?? ''))
 const items = shallowRef<Appointment[]>([])
+const needsOrderRoles = computed(
+  () => !permissions.value.includes('jobs.manage') && items.value.some((row) => Boolean(row.job)),
+)
+const { roles: sessionRoles } = useSessionRoles(() => needsOrderRoles.value)
+const canOpenOrders = computed(() => canReadOrders(sessionRoles.value, permissions.value))
+const hydrating = ref(false)
 function matchesCategory(row: Appointment, category: AgendaCategoryFilter) {
   if (category === 'all') return true
   if (category === 'personal') return Boolean(row.personal)
@@ -395,9 +425,122 @@ watch([range, shared, () => session.value?.user.id], ([, nextShared, nextUser], 
   if (prev && (nextShared !== prev[1] || nextUser !== prev[2])) categoryFilter.value = 'all'
   if (prev && nextUser !== prev[2]) saved.value = false
 })
+const sourceLabels: Record<AgendaSourceName, string> = {
+  courses: 'Kurstermine',
+  events: 'Veranstaltungen',
+  personal: 'Persönliche Termine',
+  assignments: 'Aufträge',
+}
+let cancelIdlePrefetch: (() => void) | undefined
+function clearIdlePrefetch() {
+  cancelIdlePrefetch?.()
+  cancelIdlePrefetch = undefined
+}
+function emptyMessage(courses: boolean) {
+  return courses
+    ? 'Keine Kurstermine oder Veranstaltungen in diesem Zeitraum.'
+    : 'Keine persönlichen Termine oder bestätigten Aufträge in diesem Zeitraum.'
+}
+function sourceLoader(
+  actor: string,
+  source: AgendaSourceName,
+  from: Date,
+  to: Date,
+): (sharedSignal: AbortSignal) => Promise<Appointment[]> {
+  if (!client) return () => Promise.reject(new Error('denied'))
+  switch (source) {
+    case 'courses':
+      return (s) => courseRows(client, from, to, s)
+    case 'events':
+      return (s) => eventRows(client, from, to, s)
+    case 'personal':
+      return (s) => windowRows(client, actor, 'personal', from, to, s)
+    case 'assignments':
+      return (s) => assignmentRows(client, actor, from, to, s)
+  }
+}
+function prefetchMonths(actor: string, scope: AgendaScope, currentZone: string, months: readonly string[]) {
+  if (!client) return
+  const sources = agendaSourceNames(scope)
+  for (const targetMonth of months) {
+    let bounds: { start: Date; end: Date }
+    try {
+      bounds = monthWindowBounds(targetMonth, currentZone)
+    } catch {
+      continue
+    }
+    for (const source of sources) {
+      const cached = peekAgendaSource(
+        { actor, scope, zone: currentZone, month: targetMonth, source },
+        undefined,
+        undefined,
+        false,
+      )
+      if (cached.state === 'fresh') continue
+      void loadAgendaSource({
+        actor,
+        scope,
+        zone: currentZone,
+        month: targetMonth,
+        source,
+        background: true,
+        loader: sourceLoader(actor, source, bounds.start, bounds.end),
+      }).catch(() => {
+        // Intent and idle prefetches fail silently and never interrupt the active view.
+      })
+    }
+  }
+}
+function scheduleAdjacentPrefetch(
+  actor: string,
+  scope: AgendaScope,
+  currentZone: string,
+  months: readonly string[],
+) {
+  if (props.compact || typeof window === 'undefined' || !months.length) return
+  clearIdlePrefetch()
+  const neighbors = new Set<string>()
+  const [prevOfFirst] = adjacentMonths(months[0]!)
+  const [, nextOfLast] = adjacentMonths(months.at(-1)!)
+  neighbors.add(prevOfFirst)
+  neighbors.add(nextOfLast)
+  for (const current of months) neighbors.delete(current)
+  if (!neighbors.size) return
+  const runPrefetch = () => {
+    cancelIdlePrefetch = undefined
+    if (
+      !authenticated.value ||
+      session.value?.user.id !== actor ||
+      (shared.value ? 'courses' : 'personal') !== scope ||
+      zone.value !== currentZone
+    ) {
+      return
+    }
+    prefetchMonths(actor, scope, currentZone, [...neighbors])
+  }
+  if (typeof window.requestIdleCallback === 'function') {
+    const handle = window.requestIdleCallback(runPrefetch, { timeout: 1500 })
+    cancelIdlePrefetch = () => window.cancelIdleCallback(handle)
+  } else {
+    const timer = window.setTimeout(runPrefetch, 600)
+    cancelIdlePrefetch = () => window.clearTimeout(timer)
+  }
+}
+function prefetchStep(offset: number) {
+  if (props.compact || !authenticated.value || !session.value?.user.id || !client || !offset) return
+  const actor = session.value.user.id
+  const scope: AgendaScope = shared.value ? 'courses' : 'personal'
+  const targets = monthly.value
+    ? [DateTime.fromISO(day.value, { zone: 'UTC' }).plus({ months: offset }).toISODate()!.slice(0, 7)]
+    : monthsForDayRange(
+        dayKey(localDay(first.value, 7 * offset)),
+        dayKey(localDay(first.value, 7 * offset + 6)),
+      )
+  prefetchMonths(actor, scope, zone.value, targets)
+}
 watch(
-  [range, () => (authenticated.value ? session.value?.user.id : undefined), shared, refresh],
-  async ([{ start: from, end: to }, actor, courses, currentRefresh], prev, cleanup) => {
+  [range, () => (authenticated.value ? session.value?.user.id : undefined), shared, zone, refresh],
+  async ([{ start: from, end: to }, actor, courses, currentZone, currentRefresh], prev, cleanup) => {
     const force = currentRefresh > 0 && currentRefresh !== lastRefresh
     const isRefreshOnly =
       force &&
@@ -406,75 +549,140 @@ watch(
       prev[0]?.end.getTime() === to.getTime() &&
       prev[1] === actor &&
       prev[2] === courses &&
+      prev[3] === currentZone &&
       items.value.length > 0
     lastRefresh = currentRefresh
     message.value = undefined
-    if (!isRefreshOnly) {
-      selected.value = undefined
-      items.value = []
-    }
+    clearIdlePrefetch()
     if (!actor || !client) {
       items.value = []
       selected.value = undefined
+      hydrating.value = false
       status.value = 'denied'
       return
     }
     const controller = new AbortController()
-    cleanup(() => controller.abort())
-    status.value = 'loading'
+    cleanup(() => {
+      controller.abort()
+      clearIdlePrefetch()
+    })
     const { signal } = controller
-    const scope = courses ? 'courses' : 'personal'
-    const fromIso = from.toISOString()
-    const toIso = to.toISOString()
-    const sources: Array<{ name: string; load: (sharedSignal: AbortSignal) => Promise<Appointment[]> }> =
-      courses
-        ? [
-            { name: 'courses', load: (s) => courseRows(client, from, to, s) },
-            { name: 'events', load: (s) => eventRows(client, from, to, s) },
-          ]
-        : [
-            { name: 'personal', load: (s) => windowRows(client, actor, 'personal', from, to, s) },
-            { name: 'assignments', load: (s) => assignmentRows(client, actor, from, to, s) },
-          ]
-    const nextRows: Appointment[] = []
-    // Show one source while the other is still loading on cold loads; swap atomically on SWR refresh.
+    const scope: AgendaScope = courses ? 'courses' : 'personal'
+    const months = visibleMonths.value
+    const sources = agendaSourceNames(scope)
+
+    type PairTask = {
+      key: string
+      month: string
+      source: AgendaSourceName
+      bounds: { start: Date; end: Date }
+      stale: boolean
+    }
+    const allPairs: PairTask[] = []
+    const missingPairs: PairTask[] = []
+    const stalePairs: PairTask[] = []
+    const liveRows = new Map<string, Appointment[]>()
+
+    for (const targetMonth of months) {
+      const bounds = monthWindowBounds(targetMonth, currentZone)
+      for (const source of sources) {
+        const key = `${targetMonth}:${source}`
+        const cached = force
+          ? { state: 'miss' as const, rows: [] }
+          : peekAgendaSource({ actor, scope, zone: currentZone, month: targetMonth, source })
+        const task: PairTask = { key, month: targetMonth, source, bounds, stale: cached.state === 'stale' }
+        allPairs.push(task)
+        if (cached.state === 'miss') {
+          missingPairs.push(task)
+        } else {
+          liveRows.set(key, cached.rows)
+          if (cached.state === 'stale') stalePairs.push(task)
+        }
+      }
+    }
+
+    const cachedVisible = sliceAppointmentsToRange([...liveRows.values()].flat(), from, to)
+    if (!isRefreshOnly) {
+      selected.value = undefined
+      items.value = cachedVisible
+    }
+
+    if (!force && !missingPairs.length && !stalePairs.length) {
+      hydrating.value = false
+      status.value = items.value.length ? undefined : 'empty'
+      if (!items.value.length) message.value = emptyMessage(courses)
+      scheduleAdjacentPrefetch(actor, scope, currentZone, months)
+      return
+    }
+
+    const isStaleComplete = !force && !missingPairs.length && stalePairs.length > 0
+    hydrating.value = true
+    status.value = isStaleComplete ? undefined : 'loading'
+
+    const toFetch = force ? allPairs : [...missingPairs, ...stalePairs]
+    const failedSources = new Set<AgendaSourceName>()
+    const failures: unknown[] = []
+
     const results = await Promise.allSettled(
-      sources.map(async (source) => {
-        const key = `agenda-src:${scope}:${source.name}:${fromIso}:${toIso}`
-        const batch = await cachedRead({ userId: actor, key, ttlMs: 30_000, force, signal }, source.load)
-        if (!signal.aborted && batch.length) {
-          if (isRefreshOnly) {
-            nextRows.push(...batch)
-          } else {
-            items.value = items.value.concat(batch).sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
-          }
+      toFetch.map(async (task) => {
+        const batch = await loadAgendaSource({
+          actor,
+          scope,
+          zone: currentZone,
+          month: task.month,
+          source: task.source,
+          force: force || task.stale,
+          background: isStaleComplete,
+          signal,
+          loader: sourceLoader(actor, task.source, task.bounds.start, task.bounds.end),
+        })
+        if (signal.aborted) return
+        liveRows.set(task.key, batch)
+        // Stream faster sources on cold/partial loads while preserving atomic swaps on refreshes and SWR.
+        if (!force && !isRefreshOnly && !isStaleComplete) {
+          items.value = sliceAppointmentsToRange([...liveRows.values()].flat(), from, to)
         }
       }),
     )
     if (signal.aborted) return
-    const failures = results.filter((r) => r.status === 'rejected')
-    if (isRefreshOnly && failures.length < results.length) {
-      items.value = nextRows.sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
-    } else if (isRefreshOnly && failures.every((r) => r.reason?.code === '42501')) {
-      items.value = []
+
+    for (let i = 0; i < results.length; i++) {
+      const result = results[i]!
+      if (result.status === 'rejected') {
+        const task = toFetch[i]!
+        failures.push(result.reason)
+        failedSources.add(task.source)
+        if (accessDenied(result.reason)) {
+          liveRows.delete(task.key)
+        }
+      }
+    }
+
+    const allDenied = failures.length > 0 && failures.every((reason) => accessDenied(reason))
+    if (force || isRefreshOnly || isStaleComplete) {
+      if (failures.length < results.length || allDenied || isStaleComplete) {
+        items.value = sliceAppointmentsToRange([...liveRows.values()].flat(), from, to)
+      }
+      if (allDenied && !items.value.length) selected.value = undefined
+    } else if (allDenied && !items.value.length) {
       selected.value = undefined
     }
+
+    hydrating.value = false
     if (failures.length) {
-      status.value = failures.every((r) => r.reason?.code === '42501') ? 'denied' : 'unavailable'
-      if (failures.length === 1) {
-        const names = courses ? ['Kurstermine', 'Veranstaltungen'] : ['Persönliche Termine', 'Aufträge']
-        const name = names[results[0]?.status === 'rejected' ? 0 : 1]
+      status.value = allDenied ? 'denied' : 'unavailable'
+      if (failedSources.size === 1) {
+        const [failedSource] = failedSources
+        const label = sourceLabels[failedSource!]
         message.value =
           status.value === 'denied'
-            ? 'Kein Zugriff auf ' + name + '.'
-            : name + ' konnten nicht geladen werden.'
+            ? 'Kein Zugriff auf ' + label + '.'
+            : label + ' konnten nicht geladen werden.'
       }
     } else {
       status.value = items.value.length ? undefined : 'empty'
-      if (!items.value.length)
-        message.value = courses
-          ? 'Keine Kurstermine oder Veranstaltungen in diesem Zeitraum.'
-          : 'Keine persönlichen Termine oder bestätigten Aufträge in diesem Zeitraum.'
+      if (!items.value.length) message.value = emptyMessage(courses)
+      scheduleAdjacentPrefetch(actor, scope, currentZone, months)
     }
   },
   { immediate: true },
@@ -495,6 +703,7 @@ watch(
           :monthly="monthly"
           @toggle="toggleView"
           @move="move"
+          @prefetch="prefetchStep"
           @jump="navigate"
           @update:shared="navigate(day, $event, '')"
           @create="edit()"
@@ -504,7 +713,7 @@ watch(
           v-model:category="categoryFilter"
           :monthly="monthly"
           :shared="shared"
-          :loading="status === 'loading'"
+          :loading="status === 'loading' || hydrating"
           :has-run-filter="!!run"
           :can-plan-course="shared && permissions.includes('courses.manage')"
           :create-course-href="createCourse"
@@ -541,10 +750,12 @@ watch(
       </div>
       <AgendaResults
         :status="status"
+        :hydrating="hydrating"
         :message="message"
         :monthly="monthly"
         :compact="props.compact"
         :hide-list="dayPanelOpen"
+        :can-open-orders="canOpenOrders"
         :day="activeDay"
         :days="days"
         :week-days="weekDays"
@@ -572,6 +783,7 @@ watch(
       :meeting="meeting"
       :compact="compact"
       :busy="actionBusy"
+      :can-open-orders="canOpenOrders"
       @close="selected = undefined"
       @select="selected = $event"
       @save-event="saveEvent"

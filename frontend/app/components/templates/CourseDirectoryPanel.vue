@@ -1186,7 +1186,7 @@ async function executeBulkDelete() {
     @update:open="!$event && !bulkBusy && (bulkDeleteOpen = false)"
   >
     <div class="grid min-w-0 gap-4 text-sm">
-      <AsyncState v-if="bulkDeleteLoading" state="loading" />
+      <AsyncState v-if="bulkDeleteLoading" state="loading" variant="rows" :count="3" />
       <Alert v-else-if="bulkDeleteError && !bulkDeleteItems.length" tone="destructive">{{
         bulkDeleteError
       }}</Alert>

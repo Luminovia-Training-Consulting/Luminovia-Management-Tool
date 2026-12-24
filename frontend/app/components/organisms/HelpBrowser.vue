@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import HelpArticleCard from '~/components/molecules/HelpArticleCard.vue'
 import HelpSidebar from '~/components/molecules/HelpSidebar.vue'
 import Button from '~/components/ui/Button.vue'
@@ -88,6 +88,7 @@ const errorCodeGuides = [
 
 const word = (de: string, en: string) => (props.lang === 'de' ? de : en)
 const query = ref('')
+const articleId = useId()
 const articleCard = ref<InstanceType<typeof HelpArticleCard>>()
 
 const visibleModules = computed<GuideModule[]>(() =>
@@ -177,6 +178,12 @@ watch(normalizedTopic, async () => {
     :is="embedded ? 'div' : 'main'"
     :class="embedded ? 'grid gap-5' : 'min-h-dvh bg-background p-4 text-foreground sm:p-8'"
   >
+    <a
+      :href="'#' + articleId"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:ring-2 focus:ring-ring focus:outline-none"
+    >
+      {{ word('Direkt zum Artikel springen', 'Skip to article') }}
+    </a>
     <div :class="embedded ? 'grid min-w-0 gap-5' : 'mx-auto grid max-w-6xl gap-5'">
       <header
         v-if="!embedded"
@@ -224,25 +231,27 @@ watch(normalizedTopic, async () => {
           @reset-filters="resetFilters"
           @navigate="emit('navigate', $event)"
         />
-        <HelpArticleCard
-          ref="articleCard"
-          :lang="lang"
-          :unknown-topic="unknownTopic"
-          :selected="selected"
-          :authenticated="authenticated"
-          :target="target"
-          :visible-modules="visibleModules"
-          :visible-recovery="visibleRecovery"
-          :error-code-guides="errorCodeGuides"
-          :link-href="linkHref"
-          @navigate="emit('navigate', $event)"
-        >
-          <template #open-target="{ target: sectionTarget }">
-            <slot name="open-target" :target="sectionTarget">
-              <a :href="sectionTarget">{{ word('Bereich öffnen', 'Open section') }}</a>
-            </slot>
-          </template>
-        </HelpArticleCard>
+        <div :id="articleId" tabindex="-1" class="min-w-0 scroll-mt-6 focus:outline-none">
+          <HelpArticleCard
+            ref="articleCard"
+            :lang="lang"
+            :unknown-topic="unknownTopic"
+            :selected="selected"
+            :authenticated="authenticated"
+            :target="target"
+            :visible-modules="visibleModules"
+            :visible-recovery="visibleRecovery"
+            :error-code-guides="errorCodeGuides"
+            :link-href="linkHref"
+            @navigate="emit('navigate', $event)"
+          >
+            <template #open-target="{ target: sectionTarget }">
+              <slot name="open-target" :target="sectionTarget">
+                <a :href="sectionTarget">{{ word('Bereich öffnen', 'Open section') }}</a>
+              </slot>
+            </template>
+          </HelpArticleCard>
+        </div>
       </div>
       <slot name="footer" />
     </div>

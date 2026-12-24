@@ -30,6 +30,7 @@ const props = defineProps<{ installation: Installation }>()
 const { value: academyOptions } = useCourseQuery(
   () => (props.installation.academy && props.installation.writable ? 'create' : ''),
   (ctx) => draftOptions(ctx, props.installation, '', ''),
+  { cacheKey: 'learning:draft-options' },
 )
 const search = ref('')
 const orgFilter = ref('all')
@@ -56,6 +57,7 @@ watch(search, (next) => {
 const { value, status, reload } = useCourseQuery(
   () => JSON.stringify(filter.value),
   (ctx) => readLearning(ctx, filter.value.text, filter.value.pages.at(-1), props.installation),
+  { cacheKey: 'learning:directory' },
 )
 const orgOptions = computed(() => {
   const names = new Set<string>()

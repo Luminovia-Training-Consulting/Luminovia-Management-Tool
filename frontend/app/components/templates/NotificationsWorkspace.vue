@@ -13,6 +13,7 @@ import { saveBlob } from '~/lib/document-download'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import { notificationGroups, notificationZone, readNotifications, type Inbox } from '~/lib/notifications'
 import { readProfile } from '~/lib/profile'
+import { cachedRead } from '~/lib/query-cache'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import NotificationToolbar from '~/components/organisms/NotificationToolbar.vue'
 import NotificationGroupList from '~/components/organisms/NotificationGroupList.vue'
@@ -404,7 +405,10 @@ async function act(change: NotificationAction) {
     confirm.value = false
     inbox.value = {
       ...current,
-      items: current.items.map((item) => (item.read_at ? item : { ...item, read_at: cutoff })),
+      items: unreadOnly.value
+        ? []
+        : current.items.map((item) => (item.read_at ? item : { ...item, read_at: cutoff })),
+      more: unreadOnly.value ? false : current.more,
       unread_count: 0,
       attention_count: current.quiet_active ? 0 : undefined,
     }
@@ -503,13 +507,23 @@ async function load(append = false) {
       readNotifications(client, actor, signal, unreadOnly.value, previous),
       previous
         ? zone.value
-        : readProfile(client, actor, signal)
-            .then((row) => row.time_zone)
-            .catch(() => null),
+        : cachedRead(
+            {
+              userId: actor.user.id,
+              key: 'notifications:tz',
+              ttlMs: 5 * 60_000,
+              signal,
+            },
+            (reqSignal) =>
+              readProfile(client, actor, reqSignal)
+                .then((row) => row.time_zone)
+                .catch(() => null),
+          ),
     ])
     if (signal.aborted) return
     zone.value = notificationZone(timeZone)
     inbox.value = page
+    unreadStore.syncAsOf(page.as_of)
     unreadStore.syncUnreadCount(page.unread_count)
   } catch (error) {
     if (signal.aborted) return
@@ -524,6 +538,49 @@ async function load(append = false) {
     }
   }
 }
+
+watch(unreadStore.lastMutation, (event) => {
+  const current = inbox.value
+  if (!event || !current || event.actorId !== session.value?.user.id) return
+  if (event.kind === 'all' && event.cutoff) {
+    inbox.value = {
+      ...current,
+      items: unreadOnly.value
+        ? []
+        : current.items.map((item) => (item.read_at ? item : { ...item, read_at: event.cutoff! })),
+      more: unreadOnly.value ? false : current.more,
+      unread_count: 0,
+      attention_count: current.quiet_active ? 0 : undefined,
+    }
+    clearSelection()
+    return
+  }
+  if (event.kind === 'item' && event.id) {
+    const target = current.items.find((item) => item.id === event.id)
+    if (!target) return
+    const nextRead = event.readAt !== null && event.readAt !== undefined
+    if (target.read_at === event.readAt) return
+    const wasUnread = target.read_at === null
+    const nextUnread =
+      wasUnread && nextRead
+        ? Math.max(0, current.unread_count - 1)
+        : !wasUnread && !nextRead
+          ? current.unread_count + 1
+          : current.unread_count
+    const nextItems =
+      nextRead && unreadOnly.value
+        ? current.items.filter((item) => item.id !== event.id)
+        : current.items.map((item) =>
+            item.id === event.id ? { ...item, read_at: event.readAt ?? null } : item,
+          )
+    inbox.value = {
+      ...current,
+      items: nextItems,
+      unread_count: nextUnread,
+      attention_count: syncAttention(current, nextUnread),
+    }
+  }
+})
 
 watch(
   [() => session.value?.user.id ?? '', () => permissions.value.join(',')],
@@ -629,7 +686,7 @@ onUnmounted(() => {
           @open="markOnOpen"
           @load-more="load(true)"
         />
-        <AsyncState v-if="loading" state="loading" />
+        <AsyncState v-if="loading" state="loading" variant="rows" :count="inbox ? 2 : 4" />
       </div>
     </Card>
   </div>

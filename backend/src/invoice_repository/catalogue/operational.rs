@@ -15,6 +15,7 @@ use crate::invoice_repository::{
 #[serde(deny_unknown_fields)]
 pub(crate) struct Save {
     p_organisation_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_preset_id: Option<String>,
     p_expected_revision: i32,
     p_payload: Payload,
@@ -29,6 +30,7 @@ pub(crate) struct Save {
 pub(crate) struct Payload {
     name: String,
     archived: bool,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     config: Option<Value>,
 }
 fn clock(s: &str) -> bool {

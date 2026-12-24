@@ -57,14 +57,14 @@ async function save() {
   busy.value = true
   try {
     await saveMail(props.ctx, props.config, draft.value)
-    if (!props.ctx.signal.aborted) emit('saved')
-  } catch {
-    message.value = 'Speichern nicht bestätigt. Bitte Einstellungen und aktuellen Versionsstand prüfen.'
-  } finally {
     for (const name of protocols) {
       draft.value[name].password = draft.value[name].username = ''
       showPassword.value[name] = false
     }
+    if (!props.ctx.signal.aborted) emit('saved')
+  } catch {
+    message.value = 'Speichern nicht bestätigt. Bitte Einstellungen und aktuellen Versionsstand prüfen.'
+  } finally {
     busy.value = review.value = false
   }
 }

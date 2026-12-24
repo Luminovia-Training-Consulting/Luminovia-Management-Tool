@@ -16,7 +16,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod commerce;
 pub use commerce::commerce_signature;
 pub(crate) mod intake;
-mod ledger;
+pub(crate) mod ledger;
 mod ledger_dao;
 pub(crate) mod movements;
 pub(crate) mod register;

@@ -6,6 +6,7 @@ import { assertCurrent } from './portal-setup'
 import { documentEndpoint } from './document-download'
 import { requireAdminRoute, type AdminContext } from './admin'
 import { validateAvatar } from '../../shared/branding/canonical-png'
+import { withReadRetry } from './read-retry'
 import { scopedRpc } from './scoped-rpc'
 
 export const brandingSchema = academyBrandingSettings.refine(
@@ -33,12 +34,21 @@ export function checkedBrand(branding: unknown, logo: unknown, installation?: st
 }
 export async function readPublicBrand(client: SupabaseClient, signal: AbortSignal, installation?: string) {
   const [branding, logo] = await Promise.all(
-    ['academy_public_branding', 'academy_public_logo'].map(async (name) => {
-      const { data, error } = await client.rpc(name, {}, { get: true }).abortSignal(signal)
-      signal.throwIfAborted()
-      if (error) throw error
-      return data
-    }),
+    ['academy_public_branding', 'academy_public_logo'].map((name) =>
+      withReadRetry(
+        async () => {
+          const { data, error, status } = await client.rpc(name, {}, { get: true }).abortSignal(signal)
+          signal.throwIfAborted()
+          if (error) {
+            throw typeof error === 'object' && error !== null && status !== undefined
+              ? Object.assign(error, { status })
+              : error
+          }
+          return data
+        },
+        { signal },
+      ),
+    ),
   )
   return checkedBrand(branding, logo, installation)
 }

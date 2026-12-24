@@ -92,10 +92,10 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             (
                 "runs",
                 "id,organisation_id,template_id,time_zone,delivery_type,published,\
-                 archived_at",
+                 archived_at,teaching_language",
                 "public.course_runs",
                 Expr::val(true),
-                "select,update(organisation_id,template_id,time_zone,delivery_type)",
+                "select,update(organisation_id,template_id,time_zone,delivery_type,teaching_language)",
             ),
             (
                 "templates",

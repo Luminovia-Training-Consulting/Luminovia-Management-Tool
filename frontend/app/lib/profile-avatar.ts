@@ -1,7 +1,8 @@
 import type { ProfileAvatarInput, SetProfileAvatarInput } from '../../shared/generated/rust'
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
-import { scopedRpc, type RequestContext } from './scoped-rpc'
+import { isTransientReadError, withReadRetry } from './read-retry'
+import { scopedReadRpc, scopedRpc, type RequestContext } from './scoped-rpc'
 import { documentEndpoint } from './document-download'
 import { uploadDocument } from './document-upload'
 import { prepareAvatar } from '../../shared/branding/avatar-image'
@@ -10,25 +11,35 @@ export type { ProfileAvatarInput, SetProfileAvatarInput }
 type Config = { supabaseUrl: string; supabasePublishableKey: string }
 const selection = z.object({ version_id: z.uuid(), updated_at: z.iso.datetime({ offset: true }) }).nullable()
 export async function avatarVersion(ctx: RequestContext) {
-  const row = selection.parse(await scopedRpc(ctx, 'profile_avatar', { p_user_id: ctx.session.user.id }))
+  const row = selection.parse(await scopedReadRpc(ctx, 'profile_avatar', { p_user_id: ctx.session.user.id }))
   return row?.version_id ?? null
 }
 export async function readAvatar(ctx: RequestContext, config: Config, id: string) {
   const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(15000)])
   await assertCurrent(ctx.client, ctx.session)
-  const response = await fetch(documentEndpoint(config.supabaseUrl), {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + ctx.session.access_token,
-      apikey: config.supabasePublishableKey,
-      'Content-Type': 'application/json',
+  const validId = z.uuid().parse(id)
+  const response = await withReadRetry(
+    async () => {
+      const res = await fetch(documentEndpoint(config.supabaseUrl), {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + ctx.session.access_token,
+          apikey: config.supabasePublishableKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'avatar', user_id: ctx.session.user.id, version_id: validId }),
+        signal,
+        cache: 'no-store',
+        credentials: 'omit',
+        redirect: 'error',
+      })
+      if (!res.ok && isTransientReadError({ status: res.status }, res.status)) {
+        throw Object.assign(new Error('avatar'), { status: res.status })
+      }
+      return res
     },
-    body: JSON.stringify({ action: 'avatar', user_id: ctx.session.user.id, version_id: z.uuid().parse(id) }),
-    signal,
-    cache: 'no-store',
-    credentials: 'omit',
-    redirect: 'error',
-  })
+    { signal },
+  )
   if (
     !response.ok ||
     response.headers.get('Content-Type') !== 'image/png' ||

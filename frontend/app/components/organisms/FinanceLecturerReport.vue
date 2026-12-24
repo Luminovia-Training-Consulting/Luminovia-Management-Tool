@@ -89,13 +89,13 @@ const labels = computed(() => props.report.months.map((month) => monthLabel(mont
       <DataTable caption="Monatsübersicht" table-class="tabular-nums">
         <thead>
           <tr>
-            <th class="px-3 py-2">Monat</th>
-            <th class="px-3 py-2 text-right">Termine</th>
-            <th class="px-3 py-2 text-right">Min.</th>
-            <th class="px-3 py-2">Währung</th>
-            <th class="px-3 py-2 text-right">Honorar</th>
-            <th class="px-3 py-2 text-right">Bezahlt</th>
-            <th class="px-3 py-2 text-right">Offen</th>
+            <th scope="col" class="px-3 py-2">Monat</th>
+            <th scope="col" class="px-3 py-2 text-right">Termine</th>
+            <th scope="col" class="px-3 py-2 text-right">Min.</th>
+            <th scope="col" class="px-3 py-2">Währung</th>
+            <th scope="col" class="px-3 py-2 text-right">Honorar</th>
+            <th scope="col" class="px-3 py-2 text-right">Bezahlt</th>
+            <th scope="col" class="px-3 py-2 text-right">Offen</th>
           </tr>
         </thead>
         <tbody>

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { financeWorkspaceAccess } from './finance-routes'
 import { readProfile, readProfileRoles } from './profile'
 import { assertCurrent } from './portal-setup'
+import { onClearQueryCache } from './query-cache'
 import { scopedRpc, type RequestContext } from './scoped-rpc'
 
 export type AdminContext = RequestContext & {
@@ -101,7 +102,56 @@ export const brandColorPresets = [
 ] as const
 
 let cachedZoneEntry: { userId: string; zone: string; at: number } | undefined
+const cachedAdminEntries = new Map<
+  string,
+  { userId: string; roles: readonly string[]; zone: string; at: number }
+>()
 const ZONE_CACHE_TTL_MS = 60_000
+
+function adminCacheKey(userId: string, permissions: readonly string[]) {
+  return `${userId.length}:${userId}::${permissions.join(',')}`
+}
+
+export function clearCachedAdmin(userId?: string) {
+  if (!userId) {
+    cachedZoneEntry = undefined
+    cachedAdminEntries.clear()
+    return
+  }
+  if (cachedZoneEntry?.userId === userId) cachedZoneEntry = undefined
+  for (const [key, entry] of cachedAdminEntries) {
+    if (entry.userId === userId) cachedAdminEntries.delete(key)
+  }
+}
+
+onClearQueryCache(() => {
+  clearCachedAdmin()
+})
+
+export function peekCachedAdmin(
+  userId: string,
+  permissions: readonly string[],
+): { roles: readonly string[]; zone: string } | undefined {
+  const key = adminCacheKey(userId, permissions)
+  const entry = cachedAdminEntries.get(key)
+  if (!entry) return undefined
+  if (Date.now() - entry.at >= ZONE_CACHE_TTL_MS) {
+    cachedAdminEntries.delete(key)
+    return undefined
+  }
+  return { roles: entry.roles, zone: entry.zone }
+}
+
+export function setCachedAdmin(
+  userId: string,
+  permissions: readonly string[],
+  roles: readonly string[],
+  zone: string,
+) {
+  const at = Date.now()
+  cachedZoneEntry = { userId, zone, at }
+  cachedAdminEntries.set(adminCacheKey(userId, permissions), { userId, roles, zone, at })
+}
 
 export async function activeAdmin(ctx: RequestContext, cachedRoles?: readonly string[]) {
   await assertCurrent(ctx.client, ctx.session)
@@ -123,6 +173,7 @@ export async function activeAdmin(ctx: RequestContext, cachedRoles?: readonly st
   ])
   ctx.signal.throwIfAborted()
   await assertCurrent(ctx.client, ctx.session)
+  setCachedAdmin(userId, ctx.permissions, roles, profileZone)
   return { ...ctx, roles, zone: profileZone }
 }
 export function adminFailure(cause: unknown) {

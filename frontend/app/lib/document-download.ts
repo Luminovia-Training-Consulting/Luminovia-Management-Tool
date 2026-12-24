@@ -1,5 +1,6 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
+import { isTransientReadError, withReadRetry } from './read-retry'
 
 const documentMetadata = z.object({
   id: z.uuid(),
@@ -209,12 +210,22 @@ async function verifiedDocument(options: DownloadOptions) {
     body = { action: 'qualification_evidence_download', evidence_id: z.uuid().parse(options.evidenceId) }
   } else {
     const { documentId, roomId, expectedVersionId, ownerId } = options
-    const { data, error } = await client
-      .rpc('document_index', { p_lookup: 'documents', ids: [z.uuid().parse(documentId)] })
-      .setHeader('Authorization', 'Bearer ' + session.access_token)
-      .abortSignal(signal)
-    signal.throwIfAborted()
-    if (error) throw error
+    const data = await withReadRetry(
+      async () => {
+        const { data, error, status } = await client
+          .rpc('document_index', { p_lookup: 'documents', ids: [z.uuid().parse(documentId)] })
+          .setHeader('Authorization', 'Bearer ' + session.access_token)
+          .abortSignal(signal)
+        signal.throwIfAborted()
+        if (error) {
+          throw typeof error === 'object' && error !== null && status !== undefined
+            ? Object.assign(error, { status })
+            : error
+        }
+        return data
+      },
+      { signal },
+    )
     const file = cleanDocument(data, documentId, roomId, expectedVersionId, ownerId)
     name = file.original_name
     expectedSize = file.size_bytes
@@ -223,19 +234,28 @@ async function verifiedDocument(options: DownloadOptions) {
   const endpoint = documentEndpoint(config.supabaseUrl)
   if ('resourceId' in options || 'courseDocument' in options)
     endpoint.pathname = endpoint.pathname.replace(/\/files$/, '/course-documents')
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    cache: 'no-store',
-    credentials: 'omit',
-    redirect: 'error',
-    signal,
-    headers: {
-      Authorization: 'Bearer ' + session.access_token,
-      apikey: config.supabasePublishableKey,
-      'Content-Type': 'application/json',
+  const response = await withReadRetry(
+    async () => {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'omit',
+        redirect: 'error',
+        signal,
+        headers: {
+          Authorization: 'Bearer ' + session.access_token,
+          apikey: config.supabasePublishableKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok && isTransientReadError({ status: res.status }, res.status)) {
+        throw Object.assign(new Error('DOCUMENT_UNAVAILABLE'), { status: res.status })
+      }
+      return res
     },
-    body: JSON.stringify(body),
-  })
+    { signal },
+  )
   if (!response.ok || response.status !== 200 || !response.body) throw new Error('DOCUMENT_UNAVAILABLE')
   const reader = response.body.getReader()
   const parts: BlobPart[] = []

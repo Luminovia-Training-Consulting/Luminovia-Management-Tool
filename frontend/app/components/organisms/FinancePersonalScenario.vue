@@ -105,10 +105,10 @@ const series = computed<ChartSeries[]>(() => [
       <DataTable v-if="showTable" caption="Persönliches Einkommensszenario" table-class="tabular-nums">
         <thead>
           <tr>
-            <th class="px-3 py-2">Monat</th>
-            <th class="px-3 py-2 text-right">Bestätigt</th>
-            <th class="px-3 py-2 text-right">Zusatzannahme</th>
-            <th class="px-3 py-2 text-right">Prognose gesamt</th>
+            <th scope="col" class="px-3 py-2">Monat</th>
+            <th scope="col" class="px-3 py-2 text-right">Bestätigt</th>
+            <th scope="col" class="px-3 py-2 text-right">Zusatzannahme</th>
+            <th scope="col" class="px-3 py-2 text-right">Prognose gesamt</th>
           </tr>
         </thead>
         <tbody>

@@ -192,6 +192,7 @@ pub(super) async fn authorize(
                 | "/rpc/job_dashboard"
                 | "/rpc/job_discovery"
                 | "/rpc/assignment_calendar_metadata"
+                | "/rpc/personal_calendar_window"
                 | "/rpc/calendar_course_runs"
                 | "/rpc/finance_earnings_snapshot"
                 | "/rpc/finance_statement"
@@ -505,7 +506,9 @@ async fn disclose(db: &mut PgConnection, observed: jiff::Timestamp) -> Result<()
             ids.push(id);
         }
     }
-    local_context!(db, "released_claims" => format!("{{{}}}", ids.join(","))).await?;
+    if !ids.is_empty() {
+        local_context!(db, "released_claims" => format!("{{{}}}", ids.join(","))).await?;
+    }
     Ok(())
 }
 

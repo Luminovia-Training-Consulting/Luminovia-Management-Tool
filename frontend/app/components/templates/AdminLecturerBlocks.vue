@@ -42,14 +42,11 @@ const filtered = computed(() => {
     .sort((a, b) => deCollator.compare(a.name, b.name))
 })
 
-const selectedCompany = computed(() => filtered.value.find((row) => row.id === selectedId.value))
-
-watch(filtered, (nextList) => {
-  if (!nextList.length) {
-    selectedId.value = ''
-  } else if (!nextList.some((row) => row.id === selectedId.value)) {
-    selectedId.value = nextList[0]!.id
-  }
+const selectedCompany = computed(() => companies.value.find((row) => row.id === selectedId.value))
+const selectOptions = computed(() => {
+  const current = selectedCompany.value
+  if (!current || filtered.value.some((row) => row.id === current.id)) return filtered.value
+  return [current, ...filtered.value]
 })
 
 function exportCompaniesCsv() {
@@ -84,7 +81,7 @@ async function loadCompanies(reset = false) {
     if (ctx.signal.aborted) return
     companies.value = [...companies.value, ...page]
     hasMore.value = page.length === companyLimit
-    if (!selectedId.value && filtered.value.length) selectedId.value = filtered.value[0]!.id
+    if (!selectedId.value && companies.value.length) selectedId.value = companies.value[0]!.id
   } catch (error) {
     if (ctx.signal.aborted) return
     failure.value = companyFailure(error)
@@ -142,6 +139,7 @@ const CtxBridge = defineComponent({
       <PageHeader
         :level="2"
         accent="pink"
+        compact
         title="Dozentensperren"
         description="Wähle ein aktives Unternehmen, um gesetzte Sperren (durch das Unternehmen oder die Verwaltung) einzusehen, aufzuheben oder neue Sperren zu setzen."
       >
@@ -166,7 +164,7 @@ const CtxBridge = defineComponent({
           :disabled="loading && !companies.length"
         />
         <AsyncState v-if="failure" :state="failure" @retry="loadCompanies(true)" />
-        <AsyncState v-else-if="loading && !companies.length" state="loading" />
+        <AsyncState v-else-if="loading && !companies.length" state="loading" variant="rows" />
         <AsyncState
           v-else-if="!companies.length"
           state="empty"
@@ -178,7 +176,7 @@ const CtxBridge = defineComponent({
               Unternehmen
               <Select v-model="selectedId" :disabled="loading && !companies.length">
                 <option value="">Bitte auswählen</option>
-                <option v-for="company in filtered" :key="company.id" :value="company.id">
+                <option v-for="company in selectOptions" :key="company.id" :value="company.id">
                   {{ company.name }}
                 </option>
               </Select>

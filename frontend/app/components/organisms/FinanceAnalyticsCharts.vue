@@ -2,13 +2,16 @@
 import { computed, ref, watch } from 'vue'
 import { Table2 } from 'lucide-vue-next'
 import { money } from '~/lib/finance'
-import { cumulative, monthLabel, sumKnown, type ChartSeries } from '~/lib/finance-charts'
+import { deltaTone, formatDeltaPercent, summarizeAnalyticsSeries } from '~/lib/finance-analytics-metrics'
+import { cumulative, monthLabel, sumKnown, type ChartSeries, type DonutSlice } from '~/lib/finance-charts'
 import type { AnalyticsCurrency, AnalyticsReport } from '~/lib/finance-report-schema'
 import type { FinanceScope } from '~/lib/finance-routes'
+import type { Tone } from '~/lib/tones'
 import FinanceBarChart from '~/components/atoms/FinanceBarChart.vue'
 import FinanceDonut from '~/components/atoms/FinanceDonut.vue'
 import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import FinanceLineChart from '~/components/atoms/FinanceLineChart.vue'
+import ActiveFilterChips, { type ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
@@ -386,9 +389,81 @@ const primaryKpiValue = computed(() =>
   activityMode.value === 'hours' ? fmtHours(totals.value.hours) : fmtCount(totals.value.assignments),
 )
 
+const analyticsSummary = computed(() =>
+  summarizeAnalyticsSeries(props.months, props.currency, {
+    preferNetForHourlyRate: props.scope === 'personal',
+  }),
+)
+
+const selectedMonthIndex = ref<number | null>(null)
+watch(
+  () => props.months.length,
+  (len) => {
+    if (selectedMonthIndex.value !== null && selectedMonthIndex.value >= len) {
+      selectedMonthIndex.value = null
+    }
+  },
+)
+
+const selectedMonth = computed(() =>
+  selectedMonthIndex.value !== null ? props.months[selectedMonthIndex.value] : undefined,
+)
+
+const drilldownChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = []
+  if (selectedMonth.value) {
+    chips.push({ key: 'month', label: `Monat: ${monthLabel(selectedMonth.value.month)}` })
+  }
+  if (phase.value !== 'all') {
+    const label = phase.value === 'past' ? 'Bisher' : phase.value === 'future' ? 'Geplant' : 'Offen'
+    chips.push({ key: 'phase', label: `Phase: ${label}` })
+  }
+  return chips
+})
+
+function onRemoveChip(key: string) {
+  if (key === 'month') selectedMonthIndex.value = null
+  if (key === 'phase') phase.value = 'all'
+}
+
+function onResetDrilldown() {
+  selectedMonthIndex.value = null
+  phase.value = 'all'
+}
+
+function onSelectMonthIndex(index: number) {
+  selectedMonthIndex.value = selectedMonthIndex.value === index ? null : index
+}
+
+function onSelectPhaseSlice(_index: number, slice: DonutSlice) {
+  if (slice.label.startsWith('Bisher')) phase.value = phase.value === 'past' ? 'all' : 'past'
+  else if (slice.label.startsWith('Geplant')) phase.value = phase.value === 'future' ? 'all' : 'future'
+  else if (slice.label.startsWith('Offen') && hasOpenPositions.value) {
+    phase.value = phase.value === 'open' ? 'all' : 'open'
+  }
+}
+
 const kpiCards = computed(() => {
-  const cards: { label: string; value: string; tone: 'blue' | 'mint' | 'yellow' | 'lilac' }[] = [
-    { label: primaryKpiLabel.value, value: primaryKpiValue.value, tone: 'blue' },
+  const summary = analyticsSummary.value
+  const volMom = formatDeltaPercent(summary.momVolume)
+  const volYoy = formatDeltaPercent(summary.yoyVolume)
+  const marginMom = formatDeltaPercent(summary.momMargin)
+  const cards: {
+    label: string
+    value: string
+    tone: Tone
+    delta?: string
+    deltaTone?: Tone
+    hint?: string
+  }[] = [
+    {
+      label: primaryKpiLabel.value,
+      value: primaryKpiValue.value,
+      tone: 'blue',
+      delta: volMom ? `MoM ${volMom}` : volYoy ? `YoY ${volYoy}` : undefined,
+      deltaTone: volMom ? deltaTone(summary.momVolume) : volYoy ? deltaTone(summary.yoyVolume) : undefined,
+      hint: volMom && volYoy ? `Vorjahr (YoY): ${volYoy}` : undefined,
+    },
   ]
   if (props.scope === 'company') {
     if (hasPastGross.value)
@@ -396,10 +471,31 @@ const kpiCards = computed(() => {
     if (hasFutureGross.value)
       cards.push({ label: 'Auftragswert geplant', value: fmt(totals.value.futureGross), tone: 'yellow' })
     if (hasCustomerCash.value)
-      cards.push({ label: 'Kundenzahlungen', value: fmt(totals.value.customerCash), tone: 'lilac' })
+      cards.push({
+        label: 'Kundenzahlungen',
+        value: fmt(totals.value.customerCash),
+        tone: 'lilac',
+        delta:
+          summary.ratios.collectionRatePercent !== null
+            ? `Quote ${summary.ratios.collectionRatePercent} %`
+            : undefined,
+        deltaTone:
+          summary.ratios.collectionRatePercent !== null && summary.ratios.collectionRatePercent >= 80
+            ? 'mint'
+            : 'yellow',
+      })
   } else {
     if (hasPastNet.value || props.scope === 'personal')
-      cards.push({ label: 'Honorar bisher', value: fmt(totals.value.fee), tone: 'mint' })
+      cards.push({
+        label: 'Honorar bisher',
+        value: fmt(totals.value.fee),
+        tone: 'mint',
+        delta:
+          summary.ratios.payoutRatioPercent !== null
+            ? `Auszahlung ${summary.ratios.payoutRatioPercent} %`
+            : undefined,
+        deltaTone: 'blue',
+      })
     if (hasFutureNet.value || props.scope === 'personal')
       cards.push({ label: 'Honorar geplant', value: fmt(totals.value.planned), tone: 'yellow' })
     if (props.scope === 'staff' && !hasPastNet.value && hasPastGross.value) {
@@ -409,7 +505,35 @@ const kpiCards = computed(() => {
       cards.push({ label: 'Auftragswert geplant', value: fmt(totals.value.futureGross), tone: 'yellow' })
     }
     if (hasMargin.value)
-      cards.push({ label: 'Bekannte Marge', value: fmt(totals.value.margin), tone: 'lilac' })
+      cards.push({
+        label: 'Bekannte Marge',
+        value: fmt(totals.value.margin),
+        tone: 'lilac',
+        delta:
+          summary.ratios.marginPercent !== null
+            ? `${summary.ratios.marginPercent} %`
+            : marginMom
+              ? `MoM ${marginMom}`
+              : undefined,
+        deltaTone: marginMom ? deltaTone(summary.momMargin) : 'lilac',
+        hint: marginMom && summary.ratios.marginPercent !== null ? `MoM: ${marginMom}` : undefined,
+      })
+  }
+  if (summary.ratios.netCashflow !== null && props.scope === 'staff') {
+    cards.push({
+      label: 'Netto-Cashflow',
+      value: fmt(summary.ratios.netCashflow),
+      tone: summary.ratios.netCashflow >= 0 ? 'mint' : 'pink',
+      hint: 'Kundenzahlungen minus Honorarzahlungen',
+    })
+  }
+  if (summary.ratios.avgHourlyRate !== null) {
+    cards.push({
+      label: props.scope === 'personal' ? 'Ø Stundensatz (netto)' : 'Ø Stundensatz',
+      value: `${fmt(summary.ratios.avgHourlyRate)}/Std.`,
+      tone: 'sky',
+      hint: `${summary.totalHours.toLocaleString('de-DE', { maximumFractionDigits: 1 })} Std. gesamt`,
+    })
   }
   return cards
 })
@@ -428,8 +552,40 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
         :label="card.label"
         :value="card.value"
         :tone="card.tone"
+        :delta="card.delta"
+        :delta-tone="card.deltaTone"
+        :hint="card.hint"
       />
     </div>
+    <ActiveFilterChips
+      :chips="drilldownChips"
+      aria-label="Aktive Diagrammauswahl"
+      @remove="onRemoveChip"
+      @reset="onResetDrilldown"
+    />
+    <Card v-if="selectedMonth" accent="sky" class="space-y-2 rounded-2xl p-4 text-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <strong class="font-display font-semibold">
+          Monatsdetails · {{ monthLabel(selectedMonth.month) }}
+        </strong>
+        <Button size="sm" variant="ghost" shape="pill" @click="selectedMonthIndex = null"> Schließen </Button>
+      </div>
+      <div class="flex flex-wrap gap-x-5 gap-y-1 tabular-nums text-muted-foreground">
+        <span>Aufträge: {{ selectedMonth.past_assignments + selectedMonth.future_assignments }}</span>
+        <span>
+          Stunden: {{ fmtHours(toHours(selectedMonth.past_minutes + selectedMonth.future_minutes)) }}
+        </span>
+        <span v-if="amount(selectedMonth, 'past_gross') !== null">
+          Brutto bisher: {{ fmt(amount(selectedMonth, 'past_gross')!) }}
+        </span>
+        <span v-if="amount(selectedMonth, 'past_net') !== null">
+          Honorar bisher: {{ fmt(amount(selectedMonth, 'past_net')!) }}
+        </span>
+        <span v-if="amount(selectedMonth, 'known_platform_margin') !== null">
+          Marge: {{ fmt(amount(selectedMonth, 'known_platform_margin')!) }}
+        </span>
+      </div>
+    </Card>
     <div class="grid gap-4 lg:grid-cols-3">
       <Card accent="blue" class="space-y-3 rounded-2xl lg:col-span-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -466,8 +622,8 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
         <DataTable v-else-if="showActivityTable" caption="Aktivität je Monat" table-class="tabular-nums">
           <thead>
             <tr>
-              <th class="px-3 py-2">Monat</th>
-              <th v-for="entry in activity" :key="entry.key" class="px-3 py-2 text-right">
+              <th scope="col" class="px-3 py-2">Monat</th>
+              <th v-for="entry in activity" :key="entry.key" scope="col" class="px-3 py-2 text-right">
                 {{ entry.label }}
               </th>
             </tr>
@@ -491,6 +647,7 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
           :labels="labels"
           :series="activity"
           :format="activityFormat"
+          @select-index="onSelectMonthIndex"
         />
       </Card>
       <Card accent="mint" class="space-y-3 rounded-2xl">
@@ -500,6 +657,7 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
           label="Unterrichtszeit bisher und geplant"
           :entries="donutEntries"
           :format="activityMode === 'hours' ? fmtHours : undefined"
+          @select-slice="onSelectPhaseSlice"
         />
         <p v-else class="text-sm text-muted-foreground">Keine Unterrichtszeit für diese Phase.</p>
         <p class="text-xs text-muted-foreground">
@@ -527,6 +685,7 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
           :labels="labels"
           :series="comparisonSeries"
           :format="fmt"
+          @select-index="onSelectMonthIndex"
         />
       </Card>
       <Card accent="peach" class="space-y-3 rounded-2xl" :class="!hasComparison ? 'lg:col-span-3' : ''">
@@ -538,12 +697,14 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
           label="Zahlungsstatus und Pipeline-Verteilung"
           :entries="statusPipelineDonut.entries"
           :format="statusPipelineDonut.isMoney ? fmt : fmtCount"
+          @select-slice="onSelectPhaseSlice"
         />
         <FinanceDonut
           v-else-if="pipelineEntries.length"
           label="Pipeline-Verteilung"
           :entries="pipelineEntries"
           :format="fmtCount"
+          @select-slice="onSelectPhaseSlice"
         />
         <p v-else class="text-sm text-muted-foreground">Keine Zahlungs- oder Pipeline-Werte im Zeitraum.</p>
         <div
@@ -589,8 +750,8 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
       <DataTable v-if="hasMoney && showMoneyTable" :caption="allMetrics[metric]" table-class="tabular-nums">
         <thead>
           <tr>
-            <th class="px-3 py-2">Monat</th>
-            <th class="px-3 py-2 text-right">{{ allMetrics[metric] }}</th>
+            <th scope="col" class="px-3 py-2">Monat</th>
+            <th scope="col" class="px-3 py-2 text-right">{{ allMetrics[metric] }}</th>
           </tr>
         </thead>
         <tbody>
@@ -610,6 +771,7 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
         :labels="labels"
         :series="moneySeries"
         :format="fmt"
+        @select-index="onSelectMonthIndex"
       />
       <p v-else class="text-sm text-muted-foreground">Keine Beträge in {{ currency }} für diese Kennzahl.</p>
     </Card>
@@ -631,8 +793,8 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
       <DataTable v-if="showPaymentsTable" caption="Zahlungen je Monat" table-class="tabular-nums">
         <thead>
           <tr>
-            <th class="px-3 py-2">Monat</th>
-            <th v-for="entry in payments" :key="entry.key" class="px-3 py-2 text-right">
+            <th scope="col" class="px-3 py-2">Monat</th>
+            <th v-for="entry in payments" :key="entry.key" scope="col" class="px-3 py-2 text-right">
               {{ entry.label }}
             </th>
           </tr>
@@ -650,7 +812,14 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
           </tr>
         </tbody>
       </DataTable>
-      <FinanceBarChart v-else label="Zahlungen je Monat" :labels="labels" :series="payments" :format="fmt" />
+      <FinanceBarChart
+        v-else
+        label="Zahlungen je Monat"
+        :labels="labels"
+        :series="payments"
+        :format="fmt"
+        @select-index="onSelectMonthIndex"
+      />
     </Card>
   </div>
 </template>

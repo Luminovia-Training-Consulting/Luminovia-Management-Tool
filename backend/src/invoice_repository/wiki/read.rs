@@ -3,28 +3,42 @@ use super::*;
 use sqlx::{Row, postgres::PgRow};
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "WikiPagesListInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct List {
+pub(crate) struct List {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_search: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_locale: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_category_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_include_archived: Option<bool>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "WikiAttachmentsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Links {
+pub(crate) struct Links {
     p_page_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "WikiCourseTemplatesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Templates {
+pub(crate) struct Templates {
     p_page_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_organisation_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "WikiCourseTemplateChoicesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Choices {
+pub(crate) struct Choices {
     p_page_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "string | null"))]
     p_organisation_id: Value,
 }
 

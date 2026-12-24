@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { Building2, CalendarPlus, Check, Copy, FileJson, Link2, ReceiptText, Trash2 } from 'lucide-vue-next'
+import {
+  Building2,
+  CalendarPlus,
+  Check,
+  Copy,
+  FileJson,
+  Link2,
+  MoreHorizontal,
+  Pencil,
+  ReceiptText,
+  Trash2,
+} from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { budgetUnits } from '~/lib/course-planning'
 import { formatCurrencyDe } from '~/lib/format-cache'
@@ -7,6 +18,7 @@ import type { CourseTemplate } from '~/lib/template-library'
 import type { TemplatePlan } from '~/lib/template-removal'
 import TemplateReview from '~/components/organisms/TemplateReview.vue'
 import Button from '~/components/ui/Button.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -35,10 +47,12 @@ const props = withDefaults(
 const acknowledged = defineModel<boolean>('acknowledged', { required: true })
 const confirmation = defineModel<string>('confirmation', { required: true })
 
-defineEmits<{
+const emit = defineEmits<{
   edit: []
   duplicate: [row: CourseTemplate]
   plan: [mode: 'single' | 'series']
+  exportJson: [row: CourseTemplate]
+  openCourses: [row: CourseTemplate]
   confirm: []
   cancelReview: []
   preview: [row: CourseTemplate]
@@ -59,6 +73,55 @@ async function copyTemplateLink() {
   }
 }
 
+const canPrimaryPlan = computed(() =>
+  Boolean(props.canPlan && props.showActions && !props.selected.archived_at),
+)
+const secondaryItems = computed<MenuActionItem[]>(() => {
+  const items: MenuActionItem[] = []
+  if (props.showActions && canPrimaryPlan.value) {
+    items.push({ key: 'edit', label: 'Vorlage bearbeiten', icon: Pencil, disabled: props.saving })
+  }
+  if (props.showActions && !props.reviewing) {
+    items.push({
+      key: 'duplicate',
+      label: props.duplicating ? 'Wird dupliziert …' : 'Duplizieren',
+      icon: Copy,
+      disabled: props.saving || props.duplicating,
+    })
+  }
+  if (props.showActions) {
+    items.push({ key: 'export', label: 'JSON exportieren', icon: FileJson })
+  }
+  if (!props.selected.archived_at && canPrimaryPlan.value) {
+    items.push({ key: 'courses', label: 'Kurse dieser Vorlage', icon: CalendarPlus })
+  }
+  items.push({
+    key: 'copy',
+    label: copied.value ? 'Link kopiert' : 'Link kopieren',
+    icon: copied.value ? Check : Link2,
+  })
+  if (props.removable && !props.reviewing) {
+    items.push({
+      key: 'delete',
+      label: 'Vorlage löschen',
+      icon: Trash2,
+      destructive: true,
+      disabled: props.saving,
+      separatorBefore: items.length > 0,
+    })
+  }
+  return items
+})
+
+function onSecondaryAction(key: string) {
+  if (key === 'edit') emit('edit')
+  else if (key === 'duplicate') emit('duplicate', props.selected)
+  else if (key === 'export') emit('exportJson', props.selected)
+  else if (key === 'courses') emit('openCourses', props.selected)
+  else if (key === 'copy') void copyTemplateLink()
+  else if (key === 'delete') emit('preview', props.selected)
+}
+
 const budgetText = computed(() => {
   if (!props.budget) return ''
   const unit = budgetUnits.find((item) => item.value === (props.budget?.rate_unit ?? 'fixed_total'))?.label
@@ -68,49 +131,37 @@ const budgetText = computed(() => {
 </script>
 
 <template>
-  <div class="flex flex-wrap gap-2">
-    <Button v-if="showActions" variant="outline" shape="pill" :disabled="saving" @click="$emit('edit')"
-      >Vorlage bearbeiten</Button
-    >
-    <Button
-      v-if="showActions && !reviewing"
-      variant="outline"
-      shape="pill"
-      :disabled="saving || duplicating"
-      @click="$emit('duplicate', selected)"
-    >
-      <Copy class="size-4" aria-hidden="true" />
-      {{ duplicating ? 'Wird dupliziert …' : 'Duplizieren' }}
-    </Button>
-    <Button v-if="showActions" variant="outline" shape="pill" as-child>
-      <NuxtLink :to="{ path: '/courses/exchange', query: { template: selected.id } }">
-        <FileJson class="size-4" aria-hidden="true" />
-        JSON exportieren
-      </NuxtLink>
-    </Button>
-    <template v-if="canPlan && showActions && !selected.archived_at">
-      <Button shape="pill" :disabled="saving" @click="$emit('plan', 'single')">Durchführung planen</Button>
-      <Button variant="tinted" shape="pill" :disabled="saving" @click="$emit('plan', 'series')">
+  <div class="flex flex-wrap items-center gap-2">
+    <template v-if="canPrimaryPlan">
+      <Button shape="pill" :disabled="saving" @click="emit('plan', 'single')">Durchführung planen</Button>
+      <Button variant="tinted" size="sm" shape="pill" :disabled="saving" @click="emit('plan', 'series')">
         Kursserie planen
       </Button>
     </template>
-    <Button v-if="!selected.archived_at && !(canPlan && showActions)" variant="outline" shape="pill" as-child>
+    <Button v-else-if="showActions" variant="outline" shape="pill" :disabled="saving" @click="emit('edit')">
+      <Pencil class="size-4" aria-hidden="true" />
+      Vorlage bearbeiten
+    </Button>
+    <Button v-else-if="!selected.archived_at" variant="outline" shape="pill" as-child>
       <NuxtLink :to="{ path: '/courses', query: { template: selected.id } }">
         <CalendarPlus class="size-4" aria-hidden="true" />
         Durchführung / Termine planen
       </NuxtLink>
     </Button>
-    <Button v-else-if="!selected.archived_at" variant="ghost" shape="pill" as-child>
-      <NuxtLink :to="{ path: '/courses', query: { template: selected.id } }">
-        <CalendarPlus class="size-4" aria-hidden="true" />
-        Kurse dieser Vorlage
-      </NuxtLink>
-    </Button>
-    <Button type="button" variant="ghost" shape="pill" @click="copyTemplateLink">
-      <Check v-if="copied" class="size-4" aria-hidden="true" />
-      <Link2 v-else class="size-4" aria-hidden="true" />
-      {{ copied ? 'Kopiert' : 'Link kopieren' }}
-    </Button>
+    <DropdownMenu
+      v-if="secondaryItems.length"
+      :items="secondaryItems"
+      align="start"
+      label="Weitere Aktionen"
+      @select="onSecondaryAction"
+    >
+      <template #trigger>
+        <Button type="button" variant="outline" size="sm" shape="pill" :disabled="saving">
+          <MoreHorizontal class="size-4" aria-hidden="true" />
+          Aktionen
+        </Button>
+      </template>
+    </DropdownMenu>
   </div>
   <dl
     v-if="selected.owner_organisation_id || budgetText"
@@ -145,20 +196,10 @@ const budgetText = computed(() => {
     :linked="linked"
     :busy="checking"
     :failure="reviewError"
-    @confirm="$emit('confirm')"
-    @cancel="$emit('cancelReview')"
-    @retry="$emit('preview', selected)"
+    @confirm="emit('confirm')"
+    @cancel="emit('cancelReview')"
+    @retry="emit('preview', selected)"
   />
-  <Button
-    v-else-if="removable"
-    variant="outline"
-    shape="pill"
-    class="text-danger hover:border-danger/60 hover:bg-danger/10"
-    :disabled="saving"
-    @click="$emit('preview', selected)"
-  >
-    <Trash2 aria-hidden="true" />Vorlage löschen
-  </Button>
   <dl class="space-y-4 text-sm">
     <div
       v-for="(value, label) in {

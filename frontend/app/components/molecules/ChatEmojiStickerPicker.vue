@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Smile, Sparkles } from 'lucide-vue-next'
+import { Smile } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import { STICKER_DEFS, type StickerId } from '~/components/molecules/ChatMessageRow.vue'
 import Button from '~/components/ui/Button.vue'
 import Popover from '~/components/ui/Popover.vue'
+import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 
 interface EmojiEntry {
   char: string
@@ -41,7 +42,11 @@ const emit = defineEmits<{
   'select-sticker': [id: StickerId]
 }>()
 
-const tab = ref<'emojis' | 'stickers'>('emojis')
+const tab = ref('emojis')
+const pickerTabs: readonly TabItem[] = [
+  { value: 'emojis', label: 'Emojis' },
+  { value: 'stickers', label: 'Sticker' },
+]
 const search = ref('')
 
 const categories: readonly EmojiCategory[] = [
@@ -154,37 +159,73 @@ function pickSticker(id: StickerId) {
       </Button>
     </template>
 
-    <div
+    <Tabs
       v-if="showStickers"
-      role="tablist"
-      aria-label="Auswahlmodus"
-      class="grid grid-cols-2 gap-1 rounded-xl border border-hairline bg-surface-muted/60 p-1"
+      v-model="tab"
+      :items="pickerTabs"
+      label="Auswahlmodus"
+      list-class="grid w-full grid-cols-2 rounded-xl p-1"
+      trigger-class="min-h-8 rounded-lg px-2 py-1 text-xs"
+      content-class="pt-1"
     >
-      <Button
-        type="button"
-        role="tab"
-        size="sm"
-        shape="pill"
-        :variant="tab === 'emojis' ? 'default' : 'ghost'"
-        :aria-selected="tab === 'emojis'"
-        @click="tab = 'emojis'"
-      >
-        <Smile aria-hidden="true" />Emojis
-      </Button>
-      <Button
-        type="button"
-        role="tab"
-        size="sm"
-        shape="pill"
-        :variant="tab === 'stickers' ? 'default' : 'ghost'"
-        :aria-selected="tab === 'stickers'"
-        @click="tab = 'stickers'"
-      >
-        <Sparkles aria-hidden="true" />Sticker
-      </Button>
-    </div>
+      <template #emojis>
+        <div class="space-y-2.5">
+          <SearchField v-model="search" label="Emoji suchen" placeholder="Emoji suchen …" maxlength="40" />
+          <div class="max-h-60 space-y-3 overflow-y-auto pe-1">
+            <p v-if="!filteredCategories.length" class="py-4 text-center text-xs text-muted-foreground">
+              Keine passenden Emojis gefunden.
+            </p>
+            <section v-for="group in filteredCategories" :key="group.id" class="space-y-1.5">
+              <h3 class="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                {{ group.label }}
+              </h3>
+              <div class="grid grid-cols-6 gap-1">
+                <Button
+                  v-for="entry in group.emojis"
+                  :key="group.id + entry.char"
+                  variant="ghost"
+                  size="icon-sm"
+                  class="text-lg"
+                  :aria-label="entry.char"
+                  @click="pickEmoji(entry.char)"
+                >
+                  {{ entry.char }}
+                </Button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </template>
+      <template #stickers>
+        <div class="grid max-h-72 grid-cols-3 gap-2 overflow-y-auto pe-1">
+          <Button
+            v-for="item in STICKER_DEFS"
+            :key="item.id"
+            variant="outline"
+            class="h-auto flex-col gap-1.5 rounded-xl border-tone/35 surface-tone p-2.5 text-center hover:border-tone"
+            :class="item.tone"
+            :aria-label="'Sticker senden: ' + item.label"
+            @click="pickSticker(item.id)"
+          >
+            <span class="relative grid size-10 place-items-center rounded-xl bg-card/85 text-tone shadow-2xs">
+              <svg
+                viewBox="0 0 40 40"
+                aria-hidden="true"
+                class="pointer-events-none absolute inset-0 size-full text-tone/30"
+              >
+                <circle cx="8" cy="8" r="2" fill="currentColor" />
+                <circle cx="33" cy="10" r="1.5" fill="currentColor" />
+                <circle cx="31" cy="31" r="2" fill="currentColor" />
+              </svg>
+              <component :is="item.icon" class="relative size-5" aria-hidden="true" />
+            </span>
+            <span class="text-[0.6875rem] leading-tight font-semibold text-foreground">{{ item.label }}</span>
+          </Button>
+        </div>
+      </template>
+    </Tabs>
 
-    <div v-if="!showStickers || tab === 'emojis'" class="space-y-2.5">
+    <div v-else class="space-y-2.5">
       <SearchField v-model="search" label="Emoji suchen" placeholder="Emoji suchen …" maxlength="40" />
       <div class="max-h-60 space-y-3 overflow-y-auto pe-1">
         <p v-if="!filteredCategories.length" class="py-4 text-center text-xs text-muted-foreground">
@@ -209,32 +250,6 @@ function pickSticker(id: StickerId) {
           </div>
         </section>
       </div>
-    </div>
-
-    <div v-else class="grid max-h-72 grid-cols-3 gap-2 overflow-y-auto pe-1">
-      <Button
-        v-for="item in STICKER_DEFS"
-        :key="item.id"
-        variant="outline"
-        class="h-auto flex-col gap-1.5 rounded-xl border-tone/35 surface-tone p-2.5 text-center hover:border-tone"
-        :class="item.tone"
-        :aria-label="'Sticker senden: ' + item.label"
-        @click="pickSticker(item.id)"
-      >
-        <span class="relative grid size-10 place-items-center rounded-xl bg-card/85 text-tone shadow-2xs">
-          <svg
-            viewBox="0 0 40 40"
-            aria-hidden="true"
-            class="pointer-events-none absolute inset-0 size-full text-tone/30"
-          >
-            <circle cx="8" cy="8" r="2" fill="currentColor" />
-            <circle cx="33" cy="10" r="1.5" fill="currentColor" />
-            <circle cx="31" cy="31" r="2" fill="currentColor" />
-          </svg>
-          <component :is="item.icon" class="relative size-5" aria-hidden="true" />
-        </span>
-        <span class="text-[0.6875rem] leading-tight font-semibold text-foreground">{{ item.label }}</span>
-      </Button>
     </div>
   </Popover>
 </template>

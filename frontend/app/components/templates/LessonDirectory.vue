@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { useSessionRoles } from '~/composables/useSessionRoles'
-import { lmsAvailable } from '~/lib/course-workspace'
 import { lessonPage, allowedScopes, type LessonCursor, type LessonLogScope } from '~/lib/course-log'
 import { deliveryPageSchema, recordEvidence, states, type DeliverySession } from '~/lib/session-delivery'
 import { csvText } from '~/lib/finance-csv'
@@ -22,6 +22,7 @@ import Checkbox from '~/components/ui/Checkbox.vue'
 import Select from '~/components/ui/Select.vue'
 const props = defineProps<{ evidence: boolean; run?: string }>()
 const client = usePortal()
+const { capabilities } = useInstallation()
 const { session, permissions } = usePortalAuth()
 const { roles, loaded: rolesLoaded, error: rolesError, retry: retryRoles } = useSessionRoles()
 const labels = { management: 'Verwaltung', own: 'Mein Unterricht', customer: 'Firma' }
@@ -37,15 +38,19 @@ let bulkController: AbortController | undefined
 onScopeDispose(() => bulkController?.abort())
 
 const { value, status, reload, transfer, transferError, busy } = useCourseQuery(
-  () => (rolesLoaded.value ? JSON.stringify([filter.value, props.evidence, props.run ?? '']) : ''),
+  () =>
+    rolesLoaded.value && (props.evidence || capabilities.value !== undefined)
+      ? JSON.stringify([filter.value, props.evidence, props.run ?? '', capabilities.value?.lms ?? false])
+      : '',
   async (ctx) => {
-    if (!props.evidence && !(await lmsAvailable(ctx))) return null
+    if (!props.evidence && !capabilities.value?.lms) return null
     const scopes = allowedScopes(roles.value, permissions.value, props.evidence)
     const scope = filter.value.scope ?? scopes[0]
     if (!scope || !scopes.includes(scope)) throw new Error('denied')
     const page = await lessonPage(ctx, props.evidence, scope, filter.value.cursors.at(-1), props.run)
     return { scopes, scope, ...page }
   },
+  { cacheKey: 'lesson:directory' },
 )
 
 watch(

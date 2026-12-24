@@ -82,7 +82,7 @@ export function createPortalAuth(
     passwordRequired.value = false
   }
 
-  async function check(next: Session | null, refresh = false) {
+  async function check(next: Session | null, refresh = false, yieldLock = false) {
     if (!client || disposed) return
     const version = ++revision
     if (next?.user.id !== current?.user.id) clearQueryCache()
@@ -99,7 +99,7 @@ export function createPortalAuth(
     if (!next) return
     try {
       // Supabase auth callbacks must release their lock before another Auth call.
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      if (yieldLock) await new Promise((resolve) => setTimeout(resolve, 0))
       if (version !== revision) return
       const rpcWithTimeout = async <T>(call: PromiseLike<T>): Promise<T> => {
         let timer: ReturnType<typeof setTimeout> | undefined
@@ -133,8 +133,15 @@ export function createPortalAuth(
         })
       }
       const mfa = client.auth.mfa
-      const assurance = await rpcWithTimeout(mfa.getAuthenticatorAssuranceLevel())
+      const canReadPermissions =
+        !denied && code !== 'PT412' && code !== 'PT428' && resetActor !== next.user.id
+      const [assuranceResult, accessResult] = await Promise.allSettled([
+        rpcWithTimeout(mfa.getAuthenticatorAssuranceLevel()),
+        canReadPermissions ? rpcWithTimeout(client.rpc('get_my_permissions')) : Promise.resolve(null),
+      ])
       if (version !== revision) return
+      if (assuranceResult.status === 'rejected') throw assuranceResult.reason
+      const assurance = assuranceResult.value
       if (assurance.error || !assurance.data.currentLevel) {
         throw assurance.error
           ? Object.assign(new Error('assurance'), {
@@ -203,8 +210,9 @@ export function createPortalAuth(
         error.value = ''
         return
       }
-      const access = await rpcWithTimeout(client.rpc('get_my_permissions'))
-      if (version !== revision) return
+      if (accessResult.status === 'rejected') throw accessResult.reason
+      const access = accessResult.value
+      if (!access) throw new Error('permissions')
       if (access.error) {
         throw Object.assign(new Error('permissions'), {
           code: access.error.code,
@@ -240,8 +248,8 @@ export function createPortalAuth(
     }
   }
 
-  function publish(next: Session | null, refresh = false) {
-    pending = check(next, refresh)
+  function publish(next: Session | null, refresh = false, yieldLock = false) {
+    pending = check(next, refresh, yieldLock)
     return pending
   }
 
@@ -257,7 +265,7 @@ export function createPortalAuth(
         !!next &&
         current?.user.id === next.user.id &&
         (!!session.value || !!supportSession.value)
-      void publish(event === 'SIGNED_OUT' ? null : next, refresh)
+      void publish(event === 'SIGNED_OUT' ? null : next, refresh, true)
     })
     unsubscribe = () => data.subscription.unsubscribe()
     if (link) {

@@ -19,8 +19,13 @@ import {
 import { exchangeError, type ExchangeDiagnostic } from '~/lib/exchange-errors'
 import type { ExchangeContext } from '~/lib/course-exchange'
 import { cachedRead } from '~/lib/query-cache'
-import { courseJsonExample, courseJsonPortableSchema } from '../../../shared/courses/course-json-package'
+import { courseJsonExample } from '../../../shared/courses/course-json-package'
 import { assertCurrent } from '~/lib/portal-setup'
+
+async function saveSchema() {
+  const { courseJsonPortableSchema } = await import('../../../shared/courses/course-json-schema')
+  saveJson(courseJsonPortableSchema(), 'luminovia-kurs-schema.json')
+}
 const props = defineProps<{ context: ExchangeContext; offers: boolean }>()
 const route = useRoute()
 const kind = ref<SourceKind>(
@@ -320,12 +325,7 @@ async function downloadBatch() {
     >
     <p v-if="done" role="status" class="break-all text-sm text-success">Exportiert · {{ done }}</p>
     <div class="grid gap-1 border-t border-hairline/80 pt-2">
-      <Button
-        variant="link"
-        shape="pill"
-        @click="saveJson(courseJsonPortableSchema(), 'luminovia-kurs-schema.json')"
-        >JSON-Schema</Button
-      >
+      <Button variant="link" shape="pill" @click="saveSchema()">JSON-Schema</Button>
       <Button
         variant="link"
         shape="pill"

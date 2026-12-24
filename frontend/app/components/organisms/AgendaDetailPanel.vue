@@ -21,6 +21,7 @@ const props = defineProps<{
   meeting?: string
   compact?: boolean
   busy?: boolean
+  canOpenOrders?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -124,7 +125,7 @@ function itemTone(item: Appointment) {
           :class="isSelected(item) ? 'border-primary/50 ring-1 ring-primary/30' : 'border-hairline'"
         >
           <div
-            v-if="item.run && !item.job"
+            v-if="item.run"
             class="flex items-start justify-between gap-2.5 border-l-[3px] px-3.5 py-3"
             :class="itemTone(item).border"
           >
@@ -236,8 +237,8 @@ function itemTone(item: Appointment) {
                   Termin löschen
                 </Button>
               </template>
-              <Button v-if="item.job" as-child size="sm">
-                <NuxtLink :to="{ path: '/jobs', query: { job: item.job } }">Auftrag öffnen</NuxtLink>
+              <Button v-if="item.job && canOpenOrders" as-child size="sm">
+                <NuxtLink :to="{ path: '/orders', query: { job: item.job } }">Auftrag öffnen</NuxtLink>
               </Button>
               <Button v-if="item.run" as-child size="sm" :variant="item.job ? 'outline' : 'default'">
                 <NuxtLink :to="{ path: '/courses', query: { run: item.run, view: 'course' } }">
@@ -305,8 +306,8 @@ function itemTone(item: Appointment) {
           Termin löschen
         </Button>
       </template>
-      <Button v-if="selected.job" as-child
-        ><NuxtLink :to="{ path: '/jobs', query: { job: selected.job } }">Auftrag öffnen</NuxtLink></Button
+      <Button v-if="selected.job && canOpenOrders" as-child
+        ><NuxtLink :to="{ path: '/orders', query: { job: selected.job } }">Auftrag öffnen</NuxtLink></Button
       >
       <Button v-if="selected.run" as-child :variant="selected.job ? 'outline' : 'default'"
         ><NuxtLink :to="{ path: '/courses', query: { run: selected.run, view: 'course' } }"

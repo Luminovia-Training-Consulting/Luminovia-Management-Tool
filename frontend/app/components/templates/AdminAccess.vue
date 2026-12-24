@@ -5,7 +5,14 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
-import { activeAdmin, adminFailure, requireAdminRoute, type AdminContext } from '~/lib/admin'
+import {
+  activeAdmin,
+  adminFailure,
+  clearCachedAdmin,
+  peekCachedAdmin,
+  requireAdminRoute,
+  type AdminContext,
+} from '~/lib/admin'
 const route = useRoute()
 const { session, permissions } = usePortalAuth()
 const { roles, loaded: rolesLoaded, error: rolesError, retry: retryRoles } = useSessionRoles()
@@ -58,17 +65,22 @@ watch(
         throw new Error('denied')
       }
       if (currentRolesError) {
+        clearCachedAdmin(userId)
         ctx.value = undefined
         error.value = currentRolesError
         return
       }
-      if (!isRolesLoaded) return
+      const cached = peekCachedAdmin(userId, permissions.value)
+      if (!isRolesLoaded && !cached) return
+      const resolvedRoles = isRolesLoaded ? roles.value : cached!.roles
+      const resolvedZone =
+        ctx.value?.session.user.id === userId ? ctx.value.zone : (cached?.zone ?? 'Europe/Berlin')
       const candidate: AdminContext = {
         client,
         session: currentSession,
         permissions: permissions.value,
-        roles: roles.value,
-        zone: ctx.value?.session.user.id === userId ? ctx.value.zone : 'Europe/Berlin',
+        roles: resolvedRoles,
+        zone: resolvedZone,
         signal,
       }
       if (!openAdminRoutes.has(path)) {
@@ -79,6 +91,9 @@ watch(
           throw cause
         }
       }
+      if (cached || sameUser) {
+        ctx.value = candidate
+      }
       const active = await activeAdmin(
         {
           client,
@@ -86,7 +101,7 @@ watch(
           permissions: permissions.value,
           signal,
         },
-        roles.value,
+        isRolesLoaded ? roles.value : cached?.roles,
       )
       if (signal.aborted) return
       if (!openAdminRoutes.has(path)) {
@@ -95,16 +110,17 @@ watch(
       ctx.value = active
     } catch (cause) {
       if (!signal.aborted) {
+        if (userId) clearCachedAdmin(userId)
         ctx.value = undefined
         error.value = adminFailure(cause)
       }
     }
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
 </script>
 <template>
   <AsyncState v-if="error" :state="error" @retry="onRetry" />
-  <AsyncState v-else-if="!ctx" state="loading" />
+  <AsyncState v-else-if="!ctx" state="loading" variant="detail" />
   <div v-else :key="slotKey" class="contents"><slot :ctx="ctx" /></div>
 </template>

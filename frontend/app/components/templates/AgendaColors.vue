@@ -8,7 +8,9 @@ import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 const emit = defineEmits<{ saved: [palette: Palette] }>()
-const { value, status, busy, notice, warning, reload, save } = useCourseQuery(() => 'palette', readColors)
+const { value, status, busy, notice, warning, reload, save } = useCourseQuery(() => 'palette', readColors, {
+  cacheKey: 'agenda:colors',
+})
 const labels = {
   personal_event_color: 'Private Termine',
   assignment_event_color: 'Aufträge und Kurse',

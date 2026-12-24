@@ -17,6 +17,7 @@ const props = defineProps<{ id: string }>()
 const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
   () => props.id,
   (ctx) => readEvidence(ctx, props.id),
+  { cacheKey: 'lesson:evidence' },
 )
 function change(action: DeliveryAction) {
   void save(async (ctx, data) => {

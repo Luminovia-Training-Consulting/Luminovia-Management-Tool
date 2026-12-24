@@ -20,7 +20,10 @@ import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
+import { useSessionRoles } from '~/composables/useSessionRoles'
+import { canReadOrders } from '~/lib/orders'
 import {
+  allowedDecisions,
   changeRights,
   changeStatus,
   createForm,
@@ -36,6 +39,7 @@ import {
   type ChangeCandidate,
   type ChangeForm,
   type ChangeScope,
+  type Decision,
 } from '~/lib/assignment-changes'
 import { downloadCsv } from '~/lib/csv-export'
 import { deCollator } from '~/lib/format-cache'
@@ -46,8 +50,11 @@ type ListSort = 'newest' | 'oldest' | 'title-asc' | 'status'
 const props = defineProps<{ scope: ChangeScope; history: boolean; begin: boolean; cancel: boolean }>()
 const router = useRouter()
 const { permissions } = usePortalAuth()
+const { roles } = useSessionRoles()
 const { capabilities } = useInstallation()
 const manage = computed(() => permissions.value.includes('jobs.manage'))
+const canOpenOrders = computed(() => canReadOrders(roles.value, permissions.value))
+const canPrepareChanges = computed(() => manage.value || canOpenOrders.value)
 const { request, online, refresh } = useScopedRpc()
 const selected = shallowRef<ChangeCandidate>()
 const form = ref<ChangeForm>()
@@ -57,6 +64,8 @@ const statusFilter = ref<'all' | keyof typeof changeStatus>('all')
 const withdrawalStatusFilter = ref<'all' | keyof typeof releaseStatus>('all')
 const cancelOnly = ref(false)
 const coordinationOnly = ref(false)
+const myDecisionOnly = ref(false)
+const caseDetails = shallowRef<ReadonlyMap<string, AssignmentChange>>(new Map())
 const sortBy = ref<ListSort>('newest')
 const busy = ref(false)
 const failure = ref<ReturnType<typeof commandFailure>>()
@@ -72,6 +81,33 @@ const bulkWithdrawNote = ref('')
 const bulkWithdrawError = ref('')
 const eligibleWithdrawals = shallowRef<AssignmentChange[]>([])
 const skippedWithdrawCount = ref(0)
+const decisionDialog = shallowRef<{
+  action: 'approve' | 'reject'
+  targets: AssignmentChange[]
+  note: string
+  consent: boolean
+  error: string
+} | null>(null)
+
+function pendingActionFor(detail: AssignmentChange | undefined): 'approve' | 'accept' | 'coordinate' | null {
+  if (!detail) return null
+  const allowed = allowedDecisions(detail)
+  if (allowed.includes('approve')) return 'approve'
+  if (allowed.includes('accept')) return 'accept'
+  if (allowed.includes('coordinate')) return 'coordinate'
+  return null
+}
+function needsMyDecision(rowId: string): boolean {
+  const detail = caseDetails.value.get(rowId)
+  if (!detail) return false
+  const allowed = allowedDecisions(detail)
+  return (
+    allowed.includes('approve') ||
+    allowed.includes('accept') ||
+    allowed.includes('reject') ||
+    allowed.includes('coordinate')
+  )
+}
 
 function statusVariant(status: keyof typeof changeStatus) {
   if (status === 'accepted' || status === 'applied') return 'success'
@@ -104,6 +140,8 @@ watch(
     withdrawalStatusFilter.value = 'all'
     cancelOnly.value = false
     coordinationOnly.value = false
+    myDecisionOnly.value = false
+    caseDetails.value = new Map()
     notice.value = ''
     selectedCaseIds.value = new Set()
     selectedWithdrawalIds.value = new Set()
@@ -112,6 +150,7 @@ watch(
     bulkWithdrawError.value = ''
     eligibleWithdrawals.value = []
     skippedWithdrawCount.value = 0
+    decisionDialog.value = null
     key = requestKey()
   },
   { flush: 'sync' },
@@ -126,6 +165,36 @@ const {
   () => (releases.value || picking.value ? '' : rowKey.value),
   (rpc) => fetchCases(rpc, props.scope, props.history, cursor.value),
   30_000,
+  { cacheKey: 'assignment-changes:cases' },
+)
+
+watch(
+  [cases, request, () => props.history, releases, picking],
+  async ([pageData, rpc, isHistory, isReleases, isPicking], _, cleanup) => {
+    if (!pageData || !rpc || isHistory || isReleases || isPicking) {
+      caseDetails.value = new Map()
+      return
+    }
+    const openRows = pageData.items.filter(
+      (row) => row.status === 'submitted' || row.status === 'awaiting_response',
+    )
+    if (!openRows.length) {
+      caseDetails.value = new Map()
+      return
+    }
+    let active = true
+    cleanup(() => {
+      active = false
+    })
+    const results = await Promise.allSettled(openRows.map((row) => fetchChange(rpc, row.id)))
+    if (!active) return
+    const next = new Map<string, AssignmentChange>()
+    for (const res of results) {
+      if (res.status === 'fulfilled') next.set(res.value.id, res.value)
+    }
+    caseDetails.value = next
+  },
+  { immediate: true },
 )
 const {
   value: withdrawals,
@@ -135,6 +204,8 @@ const {
   request,
   () => (releases.value ? rowKey.value : ''),
   (rpc) => fetchWithdrawals(rpc, props.history, cursor.value),
+  0,
+  { cacheKey: 'assignment-changes:withdrawals' },
 )
 const {
   value: options,
@@ -144,6 +215,8 @@ const {
   request,
   () => (picking.value ? scopeKey.value : ''),
   (rpc) => fetchCandidates(rpc, props.scope),
+  0,
+  { cacheKey: 'assignment-changes:candidates' },
 )
 const visible = computed(() => {
   const match = filter.value.trim().toLocaleLowerCase('de')
@@ -155,6 +228,9 @@ const visible = computed(() => {
     ) ?? []
   )
 })
+const myDecisionCount = computed(
+  () => (cases.value?.items ?? []).filter((row) => needsMyDecision(row.id)).length,
+)
 const filteredCases = computed(() => {
   const items = cases.value?.items ?? []
   const needle = listSearch.value.trim().toLocaleLowerCase('de')
@@ -162,6 +238,7 @@ const filteredCases = computed(() => {
     if (statusFilter.value !== 'all' && row.status !== statusFilter.value) return false
     if (cancelOnly.value && !row.proposed.cancel) return false
     if (coordinationOnly.value && !row.awaiting_coordination) return false
+    if (myDecisionOnly.value && !needsMyDecision(row.id)) return false
     if (!needle) return true
     return [row.original.title, row.lecturer_name ?? '', row.reason ?? ''].some((text) =>
       text.toLocaleLowerCase('de').includes(needle),
@@ -196,7 +273,7 @@ const filteredWithdrawals = computed(() => {
 
 const activeFilters = computed(() => {
   const pills: Array<{
-    key: 'search' | 'status' | 'withdrawalStatus' | 'cancel' | 'coordination'
+    key: 'search' | 'status' | 'withdrawalStatus' | 'cancel' | 'coordination' | 'myDecision'
     label: string
   }> = []
   if (listSearch.value.trim()) pills.push({ key: 'search', label: `Suche: „${listSearch.value.trim()}“` })
@@ -213,14 +290,20 @@ const activeFilters = computed(() => {
   if (!releases.value && coordinationOnly.value) {
     pills.push({ key: 'coordination', label: 'Abstimmung offen' })
   }
+  if (!releases.value && myDecisionOnly.value) {
+    pills.push({ key: 'myDecision', label: 'Meine Entscheidung offen' })
+  }
   return pills
 })
-function clearFilter(keyName: 'search' | 'status' | 'withdrawalStatus' | 'cancel' | 'coordination') {
+function clearFilter(
+  keyName: 'search' | 'status' | 'withdrawalStatus' | 'cancel' | 'coordination' | 'myDecision',
+) {
   if (keyName === 'search') listSearch.value = ''
   else if (keyName === 'status') statusFilter.value = 'all'
   else if (keyName === 'withdrawalStatus') withdrawalStatusFilter.value = 'all'
   else if (keyName === 'cancel') cancelOnly.value = false
-  else coordinationOnly.value = false
+  else if (keyName === 'coordination') coordinationOnly.value = false
+  else myDecisionOnly.value = false
 }
 function resetFilters() {
   listSearch.value = ''
@@ -228,9 +311,80 @@ function resetFilters() {
   withdrawalStatusFilter.value = 'all'
   cancelOnly.value = false
   coordinationOnly.value = false
+  myDecisionOnly.value = false
 }
 
 const selectedCases = computed(() => filteredCases.value.filter((row) => selectedCaseIds.value.has(row.id)))
+const selectedApproveTargets = computed(() =>
+  selectedCases.value
+    .map((row) => caseDetails.value.get(row.id))
+    .filter((detail): detail is AssignmentChange => Boolean(detail && pendingActionFor(detail))),
+)
+const selectedRejectTargets = computed(() =>
+  selectedCases.value
+    .map((row) => caseDetails.value.get(row.id))
+    .filter((detail): detail is AssignmentChange =>
+      Boolean(detail && allowedDecisions(detail).includes('reject')),
+    ),
+)
+
+function openDecisionDialog(action: 'approve' | 'reject', targets: AssignmentChange[]) {
+  if (!targets.length || busy.value) return
+  decisionDialog.value = { action, targets, note: '', consent: false, error: '' }
+}
+
+async function confirmDecisionDialog() {
+  const rpc = request.value
+  const dialog = decisionDialog.value
+  if (!rpc || !dialog || busy.value) return
+  const note = dialog.note.trim()
+  if (dialog.action === 'reject' && Array.from(note).length < 3) {
+    decisionDialog.value = { ...dialog, error: 'Bitte eine Begründung (mind. 3 Zeichen) eingeben.' }
+    return
+  }
+  if (dialog.action === 'approve' && !dialog.consent) {
+    decisionDialog.value = { ...dialog, error: 'Bitte bestätige die Prüfung der ausgewählten Änderungen.' }
+    return
+  }
+  busy.value = true
+  notice.value = ''
+  let ok = 0
+  let failedCount = 0
+  try {
+    for (const detail of dialog.targets) {
+      if (rpc !== request.value) return
+      const decision: Decision | null = dialog.action === 'reject' ? 'reject' : pendingActionFor(detail)
+      if (!decision) {
+        failedCount++
+        continue
+      }
+      try {
+        await decideChange(
+          rpc,
+          detail,
+          decision,
+          note,
+          dialog.action === 'approve' ? dialog.consent : false,
+          key([detail.id, decision, detail.version, note]),
+        )
+        ok++
+      } catch {
+        failedCount++
+      }
+    }
+    if (rpc !== request.value) return
+    decisionDialog.value = null
+    selectedCaseIds.value = new Set()
+    const verb = dialog.action === 'approve' ? 'genehmigt / zugestimmt' : 'abgelehnt'
+    notice.value =
+      failedCount === 0
+        ? `${ok} ${ok === 1 ? 'Änderung' : 'Änderungen'} ${verb}.`
+        : `${ok} ${verb}, ${failedCount} fehlgeschlagen. Bitte Liste aktualisieren.`
+    reload()
+  } finally {
+    if (rpc === request.value) busy.value = false
+  }
+}
 const selectedWithdrawals = computed(() =>
   filteredWithdrawals.value.filter((row) => selectedWithdrawalIds.value.has(row.id)),
 )
@@ -484,13 +638,17 @@ function location(all: boolean) {
       description="Termin- und Honoraränderungen abstimmen, vorbereiten und dokumentieren."
     >
       <template #actions>
-        <Button v-if="!props.history && !picking" variant="accent" shape="pill" @click="beginPicking"
+        <Button
+          v-if="canPrepareChanges && !props.history && !picking"
+          variant="accent"
+          shape="pill"
+          @click="beginPicking"
           >Änderung vorbereiten</Button
         >
         <Button v-if="scoped" as-child variant="outline" shape="pill">
           <RouterLink to="/changes">Alle Änderungsanträge</RouterLink>
         </Button>
-        <Button as-child variant="outline" shape="pill">
+        <Button v-if="canOpenOrders" as-child variant="outline" shape="pill">
           <RouterLink to="/orders">Bestätigte Aufträge</RouterLink>
         </Button>
         <Button v-if="capabilities?.lms" as-child variant="tinted" shape="pill">
@@ -579,6 +737,19 @@ function location(all: boolean) {
       <div v-if="!releases || activeFilters.length" class="flex flex-wrap items-center gap-2">
         <template v-if="!releases">
           <Button
+            v-if="!props.history"
+            type="button"
+            :variant="myDecisionOnly ? 'default' : 'outline'"
+            size="sm"
+            shape="pill"
+            class="h-7 px-3 text-xs tabular-nums"
+            :aria-pressed="myDecisionOnly"
+            @click="myDecisionOnly = !myDecisionOnly"
+          >
+            Meine Entscheidung offen
+            <span v-if="myDecisionCount > 0" class="ms-1 opacity-80">({{ myDecisionCount }})</span>
+          </Button>
+          <Button
             type="button"
             :variant="cancelOnly ? 'default' : 'outline'"
             size="sm"
@@ -636,6 +807,24 @@ function location(all: boolean) {
         <div class="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" :disabled="busy" @click="selectAllVisible">
             Alle auswählen
+          </Button>
+          <Button
+            v-if="!releases && !props.history && selectedApproveTargets.length"
+            variant="tinted"
+            size="sm"
+            :disabled="busy"
+            @click="openDecisionDialog('approve', selectedApproveTargets)"
+          >
+            Genehmigen / Zustimmen ({{ selectedApproveTargets.length }})
+          </Button>
+          <Button
+            v-if="!releases && !props.history && selectedRejectTargets.length"
+            variant="destructive"
+            size="sm"
+            :disabled="busy"
+            @click="openDecisionDialog('reject', selectedRejectTargets)"
+          >
+            Ablehnen ({{ selectedRejectTargets.length }})
           </Button>
           <Button
             variant="outline"
@@ -715,7 +904,7 @@ function location(all: boolean) {
               </p>
             </div>
           </div>
-          <Button as-child variant="outline" shape="pill">
+          <Button v-if="(w.can_review && manage) || canOpenOrders" as-child variant="outline" shape="pill">
             <RouterLink
               :to="
                 w.can_review && manage
@@ -743,7 +932,7 @@ function location(all: boolean) {
       <div
         v-for="row in filteredCases"
         :key="row.id"
-        class="list-row-virtual flex items-start gap-3 px-5 py-4 transition-colors hover:bg-surface-muted/60"
+        class="list-row-virtual flex flex-wrap items-start gap-3 px-5 py-4 transition-colors hover:bg-surface-muted/60"
       >
         <Checkbox
           :model-value="selectedCaseIds.has(row.id)"
@@ -757,6 +946,9 @@ function location(all: boolean) {
             <Badge :variant="statusVariant(row.status)">{{ changeStatus[row.status] }}</Badge>
             <Badge v-if="row.proposed.cancel" variant="destructive">Stornierung</Badge>
             <Badge v-if="row.awaiting_coordination" variant="outline">Abstimmung offen</Badge>
+            <Badge v-if="!props.history && needsMyDecision(row.id)" variant="info">
+              Entscheidung offen
+            </Badge>
             <span class="text-sm text-muted-foreground tabular-nums">{{
               shortInstant(row.created_at, row.original.time_zone)
             }}</span>
@@ -765,9 +957,104 @@ function location(all: boolean) {
           <p v-if="row.lecturer_name" class="text-sm text-muted-foreground">{{ row.lecturer_name }}</p>
           <p class="line-clamp-2 text-sm">{{ row.reason }}</p>
         </RouterLink>
+        <div
+          v-if="!props.history && caseDetails.get(row.id) && needsMyDecision(row.id)"
+          class="flex shrink-0 flex-wrap items-center gap-1.5"
+        >
+          <Button
+            v-if="pendingActionFor(caseDetails.get(row.id))"
+            size="sm"
+            variant="tinted"
+            shape="pill"
+            :disabled="busy"
+            @click="openDecisionDialog('approve', [caseDetails.get(row.id)!])"
+          >
+            {{
+              pendingActionFor(caseDetails.get(row.id)) === 'approve'
+                ? 'Genehmigen'
+                : pendingActionFor(caseDetails.get(row.id)) === 'coordinate'
+                  ? 'Abstimmen'
+                  : 'Zustimmen'
+            }}
+          </Button>
+          <Button
+            v-if="allowedDecisions(caseDetails.get(row.id)!).includes('reject')"
+            size="sm"
+            variant="outline"
+            shape="pill"
+            class="text-danger hover:bg-danger/10"
+            :disabled="busy"
+            @click="openDecisionDialog('reject', [caseDetails.get(row.id)!])"
+          >
+            Ablehnen
+          </Button>
+        </div>
       </div>
     </Card>
     <CasePagination v-if="!picking" :page="page" :more="!!next" @previous="backward" @next="forward" />
+
+    <Dialog
+      :open="!!decisionDialog"
+      :title="
+        decisionDialog?.action === 'approve' ? 'Änderungen genehmigen / zustimmen' : 'Änderungen ablehnen'
+      "
+      :description="`${decisionDialog?.targets.length ?? 0} ausgewählte Einträge.`"
+      @update:open="!$event && !busy && (decisionDialog = null)"
+    >
+      <div v-if="decisionDialog" class="grid gap-3 text-sm">
+        <Alert v-if="decisionDialog.error" tone="destructive">{{ decisionDialog.error }}</Alert>
+        <ul
+          class="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-hairline bg-surface-muted/40 p-3 text-xs"
+        >
+          <li v-for="detail in decisionDialog.targets" :key="detail.id" class="truncate">
+            {{ detail.original.title }}
+          </li>
+        </ul>
+        <label class="grid gap-1">
+          {{
+            decisionDialog.action === 'reject' ? 'Begründung (mindestens 5 Zeichen)' : 'Optionale Anmerkung'
+          }}
+          <Textarea
+            :model-value="decisionDialog.note"
+            maxlength="2000"
+            :disabled="busy"
+            placeholder="Kurze Begründung oder Notiz …"
+            @update:model-value="
+              decisionDialog = { ...decisionDialog, note: String($event ?? ''), error: '' }
+            "
+          />
+        </label>
+        <Checkbox
+          v-if="decisionDialog.action === 'approve'"
+          :model-value="decisionDialog.consent"
+          :disabled="busy"
+          @update:model-value="decisionDialog = { ...decisionDialog, consent: Boolean($event), error: '' }"
+        >
+          Ich habe die ausgewählten Änderungen geprüft und stimme verbindlich zu.
+        </Checkbox>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" :disabled="busy" @click="decisionDialog = null">Abbrechen</Button>
+          <Button
+            v-if="decisionDialog"
+            :variant="decisionDialog.action === 'reject' ? 'destructive' : 'default'"
+            :disabled="
+              busy ||
+              (decisionDialog.action === 'reject' && Array.from(decisionDialog.note.trim()).length < 5) ||
+              (decisionDialog.action === 'approve' && !decisionDialog.consent)
+            "
+            @click="confirmDecisionDialog"
+          >
+            {{
+              decisionDialog.action === 'reject'
+                ? `${decisionDialog.targets.length} ablehnen`
+                : `${decisionDialog.targets.length} bestätigen`
+            }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
 
     <Dialog
       :open="bulkWithdrawOpen"

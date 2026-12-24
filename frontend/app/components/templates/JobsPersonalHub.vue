@@ -668,7 +668,7 @@ watch(
       v-model="activeTab"
       :items="tabItems"
       label="Empfehlungen, Favoriten und Warteliste"
-      list-class="w-full justify-start"
+      list-class="w-full justify-start overflow-x-auto"
     >
       <template #recommendations>
         <div class="grid min-w-0 gap-3 pt-1">
@@ -701,14 +701,18 @@ watch(
 
           <div
             v-if="recommendations.length"
-            class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+            class="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
           >
             <SearchField
               v-model="recSearch"
               label="Empfehlungen durchsuchen"
               placeholder="Titel oder Unternehmen suchen …"
             />
-            <Select v-model="recSort" aria-label="Empfehlungen sortieren">
+            <Select
+              v-model="recSort"
+              class="w-full sm:w-auto sm:min-w-44"
+              aria-label="Empfehlungen sortieren"
+            >
               <option value="relevance">Relevanz</option>
               <option value="date-asc">Beginn (bald zuerst)</option>
               <option value="date-desc">Beginn (später zuerst)</option>
@@ -846,13 +850,17 @@ watch(
               </Alert>
 
               <template v-if="favourites.items.length">
-                <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                <div class="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                   <SearchField
                     v-model="favSearch"
                     label="Favoriten durchsuchen"
                     placeholder="Favoriten suchen …"
                   />
-                  <Select v-model="favSort" aria-label="Favoriten sortieren">
+                  <Select
+                    v-model="favSort"
+                    class="w-full sm:w-auto sm:min-w-44"
+                    aria-label="Favoriten sortieren"
+                  >
                     <option value="label-asc">Name (A–Z)</option>
                     <option value="label-desc">Name (Z–A)</option>
                     <option value="kind">Nach Art</option>
@@ -946,7 +954,7 @@ watch(
                     :accent="item.kind === 'topic' ? 'sky' : 'peach'"
                     class="flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3"
                   >
-                    <div class="flex min-w-0 flex-wrap items-center gap-2">
+                    <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                       <Checkbox
                         :model-value="selectedFavKeys.has(`${item.kind}:${item.id}`)"
                         :disabled="favBulkBusy || favBusyKey === `${item.kind}:${item.id}`"
@@ -969,6 +977,7 @@ watch(
                       variant="outline"
                       size="sm"
                       shape="pill"
+                      class="shrink-0"
                       :disabled="favBulkBusy || favBusyKey === `${item.kind}:${item.id}`"
                       @click="setFavouriteState(item.kind, item.id, false, item.label)"
                     >
@@ -1006,13 +1015,14 @@ watch(
               <ul v-else class="grid min-w-0 gap-2 sm:grid-cols-2">
                 <li v-for="topic in filteredTopics" :key="topic.id">
                   <div
-                    class="flex items-center justify-between gap-2 rounded-2xl border border-hairline bg-card px-4 py-3"
+                    class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-card px-4 py-3"
                   >
-                    <span class="flex min-w-0 items-center gap-2 text-sm font-medium wrap-anywhere">
+                    <span class="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium wrap-anywhere">
                       <Tag class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                       <span class="truncate">{{ topic.label_de || topic.label_en }}</span>
                     </span>
                     <Button
+                      class="shrink-0"
                       :variant="starredTopicIds.has(topic.id) ? 'default' : 'outline'"
                       size="sm"
                       shape="pill"
@@ -1064,13 +1074,14 @@ watch(
               <ul v-else class="grid min-w-0 gap-2 sm:grid-cols-2">
                 <li v-for="org in favourites.organisations" :key="org.id">
                   <div
-                    class="flex items-center justify-between gap-2 rounded-2xl border border-hairline bg-card px-4 py-3"
+                    class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-card px-4 py-3"
                   >
-                    <span class="flex min-w-0 items-center gap-2 text-sm font-medium wrap-anywhere">
+                    <span class="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium wrap-anywhere">
                       <Building2 class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                       <span class="truncate">{{ org.label }}</span>
                     </span>
                     <Button
+                      class="shrink-0"
                       :variant="starredOrgIds.has(org.id) ? 'default' : 'outline'"
                       size="sm"
                       shape="pill"
@@ -1126,13 +1137,17 @@ watch(
           </div>
 
           <template v-if="waitlist.length">
-            <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+            <div class="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
               <SearchField
                 v-model="waitlistSearch"
                 label="Warteliste durchsuchen"
                 placeholder="Auftrag suchen …"
               />
-              <Select v-model="waitlistSort" aria-label="Warteliste sortieren">
+              <Select
+                v-model="waitlistSort"
+                class="w-full sm:w-auto sm:min-w-44"
+                aria-label="Warteliste sortieren"
+              >
                 <option value="joined-desc">Zuletzt beigetreten</option>
                 <option value="joined-asc">Älteste zuerst</option>
                 <option value="title-asc">Titel (A–Z)</option>
@@ -1231,7 +1246,7 @@ watch(
             <li v-for="(entry, index) in filteredWaitlist" :key="entry.job_id">
               <Card :accent="toneAt(index)" class="grid gap-3 rounded-2xl p-4">
                 <div class="flex flex-wrap items-start justify-between gap-3">
-                  <div class="flex min-w-0 items-start gap-2.5">
+                  <div class="flex min-w-0 flex-1 items-start gap-2.5">
                     <Checkbox
                       :model-value="selectedWaitlistIds.has(entry.job_id)"
                       :disabled="waitlistBulkBusy || waitlistBusyId === entry.job_id"
@@ -1245,14 +1260,14 @@ watch(
                       </h3>
                       <span
                         v-if="entry.joined_at"
-                        class="inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
+                        class="inline-flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
                       >
                         <Clock class="size-3.5 shrink-0" aria-hidden="true" />
                         Beigetreten: {{ formatStart(entry.joined_at) }}
                       </span>
                     </div>
                   </div>
-                  <div class="flex flex-wrap items-center gap-2">
+                  <div class="flex shrink-0 flex-wrap items-center gap-2">
                     <Button size="sm" shape="pill" @click="emit('select', entry.job_id)">
                       Auftrag öffnen
                       <ArrowUpRight aria-hidden="true" />

@@ -17,6 +17,7 @@ import {
 } from '../../shared/courses/course-json-batch-existing'
 import type { CourseJsonBatchAttempt } from '../../shared/courses/course-json-batch'
 import type { CourseJsonImportResult } from '../../shared/courses/course-json-import-review'
+import { withReadRetry } from './read-retry'
 import { isAuthTokenError, resolveCurrentSession, type NativeRpcArgs, type NativeRpcName } from './scoped-rpc'
 import {
   companyCourseJsonRejection,
@@ -217,7 +218,11 @@ export async function listLecturerCandidates(
     ...(input.search !== undefined ? { p_search: input.search.trim().slice(0, 120) } : {}),
     ...(input.limit !== undefined ? { p_limit: Math.min(50, Math.max(1, Math.trunc(input.limit))) } : {}),
   }
-  return lecturerCandidatesSchema.parse(await exchangeRpc(ctx, 'course_json_lecturer_candidates', args))
+  return lecturerCandidatesSchema.parse(
+    await withReadRetry(() => exchangeRpc(ctx, 'course_json_lecturer_candidates', args), {
+      signal: ctx.signal,
+    }),
+  )
 }
 
 export async function listMarketplaceLecturerCandidates(
@@ -234,7 +239,9 @@ export async function listMarketplaceLecturerCandidates(
     ...(input.limit !== undefined ? { p_limit: Math.min(50, Math.max(1, Math.trunc(input.limit))) } : {}),
   }
   return lecturerCandidatesSchema.parse(
-    await exchangeRpc(ctx, 'course_json_marketplace_lecturer_candidates', args),
+    await withReadRetry(() => exchangeRpc(ctx, 'course_json_marketplace_lecturer_candidates', args), {
+      signal: ctx.signal,
+    }),
   )
 }
 async function stageMaterial(ctx: ExchangeContext, item: CourseJsonMaterial, clientId: string) {

@@ -27,3 +27,31 @@ export type HelpCatalogue = {
     topic: string
   }[]
 }
+
+const jsonCache = new Map<string, Promise<unknown>>()
+
+export function fetchHelpJson<T>(url: string): Promise<T> {
+  const existing = jsonCache.get(url)
+  if (existing) return existing as Promise<T>
+  const promise = fetch(url, { credentials: 'same-origin' })
+    .then((response) => {
+      if (!response.ok) throw new Error(`help_catalog_${response.status}`)
+      return response.json() as Promise<T>
+    })
+    .catch((error: unknown) => {
+      jsonCache.delete(url)
+      throw error
+    })
+  jsonCache.set(url, promise)
+  return promise
+}
+
+export function loadHelpCatalogue(edition: 'internal' | 'academy'): Promise<HelpCatalogue> {
+  return fetchHelpJson<HelpCatalogue>(
+    edition === 'internal' ? '/help/catalog.json' : '/help/academy-catalog.json',
+  )
+}
+
+export function loadLmsHelpGuides(): Promise<GuideModule[]> {
+  return fetchHelpJson<GuideModule[]>('/help/lms-catalog.json')
+}

@@ -389,6 +389,7 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
           <thead>
             <tr>
               <th
+                scope="col"
                 class="px-4 py-2.5"
                 :aria-sort="
                   storageSortKey === 'label'
@@ -403,6 +404,7 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
                 </Button>
               </th>
               <th
+                scope="col"
                 class="px-4 py-2.5 text-right"
                 :aria-sort="
                   storageSortKey === 'document_count'
@@ -419,6 +421,7 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
                 </Button>
               </th>
               <th
+                scope="col"
                 class="px-4 py-2.5 text-right"
                 :aria-sort="
                   storageSortKey === 'total_bytes'
@@ -435,6 +438,7 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
                 </Button>
               </th>
               <th
+                scope="col"
                 class="px-4 py-2.5 text-right"
                 :aria-sort="
                   storageSortKey === 'share'
@@ -452,7 +456,7 @@ const formatCount = (value: number) => value.toLocaleString('de-DE')
           </thead>
           <tbody>
             <tr v-for="row in kindRows" :key="row.kind" class="border-t border-hairline/70">
-              <td class="px-4 py-2.5 font-medium">{{ row.label }}</td>
+              <th scope="row" class="px-4 py-2.5 text-left font-medium">{{ row.label }}</th>
               <td class="px-4 py-2.5 text-right tabular-nums">{{ formatCount(row.document_count) }}</td>
               <td class="px-4 py-2.5 text-right tabular-nums">{{ formatBytes(row.total_bytes) }}</td>
               <td class="px-4 py-2.5 text-right tabular-nums">

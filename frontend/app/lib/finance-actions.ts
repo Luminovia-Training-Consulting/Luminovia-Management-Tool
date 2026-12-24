@@ -311,3 +311,150 @@ export async function saveLabels(
     ctx.signal,
   )
 }
+
+/** Runs async work across items with bounded concurrency while respecting AbortSignal. */
+export async function runBounded<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!items.length) return
+  const limit = Math.max(1, Math.min(Math.floor(concurrency), items.length))
+  let nextIndex = 0
+  const runners = Array.from({ length: limit }, async () => {
+    while (nextIndex < items.length) {
+      if (signal?.aborted) return
+      const index = nextIndex++
+      await worker(items[index]!)
+    }
+  })
+  await Promise.all(runners)
+}
+
+async function verifiedInvoiceRecord(ctx: FinanceContext, mode: FinanceMode, id: string) {
+  const rows = await sessionRequest(
+    ctx.client,
+    ctx.session,
+    'invoice_record',
+    { p_all: mode === 'staff', p_invoice_id: z.uuid().parse(id) },
+    ctx.signal,
+  )
+  const [record] = linkedInvoice(rows, ctx.session.user.id, mode, id)
+  if (!record || !record.document_version_id || !record.document_id) throw new Error('invoice_missing')
+  return record
+}
+
+/** Reviews multiple invoices with a single upfront financeGuard check and bounded concurrency. */
+export async function reviewInvoicesBatch(
+  ctx: FinanceContext,
+  targets: readonly FinanceInvoice[],
+  status: 'approved' | 'rejected' | 'cancelled',
+  note: string,
+  concurrency = 4,
+): Promise<{ okCount: number; failedNumbers: string[] }> {
+  if (!targets.length) return { okCount: 0, failedNumbers: [] }
+  await financeGuard(ctx, 'staff')
+  let okCount = 0
+  const failedNumbers: string[] = []
+  await runBounded(
+    targets,
+    concurrency,
+    async (record) => {
+      try {
+        const args = reviewRequest(record, status, note)
+        const latest = await verifiedInvoiceRecord(ctx, 'staff', record.id)
+        if (invoiceRevision(record) !== invoiceRevision(latest)) throw new Error('invoice_changed')
+        const data = await sessionRequest(ctx.client, ctx.session, 'review_invoice', args, ctx.signal)
+        if (data !== null) throw new Error('invoice_unconfirmed')
+        okCount++
+      } catch {
+        failedNumbers.push(record.number)
+      }
+    },
+    ctx.signal,
+  )
+  return { okCount, failedNumbers }
+}
+
+/** Updates labels on multiple invoices with a single upfront financeGuard check and bounded concurrency. */
+export async function saveLabelsBatch(
+  ctx: FinanceContext,
+  mode: FinanceMode,
+  targets: readonly FinanceInvoice[],
+  value: string,
+  concurrency = 4,
+): Promise<{ okCount: number; failedNumbers: string[] }> {
+  if (!targets.length) return { okCount: 0, failedNumbers: [] }
+  const labels = parseInvoiceLabels(value)
+  await financeGuard(ctx, mode)
+  let okCount = 0
+  const failedNumbers: string[] = []
+  await runBounded(
+    targets,
+    concurrency,
+    async (record) => {
+      try {
+        const latest = await verifiedInvoiceRecord(ctx, mode, record.id)
+        if (invoiceRevision(record) !== invoiceRevision(latest)) throw new Error('invoice_changed')
+        await sessionRequest(
+          ctx.client,
+          ctx.session,
+          'set_invoice_labels',
+          { p_invoice_id: record.id, p_labels: labels },
+          ctx.signal,
+        )
+        okCount++
+      } catch {
+        failedNumbers.push(record.number)
+      }
+    },
+    ctx.signal,
+  )
+  return { okCount, failedNumbers }
+}
+
+/** Records remaining full payments across multiple approved invoices with one financeGuard check and bounded concurrency. */
+export async function recordPaymentsBatch(
+  ctx: FinanceContext,
+  targets: readonly FinanceInvoice[],
+  paidAt: string,
+  reference: string,
+  resolveAmount: (invoice: FinanceInvoice) => string | null,
+  makeAttempt: (args: ReturnType<typeof paymentRequest>) => Attempt,
+  concurrency = 4,
+): Promise<{ okCount: number; failedNumbers: string[] }> {
+  if (!targets.length) return { okCount: 0, failedNumbers: [] }
+  await financeGuard(ctx, 'staff')
+  let okCount = 0
+  const failedNumbers: string[] = []
+  await runBounded(
+    targets,
+    concurrency,
+    async (record) => {
+      const amount = resolveAmount(record)
+      if (!amount) return
+      try {
+        const args = paymentRequest(record, amount, paidAt, reference)
+        const attempt = makeAttempt(args)
+        if (JSON.stringify(args) !== attempt.signature) throw new Error('payment_invalid')
+        const latest = await verifiedInvoiceRecord(ctx, 'staff', record.id)
+        if (invoiceRevision(record) !== invoiceRevision(latest)) throw new Error('invoice_changed')
+        z.uuid().parse(
+          await sessionRequest(
+            ctx.client,
+            ctx.session,
+            'record_invoice_payment',
+            { ...args, p_client_id: z.uuid().parse(attempt.key) },
+            ctx.signal,
+          ),
+        )
+        okCount++
+      } catch {
+        failedNumbers.push(record.number)
+      }
+    },
+    ctx.signal,
+  )
+  return { okCount, failedNumbers }
+}

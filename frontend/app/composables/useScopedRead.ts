@@ -1,6 +1,13 @@
 import { ref, shallowRef, watch, type Ref } from 'vue'
 import { usePortalAuth } from './usePortalAuth'
-import { invalidateQueryCacheForUser, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+import {
+  hashReader,
+  invalidateQueryCacheForUser,
+  peekCached,
+  scopedCacheKey,
+  swrRead,
+} from '~/lib/query-cache'
+import { withReadRetry } from '~/lib/read-retry'
 import { accessDenied, type ScopedRpc } from '~/lib/scoped-rpc'
 
 export interface ScopedReadOptions {
@@ -8,22 +15,12 @@ export interface ScopedReadOptions {
   ttlMs?: number
 }
 
-function hashReader(fn: (...args: never[]) => unknown): string {
-  const source = `${fn.name}:${Function.prototype.toString.call(fn)}`
-  let hash = 0x811c9dc5
-  for (let i = 0; i < source.length; i++) {
-    hash ^= source.charCodeAt(i)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return (hash >>> 0).toString(16)
-}
-
 // Keep data cached per (userId, key) across route transitions using SWR background refresh.
 // An older response cannot replace a new selection or leak across signed-in accounts.
 export function useScopedRead<T>(
   request: Readonly<Ref<ScopedRpc | undefined>>,
   key: () => string,
-  read: (rpc: ScopedRpc, key: string) => Promise<T>,
+  read: (rpc: ScopedRpc, key: string, signal?: AbortSignal) => Promise<T>,
   refreshMs = 0,
   options?: ScopedReadOptions,
 ) {
@@ -128,10 +125,10 @@ export function useScopedRead<T>(
                 }
                 const onAbort = () => reject(sharedSignal.reason ?? new DOMException('Aborted', 'AbortError'))
                 sharedSignal.addEventListener('abort', onAbort, { once: true })
-                read(rpc, target).then(
-                  (value) => {
+                withReadRetry(() => read(rpc, target, sharedSignal), { signal: sharedSignal }).then(
+                  (result) => {
                     sharedSignal.removeEventListener('abort', onAbort)
-                    resolve(value)
+                    resolve(result)
                   },
                   (error) => {
                     sharedSignal.removeEventListener('abort', onAbort)
@@ -177,12 +174,20 @@ export function useScopedRead<T>(
         if (timer) clearTimeout(timer)
         if (!document.hidden && (typeof navigator === 'undefined' || navigator.onLine)) void load(false)
       }
+      function online() {
+        if (timer) clearTimeout(timer)
+        if (state.value === 'unavailable' || value.value === undefined || refreshError.value || refreshMs) {
+          void load(false)
+        }
+      }
       if (refreshMs) document.addEventListener('visibilitychange', visibility)
+      if (typeof window !== 'undefined') window.addEventListener('online', online)
       cleanup(() => {
         active = false
         controller.abort()
         if (timer) clearTimeout(timer)
         if (refreshMs) document.removeEventListener('visibilitychange', visibility)
+        if (typeof window !== 'undefined') window.removeEventListener('online', online)
       })
       void load(explicitReload)
     },

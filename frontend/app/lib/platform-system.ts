@@ -3,7 +3,6 @@ import type { AdminContext } from './admin'
 import { kinds as documentKinds, statuses as documentStatuses } from './files'
 import { assertCurrent } from './portal-setup'
 import { scopedRpc } from './scoped-rpc'
-import { formatBytesDe } from './format-cache'
 
 export const SYSTEM_OVERVIEW_TIMEOUT_MS = 20_000
 
@@ -85,9 +84,7 @@ export function documentStatusLabel(status: string): string {
   return documentStatuses[status] ?? status
 }
 
-export function formatBytes(bytes: number): string {
-  return formatBytesDe(bytes)
-}
+export { formatBytes } from './format-cache'
 
 export async function readPlatformSystemOverview(
   ctx: AdminContext,

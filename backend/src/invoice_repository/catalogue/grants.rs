@@ -12,8 +12,11 @@ pub(crate) struct Apply {
     p_user_id: String,
     p_roles: Vec<String>,
     p_expected_roles: Vec<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_organisation_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_participant_organisation_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_participant_class_id: Option<String>,
 }
 impl CatalogueRequest {

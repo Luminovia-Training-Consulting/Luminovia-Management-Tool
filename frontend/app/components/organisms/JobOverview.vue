@@ -174,35 +174,38 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
           </Button>
         </div>
       </header>
-      <dl class="grid gap-4 sm:grid-cols-2">
-        <div v-if="jobCustomer(job)" class="grid gap-1">
+      <dl class="grid min-w-0 gap-4 sm:grid-cols-2">
+        <div v-if="jobCustomer(job)" class="grid min-w-0 gap-1">
           <dt :class="label">Auftraggeber</dt>
-          <dd class="font-medium">{{ jobCustomer(job) }}</dd>
+          <dd class="font-medium wrap-anywhere">{{ jobCustomer(job) }}</dd>
         </div>
-        <div class="grid gap-1">
+        <div class="grid min-w-0 gap-1">
           <dt :class="label">Durchführung</dt>
-          <dd class="inline-flex items-center gap-2 font-medium">
+          <dd class="flex min-w-0 flex-wrap items-center gap-2 font-medium wrap-anywhere">
             <Monitor
               v-if="job.delivery_type === 'online'"
-              :class="cn('size-4', facts.ink)"
+              :class="cn('size-4 shrink-0', facts.ink)"
               aria-hidden="true"
             />
-            <MapPin v-else :class="cn('size-4', facts.ink)" aria-hidden="true" />
-            {{ [jobMode(job), !job.dispatch_only && job.location].filter(Boolean).join(' · ') }}
+            <MapPin v-else :class="cn('size-4 shrink-0', facts.ink)" aria-hidden="true" />
+            <span>{{ [jobMode(job), !job.dispatch_only && job.location].filter(Boolean).join(' · ') }}</span>
           </dd>
         </div>
-        <div v-if="!allocation && !job.dispatch_only && job.status === 'published'" class="grid gap-1">
+        <div
+          v-if="!allocation && !job.dispatch_only && job.status === 'published'"
+          class="grid min-w-0 gap-1"
+        >
           <dt :class="label">Freie Plätze</dt>
-          <dd class="inline-flex items-center gap-2 font-medium tabular-nums">
-            <Users :class="cn('size-4', facts.ink)" aria-hidden="true" />
-            {{ job.open_positions }} von {{ job.capacity }}
+          <dd class="flex min-w-0 flex-wrap items-center gap-2 font-medium tabular-nums">
+            <Users :class="cn('size-4 shrink-0', facts.ink)" aria-hidden="true" />
+            <span>{{ job.open_positions }} von {{ job.capacity }}</span>
           </dd>
         </div>
-        <div v-if="!allocation && !job.dispatch_only && job.claim_deadline" class="grid gap-1">
+        <div v-if="!allocation && !job.dispatch_only && job.claim_deadline" class="grid min-w-0 gap-1">
           <dt :class="label">Annahmefrist</dt>
-          <dd class="inline-flex items-center gap-2 font-medium tabular-nums">
-            <Clock :class="cn('size-4', facts.ink)" aria-hidden="true" />
-            {{ jobTime(job.time_zone, job.claim_deadline) }}
+          <dd class="flex min-w-0 flex-wrap items-center gap-2 font-medium tabular-nums">
+            <Clock :class="cn('size-4 shrink-0', facts.ink)" aria-hidden="true" />
+            <span>{{ jobTime(job.time_zone, job.claim_deadline) }}</span>
           </dd>
         </div>
       </dl>
@@ -223,10 +226,14 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
           <p v-if="delivery.mode" class="font-medium">
             Modus: {{ modeLabels[delivery.mode] ?? delivery.mode }}
           </p>
-          <ul v-if="delivery.locations?.length" class="grid gap-1 text-muted-foreground">
-            <li v-for="(loc, idx) in delivery.locations" :key="idx" class="inline-flex items-center gap-2">
-              <MapPin class="size-3.5 shrink-0" aria-hidden="true" />
-              {{ [loc.city, loc.country].filter(Boolean).join(', ') || 'Ort offen' }}
+          <ul v-if="delivery.locations?.length" class="grid min-w-0 gap-1 text-muted-foreground">
+            <li
+              v-for="(loc, idx) in delivery.locations"
+              :key="idx"
+              class="flex min-w-0 items-start gap-2 wrap-anywhere"
+            >
+              <MapPin class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span>{{ [loc.city, loc.country].filter(Boolean).join(', ') || 'Ort offen' }}</span>
             </li>
           </ul>
           <p v-else class="text-muted-foreground">Keine zusätzlichen Durchführungsorte hinterlegt.</p>
@@ -287,9 +294,15 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
         v-if="slots.length"
         class="max-h-96 divide-y divide-hairline/80 overflow-y-auto rounded-xl border border-hairline/80 bg-surface-muted/30 tabular-nums"
       >
-        <li v-for="slot in slots" :key="slot.id" class="flex items-center gap-3 px-4 py-2.5 font-medium">
-          <CalendarDays :class="cn('size-4 shrink-0', dates.ink)" aria-hidden="true" />
-          {{ jobTime(job.time_zone, slot.starts_at, slot.ends_at) }}
+        <li
+          v-for="slot in slots"
+          :key="slot.id"
+          class="flex min-w-0 items-start gap-3 px-4 py-2.5 font-medium"
+        >
+          <CalendarDays :class="cn('mt-0.5 size-4 shrink-0', dates.ink)" aria-hidden="true" />
+          <span class="min-w-0 wrap-anywhere">{{
+            jobTime(job.time_zone, slot.starts_at, slot.ends_at)
+          }}</span>
         </li>
       </ul>
       <p v-else class="text-muted-foreground">Noch keine Termine geplant.</p>

@@ -35,3 +35,10 @@ export function downloadCsv(
   const safeName = filename.toLowerCase().endsWith('.csv') ? filename : `${filename}.csv`
   saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), safeName)
 }
+
+/** Trigger a client-side download of a formatted JSON file. */
+export function downloadJson(value: unknown, filename: string, space: number | undefined = 2): void {
+  const safeName = filename.toLowerCase().endsWith('.json') ? filename : `${filename}.json`
+  const text = JSON.stringify(value, null, space)
+  saveBlob(new Blob([text], { type: 'application/json;charset=utf-8' }), safeName)
+}

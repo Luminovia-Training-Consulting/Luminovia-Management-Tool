@@ -199,13 +199,18 @@ fn rows_query(
     ids: Vec<String>,
     numbers: Vec<Option<i32>>,
     limit: u64,
+    with_revisions: bool,
 ) -> SelectStatement {
     let mut q = Query::select();
     let (base, terms, key) = match projection {
         Projection::Platform => {
             q.columns(["job_currency", "claim_currency", "ledger_currency"]);
             for name in ["ledger_total", "revised_platform", "ledger_platform"] {
-                q.expr_as(text(name), name);
+                if !with_revisions && name == "revised_platform" {
+                    q.expr_as(Expr::val(None::<String>).cast_as("text"), name);
+                } else {
+                    q.expr_as(text(name), name);
+                }
             }
             ("commission_base", "commission_prices", "priced_claim")
         }
@@ -219,12 +224,13 @@ fn rows_query(
             ] {
                 q.expr_as(Expr::col(("f", name)).cast_as("text"), name);
             }
-            q.columns([
-                "company_internal",
-                "currency",
-                "revised_total",
-                "internal_fee",
-            ]);
+            q.columns(["company_internal", "currency"]);
+            if with_revisions {
+                q.column("revised_total");
+            } else {
+                q.expr_as(Expr::val(None::<String>).cast_as("text"), "revised_total");
+            }
+            q.column("internal_fee");
             if projection == Projection::Forecast {
                 q.expr_as(text("course_run_id"), "course_run_id");
             } else {
@@ -233,8 +239,9 @@ fn rows_query(
             ("forecast_base_v2", "forecast_terms", "claim_id")
         }
     };
-    q.from_as(("private", base), "f")
-        .join_subquery(
+    q.from_as(("private", base), "f");
+    if with_revisions {
+        q.join_subquery(
             JoinType::InnerJoin,
             picked(ids, numbers),
             "picked",
@@ -252,9 +259,15 @@ fn rows_query(
             Expr::col(("picked", "rev"))
                 .is_null()
                 .or(Expr::col(("m", "version")).is_not_null()),
-        )
-        .limit(limit)
-        .take()
+        );
+    } else {
+        q.and_where(
+            Expr::col(("f", "claim_id")).eq(sea_query::extension::postgres::PgFunc::any(
+                Expr::val(ids).cast_as("text[]").cast_as("uuid[]"),
+            )),
+        );
+    }
+    q.limit(limit).take()
 }
 pub(in crate::invoice_repository) async fn rows(
     db: &mut PgConnection,
@@ -270,7 +283,14 @@ pub(in crate::invoice_repository) async fn rows(
     if count == 0 {
         return Ok(vec![]);
     }
-    let (sql, args) = statement(&rows_query(projection, ids, numbers, maximum as u64 + 1));
+    let with_revisions = numbers.iter().any(Option::is_some);
+    let (sql, args) = statement(&rows_query(
+        projection,
+        ids,
+        numbers,
+        maximum as u64 + 1,
+        with_revisions,
+    ));
     let rows = sqlx::query_with(sql, args).fetch_all(db).await?;
     if rows.len() > maximum {
         return Err(ReadError::TooLarge);
@@ -327,7 +347,7 @@ pub(in crate::invoice_repository) fn signature(p: Projection) -> &'static str {
             Projection::Platform,
         ]
         .map(|s| {
-            rows_query(s, vec![], vec![], 1)
+            rows_query(s, vec![], vec![], 1, true)
                 .build(PostgresQueryBuilder)
                 .0
         })
@@ -453,8 +473,17 @@ mod tests {
         ] {
             check(
                 view,
-                rows_query(projection, keys.to_vec(), vec![None, Some(0)], 101),
+                rows_query(projection, keys.to_vec(), vec![None, Some(0)], 101, true),
             );
+            let (unrevised, _) = statement(&rows_query(
+                projection,
+                keys.to_vec(),
+                vec![None, None],
+                101,
+                false,
+            ));
+            assert!(!unrevised.0.contains("LEFT JOIN"), "{}", unrevised.0);
+            assert!(!unrevised.0.contains(view), "{}", unrevised.0);
         }
     }
 }

@@ -5,44 +5,61 @@ use super::{
     *,
 };
 use std::collections::{BTreeMap, BTreeSet};
-pub(super) mod entry;
+pub(crate) mod entry;
 pub use entry::submission_hooks;
 mod wire_read_dao;
 pub use wire_read_dao::{cancellation_hooks, cancellation_signature};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ClientRequestKeyInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Key {
+pub(crate) struct Key {
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ClientRequestHistoryInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
     p_request_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_before: Option<i64>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveClientRequestBriefInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Edit {
+pub(crate) struct Edit {
     p_request_id: String,
     p_expected_version: i32,
     p_brief: Brief,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ClientRequestBriefPayload"))]
 #[serde(deny_unknown_fields)]
-struct Brief {
+pub(crate) struct Brief {
     teaching_units: u16,
     unit_minutes: u8,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     instructions: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Vec<String>>", optional))]
     required_documents: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Vec<Document>>", optional))]
     documents: Vec<Document>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ClientRequestBriefDocumentPayload")
+)]
 #[serde(deny_unknown_fields)]
-struct Document {
+pub(crate) struct Document {
     version_id: String,
     category: String,
 }
@@ -259,15 +276,21 @@ fn valid_hash(s: &str) -> bool {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PublishClientRequestInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Publish {
+pub(crate) struct Publish {
     p_request_id: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue", optional))]
     p_platform_percent: Value,
     #[serde(default = "terms")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_terms: String,
     #[serde(default = "contract")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_requires_contract: bool,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     p_claim_deadline: Option<String>,
 }
 fn terms() -> String {

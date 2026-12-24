@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { formatCurrencyDe, getNumberFormatter } from './format-cache'
+import { money as formatMoney } from './format-cache'
 import { currencyCodes as financeCurrencies } from '../../shared/courses/currencies'
 export { financeCurrencies }
 const currency = z.enum(financeCurrencies)
@@ -32,6 +32,7 @@ export function financeError(error: unknown): FinanceError {
   return (error instanceof Error && error.message === 'session_changed') ||
     (error && typeof error === 'object' && 'status' in error && [401, 403].includes(Number(error.status))) ||
     code === '42501' ||
+    code === 'PGRST301' ||
     code === 'PT403' ||
     code === 'PT401'
     ? 'denied'
@@ -134,14 +135,7 @@ export function invoicePage(
 }
 
 export function money(value: number | string, code: (typeof financeCurrencies)[number]) {
-  if (typeof value === 'number') return formatCurrencyDe(value, code)
-  // Preserve the exact string totals even above the JavaScript safe integer range.
-  const fmt = getNumberFormatter('de-DE', { style: 'currency', currency: code })
-  const [whole, fraction = ''] = value.split('.')
-  return fmt
-    .formatToParts(whole === '-0' ? -0 : BigInt(whole!))
-    .map((part) => (part.type === 'fraction' ? fraction.padEnd(2, '0') : part.value))
-    .join('')
+  return formatMoney(value, code)
 }
 export function invoiceDate(value: string) {
   if (value === 'infinity' || value === '-infinity') return 'Unbefristet'

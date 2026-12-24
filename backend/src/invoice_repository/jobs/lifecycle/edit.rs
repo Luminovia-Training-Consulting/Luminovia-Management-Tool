@@ -102,17 +102,32 @@ async fn slots(db: &mut PgConnection, key: &str, run: Option<&str>, times: &Valu
     }
     Ok(())
 }
+async fn is_admin_or_owner(db: &mut PgConnection) -> Result<bool> {
+    let roles: Vec<String> = crate::invoice_repository::projection_dao::reader_roles()
+        .scalar_all(&mut *db)
+        .await?;
+    Ok(roles
+        .iter()
+        .any(|r| matches!(r.as_str(), "admin" | "owner")))
+}
 pub(super) async fn apply(
     db: &mut PgConnection,
     key: &str,
     row: &PgRow,
     patch: &Value,
     deadline: Option<Timestamp>,
+    admin_override: bool,
 ) -> Result<()> {
+    if admin_override && !is_admin_or_owner(db).await? {
+        return Err(DENIED);
+    }
     let run: Option<&str> = row.try_get("course_run_id")?;
     let has = |k: &str| patch.get(k).is_some();
     let plan = has("course_template_id") || has("time_zone") || has("delivery_type");
-    let linked = plan || has("sessions") || has("organisation_id");
+    let linked = plan
+        || has("sessions")
+        || has("organisation_id")
+        || (admin_override && has("teaching_language"));
     if let Some(course) = run
         && linked
     {
@@ -128,10 +143,11 @@ pub(super) async fn apply(
     }
     let s = dispatch::scope(db, key).await?;
     let rights = dispatch::rights::load(db, key, &s).await?;
-    if !rights.edit
-        || plan && !rights.details
-        || has("sessions") && !rights.schedule
-        || has("organisation_id") && !rights.company
+    if !admin_override
+        && (!rights.edit
+            || plan && !rights.details
+            || has("sessions") && !rights.schedule
+            || has("organisation_id") && !rights.company)
     {
         return Err(BAD);
     }
@@ -153,9 +169,11 @@ pub(super) async fn apply(
                 .await?
                 .ok_or(BAD)?;
             let owner: Option<&str> = r.try_get(0)?;
-            let org = patch["organisation_id"]
-                .as_str()
-                .or(s.try_get("organisation_id")?);
+            let org = match patch.get("organisation_id") {
+                Some(Value::Null) => None,
+                Some(v) => v.as_str(),
+                None => s.try_get("organisation_id")?,
+            };
             if owner.is_some() && owner != org {
                 return Err(DENIED);
             }
@@ -185,13 +203,39 @@ pub(super) async fn apply(
         crate::invoice_repository::taxonomy::owners(db, &[course]).await?;
         webhooks::finish_one(db, course, notice.filter(|_| saved == 1)).await?;
     }
+    if admin_override && let Some(raw_lang) = patch.get("teaching_language") {
+        let lang = raw_lang.as_str().filter(|s| !s.is_empty());
+        crate::invoice_repository::jobs::author_dao::language(run.ok_or(BAD)?, lang)
+            .apply(db)
+            .await?;
+    }
     if let Some(times) = patch.get("sessions") {
         slots(db, key, run, times).await?
     }
     if let Some(top) = patch.get("topic_ids") {
         topics(db, key, top).await?
     }
-    if let Some(company) = patch["organisation_id"].as_str() {
+    let cleared_org = admin_override && patch.get("organisation_id") == Some(&Value::Null);
+    if cleared_org {
+        if s.try_get::<Option<&str>, _>("organisation_id")?.is_some() {
+            crate::invoice_repository::taxonomy::arm(
+                db,
+                crate::invoice_repository::JobCommand::Owner.signature(),
+            )
+            .await?;
+            crate::invoice_repository::jobs::author_dao::owner_opt(run.ok_or(BAD)?, None)
+                .apply(db)
+                .await?;
+            crate::invoice_repository::taxonomy::owners(db, &[run.ok_or(BAD)?]).await?;
+            audit(
+                db,
+                "job.company_assigned",
+                key,
+                json!({"organisation_id": null, "admin_override": true}),
+            )
+            .await?;
+        }
+    } else if let Some(company) = patch["organisation_id"].as_str() {
         customer = crate::invoice_repository::projection_dao::lifecycle_company_for_id(company)
             .scalar_optional(&mut *db)
             .await?
@@ -215,8 +259,8 @@ pub(super) async fn apply(
             .await?;
         }
     }
-    let explicit = has("organisation_id") || has("class_id");
-    if explicit || wire_read_dao::needs_defaults(db, key).await? {
+    let explicit = (!cleared_org && has("organisation_id")) || has("class_id");
+    if !cleared_org && (explicit || wire_read_dao::needs_defaults(db, key).await?) {
         dispatch::attach(db, key, patch["class_id"].as_str()).await?;
     }
     let revision =

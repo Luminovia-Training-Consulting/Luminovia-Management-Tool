@@ -13,6 +13,7 @@ import {
   confirmEntityDeletion,
   deletableKindLabels,
   deletionFailure,
+  humanizeDeletionDependency,
   previewEntityDeletion,
   resumeEntityDeletion,
   type DeletableKind,
@@ -261,7 +262,9 @@ async function resume() {
               :key="table"
               class="flex items-center justify-between gap-3"
             >
-              <dt class="min-w-0 wrap-anywhere text-muted-foreground">{{ table }}</dt>
+              <dt class="min-w-0 wrap-anywhere text-muted-foreground" :title="table">
+                {{ humanizeDeletionDependency(table) }}
+              </dt>
               <dd class="shrink-0 font-medium tabular-nums">{{ countFormatter.format(count) }}</dd>
             </div>
           </dl>
@@ -276,7 +279,9 @@ async function resume() {
               :key="blocker.kind + '-' + index"
               class="flex items-center justify-between gap-3"
             >
-              <span class="min-w-0 wrap-anywhere">{{ blocker.kind }}</span>
+              <span class="min-w-0 wrap-anywhere" :title="blocker.kind">{{
+                humanizeDeletionDependency(blocker.kind)
+              }}</span>
               <span class="shrink-0 font-medium tabular-nums">{{
                 countFormatter.format(blocker.count)
               }}</span>
@@ -321,7 +326,7 @@ async function resume() {
       <div class="flex flex-wrap justify-end gap-2">
         <Button variant="outline" :disabled="busy" @click="close">Abbrechen</Button>
         <Button
-          v-if="props.canSkip && (isBlocked || failure)"
+          v-if="props.canSkip && (isBlocked || failure || error)"
           variant="outline"
           :disabled="busy"
           @click="emit('skip')"

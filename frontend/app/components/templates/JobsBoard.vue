@@ -75,7 +75,7 @@ import { jobCustomer, jobMode, jobStatus, jobTime, type JobCard } from '~/lib/jo
 import { sessionRequest } from '~/lib/order-request'
 import { invalidateDomainCache } from '~/lib/query-cache'
 import { scopedRpc } from '~/lib/scoped-rpc'
-import { hasJobStaffRole } from '../../../shared/auth/internal-capabilities'
+import { hasJobStaffRole, hasTeachingRole } from '../../../shared/auth/internal-capabilities'
 
 const offerDeliverySchema = z
   .object({
@@ -372,6 +372,19 @@ const canArchiveJob = computed(
     detail.value?.confirmed_count === 0 &&
     detail.value?.status !== 'archived',
 )
+const isNonTeachingManager = computed(
+  () => permissions.value.includes('jobs.manage') && rolesLoaded.value && !hasTeachingRole(roles.value),
+)
+const showAcceptanceAside = computed(() => {
+  const job = detail.value
+  if (!job || job.dispatch_only) return false
+  if (review.value?.state === 'accepted') return true
+  if (isNonTeachingManager.value) return false
+  if (rolesLoaded.value && !hasTeachingRole(roles.value) && review.value?.state === 'restricted') {
+    return false
+  }
+  return true
+})
 
 watch(
   [
@@ -921,6 +934,7 @@ watch(inspectorOpen, (open, wasOpen) => {
           :open="editOpen"
           :job-id="detail.id"
           :job-title="detail.title"
+          :company-internal="detail.company_internal"
           @update:open="editOpen = $event"
           @saved="onJobEdited"
         />
@@ -975,9 +989,15 @@ watch(inspectorOpen, (open, wasOpen) => {
             Unternehmen: {{ jobCustomer(detail) }}
           </p>
         </header>
-        <div class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+        <div
+          :class="
+            showAcceptanceAside
+              ? 'grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]'
+              : 'grid min-w-0 items-start gap-5'
+          "
+        >
           <JobOverview
-            class="lg:col-start-1"
+            :class="showAcceptanceAside ? 'xl:col-start-1' : undefined"
             :job="detail"
             :allocation="review?.state === 'accepted' ? review.allocation : undefined"
             :verified="!!review || !!detail.dispatch_only"
@@ -987,7 +1007,8 @@ watch(inspectorOpen, (open, wasOpen) => {
             @load-delivery="loadOfferDelivery(detail.id)"
           />
           <aside
-            class="grid min-w-0 gap-5 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1"
+            v-if="showAcceptanceAside"
+            class="grid min-w-0 gap-5 xl:sticky xl:top-24 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:max-h-[calc(100dvh-7rem)] xl:overflow-y-auto"
             aria-label="Annahme"
           >
             <JobAcceptance
@@ -1000,15 +1021,11 @@ watch(inspectorOpen, (open, wasOpen) => {
               @accept="accept"
               @retry="refresh++"
             />
-            <AsyncState
-              v-else-if="!detail.dispatch_only"
-              :state="reviewError ?? 'loading'"
-              @retry="refresh++"
-            />
+            <AsyncState v-else :state="reviewError ?? 'loading'" @retry="refresh++" />
           </aside>
           <Card
             accent="slate"
-            class="grid min-w-0 gap-3 rounded-2xl lg:col-start-1"
+            :class="['grid min-w-0 gap-3 rounded-2xl', showAcceptanceAside && 'xl:col-start-1']"
             aria-label="Weitere Bereiche"
           >
             <h3 class="font-display text-lg font-bold tracking-tight">Weitere Bereiche</h3>

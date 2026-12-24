@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { Bookmark, CheckCheck, Download, FilePlus2, SlidersHorizontal, Trash2, X } from 'lucide-vue-next'
 import { useRoute, useRuntimeConfig } from '#app'
-import { ref, computed, defineAsyncComponent, shallowRef, watch } from 'vue'
+import { ref, computed, defineAsyncComponent, onScopeDispose, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
 import ContractCard from '~/components/molecules/ContractCard.vue'
 import ContractFilesCard from '~/components/molecules/ContractFilesCard.vue'
 import ContractToolbar from '~/components/molecules/ContractToolbar.vue'
@@ -28,6 +29,7 @@ import {
   contractRecords,
   contractStatusLabel,
   ownContractFiles,
+  readContractPdf,
   setContractStatus,
   type Contract,
   type ContractFile,
@@ -54,6 +56,8 @@ interface ContractFilterPreset {
   mine: boolean
 }
 
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+
 const CompanyContracts = defineAsyncComponent(() => import('~/components/templates/CompanyContracts.vue'))
 const ContractRegistration = defineAsyncComponent(
   () => import('~/components/templates/ContractRegistration.vue'),
@@ -71,8 +75,9 @@ const { roles, loaded: rolesLoaded, error: rolesError, retry: retryRoles } = use
 const config = useRuntimeConfig().public
 const manager = computed(
   () =>
-    route.path === '/admin/contracts' ||
-    (route.path === '/contracts' && permissions.value.includes('contracts.manage')),
+    !props.embedded &&
+    (route.path === '/admin/contracts' ||
+      (route.path === '/contracts' && permissions.value.includes('contracts.manage'))),
 )
 const target = computed(() => (manager.value ? z.uuid().safeParse(route.query.user).data : undefined))
 const ctx = shallowRef<CompanyContext>()
@@ -94,6 +99,12 @@ const deleteDone = ref(0)
 let advancingDelete = false
 let activeScopeKey = ''
 const activeDeleteTarget = computed(() => deleteQueue.value[0])
+const previewOpen = ref(false)
+const previewContract = shallowRef<Contract>()
+const previewUrl = ref('')
+const previewBusy = ref(false)
+const previewError = ref('')
+let previewController: AbortController | undefined
 const selectedIds = shallowRef<string[]>([])
 const nextShiftKey = ref(false)
 const lastSelectedId = ref('')
@@ -113,6 +124,57 @@ const notice = ref('')
 const retry = ref(0)
 let nextNotice = ''
 const receipts = new Map<string, string>()
+
+function revokePreview() {
+  if (previewUrl.value) {
+    URL.revokeObjectURL(previewUrl.value)
+    previewUrl.value = ''
+  }
+}
+async function openPreview(row: Contract) {
+  const context = ctx.value
+  if (!context || !hasPdf(row)) return
+  previewController?.abort()
+  const ctrl = new AbortController()
+  previewController = ctrl
+  revokePreview()
+  previewContract.value = row
+  previewError.value = ''
+  previewBusy.value = true
+  previewOpen.value = true
+  try {
+    const signal = AbortSignal.any([context.signal, ctrl.signal])
+    const blob = await readContractPdf({ ...context, signal }, config, row)
+    if (ctrl.signal.aborted) return
+    if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
+      previewError.value = 'Dein Browser unterstützt keine eingebettete PDF-Vorschau.'
+      return
+    }
+    previewUrl.value = URL.createObjectURL(blob)
+  } catch {
+    if (!ctrl.signal.aborted) previewError.value = 'Die PDF-Vorschau konnte nicht geladen werden.'
+  } finally {
+    if (previewController === ctrl) {
+      previewController = undefined
+      if (!ctrl.signal.aborted) previewBusy.value = false
+    }
+  }
+}
+function closePreview(open: boolean) {
+  previewOpen.value = open
+  if (!open) {
+    previewController?.abort()
+    previewController = undefined
+    previewBusy.value = false
+    previewContract.value = undefined
+    previewError.value = ''
+    revokePreview()
+  }
+}
+onScopeDispose(() => {
+  previewController?.abort()
+  revokePreview()
+})
 
 const popoverFilterCount = computed(() => {
   let count = 0
@@ -801,10 +863,9 @@ function onDeleteDialogOpen(open: boolean) {
 }
 </script>
 <template>
-  <AsyncState v-if="failure" :state="failure" @retry="triggerRetry" />
-  <AsyncState v-else-if="!ctx || !records" state="loading" />
-  <div v-else class="mx-auto grid w-full max-w-5xl min-w-0 gap-4">
+  <div :class="embedded ? 'grid min-w-0 gap-4' : 'mx-auto grid w-full max-w-5xl min-w-0 gap-4'">
     <PageHeader
+      v-if="!embedded"
       :level="2"
       accent="mint"
       :title="manager ? 'Vertragsverwaltung' : 'Meine Verträge'"
@@ -830,448 +891,503 @@ function onDeleteDialogOpen(open: boolean) {
         >
       </template>
     </PageHeader>
-    <Card accent="mint" class="grid min-w-0 gap-3 rounded-2xl">
-      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Vertragskennzahlen">
-        <Button
-          size="sm"
-          shape="pill"
-          class="h-7 px-2.5 text-xs tabular-nums"
-          :variant="statusFilter === 'all' && ackFilter === 'all' ? 'default' : 'outline'"
-          :aria-pressed="statusFilter === 'all' && ackFilter === 'all'"
-          @click="
-            () => {
-              statusFilter = 'all'
-              ackFilter = 'all'
-            }
-          "
-        >
-          Gesamt: {{ kpis.total }}
-        </Button>
-        <Button
-          size="sm"
-          shape="pill"
-          class="h-7 px-2.5 text-xs tabular-nums"
-          :variant="statusFilter === 'active' ? 'tinted' : 'outline'"
-          :aria-pressed="statusFilter === 'active'"
-          @click="statusFilter = statusFilter === 'active' ? 'all' : 'active'"
-        >
-          Aktiv: {{ kpis.active }}
-        </Button>
-        <Button
-          size="sm"
-          shape="pill"
-          class="h-7 px-2.5 text-xs tabular-nums"
-          :variant="statusFilter === 'expiring' ? 'tinted' : 'outline'"
-          :aria-pressed="statusFilter === 'expiring'"
-          @click="statusFilter = statusFilter === 'expiring' ? 'all' : 'expiring'"
-        >
-          Bald ablaufend (≤ 30 Tage): {{ kpis.expiring }}
-        </Button>
-        <Button
-          size="sm"
-          shape="pill"
-          class="h-7 px-2.5 text-xs tabular-nums"
-          :variant="ackFilter === 'pending' ? 'tinted' : 'outline'"
-          :aria-pressed="ackFilter === 'pending'"
-          @click="ackFilter = ackFilter === 'pending' ? 'all' : 'pending'"
-        >
-          Bestätigung offen: {{ kpis.pendingAck }}
-        </Button>
-        <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
-      </div>
-      <div class="flex flex-wrap items-center gap-3">
-        <div class="min-w-0 flex-1 space-y-2">
-          <ContractToolbar
-            v-model:query="query"
-            :count="filtered.length"
-            :target="target"
-            :manager="manager"
-            :mine="mine"
-            :busy="busy || refreshing"
-            @reset-limit="limit = 25"
-            @toggle-mine="mine = !mine"
-            @retry="triggerRetry"
-          />
+    <div v-else class="flex flex-wrap items-center justify-end gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy || !filtered.length"
+        @click="exportContractsCsv(false)"
+      >
+        <Download class="size-4" aria-hidden="true" />
+        CSV exportieren
+      </Button>
+    </div>
+    <AsyncState v-if="failure" :state="failure" @retry="triggerRetry" />
+    <AsyncState v-else-if="!ctx || !records" state="loading" variant="cards" />
+    <template v-else>
+      <Card accent="mint" class="grid min-w-0 gap-3 rounded-2xl">
+        <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Vertragskennzahlen">
+          <Button
+            size="sm"
+            shape="pill"
+            class="h-7 px-2.5 text-xs tabular-nums"
+            :variant="statusFilter === 'all' && ackFilter === 'all' ? 'default' : 'outline'"
+            :aria-pressed="statusFilter === 'all' && ackFilter === 'all'"
+            @click="
+              () => {
+                statusFilter = 'all'
+                ackFilter = 'all'
+              }
+            "
+          >
+            Gesamt: {{ kpis.total }}
+          </Button>
+          <Button
+            size="sm"
+            shape="pill"
+            class="h-7 px-2.5 text-xs tabular-nums"
+            :variant="statusFilter === 'active' ? 'tinted' : 'outline'"
+            :aria-pressed="statusFilter === 'active'"
+            @click="statusFilter = statusFilter === 'active' ? 'all' : 'active'"
+          >
+            Aktiv: {{ kpis.active }}
+          </Button>
+          <Button
+            size="sm"
+            shape="pill"
+            class="h-7 px-2.5 text-xs tabular-nums"
+            :variant="statusFilter === 'expiring' ? 'tinted' : 'outline'"
+            :aria-pressed="statusFilter === 'expiring'"
+            @click="statusFilter = statusFilter === 'expiring' ? 'all' : 'expiring'"
+          >
+            Bald ablaufend (≤ 30 Tage): {{ kpis.expiring }}
+          </Button>
+          <Button
+            size="sm"
+            shape="pill"
+            class="h-7 px-2.5 text-xs tabular-nums"
+            :variant="ackFilter === 'pending' ? 'tinted' : 'outline'"
+            :aria-pressed="ackFilter === 'pending'"
+            @click="ackFilter = ackFilter === 'pending' ? 'all' : 'pending'"
+          >
+            Bestätigung offen: {{ kpis.pendingAck }}
+          </Button>
+          <Badge v-if="refreshing" variant="neutral">Aktualisiert …</Badge>
         </div>
-        <Popover v-model:open="filterOpen" align="end" class="w-80 sm:w-96">
-          <template #trigger>
-            <Button
-              type="button"
-              :variant="popoverFilterCount > 0 ? 'tinted' : 'outline'"
-              size="sm"
-              shape="pill"
-              class="shrink-0 gap-1.5"
-              :aria-expanded="filterOpen"
-            >
-              <SlidersHorizontal class="size-4" aria-hidden="true" />
-              Filter &amp; Sortierung
-              <Badge
-                v-if="popoverFilterCount > 0"
-                variant="info"
-                class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
-              >
-                {{ popoverFilterCount }}
-              </Badge>
-            </Button>
-          </template>
-          <div class="grid gap-3">
-            <div class="flex items-center justify-between">
-              <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="min-w-0 flex-1 space-y-2">
+            <ContractToolbar
+              v-model:query="query"
+              :count="filtered.length"
+              :target="target"
+              :manager="manager"
+              :mine="mine"
+              :busy="busy || refreshing"
+              @reset-limit="limit = 25"
+              @toggle-mine="mine = !mine"
+              @retry="triggerRetry"
+            />
+          </div>
+          <Popover v-model:open="filterOpen" align="end" class="w-80 sm:w-96">
+            <template #trigger>
               <Button
-                v-if="popoverFilterCount > 0"
                 type="button"
-                variant="ghost"
+                :variant="popoverFilterCount > 0 ? 'tinted' : 'outline'"
                 size="sm"
-                class="h-auto px-2 py-1 text-xs"
-                @click="resetAllFilters"
+                shape="pill"
+                class="shrink-0 gap-1.5"
+                :aria-expanded="filterOpen"
               >
-                Zurücksetzen
-              </Button>
-            </div>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-              Status
-              <Select v-model="statusFilter" aria-label="Vertragsstatus filtern" :disabled="busy">
-                <option value="all">Alle Status</option>
-                <option value="active">Aktiv</option>
-                <option value="expiring">Bald ablaufend (≤ 30 Tage)</option>
-                <option value="inactive">Inaktiv / Abgelaufen</option>
-                <option value="expired">Nur abgelaufen</option>
-              </Select>
-            </label>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-              Art
-              <Select v-model="kindFilter" aria-label="Vertragsart filtern" :disabled="busy">
-                <option value="all">Alle Arten</option>
-                <option value="master">Hauptvertrag</option>
-                <option value="addendum">Nachtrag</option>
-              </Select>
-            </label>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-              Bestätigung
-              <Select v-model="ackFilter" aria-label="Bestätigungsstatus filtern" :disabled="busy">
-                <option value="all">Alle Bestätigungen</option>
-                <option value="acknowledged">Bestätigt</option>
-                <option value="pending">Ausstehend</option>
-              </Select>
-            </label>
-            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
-              Sortierung
-              <Select v-model="sortBy" aria-label="Verträge sortieren" :disabled="busy">
-                <option value="newest">Neueste zuerst</option>
-                <option value="oldest">Älteste zuerst</option>
-                <option value="title">Titel (A–Z)</option>
-                <option value="expiry">Ablaufdatum</option>
-                <option value="person">Person (A–Z)</option>
-              </Select>
-            </label>
-            <div v-if="session?.user.id" class="grid gap-2 border-t border-hairline/70 pt-3">
-              <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                <Bookmark class="size-3.5" aria-hidden="true" />
-                Gespeicherte Ansichten
-              </p>
-              <form class="flex items-center gap-1.5" @submit.prevent="saveCurrentPreset">
-                <Input
-                  v-model="presetName"
-                  placeholder="Name der Ansicht"
-                  aria-label="Name der Filteransicht"
-                  maxlength="80"
-                  class="h-8 min-w-0 flex-1 text-xs"
-                />
-                <Button type="submit" size="sm" variant="outline" shape="pill" :disabled="!presetName.trim()">
-                  Speichern
-                </Button>
-              </form>
-              <div v-if="presets.length" class="flex flex-wrap gap-1.5">
-                <div
-                  v-for="preset in presets"
-                  :key="preset.id"
-                  class="inline-flex items-center overflow-hidden rounded-full border border-hairline bg-surface-muted/40"
+                <SlidersHorizontal class="size-4" aria-hidden="true" />
+                Filter &amp; Sortierung
+                <Badge
+                  v-if="popoverFilterCount > 0"
+                  variant="info"
+                  class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
                 >
+                  {{ popoverFilterCount }}
+                </Badge>
+              </Button>
+            </template>
+            <div class="grid gap-3">
+              <div class="flex items-center justify-between">
+                <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
+                <Button
+                  v-if="popoverFilterCount > 0"
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="h-auto px-2 py-1 text-xs"
+                  @click="resetAllFilters"
+                >
+                  Zurücksetzen
+                </Button>
+              </div>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Status
+                <Select v-model="statusFilter" aria-label="Vertragsstatus filtern" :disabled="busy">
+                  <option value="all">Alle Status</option>
+                  <option value="active">Aktiv</option>
+                  <option value="expiring">Bald ablaufend (≤ 30 Tage)</option>
+                  <option value="inactive">Inaktiv / Abgelaufen</option>
+                  <option value="expired">Nur abgelaufen</option>
+                </Select>
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Art
+                <Select v-model="kindFilter" aria-label="Vertragsart filtern" :disabled="busy">
+                  <option value="all">Alle Arten</option>
+                  <option value="master">Hauptvertrag</option>
+                  <option value="addendum">Nachtrag</option>
+                </Select>
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Bestätigung
+                <Select v-model="ackFilter" aria-label="Bestätigungsstatus filtern" :disabled="busy">
+                  <option value="all">Alle Bestätigungen</option>
+                  <option value="acknowledged">Bestätigt</option>
+                  <option value="pending">Ausstehend</option>
+                </Select>
+              </label>
+              <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+                Sortierung
+                <Select v-model="sortBy" aria-label="Verträge sortieren" :disabled="busy">
+                  <option value="newest">Neueste zuerst</option>
+                  <option value="oldest">Älteste zuerst</option>
+                  <option value="title">Titel (A–Z)</option>
+                  <option value="expiry">Ablaufdatum</option>
+                  <option value="person">Person (A–Z)</option>
+                </Select>
+              </label>
+              <div v-if="session?.user.id" class="grid gap-2 border-t border-hairline/70 pt-3">
+                <p class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <Bookmark class="size-3.5" aria-hidden="true" />
+                  Gespeicherte Ansichten
+                </p>
+                <form class="flex items-center gap-1.5" @submit.prevent="saveCurrentPreset">
+                  <Input
+                    v-model="presetName"
+                    placeholder="Name der Ansicht"
+                    aria-label="Name der Filteransicht"
+                    maxlength="80"
+                    class="h-8 min-w-0 flex-1 text-xs"
+                  />
                   <Button
+                    type="submit"
                     size="sm"
-                    variant="ghost"
-                    class="h-7 rounded-none px-2.5 text-xs"
-                    @click="applyPreset(preset)"
+                    variant="outline"
+                    shape="pill"
+                    :disabled="!presetName.trim()"
                   >
-                    {{ preset.name }}
+                    Speichern
                   </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    class="size-7 rounded-none px-1.5 text-muted-foreground hover:text-danger"
-                    :aria-label="`Filteransicht ${preset.name} löschen`"
-                    @click="removePreset(preset.id)"
+                </form>
+                <div v-if="presets.length" class="flex flex-wrap gap-1.5">
+                  <div
+                    v-for="preset in presets"
+                    :key="preset.id"
+                    class="inline-flex items-center overflow-hidden rounded-full border border-hairline bg-surface-muted/40"
                   >
-                    <X class="size-3" aria-hidden="true" />
-                  </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      class="h-7 rounded-none px-2.5 text-xs"
+                      @click="applyPreset(preset)"
+                    >
+                      {{ preset.name }}
+                    </Button>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      class="size-7 rounded-none px-1.5 text-muted-foreground hover:text-danger"
+                      :aria-label="`Filteransicht ${preset.name} löschen`"
+                      @click="removePreset(preset.id)"
+                    >
+                      <X class="size-3" aria-hidden="true" />
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        </Popover>
-      </div>
-      <div v-if="activeFilters.length" class="flex flex-wrap items-center gap-1.5">
-        <Button
-          v-for="pill in activeFilters"
-          :key="pill.key"
-          size="sm"
-          variant="secondary"
-          shape="pill"
-          class="h-7 gap-1 px-2.5 text-xs"
-          :disabled="busy"
-          @click="pill.clear()"
-        >
-          {{ pill.label }}
-          <X class="size-3" aria-hidden="true" />
-        </Button>
-        <Button
-          v-if="activeFilters.length > 1"
-          size="sm"
-          variant="ghost"
-          shape="pill"
-          class="h-7 px-2.5 text-xs"
-          :disabled="busy"
-          @click="resetAllFilters"
-        >
-          Filter zurücksetzen
-        </Button>
-      </div>
-      <div
-        v-if="showBulkBar"
-        class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
-        role="region"
-        aria-label="Sammelaktionen für Verträge"
-      >
-        <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
-        <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="selectAllVisible">
-          Alle auswählen
-        </Button>
-        <Button
-          v-if="selectedIds.length"
-          size="sm"
-          variant="ghost"
-          shape="pill"
-          :disabled="busy"
-          @click="clearSelection"
-        >
-          Auswahl aufheben
-        </Button>
-        <template v-if="selectedIds.length">
-          <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="exportContractsCsv(true)">
-            <Download class="size-3.5" aria-hidden="true" />
-            Auswahl CSV ({{ selectedIds.length }})
+          </Popover>
+        </div>
+        <div v-if="activeFilters.length" class="flex flex-wrap items-center gap-1.5">
+          <Button
+            v-for="pill in activeFilters"
+            :key="pill.key"
+            size="sm"
+            variant="secondary"
+            shape="pill"
+            class="h-7 gap-1 px-2.5 text-xs"
+            :disabled="busy"
+            @click="pill.clear()"
+          >
+            {{ pill.label }}
+            <X class="size-3" aria-hidden="true" />
           </Button>
           <Button
-            v-if="eligibleDownload.length"
+            v-if="activeFilters.length > 1"
             size="sm"
-            variant="outline"
+            variant="ghost"
             shape="pill"
+            class="h-7 px-2.5 text-xs"
             :disabled="busy"
-            @click="downloadSelectedPdfs"
+            @click="resetAllFilters"
           >
-            <Download class="size-3.5" aria-hidden="true" />
-            Auswahl PDF ({{ eligibleDownload.length }})
+            Filter zurücksetzen
           </Button>
-          <Button
-            v-if="eligibleAcknowledge.length"
-            size="sm"
-            variant="brand"
-            shape="pill"
-            :disabled="busy"
-            @click="confirmBulk = 'acknowledge'"
-          >
-            <CheckCheck class="size-3.5" aria-hidden="true" />
-            Empfang bestätigen ({{ eligibleAcknowledge.length }})
-          </Button>
-          <template v-if="manager && !mine">
+        </div>
+        <BulkSelectionBar
+          v-if="showBulkBar"
+          :count="selectedIds.length"
+          :total="filtered.slice(0, limit).filter(isSelectable).length"
+          :busy="busy"
+          always-show
+          @select-all="selectAllVisible"
+          @clear="clearSelection"
+        >
+          <template v-if="selectedIds.length" #actions>
             <Button
               size="sm"
               variant="outline"
               shape="pill"
-              :disabled="busy || !eligibleActivate.length"
-              @click="confirmBulk = 'activate'"
+              :disabled="busy"
+              @click="exportContractsCsv(true)"
             >
-              Aktivieren ({{ eligibleActivate.length }})
+              <Download class="size-3.5" aria-hidden="true" />
+              Auswahl CSV ({{ selectedIds.length }})
             </Button>
             <Button
+              v-if="eligibleDownload.length"
               size="sm"
-              variant="destructive"
-              shape="pill"
-              :disabled="busy || !eligibleDeactivate.length"
-              @click="confirmBulk = 'deactivate'"
-            >
-              Beenden ({{ eligibleDeactivate.length }})
-            </Button>
-            <Button
-              v-if="canDeleteContract"
-              size="sm"
-              variant="destructive"
+              variant="outline"
               shape="pill"
               :disabled="busy"
-              @click="startBulkDelete"
+              @click="downloadSelectedPdfs"
             >
-              <Trash2 class="size-3.5" aria-hidden="true" />
-              Endgültig löschen ({{ selectedIds.length }})
+              <Download class="size-3.5" aria-hidden="true" />
+              Auswahl PDF ({{ eligibleDownload.length }})
             </Button>
+            <Button
+              v-if="eligibleAcknowledge.length"
+              size="sm"
+              variant="brand"
+              shape="pill"
+              :disabled="busy"
+              @click="confirmBulk = 'acknowledge'"
+            >
+              <CheckCheck class="size-3.5" aria-hidden="true" />
+              Empfang bestätigen ({{ eligibleAcknowledge.length }})
+            </Button>
+            <template v-if="manager && !mine">
+              <Button
+                size="sm"
+                variant="outline"
+                shape="pill"
+                :disabled="busy || !eligibleActivate.length"
+                @click="confirmBulk = 'activate'"
+              >
+                Aktivieren ({{ eligibleActivate.length }})
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                shape="pill"
+                :disabled="busy || !eligibleDeactivate.length"
+                @click="confirmBulk = 'deactivate'"
+              >
+                Beenden ({{ eligibleDeactivate.length }})
+              </Button>
+              <Button
+                v-if="canDeleteContract"
+                size="sm"
+                variant="destructive"
+                shape="pill"
+                :disabled="busy"
+                @click="startBulkDelete"
+              >
+                <Trash2 class="size-3.5" aria-hidden="true" />
+                Endgültig löschen ({{ selectedIds.length }})
+              </Button>
+            </template>
           </template>
-        </template>
-      </div>
-      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
-      <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-    </Card>
-    <Alert
-      v-if="filesFailed && showPersonalSections"
-      tone="destructive"
-      class="flex flex-wrap items-center justify-between gap-2"
-    >
-      <span>Eigene Vertragsdateien konnten nicht geladen werden.</span>
-      <Button size="sm" variant="outline" shape="pill" @click="triggerRetry">Erneut versuchen</Button>
-    </Alert>
-    <ContractFilesCard
-      v-if="files && showPersonalSections"
-      :files="files"
-      :busy="busy"
-      :deletable="true"
-      :upload-reset-key="uploadResetKey"
-      @upload="upload"
-      @download-file="downloadFile"
-      @remove-file="removeContractFile"
-    />
-    <Alert
-      v-if="companyFailed && showPersonalSections"
-      tone="destructive"
-      class="flex flex-wrap items-center justify-between gap-2"
-    >
-      <span>Rahmenverträge deiner Unternehmen konnten nicht geladen werden.</span>
-      <Button size="sm" variant="outline" shape="pill" @click="triggerRetry">Erneut versuchen</Button>
-    </Alert>
-    <Card v-if="companies.length && showPersonalSections" accent="mint" class="grid min-w-0 gap-3 rounded-2xl"
-      ><h3 class="font-display font-semibold">Rahmenverträge meiner Unternehmen</h3>
-      <CompanyContracts v-for="company in companies" :key="company.id" :ctx="ctx" :company="company" />
-    </Card>
-    <div
-      v-if="!filtered.length && !(showPersonalSections && companies.length)"
-      class="grid justify-items-center gap-3 py-4"
-    >
-      <AsyncState
-        state="empty"
-        :message="
-          activeFilters.length
-            ? 'Keine Verträge entsprechen den aktuellen Filtern.'
-            : 'Keine registrierten Verträge gefunden.'
-        "
-      />
-      <Button v-if="activeFilters.length" variant="outline" size="sm" shape="pill" @click="resetAllFilters">
-        Filter zurücksetzen
-      </Button>
-    </div>
-    <div
-      v-if="filtered.length"
-      class="grid min-w-0 gap-4"
-      @pointerdown.capture="nextShiftKey = $event.shiftKey"
-    >
-      <ContractCard
-        v-for="row in filtered.slice(0, limit)"
-        :key="row.id"
-        :contract="row"
-        :manager="manager"
-        :mine="mine"
-        :is-own="row.user_id === session?.user.id"
+        </BulkSelectionBar>
+        <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+        <Alert v-if="notice" tone="success">{{ notice }}</Alert>
+      </Card>
+      <Alert
+        v-if="filesFailed && showPersonalSections"
+        tone="destructive"
+        class="flex flex-wrap items-center justify-between gap-2"
+      >
+        <span>Eigene Vertragsdateien konnten nicht geladen werden.</span>
+        <Button size="sm" variant="outline" shape="pill" @click="triggerRetry">Erneut versuchen</Button>
+      </Alert>
+      <ContractFilesCard
+        v-if="files && showPersonalSections"
+        :files="files"
         :busy="busy"
-        :confirm-key="confirm"
-        :deletable="canDeleteContract && !mine"
-        :selectable="isSelectable(row)"
-        :selected="selectedIds.includes(row.id)"
-        @download="download"
-        @update="update"
-        @cancel-confirm="confirm = ''"
-        @remove="openContractDeletion"
-        @toggle-select="toggleSelect"
+        :deletable="true"
+        :upload-reset-key="uploadResetKey"
+        @upload="upload"
+        @download-file="downloadFile"
+        @remove-file="removeContractFile"
       />
-    </div>
-    <InfiniteSentinel v-if="filtered.length > limit" @visible="limit += 25" />
-    <Dialog
-      v-if="manager && registration"
-      :open="registration"
-      title="Unterzeichneten Vertrag registrieren"
-      description="Prüfe das PDF und die Laufzeitdaten, bevor der Vertrag registriert wird."
-      class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
-      @update:open="!$event && (registration = false)"
-    >
-      <ContractRegistration
-        :ctx="ctx"
-        :target="target"
-        :records="records"
-        @close="registration = false"
-        @saved="onRegistrationSaved"
-      />
-    </Dialog>
-    <Dialog
-      v-if="confirmBulk"
-      :open="!!confirmBulk"
-      :title="
-        confirmBulk === 'activate'
-          ? 'Ausgewählte Verträge aktivieren'
-          : confirmBulk === 'acknowledge'
-            ? 'Empfang gesammelt bestätigen'
-            : 'Ausgewählte Verträge beenden'
-      "
-      :description="
-        confirmBulk === 'activate'
-          ? `${eligibleActivate.length} aktivierbare Verträge.`
-          : confirmBulk === 'acknowledge'
-            ? `${eligibleAcknowledge.length} unbestätigte eigene Verträge.`
-            : `${eligibleDeactivate.length} aktive Verträge.`
-      "
-      @update:open="!$event && !busy && (confirmBulk = null)"
-    >
-      <p class="text-sm text-muted-foreground">
-        {{
+      <Alert
+        v-if="companyFailed && showPersonalSections"
+        tone="destructive"
+        class="flex flex-wrap items-center justify-between gap-2"
+      >
+        <span>Rahmenverträge deiner Unternehmen konnten nicht geladen werden.</span>
+        <Button size="sm" variant="outline" shape="pill" @click="triggerRetry">Erneut versuchen</Button>
+      </Alert>
+      <Card
+        v-if="companies.length && showPersonalSections"
+        accent="mint"
+        class="grid min-w-0 gap-3 rounded-2xl"
+        ><h3 class="font-display font-semibold">Rahmenverträge meiner Unternehmen</h3>
+        <CompanyContracts v-for="company in companies" :key="company.id" :ctx="ctx" :company="company" />
+      </Card>
+      <div
+        v-if="!filtered.length && !(showPersonalSections && companies.length)"
+        class="grid justify-items-center gap-3 py-4"
+      >
+        <AsyncState
+          state="empty"
+          :message="
+            activeFilters.length
+              ? 'Keine Verträge entsprechen den aktuellen Filtern.'
+              : 'Keine registrierten Verträge gefunden.'
+          "
+        />
+        <Button v-if="activeFilters.length" variant="outline" size="sm" shape="pill" @click="resetAllFilters">
+          Filter zurücksetzen
+        </Button>
+      </div>
+      <div
+        v-if="filtered.length"
+        class="grid min-w-0 gap-4"
+        @pointerdown.capture="nextShiftKey = $event.shiftKey"
+      >
+        <ContractCard
+          v-for="row in filtered.slice(0, limit)"
+          :key="row.id"
+          :contract="row"
+          :manager="manager"
+          :mine="mine"
+          :is-own="row.user_id === session?.user.id"
+          :busy="busy"
+          :confirm-key="confirm"
+          :deletable="canDeleteContract && !mine"
+          :selectable="isSelectable(row)"
+          :selected="selectedIds.includes(row.id)"
+          @preview="openPreview"
+          @download="download"
+          @update="update"
+          @cancel-confirm="confirm = ''"
+          @remove="openContractDeletion"
+          @toggle-select="toggleSelect"
+        />
+      </div>
+      <InfiniteSentinel v-if="filtered.length > limit" @visible="limit += 25" />
+      <Dialog
+        v-if="manager && registration"
+        :open="registration"
+        title="Unterzeichneten Vertrag registrieren"
+        description="Prüfe das PDF und die Laufzeitdaten, bevor der Vertrag registriert wird."
+        class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+        @update:open="!$event && (registration = false)"
+      >
+        <ContractRegistration
+          :ctx="ctx"
+          :target="target"
+          :records="records"
+          @close="registration = false"
+          @saved="onRegistrationSaved"
+        />
+      </Dialog>
+      <Dialog
+        v-if="confirmBulk"
+        :open="!!confirmBulk"
+        :title="
           confirmBulk === 'activate'
-            ? 'Nicht abgelaufene inaktive Verträge in der Auswahl werden aktiviert.'
+            ? 'Ausgewählte Verträge aktivieren'
             : confirmBulk === 'acknowledge'
-              ? 'Der Empfang der ausgewählten eigenen Vertragsversionen wird bestätigt.'
-              : 'Die ausgewählten aktiven Verträge werden auf „Abgelaufen“ gesetzt.'
-        }}
-      </p>
-      <template #footer>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = null"
-            >Abbrechen</Button
-          >
-          <Button
-            :variant="confirmBulk === 'deactivate' ? 'destructive' : 'default'"
-            shape="pill"
-            :disabled="busy"
-            @click="runBulkAction"
-          >
-            {{
-              confirmBulk === 'activate'
-                ? 'Aktivieren bestätigen'
-                : confirmBulk === 'acknowledge'
-                  ? 'Empfang bestätigen'
-                  : 'Beenden bestätigen'
-            }}
-          </Button>
+              ? 'Empfang gesammelt bestätigen'
+              : 'Ausgewählte Verträge beenden'
+        "
+        :description="
+          confirmBulk === 'activate'
+            ? `${eligibleActivate.length} aktivierbare Verträge.`
+            : confirmBulk === 'acknowledge'
+              ? `${eligibleAcknowledge.length} unbestätigte eigene Verträge.`
+              : `${eligibleDeactivate.length} aktive Verträge.`
+        "
+        @update:open="!$event && !busy && (confirmBulk = null)"
+      >
+        <p class="text-sm text-muted-foreground">
+          {{
+            confirmBulk === 'activate'
+              ? 'Nicht abgelaufene inaktive Verträge in der Auswahl werden aktiviert.'
+              : confirmBulk === 'acknowledge'
+                ? 'Der Empfang der ausgewählten eigenen Vertragsversionen wird bestätigt.'
+                : 'Die ausgewählten aktiven Verträge werden auf „Abgelaufen“ gesetzt.'
+          }}
+        </p>
+        <template #footer>
+          <div class="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = null"
+              >Abbrechen</Button
+            >
+            <Button
+              :variant="confirmBulk === 'deactivate' ? 'destructive' : 'default'"
+              shape="pill"
+              :disabled="busy"
+              @click="runBulkAction"
+            >
+              {{
+                confirmBulk === 'activate'
+                  ? 'Aktivieren bestätigen'
+                  : confirmBulk === 'acknowledge'
+                    ? 'Empfang bestätigen'
+                    : 'Beenden bestätigen'
+              }}
+            </Button>
+          </div>
+        </template>
+      </Dialog>
+      <PermanentDeletionDialog
+        v-if="ctx && activeDeleteTarget"
+        :key="activeDeleteTarget.id"
+        :open="true"
+        :ctx="ctx"
+        kind="contract"
+        :target-id="activeDeleteTarget.id"
+        :target-label="
+          deleteTotal > 1
+            ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.title}`
+            : activeDeleteTarget.title
+        "
+        :can-skip="deleteQueue.length > 1"
+        @update:open="onDeleteDialogOpen"
+        @deleted="onContractDeleted"
+        @skip="skipDeleteQueue"
+      />
+      <Dialog
+        v-if="previewOpen"
+        :open="previewOpen"
+        :title="previewContract?.title || 'Vertragsvorschau'"
+        description="Signierte PDF-Vorschau des Vertrags."
+        class="max-h-[92dvh] w-[min(60rem,calc(100%-2rem))]"
+        @update:open="closePreview"
+      >
+        <div class="grid gap-3">
+          <AsyncState v-if="previewBusy" state="loading" />
+          <Alert v-else-if="previewError" tone="destructive">{{ previewError }}</Alert>
+          <iframe
+            v-else-if="previewUrl"
+            :src="previewUrl"
+            :title="previewContract?.title || 'Vertragsvorschau'"
+            class="h-[min(70dvh,44rem)] w-full rounded-xl border border-hairline bg-card"
+          />
         </div>
-      </template>
-    </Dialog>
-    <PermanentDeletionDialog
-      v-if="ctx && activeDeleteTarget"
-      :key="activeDeleteTarget.id"
-      :open="true"
-      :ctx="ctx"
-      kind="contract"
-      :target-id="activeDeleteTarget.id"
-      :target-label="
-        deleteTotal > 1
-          ? `${deleteDone + 1} / ${deleteTotal}: ${activeDeleteTarget.title}`
-          : activeDeleteTarget.title
-      "
-      :can-skip="deleteQueue.length > 1"
-      @update:open="onDeleteDialogOpen"
-      @deleted="onContractDeleted"
-      @skip="skipDeleteQueue"
-    />
+        <template #footer>
+          <div class="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" shape="pill" @click="closePreview(false)">Schließen</Button>
+            <Button
+              v-if="previewContract"
+              variant="brand"
+              shape="pill"
+              :disabled="busy"
+              @click="download(previewContract)"
+            >
+              <Download class="size-4" aria-hidden="true" />
+              PDF herunterladen
+            </Button>
+          </div>
+        </template>
+      </Dialog>
+    </template>
   </div>
 </template>

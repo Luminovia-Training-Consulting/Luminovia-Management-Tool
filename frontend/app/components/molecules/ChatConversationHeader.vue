@@ -5,13 +5,16 @@ import {
   ArrowLeft,
   Bell,
   BellOff,
+  FolderArchive,
   Mail,
   MailOpen,
   Pin,
   PinOff,
   RefreshCw,
+  Search,
   Settings2,
 } from 'lucide-vue-next'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import type { ChatAction } from '~/lib/chat-actions'
 import { chatKinds, type ChatRoom } from '~/lib/chat-history'
@@ -24,6 +27,7 @@ defineProps<{
   busy: boolean
   pinsAvailable: boolean
   anchor?: string
+  searchOpen?: boolean
 }>()
 
 defineEmits<{
@@ -31,8 +35,16 @@ defineEmits<{
   settings: []
   refresh: []
   context: []
+  'toggle-search': []
+  'open-archive': []
   act: [action: ChatAction]
 }>()
+
+const kindBadge: Record<string, { label: string; variant: 'tone' | 'success' | 'warning' }> = {
+  general: { label: 'Teamraum', variant: 'warning' },
+  lecturer_course: { label: 'Intern · Dozierende', variant: 'tone' },
+  participant_course: { label: 'Kurs · Teilnehmende', variant: 'success' },
+}
 </script>
 
 <template>
@@ -43,13 +55,19 @@ defineEmits<{
       variant="ghost"
       size="icon-sm"
       shape="pill"
+      class="lg:hidden"
       aria-label="Zurück zur Chatliste"
       @click="$emit('close')"
     >
       <ArrowLeft aria-hidden="true" />
     </Button>
     <div class="min-w-36 flex-1 basis-0">
-      <h2 class="truncate font-display text-sm font-semibold sm:text-base">{{ room.title }}</h2>
+      <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+        <h2 class="truncate font-display text-sm font-semibold sm:text-base">{{ room.title }}</h2>
+        <Badge v-if="kindBadge[room.kind]" :variant="kindBadge[room.kind]!.variant" class="shrink-0">
+          {{ kindBadge[room.kind]!.label }}
+        </Badge>
+      </div>
       <p class="truncate text-xs text-muted-foreground">
         {{ chatKinds[room.kind] }}{{ connected ? '' : ' · Live-Verbindung ausstehend'
         }}{{ room.archived ? ' · Archiv' : '' }}
@@ -57,6 +75,27 @@ defineEmits<{
     </div>
 
     <div class="flex max-w-full flex-wrap items-center justify-end gap-0.5 sm:gap-1">
+      <Button
+        size="icon-sm"
+        shape="pill"
+        :variant="searchOpen ? 'tinted' : 'ghost'"
+        :aria-pressed="Boolean(searchOpen)"
+        aria-label="Im Verlauf suchen"
+        title="Im Verlauf suchen"
+        @click="$emit('toggle-search')"
+      >
+        <Search aria-hidden="true" />
+      </Button>
+      <Button
+        size="icon-sm"
+        shape="pill"
+        variant="ghost"
+        aria-label="Chat-Archive"
+        title="Chat-Archive"
+        @click="$emit('open-archive')"
+      >
+        <FolderArchive aria-hidden="true" />
+      </Button>
       <template v-if="anchor === undefined">
         <Button
           size="icon-sm"

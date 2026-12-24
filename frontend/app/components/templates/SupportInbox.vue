@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RefreshCw, SlidersHorizontal, UserCheck } from 'lucide-vue-next'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { useRoute, useRouter } from '#app'
 import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
@@ -6,37 +7,44 @@ import { adminFailure } from '~/lib/admin'
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
+import { invalidateDomainCache, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
 import { scopedRpc } from '~/lib/scoped-rpc'
 import {
+  availableStatusTargets,
   categories,
+  needsAdminOverride,
   priorities,
   states,
-  transitions,
+  supportFailure,
+  supportReasonPresets,
   inbox,
   type Desk,
   type Cursor,
   type Inbox,
 } from '~/lib/support'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
+import Popover from '~/components/ui/Popover.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
-import Card from '~/components/ui/Card.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Tabs from '~/components/ui/Tabs.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import ActiveFilterChips, { type ActiveFilterChip } from '~/components/molecules/ActiveFilterChips.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-const props = defineProps<{ ctx: Desk; base: string }>()
+
+type InboxItem = Inbox['items'][number]
+const props = defineProps<{
+  ctx: Desk
+  base: string
+  initialInbox?: Inbox
+  initialQueryKey?: string
+}>()
 const route = useRoute()
 const router = useRouter()
-const queues = [
-  { value: 'active', label: 'Aktiv' },
-  { value: 'waiting_for_user', label: 'Rückmeldung ausstehend' },
-  { value: 'finished', label: 'Abgeschlossen' },
-  { value: 'all', label: 'Alle Tickets' },
-] as const
+const INBOX_TTL_MS = 15_000
 const priorityRank: Record<keyof typeof priorities, number> = {
   urgent: 4,
   high: 3,
@@ -60,11 +68,16 @@ const categoryFilter = ref('')
 const priorityFilter = ref('')
 const assigneeFilter = ref('')
 const sortBy = ref<'updated' | 'priority' | 'title'>('updated')
+const filterOpen = ref(false)
 const stack = shallowRef<NonNullable<Cursor>[]>([])
 const data = shallowRef<Inbox>()
 const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
 const error = ref<'unavailable' | 'denied'>()
 const busy = ref(false)
+const triageBusyId = ref('')
+const triageTarget = shallowRef<InboxItem>()
+const triageStatus = ref<keyof typeof states>('in_progress')
+const triageReason = ref('')
 const bulkBusy = ref(false)
 const bulkMessage = ref('')
 const bulkError = ref('')
@@ -84,9 +97,151 @@ onScopeDispose(() => {
   activeRequest?.abort()
   scopeCtrl.abort()
 })
+
+const scopeName = computed(() => (props.ctx.staff ? 'staff' : 'own'))
 const canBulkManage = computed(
   () => props.ctx.staff && props.ctx.permissions.includes('support.manage') && props.ctx.context.can_manage,
 )
+const selfStaffEntry = computed(() => props.ctx.context.staff.find((m) => m.id === props.ctx.session.user.id))
+const canAssignSelf = computed(() => canBulkManage.value && Boolean(selfStaffEntry.value))
+function isAssignedToMe(item: InboxItem): boolean {
+  return Boolean(selfStaffEntry.value && item.assigned_name === selfStaffEntry.value.name)
+}
+
+function inboxLogicalKey(search: string, status: string, cursors: readonly NonNullable<Cursor>[]) {
+  const before = cursors.at(-1)
+  const cursorPart = before ? `${before.at}:${before.id}` : ''
+  return `support:inbox:${scopeName.value}:${search.trim()}:${status}:${cursorPart}`
+}
+
+const currentLogicalKey = computed(() =>
+  inboxLogicalKey(applied.value.search, applied.value.status, stack.value),
+)
+
+const reportTotals = computed(() => {
+  let outstanding = 0
+  let total = 0
+  for (const row of props.ctx.context.report) {
+    outstanding += row.outstanding
+    total += row.total
+  }
+  return { outstanding, total, finished: Math.max(0, total - outstanding) }
+})
+
+const staffSummaryPills = computed(() => {
+  const hasReport = props.ctx.context.report.length > 0
+  const items = data.value?.items ?? []
+  const waitingCount = items.filter((item) => item.status === 'waiting_for_user').length
+  return [
+    {
+      value: 'active',
+      label: 'Aktiv',
+      count: hasReport ? reportTotals.value.outstanding : undefined,
+    },
+    {
+      value: 'waiting_for_user',
+      label: 'Rückmeldung',
+      count: waitingCount || undefined,
+    },
+    {
+      value: 'finished',
+      label: 'Abgeschlossen',
+      count: hasReport ? reportTotals.value.finished : undefined,
+    },
+    {
+      value: '',
+      label: 'Alle',
+      count: hasReport ? reportTotals.value.total : undefined,
+    },
+  ] as const
+})
+
+const ownSummaryPills = computed(() => {
+  const items = data.value?.items ?? []
+  return [
+    { value: '', label: 'Alle', count: items.length || undefined },
+    {
+      value: 'open',
+      label: states.open,
+      count: items.filter((i) => i.status === 'open').length || undefined,
+    },
+    {
+      value: 'in_progress',
+      label: states.in_progress,
+      count: items.filter((i) => i.status === 'in_progress').length || undefined,
+    },
+    {
+      value: 'waiting_for_user',
+      label: 'Rückmeldung',
+      count: items.filter((i) => i.status === 'waiting_for_user').length || undefined,
+    },
+    {
+      value: 'resolved',
+      label: states.resolved,
+      count: items.filter((i) => i.status === 'resolved').length || undefined,
+    },
+  ] as const
+})
+
+const summaryPills = computed(() => (props.ctx.staff ? staffSummaryPills.value : ownSummaryPills.value))
+
+const popoverFilterCount = computed(() => {
+  let count = 0
+  if (draft.value.status && !(props.ctx.staff && draft.value.status === 'active')) count++
+  if (categoryFilter.value) count++
+  if (priorityFilter.value) count++
+  if (assigneeFilter.value) count++
+  if (sortBy.value !== 'updated') count++
+  return count
+})
+
+const activeFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = []
+  if (applied.value.search) {
+    chips.push({ key: 'search', label: `Suche: ${applied.value.search}` })
+  }
+  if (applied.value.status) {
+    chips.push({ key: 'status', label: `Status: ${choices[applied.value.status] ?? applied.value.status}` })
+  }
+  if (categoryFilter.value) {
+    chips.push({
+      key: 'category',
+      label: `Kategorie: ${categories[categoryFilter.value as keyof typeof categories] ?? categoryFilter.value}`,
+    })
+  }
+  if (priorityFilter.value) {
+    chips.push({
+      key: 'priority',
+      label: `Priorität: ${priorities[priorityFilter.value as keyof typeof priorities] ?? priorityFilter.value}`,
+    })
+  }
+  if (assigneeFilter.value) {
+    chips.push({
+      key: 'assignee',
+      label:
+        assigneeFilter.value === '__unassigned__'
+          ? 'Zuweisung: Nicht zugewiesen'
+          : `Zuweisung: ${assigneeFilter.value}`,
+    })
+  }
+  if (sortBy.value !== 'updated') {
+    chips.push({
+      key: 'sort',
+      label: sortBy.value === 'priority' ? 'Sortierung: Priorität' : 'Sortierung: Titel',
+    })
+  }
+  return chips
+})
+
+function removeChip(key: string) {
+  if (key === 'search') draft.value.search = ''
+  else if (key === 'status') draft.value.status = ''
+  else if (key === 'category') categoryFilter.value = ''
+  else if (key === 'priority') priorityFilter.value = ''
+  else if (key === 'assignee') assigneeFilter.value = ''
+  else if (key === 'sort') sortBy.value = 'updated'
+}
+
 const assigneeOptions = computed(() => {
   const names = new Set<string>()
   for (const item of data.value?.items ?? []) {
@@ -94,6 +249,7 @@ const assigneeOptions = computed(() => {
   }
   return [...names].sort((a, b) => a.localeCompare(b, 'de'))
 })
+
 const visibleItems = computed(() => {
   const items = data.value?.items ?? []
   const filteredRows = items.filter((item) => {
@@ -123,21 +279,52 @@ const visibleItems = computed(() => {
   }
   return sorted
 })
+
 const selectedRows = computed(() => visibleItems.value.filter((item) => selectedIds.value.has(item.id)))
 const allSelected = computed(
   () => !!visibleItems.value.length && visibleItems.value.every((item) => selectedIds.value.has(item.id)),
 )
 const eligibleStatusRows = computed(() =>
-  selectedRows.value.filter((item) => transitions[item.status].includes(bulkStatus.value)),
+  selectedRows.value.filter((item) =>
+    availableStatusTargets(props.ctx, item).some((target) => target.status === bulkStatus.value),
+  ),
 )
+const bulkStatusChoices = computed(() => {
+  const targets: Array<{ status: keyof typeof states; overrideEligible: boolean }> = (
+    ['in_progress', 'waiting_for_user', 'resolved', 'closed'] as const
+  ).map((status) => ({
+    status,
+    overrideEligible:
+      Boolean(props.ctx.isAdmin) &&
+      selectedRows.value.some((item) => needsAdminOverride(item.status, status)),
+  }))
+  return targets
+})
 const eligibleReopenRows = computed(() =>
   selectedRows.value.filter((item) => item.status === 'resolved' || item.status === 'closed'),
 )
+const triageStatusOptions = computed(() =>
+  triageTarget.value ? availableStatusTargets(props.ctx, triageTarget.value) : [],
+)
+const triageSelectedIsOverride = computed(() =>
+  triageTarget.value ? needsAdminOverride(triageTarget.value.status, triageStatus.value) : false,
+)
+
 watch([categoryFilter, priorityFilter, assigneeFilter], () => {
   const valid = new Set(visibleItems.value.map((item) => item.id))
   const next = new Set([...selectedIds.value].filter((id) => valid.has(id)))
   if (next.size !== selectedIds.value.size) selectedIds.value = next
 })
+
+watch(
+  () => props.initialInbox,
+  (fresh) => {
+    if (fresh && props.initialQueryKey && props.initialQueryKey === currentLogicalKey.value) {
+      data.value = fresh
+    }
+  },
+)
+
 function clearSelection() {
   selectedIds.value = new Set()
 }
@@ -201,6 +388,80 @@ function exportJson() {
     'support-tickets.json',
   )
 }
+
+async function runQuickTriage(
+  item: InboxItem,
+  action: 'assign' | 'priority' | 'status',
+  payload: Record<string, string>,
+  override = false,
+) {
+  if (!canBulkManage.value || triageBusyId.value || bulkBusy.value) return false
+  const signal = AbortSignal.any([scopeCtrl.signal, props.ctx.signal])
+  const signature = JSON.stringify(
+    override ? [item.id, item.version, action, payload, true] : [item.id, item.version, action, payload],
+  )
+  const reqId = requestKeys.get(signature) ?? crypto.randomUUID()
+  requestKeys.set(signature, reqId)
+  triageBusyId.value = item.id
+  bulkError.value = ''
+  bulkMessage.value = ''
+  try {
+    const result = await scopedRpc({ ...props.ctx, signal }, 'update_support_ticket', {
+      p_ticket_id: item.id,
+      p_expected_version: item.version,
+      p_request_id: reqId,
+      p_action: action,
+      p_payload: payload,
+      ...(override ? { p_admin_override: true } : {}),
+    })
+    if (signal.aborted) return false
+    if (result !== item.id) throw new Error('changed')
+    invalidateDomainCache('support:')
+    bulkMessage.value =
+      action === 'assign'
+        ? `„${item.title}“ wurde dir zugewiesen.`
+        : action === 'priority'
+          ? `Priorität für „${item.title}“ aktualisiert.`
+          : `Status für „${item.title}“ aktualisiert.`
+    await load(stack.value, true)
+    return true
+  } catch (cause) {
+    if (!signal.aborted) bulkError.value = supportFailure(cause)
+    return false
+  } finally {
+    if (!signal.aborted) triageBusyId.value = ''
+  }
+}
+
+function assignToMe(item: InboxItem) {
+  if (!canAssignSelf.value) return
+  void runQuickTriage(item, 'assign', { user_id: props.ctx.session.user.id })
+}
+
+function changeRowPriority(item: InboxItem, value: string | undefined) {
+  if (!value || value === item.priority) return
+  if (!(value in priorities)) return
+  void runQuickTriage(item, 'priority', { priority: value })
+}
+
+function openTriageStatus(item: InboxItem) {
+  const options = availableStatusTargets(props.ctx, item)
+  if (!options.length) return
+  triageTarget.value = item
+  triageStatus.value = options[0]!.status
+  triageReason.value = ''
+}
+
+async function confirmTriageStatus() {
+  const row = triageTarget.value
+  const reason = triageReason.value.trim()
+  if (!row || !reason) return
+  const override = needsAdminOverride(row.status, triageStatus.value)
+  if (override && !props.ctx.isAdmin) return
+  triageTarget.value = undefined
+  await runQuickTriage(row, 'status', { status: triageStatus.value, reason }, override)
+}
+
 function openBulk(mode: 'status' | 'priority' | 'assign' | 'reopen' | 'delete') {
   bulkError.value = ''
   bulkMessage.value = ''
@@ -246,7 +507,14 @@ async function confirmBulk() {
               : mode === 'status'
                 ? { status: bulkStatus.value, reason }
                 : { reason }
-      const signature = JSON.stringify([row.id, row.version, mode, payload])
+      const useOverride = mode === 'status' && needsAdminOverride(row.status, bulkStatus.value)
+      if (useOverride && !props.ctx.isAdmin) {
+        failed++
+        continue
+      }
+      const signature = JSON.stringify(
+        useOverride ? [row.id, row.version, mode, payload, true] : [row.id, row.version, mode, payload],
+      )
       const reqId = requestKeys.get(signature) ?? crypto.randomUUID()
       requestKeys.set(signature, reqId)
       try {
@@ -256,6 +524,7 @@ async function confirmBulk() {
           p_request_id: reqId,
           p_action: mode,
           p_payload: payload,
+          ...(useOverride ? { p_admin_override: true } : {}),
         })
         if (result === row.id) done++
         else failed++
@@ -264,8 +533,9 @@ async function confirmBulk() {
       }
     }
     if (signal.aborted) return
+    invalidateDomainCache('support:')
     clearSelection()
-    await load(resetToFirstPage ? [] : stack.value)
+    await load(resetToFirstPage ? [] : stack.value, true)
     if (done) {
       const suffix = skipped ? ` (${skipped} übersprungen)` : ''
       bulkMessage.value =
@@ -282,17 +552,39 @@ async function confirmBulk() {
     if (!signal.aborted) bulkBusy.value = false
   }
 }
-async function load(cursors = stack.value) {
+
+async function load(cursors = stack.value, force = false) {
   activeRequest?.abort()
   const requestCtrl = new AbortController()
   activeRequest = requestCtrl
   const id = ++run
-  busy.value = true
-  error.value = undefined
   const signal = AbortSignal.any([scopeCtrl.signal, props.ctx.signal, requestCtrl.signal])
+  const { search, status } = applied.value
+  const logicalKey = inboxLogicalKey(search, status, cursors)
+  const entryKey = scopedCacheKey(props.ctx.session.user.id, logicalKey)
+  error.value = undefined
+  if (!force) {
+    const cached = peekCached<Inbox>(entryKey)
+    if (cached) {
+      data.value = cached
+      stack.value = cursors
+    }
+  } else {
+    invalidateDomainCache('support:inbox:')
+  }
+  busy.value = true
   try {
-    const { search, status } = applied.value
-    const result = await inbox({ ...props.ctx, signal }, search, status, cursors.at(-1) ?? null)
+    const result = await swrRead(
+      entryKey,
+      INBOX_TTL_MS,
+      (sharedSignal) => inbox({ ...props.ctx, signal: sharedSignal }, search, status, cursors.at(-1) ?? null),
+      (fresh) => {
+        if (signal.aborted || id !== run) return
+        data.value = fresh
+        stack.value = cursors
+      },
+      signal,
+    )
     if (signal.aborted || id !== run) return
     data.value = result
     stack.value = cursors
@@ -301,15 +593,23 @@ async function load(cursors = stack.value) {
     if (remaining.size !== selectedIds.value.size) selectedIds.value = remaining
   } catch (cause) {
     if (!signal.aborted && id === run) {
-      data.value = undefined
-      clearSelection()
-      error.value = adminFailure(cause)
+      if (!data.value) {
+        clearSelection()
+        error.value = adminFailure(cause)
+      }
     }
   } finally {
     if (id === run) busy.value = false
   }
 }
-void load()
+
+const initialKey = inboxLogicalKey(applied.value.search, applied.value.status, [])
+if (props.initialInbox && props.initialQueryKey === initialKey) {
+  data.value = props.initialInbox
+} else {
+  void load()
+}
+
 function apply() {
   clearTimeout(timer)
   const search = draft.value.search.trim()
@@ -323,7 +623,6 @@ function apply() {
   })
   void load([])
 }
-// Filters apply instantly: status changes at once, typing settles after a short pause.
 watch(
   () => draft.value.status,
   () => apply(),
@@ -339,23 +638,11 @@ function reset() {
   categoryFilter.value = ''
   priorityFilter.value = ''
   assigneeFilter.value = ''
+  sortBy.value = 'updated'
   draft.value = { search: '', status: '' }
 }
-const queue = computed({
-  get: () => {
-    const status = draft.value.status
-    if (!status) return 'all'
-    if (status === 'open' || status === 'in_progress' || status === 'active') return 'active'
-    if (status === 'waiting_for_user') return 'waiting_for_user'
-    if (status === 'resolved' || status === 'closed' || status === 'finished') return 'finished'
-    return 'all'
-  },
-  set: (value: string | undefined) => {
-    draft.value.status = !value || value === 'all' ? '' : value
-  },
-})
 const hasClientFilters = computed(() =>
-  Boolean(categoryFilter.value || priorityFilter.value || assigneeFilter.value),
+  Boolean(categoryFilter.value || priorityFilter.value || assigneeFilter.value || sortBy.value !== 'updated'),
 )
 const filtered = computed(
   () => Boolean(applied.value.search) || Boolean(applied.value.status) || hasClientFilters.value,
@@ -383,10 +670,10 @@ function statusVariant(state: keyof typeof states) {
 <template>
   <Disclosure
     v-if="ctx.staff && ctx.context.report.length"
-    trigger-class="font-medium"
+    trigger-class="py-2.5 text-sm font-medium"
     label="Auswertung nach Kategorie"
   >
-    <ul class="grid gap-1 py-2 text-sm">
+    <ul class="grid gap-1 py-1 text-sm">
       <li v-for="row in ctx.context.report" :key="row.category">
         {{ categories[row.category] }} · {{ row.outstanding }} von {{ row.total }} offen
         <span v-if="row.resolution_hours !== null"
@@ -395,113 +682,189 @@ function statusVariant(state: keyof typeof states) {
       </li>
     </ul>
   </Disclosure>
-  <Card accent="pink" class="rounded-2xl p-4">
-    <form class="grid min-w-0 gap-3" role="search" aria-label="Tickets filtern" @submit.prevent="apply">
-      <Tabs
-        v-if="ctx.staff"
-        v-model="queue"
-        label="Ticket-Warteschlange"
-        :items="queues"
-        list-class="w-full sm:w-auto"
+  <Card accent="pink" class="grid gap-2.5 rounded-2xl p-3 sm:p-4">
+    <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Statusübersicht">
+      <Button
+        v-for="pill in summaryPills"
+        :key="pill.value || 'all'"
+        type="button"
+        size="sm"
+        shape="pill"
+        :variant="draft.status === pill.value ? 'default' : 'outline'"
+        :aria-pressed="draft.status === pill.value"
+        class="h-7 px-2.5 text-xs tabular-nums"
+        @click="draft.status = pill.value"
+      >
+        {{ pill.label }}<template v-if="pill.count !== undefined">: {{ pill.count }}</template>
+      </Button>
+    </div>
+    <form
+      class="flex flex-wrap items-center gap-2"
+      role="search"
+      aria-label="Tickets filtern"
+      @submit.prevent="apply"
+    >
+      <SearchField
+        v-model="draft.search"
+        class="min-w-44 flex-1"
+        label="Tickets suchen"
+        maxlength="200"
+        placeholder="Tickets suchen"
       />
-      <div class="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        <SearchField
-          v-model="draft.search"
-          label="Tickets suchen"
-          maxlength="200"
-          placeholder="Tickets suchen"
-        />
-        <Select v-model="draft.status" :class="ctx.staff ? 'hidden sm:block' : undefined" aria-label="Status"
-          ><option value="">Alle Status</option>
-          <option v-for="(label, key) in choices" :key="key" :value="key">{{ label }}</option></Select
-        >
-        <Select v-model="categoryFilter" aria-label="Kategorie filtern">
-          <option value="">Alle Kategorien</option>
-          <option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option>
-        </Select>
-        <Select v-model="priorityFilter" aria-label="Priorität filtern">
-          <option value="">Alle Prioritäten</option>
-          <option v-for="(label, key) in priorities" :key="key" :value="key">{{ label }}</option>
-        </Select>
-        <Select v-if="ctx.staff" v-model="assigneeFilter" aria-label="Zuweisung filtern">
-          <option value="">Alle Zuständigen</option>
-          <option value="__unassigned__">Nicht zugewiesen</option>
-          <option v-for="name in assigneeOptions" :key="name" :value="name">{{ name }}</option>
-        </Select>
-        <Select v-model="sortBy" aria-label="Sortierung">
-          <option value="updated">Zuletzt aktualisiert</option>
-          <option value="priority">Priorität (höchste zuerst)</option>
-          <option value="title">Titel (A–Z)</option>
-        </Select>
-        <Button
-          v-if="filtered"
-          type="button"
-          variant="ghost"
-          shape="pill"
-          class="justify-self-start"
-          :disabled="busy || bulkBusy"
-          @click="reset"
-        >
-          Filter zurücksetzen
-        </Button>
-      </div>
+      <Popover v-model:open="filterOpen" align="end" class="w-80">
+        <template #trigger>
+          <Button
+            type="button"
+            :variant="popoverFilterCount > 0 ? 'tinted' : 'outline'"
+            size="sm"
+            shape="pill"
+            class="shrink-0 gap-1.5"
+            :aria-expanded="filterOpen"
+          >
+            <SlidersHorizontal class="size-4" aria-hidden="true" />
+            Filter
+            <Badge
+              v-if="popoverFilterCount > 0"
+              variant="info"
+              class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
+            >
+              {{ popoverFilterCount }}
+            </Badge>
+          </Button>
+        </template>
+        <div class="grid gap-3">
+          <div class="flex items-center justify-between">
+            <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
+            <Button
+              v-if="filtered"
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-auto px-2 py-1 text-xs"
+              @click="reset"
+            >
+              Zurücksetzen
+            </Button>
+          </div>
+          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            Status
+            <Select v-model="draft.status" aria-label="Status">
+              <option value="">Alle Status</option>
+              <option v-for="(label, key) in choices" :key="key" :value="key">{{ label }}</option>
+            </Select>
+          </label>
+          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            Kategorie
+            <Select v-model="categoryFilter" aria-label="Kategorie filtern">
+              <option value="">Alle Kategorien</option>
+              <option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option>
+            </Select>
+          </label>
+          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            Priorität
+            <Select v-model="priorityFilter" aria-label="Priorität filtern">
+              <option value="">Alle Prioritäten</option>
+              <option v-for="(label, key) in priorities" :key="key" :value="key">{{ label }}</option>
+            </Select>
+          </label>
+          <label v-if="ctx.staff" class="grid gap-1 text-xs font-medium text-muted-foreground">
+            Zuständige Person
+            <Select v-model="assigneeFilter" aria-label="Zuweisung filtern">
+              <option value="">Alle Zuständigen</option>
+              <option value="__unassigned__">Nicht zugewiesen</option>
+              <option v-for="name in assigneeOptions" :key="name" :value="name">{{ name }}</option>
+            </Select>
+          </label>
+          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            Sortierung
+            <Select v-model="sortBy" aria-label="Sortierung">
+              <option value="updated">Zuletzt aktualisiert</option>
+              <option value="priority">Priorität (höchste zuerst)</option>
+              <option value="title">Titel (A–Z)</option>
+            </Select>
+          </label>
+        </div>
+      </Popover>
+      <Button
+        v-if="visibleItems.length"
+        type="button"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="bulkBusy"
+        @click="exportCsv"
+      >
+        {{ selectedIds.size ? `CSV (${selectedIds.size})` : 'CSV' }}
+      </Button>
+      <Button
+        v-if="visibleItems.length"
+        type="button"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="bulkBusy"
+        @click="exportJson"
+      >
+        {{ selectedIds.size ? `JSON (${selectedIds.size})` : 'JSON' }}
+      </Button>
+      <Button
+        type="button"
+        variant="tinted"
+        size="icon-sm"
+        shape="pill"
+        aria-label="Tickets aktualisieren"
+        :disabled="busy || bulkBusy"
+        @click="load(stack, true)"
+      >
+        <RefreshCw aria-hidden="true" />
+      </Button>
     </form>
-    <div v-if="visibleItems.length" class="mt-3 flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="exportCsv">{{
-        selectedIds.size ? `Auswahl als CSV (${selectedIds.size})` : 'CSV-Export'
-      }}</Button>
-      <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="exportJson">{{
-        selectedIds.size ? `Auswahl als JSON (${selectedIds.size})` : 'JSON-Export'
-      }}</Button>
-      <template v-if="canBulkManage">
+    <ActiveFilterChips :chips="activeFilterChips" @remove="removeChip" @reset="reset" />
+    <div v-if="canBulkManage && visibleItems.length" class="flex flex-wrap items-center gap-2 pt-0.5">
+      <Button
+        v-if="!allSelected"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="bulkBusy"
+        @click="selectAll"
+        >Alle auswählen</Button
+      >
+      <template v-if="selectedIds.size">
+        <span class="text-xs font-medium text-muted-foreground tabular-nums"
+          >{{ selectedIds.size }} ausgewählt</span
+        >
+        <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('status')"
+          >Status ändern</Button
+        >
+        <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('priority')"
+          >Priorität ändern</Button
+        >
+        <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('assign')"
+          >Zuweisen</Button
+        >
         <Button
-          v-if="!allSelected"
+          v-if="eligibleReopenRows.length"
           variant="outline"
           size="sm"
           shape="pill"
           :disabled="bulkBusy"
-          @click="selectAll"
-          >Alle auswählen</Button
+          @click="openBulk('reopen')"
+          >Erneut öffnen</Button
         >
-        <template v-if="selectedIds.size">
-          <span class="text-sm text-muted-foreground tabular-nums">{{ selectedIds.size }} ausgewählt</span>
-          <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('status')"
-            >Status ändern</Button
-          >
-          <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('priority')"
-            >Priorität ändern</Button
-          >
-          <Button variant="outline" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('assign')"
-            >Zuweisen</Button
-          >
-          <Button
-            v-if="eligibleReopenRows.length"
-            variant="outline"
-            size="sm"
-            shape="pill"
-            :disabled="bulkBusy"
-            @click="openBulk('reopen')"
-            >Erneut öffnen</Button
-          >
-          <Button
-            variant="destructive"
-            size="sm"
-            shape="pill"
-            :disabled="bulkBusy"
-            @click="openBulk('delete')"
-            >Löschen</Button
-          >
-          <Button variant="ghost" size="sm" shape="pill" :disabled="bulkBusy" @click="clearSelection"
-            >Auswahl leeren</Button
-          >
-        </template>
+        <Button variant="destructive" size="sm" shape="pill" :disabled="bulkBusy" @click="openBulk('delete')"
+          >Löschen</Button
+        >
+        <Button variant="ghost" size="sm" shape="pill" :disabled="bulkBusy" @click="clearSelection"
+          >Auswahl leeren</Button
+        >
       </template>
     </div>
   </Card>
   <Alert v-if="bulkMessage" tone="success">{{ bulkMessage }}</Alert>
   <Alert v-if="bulkError" tone="destructive">{{ bulkError }}</Alert>
-  <AsyncState v-if="error" :state="error" @retry="load()" />
-  <AsyncState v-else-if="!data" state="loading" />
+  <AsyncState v-if="error" :state="error" @retry="load(stack, true)" />
+  <AsyncState v-else-if="!data" state="loading" variant="rows" :count="5" />
   <div v-else-if="!visibleItems.length" class="grid justify-items-center gap-2">
     <AsyncState state="empty" :message="empty" />
     <Button v-if="filtered" variant="outline" shape="pill" @click="reset">Filter zurücksetzen</Button>
@@ -513,7 +876,11 @@ function statusVariant(state: keyof typeof states) {
     :class="{ 'opacity-60': busy || bulkBusy }"
     :aria-busy="busy || bulkBusy"
     ><ul class="divide-y divide-hairline/80">
-      <li v-for="item in visibleItems" :key="item.id" class="list-row-virtual flex items-center">
+      <li
+        v-for="item in visibleItems"
+        :key="item.id"
+        class="list-row-virtual flex flex-wrap items-center gap-2 pe-3"
+      >
         <Checkbox
           v-if="canBulkManage"
           :model-value="selectedIds.has(item.id)"
@@ -525,7 +892,7 @@ function statusVariant(state: keyof typeof states) {
         <Button
           as-child
           variant="ghost"
-          class="h-auto min-w-0 flex-1 justify-start rounded-none p-4 text-left whitespace-normal"
+          class="h-auto min-w-52 flex-1 justify-start rounded-none p-4 text-left whitespace-normal"
         >
           <NuxtLink
             :to="{
@@ -539,12 +906,51 @@ function statusVariant(state: keyof typeof states) {
                 >{{ item.requester_name }} · {{ categories[item.category] }} ·
                 {{ priorities[item.priority] }} · {{ formatDateTimeDe(item.updated_at) }}</span
               >
-              <span v-if="ctx.staff && item.assigned_name" class="text-sm">{{
+              <span v-if="ctx.staff && item.assigned_name" class="text-xs text-muted-foreground">{{
                 item.assigned_name
               }}</span> </span
             ><Badge :variant="statusVariant(item.status)">{{ states[item.status] }}</Badge>
           </NuxtLink></Button
         >
+        <div
+          v-if="canBulkManage"
+          class="flex flex-wrap items-center gap-1.5 ps-4 pb-3 sm:ps-0 sm:pb-0"
+          role="group"
+          :aria-label="'Schnellbearbeitung: ' + item.title"
+        >
+          <Button
+            v-if="canAssignSelf && !isAssignedToMe(item)"
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="bulkBusy || Boolean(triageBusyId)"
+            @click="assignToMe(item)"
+          >
+            <UserCheck class="size-3.5" aria-hidden="true" />
+            Mir zuweisen
+          </Button>
+          <Select
+            :model-value="item.priority"
+            :disabled="bulkBusy || Boolean(triageBusyId)"
+            :aria-label="'Priorität ändern: ' + item.title"
+            class="h-8 w-28 text-xs"
+            @update:model-value="changeRowPriority(item, $event)"
+          >
+            <option v-for="(label, key) in priorities" :key="key" :value="key">{{ label }}</option>
+          </Select>
+          <Button
+            v-if="availableStatusTargets(ctx, item).length"
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="bulkBusy || Boolean(triageBusyId)"
+            @click="openTriageStatus(item)"
+          >
+            Status
+          </Button>
+        </div>
       </li>
     </ul></Card
   >
@@ -556,7 +962,9 @@ function statusVariant(state: keyof typeof states) {
       @click="load(stack.slice(0, -1))"
       >Zurück</Button
     >
-    <Button variant="tinted" shape="pill" :disabled="busy || bulkBusy" @click="load()">Aktualisieren</Button>
+    <Button variant="tinted" shape="pill" :disabled="busy || bulkBusy" @click="load(stack, true)"
+      >Aktualisieren</Button
+    >
     <Button
       variant="outline"
       shape="pill"
@@ -565,6 +973,60 @@ function statusVariant(state: keyof typeof states) {
       >Weiter</Button
     >
   </div>
+  <Dialog
+    :open="Boolean(triageTarget)"
+    :title="triageTarget ? 'Status ändern: ' + triageTarget.title : 'Status ändern'"
+    :description="
+      triageTarget
+        ? `Aktueller Status: ${states[triageTarget.status]} · Version ${triageTarget.version}`
+        : undefined
+    "
+    @update:open="(value: boolean) => !value && (triageTarget = undefined)"
+  >
+    <div v-if="triageTarget" class="grid gap-3 text-sm">
+      <label class="grid gap-1 font-medium">
+        Zielstatus
+        <Select v-model="triageStatus" :disabled="Boolean(triageBusyId)">
+          <option v-for="option in triageStatusOptions" :key="option.status" :value="option.status">
+            {{ states[option.status] }}{{ option.override ? ' (Admin-Überschreibung)' : '' }}
+          </option>
+        </Select>
+      </label>
+      <Alert v-if="triageSelectedIsOverride" tone="warning">
+        Dieser Statuswechsel nutzt die Admin-Überschreibung und überspringt Zwischenschritte.
+      </Alert>
+      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Begründungsvorlagen">
+        <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
+        <Button
+          v-for="preset in supportReasonPresets"
+          :key="preset"
+          type="button"
+          size="sm"
+          shape="pill"
+          variant="outline"
+          class="h-auto px-2.5 py-1 text-xs"
+          :disabled="Boolean(triageBusyId)"
+          @click="triageReason = preset"
+        >
+          {{ preset }}
+        </Button>
+      </div>
+      <label class="grid gap-1 font-medium">
+        Begründung
+        <Textarea v-model="triageReason" maxlength="2000" :disabled="Boolean(triageBusyId)" />
+      </label>
+    </div>
+    <template #footer>
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" :disabled="Boolean(triageBusyId)" @click="triageTarget = undefined">
+          Abbrechen
+        </Button>
+        <Button :disabled="Boolean(triageBusyId) || !triageReason.trim()" @click="confirmTriageStatus">
+          Status speichern
+        </Button>
+      </div>
+    </template>
+  </Dialog>
   <Dialog
     :open="!!bulkMode"
     :title="
@@ -605,6 +1067,22 @@ function statusVariant(state: keyof typeof states) {
         {{ eligibleReopenRows.length }} von {{ selectedRows.length }} Ticket(s) sind gelöst oder geschlossen
         und können erneut geöffnet werden.
       </p>
+      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Begründungsvorlagen">
+        <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
+        <Button
+          v-for="preset in supportReasonPresets"
+          :key="preset"
+          type="button"
+          size="sm"
+          shape="pill"
+          variant="outline"
+          class="h-auto px-2.5 py-1 text-xs"
+          :disabled="bulkBusy"
+          @click="bulkReason = preset"
+        >
+          {{ preset }}
+        </Button>
+      </div>
       <label class="grid gap-1">
         Begründung
         <Textarea v-model="bulkReason" maxlength="2000" :disabled="bulkBusy" />
@@ -614,12 +1092,8 @@ function statusVariant(state: keyof typeof states) {
       <label class="grid gap-1">
         Zielstatus
         <Select v-model="bulkStatus" :disabled="bulkBusy">
-          <option
-            v-for="key in ['in_progress', 'waiting_for_user', 'resolved', 'closed'] as const"
-            :key="key"
-            :value="key"
-          >
-            {{ states[key] }}
+          <option v-for="option in bulkStatusChoices" :key="option.status" :value="option.status">
+            {{ states[option.status] }}{{ option.overrideEligible ? ' (inkl. Admin-Überschreibung)' : '' }}
           </option>
         </Select>
       </label>
@@ -627,6 +1101,22 @@ function statusVariant(state: keyof typeof states) {
         {{ eligibleStatusRows.length }} von {{ selectedRows.length }} Ticket(s) erlauben diesen
         Statusübergang.
       </p>
+      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Begründungsvorlagen">
+        <span class="text-xs font-medium text-muted-foreground">Vorlagen:</span>
+        <Button
+          v-for="preset in supportReasonPresets"
+          :key="preset"
+          type="button"
+          size="sm"
+          shape="pill"
+          variant="outline"
+          class="h-auto px-2.5 py-1 text-xs"
+          :disabled="bulkBusy"
+          @click="bulkReason = preset"
+        >
+          {{ preset }}
+        </Button>
+      </div>
       <label class="grid gap-1">
         Begründung
         <Textarea v-model="bulkReason" maxlength="2000" :disabled="bulkBusy" />

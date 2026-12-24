@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, toRef } from 'vue'
 import { useRuntimeConfig } from '#app'
+import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { usePortal } from '~/composables/usePortal'
 import { useScopedRead } from '~/composables/useScopedRead'
@@ -24,6 +25,7 @@ const {
   state,
   reload,
 } = useScopedRead(request, () => 'day', readTeachingDay, 60000, { cacheKey: 'dashboard:teaching-day' })
+const { capabilities } = useInstallation()
 const client = usePortal()
 const { session } = usePortalAuth()
 const config = useRuntimeConfig().public
@@ -107,6 +109,7 @@ async function download(lesson: Lesson, kind: 'document' | 'resource', id: strin
   <TeachingSchedule
     v-if="day"
     :day="day"
+    :lms="Boolean(capabilities?.lms)"
     :disabled="saving || !!problem"
     :downloading="getting"
     @change="update"

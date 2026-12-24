@@ -218,7 +218,7 @@ pub use forum::{
     metadata_activity_hooks, moderation_signature,
 };
 pub(crate) mod grading;
-mod handover;
+pub(crate) mod handover;
 pub(crate) mod import_orders;
 pub use import_orders::import_offer_statement;
 pub use learning_files::{material_restore_statement, material_statements};
@@ -548,7 +548,7 @@ mod role_authority {
     }
 }
 pub(crate) mod search;
-mod staff_accounts;
+pub(crate) mod staff_accounts;
 pub use staff_accounts::account_membership_hooks;
 pub(crate) mod staff_api;
 pub use staff_api::clock_hooks;
@@ -842,8 +842,18 @@ impl InvoiceRepository {
         if !(1..=20).contains(&connections) {
             return Err(ReadError::Invalid);
         }
+        let min_connections = if cfg!(test) {
+            0
+        } else if connections >= 4 {
+            2
+        } else if connections >= 2 {
+            1
+        } else {
+            0
+        };
         let pool = PgPoolOptions::new()
             .max_connections(connections)
+            .min_connections(min_connections)
             .acquire_timeout(Duration::from_secs(10))
             .idle_timeout(Some(Duration::from_secs(300)))
             .max_lifetime(Some(Duration::from_secs(1800)))

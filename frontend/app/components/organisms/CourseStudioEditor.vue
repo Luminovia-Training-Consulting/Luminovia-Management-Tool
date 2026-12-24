@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import {
   actions,
   mayEdit,
@@ -22,10 +22,26 @@ import Textarea from '~/components/ui/Textarea.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 const props = defineProps<{ room: CourseWorkspace; data: Studio }>()
 const emit = defineEmits<{ change: [action: StudioChange] }>()
-const initial = props.data.draft_content ?? props.data.published_content
-const draft = ref<Curriculum>(structuredClone(initial))
+const initial = shallowRef<Curriculum>(props.data.draft_content ?? props.data.published_content)
+const draft = ref<Curriculum>(structuredClone(initial.value))
 const moduleIndex = ref('0')
 const lessonIndex = ref('0')
+const date = ref('')
+const selected = ref('')
+const pending = ref<StudioChange>()
+watch(
+  () => [props.room.id, props.data.draft_version, props.data.published_version] as const,
+  () => {
+    const nextInitial = props.data.draft_content ?? props.data.published_content
+    initial.value = nextInitial
+    draft.value = structuredClone(nextInitial)
+    moduleIndex.value = '0'
+    lessonIndex.value = '0'
+    date.value = ''
+    selected.value = ''
+    pending.value = undefined
+  },
+)
 const active = computed(() => draft.value.modules[Number(moduleIndex.value)])
 const lesson = computed(() => active.value?.lessons[Number(lessonIndex.value)])
 const duration = computed({
@@ -40,10 +56,9 @@ const text = computed({
     if (lesson.value) lesson.value.body = paragraphs(value)
   },
 })
-const dirty = computed(() => JSON.stringify(initial) !== JSON.stringify(draft.value))
+const dirty = computed(() => JSON.stringify(initial.value) !== JSON.stringify(draft.value))
 const valid = computed(() => curriculum.safeParse(draft.value).success)
 const allowed = (kind: StudioChange['kind']) => mayEdit(props.room, props.data, kind)
-const date = ref('')
 const scheduled = computed(() => {
   try {
     return !!scheduledInstant(date.value)
@@ -51,8 +66,6 @@ const scheduled = computed(() => {
     return false
   }
 })
-const selected = ref('')
-const pending = ref<StudioChange>()
 function selectModule(index: string) {
   moduleIndex.value = index
   lessonIndex.value = '0'

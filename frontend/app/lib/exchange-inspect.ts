@@ -1,8 +1,11 @@
 import {
+  CourseJsonArchiveError,
   getCourseJsonNormalizedHash,
   readCourseJsonBatch,
+  readCourseJsonFromRawEntries,
   setCourseJsonNormalizedHash,
   type CourseJsonBatchEntry,
+  type RawCourseJsonEntry,
 } from '../../shared/courses/course-json-batch'
 import {
   cacheVerifiedCourseJsonBytes,
@@ -24,6 +27,44 @@ export type WorkerReadCache = {
   verifiedMaterials: Record<string, Record<number, Uint8Array<ArrayBuffer>>>
 }
 export type WorkerReadPayload = { result: ReadResult; cache?: WorkerReadCache }
+export type RawArchiveWorkerMessage =
+  | { kind: 'raw'; entries: RawCourseJsonEntry[]; hasArchive: boolean }
+  | { kind: 'error'; code: string; filename?: string | null }
+
+function mapBatchEntries(entries: CourseJsonBatchEntry[]): ReadResult {
+  return {
+    entries: entries.map((row) =>
+      row.status === 'invalid'
+        ? {
+            key: row.key,
+            name: row.name,
+            status: 'invalid',
+            diagnostic: exchangeError(row.error, 'read'),
+          }
+        : row,
+    ),
+  }
+}
+
+/** Validate raw buffers extracted by the ZIP worker on the main thread. */
+export async function inspectRawArchiveMessage(
+  message: RawArchiveWorkerMessage,
+  signal?: AbortSignal,
+): Promise<ReadResult> {
+  try {
+    if (message.kind === 'error') {
+      if (message.code === 'course_json_archive_invalid') {
+        throw new CourseJsonArchiveError(message.filename ?? null)
+      }
+      throw new Error(message.code)
+    }
+    const entries = await readCourseJsonFromRawEntries(message.entries, message.hasArchive, signal)
+    return mapBatchEntries(entries)
+  } catch (e) {
+    signal?.throwIfAborted()
+    return { failure: exchangeError(e, 'read') }
+  }
+}
 
 /** Snapshot WeakMap digests and verified material bytes into transferable buffers before postMessage. */
 export function packWorkerReadPayload(result: ReadResult): {
@@ -76,19 +117,7 @@ export function hydrateWorkerReadPayload(payload: WorkerReadPayload): ReadResult
 
 export async function inspectPackages(files: File[], signal?: AbortSignal): Promise<ReadResult> {
   try {
-    const entries = await readCourseJsonBatch(files, signal)
-    return {
-      entries: entries.map((row) =>
-        row.status === 'invalid'
-          ? {
-              key: row.key,
-              name: row.name,
-              status: 'invalid',
-              diagnostic: exchangeError(row.error, 'read'),
-            }
-          : row,
-      ),
-    }
+    return mapBatchEntries(await readCourseJsonBatch(files, signal))
   } catch (e) {
     signal?.throwIfAborted()
     return { failure: exchangeError(e, 'read') }

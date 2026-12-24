@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
-import StatusNotice from '~/components/atoms/StatusNotice.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseLtiLaunchList from '~/components/organisms/CourseLtiLaunchList.vue'
 const CourseLtiToolSettings = defineAsyncComponent(
   () => import('~/components/organisms/CourseLtiToolSettings.vue'),
 )
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import { usePortal } from '~/composables/usePortal'
@@ -105,12 +105,12 @@ function resetTransient() {
 }
 
 watch(
-  [() => props.run, () => session.value?.access_token, () => session.value?.user.id, retry],
+  [() => props.run, () => session.value?.user.id, retry],
   (next, old, cleanup) => {
     const controller = new AbortController()
     activeController = controller
     cleanup(() => controller.abort())
-    const scopeChanged = !old || old[0] !== next[0] || old[1] !== next[1] || old[2] !== next[2]
+    const scopeChanged = !old || old[0] !== next[0] || old[1] !== next[1]
     const keepCurrent = !scopeChanged && toolList.value !== null
     if (scopeChanged) {
       resetTransient()
@@ -355,8 +355,8 @@ async function loadXapiStatements(payload: { from: string; until: string }) {
 <template>
   <section class="min-w-0 space-y-4" aria-label="Externe Lernwerkzeuge">
     <h2 class="text-lg font-semibold tracking-tight">Externe Lernwerkzeuge</h2>
-    <StatusNotice v-if="actionNotice" tone="success">{{ actionNotice }}</StatusNotice>
-    <AsyncState v-if="state === 'loading'" state="loading" />
+    <Alert v-if="actionNotice" tone="success">{{ actionNotice }}</Alert>
+    <AsyncState v-if="state === 'loading'" state="loading" variant="rows" />
     <AsyncState v-else-if="state === 'denied'" state="denied" />
     <AsyncState
       v-else-if="state === 'unavailable'"
@@ -398,11 +398,11 @@ async function loadXapiStatements(payload: { from: string; until: string }) {
         @load-xapi-monitor="loadXapiMonitor"
         @load-xapi-statements="loadXapiStatements"
       />
-      <StatusNotice v-if="readOnly && toolList.can_manage" tone="info">
+      <Alert v-if="readOnly && toolList.can_manage" tone="info">
         Für archivierte Kurse können Werkzeuge nicht geändert werden.
-      </StatusNotice>
+      </Alert>
     </template>
-    <StatusNotice v-if="actionError" tone="destructive">{{ actionError }}</StatusNotice>
+    <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
 
     <Dialog
       v-if="confirmingWithdraw"

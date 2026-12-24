@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { z } from 'zod'
 import { Ban, CheckCircle2, MapPin, Plus, Trash2 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -15,12 +16,13 @@ const CompanyParticipants = defineAsyncComponent(
   () => import('~/components/templates/CompanyParticipants.vue'),
 )
 const CompanyRoster = defineAsyncComponent(() => import('~/components/templates/CompanyRoster.vue'))
-const CompanyTransfer = defineAsyncComponent(() => import('~/components/templates/CompanyTransfer.vue'))
+import CompanyTransfer from '~/components/templates/CompanyTransfer.vue'
 const CoursePresetEditor = defineAsyncComponent(() => import('~/components/templates/CoursePresetEditor.vue'))
 const CustomerVisibility = defineAsyncComponent(() => import('~/components/templates/CustomerVisibility.vue'))
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
+const TakeoverExemption = defineAsyncComponent(() => import('~/components/templates/TakeoverExemption.vue'))
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -36,13 +38,14 @@ import {
   type CompanyEmployee,
   type CompanySetup,
 } from '~/lib/company-directory'
-import { freshFields, saveCompanyFields } from '~/lib/company-edits'
+import { companyPayload, freshFields } from '~/lib/company-edits'
 import { deliveryError, locationLabel, venueDraft, type VenueDraft } from '~/lib/course-delivery'
 import { presetVenues } from '~/lib/course-presets'
 import { courseRpc } from '~/lib/course-request'
 import { deletionAccess, type DeletableKind } from '~/lib/entity-removal'
 import type { AccountStatusMeta } from '~/lib/people-directory'
 import { invalidateQueryCache } from '~/lib/query-cache'
+import { scopedRpc } from '~/lib/scoped-rpc'
 import type { Venue } from '../../../shared/courses/delivery-schema'
 
 const props = defineProps<{
@@ -97,6 +100,7 @@ const canDeleteOrganisation = computed(() =>
 )
 const removal = shallowRef<{ kind: DeletableKind; id: string; label: string }>()
 const activeTab = ref('overview')
+const membersRequested = ref(false)
 const unlinkedIds = shallowRef<string[]>([])
 const unlinkBusy = ref('')
 const unlinkNotice = ref('')
@@ -141,7 +145,15 @@ async function bulkArchiveContacts(targets: CompanyContact[]) {
           skipped++
           continue
         }
-        await saveCompanyFields(ctx, { ...snapshot, archived: true }, snapshot, props.selected, target)
+        const payload = companyPayload({ ...snapshot, archived: true }, true)
+        const savedId = z.uuid().parse(
+          await scopedRpc(ctx, 'save_organisation_contact', {
+            p_id: target.id,
+            p_organisation_id: props.selected.id,
+            p_payload: payload,
+          }),
+        )
+        if (savedId !== target.id) throw new Error('changed')
         ok++
       } catch {
         failed++
@@ -192,6 +204,14 @@ function onContactQueueDeleted() {
   const rest = contactDeleteQueue.value.slice(1)
   contactDeleteQueue.value = rest
   if (!rest.length) finishBulkDeleteContacts(contactDeleteDone.value)
+}
+
+function skipContactDeleteQueue() {
+  if (!contactDeleteQueue.value.length) return
+  advancingContactDelete = false
+  const rest = contactDeleteQueue.value.slice(1)
+  if (!rest.length) finishBulkDeleteContacts(contactDeleteDone.value)
+  else contactDeleteQueue.value = rest
 }
 
 function onContactQueueOpen(open: boolean) {
@@ -504,6 +524,17 @@ async function toggleVenueArchive(venue: Venue) {
 
 watch(activeTab, (tab) => {
   if (tab === 'venues' && !venuesLoaded.value && !venuesLoading.value) void loadVenues()
+  if (
+    tab === 'members' &&
+    props.canViewMembers &&
+    !membersRequested.value &&
+    !props.membersState.rows.length &&
+    !props.membersState.loading &&
+    !props.membersState.failure
+  ) {
+    membersRequested.value = true
+    emit('load-members')
+  }
 })
 
 watch([() => props.edit, () => props.contact !== undefined], ([editing, editingContact]) => {
@@ -515,6 +546,7 @@ watch(
   () => {
     venueController?.abort()
     activeTab.value = 'overview'
+    membersRequested.value = false
     unlinkedIds.value = []
     unlinkBusy.value = ''
     unlinkNotice.value = ''
@@ -624,6 +656,14 @@ function confirmBlock() {
         <p v-if="selected.industry || selected.time_zone" class="text-sm text-muted-foreground wrap-anywhere">
           {{ [selected.industry, selected.time_zone].filter(Boolean).join(' · ') }}
         </p>
+        <TakeoverExemption
+          v-if="detail && permissions.includes('organisations.manage')"
+          :key="'takeover-' + selected.id"
+          :ctx="detail"
+          kind="organisation"
+          :id="selected.id"
+          silent-denied
+        />
         <Disclosure
           v-if="
             !selected.archived_at &&
@@ -896,7 +936,9 @@ function confirmBlock() {
           ? `${contactDeleteDone + 1} / ${contactDeleteTotal}: ${activeContactDelete.name || 'Ohne Namen'}`
           : activeContactDelete.name || 'Ohne Namen'
       "
+      :can-skip="contactDeleteQueue.length > 0"
       @update:open="onContactQueueOpen"
+      @skip="skipContactDeleteQueue"
       @deleted="onContactQueueDeleted"
     />
   </template>

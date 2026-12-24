@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { Download, RefreshCw } from 'lucide-vue-next'
+import { Download, MoreHorizontal, RefreshCw } from 'lucide-vue-next'
+import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import type { Inbox } from '~/lib/notifications'
 import type { NotificationAction } from '~/lib/notification-actions'
 
-defineProps<{
+const props = defineProps<{
   inbox?: Inbox
   zone: string
   unreadOnly: boolean
@@ -30,9 +32,46 @@ const emit = defineEmits<{
   exportJson: []
   action: [value: NotificationAction]
 }>()
+
+const moreItems = computed<MenuActionItem[]>(() => {
+  const items: MenuActionItem[] = [{ key: 'reminders', label: 'Erinnerungen abrufen', disabled: props.busy }]
+  if (props.loadedCount && !props.allLoadedSelected) {
+    items.push({ key: 'select-all', label: 'Alle geladenen auswählen', disabled: props.busy })
+  }
+  if (props.unreadLoadedCount) {
+    items.push({
+      key: 'select-unread',
+      label: `Ungelesene auswählen (${props.unreadLoadedCount})`,
+      disabled: props.busy,
+    })
+  }
+  if (props.loadedCount) {
+    items.push({
+      key: 'export-csv',
+      label: props.selectedCount ? `Auswahl als CSV (${props.selectedCount})` : 'CSV exportieren',
+      icon: Download,
+      disabled: props.busy,
+    })
+    items.push({
+      key: 'export-json',
+      label: props.selectedCount ? `Auswahl als JSON (${props.selectedCount})` : 'JSON exportieren',
+      icon: Download,
+      disabled: props.busy,
+    })
+  }
+  return items
+})
+
+function onMoreSelect(key: string) {
+  if (key === 'reminders') emit('action', { action: 'refresh' })
+  else if (key === 'select-all') emit('selectAll')
+  else if (key === 'select-unread') emit('selectUnread')
+  else if (key === 'export-csv') emit('exportCsv')
+  else if (key === 'export-json') emit('exportJson')
+}
 </script>
 <template>
-  <div class="space-y-4 border-b border-hairline/80 surface-hero tone-peach p-3.5 sm:p-5">
+  <div class="space-y-3 border-b border-hairline/80 surface-hero tone-peach p-3.5 sm:p-5">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="space-y-1">
         <h2 class="font-display text-2xl font-semibold tracking-tight">Benachrichtigungen</h2>
@@ -41,9 +80,43 @@ const emit = defineEmits<{
           <span v-if="inbox.quiet_active"> · Ruhezeit aktiv, davon {{ inbox.attention_count }} dringend</span>
         </p>
       </div>
-      <Button variant="tinted" shape="pill" :disabled="busy" @click="emit('refresh')"
-        ><RefreshCw aria-hidden="true" />Aktualisieren</Button
-      >
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="inbox && inbox.unread_count && !confirm"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          :disabled="busy"
+          @click="confirm = true"
+          >Alle gelesen</Button
+        >
+        <template v-if="inbox && confirm">
+          <Button size="sm" shape="pill" :disabled="busy" @click="emit('action', { action: 'read-all' })"
+            >Alle {{ inbox.unread_count }} bestätigen</Button
+          >
+          <Button size="sm" shape="pill" :disabled="busy" variant="ghost" @click="confirm = false"
+            >Abbrechen</Button
+          >
+        </template>
+        <Button variant="tinted" size="sm" shape="pill" :disabled="busy" @click="emit('refresh')"
+          ><RefreshCw aria-hidden="true" />Aktualisieren</Button
+        >
+        <DropdownMenu v-if="inbox" :items="moreItems" align="end" @select="onMoreSelect">
+          <template #trigger>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              shape="pill"
+              aria-label="Weitere Aktionen"
+              title="Weitere Aktionen"
+              :disabled="busy"
+            >
+              <MoreHorizontal aria-hidden="true" />
+            </Button>
+          </template>
+        </DropdownMenu>
+      </div>
     </header>
     <div class="flex flex-wrap items-center gap-2">
       <SearchField
@@ -62,69 +135,18 @@ const emit = defineEmits<{
         {{ unreadOnly ? 'Alle anzeigen' : 'Nur ungelesene' }}
       </Button>
     </div>
-    <div v-if="inbox" class="flex flex-wrap gap-2">
-      <Button
-        variant="outline"
-        size="sm"
-        shape="pill"
-        :disabled="busy"
-        @click="emit('action', { action: 'refresh' })"
-        >Erinnerungen abrufen</Button
+    <div v-if="inbox && selectedCount" class="flex flex-wrap items-center gap-2">
+      <span class="text-xs font-medium text-muted-foreground tabular-nums"
+        >{{ selectedCount }} ausgewählt</span
       >
-      <Button
-        v-if="loadedCount && !allLoadedSelected"
-        variant="outline"
-        size="sm"
-        shape="pill"
-        :disabled="busy"
-        @click="emit('selectAll')"
-        >Alle geladenen auswählen</Button
+      <Button size="sm" shape="pill" :disabled="busy" @click="emit('bulkMark', true)"
+        >Als gelesen ({{ selectedCount }})</Button
       >
-      <Button
-        v-if="unreadLoadedCount"
-        variant="outline"
-        size="sm"
-        shape="pill"
-        :disabled="busy"
-        @click="emit('selectUnread')"
-        >Ungelesene auswählen ({{ unreadLoadedCount }})</Button
+      <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('bulkMark', false)"
+        >Als ungelesen ({{ selectedCount }})</Button
       >
-      <template v-if="loadedCount">
-        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('exportCsv')">
-          <Download class="size-3.5" aria-hidden="true" />
-          {{ selectedCount ? `Auswahl als CSV (${selectedCount})` : 'CSV exportieren' }}
-        </Button>
-        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('exportJson')">
-          <Download class="size-3.5" aria-hidden="true" />
-          {{ selectedCount ? `Auswahl als JSON (${selectedCount})` : 'JSON exportieren' }}
-        </Button>
-      </template>
-      <template v-if="selectedCount">
-        <Button size="sm" shape="pill" :disabled="busy" @click="emit('bulkMark', true)"
-          >Auswahl als gelesen ({{ selectedCount }})</Button
-        >
-        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('bulkMark', false)"
-          >Auswahl als ungelesen ({{ selectedCount }})</Button
-        >
-        <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="emit('clearSelection')"
-          >Auswahl leeren</Button
-        >
-      </template>
-      <Button
-        v-if="inbox.unread_count && !confirm"
-        variant="outline"
-        size="sm"
-        shape="pill"
-        :disabled="busy"
-        @click="confirm = true"
-        >Alle als gelesen markieren</Button
-      >
-      <template v-if="confirm"
-        ><Button size="sm" shape="pill" :disabled="busy" @click="emit('action', { action: 'read-all' })"
-          >Alle {{ inbox.unread_count }} bestätigen</Button
-        ><Button size="sm" shape="pill" :disabled="busy" variant="ghost" @click="confirm = false"
-          >Abbrechen</Button
-        ></template
+      <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="emit('clearSelection')"
+        >Auswahl leeren</Button
       >
     </div>
   </div>

@@ -11,7 +11,7 @@ import { sessionRequest } from '~/lib/order-request'
 import Button from '~/components/ui/Button.vue'
 import HelpBrowser from '~/components/organisms/HelpBrowser.vue'
 import AcademyPublicLinks from '~/components/templates/AcademyPublicLinks.vue'
-import type { HelpCatalogue } from '../../../shared/help/guide'
+import { loadHelpCatalogue, loadLmsHelpGuides } from '../../../shared/help/guide'
 
 const props = withDefaults(
   defineProps<{
@@ -72,12 +72,11 @@ const router = useRouter()
 const edition = useRuntimeConfig().public.installationEdition
 const isInternal = edition === 'internal'
 
-const catalog: HelpCatalogue = isInternal
-  ? (await import('../../../shared/help/catalog')).default
-  : (await import('../../../shared/help/academy-catalog')).default
-const lmsTopicIds = isInternal
-  ? new Set((await import('../../../shared/help/lms-catalog')).default.map((item) => item.id))
-  : academyLmsTopicIds
+const [catalog, lmsGuides] = await Promise.all([
+  loadHelpCatalogue(isInternal ? 'internal' : 'academy'),
+  isInternal ? loadLmsHelpGuides() : Promise.resolve(undefined),
+])
+const lmsTopicIds = lmsGuides ? new Set(lmsGuides.map((item) => item.id)) : academyLmsTopicIds
 const staffTopicIds = isInternal ? staffInternalTopicIds : staffAcademyTopicIds
 
 const langOverride = ref<'de' | 'en' | undefined>(

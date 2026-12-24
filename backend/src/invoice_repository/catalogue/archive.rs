@@ -40,7 +40,7 @@ pub(super) fn milestone(
         _ => None,
     }
 }
-async fn is_admin_or_owner(db: &mut PgConnection) -> Result<bool> {
+pub(super) async fn is_admin_or_owner(db: &mut PgConnection) -> Result<bool> {
     let roles: Vec<String> = crate::invoice_repository::projection_dao::reader_roles()
         .scalar_all(&mut *db)
         .await?;
@@ -132,6 +132,7 @@ async fn apply(
         .scalar_all::<String>(&mut *db)
         .await?;
     if archive
+        && !admin_override
         && jobs
             .iter()
             .any(|s| matches!(s.as_str(), "published" | "filled"))

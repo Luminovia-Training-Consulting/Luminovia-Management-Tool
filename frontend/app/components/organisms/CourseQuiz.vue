@@ -1,21 +1,35 @@
 <script setup lang="ts">
-import { BrainCircuit } from 'lucide-vue-next'
+import { BrainCircuit, CheckCircle2, Circle } from 'lucide-vue-next'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
-import { computed, ref } from 'vue'
-import { initialDraft, type Quiz, type QuizAction } from '~/lib/course-quiz'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { initialDraft, type Answers, type Quiz, type QuizAction } from '~/lib/course-quiz'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
 const props = defineProps<{ quiz: Quiz; disabled: boolean }>()
 const emit = defineEmits<{ action: [action: QuizAction] }>()
-const draft = initialDraft(props.quiz)
-const answers = ref(draft.answers.map((n) => (n === null ? '' : String(n))))
-const answeredCount = computed(() => answers.value.filter((value) => value !== '').length)
-const dirty = computed(() => draft.answers.some((value, i) => answers.value[i] !== String(value ?? '')))
+const draft = shallowRef<Answers>(initialDraft(props.quiz))
+const answers = ref<string[]>(draft.value.answers.map((n) => (n === null ? '' : String(n))))
 const review = ref(false)
+watch(
+  () => props.quiz,
+  (next) => {
+    const fresh = initialDraft(next)
+    draft.value = fresh
+    answers.value = fresh.answers.map((n) => (n === null ? '' : String(n)))
+    review.value = false
+  },
+)
+const answeredCount = computed(() => answers.value.filter((value) => value !== '').length)
+const dirty = computed(() => draft.value.answers.some((value, i) => answers.value[i] !== String(value ?? '')))
+function selectOption(questionIndex: number, optionIndex: number) {
+  if (props.disabled || review.value) return
+  const next = [...answers.value]
+  next[questionIndex] = String(optionIndex)
+  answers.value = next
+}
 function safeSourceUrl(raw: string | null | undefined): string | null {
   if (!raw) return null
   try {
@@ -34,7 +48,7 @@ function formatChangeDate(value: string): string {
 function respond(kind: 'save' | 'submit') {
   emit('action', {
     kind,
-    data: { ...draft, answers: answers.value.map((n) => (n === '' ? null : Number(n))) },
+    data: { ...draft.value, answers: answers.value.map((n) => (n === '' ? null : Number(n))) },
   })
 }
 </script>
@@ -74,17 +88,35 @@ function respond(kind: 'save' | 'submit') {
           <div
             v-for="(question, i) in quiz.questions"
             :key="i"
-            class="grid min-w-0 gap-2 rounded-lg border border-hairline/80 bg-surface-muted/40 p-3"
+            class="grid min-w-0 gap-2.5 rounded-xl border border-hairline/80 bg-surface-muted/35 p-3.5"
           >
-            <label class="grid gap-1.5"
-              ><span class="font-medium">{{ i + 1 }}. {{ question.prompt }}</span>
-              <Select v-model="answers[i]" :disabled="review"
-                ><option value="">Antwort wählen</option>
-                <option v-for="(answer, index) in question.options" :key="index" :value="String(index)">
-                  {{ index + 1 }}. {{ answer }}
-                </option></Select
-              ></label
+            <p class="font-medium">{{ i + 1 }}. {{ question.prompt }}</p>
+            <div
+              role="radiogroup"
+              :aria-label="`Antworten zu Frage ${i + 1}`"
+              class="grid gap-2 sm:grid-cols-2"
             >
+              <Button
+                v-for="(answer, index) in question.options"
+                :key="index"
+                type="button"
+                role="radio"
+                :aria-checked="answers[i] === String(index)"
+                :disabled="disabled || review"
+                :variant="answers[i] === String(index) ? 'tinted' : 'outline'"
+                class="h-auto min-w-0 justify-start gap-2.5 rounded-xl px-3.5 py-2.5 text-left whitespace-normal wrap-anywhere"
+                :class="answers[i] === String(index) && 'border-primary ring-1 ring-primary/40'"
+                @click="selectOption(i, index)"
+              >
+                <CheckCircle2
+                  v-if="answers[i] === String(index)"
+                  class="size-4 shrink-0 text-primary"
+                  aria-hidden="true"
+                />
+                <Circle v-else class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span>{{ index + 1 }}. {{ answer }}</span>
+              </Button>
+            </div>
             <Disclosure v-if="question.h5p_attribution" label="Quellen und Lizenzen">
               <template
                 v-for="(source, index) in [question.h5p_attribution, question.h5p_attribution.subcontent]"

@@ -27,6 +27,7 @@ const open = ref(false)
 const { value, status, reload, reloadAndWait, busy, transfer, transferError } = useCourseQuery(
   () => (open.value && !props.disabled ? props.run : ''),
   (ctx) => readSeries(ctx, props.run),
+  { cacheKey: 'course:series-revision' },
 )
 const edits = ref<ReturnType<typeof editPatterns>>([])
 const review = shallowRef<Revision>()

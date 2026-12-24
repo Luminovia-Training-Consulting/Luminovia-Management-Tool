@@ -26,10 +26,42 @@ import { watchChat } from '~/lib/chat-realtime'
 import { downloadDocument } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
 import { sessionRequest } from '~/lib/order-request'
+import { onClearQueryCache } from '~/lib/query-cache'
+import { requestKey, type Attempt } from '~/lib/request-key'
+
+const MAX_BUFFERED_ROOMS = 20
+const DISCONNECT_POLL_INTERVAL_MS = 15_000
+
+interface BufferedRoomMessages {
+  messages: ChatMessage[]
+  more: boolean
+}
+
+const roomMessageBuffer = new Map<string, BufferedRoomMessages>()
+onClearQueryCache(() => {
+  roomMessageBuffer.clear()
+})
+
+function bufferKey(actor: string, roomId: string): string {
+  return `${actor}:${roomId}`
+}
+
+function writeRoomBuffer(actor: string, roomId: string, messages: ChatMessage[], more: boolean) {
+  if (!actor || !roomId) return
+  const key = bufferKey(actor, roomId)
+  roomMessageBuffer.delete(key)
+  roomMessageBuffer.set(key, { messages, more })
+  while (roomMessageBuffer.size > MAX_BUFFERED_ROOMS) {
+    const oldest = roomMessageBuffer.keys().next().value
+    if (oldest === undefined) break
+    roomMessageBuffer.delete(oldest)
+  }
+}
 
 export interface ChatInlineActions {
   react: (messageId: string, emoji: string) => void
   remove: (messageId: string, mode: 'remove' | 'hide') => void
+  edit: (messageId: string, body: string) => Promise<boolean>
   sendSticker: (stickerId: string) => void
   pinnedMessages: Readonly<Ref<TopicPins>>
 }
@@ -75,11 +107,20 @@ export function useChatThread(opts: ChatThreadOptions) {
   const attachment = shallowRef<ChatAttachment>()
   const retryFile = shallowRef<File>()
   let retry: ChatRetry | undefined
+  let editAttempt: Attempt | undefined
   let uploadAttempt: { file: File; id: string } | undefined
   let pending: AbortController | undefined
   let history: AbortController | undefined
   let pinsCtrl: AbortController | undefined
+  let disconnectPollTimer: ReturnType<typeof setTimeout> | undefined
   const reactionCtrls = new Set<AbortController>()
+
+  function clearDisconnectPoll() {
+    if (disconnectPollTimer !== undefined) {
+      clearTimeout(disconnectPollTimer)
+      disconnectPollTimer = undefined
+    }
+  }
 
   function abortReactions() {
     for (const ctrl of reactionCtrls) ctrl.abort()
@@ -121,7 +162,7 @@ export function useChatThread(opts: ChatThreadOptions) {
     abortReactions()
     attachment.value = uploadAttempt = retryFile.value = undefined
     action.value = undefined
-    replyId.value = retry = undefined
+    replyId.value = retry = editAttempt = undefined
     mentions.value = []
     notice.value = draft.value = ''
   }
@@ -292,9 +333,72 @@ export function useChatThread(opts: ChatThreadOptions) {
     }
   }
 
+  async function editMessage(messageId: string, body: string): Promise<boolean> {
+    const room = opts.room.value
+    const roomId = room.id
+    const owner = session.value
+    if (!client || !owner || !authenticated.value || action.value || loading.value || failure.value) {
+      return false
+    }
+    if (opts.anchor.value !== undefined) return false
+    const target = messages.value.find((item) => item.id === messageId && !item.deleted_at)
+    if (!target || !target.content_version) return false
+    let cmd: ReturnType<typeof messageCommand>
+    try {
+      const existingMentions = target.mentions ?? []
+      cmd = messageCommand(
+        room,
+        opts.actor.value,
+        target,
+        { action: 'edit', body, people: existingMentions, version: target.content_version },
+        existingMentions,
+      )
+    } catch {
+      notice.value = 'Nachricht konnte nicht bearbeitet werden.'
+      return false
+    }
+    pending = new AbortController()
+    const { signal } = pending
+    action.value = 'send'
+    notice.value = ''
+    try {
+      editAttempt = requestKey(cmd, editAttempt)
+      await sessionRequest(client, owner, cmd.name, { ...cmd.args, p_client_id: editAttempt.key }, signal)
+      if (signal.aborted || opts.room.value.id !== roomId) return false
+      editAttempt = undefined
+      const trimmed = body.trim()
+      const editedAt = new Date().toISOString()
+      const updated = messages.value.map((item) =>
+        item.id === messageId
+          ? {
+              ...item,
+              body: trimmed,
+              edited_at: editedAt,
+              content_version: (item.content_version ?? 0) + 1,
+            }
+          : item,
+      )
+      messages.value = updated
+      writeRoomBuffer(opts.actor.value, roomId, updated, more.value)
+      opts.onRefresh()
+      return true
+    } catch (error) {
+      if (!signal.aborted) {
+        notice.value =
+          chatError(error) === 'denied'
+            ? 'Keine Berechtigung für diese Bearbeitung.'
+            : 'Änderung nicht gespeichert. Bitte erneut versuchen.'
+      }
+      return false
+    } finally {
+      if (!signal.aborted) action.value = undefined
+    }
+  }
+
   provide(chatInlineActionsKey, {
     react: (messageId, emoji) => void react(messageId, emoji),
     remove: (messageId, mode) => void remove(messageId, mode),
+    edit: editMessage,
     sendSticker: (stickerId) => void sendSticker(stickerId),
     pinnedMessages,
   })
@@ -403,7 +507,7 @@ export function useChatThread(opts: ChatThreadOptions) {
     }
   }
 
-  async function loadHistory(older = false) {
+  async function loadHistory(older = false, silent = false) {
     const room = opts.room.value
     const owner = session.value
     if (!client || !opts.actor.value || !owner) return
@@ -411,7 +515,7 @@ export function useChatThread(opts: ChatThreadOptions) {
     history?.abort()
     history = new AbortController()
     const { signal } = history
-    loading.value = true
+    if (!silent) loading.value = true
     const before = older ? messages.value[0] : undefined
     try {
       const page = await readConversation(
@@ -424,17 +528,47 @@ export function useChatThread(opts: ChatThreadOptions) {
       const retained = older ? messages.value : []
       const existing = new Set(retained.map((item) => item.id))
       if (page.some((item) => existing.has(item.id))) throw new Error('CHAT_HISTORY_DUPLICATE')
-      more.value = opts.anchor.value === undefined && page.length === historySize
+      const nextMore = opts.anchor.value === undefined && page.length === historySize
+      more.value = nextMore
       const next = [...page.reverse(), ...retained]
       if (older || JSON.stringify(next) !== JSON.stringify(messages.value)) messages.value = next
+      if (opts.anchor.value === undefined) {
+        writeRoomBuffer(opts.actor.value, room.id, messages.value, nextMore)
+      }
     } catch (error) {
       if (signal.aborted) return
-      messages.value = []
-      failure.value = chatError(error)
-      if (failure.value === 'denied') opts.onDenied(room.id)
+      const kind = chatError(error)
+      if (kind === 'denied') {
+        roomMessageBuffer.delete(bufferKey(opts.actor.value, room.id))
+        messages.value = []
+        failure.value = kind
+        opts.onDenied(room.id)
+      } else if (!silent || !messages.value.length) {
+        if (!messages.value.length) failure.value = kind
+      }
     } finally {
-      if (!signal.aborted) loading.value = false
+      if (!signal.aborted && !silent) loading.value = false
     }
+  }
+
+  function scheduleDisconnectPoll() {
+    clearDisconnectPoll()
+    if (connected.value || opts.anchor.value !== undefined || failure.value) return
+    disconnectPollTimer = setTimeout(() => {
+      if (
+        !connected.value &&
+        opts.anchor.value === undefined &&
+        !failure.value &&
+        !loading.value &&
+        !action.value &&
+        (typeof document === 'undefined' || !document.hidden) &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        void loadHistory(false, true).finally(scheduleDisconnectPoll)
+      } else {
+        scheduleDisconnectPoll()
+      }
+    }, DISCONNECT_POLL_INTERVAL_MS)
   }
 
   watch(
@@ -446,15 +580,29 @@ export function useChatThread(opts: ChatThreadOptions) {
   watch([opts.scope, () => opts.room.value.id], resetActions, { flush: 'sync' })
   watch(
     [() => opts.room.value.id, opts.anchor],
-    () => {
+    ([roomId, messageAnchor]) => {
+      clearDisconnectPoll()
       clearHistory()
-      void loadHistory()
+      const cached =
+        messageAnchor === undefined ? roomMessageBuffer.get(bufferKey(opts.actor.value, roomId)) : undefined
+      if (cached) {
+        messages.value = cached.messages
+        more.value = cached.more
+        void loadHistory(false, true)
+      } else {
+        void loadHistory(false, false)
+      }
       void loadPins()
+      scheduleDisconnectPoll()
     },
     { immediate: true, flush: 'sync' },
   )
+  watch(connected, (ready) => {
+    if (ready) clearDisconnectPoll()
+    else scheduleDisconnectPoll()
+  })
   watch(opts.refreshVersion, () => {
-    void loadHistory()
+    void loadHistory(false, messages.value.length > 0)
     void loadPins()
   })
   watch(
@@ -464,11 +612,15 @@ export function useChatThread(opts: ChatThreadOptions) {
       if (!client || !user || !roomId) return
       cleanup(
         watchChat(client, user, roomId, {
-          connected: (ready) => (connected.value = ready),
+          connected: (ready) => {
+            connected.value = ready
+          },
           refresh: async () => {
-            opts.onRefresh()
+            await Promise.all([loadHistory(false, messages.value.length > 0), loadPins()])
           },
           revoke: () => {
+            clearDisconnectPoll()
+            roomMessageBuffer.delete(bufferKey(user, roomId))
             clearHistory()
             resetActions()
             opts.onRevoke(roomId)
@@ -479,6 +631,7 @@ export function useChatThread(opts: ChatThreadOptions) {
     { immediate: true, flush: 'sync' },
   )
   onScopeDispose(() => {
+    clearDisconnectPoll()
     resetActions()
     history?.abort()
     pinsCtrl?.abort()
@@ -508,6 +661,7 @@ export function useChatThread(opts: ChatThreadOptions) {
     act,
     react,
     remove,
+    edit: editMessage,
     sendSticker,
     loadHistory,
   }

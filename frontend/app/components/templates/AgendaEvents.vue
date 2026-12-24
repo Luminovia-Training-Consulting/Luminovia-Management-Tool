@@ -77,6 +77,7 @@ const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
       query.value,
       pages.value.at(-1),
     ),
+  { cacheKey: 'agenda:events' },
 )
 const selected = shallowRef<GlobalEvent>()
 const mode = ref<EventAction | 'invite'>()

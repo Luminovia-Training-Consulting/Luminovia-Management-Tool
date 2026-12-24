@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { Check, Copy } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref } from 'vue'
-import EmptyHint from '~/components/atoms/EmptyHint.vue'
 import JsonPreview from '~/components/atoms/JsonPreview.vue'
 import KeyValue from '~/components/atoms/KeyValue.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
+import EmptyState from '~/components/ui/EmptyState.vue'
 import {
   buildApiCurlSnippet,
   buildApiFetchSnippet,
@@ -35,12 +35,14 @@ const resolvedUrl = computed(() => {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://PORTAL_HOST'
   return `${origin}/backend${props.operation.path}`
 })
-const resolvedCurl = computed(
-  () => props.curlSnippet ?? buildApiCurlSnippet(resolvedUrl.value, props.operation.method, ''),
-)
-const resolvedFetch = computed(
-  () => props.fetchSnippet ?? buildApiFetchSnippet(resolvedUrl.value, props.operation.method, ''),
-)
+const resolvedCurl = computed(() => {
+  if (!open.value) return ''
+  return props.curlSnippet ?? buildApiCurlSnippet(resolvedUrl.value, props.operation.method, '')
+})
+const resolvedFetch = computed(() => {
+  if (!open.value) return ''
+  return props.fetchSnippet ?? buildApiFetchSnippet(resolvedUrl.value, props.operation.method, '')
+})
 
 async function copyText(key: string, text: string) {
   try {
@@ -79,7 +81,7 @@ function methodVariant(method: ApiHttpMethod) {
       </Badge>
     </template>
 
-    <div class="grid min-w-0 gap-4">
+    <div v-if="open" class="grid min-w-0 gap-4">
       <dl class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <KeyValue label="Methode" :value="operation.method.toUpperCase()" mono />
         <KeyValue label="Pfad" :value="operation.path" mono />
@@ -149,7 +151,11 @@ function methodVariant(method: ApiHttpMethod) {
             </p>
           </div>
         </div>
-        <EmptyHint v-else message="Keine Parameter dokumentiert." />
+        <EmptyState
+          v-else
+          message="Keine Parameter dokumentiert."
+          class="items-start border-0 bg-transparent px-0 py-1 text-left"
+        />
       </section>
 
       <section v-if="operation.requestBody !== undefined" class="grid min-w-0 gap-2">
@@ -160,7 +166,11 @@ function methodVariant(method: ApiHttpMethod) {
       <section class="grid min-w-0 gap-2">
         <h3 class="text-sm font-semibold">Antworten</h3>
         <JsonPreview v-if="hasResponses" label="Antwortformate" :value="operation.responses" />
-        <EmptyHint v-else message="Keine Antwortformate dokumentiert." />
+        <EmptyState
+          v-else
+          message="Keine Antwortformate dokumentiert."
+          class="items-start border-0 bg-transparent px-0 py-1 text-left"
+        />
       </section>
 
       <div v-if="$slots.try" class="min-w-0 border-t border-hairline pt-4">

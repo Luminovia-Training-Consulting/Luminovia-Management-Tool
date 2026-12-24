@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import ThemePicker from '~/components/atoms/ThemePicker.vue'
 import Avatar from '~/components/ui/Avatar.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Popover from '~/components/ui/Popover.vue'
 import Separator from '~/components/ui/Separator.vue'
@@ -14,13 +15,16 @@ type Theme = 'light' | 'dark' | 'system'
 
 const props = withDefaults(
   defineProps<{
-    logo?: string
+    avatarUrl?: string | null
+    displayName?: string
+    email?: string
+    roleLabel?: string
     theme: Theme
     portal: boolean
     busy?: boolean
     locale?: AppLocale
   }>(),
-  { locale: 'de' },
+  { avatarUrl: null, displayName: '', email: '', roleLabel: '', locale: 'de' },
 )
 
 const emit = defineEmits<{
@@ -38,6 +42,26 @@ const labels = computed(() => shellMessages[props.locale])
 const open = ref(false)
 const linkClass =
   'flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+
+const cleanName = computed(() => props.displayName.trim())
+const cleanEmail = computed(() => props.email.trim())
+const hasIdentity = computed(() => Boolean(cleanName.value || cleanEmail.value || props.roleLabel))
+const primaryIdentity = computed(() => cleanName.value || cleanEmail.value || labels.value.accountNav)
+const secondaryEmail = computed(() => (cleanName.value && cleanEmail.value ? cleanEmail.value : ''))
+const initials = computed(() => {
+  const source = cleanName.value || cleanEmail.value.split('@', 1)[0] || ''
+  const parts = source
+    .split(/[\s._+-]+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (!parts.length) return ''
+  if (parts.length >= 2) {
+    const first = Array.from(parts[0]!)[0] ?? ''
+    const last = Array.from(parts[parts.length - 1]!)[0] ?? ''
+    return (first + last).toUpperCase()
+  }
+  return Array.from(parts[0]!).slice(0, 2).join('').toUpperCase()
+})
 
 function selectLocale(value: unknown) {
   if (value === 'de' || value === 'en') emit('update:locale', value)
@@ -59,36 +83,92 @@ function handleSignOut() {
         variant="ghost"
         size="icon"
         shape="pill"
-        class="size-11 rounded-full p-0 hover:ring-2 hover:ring-primary/40"
+        class="size-11 shrink-0 rounded-full p-0 hover:ring-2 hover:ring-primary/40"
         :aria-label="labels.accountAndSettings"
         :title="labels.accountAndSettings"
       >
-        <Avatar :src="logo" size="default" class="size-10 border-2 border-primary/40 bg-white">
-          <UserRound class="size-5 text-primary" aria-hidden="true" />
+        <Avatar
+          :src="avatarUrl || undefined"
+          :alt="primaryIdentity"
+          size="default"
+          class="size-10 border-2 border-primary/30 bg-primary/10 text-primary"
+        >
+          <span
+            v-if="initials"
+            class="flex size-full items-center justify-center bg-primary/12 text-xs font-semibold tracking-wide text-primary"
+          >
+            {{ initials }}
+          </span>
+          <UserRound v-else class="size-5 text-primary" aria-hidden="true" />
         </Avatar>
       </Button>
     </template>
     <div class="grid gap-1">
+      <div v-if="hasIdentity" class="flex items-center gap-3 rounded-xl bg-surface-muted/60 p-2.5">
+        <Avatar
+          :src="avatarUrl || undefined"
+          :alt="primaryIdentity"
+          size="default"
+          class="size-11 shrink-0 border border-hairline bg-primary/10"
+        >
+          <span
+            v-if="initials"
+            class="flex size-full items-center justify-center bg-primary/12 text-sm font-semibold tracking-wide text-primary"
+          >
+            {{ initials }}
+          </span>
+          <UserRound v-else class="size-5 text-primary" aria-hidden="true" />
+        </Avatar>
+        <div class="min-w-0 flex-1 space-y-0.5">
+          <p class="truncate font-display text-sm font-semibold text-foreground">{{ primaryIdentity }}</p>
+          <p v-if="secondaryEmail" class="truncate text-xs text-muted-foreground">{{ secondaryEmail }}</p>
+          <Badge v-if="roleLabel" variant="tone" class="tone-blue mt-1 px-2 py-0.5 text-[0.6875rem]">
+            {{ roleLabel }}
+          </Badge>
+        </div>
+      </div>
+      <Separator v-if="hasIdentity" class="my-2" />
       <nav :aria-label="labels.accountNav" class="grid gap-0.5">
         <template v-if="portal">
-          <RouterLink to="/profile" :class="linkClass" @click="close">
+          <RouterLink
+            to="/profile"
+            :class="linkClass"
+            active-class="bg-primary/10 text-primary"
+            @click="close"
+          >
             <UserRound class="size-4 text-calendar" aria-hidden="true" />
             {{ labels.myProfile }}
           </RouterLink>
-          <RouterLink to="/files" :class="linkClass" @click="close">
+          <RouterLink to="/files" :class="linkClass" active-class="bg-primary/10 text-primary" @click="close">
             <FolderOpen class="size-4 text-calendar-pink" aria-hidden="true" />
             {{ labels.myFiles }}
           </RouterLink>
-          <RouterLink to="/profile/contracts" :class="linkClass" @click="close">
+          <RouterLink
+            to="/profile/contracts"
+            :class="linkClass"
+            active-class="bg-primary/10 text-primary"
+            @click="close"
+          >
             <FileSignature class="size-4 text-calendar-mint" aria-hidden="true" />
             {{ labels.myContracts }}
           </RouterLink>
-          <RouterLink to="/settings" :class="linkClass" @click="close">
+          <RouterLink
+            to="/settings"
+            :class="linkClass"
+            active-class="bg-primary/10 text-primary"
+            @click="close"
+          >
             <SlidersHorizontal class="size-4 text-calendar-lilac" aria-hidden="true" />
-            {{ labels.personalSettings }}
+            {{ labels.settings }}
           </RouterLink>
         </template>
-        <RouterLink v-else to="/settings" :class="linkClass" @click="close">
+        <RouterLink
+          v-else
+          to="/settings"
+          :class="linkClass"
+          active-class="bg-primary/10 text-primary"
+          @click="close"
+        >
           <SlidersHorizontal class="size-4 text-calendar-lilac" aria-hidden="true" />
           {{ labels.settings }}
         </RouterLink>

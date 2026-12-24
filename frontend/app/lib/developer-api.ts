@@ -1,4 +1,5 @@
 import { deCollator } from './format-cache'
+import { withReadRetry } from './read-retry'
 
 export const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'] as const
 export type ApiHttpMethod = (typeof HTTP_METHODS)[number]
@@ -145,15 +146,21 @@ export async function loadOpenApiDocument(url: string, signal?: AbortSignal): Pr
   if (typeof url !== 'string' || !url.trim()) {
     throw new OpenApiLoadError('invalid_openapi_url')
   }
-  const response = await fetch(url, {
-    cache: 'no-store',
-    credentials: 'omit',
-    redirect: 'error',
-    signal,
-  })
-  if (!response.ok) {
-    throw new OpenApiLoadError(`openapi_http_${response.status}`, response.status)
-  }
+  const response = await withReadRetry(
+    async () => {
+      const res = await fetch(url, {
+        cache: 'no-store',
+        credentials: 'omit',
+        redirect: 'error',
+        signal,
+      })
+      if (!res.ok) {
+        throw new OpenApiLoadError(`openapi_http_${res.status}`, res.status)
+      }
+      return res
+    },
+    { signal },
+  )
   let payload: unknown
   try {
     payload = await response.json()

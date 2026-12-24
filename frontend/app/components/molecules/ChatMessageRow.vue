@@ -75,14 +75,22 @@ export function formatChatBodyPreview(body: string | null | undefined): string {
 </script>
 
 <script setup lang="ts">
-import { Check, Copy, Ellipsis, Link2, Paperclip, Reply, SmilePlus, Trash2 } from 'lucide-vue-next'
-import { computed, onScopeDispose, ref } from 'vue'
+import { Check, Copy, Ellipsis, Link2, Paperclip, Pencil, Reply, SmilePlus, Trash2 } from 'lucide-vue-next'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import Button from '~/components/ui/Button.vue'
 import Popover from '~/components/ui/Popover.vue'
+import Textarea from '~/components/ui/Textarea.vue'
 import { chatTime, type ChatMessage } from '~/lib/chat-history'
 import { quickReactions } from '~/lib/chat-management'
 
-const props = defineProps<{ message: ChatMessage; mine: boolean; busy: boolean; anchor?: string }>()
+const props = defineProps<{
+  message: ChatMessage
+  mine: boolean
+  busy: boolean
+  anchor?: string
+  editable?: boolean
+  onSaveEdit?: (id: string, body: string) => Promise<boolean>
+}>()
 const emit = defineEmits<{
   options: [id: string]
   context: [id: string]
@@ -90,10 +98,14 @@ const emit = defineEmits<{
   download: [id: string]
   react: [id: string, emoji: string]
   remove: [id: string, mode: 'remove' | 'hide']
+  edit: [id: string, body: string]
 }>()
 
 const reactOpen = ref(false)
 const deleteOpen = ref(false)
+const editing = ref(false)
+const editDraft = ref('')
+const editSaving = ref(false)
 const copied = ref(false)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 onScopeDispose(() => clearTimeout(copiedTimer))
@@ -101,7 +113,50 @@ const sticker = computed(() => {
   const id = parseStickerId(props.message.body)
   return id ? STICKER_MAP.get(id) : undefined
 })
+const canInlineEdit = computed(
+  () => Boolean(props.editable) && !sticker.value && !props.message.deleted_at && props.anchor === undefined,
+)
 const canDeleteAll = computed(() => props.mine || Boolean(props.message.can_moderate))
+
+watch(
+  () => [props.message.id, props.message.content_version, props.message.deleted_at],
+  () => {
+    editing.value = false
+    editDraft.value = ''
+    editSaving.value = false
+  },
+)
+
+function startInlineEdit() {
+  if (!canInlineEdit.value) return
+  editDraft.value = props.message.body
+  editing.value = true
+}
+
+function cancelInlineEdit() {
+  editing.value = false
+  editDraft.value = ''
+}
+
+async function submitInlineEdit() {
+  const next = editDraft.value.trim()
+  if ((!next && !props.message.document_id) || props.busy || editSaving.value) return
+  if (props.onSaveEdit) {
+    editSaving.value = true
+    try {
+      const ok = await props.onSaveEdit(props.message.id, editDraft.value)
+      if (ok) {
+        editing.value = false
+        editDraft.value = ''
+      }
+    } finally {
+      editSaving.value = false
+    }
+    return
+  }
+  emit('edit', props.message.id, editDraft.value)
+  editing.value = false
+}
 
 async function copyBody() {
   const text = props.message.body
@@ -187,8 +242,39 @@ function confirmRemove(mode: 'remove' | 'hide') {
             sticker.label
           }}</span>
         </div>
+        <form v-if="editing" class="grid gap-2" @submit.prevent="submitInlineEdit">
+          <Textarea
+            v-model="editDraft"
+            rows="2"
+            maxlength="8000"
+            aria-label="Nachricht bearbeiten"
+            :disabled="busy || editSaving"
+            class="min-h-14"
+            @keydown.escape.prevent="cancelInlineEdit"
+          />
+          <div class="flex flex-wrap justify-end gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              shape="pill"
+              :disabled="busy || editSaving"
+              @click="cancelInlineEdit"
+            >
+              Abbrechen
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              shape="pill"
+              :disabled="busy || editSaving || (!editDraft.trim() && !message.document_id)"
+            >
+              {{ editSaving ? 'Speichert …' : 'Speichern' }}
+            </Button>
+          </div>
+        </form>
         <p v-else-if="message.body" class="whitespace-pre-wrap">{{ message.body }}</p>
-        <div class="flex flex-wrap items-center gap-1">
+        <div v-if="!editing" class="flex flex-wrap items-center gap-1">
           <Button
             v-if="message.body && !sticker"
             variant="ghost"
@@ -201,6 +287,18 @@ function confirmRemove(mode: 'remove' | 'hide') {
           >
             <Check v-if="copied" aria-hidden="true" />
             <Copy v-else aria-hidden="true" />
+          </Button>
+          <Button
+            v-if="canInlineEdit"
+            variant="ghost"
+            size="icon-sm"
+            shape="pill"
+            aria-label="Nachricht bearbeiten"
+            title="Nachricht bearbeiten"
+            :disabled="busy"
+            @click="startInlineEdit"
+          >
+            <Pencil aria-hidden="true" />
           </Button>
           <Button
             v-if="message.document_id"

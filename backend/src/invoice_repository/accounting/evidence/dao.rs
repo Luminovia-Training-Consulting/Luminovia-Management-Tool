@@ -11,7 +11,12 @@ fn session() -> SelectStatement {
                 .column("submission_id")
                 .from(("private", "evidence_events"))
                 .and_where(Expr::col("submission_id").equals(("v", "id")))
-                .and_where(text("action").is_in(actions.iter().copied()))
+                .and_where(
+                    text("action").eq(sea_query::extension::postgres::PgFunc::any(
+                        Expr::val(actions.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
+                            .cast_as("text[]"),
+                    )),
+                )
                 .take(),
         )
     };

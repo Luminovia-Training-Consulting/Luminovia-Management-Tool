@@ -1,8 +1,16 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { it, expect, vi } from 'vitest'
-import { adminLinks, updateLmsSetting, readLmsSetting } from '../app/lib/admin'
+import {
+  adminLinks,
+  clearCachedAdmin,
+  peekCachedAdmin,
+  setCachedAdmin,
+  updateLmsSetting,
+  readLmsSetting,
+} from '../app/lib/admin'
 import { auditRange, auditPage, auditExport } from '../app/lib/admin-audit'
 import { mailConfig, mailPayload, transportDraft, retryDelivery, type Delivery } from '../app/lib/admin-mail'
+import { clearQueryCache } from '../app/lib/query-cache'
 import {
   readBrand,
   saveBrand,
@@ -14,7 +22,7 @@ import {
 import { provisionCompany } from '../app/lib/people-management'
 import { availableProtocols, saveMail, testMail } from '../app/lib/admin-mail'
 import { supportAccess, type GrantList } from '../app/lib/academy-access'
-import { deletionStatus, deletionResources } from '../app/lib/admin-deletions'
+import { deletionStatus, deletionResources, resumeDeletionOperation } from '../app/lib/admin-deletions'
 import { customerVisibility } from '../app/lib/customer-visibility'
 import { publishBrand } from '../app/lib/academy-brand'
 import { contactPrivacy, topicPrivacy } from '../app/lib/profile-privacy'
@@ -447,4 +455,48 @@ it('distinguishes malformed customer files without reflecting input into diagnos
   expect(issue).toContain('JSON_SYNTAX · Zeile 2, Spalte 4')
   expect(issue).not.toContain('sensitive')
   expect(customerIssue({ code: '40001' })).toContain('REVISION_CHANGED')
+})
+
+it('caches admin zone/roles per user and permissions and clears on clearQueryCache', () => {
+  clearCachedAdmin()
+  setCachedAdmin(actor, ['users.manage'], ['admin'], 'Europe/Berlin')
+  expect(peekCachedAdmin(actor, ['users.manage'])).toEqual({ roles: ['admin'], zone: 'Europe/Berlin' })
+  expect(peekCachedAdmin(actor, ['jobs.manage'])).toBeUndefined()
+  clearQueryCache()
+  expect(peekCachedAdmin(actor, ['users.manage'])).toBeUndefined()
+})
+
+it('reuses preloadedFailures during retryDelivery and resumes non-completed deletions only', async () => {
+  const { ctx, rpc, invoke } = fixture()
+  const row: Delivery = {
+    id,
+    kind: 'invitation',
+    status: 'failed',
+    recipient: 'Ada@example.invalid',
+    failed_at: at,
+    created_at: at,
+    retry_allowed: true,
+    error_code: null,
+  }
+  expect(await retryDelivery(ctx, row, actor, [row])).toBe('sent')
+  expect(rpc).not.toHaveBeenCalled()
+
+  invoke.mockResolvedValueOnce({
+    data: { operation_id: actor, id, kind: 'course_template', status: 'pending' },
+  })
+  const resumed = await resumeDeletionOperation(ctx, {
+    operation_id: actor,
+    id,
+    kind: 'course_template',
+    status: 'failed',
+  })
+  expect(resumed.status).toBe('pending')
+  await expect(
+    resumeDeletionOperation(ctx, {
+      operation_id: actor,
+      id,
+      kind: 'course_template',
+      status: 'completed',
+    }),
+  ).rejects.toThrow('denied')
 })

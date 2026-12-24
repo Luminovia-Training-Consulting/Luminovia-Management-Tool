@@ -7,6 +7,7 @@ import { saveBlob } from '~/lib/document-download'
 import { assignmentFile, assignmentPeriod, earningsFile } from '~/lib/finance-assignment'
 import type { FinanceMode } from '~/lib/finance'
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import FinanceExportMenu, { type FinanceExportOption } from '~/components/molecules/FinanceExportMenu.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Input from '~/components/ui/Input.vue'
 import Card from '~/components/ui/Card.vue'
@@ -43,6 +44,9 @@ function download(kind: 'csv' | 'json' | 'earnings') {
     },
   )
 }
+function onAssignmentsExport(format: FinanceExportOption) {
+  if (format === 'csv' || format === 'json') download(format)
+}
 </script>
 <template>
   <Card accent="yellow" class="space-y-3 rounded-2xl p-4">
@@ -62,16 +66,13 @@ function download(kind: 'csv' | 'json' | 'earnings') {
         <label class="grid gap-1 text-sm font-medium"
           >Abrechnung bis<Input type="date" v-model="p_through" :disabled="busy"
         /></label>
-        <ExportButton
-          format="csv"
+        <FinanceExportMenu
           variant="default"
+          label="Aufträge exportieren"
+          :options="['csv', 'json']"
           :disabled="!period.success || busy || !data"
-          @click="download('csv')"
-          >Aufträge als CSV</ExportButton
-        >
-        <ExportButton format="json" :disabled="!period.success || busy || !data" @click="download('json')"
-          >Aufträge als JSON</ExportButton
-        >
+          @select="onAssignmentsExport"
+        />
       </div>
       <Alert v-if="!period.success" tone="warning">Bitte höchstens 93 Tage wählen.</Alert>
     </template>

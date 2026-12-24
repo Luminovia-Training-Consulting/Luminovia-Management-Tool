@@ -3,8 +3,13 @@
 use super::*;
 use crate::invoice_repository::training::receipts::fingerprint;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SubmitCompanyAssignmentChangeInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Proposal {
+pub(crate) struct Proposal {
     p_claim_id: String,
     p_payload: Value,
     p_request_id: String,

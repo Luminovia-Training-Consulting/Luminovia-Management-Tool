@@ -1,7 +1,25 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
+import type { Component } from 'vue'
+import { computed, defineAsyncComponent, h, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRouter, useState } from '#app'
-import { Bell, SlidersHorizontal, Wallet } from 'lucide-vue-next'
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  Bell,
+  CalendarCheck2,
+  CalendarX2,
+  ChartColumn,
+  Columns3,
+  Gauge,
+  GraduationCap,
+  Inbox,
+  LifeBuoy,
+  ListTodo,
+  ServerCog,
+  SlidersHorizontal,
+  UserCog,
+  Wallet,
+} from 'lucide-vue-next'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { useInstallation } from '~/composables/useInstallation'
@@ -9,12 +27,23 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { useUnreadNotifications } from '~/composables/useUnreadNotifications'
+import {
+  readMyAvailability,
+  removeAvailability,
+  saveAvailability,
+  type AvailabilityEntry,
+} from '~/lib/availability'
+import { financeWorkspaceAccess } from '~/lib/finance-routes'
 import { formatCurrencyDe, getDateTimeFormatter } from '~/lib/format-cache'
+import { loadJobSubstitutions } from '~/lib/job-substitutions'
 import { hasAdminAccess } from '~/lib/navigation'
 import { readProfile } from '~/lib/profile'
 import { peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
 import { accessDenied } from '~/lib/scoped-rpc'
+import { toneAt, toneClass } from '~/lib/tones'
+import { cn } from '~/lib/utils'
 import {
+  DASHBOARD_LAYOUT_TTL_MS,
   assignmentPreview,
   displayedPanels,
   invalidateDashboardCache,
@@ -33,12 +62,26 @@ import DashboardQuickActions from '~/components/molecules/DashboardQuickActions.
 import OverviewSearch from '~/components/molecules/OverviewSearch.vue'
 import OverviewMetrics from '~/components/molecules/OverviewMetrics.vue'
 import DashboardFollowups from '~/components/molecules/DashboardFollowups.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Skeleton from '~/components/ui/Skeleton.vue'
-import Agenda from '~/components/templates/Agenda.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import Card from '~/components/ui/Card.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
+
+type StaffAction = {
+  to: string
+  label: string
+  shortLabel?: string
+  description: string
+  icon: Component
+}
+
+const Agenda = defineAsyncComponent({
+  loader: () => import('~/components/templates/Agenda.vue'),
+  loadingComponent: { render: () => h(Skeleton, { class: 'h-48 w-full rounded-xl' }) },
+})
 const ParticipantOverviewPanel = defineAsyncComponent(
   () => import('~/components/templates/ParticipantOverviewPanel.vue'),
 )
@@ -48,6 +91,12 @@ const showMonth = ref(true)
 const showFinance = ref(false)
 const financeRows = shallowRef<DashboardFinancialSummaryRow[]>()
 const financeState = ref<'idle' | 'loading' | 'unavailable' | 'denied'>('idle')
+const pendingSubstitutions = ref(0)
+const todayAvailability = shallowRef<AvailabilityEntry | null>(null)
+const availabilityBusy = ref(false)
+const availabilityError = ref('')
+let lecturerWidgetController: AbortController | undefined
+onScopeDispose(() => lecturerWidgetController?.abort())
 const client = usePortal()
 const { capabilities } = useInstallation()
 const { session, permissions } = usePortalAuth()
@@ -121,7 +170,7 @@ const {
   reload: retryLayout,
 } = useScopedRead(request, () => actor.value, readLayout, 120_000, {
   cacheKey: 'dashboard:layout',
-  ttlMs: 0,
+  ttlMs: DASHBOARD_LAYOUT_TTL_MS,
 })
 watch(
   [request, () => scope.value?.teaching],
@@ -135,10 +184,17 @@ const financeKindLabels: Record<DashboardFinancialSummaryRow['kind'], string> = 
   client: 'Unternehmen',
   lecturer: 'Dozenten',
 }
+const canReadFinancialSummary = computed(() =>
+  Boolean(
+    request.value &&
+    actor.value &&
+    (scope.value?.staff || scope.value?.company || hasAdminAccess(permissions.value)),
+  ),
+)
 async function loadFinancialOverview(force = false) {
   const rpc = request.value
   const uid = actor.value
-  if (!rpc || !uid || (!scope.value?.staff && !hasAdminAccess(permissions.value))) return
+  if (!rpc || !uid || !canReadFinancialSummary.value) return
   if (!force && financeRows.value !== undefined) return
   financeState.value = 'loading'
   try {
@@ -162,7 +218,201 @@ watch(actor, () => {
   showFinance.value = false
   financeRows.value = undefined
   financeState.value = 'idle'
+  pendingSubstitutions.value = 0
+  todayAvailability.value = null
+  availabilityError.value = ''
 })
+
+function todayBounds() {
+  const now = new Date()
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0)
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)
+  return {
+    fromIso: start.toISOString(),
+    toIso: end.toISOString(),
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin',
+  }
+}
+
+watch(
+  [actor, () => scope.value?.teaching, online],
+  async ([uid, isTeaching, isOnline], _, cleanup) => {
+    lecturerWidgetController?.abort()
+    pendingSubstitutions.value = 0
+    todayAvailability.value = null
+    availabilityError.value = ''
+    const currentSession = session.value
+    if (!uid || !isTeaching || !isOnline || !client || !currentSession) return
+    const controller = new AbortController()
+    lecturerWidgetController = controller
+    cleanup(() => controller.abort())
+    const { fromIso, toIso } = todayBounds()
+    const [subsResult, availResult] = await Promise.allSettled([
+      loadJobSubstitutions(client, currentSession, controller.signal, null),
+      readMyAvailability({ client, session: currentSession, signal: controller.signal }, fromIso, toIso),
+    ])
+    if (controller.signal.aborted) return
+    if (subsResult.status === 'fulfilled') {
+      pendingSubstitutions.value = subsResult.value.filter(
+        (item) => item.status === 'pending' && item.can_accept,
+      ).length
+    }
+    if (availResult.status === 'fulfilled') {
+      todayAvailability.value = availResult.value[0] ?? null
+    }
+  },
+  { immediate: true },
+)
+
+async function toggleTodayAvailability() {
+  const currentSession = session.value
+  if (!client || !currentSession || availabilityBusy.value) return
+  availabilityBusy.value = true
+  availabilityError.value = ''
+  const controller = new AbortController()
+  const ctx = { client, session: currentSession, signal: controller.signal }
+  const { fromIso, toIso, zone } = todayBounds()
+  try {
+    const existing = todayAvailability.value
+    if (existing?.kind === 'available') {
+      await removeAvailability(ctx, existing.id, existing.version)
+      todayAvailability.value = null
+    } else if (existing) {
+      await saveAvailability(ctx, {
+        id: existing.id,
+        version: existing.version,
+        kind: 'available',
+        starts_at: existing.starts_at,
+        ends_at: existing.ends_at,
+        time_zone: existing.time_zone || zone,
+        notes: existing.notes,
+        share_with_management: true,
+      })
+      const refreshed = await readMyAvailability(ctx, fromIso, toIso, true)
+      todayAvailability.value = refreshed[0] ?? null
+    } else {
+      await saveAvailability(ctx, {
+        kind: 'available',
+        starts_at: fromIso,
+        ends_at: toIso,
+        time_zone: zone,
+        notes: 'Über Übersicht als verfügbar markiert',
+        share_with_management: true,
+      })
+      const refreshed = await readMyAvailability(ctx, fromIso, toIso, true)
+      todayAvailability.value = refreshed[0] ?? null
+    }
+  } catch {
+    availabilityError.value = 'Verfügbarkeit konnte nicht aktualisiert werden.'
+  } finally {
+    availabilityBusy.value = false
+  }
+}
+
+const platformAccess = [
+  'mail.settings.manage',
+  'announcements.manage',
+  'support.manage',
+  'audit.read',
+  'audit.activity.read',
+  'users.manage',
+] as const
+
+const staffActions = computed<StaffAction[]>(() => {
+  if (!scope.value?.manage) return []
+  const perms = permissions.value
+  const has = (p: string) => perms.includes(p)
+  const list: StaffAction[] = []
+  if (hasAdminAccess(perms)) {
+    list.push({
+      to: '/admin',
+      label: 'Verwaltungsübersicht',
+      shortLabel: 'Verwaltung',
+      description: 'Zentrale Steuerung für Betrieb und Verzeichnis',
+      icon: SlidersHorizontal,
+    })
+  }
+  if (has('jobs.manage')) {
+    list.push(
+      {
+        to: '/control-center',
+        label: 'Leitstand',
+        description: 'Tagesbetrieb, offene Anfragen und Kennzahlen',
+        icon: Gauge,
+      },
+      {
+        to: '/job-board',
+        label: 'Auftragsverwaltung',
+        shortLabel: 'Aufträge',
+        description: 'Offene, geplante und überfällige Aufträge steuern',
+        icon: Columns3,
+      },
+    )
+  }
+  list.push({
+    to: '/changes',
+    label: 'Änderungsanträge',
+    shortLabel: 'Änderungen',
+    description: 'Termin- und Honoraränderungen abstimmen',
+    icon: ArrowLeftRight,
+  })
+  if (has('courses.manage')) {
+    list.push({
+      to: '/workbench',
+      label: 'Aufgaben & Nachbereitung',
+      shortLabel: 'Aufgaben',
+      description: 'Zentrale Aufgaben, Eskalationen und Kursabschlüsse',
+      icon: ListTodo,
+    })
+  }
+  if (has('organisations.manage')) {
+    list.push({
+      to: '/enquiries',
+      label: 'Kundenanfragen',
+      shortLabel: 'Anfragen',
+      description: 'Neue Schulungsanfragen sichten und zuweisen',
+      icon: Inbox,
+    })
+  }
+  if (has('users.manage')) {
+    list.push({
+      to: '/admin/accounts',
+      label: 'Benutzerkonten',
+      shortLabel: 'Konten',
+      description: 'Rollen, Einladungen und Zugriffe pflegen',
+      icon: UserCog,
+    })
+  }
+  if (financeWorkspaceAccess(roles.value, perms).staff.overview) {
+    list.push({
+      to: '/admin/finance',
+      label: 'Finanzverwaltung',
+      shortLabel: 'Finanzen',
+      description: 'Rechnungen, Auszahlungen und Berichte prüfen',
+      icon: ChartColumn,
+    })
+  }
+  if (has('support.manage')) {
+    list.push({
+      to: '/admin/platform/support',
+      label: 'Support-Posteingang',
+      shortLabel: 'Support',
+      description: 'Support-Tickets bearbeiten und zuweisen',
+      icon: LifeBuoy,
+    })
+  }
+  if (platformAccess.some((p) => has(p))) {
+    list.push({
+      to: '/admin/platform',
+      label: 'Plattform & E-Mail',
+      shortLabel: 'Plattform',
+      description: 'Zustellung, Branding und Systemstatus',
+      icon: ServerCog,
+    })
+  }
+  return list
+})
+
 const panels = computed(() => (scope.value && layout.value ? displayedPanels(scope.value, layout.value) : []))
 const {
   value: summary,
@@ -216,10 +466,12 @@ const dates = computed(() => (summary.value ? assignmentPreview(summary.value, f
 const hasSide = computed(() =>
   Boolean(summary.value && scope.value && (dates.value.length || summary.value.suggestions.length)),
 )
-const showStaffFinance = computed(() =>
-  Boolean(request.value && actor.value && (scope.value?.staff || hasAdminAccess(permissions.value))),
-)
 const showParticipantOverview = computed(() => Boolean(roles.value.includes('participant')))
+const agendaDefaultScope = computed<'personal' | 'courses'>(() =>
+  scope.value?.company || (showParticipantOverview.value && !scope.value?.teaching && !scope.value?.staff)
+    ? 'courses'
+    : 'personal',
+)
 const router = useRouter()
 const pendingSearch = useState<string>('portal-header-search', () => '')
 const portalSearch = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
@@ -276,13 +528,96 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
     <AsyncState v-else-if="!scope" :state="scopeState" @retry="refresh" />
     <OverviewMetrics v-else-if="summary" :company="scope.company" :summary="summary" />
     <AsyncState v-else-if="scope.summary" :state="summaryState" @retry="retrySummary" />
+    <Card
+      v-if="scope?.teaching"
+      accent="mint"
+      surface="tile"
+      class="flex min-w-0 flex-wrap items-center justify-between gap-3 p-4"
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          shape="pill"
+          :variant="todayAvailability?.kind === 'available' ? 'tinted' : 'outline'"
+          :disabled="availabilityBusy || !online"
+          @click="toggleTodayAvailability"
+        >
+          <CalendarCheck2 v-if="todayAvailability?.kind === 'available'" class="size-4" aria-hidden="true" />
+          <CalendarX2 v-else class="size-4" aria-hidden="true" />
+          {{
+            todayAvailability?.kind === 'available'
+              ? 'Heute verfügbar (ändern)'
+              : 'Heute als verfügbar markieren'
+          }}
+        </Button>
+        <Button v-if="pendingSubstitutions > 0" as-child size="sm" variant="outline" shape="pill">
+          <NuxtLink to="/orders" class="flex items-center gap-1.5">
+            <span>Offene Vertretungen</span>
+            <Badge variant="warning" class="tabular-nums">{{ pendingSubstitutions }}</Badge>
+          </NuxtLink>
+        </Button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button v-if="capabilities?.lms" as-child size="sm" shape="pill">
+          <NuxtLink to="/lms">
+            <GraduationCap class="size-4" aria-hidden="true" />
+            Lernplattform öffnen
+          </NuxtLink>
+        </Button>
+        <Button as-child size="sm" variant="ghost" shape="pill">
+          <NuxtLink to="/calendar">Verfügbarkeit planen</NuxtLink>
+        </Button>
+      </div>
+      <Alert v-if="availabilityError" tone="destructive" class="w-full">{{ availabilityError }}</Alert>
+    </Card>
     <DashboardQuickActions
-      v-if="scope && (scope.company || scope.teaching || scope.manage || scope.staff)"
+      v-if="scope && (scope.company || scope.teaching)"
       :company="scope.company"
       :teaching="scope.teaching"
-      :manage="scope.manage || scope.staff"
+      :manage="false"
       :lms="Boolean(capabilities?.lms)"
     />
+    <section v-if="staffActions.length" aria-label="Verwaltung und Steuerung" class="min-w-0">
+      <Card accent="lilac" class="grid min-w-0 gap-3.5 p-4 sm:gap-4 sm:p-5">
+        <h3 class="font-display text-lg font-semibold tracking-tight">Steuerung &amp; Verwaltung</h3>
+        <div class="grid min-w-0 grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
+          <NuxtLink
+            v-for="(item, index) in staffActions"
+            :key="item.to"
+            :to="item.to"
+            :class="
+              cn(
+                'group flex min-w-0 items-center justify-between gap-2 rounded-2xl border border-hairline/90 border-t-[3px] border-t-tone bg-surface-muted/40 px-3 py-3 text-left shadow-2xs transition-all duration-150 hover:-translate-y-0.5 hover:border-tone/50 hover:bg-tone/10 hover:shadow-sm motion-reduce:hover:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:last:odd:col-span-2 sm:items-start sm:gap-3 sm:p-3.5',
+                toneClass[toneAt(index)],
+              )
+            "
+          >
+            <span
+              class="hidden size-9 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone transition-transform duration-150 group-hover:scale-105 sm:grid"
+            >
+              <component :is="item.icon" class="size-4" aria-hidden="true" />
+            </span>
+            <span class="grid min-w-0 flex-1 gap-0.5">
+              <span class="flex min-w-0 items-center justify-between gap-1.5 sm:gap-2">
+                <span class="min-w-0 text-xs leading-snug font-semibold wrap-break-word sm:text-sm">
+                  <span v-if="item.shortLabel" aria-hidden="true" class="sm:hidden">{{
+                    item.shortLabel
+                  }}</span>
+                  <span :class="item.shortLabel && 'max-sm:sr-only'">{{ item.label }}</span>
+                </span>
+                <ArrowRight
+                  class="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-tone sm:size-4"
+                  aria-hidden="true"
+                />
+              </span>
+              <span class="hidden text-xs text-muted-foreground wrap-anywhere sm:block">{{
+                item.description
+              }}</span>
+            </span>
+          </NuxtLink>
+        </div>
+      </Card>
+    </section>
     <ParticipantOverviewPanel v-if="showParticipantOverview" />
     <AsyncState
       v-if="request && !layout && layoutState !== 'loading'"
@@ -298,12 +633,16 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
         <PersonalMonthPanel v-if="showMonth" :request="request" />
       </Disclosure>
     </Card>
-    <Card v-if="showStaffFinance" accent="mint" surface="tile" class="p-4">
-      <Disclosure v-model:open="showFinance" label="Finanzüberblick">
+    <Card v-if="canReadFinancialSummary" accent="mint" surface="tile" class="p-4">
+      <Disclosure
+        v-model:open="showFinance"
+        :label="scope?.company ? 'Finanzüberblick (Unternehmen)' : 'Finanzüberblick'"
+      >
         <template #icon><Wallet aria-hidden="true" class="text-tone" /></template>
         <AsyncState
           v-if="financeState === 'loading' || financeState === 'denied' || financeState === 'unavailable'"
           :state="financeState"
+          :variant="financeState === 'loading' ? 'grid' : undefined"
           @retry="loadFinancialOverview(true)"
         />
         <AsyncState
@@ -343,7 +682,9 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
             :company="scope.company"
           />
         </template>
-        <Card accent="blue" surface="tile" class="min-w-0 p-4"><Agenda compact /></Card>
+        <Card accent="blue" surface="tile" class="min-w-0 p-4">
+          <Agenda compact :default-scope="agendaDefaultScope" />
+        </Card>
       </div>
       <AssignmentPreview
         v-if="summary && scope && hasSide"

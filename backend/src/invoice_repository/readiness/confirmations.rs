@@ -31,7 +31,7 @@ pub(crate) struct Access {
     p_lecturer_id: Option<String>,
 }
 
-fn target_lecturer(actor: &Actor, requested: Option<&str>) -> Result<String> {
+pub(super) fn target_lecturer(actor: &Actor, requested: Option<&str>) -> Result<String> {
     match requested {
         Some(raw) => {
             let lecturer = id(raw)?;

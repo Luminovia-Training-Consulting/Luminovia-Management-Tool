@@ -154,10 +154,18 @@ export function useJobsBoard() {
     notice.value = 'Krankmeldung erfasst. Die freigegebenen Termine stehen als Vertretung bereit.'
     reload()
   }
-  function resetFilters() {
+  function resetFilters(skipLoad = false) {
     filters.value = { ...defaultJobFilters }
     search.value = ''
     history.value = false
+    if (skipLoad) {
+      if (lastScopeKey !== scope.value) {
+        items.value = []
+        cursor.value = null
+        failure.value = undefined
+      }
+      return
+    }
     void load()
   }
   function toggleHistory() {
@@ -168,10 +176,15 @@ export function useJobsBoard() {
   watch(
     [scope, actor],
     () => {
-      resetFilters()
+      resetFilters(inspectorOpen.value)
     },
     { immediate: true, flush: 'sync' },
   )
+  watch(inspectorOpen, (open) => {
+    if (!open && lastScopeKey !== scope.value && !loading.value && !refreshing.value) {
+      void load()
+    }
+  })
   onScopeDispose(() => request?.abort())
 
   async function accept() {

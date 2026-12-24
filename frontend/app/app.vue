@@ -6,13 +6,23 @@ import { useInstallation } from '~/composables/useInstallation'
 import { useLocale } from '~/composables/useLocale'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalBrand } from '~/composables/usePortalBrand'
+import { useProfileAvatar } from '~/composables/useProfileAvatar'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { useUnreadNotifications } from '~/composables/useUnreadNotifications'
 import { persistUiPreferencePatch, readAppearance } from '~/lib/account-settings'
-import { shellMessages } from '~/lib/i18n'
-import { editionAllows, hubRoutes, navigation, parentRoute, routeTitle } from '~/lib/navigation'
+import { pickText, shellMessages } from '~/lib/i18n'
+import {
+  editionAllows,
+  footerNavigation,
+  hasAdminAccess,
+  hubRoutes,
+  navigation,
+  parentRoute,
+  routeTitle,
+} from '~/lib/navigation'
 import { createScopedSessionRpc } from '~/lib/order-request'
-import { cachedSearchPortal, type SearchItem } from '~/lib/portal-search'
+import { cachedSearchPortal, mergeResults, type SearchItem } from '~/lib/portal-search'
+import { readStorage, readStorageJson, writeStorage, writeStorageJson } from '~/lib/storage'
 import AnnouncementBanners from '~/components/templates/AnnouncementBanners.vue'
 import AppShell from '~/components/organisms/AppShell.vue'
 import NotificationBellPopover from '~/components/organisms/NotificationBellPopover.vue'
@@ -24,6 +34,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 const SIDEBAR_STORAGE_KEY = 'luminovia.sidebar-collapsed'
 const RECENT_ROUTES_PREFIX = 'luminovia.recent-routes:'
 const MAX_RECENT_ROUTES = 6
+const PARTICIPANT_SEARCH_CATEGORIES = ['courses', 'chats'] as const
 
 const theme = useTheme()
 const { locale, setLocale, hydrateLocale, resetLocaleOverride } = useLocale()
@@ -39,50 +50,40 @@ const sidebarUserChanged = ref(false)
 const recentRoutes = shallowRef<readonly string[]>([])
 const build = useRuntimeConfig().public.releaseLabel
 const router = useRouter()
-const { name: brandName, logo: brandLogo, mark: brandMark } = usePortalBrand()
+const { name: brandName, mark: brandMark } = usePortalBrand()
 const { capabilities, state, refresh } = useInstallation()
 const { directory } = useAcademyAuthority()
+const profileAvatar = useProfileAvatar()
 const publicPaths = ['/login', '/auth/callback', '/auth/password', '/help', '/support/access']
 const path = computed(() => router.currentRoute.value.path.replace(/\/$/, '') || '/')
-const { roles, loaded: rolesLoaded } = useSessionRoles(
-  () => !publicPaths.includes(path.value) && Boolean(capabilities.value && !capabilities.value.academy),
+const standalonePage = computed(
+  () => publicPaths.includes(path.value) && !(path.value === '/auth/password' && authenticated.value),
 )
+const {
+  roles,
+  loaded: rolesLoaded,
+  error: rolesError,
+} = useSessionRoles(() => !standalonePage.value && Boolean(capabilities.value && !capabilities.value.academy))
 const routes = new Set(router.getRoutes().map((r) => r.path.replace(/\/:id\?$/, '')))
 
 function readStoredSidebar(): boolean | null {
-  if (typeof window === 'undefined') return null
-  try {
-    const raw = window.localStorage.getItem(SIDEBAR_STORAGE_KEY)
-    if (raw === '1' || raw === 'true') return true
-    if (raw === '0' || raw === 'false') return false
-    return null
-  } catch {
-    return null
-  }
+  const raw = readStorage(SIDEBAR_STORAGE_KEY)
+  if (raw === '1' || raw === 'true') return true
+  if (raw === '0' || raw === 'false') return false
+  return null
 }
 
 function writeStoredSidebar(next: boolean) {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0')
-  } catch {
-    /* Ignore storage quota or private-mode restrictions. */
-  }
+  writeStorage(SIDEBAR_STORAGE_KEY, next ? '1' : '0')
 }
 
 function readStoredRecents(userId: string): string[] {
-  if (!userId || typeof window === 'undefined') return []
-  try {
-    const raw = window.localStorage.getItem(RECENT_ROUTES_PREFIX + userId)
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed
-      .filter((entry): entry is string => typeof entry === 'string' && entry.startsWith('/'))
-      .slice(0, MAX_RECENT_ROUTES)
-  } catch {
-    return []
-  }
+  if (!userId) return []
+  const parsed = readStorageJson<unknown>(RECENT_ROUTES_PREFIX + userId)
+  if (!Array.isArray(parsed)) return []
+  return parsed
+    .filter((entry): entry is string => typeof entry === 'string' && entry.startsWith('/'))
+    .slice(0, MAX_RECENT_ROUTES)
 }
 
 function recordRecentRoute(userId: string, toPath: string) {
@@ -94,12 +95,7 @@ function recordRecentRoute(userId: string, toPath: string) {
     MAX_RECENT_ROUTES,
   )
   recentRoutes.value = next
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(RECENT_ROUTES_PREFIX + userId, JSON.stringify(next))
-  } catch {
-    /* Ignore storage quota or private-mode restrictions. */
-  }
+  writeStorageJson(RECENT_ROUTES_PREFIX + userId, next)
 }
 
 function onToggleCollapsed(next: boolean) {
@@ -149,6 +145,10 @@ const groups = computed(() => {
   return navFor(alias)
 })
 
+const footerLinks = computed(() =>
+  capabilities.value ? footerNavigation(capabilities.value, routes, path.value) : [],
+)
+
 const paletteHubRoutes = computed(() =>
   capabilities.value
     ? hubRoutes(
@@ -168,6 +168,7 @@ const title = computed(
   () =>
     routeTitle(path.value) ??
     groups.value.flatMap((g) => g.items).find((link) => link.active)?.label ??
+    footerLinks.value.find((link) => link.active)?.label ??
     brandName.value,
 )
 const documentTitle = computed(() => {
@@ -179,6 +180,38 @@ const documentTitle = computed(() => {
 useHead({ title: documentTitle })
 const accessible = computed(() => capabilities.value && editionAllows(capabilities.value, path.value))
 const portalSearch = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
+const isParticipantOnly = computed(() => {
+  if (hasAdminAccess(permissions.value)) return false
+  if (!rolesLoaded.value || !roles.value.length) return false
+  return !roles.value.some((r) =>
+    ['owner', 'admin', 'management', 'client', 'lecturer', 'senior_lecturer'].includes(r),
+  )
+})
+const userDisplayName = computed(() => {
+  const meta = session.value?.user.user_metadata
+  if (!meta || typeof meta !== 'object') return ''
+  for (const key of ['display_name', 'full_name', 'name'] as const) {
+    const value = meta[key]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return ''
+})
+const userEmail = computed(() => session.value?.user.email ?? '')
+const userRoleLabel = computed(() => {
+  if (capabilities.value?.academy && directory.value) {
+    return pickText(locale.value, 'Administrator', 'Administrator')
+  }
+  const active = roles.value
+  if (active.includes('owner')) return pickText(locale.value, 'Inhaber', 'Owner')
+  if (active.includes('admin')) return pickText(locale.value, 'Administrator', 'Administrator')
+  if (active.includes('management')) return pickText(locale.value, 'Management', 'Management')
+  if (active.includes('senior_lecturer')) return pickText(locale.value, 'Senior Dozent', 'Senior lecturer')
+  if (active.includes('lecturer')) return pickText(locale.value, 'Dozent', 'Lecturer')
+  if (active.includes('client')) return pickText(locale.value, 'Unternehmen', 'Company')
+  if (active.includes('participant')) return pickText(locale.value, 'Teilnehmende', 'Participant')
+  if (active.includes('guest')) return pickText(locale.value, 'Gast', 'Guest')
+  return ''
+})
 const pendingSearch = useState<string>('portal-header-search', () => '')
 const labels = computed(() => shellMessages[locale.value])
 const notificationLabel = computed(() =>
@@ -190,7 +223,22 @@ const notificationLabel = computed(() =>
 async function searchLive(term: string, signal: AbortSignal): Promise<readonly SearchItem[]> {
   const actor = session.value
   if (!client || !actor || !portalSearch.value) return []
+  if (!hasAdminAccess(permissions.value) && !rolesLoaded.value && !rolesError.value) return []
   const rpc = createScopedSessionRpc(client, actor, signal)
+  if (isParticipantOnly.value) {
+    const settled = await Promise.allSettled(
+      PARTICIPANT_SEARCH_CATEGORIES.map((category) =>
+        cachedSearchPortal(actor.user.id, rpc, { term, category }, null, signal),
+      ),
+    )
+    let merged: SearchItem[] = []
+    for (const entry of settled) {
+      if (entry.status === 'fulfilled' && !entry.value.limited) {
+        merged = mergeResults(merged, entry.value.items)
+      }
+    }
+    return merged
+  }
   const page = await cachedSearchPortal(actor.user.id, rpc, { term, category: '' }, null, signal)
   return page.items
 }
@@ -268,13 +316,14 @@ function search(term: string) {
 }
 </script>
 <template>
-  <NuxtPage v-if="publicPaths.includes(path)" />
+  <NuxtPage v-if="standalonePage" />
   <AppShell
     v-else-if="ready && authenticated"
     v-model:theme="theme"
     v-model:mobile-open="mobile"
     :collapsed="collapsed"
     :groups="groups"
+    :footer-items="footerLinks"
     :hub-routes="paletteHubRoutes"
     :recent-routes="recentRoutes"
     :title="title"
@@ -312,7 +361,10 @@ function search(term: string) {
         @mark-all-read="void notifications.markAllRead()"
       />
       <UserAccountMenu
-        :logo="brandLogo"
+        :avatar-url="profileAvatar.url.value"
+        :display-name="userDisplayName"
+        :email="userEmail"
+        :role-label="userRoleLabel"
         :theme="theme"
         :locale="locale"
         :portal="portalSearch"
@@ -322,12 +374,29 @@ function search(term: string) {
         @sign-out="signOut()"
       />
     </template>
-    <AsyncState v-if="state !== 'ready'" :state="state" @retry="refresh" />
+    <AsyncState
+      v-if="state !== 'ready'"
+      :state="state"
+      :variant="state === 'loading' ? 'cards' : 'spinner'"
+      @retry="refresh"
+    />
     <AsyncState v-else-if="!accessible" state="denied" />
     <template v-else :key="session?.user.id">
       <AnnouncementBanners v-if="!capabilities?.academy" />
       <NuxtPage />
     </template>
   </AppShell>
-  <AsyncState v-else state="loading" />
+  <AppShell
+    v-else
+    booting
+    :collapsed="collapsed"
+    :groups="[]"
+    :title="brandName"
+    :build="build"
+    :brand="brandName"
+    :brand-logo="brandMark"
+    :locale="locale"
+  >
+    <AsyncState state="loading" variant="cards" />
+  </AppShell>
 </template>

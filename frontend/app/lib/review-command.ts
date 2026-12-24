@@ -1,16 +1,10 @@
 import { accessDenied } from './scoped-rpc'
 import { getDateTimeFormatter } from './format-cache'
+import { retries } from './request-key'
 
 // A transport error may follow a commit. Tie retries to the exact reviewed
 // operation including the record identity and optimistic-lock version.
-export function requestKey(generate = () => crypto.randomUUID()) {
-  let prior: { signature: string; id: string } | undefined
-  return (input: unknown) => {
-    const signature = JSON.stringify(input)
-    if (!prior || prior.signature !== signature) prior = { signature, id: generate() }
-    return prior.id
-  }
-}
+export const requestKey = retries
 export function commandFailure(error: unknown) {
   if (accessDenied(error))
     return { key: 'denied', text: 'Kein Zugriff. Berechtigungen erneut prüfen.' } as const

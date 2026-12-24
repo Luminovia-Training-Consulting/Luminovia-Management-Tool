@@ -13,8 +13,13 @@ pub(in crate::invoice_repository::catalogue) struct Input {
     p_client_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CreateClientRequestWithBriefInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::catalogue) struct Full {
+pub(crate) struct Full {
     p_organisation_id: String,
     p_payload: Value,
     p_client_id: String,

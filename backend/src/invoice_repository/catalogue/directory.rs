@@ -8,6 +8,7 @@ mod wire_read_dao;
 #[serde(tag = "p_lookup", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Query {
     Companies {
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         after: Option<String>,
         active: bool,
     },
@@ -16,6 +17,7 @@ pub(crate) enum Query {
     },
     Contacts {
         company: String,
+        #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
         after: Option<String>,
     },
     Notes {
@@ -47,6 +49,25 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
                             .map(instant)
                             .transpose()?
                     );
+                    for key in [
+                        "contact_count",
+                        "active_course_count",
+                        "active_order_count",
+                        "active_contract_count",
+                        "member_count",
+                    ] {
+                        if let Some(value) = row.try_get::<Option<i64>, _>(key)? {
+                            item[key] = json!(value);
+                        }
+                    }
+                    for key in ["primary_contact_email", "primary_contact_name"] {
+                        if let Some(value) = row.try_get::<Option<&str>, _>(key)? {
+                            item[key] = json!(value);
+                        }
+                    }
+                    if let Some(value) = row.try_get::<Option<bool>, _>("lms_enabled")? {
+                        item["lms_enabled"] = json!(value);
+                    }
                 }
                 list.push(item);
             }
