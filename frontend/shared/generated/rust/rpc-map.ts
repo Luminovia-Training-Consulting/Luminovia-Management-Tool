@@ -302,6 +302,9 @@ import type {
   CourseLessonLogDetailInput,
   CourseLessonLogListInput,
   CourseLibraryInput,
+  CoursePeerFeedbackActionInput,
+  CoursePeerFeedbackAttachmentInput,
+  CoursePeerFeedbackInput,
   CourseReadinessOverviewInput,
   CourseSeriesForRunInput,
   CourseSessionRegisterInput,
@@ -513,6 +516,7 @@ import type {
   ParticipantsCompanyInput,
   ParticipantsEmptyInput,
   PeopleDirectoryInput,
+  PersonContactInput,
   PersonProfileInput,
   PersonRatingInput,
   ProfileAvatarInput,
@@ -718,6 +722,8 @@ import type {
   CourseLtiAgsGradeItemResponse,
   CourseLtiToolsResponse,
   CourseOfferPublicationPreviewResponse,
+  CoursePeerFeedbackAttachmentResponse,
+  CoursePeerFeedbackResponse,
   CourseReadinessItemResponse,
   CourseReadinessOverviewItemResponse,
   CourseRunJobDefaultsResponse,
@@ -863,6 +869,7 @@ import type {
   OwnQualificationCertificatesResponse,
   OwnQualificationPassportResponse,
   PeopleDirectoryItem,
+  PersonContactResponse,
   PersonProfileResponse,
   PersonRatingResponse,
   PersonalCalendarWindowResponse,
@@ -874,6 +881,7 @@ import type {
   PreviewCourseDeletionsItem,
   PreviewTrainingBlockImportResponse,
   ProfileAvatarResponse,
+  ProfileCourseItemResponse,
   ProfileTopicPreferencesResponse,
   PublishedCourseExamResultsResponse,
   QualificationHistoryResponse,
@@ -1187,6 +1195,9 @@ export interface NativeRpcRequestMap {
   course_lti_ags_grades: CourseLtiAgsGradesInput
   course_lti_tools: CourseLtiToolsInput
   course_offer_publication_preview: CourseOfferPublicationPreviewInput
+  course_peer_feedback: CoursePeerFeedbackInput
+  course_peer_feedback_action: CoursePeerFeedbackActionInput
+  course_peer_feedback_attachment: CoursePeerFeedbackAttachmentInput
   course_readiness: ReadinessCourseInput
   course_readiness_overview: CourseReadinessOverviewInput
   course_run_job_defaults: CourseRunJobDefaultsInput
@@ -1379,6 +1390,7 @@ export interface NativeRpcRequestMap {
   own_qualification_certificates: OwnQualificationCertificatesInput
   own_qualification_passport: OwnQualificationPassportInput
   people_directory: PeopleDirectoryInput
+  person_contact: PersonContactInput
   person_profile: PersonProfileInput
   person_rating: PersonRatingInput
   personal_calendar_window: PersonalCalendarWindowInput
@@ -1392,6 +1404,7 @@ export interface NativeRpcRequestMap {
   preview_course_deletions: PreviewCourseDeletionsInput
   preview_training_block_import: PreviewTrainingBlockImportInput
   profile_avatar: ProfileAvatarInput
+  profile_courses: PersonProfileInput
   profile_topic_preferences: CatalogueEmptyInput
   propose_invoice_series_correction: ProposeInvoiceSeriesCorrectionInput
   propose_job_substitution: ProposeJobSubstitutionInput
@@ -1832,6 +1845,9 @@ export interface NativeRpcResponseMap {
   course_lti_ags_grades: Array<CourseLtiAgsGradeItemResponse>
   course_lti_tools: CourseLtiToolsResponse
   course_offer_publication_preview: CourseOfferPublicationPreviewResponse
+  course_peer_feedback: CoursePeerFeedbackResponse
+  course_peer_feedback_action: boolean
+  course_peer_feedback_attachment: CoursePeerFeedbackAttachmentResponse
   course_readiness: Array<CourseReadinessItemResponse>
   course_readiness_overview: Array<CourseReadinessOverviewItemResponse>
   course_run_job_defaults: CourseRunJobDefaultsResponse
@@ -2030,6 +2046,7 @@ export interface NativeRpcResponseMap {
   own_qualification_certificates: OwnQualificationCertificatesResponse
   own_qualification_passport: OwnQualificationPassportResponse
   people_directory: Array<PeopleDirectoryItem>
+  person_contact: PersonContactResponse
   person_profile: PersonProfileResponse
   person_rating: PersonRatingResponse | null
   personal_calendar_window: PersonalCalendarWindowResponse
@@ -2043,6 +2060,7 @@ export interface NativeRpcResponseMap {
   preview_course_deletions: Array<PreviewCourseDeletionsItem | null>
   preview_training_block_import: PreviewTrainingBlockImportResponse
   profile_avatar: ProfileAvatarResponse | null
+  profile_courses: Array<ProfileCourseItemResponse>
   profile_topic_preferences: ProfileTopicPreferencesResponse
   propose_invoice_series_correction: string
   propose_job_substitution: string

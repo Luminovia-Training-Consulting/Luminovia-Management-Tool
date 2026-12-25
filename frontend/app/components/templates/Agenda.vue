@@ -32,6 +32,7 @@ import { calendarCourseHref } from '../../../shared/calendar/course-calendar-lin
 const AppointmentEditor = defineAsyncComponent(() => import('~/components/templates/AppointmentEditor.vue'))
 const AgendaTools = defineAsyncComponent(() => import('./AgendaTools.vue'))
 const AgendaAvailability = defineAsyncComponent(() => import('./AgendaAvailability.vue'))
+const OfflineSchedulePanel = defineAsyncComponent(() => import('./OfflineSchedulePanel.vue'))
 
 const COLOR_PREFS_TTL_MS = 5 * 60_000
 const props = defineProps<{ compact?: boolean; defaultScope?: AgendaScope }>()
@@ -39,6 +40,7 @@ const client = usePortal()
 const { session, permissions } = usePortalAuth()
 const today = dayKey(new Date())
 const availabilityOpen = ref(false)
+const offlineOpen = ref(false)
 const search = ref('')
 const categoryFilter = ref<AgendaCategoryFilter>('all')
 
@@ -257,6 +259,17 @@ watch(
             @colors="onColorsSaved"
             @changed="ui.toolsChanged"
           />
+          <UButton
+            v-if="nav.actorId.value"
+            type="button"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-wifi-off"
+            class="shrink-0 rounded-full"
+            @click="offlineOpen = true"
+          >
+            Offline-Plan
+          </UButton>
         </template>
       </AgendaWorkspaceHeader>
       <AgendaResults
@@ -331,5 +344,26 @@ watch(
         />
       </template>
     </UModal>
+    <USlideover
+      v-if="!props.compact"
+      v-model:open="offlineOpen"
+      title="Unterrichtsplan offline bereithalten"
+      description="Explizite, zeitlich begrenzte Unterrichtsvorschau für die nächsten 30 Tage."
+      :ui="{ content: 'w-full max-w-lg' }"
+    >
+      <template #body>
+        <OfflineSchedulePanel
+          v-if="offlineOpen && nav.actorId.value"
+          :actor="nav.actorId.value"
+          :zone="zone"
+          embedded
+        />
+      </template>
+      <template #footer>
+        <div class="flex justify-end">
+          <UButton color="neutral" variant="outline" @click="offlineOpen = false">Schließen</UButton>
+        </div>
+      </template>
+    </USlideover>
   </div>
 </template>

@@ -6,42 +6,10 @@ import AcademyPublicLinks from '~/components/templates/AcademyPublicLinks.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { usePortalBrand } from '~/composables/usePortalBrand'
+import { safeReturnTo } from '~/lib/return-to'
 import { readStorage, removeStorage, writeStorage } from '~/lib/storage'
 
 const RETURN_TO_KEY = 'luminovia.auth.return-to'
-
-function safeReturnTo(raw: unknown): string {
-  if (typeof raw !== 'string') return '/'
-  const trimmed = raw.trim()
-  if (
-    !trimmed.startsWith('/') ||
-    trimmed.startsWith('//') ||
-    trimmed.includes('\\') ||
-    /\p{Cc}/u.test(trimmed) ||
-    trimmed === '/login' ||
-    trimmed.startsWith('/login?') ||
-    trimmed.startsWith('/login/') ||
-    trimmed.startsWith('/login#')
-  ) {
-    return '/'
-  }
-  try {
-    const resolved = new URL(trimmed, 'http://portal.local')
-    if (
-      resolved.origin !== 'http://portal.local' ||
-      !resolved.pathname.startsWith('/') ||
-      resolved.pathname.startsWith('//') ||
-      resolved.pathname === '/login' ||
-      resolved.pathname.startsWith('/login/') ||
-      resolved.pathname === '/auth/callback'
-    ) {
-      return '/'
-    }
-    return resolved.pathname + resolved.search + resolved.hash
-  } catch {
-    return '/'
-  }
-}
 
 const { name, mark } = usePortalBrand()
 useHead(() => ({ title: 'Anmelden · ' + name.value }))

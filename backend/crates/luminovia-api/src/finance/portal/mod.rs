@@ -1,6 +1,8 @@
 //! Browser and session API aliases use exactly the same authenticated router,
 //! limits and scoped database connections as the native POST endpoints.
 mod accounts;
+pub(crate) mod events;
+pub(crate) use events::{EVENTS_PATH, PORTAL_EVENTS_CHANNEL, SseHub};
 mod decision {
     use axum::http::{HeaderMap, StatusCode, header};
     use luminovia_db::portal_route::{self, Dispatch, ErrorCode, Outcome};
@@ -484,14 +486,17 @@ mod token {
         response
     }
 }
+use super::repository::DashboardRepository;
 use luminovia_db::invoice_repository::InvoiceRepository;
 use luminovia_domain::problem::ApiError;
 use std::sync::Arc;
 struct Gateway {
     allowed: HeaderValue,
     repository: InvoiceRepository,
+    dashboard: DashboardRepository,
     tenant: String,
     capacity: Arc<tokio::sync::Semaphore>,
+    sse_hub: Arc<SseHub>,
 }
 
 const ACCOUNTS_OPENAPI: &str = "/functions/v1/accounts/openapi.json";
@@ -509,6 +514,8 @@ use luminovia_db::portal_route::validate_arguments;
 pub(crate) fn configured(
     app: Router,
     repository: Option<InvoiceRepository>,
+    dashboard: Option<DashboardRepository>,
+    sse_hub: Arc<SseHub>,
 ) -> Result<Router, &'static str> {
     let Some(value) = std::env::var_os("LUMINOVIA_PORTAL_ORIGIN") else {
         if std::env::var_os("LUMINOVIA_PORTAL_INSTALLATION_ID").is_some() {
@@ -531,8 +538,10 @@ pub(crate) fn configured(
     let gateway = Arc::new(Gateway {
         allowed,
         repository: repository.ok_or(invalid)?,
+        dashboard: dashboard.ok_or(invalid)?,
         tenant,
         capacity: Arc::new(tokio::sync::Semaphore::new(super::IN_FLIGHT)),
+        sse_hub,
     });
     // The inner router must match the rewritten URI after the alias gate.
     Ok(Router::new()
@@ -576,20 +585,17 @@ async fn ingress(State(gateway): State<Arc<Gateway>>, request: Request, next: Ne
     result
 }
 
-async fn dispatch(
-    request: Request,
-    next: Next,
-    gateway: Arc<Gateway>,
+fn apply_cors(
+    request_headers: &HeaderMap,
+    allowed: &HeaderValue,
     headers: &mut HeaderMap,
-    request_id: u64,
-) -> Result<Response, Failure> {
-    let mut origins = request.headers().get_all(header::ORIGIN).iter();
-    let origin = origins.next();
-    if let Some(value) = origin {
-        if value != gateway.allowed || origins.next().is_some() {
+) -> Result<(), Failure> {
+    let mut origins = request_headers.get_all(header::ORIGIN).iter();
+    if let Some(value) = origins.next() {
+        if value != allowed || origins.next().is_some() {
             return Err((StatusCode::FORBIDDEN, "origin_not_allowed"));
         }
-        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, gateway.allowed.clone());
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed.clone());
         headers.insert(
             header::ACCESS_CONTROL_EXPOSE_HEADERS,
             HeaderValue::from_static("Allow, X-Request-Id"),
@@ -599,6 +605,18 @@ async fn dispatch(
             HeaderValue::from_static("authorization,apikey,content-type,x-client-info"),
         );
     }
+    Ok(())
+}
+
+async fn dispatch(
+    request: Request,
+    next: Next,
+    gateway: Arc<Gateway>,
+    headers: &mut HeaderMap,
+    request_id: u64,
+) -> Result<Response, Failure> {
+    let origin = request.headers().contains_key(header::ORIGIN);
+    apply_cors(request.headers(), &gateway.allowed, headers)?;
     let uri = request.uri().clone();
     if uri.path() == ACCOUNTS_OPENAPI {
         return openapi::dispatch(request, gateway, next, headers, request_id).await;
@@ -606,12 +624,16 @@ async fn dispatch(
     if uri.path().starts_with(accounts::PREFIX) {
         return accounts::dispatch(request, next, headers, request_id).await;
     }
-    let Some(route) = decision::resolve(
-        uri.path(),
-        request.method().as_str(),
-        origin.is_some(),
-        headers,
-    )?
+    if uri.path() == EVENTS_PATH {
+        return events::dispatch(
+            request,
+            &gateway.dashboard,
+            Arc::clone(&gateway.sse_hub),
+            headers,
+        )
+        .await;
+    }
+    let Some(route) = decision::resolve(uri.path(), request.method().as_str(), origin, headers)?
     else {
         return Ok(StatusCode::NO_CONTENT.into_response());
     };

@@ -183,12 +183,16 @@ impl Notice<'_> {
             .collect::<Vec<_>>()
             .join(",");
         dao::restrict_to_receipts(db, ids).await?;
+        let inserted_ids = rows.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
         if !rows.is_empty() && categories(kind).1 != "never" {
             let assignment = match &self {
                 Self::Client(value) | Self::Correction(value) => Some(*value),
                 _ => None,
             };
             enqueue(db, kind, rows, assignment).await?;
+        }
+        if !inserted_ids.is_empty() {
+            batch_dao::notify_portal_events(db, &inserted_ids).await?;
         }
         dao::finish(db).await
     }

@@ -472,6 +472,16 @@ export type CourseAssignmentActionInput = {
 
 export type CourseAssignmentsInput = { p_run_id: string; p_assignment_id: string | null; p_offset?: number }
 
+export type CoursePeerFeedbackInput = { p_run_id: string; p_round_number: number | null }
+
+export type CoursePeerFeedbackActionInput = { p_run_id: string; p_action: string; p_payload: JsonValue }
+
+export type CoursePeerFeedbackAttachmentInput = {
+  p_run_id: string
+  p_round_number: number
+  p_version_id: string
+}
+
 export type CourseSubmissionsInput = { p_run_id: string; p_after: string | null }
 
 export type SetCourseSubmissionsInput = { p_run_id: string; p_enabled: boolean }

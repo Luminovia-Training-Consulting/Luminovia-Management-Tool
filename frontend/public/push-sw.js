@@ -69,3 +69,24 @@ self.addEventListener('notificationclick', (event) => {
     })(),
   )
 })
+self.addEventListener('pushsubscriptionchange', (event) => {
+  // Never store auth tokens in the service worker or IndexedDB; let open tabs re-register.
+  event.waitUntil(
+    (async () => {
+      if (!event.newSubscription && event.oldSubscription?.options) {
+        try {
+          await self.registration.pushManager.subscribe(event.oldSubscription.options)
+        } catch {
+          // Renewal may fail when permission was revoked or options expired.
+        }
+      }
+      const windows = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: false,
+      })
+      for (const client of windows) {
+        client.postMessage({ type: 'luminovia-push-subscription-changed' })
+      }
+    })(),
+  )
+})

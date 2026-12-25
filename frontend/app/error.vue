@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { NuxtError } from '#app'
 import { clearError, useHead } from '#imports'
-import { de } from '@nuxt/ui/locale'
+import de from '@nuxt/ui/runtime/locale/de.js'
 import { computed, defineAsyncComponent } from 'vue'
 
 const PortalErrorCard = defineAsyncComponent({

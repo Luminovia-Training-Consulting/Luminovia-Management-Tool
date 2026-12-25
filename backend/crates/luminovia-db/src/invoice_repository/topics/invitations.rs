@@ -120,5 +120,11 @@ pub(super) async fn respond(db: &mut PgConnection, p: Response) -> Result<Value>
     if !dao::answer(db, &key, status, &action_at).await? {
         return Err(CONFLICT);
     }
+    if p.p_accept
+        && let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(&room)
+    {
+        let payload = json!({"kind":"chat_member","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &payload).await?;
+    }
     Ok(json!(room))
 }

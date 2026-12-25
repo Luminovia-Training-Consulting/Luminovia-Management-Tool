@@ -331,6 +331,15 @@
 			respond 503
 		}
 
+		@portal_function_portal_api_events {
+			path /functions/v1/portal-api/events
+			method GET OPTIONS
+		}
+		handle @portal_function_portal_api_events {
+			# route: portal-function-portal-api
+			respond 503
+		}
+
 		@portal_function_portal_api {
 			path_regexp ^/functions/v1/portal-api/v1/[a-z][a-z0-9_]*$
 			method GET PUT PATCH DELETE OPTIONS

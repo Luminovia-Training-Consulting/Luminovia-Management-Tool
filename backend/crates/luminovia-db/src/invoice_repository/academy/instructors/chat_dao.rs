@@ -118,7 +118,7 @@ pub(super) async fn owner(db: &mut PgConnection, room: &str) -> Result<Option<St
     Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
 }
 
-pub(super) async fn remove_member(db: &mut PgConnection, room: &str, at: &str) -> Result<()> {
+pub(super) async fn remove_member(db: &mut PgConnection, room: &str, at: &str) -> Result<bool> {
     let (sql, args) = statement(
         Query::update()
             .table(("private", "academy_staff_chat_members"))
@@ -131,8 +131,11 @@ pub(super) async fn remove_member(db: &mut PgConnection, room: &str, at: &str) -
             .and_where(Expr::col("room_id").eq(uuid(room)))
             .and_where(Expr::col("removed_at").is_null()),
     );
-    sqlx::query_with(sql, args).execute(db).await?;
-    Ok(())
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected()
+        > 0)
 }
 
 pub(super) async fn clear_origin(db: &mut PgConnection, room: &str) -> Result<()> {

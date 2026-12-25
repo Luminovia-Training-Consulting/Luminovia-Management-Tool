@@ -2927,10 +2927,34 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "reverse_customer_invoice_refund",
         "CustomerInvoiceMutationResponse",
     ),
+    ("person_contact", "PersonContactResponse"),
+    ("profile_courses", "Array<ProfileCourseItemResponse>"),
 ];
+
+#[derive(Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "PersonContactResponse")]
+struct PersonContactResponse {
+    email: Option<String>,
+    phone: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "ProfileCourseItemResponse")]
+struct ProfileCourseItemResponse {
+    course_run_id: String,
+    title: String,
+    time_zone: String,
+    starts_at: String,
+    ends_at: String,
+    state: String,
+    can_open: bool,
+    topic_ids: Vec<String>,
+}
 
 pub(super) fn entries(cfg: &Config) -> Result<Vec<DeclEntry>, String> {
     Ok(vec![
+        DeclEntry::of::<PersonContactResponse>(cfg)?,
+        DeclEntry::of::<ProfileCourseItemResponse>(cfg)?,
         DeclEntry::of::<InvoiceBrowserInputsEntry>(cfg)?,
         DeclEntry::of::<InvoiceBrowserInputsProfile>(cfg)?,
         DeclEntry::of::<InvoiceBrowserInputsItem>(cfg)?,

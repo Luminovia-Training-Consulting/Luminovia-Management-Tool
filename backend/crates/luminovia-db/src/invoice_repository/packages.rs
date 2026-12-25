@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 pub(crate) mod academy;
 mod dao;
-mod downloads;
+pub(crate) mod downloads;
 mod imports;
 pub(crate) mod wiki;
 type Result<T> = std::result::Result<T, ReadError>;

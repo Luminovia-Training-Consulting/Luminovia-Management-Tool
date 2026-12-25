@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onScopeDispose, ref, shallowRef, toRaw, watch } from 'vue'
-import { dateTime, validZone, zonedInstant } from '../../../shared/courses/dates'
+import { dateTime, validZone } from '../../../shared/courses/dates'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import CourseStudioBlocksEditor from '~/components/organisms/CourseStudioBlocksEditor.vue'
 import CourseStudioToolbar from '~/components/organisms/CourseStudioToolbar.vue'
@@ -244,14 +244,8 @@ function onBodyInput(value: string) {
 
 const allowed = (kind: StudioChange['kind']) => mayEdit(props.room, props.data, kind)
 const scheduled = computed(() => {
-  if (explicitZone.value) {
-    const iso = zonedInstant(date.value, explicitZone.value)
-    if (!iso) return false
-    const diff = Date.parse(iso) - Date.now()
-    return diff > 0 && diff <= 365 * 86400000
-  }
   try {
-    return !!scheduledInstant(date.value)
+    return !!scheduledInstant(date.value, explicitZone.value ?? undefined)
   } catch {
     return false
   }

@@ -4,6 +4,7 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { abortSignalTimeout } from '~/lib/abort-signal'
 import { appendNotifications, type NotificationItem } from '~/lib/notifications'
+import { subscribePortalEvents } from '~/lib/portal-events'
 import { registerPortalCacheClearHook } from '~/lib/query-client'
 import { scopedReadRpc, scopedRpc } from '~/lib/scoped-rpc'
 
@@ -18,6 +19,8 @@ export interface NotificationMutationEvent {
 
 const POPOVER_LIMIT = 8
 const POLL_INTERVAL_MS = 60_000
+const SSE_POLL_INTERVAL_MS = 300_000
+const EVENT_DEBOUNCE_MS = 150
 const STALE_AFTER_MS = 15_000
 
 const items = shallowRef<readonly NotificationItem[]>([])
@@ -34,8 +37,12 @@ let mutationSeq = 0
 let activeActorId = ''
 let subscribers = 0
 let pollTimer: ReturnType<typeof setTimeout> | undefined
+let eventDebounceTimer: ReturnType<typeof setTimeout> | undefined
 let activeController: AbortController | undefined
 let listenersAttached = false
+let sseConnected = false
+let sseActorId = ''
+let unsubscribeEvents: (() => void) | undefined
 let activeRefresh: ((options?: { force?: boolean; unreadOnly?: boolean }) => Promise<void>) | undefined
 const clearUnreadCountHooks = new Set<() => void>()
 
@@ -64,6 +71,22 @@ function clearTimer() {
   }
 }
 
+function clearEventDebounce() {
+  if (eventDebounceTimer !== undefined) {
+    clearTimeout(eventDebounceTimer)
+    eventDebounceTimer = undefined
+  }
+}
+
+function stopEventsSubscription() {
+  clearEventDebounce()
+  const unsub = unsubscribeEvents
+  unsubscribeEvents = undefined
+  sseActorId = ''
+  sseConnected = false
+  unsub?.()
+}
+
 function abortActiveFetch() {
   if (activeController) {
     activeController.abort()
@@ -73,6 +96,7 @@ function abortActiveFetch() {
 }
 
 function resetState() {
+  stopEventsSubscription()
   abortActiveFetch()
   clearTimer()
   items.value = []
@@ -105,9 +129,49 @@ export function useUnreadNotifications() {
     ) {
       return
     }
+    const intervalMs = sseConnected ? SSE_POLL_INTERVAL_MS : POLL_INTERVAL_MS
     pollTimer = setTimeout(() => {
       void refresh({ force: true })
-    }, POLL_INTERVAL_MS)
+    }, intervalMs)
+  }
+
+  function syncEventsSubscription() {
+    if (!client || subscribers <= 0 || !authenticated.value || !activeActorId) {
+      stopEventsSubscription()
+      return
+    }
+    if (unsubscribeEvents && sseActorId === activeActorId) return
+    stopEventsSubscription()
+    const targetActor = activeActorId
+    const targetActorLower = targetActor.toLowerCase()
+    sseActorId = targetActor
+    unsubscribeEvents = subscribePortalEvents({
+      client,
+      actorId: targetActor,
+      onEvent: (event) => {
+        if (subscribers <= 0 || !authenticated.value || activeActorId !== targetActor) return
+        if (event.kind !== 'notification' && event.kind !== 'resync') return
+        if (
+          event.kind === 'notification' &&
+          event.user_id &&
+          event.user_id.toLowerCase() !== targetActorLower
+        ) {
+          return
+        }
+        clearEventDebounce()
+        eventDebounceTimer = setTimeout(() => {
+          eventDebounceTimer = undefined
+          if (subscribers <= 0 || !authenticated.value || activeActorId !== targetActor) return
+          void refresh({ force: true })
+        }, EVENT_DEBOUNCE_MS)
+      },
+      onConnected: (ready) => {
+        if (sseActorId !== targetActor) return
+        const changed = sseConnected !== ready
+        sseConnected = ready
+        if (changed) scheduleNext()
+      },
+    })
   }
 
   async function refresh(options?: { force?: boolean; unreadOnly?: boolean }) {
@@ -127,6 +191,7 @@ export function useUnreadNotifications() {
       unreadCount.value = 0
       activeActorId = actor.user.id
     }
+    syncEventsSubscription()
     unreadOnly.value = nextUnreadOnly
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       clearTimer()
@@ -342,6 +407,7 @@ export function useUnreadNotifications() {
       subscribers = Math.max(0, subscribers - 1)
       if (subscribers === 0) {
         activeRefresh = undefined
+        stopEventsSubscription()
         clearTimer()
         abortActiveFetch()
         if (listenersAttached && typeof window !== 'undefined' && typeof document !== 'undefined') {

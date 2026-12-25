@@ -2,8 +2,10 @@ use super::*;
 use md5::{Digest, Md5};
 mod dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CoursePeerFeedbackActionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Input {
+pub(crate) struct Input {
     p_run_id: String,
     p_action: String,
     p_payload: Value,

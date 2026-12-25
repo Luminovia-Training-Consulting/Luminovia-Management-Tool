@@ -117,7 +117,6 @@ const headerOffset = computed(() => (accounts.value && filterActive.value ? 0 : 
 const showPagination = computed(
   () =>
     accounts.value &&
-    !loading.value &&
     !failure.value &&
     !filterActive.value &&
     (offset.value > 0 || total.value > accountLimit),
@@ -265,7 +264,7 @@ const bulk = usePeopleDirectoryBulk({
         :row-count="displayedRows.length"
         :total="total"
         :account-limit="accountLimit"
-        :disabled="blocked"
+        :disabled="blocked || loading"
         @page="page"
       />
       <UModal

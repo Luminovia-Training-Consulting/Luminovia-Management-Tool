@@ -1,50 +1,20 @@
-import { useRuntimeConfig, useState } from '#imports'
-import { computed, effectScope, getCurrentInstance, onMounted, watch } from 'vue'
+import { useRuntimeConfig } from '#imports'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import {
-  applyDocumentLocale,
-  pickText,
-  readStoredLocale,
-  writeStoredLocale,
-  type AppLocale,
-} from '~/lib/i18n'
-
-const watchedLocales = new WeakSet<object>()
-const localeWatcherScope = effectScope(true)
-
-export function useLocalePreference() {
-  return useState<AppLocale>('locale', () => 'de')
-}
-
-export function useLocaleUserChanged() {
-  return useState<boolean>('locale-user-changed', () => false)
-}
+import { useUiLocale } from '~/composables/useUiLocale'
+import type { AppLocale } from '~/lib/i18n'
 
 export function useLocale() {
-  const locale = useLocalePreference()
-  const userChanged = useLocaleUserChanged()
-  const initialized = useState<boolean>('locale-initialized', () => false)
+  const base = useUiLocale()
   const client = usePortal()
   const { authenticated, session, permissions } = usePortalAuth()
   const { capabilities } = useInstallation()
   const runtimeEdition = useRuntimeConfig().public.installationEdition
 
-  function applyLocal(next: AppLocale) {
-    locale.value = next
-    writeStoredLocale(next)
-    applyDocumentLocale(next)
-  }
-
-  function hydrateLocale(next: AppLocale) {
-    if (userChanged.value) return
-    applyLocal(next)
-  }
-
   async function setLocale(next: AppLocale): Promise<boolean> {
-    userChanged.value = true
-    applyLocal(next)
+    base.userChanged.value = true
+    base.applyLocal(next)
     const activeSession = session.value
     if (!client || !authenticated.value || !activeSession) return true
     const controller = new AbortController()
@@ -69,43 +39,14 @@ export function useLocale() {
     }
   }
 
-  function word(de: string, en: string): string {
-    return pickText(locale.value, de, en)
-  }
-
-  const isEnglish = computed(() => locale.value === 'en')
-
-  if (getCurrentInstance()) {
-    onMounted(() => {
-      if (initialized.value) {
-        applyDocumentLocale(locale.value)
-        return
-      }
-      initialized.value = true
-      const stored = readStoredLocale()
-      if (stored && !userChanged.value) locale.value = stored
-      applyDocumentLocale(locale.value)
-    })
-  }
-
-  if (!watchedLocales.has(locale)) {
-    watchedLocales.add(locale)
-    localeWatcherScope.run(() => {
-      watch(locale, (value) => {
-        writeStoredLocale(value)
-        applyDocumentLocale(value)
-      })
-    })
-  }
-
   return {
-    locale,
-    isEnglish,
-    word,
+    locale: base.locale,
+    uiLocale: base.uiLocale,
+    isEnglish: base.isEnglish,
+    word: base.word,
+    term: base.term,
     setLocale,
-    hydrateLocale,
-    resetLocaleOverride: () => {
-      userChanged.value = false
-    },
+    hydrateLocale: base.hydrateLocale,
+    resetLocaleOverride: base.resetLocaleOverride,
   }
 }

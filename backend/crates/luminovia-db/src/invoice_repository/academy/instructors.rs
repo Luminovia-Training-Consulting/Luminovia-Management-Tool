@@ -196,8 +196,11 @@ pub(super) async fn release(db: &mut PgConnection, input: Release) -> Result<Val
     release_dao::release_position(db, capacity).await?;
     release_dao::release_allocation(db, &released).await?;
     if let Some(room) = chat_dao::room(db, "lecturer_course").await? {
-        chat_dao::remove_member(db, &room, &released).await?;
+        let removed = chat_dao::remove_member(db, &room, &released).await?;
         release_dao::clear_legacy_owner(db, &room, &teacher).await?;
+        if removed {
+            emit_chat_revoked(db, &room, &teacher).await?;
+        }
     }
     if let Some(room) = participant_room(db).await? {
         release_chat(db, &room, &teacher, &released).await?;
@@ -205,6 +208,27 @@ pub(super) async fn release(db: &mut PgConnection, input: Release) -> Result<Val
     release_dao::record_request(db, reason).await?;
     audit(db, "academy.instructor.released", &course_id, &teacher).await?;
     Ok(response("cancelled", &claim))
+}
+
+async fn emit_chat_member(db: &mut PgConnection, room: &str) -> Result<()> {
+    if let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(room) {
+        let payload = json!({"kind":"chat_member","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &payload).await?;
+    }
+    Ok(())
+}
+
+async fn emit_chat_revoked(db: &mut PgConnection, room: &str, user: &str) -> Result<()> {
+    if let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(room)
+        && let Ok(user_id) = luminovia_domain::identifiers::uuid_lower(user)
+    {
+        let member = json!({"kind":"chat_member","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &member).await?;
+        let revoked =
+            json!({"kind":"chat_revoked","room_id":room_id,"user_id":user_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &revoked).await?;
+    }
+    Ok(())
 }
 
 async fn participant_room(db: &mut PgConnection) -> Result<Option<String>> {
@@ -221,8 +245,14 @@ async fn grant_chat(
     // Preserve independent origins only while the previous membership is live.
     chat_dao::assign_origin(db, room, teacher, member == Some(true)).await?;
     match member {
-        None => chat_dao::add_member(db, room, teacher).await?,
-        Some(false) => chat_dao::restore_member(db, room, action_at).await?,
+        None => {
+            chat_dao::add_member(db, room, teacher).await?;
+            emit_chat_member(db, room).await?;
+        }
+        Some(false) => {
+            chat_dao::restore_member(db, room, action_at).await?;
+            emit_chat_member(db, room).await?;
+        }
         Some(true) => {}
     }
     Ok(())
@@ -250,8 +280,11 @@ async fn release_chat(
     if unknown || !origin_assignment || owner.as_deref() == Some(teacher) {
         return Err(CONFLICT);
     }
-    chat_dao::remove_member(db, room, action_at).await?;
+    let removed = chat_dao::remove_member(db, room, action_at).await?;
     chat_dao::clear_origin(db, room).await?;
+    if removed {
+        emit_chat_revoked(db, room, teacher).await?;
+    }
     Ok(())
 }
 

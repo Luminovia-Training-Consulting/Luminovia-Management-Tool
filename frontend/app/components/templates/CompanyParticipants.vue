@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, defineAsyncComponent, onMounted, shallowRef } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -9,7 +9,12 @@ import CompanyParticipantsBulkModals from '~/components/organisms/CompanyPartici
 import { useCompanyParticipants } from '~/composables/company/useCompanyParticipants'
 import { useInstallation } from '~/composables/useInstallation'
 import type { ActiveCompany, CompanyContext } from '~/lib/company-directory'
+import type { ManagedParticipant } from '~/lib/company-participants'
 import { fromSelectValue, toSelectValue } from '~/lib/select-items'
+
+const CompanyParticipantDetailDrawer = defineAsyncComponent(
+  () => import('~/components/templates/CompanyParticipantDetailDrawer.vue'),
+)
 
 const props = withDefaults(
   defineProps<{ ctx: CompanyContext; company: ActiveCompany; autoLoad?: boolean; embedded?: boolean }>(),
@@ -71,6 +76,21 @@ const {
 onMounted(() => {
   if (props.autoLoad) void load()
 })
+
+const detailUserId = shallowRef<string>()
+const detailOpen = computed({
+  get: () => Boolean(detailUserId.value && rows.value?.some((row) => row.user_id === detailUserId.value)),
+  set: (next: boolean) => {
+    if (!next) detailUserId.value = undefined
+  },
+})
+const detailParticipant = computed<ManagedParticipant | undefined>(() =>
+  detailUserId.value ? rows.value?.find((row) => row.user_id === detailUserId.value) : undefined,
+)
+function closeRoster() {
+  detailUserId.value = undefined
+  close()
+}
 </script>
 
 <template>
@@ -82,7 +102,7 @@ onMounted(() => {
         variant="outline"
         class="justify-self-start"
         :aria-expanded="open"
-        @click="open ? close() : load()"
+        @click="open ? closeRoster() : load()"
       >
         {{ open ? 'Teilnehmende ausblenden' : 'Teilnehmende anzeigen' }}
       </UButton>
@@ -272,11 +292,34 @@ onMounted(() => {
               @assign-courses="assignCourses(person, $event)"
               @remove="removePerson(person)"
             />
+            <UButton
+              type="button"
+              size="sm"
+              square
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-panel-right-open"
+              class="mt-3 shrink-0 rounded-full"
+              :aria-label="`${person.display_name}: Details öffnen`"
+              :disabled="busy"
+              @click="detailUserId = person.user_id"
+            />
           </div>
         </div>
         <InfiniteSentinel v-if="limit < visible.length" @visible="limit += 25" />
       </template>
     </template>
+
+    <CompanyParticipantDetailDrawer
+      v-if="detailOpen"
+      v-model:open="detailOpen"
+      :ctx="ctx"
+      :company="company"
+      :participant="detailParticipant"
+      :classes="classes"
+      :lms-enabled="lmsEnabled"
+      @updated="load(true)"
+    />
 
     <CompanyParticipantsBulkModals
       v-model:bulk-course-search="bulkCourseSearch"

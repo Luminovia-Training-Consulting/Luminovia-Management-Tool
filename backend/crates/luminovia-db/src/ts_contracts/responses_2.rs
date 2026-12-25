@@ -115,6 +115,12 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Record<string, Array<CourseJsonBatchExistingCandidateResponse>>",
     ),
     ("course_json_export", "CourseJsonExportResponse"),
+    ("course_peer_feedback", "CoursePeerFeedbackResponse"),
+    ("course_peer_feedback_action", "boolean"),
+    (
+        "course_peer_feedback_attachment",
+        "CoursePeerFeedbackAttachmentResponse",
+    ),
     (
         "course_json_lecturer_candidates",
         "Array<CourseJsonLecturerCandidateResponse>",
@@ -3463,8 +3469,109 @@ struct InternalCoursePriceResponse {
     fee: Option<Value>,
 }
 
+#[derive(Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CoursePeerFeedbackRoundResponse")]
+struct CoursePeerFeedbackRoundResponse {
+    number: i32,
+    prompt: String,
+    stage: String,
+}
+
+#[derive(Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CoursePeerFeedbackAvailableAssignmentResponse")]
+struct CoursePeerFeedbackAvailableAssignmentResponse {
+    id: String,
+    title: String,
+    version: i32,
+}
+
+#[derive(Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CoursePeerFeedbackAttachmentRefResponse")]
+struct CoursePeerFeedbackAttachmentRefResponse {
+    version_id: String,
+    name: String,
+}
+
+#[derive(Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CoursePeerFeedbackEntryResponse")]
+struct CoursePeerFeedbackEntryResponse {
+    #[ts(optional)]
+    id: Option<String>,
+    body: String,
+    revision: i32,
+    approved: bool,
+    attachment: Option<CoursePeerFeedbackAttachmentRefResponse>,
+}
+
+#[derive(Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CoursePeerFeedbackReviewResponse")]
+struct CoursePeerFeedbackReviewResponse {
+    id: String,
+    approved: bool,
+    feedback: Option<String>,
+    scores: Value,
+    dispute: Option<String>,
+    resolution: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CoursePeerFeedbackAssignmentResponse")]
+struct CoursePeerFeedbackAssignmentResponse {
+    body: String,
+    feedback: Option<String>,
+    scores: Value,
+    attachment: Option<CoursePeerFeedbackAttachmentRefResponse>,
+}
+
+#[derive(Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CoursePeerFeedbackReceivedResponse")]
+struct CoursePeerFeedbackReceivedResponse {
+    feedback: Option<String>,
+    scores: Value,
+    dispute: Option<String>,
+    resolution: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CoursePeerFeedbackResponse")]
+struct CoursePeerFeedbackResponse {
+    round_number: Option<i32>,
+    rounds: Vec<CoursePeerFeedbackRoundResponse>,
+    assignment_rubric: Option<Value>,
+    scoring_rubric: Option<Value>,
+    available_assignments: Vec<CoursePeerFeedbackAvailableAssignmentResponse>,
+    prompt: Option<String>,
+    stage: Option<String>,
+    can_write: bool,
+    can_moderate: bool,
+    entries: Vec<CoursePeerFeedbackEntryResponse>,
+    reviews: Vec<CoursePeerFeedbackReviewResponse>,
+    assignment: Option<CoursePeerFeedbackAssignmentResponse>,
+    received: Option<CoursePeerFeedbackReceivedResponse>,
+    own_entry: Option<CoursePeerFeedbackEntryResponse>,
+}
+
+#[derive(Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CoursePeerFeedbackAttachmentResponse")]
+struct CoursePeerFeedbackAttachmentResponse {
+    version_id: String,
+    size_bytes: i64,
+    sha256: String,
+    name: String,
+    mime_type: String,
+}
+
 pub(super) fn entries(cfg: &Config) -> Result<Vec<DeclEntry>, String> {
     Ok(vec![
+        DeclEntry::of::<CoursePeerFeedbackRoundResponse>(cfg)?,
+        DeclEntry::of::<CoursePeerFeedbackAvailableAssignmentResponse>(cfg)?,
+        DeclEntry::of::<CoursePeerFeedbackAttachmentRefResponse>(cfg)?,
+        DeclEntry::of::<CoursePeerFeedbackEntryResponse>(cfg)?,
+        DeclEntry::of::<CoursePeerFeedbackReviewResponse>(cfg)?,
+        DeclEntry::of::<CoursePeerFeedbackAssignmentResponse>(cfg)?,
+        DeclEntry::of::<CoursePeerFeedbackReceivedResponse>(cfg)?,
+        DeclEntry::of::<CoursePeerFeedbackResponse>(cfg)?,
+        DeclEntry::of::<CoursePeerFeedbackAttachmentResponse>(cfg)?,
         DeclEntry::of::<CompanyLecturerBlockRowResponse>(cfg)?,
         DeclEntry::of::<CompanyLecturerBlocksResponse>(cfg)?,
         DeclEntry::of::<CompanyLecturerDecisionItemResponse>(cfg)?,

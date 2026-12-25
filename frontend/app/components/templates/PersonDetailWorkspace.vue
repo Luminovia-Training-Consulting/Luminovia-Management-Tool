@@ -27,6 +27,8 @@ const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
 const PeopleManaged = defineAsyncComponent(() => import('~/components/templates/PeopleManaged.vue'))
+const PersonContactCard = defineAsyncComponent(() => import('~/components/templates/PersonContactCard.vue'))
+const ProfileCoursesCard = defineAsyncComponent(() => import('~/components/templates/ProfileCoursesCard.vue'))
 
 const route = useRoute()
 const config = useRuntimeConfig().public
@@ -124,20 +126,20 @@ const manageItems = computed<DropdownMenuItem[][]>(() => {
     primary.push({
       label: 'Kontoprofil bearbeiten',
       icon: 'i-lucide-pencil',
-      onSelect: () => onManageSelect('profile'),
+      onSelect: () => (profileDialogOpen.value = true),
     })
   }
   if (permissions.value.includes('contracts.manage')) {
     primary.push({
       label: 'Verträge verwalten',
       icon: 'i-lucide-file-signature',
-      onSelect: () => onManageSelect('contracts'),
+      onSelect: () => void navigateTo({ path: '/admin/contracts', query: { user: user.value } }),
     })
   }
   primary.push({
     label: 'Konto & Rollen verwalten',
     icon: 'i-lucide-user-cog',
-    onSelect: () => onManageSelect('account'),
+    onSelect: () => void navigateTo({ path: '/admin/accounts', query: { user: user.value } }),
   })
   const groups: DropdownMenuItem[][] = [primary]
   if (canDeleteThisAccount.value) {
@@ -146,7 +148,7 @@ const manageItems = computed<DropdownMenuItem[][]>(() => {
         label: 'Account endgültig löschen',
         icon: 'i-lucide-trash-2',
         color: 'error',
-        onSelect: () => onManageSelect('delete'),
+        onSelect: () => (deleteDialogOpen.value = true),
       },
     ])
   }
@@ -244,24 +246,6 @@ function onLoaded(details: PersonDetails) {
   if (details.display_name) loadedName.value = details.display_name
 }
 
-function onManageSelect(key: string) {
-  if (!user.value) return
-  switch (key) {
-    case 'profile':
-      profileDialogOpen.value = true
-      return
-    case 'contracts':
-      void navigateTo({ path: '/admin/contracts', query: { user: user.value } })
-      return
-    case 'account':
-      void navigateTo({ path: '/admin/accounts', query: { user: user.value } })
-      return
-    case 'delete':
-      deleteDialogOpen.value = true
-      return
-  }
-}
-
 function onProfileDialogToggle(open: boolean) {
   if (!open && profileBusy.value) return
   profileDialogOpen.value = open
@@ -322,6 +306,8 @@ function onAccountDeleted() {
         @loaded="onLoaded"
       />
     </UCard>
+    <PersonContactCard :ctx="ctx" :user-id="user" />
+    <ProfileCoursesCard :ctx="ctx" :user-id="user" />
     <PersonProfileDocuments
       v-if="loadedDetails && !canShowAccountEvidence"
       :cv="loadedDetails.cv"

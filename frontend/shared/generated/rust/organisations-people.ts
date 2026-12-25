@@ -163,6 +163,8 @@ export type PeopleDirectoryInput = {
   p_topic_id: string | null
 }
 
+export type PersonContactInput = { p_user_id: string }
+
 export type PersonProfileInput = { p_user_id: string }
 
 export type SaveAccountProfileInput = { p_payload: JsonValue }

@@ -45,10 +45,11 @@ pub(super) async fn queue(
         return Ok(());
     }
     let state = assignment.map(Assignment::label);
+    let recipient_filter = uuid_set("id", &recipients.email).or(uuid_set("id", &recipients.push));
     let rows = Query::select()
         .columns(["id", "created_at", "user_id"])
         .from(("private", "native_notice_rows"))
-        .and_where(uuid_set("id", &recipients.email).or(uuid_set("id", &recipients.push)))
+        .and_where(recipient_filter)
         .take();
     let mut batch = CommonTableExpression::new();
     batch.table_name("batch").materialized(true).query(rows);
@@ -129,6 +130,38 @@ pub(super) async fn queue(
     }
     if push_queued {
         crate::storage::emit_pg_notify(&mut *db, "luminovia_push_queue", "notice").await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn notify_portal_events(
+    db: &mut PgConnection,
+    notification_ids: &[String],
+) -> Result<()> {
+    if notification_ids.is_empty() {
+        return Ok(());
+    }
+    const MAX_PORTAL_EVENT_RECIPIENTS: u64 = 64;
+    let (sql, args) = statement(
+        Query::select()
+            .distinct()
+            .expr_as(text("user_id"), "uid")
+            .from(("private", "native_notice_rows"))
+            .and_where(uuid_set("id", notification_ids))
+            .order_by("uid", sea_query::Order::Asc)
+            .limit(MAX_PORTAL_EVENT_RECIPIENTS),
+    );
+    let user_ids: Vec<String> = sqlx::query_scalar_with(sql, args)
+        .fetch_all(&mut *db)
+        .await?;
+    let mut emitted = BTreeSet::new();
+    for raw in user_ids {
+        if let Ok(uid) = luminovia_domain::identifiers::uuid_lower(&raw)
+            && emitted.insert(uid.clone())
+        {
+            let payload = serde_json::json!({"kind":"notification","user_id":uid}).to_string();
+            crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &payload).await?;
+        }
     }
     Ok(())
 }

@@ -130,6 +130,10 @@ async fn edit(
         return Err(STALE);
     }
     effect.finish(db).await?;
+    if changed && let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(room) {
+        let payload = json!({"kind":"chat_message","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &payload).await?;
+    }
     Ok(version)
 }
 
@@ -156,6 +160,10 @@ pub(super) async fn delete(db: &mut PgConnection, input: Message) -> Result<Valu
     effect.finish(db).await?;
     crate::invoice_repository::mutation_dao::update_chat_write_deleted_reactions(db, &action_time)
         .await?;
+    if let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(room) {
+        let payload = json!({"kind":"chat_message","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &payload).await?;
+    }
     Ok(Value::Null)
 }
 

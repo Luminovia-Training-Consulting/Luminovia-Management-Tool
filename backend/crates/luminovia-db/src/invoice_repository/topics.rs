@@ -147,13 +147,18 @@ async fn transfer(db: &mut PgConnection, p: Transfer) -> Result<Value> {
     if !dao::transfer(db, &room, &user).await? {
         return Err(DENIED);
     }
-    audit(
+    let result = audit(
         db,
         &room,
         "chat.owner_transferred",
         json!({"new_owner_id":user}),
     )
-    .await
+    .await?;
+    if let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(&room) {
+        let payload = json!({"kind":"chat_member","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &payload).await?;
+    }
+    Ok(result)
 }
 
 async fn leave(db: &mut PgConnection, p: Room) -> Result<Value> {
@@ -164,12 +169,22 @@ async fn leave(db: &mut PgConnection, p: Room) -> Result<Value> {
     if kind != "topic" {
         return Err(DENIED);
     }
-    if owner == Some(me) {
+    if owner.as_deref() == Some(me.as_str()) {
         return Err(BAD);
     }
     let action_time = jiff::Timestamp::now().to_string();
     if !dao::leave(db, &room, action_time).await? {
         return Err(DENIED);
     }
-    audit(db, &room, "chat.member_left", json!({})).await
+    let result = audit(db, &room, "chat.member_left", json!({})).await?;
+    if let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(&room)
+        && let Ok(user_id) = luminovia_domain::identifiers::uuid_lower(&me)
+    {
+        let member_event = json!({"kind":"chat_member","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &member_event).await?;
+        let revoked =
+            json!({"kind":"chat_revoked","room_id":room_id,"user_id":user_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &revoked).await?;
+    }
+    Ok(result)
 }

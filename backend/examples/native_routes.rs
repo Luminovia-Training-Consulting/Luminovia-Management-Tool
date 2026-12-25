@@ -132,6 +132,12 @@ const ROUTES: &[(&str, &str, &str, &str)] = &[
         "crates/luminovia-api/src/finance/portal/mod.rs",
     ),
     (
+        "portal-api",
+        "nativePortalEvents",
+        "platform-finance",
+        "crates/luminovia-api/src/finance/portal/events.rs",
+    ),
+    (
         "website-enquiries",
         "nativeWebsite",
         "website-enquiry",

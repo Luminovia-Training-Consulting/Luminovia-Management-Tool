@@ -36,6 +36,10 @@ pub(super) async fn direct(db: &mut PgConnection, p: Direct) -> Result<Value> {
     }
     let room = wire_read_dao::direct_room(&mut *db, &pair).await?;
     wire_read_dao::pair_members(db, &room, &peer).await?;
+    if let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(&room) {
+        let payload = json!({"kind":"chat_member","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &payload).await?;
+    }
     Ok(json!(room))
 }
 
@@ -58,6 +62,10 @@ pub(super) async fn general(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let member = wire_read_dao::restore_member(&mut *db, &room).await?;
     if member.rows_affected() == 0 {
         crate::invoice_repository::insert_dao::messaging_write_lounge(db, &room).await?;
+    }
+    if let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(&room) {
+        let payload = json!({"kind":"chat_member","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &payload).await?;
     }
     Ok(json!(room))
 }
@@ -237,7 +245,12 @@ pub(super) async fn hide(db: &mut PgConnection, p: Hide) -> Result<Value> {
     if !ArchiveHide::Message(&message).apply(db).await? {
         return Ok(Value::Null);
     }
-    generation.commit(db, &room, false).await
+    let result = generation.commit(db, &room, false).await?;
+    if let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(&room) {
+        let payload = json!({"kind":"chat_message","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &payload).await?;
+    }
+    Ok(result)
 }
 
 pub(super) async fn clear(db: &mut PgConnection, p: Room) -> Result<Value> {

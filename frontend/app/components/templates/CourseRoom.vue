@@ -12,6 +12,7 @@ const CourseLtiTools = defineAsyncComponent(() => import('./CourseLtiTools.vue')
 const CourseSubmissions = defineAsyncComponent(() => import('./CourseSubmissions.vue'))
 const CourseRoomTeaching = defineAsyncComponent(() => import('./CourseRoomTeaching.vue'))
 const CourseRoomMaterials = defineAsyncComponent(() => import('./CourseRoomMaterials.vue'))
+const CoursePeerFeedback = defineAsyncComponent(() => import('./CoursePeerFeedback.vue'))
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -337,6 +338,19 @@ async function download(id: string) {
       @download="download"
       @refresh="refresh"
       @reload="retry++"
+    />
+    <CoursePeerFeedback
+      v-if="
+        workspace &&
+        workspace.lms &&
+        ctx &&
+        (workspace.access.staff || workspace.access.learner) &&
+        (!section || section === 'teaching' || section === 'assignments' || section === 'submissions')
+      "
+      :key="`${run}:${session?.user.id ?? ''}`"
+      :ctx="ctx"
+      :course="run"
+      :staff="workspace.access.staff"
     />
   </div>
 </template>

@@ -267,6 +267,10 @@ pub(in crate::invoice_repository) async fn send_message(
     )
     .await?;
     effect.finish(db).await?;
+    if let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(room) {
+        let payload = json!({"kind":"chat_message","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &payload).await?;
+    }
     crate::invoice_repository::notification_create::Notice::Chat
         .insert(db, &message)
         .await?;

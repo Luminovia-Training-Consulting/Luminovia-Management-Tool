@@ -2,6 +2,19 @@
 
 import type { JsonValue } from './json-value'
 
+export type PersonContactResponse = { email: string | null; phone: string | null }
+
+export type ProfileCourseItemResponse = {
+  course_run_id: string
+  title: string
+  time_zone: string
+  starts_at: string
+  ends_at: string
+  state: string
+  can_open: boolean
+  topic_ids: Array<string>
+}
+
 export type InvoiceBrowserInputsEntry = { id: string; amount: string }
 
 export type InvoiceBrowserInputsProfile = { display_name: string }

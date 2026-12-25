@@ -1,3 +1,4 @@
+import { pickText, type AppLocale } from './i18n'
 import type { Installation } from './installation'
 import { financeWorkspaceAccess } from './finance-routes'
 import type { Tone } from './tones'
@@ -5,6 +6,7 @@ import type { Tone } from './tones'
 type Page = {
   to: string
   label: string
+  labelEn?: string
   icon: string
   any?: readonly string[]
   learning?: boolean
@@ -13,7 +15,11 @@ type Page = {
   also?: readonly string[]
   finance?: 'personal' | 'company' | 'staff'
 }
-type Group = { id: string; label: string; tone: Tone; items: Page[] }
+type Group = { id: string; label: string; labelEn?: string; tone: Tone; items: Page[] }
+
+export function navLabel(item: { label: string; labelEn?: string }, locale: AppLocale = 'de'): string {
+  return locale === 'en' && item.labelEn ? item.labelEn : item.label
+}
 const adminAccess = [
   'users.manage',
   'courses.manage',
@@ -41,16 +47,24 @@ const portal: Group[] = [
   {
     id: 'workspace',
     label: 'Arbeitsbereich',
+    labelEn: 'Workspace',
     tone: 'blue',
     items: [
-      { to: '/', label: 'Übersicht', icon: 'i-lucide-layout-dashboard' },
-      { to: '/calendar', label: 'Kalender', icon: 'i-lucide-calendar-days' },
-      { to: '/courses', label: 'Kurse', icon: 'i-lucide-book-open', also: ['/courses/exchange'] },
-      { to: '/templates', label: 'Vorlagen', icon: 'i-lucide-files' },
-      { to: '/jobs', label: 'Stellenbörse', icon: 'i-lucide-briefcase-business' },
+      { to: '/', label: 'Übersicht', labelEn: 'Overview', icon: 'i-lucide-layout-dashboard' },
+      { to: '/calendar', label: 'Kalender', labelEn: 'Calendar', icon: 'i-lucide-calendar-days' },
+      {
+        to: '/courses',
+        label: 'Kurse',
+        labelEn: 'Courses',
+        icon: 'i-lucide-book-open',
+        also: ['/courses/exchange'],
+      },
+      { to: '/templates', label: 'Vorlagen', labelEn: 'Templates', icon: 'i-lucide-files' },
+      { to: '/jobs', label: 'Stellenbörse', labelEn: 'Job board', icon: 'i-lucide-briefcase-business' },
       {
         to: '/communication',
         label: 'Kommunikation',
+        labelEn: 'Communication',
         icon: 'i-lucide-messages-square',
         also: ['/chat', '/chats', '/announcements'],
       },
@@ -59,29 +73,56 @@ const portal: Group[] = [
   {
     id: 'teaching',
     label: 'Unterricht',
+    labelEn: 'Teaching',
     tone: 'mint',
     items: [
-      { to: '/readiness', label: 'Kursvorbereitung', icon: 'i-lucide-list-checks' },
-      { to: '/lms', label: 'Lernplattform', icon: 'i-lucide-graduation-cap', learning: true },
-      { to: '/delivery', label: 'Klassenbuch', icon: 'i-lucide-book-marked', learning: true },
-      { to: '/my-reviews', label: 'Meine Bewertungen', icon: 'i-lucide-star' },
+      {
+        to: '/readiness',
+        label: 'Kursvorbereitung',
+        labelEn: 'Course readiness',
+        icon: 'i-lucide-list-checks',
+      },
+      {
+        to: '/lms',
+        label: 'Lernplattform',
+        labelEn: 'Learning platform',
+        icon: 'i-lucide-graduation-cap',
+        learning: true,
+      },
+      {
+        to: '/delivery',
+        label: 'Klassenbuch',
+        labelEn: 'Class register',
+        icon: 'i-lucide-book-marked',
+        learning: true,
+      },
+      { to: '/my-reviews', label: 'Meine Bewertungen', labelEn: 'My reviews', icon: 'i-lucide-star' },
     ],
   },
   {
     id: 'orders-finance',
     label: 'Aufträge & Finanzen',
+    labelEn: 'Orders & Finance',
     tone: 'yellow',
     items: [
       {
         to: '/orders',
         label: 'Bestätigte Aufträge',
+        labelEn: 'Confirmed orders',
         icon: 'i-lucide-clipboard-check',
         also: ['/changes'],
       },
-      { to: '/finance', label: 'Meine Finanzen', icon: 'i-lucide-wallet', finance: 'personal' },
+      {
+        to: '/finance',
+        label: 'Meine Finanzen',
+        labelEn: 'My finance',
+        icon: 'i-lucide-wallet',
+        finance: 'personal',
+      },
       {
         to: '/client/finance',
         label: 'Unternehmensfinanzen',
+        labelEn: 'Company finance',
         icon: 'i-lucide-building-2',
         finance: 'company',
       },
@@ -90,11 +131,13 @@ const portal: Group[] = [
   {
     id: 'admin',
     label: 'Verwaltung',
+    labelEn: 'Administration',
     tone: 'lilac',
     items: [
       {
         to: '/admin',
         label: 'Verwaltungsübersicht',
+        labelEn: 'Admin overview',
         icon: 'i-lucide-sliders-horizontal',
         any: adminAccess,
         also: [
@@ -114,45 +157,64 @@ const portal: Group[] = [
       {
         to: '/workbench',
         label: 'Aufgaben',
+        labelEn: 'Tasks',
         icon: 'i-lucide-list-todo',
         any: ['courses.manage'],
         learning: true,
       },
-      { to: '/control-center', label: 'Leitstand', icon: 'i-lucide-gauge', any: ['jobs.manage'] },
-      { to: '/admin/accounts', label: 'Benutzerkonten', icon: 'i-lucide-user-cog', any: ['users.manage'] },
+      {
+        to: '/control-center',
+        label: 'Leitstand',
+        labelEn: 'Control center',
+        icon: 'i-lucide-gauge',
+        any: ['jobs.manage'],
+      },
+      {
+        to: '/admin/accounts',
+        label: 'Benutzerkonten',
+        labelEn: 'User accounts',
+        icon: 'i-lucide-user-cog',
+        any: ['users.manage'],
+      },
       {
         to: '/companies',
         label: 'Unternehmen',
+        labelEn: 'Companies',
         icon: 'i-lucide-building-2',
         any: ['organisations.manage'],
       },
       {
         to: '/job-board',
         label: 'Auftragsverwaltung',
+        labelEn: 'Job management',
         icon: 'i-lucide-columns-3',
         any: ['jobs.manage'],
       },
       {
         to: '/admin/finance',
         label: 'Finanzverwaltung',
+        labelEn: 'Finance administration',
         icon: 'i-lucide-chart-column',
         finance: 'staff',
       },
       {
         to: '/wiki',
         label: 'Wiki',
+        labelEn: 'Wiki',
         icon: 'i-lucide-book-open-text',
         any: ['wiki.manage'],
       },
       {
         to: '/admin/platform/support',
         label: 'Support-Posteingang',
+        labelEn: 'Support inbox',
         icon: 'i-lucide-inbox',
         any: ['support.manage'],
       },
       {
         to: '/admin/platform',
         label: 'Plattform & E-Mail',
+        labelEn: 'Platform & Mail',
         icon: 'i-lucide-server-cog',
         any: platformAccess,
         also: [
@@ -175,13 +237,15 @@ const academy: Group[] = [
   {
     id: 'learning',
     label: 'Lernen',
+    labelEn: 'Learning',
     tone: 'sky',
     items: [
-      { to: '/learning', label: 'Meine Kurse', icon: 'i-lucide-library' },
-      { to: '/timetable', label: 'Stundenplan', icon: 'i-lucide-calendar-days' },
+      { to: '/learning', label: 'Meine Kurse', labelEn: 'My courses', icon: 'i-lucide-library' },
+      { to: '/timetable', label: 'Stundenplan', labelEn: 'Timetable', icon: 'i-lucide-calendar-days' },
       {
         to: '/analytics/learning',
         label: 'Lernfortschritt',
+        labelEn: 'Learning progress',
         icon: 'i-lucide-book-open-check',
         also: [
           '/finance/analytics/learning',
@@ -189,16 +253,18 @@ const academy: Group[] = [
           '/client/finance/analytics/learning',
         ],
       },
-      { to: '/settings', label: 'Einstellungen', icon: 'i-lucide-settings-2' },
+      { to: '/settings', label: 'Einstellungen', labelEn: 'Settings', icon: 'i-lucide-settings-2' },
       {
         to: '/support/access',
         label: 'Supportzugriff',
+        labelEn: 'Support access',
         icon: 'i-lucide-life-buoy',
         academyAdmin: true,
       },
       {
         to: '/administration',
         label: 'Verwaltung',
+        labelEn: 'Administration',
         icon: 'i-lucide-scroll-text',
         academyAdmin: true,
       },
@@ -314,6 +380,7 @@ export function navigation(
   academyAdmin = false,
   roles?: readonly string[],
   rolesLoaded = true,
+  locale: AppLocale = 'de',
 ) {
   const isAdminOrOwner = Boolean(roles?.some((r) => r === 'admin' || r === 'owner'))
   const hasStaffOrAdmin =
@@ -340,10 +407,9 @@ export function navigation(
   const clientOnly = !waitingForRoles && roleFiltered && isClient && !isLecturer
   const lecturerOnly = !waitingForRoles && roleFiltered && isLecturer && !isClient
   const labelFor = (link: Page) => {
-    if (lecturerOnly && link.to === '/courses') return 'Meine Kurse'
-    if (!clientOnly) return link.label
-    if (link.to === '/companies') return 'Mein Unternehmen'
-    return link.label
+    if (lecturerOnly && link.to === '/courses') return pickText(locale, 'Meine Kurse', 'My courses')
+    if (clientOnly && link.to === '/companies') return pickText(locale, 'Mein Unternehmen', 'My company')
+    return navLabel(link, locale)
   }
   const finance = financeWorkspaceAccess(roles, permissions)
   const financeOpen = (scope: NonNullable<Page['finance']>) =>
@@ -389,7 +455,7 @@ export function navigation(
     .sort((a, b) => b.length - a.length)[0]?.link
   return groups.map((group) => ({
     id: group.id,
-    label: group.label,
+    label: navLabel(group, locale),
     tone: group.tone,
     items: group.items.map((link) => ({
       to:
@@ -406,7 +472,12 @@ export function navigation(
 }
 
 /** Pinned footer navigation items rendered below the scrollable group list. */
-export function footerNavigation(flags: Installation, paths: ReadonlySet<string>, path: string) {
+export function footerNavigation(
+  flags: Installation,
+  paths: ReadonlySet<string>,
+  path: string,
+  locale: AppLocale = 'de',
+) {
   if (!paths.has('/assistance') || !editionAllows(flags, '/assistance')) return []
   const normalized = path.replace(/\/$/, '') || '/'
   const isSupportRoute =
@@ -419,7 +490,7 @@ export function footerNavigation(flags: Installation, paths: ReadonlySet<string>
   return [
     {
       to: '/assistance',
-      label: 'Hilfe & Support',
+      label: pickText(locale, 'Hilfe & Support', 'Help & Support'),
       icon: 'i-lucide-life-buoy',
       active: isSupportRoute,
     },
@@ -427,67 +498,68 @@ export function footerNavigation(flags: Installation, paths: ReadonlySet<string>
 }
 
 /** Headings for routes that are reachable from hubs or the header but have no sidebar entry of their own. */
-const routeTitles: readonly (readonly [string, string])[] = [
-  ['/search', 'Suche'],
-  ['/notifications', 'Benachrichtigungen'],
-  ['/announcements', 'Ankündigungen'],
-  ['/chat', 'Chats'],
-  ['/chats/forum', 'Forum'],
-  ['/wiki', 'Wiki'],
-  ['/assistance', 'Hilfe & Support'],
-  ['/help', 'Hilfekatalog'],
-  ['/support', 'Meine Tickets'],
-  ['/support/access', 'Supportzugriff'],
-  ['/changes', 'Auftragsänderungen'],
-  ['/profile', 'Mein Profil'],
-  ['/profile/contracts', 'Meine Verträge'],
-  ['/files', 'Meine Dateien'],
-  ['/settings', 'Einstellungen'],
-  ['/topics', 'Expertisen'],
-  ['/people', 'Personen'],
-  ['/enquiries', 'Kundenanfragen'],
-  ['/contracts', 'Verträge verwalten'],
-  ['/admin/contracts', 'Verträge verwalten'],
-  ['/courses/exchange', 'Kursimport und Export'],
-  ['/admin/audit', 'Aktivitätsprotokoll'],
-  ['/admin/mail', 'E-Mail & Zustellung'],
-  ['/admin/platform', 'Plattform & E-Mail'],
-  ['/admin/platform/lms', 'Lernplattform'],
-  ['/admin/platform/system', 'System, Speicher & Releases'],
-  ['/admin/platform/branding', 'Erscheinungsbild'],
-  ['/admin/platform/json', 'JSON-Import und Export'],
-  ['/admin/platform/support', 'Support-Posteingang'],
-  ['/admin/white-label', 'White-Label-Einrichtung'],
-  ['/admin/deletions', 'Löschvorgänge'],
-  ['/admin/announcements', 'Ankündigungen verwalten'],
-  ['/admin/lecturer-blocks', 'Dozentensperren'],
-  ['/admin/assignment-customer', 'Kundendaten bei Aufträgen'],
-  ['/admin/files', 'Dateibibliothek'],
-  ['/admin/clients', 'Unternehmen'],
-  ['/admin/operations', 'Betrieb'],
-  ['/admin/directory', 'Verzeichnis'],
-  ['/finance', 'Meine Finanzen'],
-  ['/analytics/learning', 'Lernfortschritt'],
-  ['/finance/analytics/learning', 'Lernfortschritt'],
-  ['/admin/finance/analytics/learning', 'Lernfortschritt'],
-  ['/client/finance/analytics/learning', 'Lernfortschritt'],
-  ['/client/finance', 'Unternehmensfinanzen'],
-  ['/admin/finance', 'Finanzverwaltung'],
-  ['/admin/platform/files', 'Dateibibliothek'],
-  ['/administration/audit', 'Aktivitätsprotokoll'],
-  ['/administration/mail', 'E-Mail-Verwaltung'],
-  ['/api', 'API'],
-  ['/api/docs', 'API-Dokumentation'],
-  ['/api/swagger', 'API-Explorer'],
-  ['/lti/authorize', 'LTI-Autorisierung'],
-  ['/lti/selection', 'LTI-Auswahl'],
+const routeTitles: readonly (readonly [string, string, string])[] = [
+  ['/search', 'Suche', 'Search'],
+  ['/notifications', 'Benachrichtigungen', 'Notifications'],
+  ['/announcements', 'Ankündigungen', 'Announcements'],
+  ['/chat', 'Chats', 'Chats'],
+  ['/chats/forum', 'Forum', 'Forum'],
+  ['/wiki', 'Wiki', 'Wiki'],
+  ['/assistance', 'Hilfe & Support', 'Help & Support'],
+  ['/help', 'Hilfekatalog', 'Help catalogue'],
+  ['/support', 'Meine Tickets', 'My tickets'],
+  ['/support/access', 'Supportzugriff', 'Support access'],
+  ['/changes', 'Auftragsänderungen', 'Order changes'],
+  ['/profile', 'Mein Profil', 'My profile'],
+  ['/profile/contracts', 'Meine Verträge', 'My contracts'],
+  ['/files', 'Meine Dateien', 'My files'],
+  ['/settings', 'Einstellungen', 'Settings'],
+  ['/topics', 'Expertisen', 'Topics'],
+  ['/people', 'Personen', 'People'],
+  ['/enquiries', 'Kundenanfragen', 'Customer enquiries'],
+  ['/contracts', 'Verträge verwalten', 'Manage contracts'],
+  ['/admin/contracts', 'Verträge verwalten', 'Manage contracts'],
+  ['/courses/exchange', 'Kursimport und Export', 'Course import and export'],
+  ['/admin/audit', 'Aktivitätsprotokoll', 'Activity log'],
+  ['/admin/mail', 'E-Mail & Zustellung', 'Mail & delivery'],
+  ['/admin/platform', 'Plattform & E-Mail', 'Platform & Mail'],
+  ['/admin/platform/lms', 'Lernplattform', 'Learning platform'],
+  ['/admin/platform/system', 'System, Speicher & Releases', 'System, storage & releases'],
+  ['/admin/platform/branding', 'Erscheinungsbild', 'Branding'],
+  ['/admin/platform/json', 'JSON-Import und Export', 'JSON import and export'],
+  ['/admin/platform/support', 'Support-Posteingang', 'Support inbox'],
+  ['/admin/white-label', 'White-Label-Einrichtung', 'White-label setup'],
+  ['/admin/deletions', 'Löschvorgänge', 'Deletions'],
+  ['/admin/announcements', 'Ankündigungen verwalten', 'Manage announcements'],
+  ['/admin/lecturer-blocks', 'Dozentensperren', 'Lecturer blocks'],
+  ['/admin/assignment-customer', 'Kundendaten bei Aufträgen', 'Order customer data'],
+  ['/admin/files', 'Dateibibliothek', 'File library'],
+  ['/admin/clients', 'Unternehmen', 'Companies'],
+  ['/admin/operations', 'Betrieb', 'Operations'],
+  ['/admin/directory', 'Verzeichnis', 'Directory'],
+  ['/finance', 'Meine Finanzen', 'My finance'],
+  ['/analytics/learning', 'Lernfortschritt', 'Learning progress'],
+  ['/finance/analytics/learning', 'Lernfortschritt', 'Learning progress'],
+  ['/admin/finance/analytics/learning', 'Lernfortschritt', 'Learning progress'],
+  ['/client/finance/analytics/learning', 'Lernfortschritt', 'Learning progress'],
+  ['/client/finance', 'Unternehmensfinanzen', 'Company finance'],
+  ['/admin/finance', 'Finanzverwaltung', 'Finance administration'],
+  ['/admin/platform/files', 'Dateibibliothek', 'File library'],
+  ['/administration/audit', 'Aktivitätsprotokoll', 'Activity log'],
+  ['/administration/mail', 'E-Mail-Verwaltung', 'Mail administration'],
+  ['/api', 'API', 'API'],
+  ['/api/docs', 'API-Dokumentation', 'API documentation'],
+  ['/api/swagger', 'API-Explorer', 'API explorer'],
+  ['/lti/authorize', 'LTI-Autorisierung', 'LTI authorisation'],
+  ['/lti/selection', 'LTI-Auswahl', 'LTI selection'],
 ]
 
 /** Title of a route that is not (or only indirectly) part of the navigation. Longest prefix wins. */
-export function routeTitle(path: string) {
-  return routeTitles
+export function routeTitle(path: string, locale: AppLocale = 'de') {
+  const match = routeTitles
     .filter(([prefix]) => path === prefix || path.startsWith(prefix + '/'))
-    .sort((a, b) => b[0].length - a[0].length)[0]?.[1]
+    .sort((a, b) => b[0].length - a[0].length)[0]
+  return match ? (locale === 'en' ? match[2] : match[1]) : undefined
 }
 
 export interface HubRouteEntry {
@@ -505,6 +577,7 @@ export function hubRoutes(
   academyAdmin = false,
   roles?: readonly string[],
   rolesLoaded = true,
+  locale: AppLocale = 'de',
 ): HubRouteEntry[] {
   const isAdminOrOwner = Boolean(roles?.some((r) => r === 'admin' || r === 'owner'))
   const hasStaffOrAdmin =
@@ -531,55 +604,68 @@ export function hubRoutes(
     Boolean(roles?.some((r) => r === 'client' || r === 'lecturer' || r === 'senior_lecturer'))
   const has = (perm: string) => permissions.includes(perm)
   const allow = (to: string) => paths.has(to) && editionAllows(flags, to)
+  const accountGroup = pickText(locale, 'Mein Konto', 'My account')
+  const moreGroup = pickText(locale, 'Weitere Bereiche', 'More areas')
+  const adminGroup = pickText(locale, 'Verwaltung & Hubs', 'Administration & Hubs')
   const items: HubRouteEntry[] = []
 
   const rolesSettledForHubs = flags.academy || hasStaffOrAdmin || rolesLoaded
   if (!flags.academy) {
     if (allow('/profile'))
-      items.push({ to: '/profile', label: 'Mein Profil', group: 'Mein Konto', icon: 'i-lucide-user-round' })
+      items.push({
+        to: '/profile',
+        label: pickText(locale, 'Mein Profil', 'My profile'),
+        group: accountGroup,
+        icon: 'i-lucide-user-round',
+      })
     if (allow('/profile/contracts') && canViewContracts)
       items.push({
         to: '/profile/contracts',
-        label: 'Meine Verträge',
-        group: 'Mein Konto',
+        label: pickText(locale, 'Meine Verträge', 'My contracts'),
+        group: accountGroup,
         icon: 'i-lucide-file-signature',
       })
     if (allow('/files') && canViewFiles)
-      items.push({ to: '/files', label: 'Meine Dateien', group: 'Mein Konto', icon: 'i-lucide-folder-open' })
+      items.push({
+        to: '/files',
+        label: pickText(locale, 'Meine Dateien', 'My files'),
+        group: accountGroup,
+        icon: 'i-lucide-folder-open',
+      })
     if (allow('/settings'))
       items.push({
         to: '/settings',
-        label: 'Einstellungen',
-        group: 'Mein Konto',
+        label: pickText(locale, 'Einstellungen', 'Settings'),
+        group: accountGroup,
         icon: 'i-lucide-settings-2',
       })
     if (rolesSettledForHubs && allow('/chats/forum'))
       items.push({
         to: '/chats/forum',
         label: 'Forum',
-        group: 'Weitere Bereiche',
+        group: moreGroup,
         icon: 'i-lucide-messages-square',
       })
     if (rolesSettledForHubs && allow('/announcements'))
       items.push({
         to: '/announcements',
-        label: 'Ankündigungen',
-        group: 'Weitere Bereiche',
+        label: pickText(locale, 'Ankündigungen', 'Announcements'),
+        group: moreGroup,
         icon: 'i-lucide-megaphone',
       })
   }
   if (rolesSettledForHubs && allow('/assistance'))
     items.push({
       to: '/assistance',
-      label: 'Hilfe & Support',
-      group: 'Weitere Bereiche',
+      label: pickText(locale, 'Hilfe & Support', 'Help & Support'),
+      group: moreGroup,
       icon: 'i-lucide-life-buoy',
     })
   if (rolesSettledForHubs && allow('/support'))
     items.push({
       to: '/support',
-      label: 'Meine Tickets',
-      group: 'Weitere Bereiche',
+      label: pickText(locale, 'Meine Tickets', 'My tickets'),
+      group: moreGroup,
       icon: 'i-lucide-inbox',
     })
 
@@ -587,29 +673,29 @@ export function hubRoutes(
     if (allow('/admin/mail') && (isAdminOrOwner || has('mail.settings.manage')))
       items.push({
         to: '/admin/mail',
-        label: 'E-Mail & Zustellung',
-        group: 'Verwaltung & Hubs',
+        label: pickText(locale, 'E-Mail & Zustellung', 'Mail & delivery'),
+        group: adminGroup,
         icon: 'i-lucide-mail',
       })
     if (allow('/admin/audit') && (isAdminOrOwner || has('audit.read') || has('audit.activity.read')))
       items.push({
         to: '/admin/audit',
-        label: 'Aktivitätsprotokoll',
-        group: 'Verwaltung & Hubs',
+        label: pickText(locale, 'Aktivitätsprotokoll', 'Activity log'),
+        group: adminGroup,
         icon: 'i-lucide-scroll-text',
       })
     if (allow('/enquiries') && (has('jobs.manage') || has('organisations.manage') || has('courses.manage')))
       items.push({
         to: '/enquiries',
-        label: 'Kundenanfragen',
-        group: 'Verwaltung & Hubs',
+        label: pickText(locale, 'Kundenanfragen', 'Customer enquiries'),
+        group: adminGroup,
         icon: 'i-lucide-inbox',
       })
     if (allow('/topics') && has('taxonomy.manage'))
       items.push({
         to: '/topics',
-        label: 'Expertisen',
-        group: 'Verwaltung & Hubs',
+        label: pickText(locale, 'Expertisen', 'Topics'),
+        group: adminGroup,
         icon: 'i-lucide-tags',
       })
     if (
@@ -618,22 +704,22 @@ export function hubRoutes(
     )
       items.push({
         to: '/people',
-        label: 'Personen',
-        group: 'Verwaltung & Hubs',
+        label: pickText(locale, 'Personen', 'People'),
+        group: adminGroup,
         icon: 'i-lucide-users-round',
       })
     if (allow('/contracts') && has('contracts.manage'))
       items.push({
         to: '/contracts',
-        label: 'Verträge verwalten',
-        group: 'Verwaltung & Hubs',
+        label: pickText(locale, 'Verträge verwalten', 'Manage contracts'),
+        group: adminGroup,
         icon: 'i-lucide-file-signature',
       })
     if (allow('/courses/exchange') && has('courses.manage'))
       items.push({
         to: '/courses/exchange',
-        label: 'Kursimport und Export',
-        group: 'Verwaltung & Hubs',
+        label: pickText(locale, 'Kursimport und Export', 'Course import and export'),
+        group: adminGroup,
         icon: 'i-lucide-file-json-2',
       })
   }
@@ -641,12 +727,12 @@ export function hubRoutes(
     items.push({
       to: '/wiki',
       label: 'Wiki',
-      group: 'Weitere Bereiche',
+      group: moreGroup,
       icon: 'i-lucide-book-open-text',
     })
   }
   if (allow('/api') && (flags.academy ? academyAdmin : isAdminOrOwner || hasAdminAccess(permissions))) {
-    items.push({ to: '/api', label: 'API', group: 'Verwaltung & Hubs', icon: 'i-lucide-code-2' })
+    items.push({ to: '/api', label: 'API', group: adminGroup, icon: 'i-lucide-code-2' })
   }
   return items.filter((item) => roleAllowsRoute(flags, permissions, roles, rolesLoaded, item.to))
 }
@@ -658,28 +744,30 @@ const routeAliases: Readonly<Record<string, string>> = {
   '/client/finance/analytics/learning': '/analytics/learning',
 }
 
-const explicitParents: Readonly<Record<string, { to: string; label: string }>> = {
-  '/profile/contracts': { to: '/profile', label: 'Mein Profil' },
+const explicitParents: Readonly<Record<string, { to: string; label: string; labelEn?: string }>> = {
+  '/profile/contracts': { to: '/profile', label: 'Mein Profil', labelEn: 'My profile' },
   '/api/docs': { to: '/api', label: 'API' },
   '/api/swagger': { to: '/api', label: 'API' },
-  '/help': { to: '/assistance', label: 'Hilfe & Support' },
-  '/support': { to: '/assistance', label: 'Hilfe & Support' },
+  '/help': { to: '/assistance', label: 'Hilfe & Support', labelEn: 'Help & Support' },
+  '/support': { to: '/assistance', label: 'Hilfe & Support', labelEn: 'Help & Support' },
 }
 
 /** Parent navigation link for nested routes derived from explicit mappings and sidebar `also`/prefix entries. */
 export function parentRoute(
   path: string,
   groups: readonly { items: readonly { to: string; label: string; active?: boolean }[] }[],
+  locale: AppLocale = 'de',
 ): { to: string; label: string } | null {
   const normalized = path.replace(/\/$/, '') || '/'
   if (normalized === '/' || normalized === '/support/access') return null
-  if (normalized.startsWith('/support/')) return { to: '/support', label: 'Meine Tickets' }
+  if (normalized.startsWith('/support/'))
+    return { to: '/support', label: pickText(locale, 'Meine Tickets', 'My tickets') }
   const explicit = explicitParents[normalized]
-  if (explicit) return explicit
+  if (explicit) return { to: explicit.to, label: navLabel(explicit, locale) }
   const active = groups.flatMap((group) => group.items).find((item) => item.active)
   if (!active || active.to === '/' || active.to === normalized) return null
   if (routeAliases[normalized] === active.to) return null
-  const currentTitle = routeTitle(normalized)
+  const currentTitle = routeTitle(normalized, locale)
   if (currentTitle && active.label === currentTitle) return null
   return { to: active.to, label: active.label }
 }

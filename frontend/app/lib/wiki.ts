@@ -211,11 +211,13 @@ export function wikiTextToDocument(source: string, requireContent = false): Foru
   const blocks: ForumNode[] = []
   const lines = source.replace(/\r\n/g, '\n').split('\n')
   let codeLines: string[] | null = null
+  let codeFenceLength = 0
   let codeLanguage = ''
 
   for (const line of lines) {
     if (codeLines !== null) {
-      if (line.trim() === '```') {
+      const closingFence = /^(`{3,})$/.exec(line.trim())
+      if (closingFence?.[1] && closingFence[1].length >= codeFenceLength) {
         const text = codeLines.join('\n')
         const attrs =
           codeLanguage && /^[a-zA-Z0-9_+-]{1,30}$/.test(codeLanguage) ? { language: codeLanguage } : undefined
@@ -225,15 +227,18 @@ export function wikiTextToDocument(source: string, requireContent = false): Foru
           ...(text ? { content: [{ type: 'text', text }] } : {}),
         })
         codeLines = null
+        codeFenceLength = 0
         codeLanguage = ''
       } else {
         codeLines.push(line)
       }
       continue
     }
-    if (line.startsWith('```')) {
+    const openingFence = /^(`{3,})(.*)$/.exec(line)
+    if (openingFence?.[1]) {
       codeLines = []
-      codeLanguage = line.slice(3).trim()
+      codeFenceLength = openingFence[1].length
+      codeLanguage = (openingFence[2] ?? '').trim()
       continue
     }
     if (line.trim() === '---') {

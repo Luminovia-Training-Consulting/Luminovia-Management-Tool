@@ -867,6 +867,8 @@ pub const SUBCOMMANDS: &[&str] = &[
     "--example-course-index",
     "--example-portal-plan",
     "--webhook-receiver",
+    "complete-backup",
+    "reset-live",
 ];
 
 fn print_usage() {
@@ -980,6 +982,10 @@ pub async fn run(args: &[OsString]) -> ExitCode {
         "--example-course-index" => examples_cli::run_example_course_index(rest).await,
         "--example-portal-plan" => examples_cli::run_example_portal_plan(rest).await,
         "--webhook-receiver" => webhook_receiver::run_webhook_receiver(rest).await,
+        #[cfg(target_os = "linux")]
+        "complete-backup" => crate::maintenance::complete_backup::run_cli(rest).await,
+        #[cfg(target_os = "linux")]
+        "reset-live" => crate::maintenance::reset_live::run_cli(rest).await,
         other => {
             eprintln!("unknown subcommand: {other}");
             print_usage();

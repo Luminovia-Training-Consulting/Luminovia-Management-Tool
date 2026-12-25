@@ -175,6 +175,22 @@ describe('Wiki document conversion', () => {
     expect(() => wikiTextToDocument('   ', true)).toThrow('wiki_content')
     expect(() => wikiTextToDocument('abc\0def', false)).toThrow('wiki_content')
   })
+
+  it('keeps inner triple-backtick fences inside longer opening fences and closes on >= N backticks', () => {
+    const inner = ['```ts', 'const x = 1', '```'].join('\n')
+    const doc = wikiTextToDocument(['````markdown', inner, '````', 'Danach'].join('\n'), true)
+    expect(doc.content?.map((n) => n.type)).toEqual(['codeBlock', 'paragraph'])
+    expect(doc.content?.[0]?.attrs).toEqual({ language: 'markdown' })
+    expect(doc.content?.[0]?.content).toEqual([{ type: 'text', text: inner }])
+
+    const serialized = wikiDocumentToText(doc)
+    expect(serialized).toContain('````markdown')
+    expect(wikiTextToDocument(serialized, true)).toEqual(doc)
+
+    const longerClose = wikiTextToDocument(['````', '```', '`````', 'Ende'].join('\n'), true)
+    expect(longerClose.content?.map((n) => n.type)).toEqual(['codeBlock', 'paragraph'])
+    expect(longerClose.content?.[0]?.content).toEqual([{ type: 'text', text: '```' }])
+  })
 })
 
 describe('Wiki RPC wrappers and Zod validation', () => {

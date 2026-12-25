@@ -523,7 +523,7 @@ mod tests {
                 assert!(saw_strip_cf, "missing CF-Connecting-IP strip in {trimmed}");
             }
         }
-        assert_eq!(finance_blocks, 21);
+        assert_eq!(finance_blocks, 22);
 
         let api_specs_marker = "@apiSpecs path /api/openapi.json /api/explorer.json";
         let (_, tail) = TEMPLATE.split_once(api_specs_marker).unwrap();

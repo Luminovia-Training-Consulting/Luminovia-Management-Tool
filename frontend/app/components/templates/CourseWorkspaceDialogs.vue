@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
 import CourseWorkspaceArchiveModal from '~/components/organisms/CourseWorkspaceArchiveModal.vue'
-import type { CourseOrder } from '~/lib/course-library'
+import type { CourseDetail, CourseOrder } from '~/lib/course-library'
 import type { DeletionContext } from '~/lib/entity-removal'
 
 const JobDirectEditDialog = defineAsyncComponent(
@@ -10,11 +10,13 @@ const JobDirectEditDialog = defineAsyncComponent(
 const PermanentDeletionDialog = defineAsyncComponent(
   () => import('~/components/templates/PermanentDeletionDialog.vue'),
 )
+const CourseReuseDialog = defineAsyncComponent(() => import('~/components/templates/CourseReuseDialog.vue'))
 
 defineProps<{
   directEditTarget?: CourseOrder
   archiveTarget?: CourseOrder
   deleteTarget?: CourseOrder
+  reuseCourse?: CourseDetail
   deletionCtx?: DeletionContext
   jobActionBusy: boolean
 }>()
@@ -26,6 +28,8 @@ const emit = defineEmits<{
   confirmArchive: []
   closeDelete: []
   jobDeleted: []
+  closeReuse: []
+  courseReused: [courseRunId: string]
 }>()
 </script>
 
@@ -54,5 +58,12 @@ const emit = defineEmits<{
     :target-label="deleteTarget.title"
     @update:open="!$event && emit('closeDelete')"
     @deleted="emit('jobDeleted')"
+  />
+  <CourseReuseDialog
+    v-if="reuseCourse"
+    :open="!!reuseCourse"
+    :course="reuseCourse"
+    @update:open="!$event && emit('closeReuse')"
+    @created="emit('courseReused', $event)"
   />
 </template>

@@ -6,8 +6,13 @@ pub(super) struct Download {
     p_version_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CoursePeerFeedbackAttachmentInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Peer {
+pub(crate) struct Peer {
     p_run_id: String,
     p_round_number: i32,
     p_version_id: String,

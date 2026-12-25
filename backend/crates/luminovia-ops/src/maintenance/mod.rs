@@ -8,6 +8,8 @@ pub(crate) mod baseline;
 mod chat;
 #[cfg(target_os = "linux")]
 pub(crate) mod checkpoint;
+#[cfg(target_os = "linux")]
+pub(crate) mod complete_backup;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod daily_updates;
 mod dao;
@@ -409,6 +411,8 @@ pub(crate) mod release_health {
         }
     }
 }
+#[cfg(target_os = "linux")]
+pub(crate) mod reset_live;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod restore_ops;
 mod retention;

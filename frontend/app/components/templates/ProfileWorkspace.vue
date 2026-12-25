@@ -35,6 +35,7 @@ const ProfileDocumentsSection = defineAsyncComponent(
 )
 const ProfilePrivacy = defineAsyncComponent(() => import('~/components/templates/ProfilePrivacy.vue'))
 const ContractsWorkspace = defineAsyncComponent(() => import('~/components/templates/ContractsWorkspace.vue'))
+const ProfileOutlookCard = defineAsyncComponent(() => import('./ProfileOutlookCard.vue'))
 
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
@@ -64,29 +65,18 @@ const notice = ref('')
 const error = ref('')
 let controller: AbortController | undefined
 
+const qualRoles = ['lecturer', 'senior_lecturer', 'admin', 'owner', 'management']
 const isOperational = computed(() => Boolean(roles.value && hasProfileDocuments(roles.value)))
 const isNameOnly = computed(() => !isOperational.value)
 const isRealLecturer = computed(() => hasRealTeachingRole(roles.value))
-const hasQualificationRole = computed(() =>
-  Boolean(
-    roles.value?.some((role) =>
-      ['lecturer', 'senior_lecturer', 'admin', 'owner', 'management'].includes(role),
-    ),
-  ),
-)
+const isInternal = computed(() => capabilities.value?.edition === 'internal')
+const showOutlook = computed(() => isInternal.value && isRealLecturer.value)
+const hasQualificationRole = computed(() => Boolean(roles.value?.some((r) => qualRoles.includes(r))))
 const hasContractsTab = computed(
-  () =>
-    capabilities.value?.edition === 'internal' &&
-    Boolean(
-      roles.value?.some((role) =>
-        ['lecturer', 'senior_lecturer', 'admin', 'owner', 'management', 'client'].includes(role),
-      ),
-    ),
+  () => isInternal.value && Boolean(roles.value?.some((r) => r === 'client' || qualRoles.includes(r))),
 )
 const showPreferences = computed(
-  () =>
-    capabilities.value?.edition === 'internal' &&
-    Boolean(roles.value?.some((role) => role === 'lecturer' || role === 'senior_lecturer')),
+  () => isInternal.value && Boolean(roles.value?.some((r) => r === 'lecturer' || r === 'senior_lecturer')),
 )
 
 const passport = useProfilePassport({
@@ -329,6 +319,12 @@ watch(tabItems, (items) => {
               />
             </div>
           </div>
+          <ProfileOutlookCard
+            v-if="showOutlook && client && session && controller"
+            :key="'outlook-' + profile.id"
+            :ctx="{ client, session, permissions, signal: controller.signal }"
+            :zone="profile.time_zone || 'UTC'"
+          />
         </div>
       </template>
       <template #contracts><ContractsWorkspace embedded /></template>

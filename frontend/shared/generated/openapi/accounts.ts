@@ -1397,7 +1397,6 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': {
-          display_name: string
           /** Format: email */
           email: string
           /** Format: uuid */

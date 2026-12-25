@@ -1166,10 +1166,8 @@ fn build_paths() -> utoipa::openapi::Paths {
         .request_body(Some(json_request_body(
             closed_object()
                 .property("email", email_string().max_length(Some(254)))
-                .property("display_name", string_schema().max_length(Some(120)))
                 .property("idempotency_key", uuid_string())
                 .required("email")
-                .required("display_name")
                 .required("idempotency_key"),
         )))
         .responses(

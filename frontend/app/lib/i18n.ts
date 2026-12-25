@@ -64,3 +64,92 @@ export const shellMessages = {
     signOut: 'Sign out',
   },
 } as const
+
+const deTerminology = {
+  course: 'Kurs',
+  courses: 'Kurse',
+  courseRun: 'Kursdurchlauf',
+  lecturer: 'Dozent',
+  lecturers: 'Dozenten',
+  participant: 'Teilnehmende',
+  participants: 'Teilnehmende',
+  company: 'Unternehmen',
+  companies: 'Unternehmen',
+  job: 'Auftrag',
+  jobs: 'Aufträge',
+  invoice: 'Rechnung',
+  invoices: 'Rechnungen',
+  draft: 'Entwurf',
+  published: 'Veröffentlicht',
+  confirmed: 'Bestätigt',
+  archived: 'Archiviert',
+  save: 'Speichern',
+  cancel: 'Abbrechen',
+  delete: 'Löschen',
+  edit: 'Bearbeiten',
+  search: 'Suchen',
+  loading: 'Wird geladen',
+  retry: 'Erneut versuchen',
+  offline: 'Offline',
+  close: 'Schließen',
+  export: 'Exportieren',
+  import: 'Importieren',
+} as const
+
+export type TerminologyKey = keyof typeof deTerminology
+
+export const terminology = {
+  de: deTerminology,
+  en: {
+    course: 'Course',
+    courses: 'Courses',
+    courseRun: 'Course run',
+    lecturer: 'Lecturer',
+    lecturers: 'Lecturers',
+    participant: 'Participant',
+    participants: 'Participants',
+    company: 'Company',
+    companies: 'Companies',
+    job: 'Job',
+    jobs: 'Jobs',
+    invoice: 'Invoice',
+    invoices: 'Invoices',
+    draft: 'Draft',
+    published: 'Published',
+    confirmed: 'Confirmed',
+    archived: 'Archived',
+    save: 'Save',
+    cancel: 'Cancel',
+    delete: 'Delete',
+    edit: 'Edit',
+    search: 'Search',
+    loading: 'Loading',
+    retry: 'Retry',
+    offline: 'Offline',
+    close: 'Close',
+    export: 'Export',
+    import: 'Import',
+  } as const satisfies Record<TerminologyKey, string>,
+} as const
+
+export function translateTerm(locale: AppLocale, key: TerminologyKey): string {
+  return terminology[locale][key]
+}
+
+export function formatDateLocale(
+  value: Date | string | number,
+  locale: AppLocale,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'de-DE', options).format(date)
+}
+
+export function formatCurrencyLocale(amount: number, currency: string, locale: AppLocale): string {
+  if (!Number.isFinite(amount)) return ''
+  return new Intl.NumberFormat(locale === 'en' ? 'en-GB' : 'de-DE', {
+    style: 'currency',
+    currency,
+  }).format(amount)
+}

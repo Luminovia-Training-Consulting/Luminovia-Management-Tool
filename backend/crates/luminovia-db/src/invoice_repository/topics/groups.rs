@@ -108,6 +108,10 @@ pub(super) async fn restricted(db: &mut PgConnection, p: Restricted) -> Result<V
     .await?;
     let action_at = jiff::Timestamp::now().to_string();
     dao::invite(db, &room, &ids, &action_at).await?;
+    if let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(&room) {
+        let payload = json!({"kind":"chat_member","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &payload).await?;
+    }
     Ok(json!(room))
 }
 
@@ -185,6 +189,10 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
         // Preserve independent manual and assignment origins for overlapping members.
         dao::origins(db, &room, &members, &manual, &assigned).await?;
     }
+    if let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(&room) {
+        let payload = json!({"kind":"chat_member","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &payload).await?;
+    }
     Ok(json!(room))
 }
 
@@ -213,11 +221,11 @@ pub(super) async fn manage(db: &mut PgConnection, p: Member) -> Result<Value> {
     }
     let course = kind == "participant_course";
     let action_at = jiff::Timestamp::now().to_string();
-    if p.p_remove {
+    let changed = if p.p_remove {
         if course && dao::member_exists(db, &room, &user).await? {
             return Err(BAD);
         }
-        dao::manage_member(db, &room, &user, true, &action_at).await?;
+        dao::manage_member(db, &room, &user, true, &action_at).await? > 0
     } else {
         if !dao::candidate(db, &user, course).await? {
             return Err(BAD);
@@ -225,11 +233,12 @@ pub(super) async fn manage(db: &mut PgConnection, p: Member) -> Result<Value> {
         if dao::manage_member(db, &room, &user, false, &action_at).await? == 0 {
             dao::insert_member(db, &room, &user).await?;
         }
-    }
+        true
+    };
     if course {
         dao::origin(db, &room, &user, !p.p_remove).await?;
     }
-    audit(
+    let result = audit(
         db,
         &room,
         if p.p_remove {
@@ -239,5 +248,18 @@ pub(super) async fn manage(db: &mut PgConnection, p: Member) -> Result<Value> {
         },
         json!({"user_id":user}),
     )
-    .await
+    .await?;
+    if changed
+        && let Ok(room_id) = luminovia_domain::identifiers::uuid_lower(&room)
+        && let Ok(user_id) = luminovia_domain::identifiers::uuid_lower(&user)
+    {
+        let member_event = json!({"kind":"chat_member","room_id":room_id}).to_string();
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &member_event).await?;
+        if p.p_remove {
+            let revoked =
+                json!({"kind":"chat_revoked","room_id":room_id,"user_id":user_id}).to_string();
+            crate::storage::emit_pg_notify(&mut *db, "luminovia_portal_events", &revoked).await?;
+        }
+    }
+    Ok(result)
 }

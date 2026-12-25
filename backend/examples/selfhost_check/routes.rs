@@ -261,6 +261,21 @@ pub(super) const CASES: &[(&str, u16, Option<&str>, &str)] = &[
         None,
         "GET",
     ),
+    (
+        "/functions/v1/portal-api/events",
+        503,
+        Some("portal-function-portal-api"),
+        "GET",
+    ),
+    (
+        "/functions/v1/portal-api/events",
+        503,
+        Some("portal-function-portal-api"),
+        "OPTIONS",
+    ),
+    ("/functions/v1/portal-api/events", 404, None, "POST"),
+    ("/functions/v1/portal-api/events", 404, None, "PUT"),
+    ("/functions/v1/portal-api/events/extra", 404, None, "GET"),
     ("/functions/v1/portal-api", 404, None, "GET"),
     (
         "/functions/v1/portal-api-extra/v1/course_workspace",

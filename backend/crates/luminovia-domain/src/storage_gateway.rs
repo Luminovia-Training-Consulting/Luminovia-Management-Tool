@@ -531,7 +531,7 @@ path /functions/v1/portal-api/*
 }
 respond @nativePortalInvalid 503
 @nativePortalMalformed {
-expression `"{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && !{http.request.orig_uri}.matches("^/backend/functions/v1/portal-api/v1/[a-z][a-z0-9_]*([?].*)?$")`
+expression `"{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && !{http.request.orig_uri}.matches("^/backend/functions/v1/portal-api/(v1/[a-z][a-z0-9_]*|events)([?].*)?$")`
 path /functions/v1/portal-api/*
 }
 respond @nativePortalMalformed 404
@@ -540,6 +540,32 @@ expression `"{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_O
 path /functions/v1/portal-api/*
 }
 reverse_proxy @nativePortal unix//srv/.platform-finance.sock {
+header_up -Cookie
+header_up -Referer
+header_up -apikey
+header_up -sb-api-key
+header_up -Forwarded
+header_up -X-Forwarded-For
+header_up -X-Forwarded-Host
+header_up -X-Forwarded-Proto
+header_up X-Real-IP {remote_host}
+header_up -CF-Connecting-IP
+header_up -Proxy-Authorization
+header_up -X-API-Key
+header_up -X-Supabase-Api-Key
+header_up -X-Auth-Token
+transport http {
+dial_timeout 2s
+response_header_timeout 12s
+}
+}
+@nativePortalEvents {
+expression `"{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/portal-api/events([?].*)?$")`
+method GET OPTIONS
+path /functions/v1/portal-api/events
+}
+reverse_proxy @nativePortalEvents unix//srv/.platform-finance.sock {
+flush_interval -1
 header_up -Cookie
 header_up -Referer
 header_up -apikey

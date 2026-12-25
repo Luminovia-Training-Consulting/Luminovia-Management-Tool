@@ -41,29 +41,13 @@ const search = ref('')
 const orgFilter = ref('all')
 const statusFilter = ref<StatusFilter>('all')
 const sortBy = ref<SortBy>('default')
+const statusSet = new Set<string>(statusFilterItems.map((item) => item.value))
+const sortSet = new Set<string>(sortSelectItems.map((item) => item.value))
 function onStatusFilterChange(next: unknown) {
-  if (
-    next === 'all' ||
-    next === 'lms' ||
-    next === 'basic' ||
-    next === 'upcoming' ||
-    next === 'running' ||
-    next === 'completed'
-  ) {
-    statusFilter.value = next
-  }
+  if (typeof next === 'string' && statusSet.has(next)) statusFilter.value = next as StatusFilter
 }
 function onSortByChange(next: unknown) {
-  if (
-    next === 'default' ||
-    next === 'title-asc' ||
-    next === 'title-desc' ||
-    next === 'start-asc' ||
-    next === 'start-desc' ||
-    next === 'progress'
-  ) {
-    sortBy.value = next
-  }
+  if (typeof next === 'string' && sortSet.has(next)) sortBy.value = next as SortBy
 }
 const filter = shallowRef({ text: '', pages: [null] as LearningCursor[] })
 let searchTimer: ReturnType<typeof setTimeout> | undefined
@@ -256,29 +240,41 @@ function exportJson() {
       >
         Zurücksetzen
       </UButton>
-      <div v-if="filteredItems.length" class="ml-auto flex flex-wrap gap-1.5">
+      <div class="ml-auto flex flex-wrap gap-1.5">
         <UButton
-          type="button"
-          color="neutral"
-          variant="outline"
+          to="/learning/analytics"
+          color="primary"
+          variant="soft"
           size="sm"
-          icon="i-lucide-download"
+          icon="i-lucide-bar-chart-3"
           class="rounded-full"
-          @click="exportCsv"
         >
-          CSV
+          Analysen
         </UButton>
-        <UButton
-          type="button"
-          color="neutral"
-          variant="outline"
-          size="sm"
-          icon="i-lucide-download"
-          class="rounded-full"
-          @click="exportJson"
-        >
-          JSON
-        </UButton>
+        <template v-if="filteredItems.length">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportCsv"
+          >
+            CSV
+          </UButton>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-download"
+            class="rounded-full"
+            @click="exportJson"
+          >
+            JSON
+          </UButton>
+        </template>
       </div>
     </div>
   </UCard>

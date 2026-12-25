@@ -115,7 +115,8 @@ async fn method_not_allowed(Extension(id): Extension<RequestId>, uri: axum::http
 }
 
 fn is_portal_api_request(path: &str, extensions: &Extensions) -> bool {
-    extensions.get::<PortalApiRequest>().is_some() || path.starts_with("/functions/v1/portal-api/")
+    extensions.get::<PortalApiRequest>().is_some()
+        || (path.starts_with("/functions/v1/portal-api/") && path != finance::portal::EVENTS_PATH)
 }
 
 /// Keep the retired recovery alias inert while directing callers to native email Auth.
@@ -138,7 +139,10 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
     let path = parts.uri.path();
     // Retired recovery and calendar-feed ignore all request bodies. Dispatch
     // them before reading so method/error status codes stay intact.
-    if path == "/functions/v1/human-recovery" || path == "/functions/v1/calendar-feed" {
+    if path == "/functions/v1/human-recovery"
+        || path == "/functions/v1/calendar-feed"
+        || path == finance::portal::EVENTS_PATH
+    {
         return next.run(Request::from_parts(parts, Body::empty())).await;
     }
     // mail-admin checks Origin, OPTIONS, Method (405 + Allow), Bearer (401),
@@ -194,6 +198,7 @@ pub(crate) fn effective_body_limit(
 
 fn request_body_limit(path: &str, method: &axum::http::Method) -> usize {
     if path.starts_with("/functions/v1/portal-api/")
+        && path != finance::portal::EVENTS_PATH
         && matches!(
             *method,
             axum::http::Method::POST
@@ -353,7 +358,7 @@ fn effective_request_budget(path: &str, method: &axum::http::Method, portal_api:
 }
 
 fn request_budget(path: &str, method: &axum::http::Method) -> Duration {
-    if path.starts_with("/functions/v1/portal-api/") {
+    if path.starts_with("/functions/v1/portal-api/") && path != finance::portal::EVENTS_PATH {
         return PORTAL_API_TIMEOUT;
     }
     if path == "/functions/v1/calendar-feed" {
@@ -450,7 +455,7 @@ fn is_compressible_content_type(headers: &HeaderMap) -> bool {
     media_type == "application/json"
         || media_type == PROBLEM_JSON
         || media_type == "image/svg+xml"
-        || media_type.starts_with("text/")
+        || (media_type.starts_with("text/") && media_type != "text/event-stream")
 }
 
 fn append_vary_accept_encoding(headers: &mut HeaderMap) {
@@ -1037,11 +1042,15 @@ async fn transport(mut request: Request, next: Next) -> Response {
     let id = request_id_from_extensions(request.extensions());
     request.extensions_mut().insert(id);
 
-    let portal_api = is_portal_api_request(request.uri().path(), request.extensions());
-    let budget = effective_request_budget(request.uri().path(), request.method(), portal_api);
-    let mut response = match timeout(budget, bounded_request(request, next, id)).await {
-        Ok(response) => response,
-        Err(_) => api_error(StatusCode::REQUEST_TIMEOUT, "request_timeout", id),
+    let mut response = if request.uri().path() == finance::portal::EVENTS_PATH {
+        bounded_request(request, next, id).await
+    } else {
+        let portal_api = is_portal_api_request(request.uri().path(), request.extensions());
+        let budget = effective_request_budget(request.uri().path(), request.method(), portal_api);
+        match timeout(budget, bounded_request(request, next, id)).await {
+            Ok(response) => response,
+            Err(_) => api_error(StatusCode::REQUEST_TIMEOUT, "request_timeout", id),
+        }
     };
     response
         .headers_mut()
@@ -1065,14 +1074,18 @@ async fn outer_deadline(request: Request, next: Next) -> Response {
         .get::<axum::extract::MatchedPath>()
         .cloned();
     let id = request_id_from_extensions(request.extensions());
-    let budget = if is_portal_api_request(request.uri().path(), request.extensions()) {
-        PORTAL_API_OUTER_TIMEOUT
+    let mut response = if request.uri().path() == finance::portal::EVENTS_PATH {
+        next.run(request).await
     } else {
-        OUTER_TIMEOUT
-    };
-    let mut response = match timeout(budget, next.run(request)).await {
-        Ok(response) => response,
-        Err(_) => api_error(StatusCode::REQUEST_TIMEOUT, "request_timeout", id),
+        let budget = if is_portal_api_request(request.uri().path(), request.extensions()) {
+            PORTAL_API_OUTER_TIMEOUT
+        } else {
+            OUTER_TIMEOUT
+        };
+        match timeout(budget, next.run(request)).await {
+            Ok(response) => response,
+            Err(_) => api_error(StatusCode::REQUEST_TIMEOUT, "request_timeout", id),
+        }
     };
     response
         .headers_mut()
@@ -1238,7 +1251,7 @@ fn auth_revocation_listener_options() -> Option<sqlx::postgres::PgConnectOptions
     luminovia_db::storage::options(config, "Invalid invoice database configuration").ok()
 }
 
-async fn wait_for_shutdown(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
+pub(crate) async fn wait_for_shutdown(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
     while !*shutdown.borrow() {
         if shutdown.changed().await.is_err() {
             return;
@@ -1246,17 +1259,23 @@ async fn wait_for_shutdown(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
     }
 }
 
-async fn handle_auth_revoke_payload(payload: &str, read_cache: &finance::read_cache::ReadCache) {
+async fn handle_auth_revoke_payload(
+    payload: &str,
+    read_cache: &finance::read_cache::ReadCache,
+    sse_hub: &finance::portal::SseHub,
+) {
     if let Some(raw) = payload.strip_prefix("delete:")
         && let Ok(uuid) = luminovia_domain::identifiers::uuid_lower(raw)
     {
         luminovia_auth::account_auth::revoke_user(&uuid, false, true).await;
         read_cache.invalidate_user(&uuid);
+        sse_hub.disconnect_user(&uuid);
     } else if let Some(raw) = payload.strip_prefix("ban:")
         && let Ok(uuid) = luminovia_domain::identifiers::uuid_lower(raw)
     {
         luminovia_auth::account_auth::revoke_user(&uuid, true, false).await;
         read_cache.invalidate_user(&uuid);
+        sse_hub.disconnect_user(&uuid);
     } else if let Some(raw) = payload.strip_prefix("unban:")
         && let Ok(uuid) = luminovia_domain::identifiers::uuid_lower(raw)
     {
@@ -1269,20 +1288,24 @@ async fn handle_auth_revoke_payload(payload: &str, read_cache: &finance::read_ca
     {
         luminovia_auth::account_auth::revoke_session(&uuid, sid).await;
         read_cache.invalidate_user(&uuid);
+        sse_hub.disconnect_user(&uuid);
     } else if let Some(raw) = payload.strip_prefix("invalidate:")
         && let Ok(uuid) = luminovia_domain::identifiers::uuid_lower(raw)
     {
         luminovia_auth::account_auth::invalidate_user(&uuid).await;
         read_cache.invalidate_user(&uuid);
+        sse_hub.disconnect_user(&uuid);
     } else if let Ok(uuid) = luminovia_domain::identifiers::uuid_lower(payload) {
         luminovia_auth::account_auth::invalidate_user(&uuid).await;
         read_cache.invalidate_user(&uuid);
+        sse_hub.disconnect_user(&uuid);
     }
 }
 
 async fn run_auth_revocation_listener(
     options: sqlx::postgres::PgConnectOptions,
     read_cache: Arc<finance::read_cache::ReadCache>,
+    sse_hub: Arc<finance::portal::SseHub>,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) {
     let pool = sqlx::postgres::PgPoolOptions::new()
@@ -1321,7 +1344,8 @@ async fn run_auth_revocation_listener(
             _ = wait_for_shutdown(&mut shutdown) => return,
             result = async {
                 listener.listen(AUTH_REVOKE_CHANNEL).await?;
-                listener.listen(CACHE_INVALIDATE_CHANNEL).await
+                listener.listen(CACHE_INVALIDATE_CHANNEL).await?;
+                listener.listen(finance::portal::PORTAL_EVENTS_CHANNEL).await
             } => result,
         };
         if listen_result.is_err() {
@@ -1341,6 +1365,7 @@ async fn run_auth_revocation_listener(
         if std::mem::take(&mut needs_resync) {
             read_cache.invalidate_public();
             read_cache.invalidate_all();
+            sse_hub.broadcast_resync();
             tracing::info!(
                 target: "luminovia_api::auth_revoke",
                 "auth revocation listener reconnected; invalidated read cache"
@@ -1360,8 +1385,13 @@ async fn run_auth_revocation_listener(
                 Ok(notification) if notification.channel() == CACHE_INVALIDATE_CHANNEL => {
                     read_cache.handle_notify(notification.payload());
                 }
+                Ok(notification)
+                    if notification.channel() == finance::portal::PORTAL_EVENTS_CHANNEL =>
+                {
+                    sse_hub.publish_payload(notification.payload());
+                }
                 Ok(notification) => {
-                    handle_auth_revoke_payload(notification.payload(), &read_cache).await;
+                    handle_auth_revoke_payload(notification.payload(), &read_cache, &sse_hub).await;
                 }
                 Err(_) => {
                     needs_resync = true;
@@ -1390,7 +1420,7 @@ pub async fn run() -> Result<(), &'static str> {
         .map_err(|_| "Set LUMINOVIA_API_BIND to an explicit loopback socket address")?;
     let address = parse_bind(&bind)?;
     let application = calendar::direct::configured(Router::new()).await?;
-    let (api, repository, read_cache) = finance::configured_routes(
+    let (api, repository, read_cache, dashboard) = finance::configured_routes(
         std::env::var_os("LUMINOVIA_FINANCE_SUPABASE_URL"),
         std::env::var_os("LUMINOVIA_FINANCE_PUBLISHABLE_KEY"),
     )
@@ -1405,15 +1435,17 @@ pub async fn run() -> Result<(), &'static str> {
         metrics.attach_repository(repo.clone());
     }
     let rate_limiters = Arc::new(RateLimiters::from_env());
+    let (revoke_stop_tx, revoke_stop_rx) = tokio::sync::watch::channel(false);
+    let sse_hub = Arc::new(finance::portal::SseHub::new(revoke_stop_rx.clone()));
     let app = core_router(application, Arc::clone(&metrics));
-    let app = finance::portal::configured(app, repository)?;
+    let app = finance::portal::configured(app, repository, dashboard, Arc::clone(&sse_hub))?;
     let app = edge_layers(app, metrics, rate_limiters);
     let app = api_log::attach(app);
-    let (revoke_stop_tx, revoke_stop_rx) = tokio::sync::watch::channel(false);
     let revoke_task = auth_revocation_listener_options().map(|opts| {
         tokio::spawn(run_auth_revocation_listener(
             opts,
             Arc::clone(&read_cache),
+            Arc::clone(&sse_hub),
             revoke_stop_rx,
         ))
     });
@@ -2231,8 +2263,10 @@ mod tests {
         let apikey = HeaderValue::from_static("test-key");
         let client = reqwest::Client::new();
         let read_cache = finance::read_cache::ReadCache::new();
+        let (_sse_stop_tx, sse_stop_rx) = tokio::sync::watch::channel(false);
+        let sse_hub = finance::portal::SseHub::new(sse_stop_rx);
 
-        handle_auth_revoke_payload(&format!("ban:{uid}"), &read_cache).await;
+        handle_auth_revoke_payload(&format!("ban:{uid}"), &read_cache, &sse_hub).await;
         let banned = luminovia_auth::account_auth::authenticate(
             &client,
             &base,
@@ -2244,8 +2278,12 @@ mod tests {
         .await;
         assert_eq!(banned.err(), Some(StatusCode::UNAUTHORIZED));
 
-        handle_auth_revoke_payload(&format!("unban:{}", uid.to_ascii_uppercase()), &read_cache)
-            .await;
+        handle_auth_revoke_payload(
+            &format!("unban:{}", uid.to_ascii_uppercase()),
+            &read_cache,
+            &sse_hub,
+        )
+        .await;
         let unbanned = luminovia_auth::account_auth::authenticate(
             &client, &base, &apikey, bearer, false, true,
         )
@@ -2264,6 +2302,20 @@ mod tests {
         // Portal-api body limit (1 MiB), request timeout (45 s), and graceful drain.
         assert_eq!(PORTAL_API_BODY_LIMIT, 1024 * 1024);
         assert_eq!(PORTAL_API_TIMEOUT, Duration::from_secs(45));
+        assert!(!is_portal_api_request(
+            finance::portal::EVENTS_PATH,
+            &Extensions::new()
+        ));
+        assert_eq!(
+            request_budget(finance::portal::EVENTS_PATH, &axum::http::Method::GET),
+            REQUEST_TIMEOUT
+        );
+        let mut sse_headers = HeaderMap::new();
+        sse_headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/event-stream; charset=utf-8"),
+        );
+        assert!(!is_compressible_content_type(&sse_headers));
         assert!(DRAIN_TIMEOUT >= Duration::from_secs(45));
         assert!(DRAIN_TIMEOUT > OUTER_TIMEOUT);
         assert!(DRAIN_TIMEOUT > PORTAL_API_OUTER_TIMEOUT);

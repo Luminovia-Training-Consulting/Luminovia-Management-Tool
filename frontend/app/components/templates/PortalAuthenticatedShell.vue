@@ -150,6 +150,7 @@ const navFor = (targetPath: string) =>
         Boolean(directory.value),
         roles.value,
         rolesLoaded.value,
+        locale.value,
       )
     : []
 
@@ -167,7 +168,7 @@ const groups = computed(() => {
 })
 
 const footerLinks = computed(() =>
-  capabilities.value ? footerNavigation(capabilities.value, routes, path.value) : [],
+  capabilities.value ? footerNavigation(capabilities.value, routes, path.value, locale.value) : [],
 )
 
 const paletteHubRoutes = computed(() =>
@@ -179,15 +180,16 @@ const paletteHubRoutes = computed(() =>
         Boolean(directory.value),
         roles.value,
         rolesLoaded.value,
+        locale.value,
       )
     : [],
 )
 
-const headerParentLink = computed(() => parentRoute(path.value, groups.value))
+const headerParentLink = computed(() => parentRoute(path.value, groups.value, locale.value))
 
 const title = computed(
   () =>
-    routeTitle(path.value) ??
+    routeTitle(path.value, locale.value) ??
     groups.value.flatMap((g) => g.items).find((link) => link.active)?.label ??
     footerLinks.value.find((link) => link.active)?.label ??
     brandName.value,
@@ -236,12 +238,11 @@ const accessible = computed(
       roleAllowsRoute(capabilities.value, permissions.value, roles.value, rolesLoaded.value, path.value)),
 )
 const portalSearch = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
+const businessRoles = ['owner', 'admin', 'management', 'client', 'lecturer', 'senior_lecturer']
 const isParticipantOnly = computed(() => {
   if (hasAdminAccess(permissions.value)) return false
   if (!rolesLoaded.value || !roles.value.length) return true
-  return !roles.value.some((r) =>
-    ['owner', 'admin', 'management', 'client', 'lecturer', 'senior_lecturer'].includes(r),
-  )
+  return !roles.value.some((r) => businessRoles.includes(r))
 })
 const rolesErrorBlocked = computed(() =>
   Boolean(
@@ -259,10 +260,7 @@ const canViewPersonalFiles = computed(
 const canViewPersonalContracts = computed(
   () =>
     hasAdminAccess(permissions.value) ||
-    (rolesLoaded.value &&
-      roles.value.some((r) =>
-        ['owner', 'admin', 'management', 'client', 'lecturer', 'senior_lecturer'].includes(r),
-      )),
+    (rolesLoaded.value && roles.value.some((r) => businessRoles.includes(r))),
 )
 const userDisplayName = computed(() => {
   const meta = session.value?.user.user_metadata

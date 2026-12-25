@@ -24,6 +24,7 @@ const CourseWorkspace = defineAsyncComponent(() => import('~/components/template
 const CourseAdminEditDialog = defineAsyncComponent(
   () => import('~/components/templates/CourseAdminEditDialog.vue'),
 )
+const CourseReuseDialog = defineAsyncComponent(() => import('~/components/templates/CourseReuseDialog.vue'))
 
 const props = defineProps<{
   actor?: string
@@ -68,6 +69,7 @@ const detailState = ref<CourseFailure | 'loading' | 'empty'>('loading')
 const showPrices = ref(false)
 const price = shallowRef<PriceView>()
 const adminEditOpen = ref(false)
+const reuseOpen = ref(false)
 let detailRequest: AbortController | undefined
 let accessRequest: AbortController | undefined
 let priceRequest: AbortController | undefined
@@ -205,6 +207,20 @@ function openLinkedScheduleFromAdmin(run: CourseDetail) {
   emit('edit', run)
 }
 
+function onReused(courseRunId: string) {
+  reuseOpen.value = false
+  invalidateDomainQueries(
+    'course-list:',
+    'course-facets',
+    'course-readiness-batch:',
+    'agenda',
+    'orders:',
+    'dashboard',
+  )
+  emit('refresh')
+  void router.push({ query: { run: courseRunId } })
+}
+
 async function togglePrice(job: string) {
   const currentSession = session.value
   if (
@@ -247,7 +263,10 @@ watch(
     lastSelected = selected
     lastManageOrders = manageOrders
     lastRefreshTick = tick
-    if (targetChanged) adminEditOpen.value = false
+    if (targetChanged) {
+      adminEditOpen.value = false
+      reuseOpen.value = false
+    }
     void inspect(force)
   },
   { immediate: true },
@@ -314,6 +333,19 @@ onScopeDispose(() => {
           @confirm="$emit('confirm')"
           @review="$emit('review')"
         />
+        <div v-if="canPlan && course && !reviewing" class="flex justify-end">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-copy-plus"
+            class="rounded-full"
+            :disabled="saving || hasAttempt || hasPendingSelected"
+            @click="reuseOpen = true"
+          >
+            Kurskopie planen
+          </UButton>
+        </div>
         <CourseWorkspace
           v-if="course"
           :key="course.id"
@@ -340,5 +372,11 @@ onScopeDispose(() => {
     :course="course"
     @saved="onAdminSaved"
     @edit-linked-schedule="openLinkedScheduleFromAdmin"
+  />
+  <CourseReuseDialog
+    v-if="reuseOpen && course"
+    v-model:open="reuseOpen"
+    :course="course"
+    @created="onReused"
   />
 </template>

@@ -134,6 +134,13 @@ static_resources:
                 route: {cluster: academy-lti, timeout: 15s}
                 request_headers_to_remove: *strip_ref
               - match:
+                  safe_regex: {regex: "/functions/v1/portal-api/events"}
+                  headers:
+                  - name: ":method"
+                    string_match: {safe_regex: {regex: "GET|OPTIONS"}}
+                route: {cluster: academy-api, timeout: 0s}
+                request_headers_to_remove: *strip_ref
+              - match:
                   safe_regex: {regex: "/functions/v1/portal-api/v1/[a-z][a-z0-9_]*"}
                   headers:
                   - name: ":method"

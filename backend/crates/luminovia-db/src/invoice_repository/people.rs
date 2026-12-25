@@ -33,8 +33,10 @@ pub(crate) struct Directory {
     p_topic_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PersonContactInput"))]
 #[serde(deny_unknown_fields)]
-struct Contact {
+pub(crate) struct Contact {
     p_user_id: String,
 }
 #[derive(Deserialize)]

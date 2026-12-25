@@ -80,7 +80,7 @@ mod repository {
     };
 
     #[derive(Clone)]
-    pub(super) struct DashboardRepository {
+    pub(crate) struct DashboardRepository {
         client: Client,
         endpoint: Url,
         key: HeaderValue,
@@ -689,6 +689,7 @@ pub(crate) async fn configured_routes(
         Router,
         Option<luminovia_db::invoice_repository::InvoiceRepository>,
         Arc<read_cache::ReadCache>,
+        Option<DashboardRepository>,
     ),
     &'static str,
 > {
@@ -697,7 +698,7 @@ pub(crate) async fn configured_routes(
     }
     let read_cache = Arc::new(read_cache::ReadCache::new());
     let enabled = base.is_some() && key.is_some();
-    let router = routes_with_cache(base, key, Arc::clone(&read_cache))?;
+    let (router, dashboard) = routes_with_cache_and_repo(base, key, Arc::clone(&read_cache))?;
     let names = [
         "LUMINOVIA_INVOICE_DB_SOCKET",
         "LUMINOVIA_INVOICE_DB_DATABASE",
@@ -756,7 +757,7 @@ pub(crate) async fn configured_routes(
         if enabled {
             return Err("The native backend requires dedicated invoice database settings");
         }
-        return Ok((router, None, read_cache));
+        return Ok((router, None, read_cache, dashboard));
     }
     if !enabled {
         return Err("Invoice database requires finance authentication");
@@ -808,6 +809,7 @@ pub(crate) async fn configured_routes(
         router.layer(Extension(repository.clone())),
         Some(repository),
         read_cache,
+        dashboard,
     ))
 }
 
@@ -816,17 +818,18 @@ pub(super) fn routes(
     base: Option<OsString>,
     key: Option<OsString>,
 ) -> Result<Router, &'static str> {
-    routes_with_cache(base, key, Arc::new(read_cache::ReadCache::new()))
+    routes_with_cache_and_repo(base, key, Arc::new(read_cache::ReadCache::new()))
+        .map(|(router, _)| router)
 }
 
-pub(super) fn routes_with_cache(
+fn routes_with_cache_and_repo(
     base: Option<OsString>,
     key: Option<OsString>,
     read_cache: Arc<read_cache::ReadCache>,
-) -> Result<Router, &'static str> {
+) -> Result<(Router, Option<DashboardRepository>), &'static str> {
     let invalid = "Invalid finance Supabase URL or publishable key";
     match (base, key) {
-        (None, None) => Ok(Router::new()),
+        (None, None) => Ok((Router::new(), None)),
         (Some(base), Some(key)) => {
             let repository = DashboardRepository::new(
                 base.to_str().ok_or(invalid)?,
@@ -838,14 +841,17 @@ pub(super) fn routes_with_cache(
             });
             let router =
                 mail_admin::configure(router, base.to_str().ok_or(invalid)?, repository.clone())?;
-            Ok(router
-                .route("/functions/v1/files", axum::routing::get(academy_asset))
-                .route(
-                    "/functions/v1/accounts/v1/sessions/current",
-                    axum::routing::delete(logout_current_session),
-                )
-                .layer(Extension(read_cache))
-                .with_state((repository, Arc::new(Semaphore::new(IN_FLIGHT)))))
+            Ok((
+                router
+                    .route("/functions/v1/files", axum::routing::get(academy_asset))
+                    .route(
+                        "/functions/v1/accounts/v1/sessions/current",
+                        axum::routing::delete(logout_current_session),
+                    )
+                    .layer(Extension(read_cache))
+                    .with_state((repository.clone(), Arc::new(Semaphore::new(IN_FLIGHT)))),
+                Some(repository),
+            ))
         }
         _ => Err(invalid),
     }

@@ -3,6 +3,68 @@
 import type { TrainingReadinessCheck } from './courses'
 import type { JsonValue } from './json-value'
 
+export type CoursePeerFeedbackRoundResponse = { number: number; prompt: string; stage: string }
+
+export type CoursePeerFeedbackAvailableAssignmentResponse = { id: string; title: string; version: number }
+
+export type CoursePeerFeedbackAttachmentRefResponse = { version_id: string; name: string }
+
+export type CoursePeerFeedbackEntryResponse = {
+  id?: string
+  body: string
+  revision: number
+  approved: boolean
+  attachment: CoursePeerFeedbackAttachmentRefResponse | null
+}
+
+export type CoursePeerFeedbackReviewResponse = {
+  id: string
+  approved: boolean
+  feedback: string | null
+  scores: JsonValue
+  dispute: string | null
+  resolution: string | null
+}
+
+export type CoursePeerFeedbackAssignmentResponse = {
+  body: string
+  feedback: string | null
+  scores: JsonValue
+  attachment: CoursePeerFeedbackAttachmentRefResponse | null
+}
+
+export type CoursePeerFeedbackReceivedResponse = {
+  feedback: string | null
+  scores: JsonValue
+  dispute: string | null
+  resolution: string | null
+}
+
+export type CoursePeerFeedbackResponse = {
+  round_number: number | null
+  rounds: Array<CoursePeerFeedbackRoundResponse>
+  assignment_rubric: JsonValue | null
+  scoring_rubric: JsonValue | null
+  available_assignments: Array<CoursePeerFeedbackAvailableAssignmentResponse>
+  prompt: string | null
+  stage: string | null
+  can_write: boolean
+  can_moderate: boolean
+  entries: Array<CoursePeerFeedbackEntryResponse>
+  reviews: Array<CoursePeerFeedbackReviewResponse>
+  assignment: CoursePeerFeedbackAssignmentResponse | null
+  received: CoursePeerFeedbackReceivedResponse | null
+  own_entry: CoursePeerFeedbackEntryResponse | null
+}
+
+export type CoursePeerFeedbackAttachmentResponse = {
+  version_id: string
+  size_bytes: number
+  sha256: string
+  name: string
+  mime_type: string
+}
+
 export type CompanyLecturerBlockRowResponse = {
   lecturer_id: string
   display_name: string

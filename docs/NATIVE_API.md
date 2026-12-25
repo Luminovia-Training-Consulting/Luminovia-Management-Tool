@@ -22,7 +22,7 @@ The table groups gateway matchers by the former Edge entry point. The recovery e
 | `invite-lecturer` | `nativeInvite` |
 | `learning-lti` | `nativeLti`, `nativeLtiFull` |
 | `mail-admin` | `nativeMailAdmin` |
-| `portal-api` | `nativePortal` |
+| `portal-api` | `nativePortal`, `nativePortalEvents` |
 | `website-enquiries` | `nativeWebsite` |
 
 ## RPC and calendar routes

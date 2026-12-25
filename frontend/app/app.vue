@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
 import { useRouter } from '#app'
-import { de } from '@nuxt/ui/locale'
+import { useUiLocale } from '~/composables/useUiLocale'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 
 const PortalAuthenticatedShell = defineAsyncComponent({
@@ -12,6 +12,7 @@ const PortalAuthenticatedShell = defineAsyncComponent({
 const publicPaths = ['/login', '/auth/callback', '/auth/password', '/help', '/support/access']
 const router = useRouter()
 const { authenticated, ready } = usePortalAuth()
+const { uiLocale, term } = useUiLocale()
 const path = computed(() => router.currentRoute.value.path.replace(/\/$/, '') || '/')
 const standalonePage = computed(
   () =>
@@ -20,7 +21,7 @@ const standalonePage = computed(
 )
 </script>
 <template>
-  <UApp :locale="de">
+  <UApp :locale="uiLocale">
     <Transition name="portal-page" mode="out-in">
       <div v-if="standalonePage" :key="path === '/auth/callback' ? '/login' : path" class="min-w-0">
         <NuxtPage />
@@ -32,7 +33,7 @@ const standalonePage = computed(
           aria-busy="true"
           class="grid w-full max-w-5xl min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3"
         >
-          <span class="sr-only">Wird geladen</span>
+          <span class="sr-only">{{ term('loading') }}</span>
           <div
             v-for="index in 3"
             :key="index"
