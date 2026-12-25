@@ -47,7 +47,6 @@ const scormPkg: CourseScormPackage = {
   id: tplId,
   title: 'SCORM Paket 1',
   sha256: 'a'.repeat(64),
-  playback: 'static',
   completed: [],
   lessons: [{ id: 'sco-1', title: 'Lektion 1' }],
 }
@@ -320,7 +319,7 @@ describe('Shard W2-C regressions', () => {
   })
 
   it('CourseH5pPlayback renders withdraw error inside modal and toggles large lesson view', async () => {
-    h5pWithdrawingRef.value = { id: tplId, title: 'H5P Quiz', sha256: 'b'.repeat(64) }
+    h5pWithdrawingRef.value = { id: tplId, title: 'H5P Quiz', sha256: 'b'.repeat(64), progress: null }
     h5pErrorRef.value = 'Die H5P-Aktivität konnte nicht zurückgezogen werden.'
     h5pLaunchRef.value = {
       id: tplId,
@@ -402,7 +401,7 @@ describe('Shard W2-C regressions', () => {
       },
     })
     expect(wrapper.text()).toContain('nachträglich nicht geändert werden')
-    const selectBtn = wrapper.get('button[aria-disabled], button[disabled]')
+    const selectBtn = wrapper.find('button[aria-disabled], button[disabled]')
     expect(selectBtn.exists()).toBe(true)
     wrapper.unmount()
   })

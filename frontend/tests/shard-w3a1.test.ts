@@ -78,9 +78,7 @@ const invoice = (n: number): FinanceInvoice => ({
   total_amount: 100 * n,
   paid_amount: 0,
   document_version_id: `f4000000-0000-4000-8000-00000000000${n}`,
-  note: null,
   labels: [],
-  version: 1,
   created_at: '2026-01-10T10:00:00Z',
 })
 

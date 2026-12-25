@@ -6,11 +6,12 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { scormRuntimeAddress } from '../app/lib/scorm-runtime-address'
 import { scormCommitPayloadSchema, scormTotalTime } from '../app/lib/scorm-course'
 import { scormStaticDocument, loadScormStaticPackage } from '../app/lib/scorm-static-package'
-import { computed, effectScope, ref } from 'vue'
+import { computed, effectScope, shallowRef } from 'vue'
 import ScormPackageReviewForm from '../app/components/organisms/ScormPackageReviewForm.vue'
 import ScormStaticPlayer from '../app/components/organisms/ScormStaticPlayer.vue'
 import ScormActiveFrame from '../app/components/organisms/ScormActiveFrame.vue'
 import { useCourseScormMaterials } from '../app/composables/courses/useCourseScormMaterials'
+import type { WorkspaceContext } from '../app/lib/course-workspace'
 
 const runId = '02cf61e1-98ab-41e0-b2ab-4bd33c59bc55'
 const actorId = '53efe02c-35e5-4db4-bfa7-72b168d53a52'
@@ -277,7 +278,7 @@ describe('SCORM components', () => {
     })
     const setHeader = vi.fn(() => ({ abortSignal }))
     const rpc = vi.fn(() => ({ setHeader }))
-    const ctxRef = ref({
+    const ctxRef = shallowRef<WorkspaceContext>({
       client: {
         rpc,
         auth: {

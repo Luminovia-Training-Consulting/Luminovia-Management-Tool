@@ -9,6 +9,7 @@
     "build:quality": "nuxt generate && node scripts/sync-dist.ts --budget",
     "preview": "vite preview --outDir .output/public --host 127.0.0.1 --strictPort",
     "typecheck": "nuxt typecheck",
+    "typecheck:tests": "vue-tsc --noEmit -p tsconfig.tests.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "check": "node scripts/conformance.ts",

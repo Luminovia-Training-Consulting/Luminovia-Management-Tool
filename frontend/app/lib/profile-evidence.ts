@@ -2,7 +2,7 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
 import { ensureProgress, type DocumentCursor } from './profile'
-import { withReadRetry } from './read-retry'
+import { executeScopedRpc, type NativeRpcArgs, type NativeRpcName } from './scoped-rpc'
 
 const instant = z.iso.datetime({ offset: true })
 const proof = z.object({
@@ -29,31 +29,19 @@ export type Review = z.infer<typeof reviewSchema>
 export type Certificate = z.infer<typeof certificates>['items'][number]
 
 type EvidenceRpcName = Extract<
-  import('./scoped-rpc').NativeRpcName,
+  NativeRpcName,
   'qualification_review' | 'own_qualification_certificates' | 'save_qualification_evidence'
 >
 export function evidenceApi(client: SupabaseClient, session: Session, signal: AbortSignal) {
   const actor = session.user.id
-  async function rpc<K extends EvidenceRpcName>(
-    name: K,
-    params: import('./scoped-rpc').NativeRpcArgs<K>,
-    retryRead = false,
-  ) {
-    const run = async () => {
-      signal.throwIfAborted()
-      const { data, error, status } = await client
-        .rpc(name, params)
-        .setHeader('Authorization', 'Bearer ' + session.access_token)
-        .abortSignal(signal)
-      signal.throwIfAborted()
-      if (error) {
-        throw typeof error === 'object' && error !== null && status !== undefined
+  function rpc<K extends EvidenceRpcName>(name: K, params: NativeRpcArgs<K>, retryRead = false) {
+    return executeScopedRpc({ client, session, signal, permissions: [] }, name, params, {
+      retry: retryRead ? 'read' : 'busy-only',
+      wrapError: (error, status) =>
+        typeof error === 'object' && error !== null && status !== undefined
           ? Object.assign(error, { status })
-          : error
-      }
-      return data
-    }
-    return retryRead ? withReadRetry(run, { signal }) : run()
+          : error,
+    })
   }
   function review(data: unknown, topic: string) {
     const row = reviewSchema.parse(data)

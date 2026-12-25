@@ -7,10 +7,14 @@ members = [
     "crates/luminovia-auth",
     "crates/luminovia-storage-export",
     "crates/luminovia-h5p",
+    "crates/luminovia-notices",
     "crates/luminovia-db",
+    "crates/luminovia-reader",
     "crates/luminovia-api",
     "crates/luminovia-workers",
+    "crates/luminovia-academy-export",
     "crates/luminovia-ops",
+    "crates/luminovia-test-support",
 ]
 
 [workspace.package]
@@ -40,10 +44,14 @@ await_holding_refcell_ref = "deny"
 luminovia-domain = { path = "crates/luminovia-domain" }
 luminovia-pdf = { path = "crates/luminovia-pdf" }
 luminovia-auth = { path = "crates/luminovia-auth" }
+luminovia-notices = { path = "crates/luminovia-notices" }
 luminovia-db = { path = "crates/luminovia-db" }
+luminovia-reader = { path = "crates/luminovia-reader" }
 luminovia-api = { path = "crates/luminovia-api" }
 luminovia-workers = { path = "crates/luminovia-workers" }
+luminovia-academy-export = { path = "crates/luminovia-academy-export" }
 luminovia-ops = { path = "crates/luminovia-ops" }
+luminovia-test-support = { path = "crates/luminovia-test-support" }
 
 aes = "0.9"
 aes-gcm = "0.11"
@@ -130,6 +138,7 @@ luminovia-domain.workspace = true
 luminovia-pdf.workspace = true
 luminovia-auth.workspace = true
 luminovia-db.workspace = true
+luminovia-reader.workspace = true
 luminovia-api.workspace = true
 luminovia-workers.workspace = true
 luminovia-ops.workspace = true
@@ -164,6 +173,7 @@ zeroize.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+luminovia-test-support.workspace = true
 aes-gcm.workspace = true
 aws-lc-rs.workspace = true
 ed25519-dalek.workspace = true
@@ -186,7 +196,7 @@ workspace = true
 
 [[bin]]
 name = "luminovia-reader"
-path = "src/bin/reader/main.rs"
+path = "src/bin/reader.rs"
 
 [[bin]]
 name = "luminovia-api"

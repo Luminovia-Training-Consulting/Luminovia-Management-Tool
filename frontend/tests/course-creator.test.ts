@@ -79,7 +79,13 @@ it('adopts time zone and delivery only by consent and pins the same company for 
   })
   const defaults = adopt(org, row, true, true, true)
   expect(defaults).toMatchObject({ zone: form.zone, delivery: 'onsite', times: true })
-  const values = { ...runDraft(), company: org, template: actor, delivery: 'onsite', venue: 'Berlin' }
+  const values = {
+    ...runDraft(),
+    company: org,
+    template: actor,
+    delivery: 'onsite' as const,
+    venue: 'Berlin',
+  }
   const request = seriesPayload(values, 2, 1, [target], defaults.selection)
   expect(request.p_runs[0]).toMatchObject({
     class_id: target,

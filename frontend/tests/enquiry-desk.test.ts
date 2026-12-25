@@ -9,6 +9,7 @@ import {
   type EnquiryContext,
 } from '../app/lib/enquiry-desk'
 import { requestKey, commandFailure } from '../app/lib/review-command'
+import type { ScopedRpc } from '../app/lib/scoped-rpc'
 const id = 'c199d208-bb73-4e31-bb11-0e1666f90da9'
 const request = 'ef13bff4-b497-494f-b64e-fa8103f33391'
 const at = '2027-01-02T09:00:00Z'
@@ -93,9 +94,9 @@ it('enforces active customers, decisions, conversion rights and the current exac
   })
 })
 it('rejects mismatched details and malformed continuation before rendering', async () => {
-  await expect(fetchEnquiry(async () => row, request)).rejects.toThrow('denied')
+  await expect(fetchEnquiry((async () => row) as unknown as ScopedRpc, request)).rejects.toThrow('denied')
   await expect(
-    fetchEnquiries(async () => ({ items: [], has_more: true, next_cursor: null }), {
+    fetchEnquiries((async () => ({ items: [], has_more: true, next_cursor: null })) as unknown as ScopedRpc, {
       term: '',
       status: '',
       cursor: null,

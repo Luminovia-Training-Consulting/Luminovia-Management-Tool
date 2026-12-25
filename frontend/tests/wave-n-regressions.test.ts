@@ -14,6 +14,7 @@ import { localReview, reviewedAction, type Access } from '../app/lib/exchange-re
 import { saveRequirements } from '../app/lib/job-matching'
 import { navigation } from '../app/lib/navigation'
 import { readConfirmedBoardPage } from '../app/lib/orders'
+import type { ScopedRpc } from '../app/lib/scoped-rpc'
 import {
   createCourseJsonBatchPlan,
   readCourseJsonBatch,
@@ -101,7 +102,9 @@ describe('Wave N regression suite', () => {
           exam_required: false,
           archived_at: null,
           owner_organisation_id: orgId,
-          created_at: '2030-01-01T09:00:00Z',
+          building_block_id: null,
+          building_block_source_id: null,
+          course_template_topics: [],
         },
         selected: false,
         removable: false,
@@ -222,7 +225,7 @@ describe('Wave N regression suite', () => {
       document_evidence_required: false,
     }
     const next = await saveRequirements(
-      rpc,
+      rpc as unknown as ScopedRpc,
       jobId,
       previous,
       {
@@ -328,7 +331,7 @@ describe('Wave N regression suite', () => {
     const entry = batch[0]!
     expect(entry.status).toBe('ready')
     const ready = entry as CourseJsonBatchReadyEntry
-    const review = localReview([ready], staffAccess, new Map([[ready.key, orgId]]))
+    const review = localReview([ready], staffAccess, orgId)
     const row = review.rows[0]!
     const templateSel = reviewedAction(row, ready, orgId, 'staff', 'template', false)
     expect(templateSel.templateOnly).toBe(true)

@@ -24,7 +24,7 @@ const SERVICES: &[&str] = &[
 const TOOLS: &[(&str, &str)] = &[("luminovia-removal-auth", "removalAuth")];
 const CHECK: &str = "luminovia-release-check";
 const PROJECTIONS: &str =
-    include_str!("../../../../backend/src/bin/reader/projection-inventory.json");
+    include_str!("../../../../backend/crates/luminovia-reader/src/projection-inventory.json");
 const MAX_BINARY: u64 = 64 * 1024 * 1024;
 
 fn invalid() -> io::Error {

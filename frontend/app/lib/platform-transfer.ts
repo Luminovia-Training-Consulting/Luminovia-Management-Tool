@@ -1,7 +1,6 @@
 import { z } from 'zod'
-import type { NativeRpcArgs, NativeRpcName, RequestContext } from './scoped-rpc'
+import { executeScopedRpc, type NativeRpcArgs, type NativeRpcName, type RequestContext } from './scoped-rpc'
 import { temporaryRpcFailure } from '../../shared/courses/course-json-context'
-import { assertCurrent } from './portal-setup'
 import type { ExchangeDiagnostic } from './exchange-errors'
 import {
   platformPlanSchema,
@@ -200,20 +199,14 @@ async function sleepWithSignal(ms: number, signal: AbortSignal) {
   })
 }
 
-async function rpc<K extends PlatformRpcName>(ctx: RequestContext, name: K, args: NativeRpcArgs<K>) {
-  const { client, session, signal } = ctx
-  signal.throwIfAborted()
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  const { data, error, status } = await client
-    .rpc(name, args)
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw { code: error.code, message: error.message, status }
-  await assertCurrent(client, session)
-  signal.throwIfAborted()
-  return data as unknown
+function rpc<K extends PlatformRpcName>(ctx: RequestContext, name: K, args: NativeRpcArgs<K>) {
+  return executeScopedRpc(ctx, name, args, {
+    wrapError: (error, status) => ({
+      code: typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined,
+      message: typeof error === 'object' && error !== null && 'message' in error ? error.message : undefined,
+      status,
+    }),
+  })
 }
 export async function executePlan(
   ctx: RequestContext,

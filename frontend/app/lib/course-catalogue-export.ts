@@ -26,12 +26,10 @@ import { courseTemplateSchema, templateLimit, templateName, type CourseTemplate 
 import { readCourseResource, readDocument } from './document-download'
 import { saveJson } from './exchange-export'
 import { assertCurrent } from './portal-setup'
-import { withReadRetry } from './read-retry'
 import { fold } from './utils'
 import type { CourseJsonExportInput } from '../../shared/generated/rust'
 import type { ExchangeContext } from './course-exchange'
-import type { NativeRpcArgs, NativeRpcName } from './scoped-rpc'
-import { abortSignalAny, abortSignalTimeout } from './abort-signal'
+import { scopedReadRpc } from './scoped-rpc'
 
 export type { CourseJsonExportInput }
 
@@ -274,35 +272,6 @@ export function assertCleanCompanyPackage(pkg: CourseJsonPackage): CourseJsonPac
   return pkg
 }
 
-const RPC_TIMEOUT_MS = 30_000
-
-function rpcCall<K extends NativeRpcName>(
-  ctx: ExchangeContext,
-  name: K,
-  args: NativeRpcArgs<K>,
-): Promise<unknown>
-async function rpcCall(ctx: ExchangeContext, name: string, args: Record<string, unknown>): Promise<unknown> {
-  const { client, session, signal } = ctx
-  return withReadRetry(
-    async () => {
-      signal.throwIfAborted()
-      const requestSignal = abortSignalAny([signal, abortSignalTimeout(RPC_TIMEOUT_MS)])
-      await assertCurrent(client, session)
-      requestSignal.throwIfAborted()
-      const { data, error } = await client
-        .rpc(name, args)
-        .setHeader('Authorization', 'Bearer ' + session.access_token)
-        .abortSignal(requestSignal)
-      requestSignal.throwIfAborted()
-      if (error) throw error
-      await assertCurrent(client, session)
-      requestSignal.throwIfAborted()
-      return data
-    },
-    { signal },
-  )
-}
-
 export function defaultCatalogueExportFilters(): CourseCatalogueExportFilters {
   return {
     selectionMode: 'filtered',
@@ -345,7 +314,7 @@ export function normalizeExportOptions(
 
 export async function resolveCatalogueExportRole(ctx: ExchangeContext) {
   const roles = z.array(z.string()).parse(
-    await rpcCall(ctx, 'session_directory', {
+    await scopedReadRpc(ctx, 'session_directory', {
       p_lookup: 'roles',
       user: ctx.session.user.id,
     }),
@@ -386,7 +355,7 @@ async function loadRunsSlice(
   const rows: CatalogueCourseRow[] = []
   let before: { at: string; id: string } | undefined
   for (let page = 0; page < MAX_CATALOGUE_PAGES; page++) {
-    const raw = await rpcCall(ctx, 'course_library', {
+    const raw = await scopedReadRpc(ctx, 'course_library', {
       p_lookup: 'runs',
       actor: ctx.session.user.id,
       company: options.company ?? null,
@@ -412,7 +381,7 @@ async function loadTemplatesSlice(ctx: ExchangeContext, company?: string) {
   const rows: CourseTemplate[] = []
   let after: string | undefined
   for (let page = 0; page < MAX_CATALOGUE_PAGES; page++) {
-    const raw = await rpcCall(ctx, 'course_library', {
+    const raw = await scopedReadRpc(ctx, 'course_library', {
       p_lookup: 'templates',
       company: company ?? null,
       after: after ?? null,
@@ -619,7 +588,7 @@ export async function executeCourseCatalogueExport(
     includeMaterials: boolean
     includeAssignee: boolean
   }) {
-    const raw = await rpcCall(ctx, 'course_json_export', {
+    const raw = await scopedReadRpc(ctx, 'course_json_export', {
       p_template_id: args.templateId ?? null,
       p_run_id: args.runId ?? null,
       p_job_id: args.jobId ?? null,
@@ -648,7 +617,7 @@ export async function executeCourseCatalogueExport(
       let baseCourse = companyCourseFromSummary(run, org.name)
       if (run.template_id) {
         try {
-          const tplRaw = await rpcCall(ctx, 'course_library', {
+          const tplRaw = await scopedReadRpc(ctx, 'course_library', {
             p_lookup: 'export',
             company: org.id,
             run: null,
@@ -669,7 +638,7 @@ export async function executeCourseCatalogueExport(
       }
     }
     try {
-      const raw = await rpcCall(ctx, 'course_library', {
+      const raw = await scopedReadRpc(ctx, 'course_library', {
         p_lookup: 'export',
         company: org.id,
         run: run.id,
@@ -692,7 +661,7 @@ export async function executeCourseCatalogueExport(
   }
 
   async function fetchLecturerRun(runId: string) {
-    const checkRaw = await rpcCall(ctx, 'course_library', {
+    const checkRaw = await scopedReadRpc(ctx, 'course_library', {
       p_lookup: 'runs',
       actor: scope.actor,
       company: null,
@@ -715,7 +684,7 @@ export async function executeCourseCatalogueExport(
       )
     if (!confirmed) return null
     try {
-      const raw = await rpcCall(ctx, 'course_workspace', {
+      const raw = await scopedReadRpc(ctx, 'course_workspace', {
         p_run_id: runId,
         p_projection: 'browser_compact',
       })
@@ -933,7 +902,7 @@ export async function executeCourseCatalogueExport(
           const org = tpl.owner_organisation_id ? freshCompanies.get(tpl.owner_organisation_id) : undefined
           if (!org || tpl.archived_at) return null
           try {
-            const raw = await rpcCall(ctx, 'course_library', {
+            const raw = await scopedReadRpc(ctx, 'course_library', {
               p_lookup: 'export',
               company: org.id,
               run: null,

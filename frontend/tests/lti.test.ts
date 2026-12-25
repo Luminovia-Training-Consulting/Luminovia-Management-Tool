@@ -341,7 +341,7 @@ describe('CourseLtiTools', () => {
           version: 2,
           deep_link_uri: 'https://new.example/dl',
           nrps_enabled: true,
-          tool_public_key: { kty: 'RSA', kid: 'k2', n: 'mod', e: 'AQAB' },
+          tool_public_key: { kty: 'RSA', kid: 'k2', n: 'mod', e: 'AQAB' } as JsonWebKey & { kid?: string },
         },
       ],
     })

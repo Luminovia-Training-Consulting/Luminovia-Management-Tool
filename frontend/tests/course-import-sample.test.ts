@@ -43,7 +43,7 @@ it.skipIf(!sample)(
         (item) => item.mime_type !== 'application/pdf',
       ).length
       expect(prepared).toBe(expected)
-      expect(command.p_payload.materials.length).toBe(prepared)
+      expect(command.p_payload.materials?.length).toBe(prepared)
     }
   },
   60_000,

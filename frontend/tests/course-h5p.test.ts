@@ -7,11 +7,12 @@ import { coursePackageDigest } from '../shared/courses/course-package-archive'
 import { h5pRuntimeHost } from '../app/lib/h5p-playback'
 import { readH5pPackage } from '../app/lib/h5p-import'
 import { reviewH5pPackage } from '../app/lib/h5p-runtime-package'
-import { computed, effectScope, ref } from 'vue'
+import { computed, effectScope, shallowRef } from 'vue'
 import H5pAttributionCard from '../app/components/organisms/H5pAttributionCard.vue'
 import H5pActivityList from '../app/components/organisms/H5pActivityList.vue'
 import H5pRuntimeFrame from '../app/components/organisms/H5pRuntimeFrame.vue'
 import { useCourseH5pPlayback } from '../app/composables/courses/useCourseH5pPlayback'
+import type { WorkspaceContext } from '../app/lib/course-workspace'
 
 const runId = '02cf61e1-98ab-41e0-b2ab-4bd33c59bc55'
 const actorId = '53efe02c-35e5-4db4-bfa7-72b168d53a52'
@@ -212,7 +213,7 @@ describe('H5P components', () => {
     })
     const setHeader = vi.fn(() => ({ abortSignal }))
     const rpc = vi.fn(() => ({ setHeader }))
-    const ctxRef = ref({
+    const ctxRef = shallowRef<WorkspaceContext>({
       client: {
         rpc,
         auth: {

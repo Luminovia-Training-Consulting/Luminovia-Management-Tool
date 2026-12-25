@@ -5,7 +5,7 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
-import { h } from 'vue'
+import { h, type Component } from 'vue'
 import FieldLabel from '../app/components/atoms/FieldLabel.vue'
 import PortalDisclosure from '../app/components/atoms/PortalDisclosure.vue'
 
@@ -22,7 +22,7 @@ it('coerces numeric UInput values, keeps zero numeric, and preserves an intentio
 it('shares labelled fields, merges caller classes, and avoids implicit form submission', () => {
   const label = mount(FieldLabel, {
     props: { label: 'Stunden', class: 'gap-4' },
-    slots: { default: () => h(UInput, { type: 'number' }) },
+    slots: { default: () => h(UInput as unknown as Component<{ type?: string }>, { type: 'number' }) },
   })
   expect(label.get('label').classes()).toContain('gap-4')
   expect(label.get('label').classes()).not.toContain('gap-1.5')

@@ -1,37 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import {
-  classifyCourseLifecycleSection,
-  courseOfferBadge,
-  courseStatus,
-  courseTime,
-  lifecycleSections,
-  offerFilters,
-  phaseFilters,
-  type CourseEntry,
-  type CourseFailure,
-  type CourseLifecycleSection,
-  type CourseSortKey,
-} from '~/lib/course-library'
-import { downloadCsv } from '~/lib/csv-export'
-import type { FilterPreset } from '~/lib/saved-presets'
-import { fromSelectValue, selectItem } from '~/lib/select-items'
-import { portalCardClass } from '~/lib/tones'
-import ActiveFilterChips from '~/components/molecules/ActiveFilterChips.vue'
-import AsyncState from '~/components/molecules/AsyncState.vue'
-import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
-import CourseRow from '~/components/molecules/CourseRow.vue'
+import { ref } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
-
-interface BulkMenuItem {
-  key: string
-  label: string
-  disabled?: boolean
-  destructive?: boolean
-  separatorBefore?: boolean
-}
+import ActiveFilterChips from '~/components/molecules/ActiveFilterChips.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import BulkSelectionBar from '~/components/molecules/BulkSelectionBar.vue'
+import CourseDirectoryFilterPopover from '~/components/molecules/CourseDirectoryFilterPopover.vue'
+import CourseRow from '~/components/molecules/CourseRow.vue'
+import { bulkNoticeColor, useCourseDirectoryCard } from '~/composables/courses/useCourseDirectoryCard'
+import type { CourseEntry, CourseFailure, CourseLifecycleSection, CourseSortKey } from '~/lib/course-library'
+import type { FilterPreset } from '~/lib/saved-presets'
+import { portalCardClass } from '~/lib/tones'
 
 const props = defineProps<{
   total: number
@@ -70,343 +50,6 @@ const phase = defineModel<string>('phase', { required: true })
 const sort = defineModel<CourseSortKey>('sort', { default: 'date' })
 const mine = defineModel<boolean>('mine', { required: true })
 
-const filterOpen = ref(false)
-const collapsed = ref<Record<CourseLifecycleSection, boolean>>({
-  draft: false,
-  open: false,
-  filled: false,
-  past: false,
-})
-
-const statusLabels: Record<string, string> = {
-  published: 'Veröffentlicht',
-  draft: 'Entwurf',
-  archived: 'Archiviert',
-}
-
-const sortLabels: Record<Exclude<CourseSortKey, 'date'>, string> = {
-  title: 'Titel (A–Z)',
-  company: 'Unternehmen (A–Z)',
-  status: 'Status',
-}
-
-const lecturerItems = computed(() => [
-  selectItem('Alle Dozenten', 'all'),
-  ...props.lecturers.map((name) => selectItem(name, name)),
-])
-const companyItems = computed(() => [
-  selectItem('Alle Unternehmen', 'all'),
-  ...props.companies.map((name) => selectItem(name, name)),
-])
-const phaseItems = [
-  selectItem('Alle Phasen', 'all'),
-  ...Object.entries(phaseFilters).map(([key, label]) => selectItem(label, key)),
-]
-const offerItems = [
-  selectItem('Alle Angebotsstatus', 'all'),
-  ...Object.entries(offerFilters).map(([key, label]) => selectItem(label, key)),
-]
-const statusItems = [
-  selectItem('Alle Status', 'all'),
-  selectItem('Veröffentlicht', 'published'),
-  selectItem('Entwurf', 'draft'),
-  selectItem('Archiviert', 'archived'),
-]
-const sortItems = [
-  selectItem('Startdatum (nächste zuerst)', 'date'),
-  selectItem('Titel (A–Z)', 'title'),
-  selectItem('Unternehmen (A–Z)', 'company'),
-  selectItem('Status', 'status'),
-]
-
-function bulkNoticeColor(tone: 'success' | 'warning' | 'destructive'): 'success' | 'warning' | 'error' {
-  return tone === 'destructive' ? 'error' : tone
-}
-
-const selectedCount = computed(() => props.selectedIds?.size ?? 0)
-const showBulkBar = computed(
-  () => !props.failure && props.canPlan && (props.selectionMode || selectedCount.value > 0),
-)
-const popoverFilterCount = computed(() => {
-  let count = 0
-  if (lecturer.value !== 'all') count++
-  if (company.value !== 'all') count++
-  if (phase.value !== 'all') count++
-  if (offer.value !== 'all') count++
-  if (status.value !== 'all') count++
-  if (sort.value !== 'date') count++
-  return count
-})
-
-const hasExplicitFilter = computed(
-  () =>
-    Boolean(search.value.trim()) ||
-    Boolean(props.templateFilter) ||
-    status.value !== 'all' ||
-    offer.value !== 'all' ||
-    lecturer.value !== 'all' ||
-    company.value !== 'all' ||
-    phase.value !== 'all' ||
-    mine.value,
-)
-
-const groupedSections = computed(() => {
-  const now = Date.now()
-  const buckets: Record<CourseLifecycleSection, CourseEntry[]> = {
-    draft: [],
-    open: [],
-    filled: [],
-    past: [],
-  }
-  for (const entry of props.filtered) {
-    buckets[classifyCourseLifecycleSection(entry.row, now)].push(entry)
-  }
-  const sections = lifecycleSections.map((meta) => ({
-    ...meta,
-    entries: buckets[meta.key],
-  }))
-  return hasExplicitFilter.value ? sections.filter((section) => section.entries.length > 0) : sections
-})
-
-function toggleSection(key: CourseLifecycleSection) {
-  collapsed.value = { ...collapsed.value, [key]: !collapsed.value[key] }
-}
-
-const kpis = computed(() => {
-  const now = Date.now()
-  let published = 0
-  let filled = 0
-  let drafts = 0
-  for (const entry of props.filtered) {
-    const label = courseStatus(entry.row)
-    if (label === 'Veröffentlicht') published++
-    else if (label === 'Entwurf') drafts++
-    if (courseOfferBadge(entry.row, now).label === 'Besetzt') filled++
-  }
-  return { published, filled, drafts }
-})
-
-type ActiveFilterChip = { key: string; label: string; clear: () => void }
-
-const activeFilters = computed<ActiveFilterChip[]>(() => {
-  const chips: ActiveFilterChip[] = []
-  if (props.templateFilter) {
-    chips.push({
-      key: 'template',
-      label: props.templateFilterLabel || `Vorlage: ${props.templateFilter.slice(0, 8)}…`,
-      clear: () => emit('clearTemplate'),
-    })
-  }
-  const trimmedSearch = search.value.trim()
-  if (trimmedSearch) {
-    chips.push({ key: 'search', label: `Suche: „${trimmedSearch}“`, clear: () => (search.value = '') })
-  }
-  if (status.value !== 'all') {
-    chips.push({
-      key: 'status',
-      label: `Status: ${statusLabels[status.value] ?? status.value}`,
-      clear: () => (status.value = 'all'),
-    })
-  }
-  if (offer.value !== 'all') {
-    const label = offerFilters[offer.value as keyof typeof offerFilters] ?? offer.value
-    chips.push({ key: 'offer', label: `Angebot: ${label}`, clear: () => (offer.value = 'all') })
-  }
-  if (lecturer.value !== 'all') {
-    chips.push({
-      key: 'lecturer',
-      label: `Dozent: ${lecturer.value}`,
-      clear: () => (lecturer.value = 'all'),
-    })
-  }
-  if (company.value !== 'all') {
-    chips.push({
-      key: 'company',
-      label: `Unternehmen: ${company.value}`,
-      clear: () => (company.value = 'all'),
-    })
-  }
-  if (phase.value !== 'all') {
-    const label = phaseFilters[phase.value as keyof typeof phaseFilters] ?? phase.value
-    chips.push({ key: 'phase', label: `Phase: ${label}`, clear: () => (phase.value = 'all') })
-  }
-  if (mine.value) {
-    chips.push({ key: 'mine', label: 'Meine Kurse', clear: () => (mine.value = false) })
-  }
-  if (sort.value !== 'date') {
-    chips.push({
-      key: 'sort',
-      label: `Sortierung: ${sortLabels[sort.value]}`,
-      clear: () => (sort.value = 'date'),
-    })
-  }
-  return chips
-})
-
-function resetFilters() {
-  search.value = ''
-  status.value = 'all'
-  offer.value = 'all'
-  lecturer.value = 'all'
-  company.value = 'all'
-  phase.value = 'all'
-  mine.value = false
-  sort.value = 'date'
-  if (props.templateFilter) emit('clearTemplate')
-}
-
-function sessionBounds(entry: CourseEntry): { start: string; end: string } {
-  const first = entry.row.course_sessions[0]
-  if (!first) return { start: '', end: '' }
-  let minStart = first.starts_at
-  let minStartMs = Date.parse(minStart)
-  let maxEnd = first.ends_at
-  let maxEndMs = Date.parse(maxEnd)
-  for (const slot of entry.row.course_sessions) {
-    const startMs = Date.parse(slot.starts_at)
-    const endMs = Date.parse(slot.ends_at)
-    if (startMs < minStartMs) {
-      minStartMs = startMs
-      minStart = slot.starts_at
-    }
-    if (endMs > maxEndMs) {
-      maxEndMs = endMs
-      maxEnd = slot.ends_at
-    }
-  }
-  return {
-    start: courseTime(minStart, entry.row.time_zone),
-    end: courseTime(maxEnd, entry.row.time_zone),
-  }
-}
-
-function exportCoursesCsv(selectedOnly = false) {
-  const now = Date.now()
-  const source =
-    selectedOnly && props.selectedIds?.size
-      ? props.filtered.filter((entry) => props.selectedIds!.has(entry.row.id))
-      : props.filtered
-  const rows = source.map((entry) => {
-    const { start, end } = sessionBounds(entry)
-    const location = entry.row.venue?.trim() || (entry.row.delivery_type === 'online' ? 'Online' : '')
-    return [
-      entry.title,
-      entry.row.organisations?.name ?? '',
-      entry.lecturers.join(', '),
-      courseStatus(entry.row),
-      courseOfferBadge(entry.row, now).label,
-      start,
-      end,
-      location,
-    ]
-  })
-  downloadCsv(
-    selectedOnly ? 'luminovia-kurse-auswahl.csv' : 'luminovia-kurse.csv',
-    ['Titel', 'Unternehmen', 'Dozenten', 'Status', 'Angebotsstatus', 'Start', 'Ende', 'Ort'],
-    rows,
-  )
-}
-
-function updateSort(value: unknown) {
-  if (value === 'date' || value === 'title' || value === 'company' || value === 'status') {
-    sort.value = value
-  }
-}
-
-const presetName = ref('')
-function submitPreset() {
-  const trimmed = presetName.value.trim()
-  if (!trimmed) return
-  emit('savePreset', trimmed)
-  presetName.value = ''
-}
-
-const bulkMenuItems = computed<BulkMenuItem[]>(() => [
-  ...(selectedCount.value > 0
-    ? [
-        {
-          key: 'csv',
-          label: `Auswahl CSV (${selectedCount.value})`,
-          disabled: Boolean(props.bulkBusy),
-        },
-        {
-          key: 'json',
-          label: `Auswahl JSON (${selectedCount.value})`,
-          disabled: Boolean(props.bulkBusy),
-        },
-      ]
-    : []),
-  ...((props.selectedPublishableCount ?? 0) > 0
-    ? [
-        {
-          key: 'publish',
-          label: `Veröffentlichen (${props.selectedPublishableCount ?? 0})`,
-          disabled: Boolean(props.bulkBusy),
-          separatorBefore: true,
-        },
-      ]
-    : []),
-  ...((props.selectedUnpublishableCount ?? 0) > 0
-    ? [
-        {
-          key: 'unpublish',
-          label: `Auf Entwurf (${props.selectedUnpublishableCount ?? 0})`,
-          disabled: Boolean(props.bulkBusy),
-        },
-      ]
-    : []),
-  ...(selectedCount.value > 0
-    ? [
-        {
-          key: 'duplicate',
-          label: `Duplizieren (${selectedCount.value})`,
-          disabled: Boolean(props.bulkBusy),
-        },
-      ]
-    : []),
-  ...((props.selectedActiveCount ?? 0) > 0
-    ? [
-        {
-          key: 'archive',
-          label: `Archivieren (${props.selectedActiveCount ?? 0})`,
-          disabled: Boolean(props.bulkBusy || !props.canBulkArchive),
-          separatorBefore: true,
-        },
-      ]
-    : []),
-  ...((props.selectedArchivedCount ?? 0) > 0
-    ? [
-        {
-          key: 'restore',
-          label: `Wiederherstellen (${props.selectedArchivedCount ?? 0})`,
-          disabled: Boolean(props.bulkBusy || !props.canBulkRestore),
-        },
-      ]
-    : []),
-  ...(selectedCount.value > 0
-    ? [
-        {
-          key: 'delete',
-          label: `Endgültig löschen (${selectedCount.value > 10 ? 'max. 10' : selectedCount.value})`,
-          destructive: true,
-          disabled: Boolean(props.bulkBusy || selectedCount.value > 10),
-          separatorBefore: true,
-        },
-      ]
-    : []),
-])
-
-function handleBulkMenu(key: string) {
-  if (key === 'csv') exportCoursesCsv(true)
-  else if (key === 'json') emit('requestBulkJsonExport')
-  else if (key === 'publish') emit('requestBulkPublish', true)
-  else if (key === 'unpublish') emit('requestBulkPublish', false)
-  else if (key === 'duplicate') emit('requestBulkDuplicate')
-  else if (key === 'archive') emit('requestBulkArchive', 'archive')
-  else if (key === 'restore') emit('requestBulkArchive', 'restore')
-  else if (key === 'delete') emit('requestBulkDeletePreview')
-}
-
 const emit = defineEmits<{
   refresh: []
   select: [id: string]
@@ -431,6 +74,41 @@ const emit = defineEmits<{
   applyPreset: [id: string]
   deletePreset: [id: string]
 }>()
+
+const collapsed = ref<Record<CourseLifecycleSection, boolean>>({
+  draft: false,
+  open: false,
+  filled: false,
+  past: false,
+})
+
+function toggleSection(key: CourseLifecycleSection) {
+  collapsed.value = { ...collapsed.value, [key]: !collapsed.value[key] }
+}
+
+const {
+  selectedCount,
+  showBulkBar,
+  groupedSections,
+  kpis,
+  activeFilters,
+  resetFilters,
+  exportCoursesCsv,
+  bulkMenuItems,
+} = useCourseDirectoryCard(props, { search, status, offer, lecturer, company, phase, sort, mine }, () =>
+  emit('clearTemplate'),
+)
+
+function handleBulkMenu(key: string) {
+  if (key === 'csv') exportCoursesCsv(true)
+  else if (key === 'json') emit('requestBulkJsonExport')
+  else if (key === 'publish') emit('requestBulkPublish', true)
+  else if (key === 'unpublish') emit('requestBulkPublish', false)
+  else if (key === 'duplicate') emit('requestBulkDuplicate')
+  else if (key === 'archive') emit('requestBulkArchive', 'archive')
+  else if (key === 'restore') emit('requestBulkArchive', 'restore')
+  else if (key === 'delete') emit('requestBulkDeletePreview')
+}
 </script>
 
 <template>
@@ -525,160 +203,21 @@ const emit = defineEmits<{
         >
           Meine Kurse
         </UButton>
-        <UPopover v-model:open="filterOpen" :content="{ align: 'end' }" :ui="{ content: 'w-80 p-4 sm:w-96' }">
-          <UButton
-            type="button"
-            :color="popoverFilterCount > 0 ? 'primary' : 'neutral'"
-            :variant="popoverFilterCount > 0 ? 'soft' : 'outline'"
-            size="sm"
-            icon="i-lucide-sliders-horizontal"
-            class="shrink-0 gap-1.5 rounded-full"
-            :aria-expanded="filterOpen"
-          >
-            Filter &amp; Sortierung
-            <UBadge
-              v-if="popoverFilterCount > 0"
-              color="info"
-              variant="subtle"
-              class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
-            >
-              {{ popoverFilterCount }}
-            </UBadge>
-          </UButton>
-          <template #content>
-            <div class="grid gap-3">
-              <div class="flex items-center justify-between">
-                <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
-                <UButton
-                  v-if="popoverFilterCount > 0"
-                  type="button"
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
-                  class="h-auto min-h-0 px-2 py-1 text-xs"
-                  @click="resetFilters"
-                >
-                  Zurücksetzen
-                </UButton>
-              </div>
-              <label class="grid gap-1 text-xs font-medium text-muted">
-                Dozent
-                <USelect
-                  :model-value="lecturer"
-                  :items="lecturerItems"
-                  aria-label="Dozent"
-                  class="w-full"
-                  @update:model-value="lecturer = fromSelectValue($event)"
-                />
-              </label>
-              <label class="grid gap-1 text-xs font-medium text-muted">
-                Unternehmen
-                <USelect
-                  :model-value="company"
-                  :items="companyItems"
-                  aria-label="Unternehmen"
-                  class="w-full"
-                  @update:model-value="company = fromSelectValue($event)"
-                />
-              </label>
-              <label class="grid gap-1 text-xs font-medium text-muted">
-                Phase
-                <USelect
-                  :model-value="phase"
-                  :items="phaseItems"
-                  aria-label="Phase"
-                  class="w-full"
-                  @update:model-value="phase = fromSelectValue($event)"
-                />
-              </label>
-              <label class="grid gap-1 text-xs font-medium text-muted">
-                Angebotsstatus
-                <USelect
-                  :model-value="offer"
-                  :items="offerItems"
-                  aria-label="Angebotsstatus"
-                  class="w-full"
-                  @update:model-value="offer = fromSelectValue($event)"
-                />
-              </label>
-              <label class="grid gap-1 text-xs font-medium text-muted">
-                Kursstatus
-                <USelect
-                  :model-value="status"
-                  :items="statusItems"
-                  aria-label="Kursstatus"
-                  class="w-full"
-                  @update:model-value="status = fromSelectValue($event)"
-                />
-              </label>
-              <label class="grid gap-1 text-xs font-medium text-muted">
-                Sortierung
-                <USelect
-                  :model-value="sort"
-                  :items="sortItems"
-                  aria-label="Kurse sortieren"
-                  class="w-full"
-                  @update:model-value="updateSort"
-                />
-              </label>
-              <div class="grid gap-2 border-t border-hairline/70 pt-3">
-                <p class="flex items-center gap-1.5 text-xs font-semibold text-muted">
-                  <UIcon name="i-lucide-bookmark" class="size-3.5" aria-hidden="true" />
-                  Gespeicherte Ansichten
-                </p>
-                <form class="flex items-center gap-1.5" @submit.prevent="submitPreset">
-                  <UInput
-                    v-model="presetName"
-                    placeholder="Name der Ansicht"
-                    :maxlength="80"
-                    aria-label="Filteransicht benennen"
-                    class="min-w-0 flex-1"
-                    :ui="{ base: 'h-8 min-h-8 text-xs' }"
-                  />
-                  <UButton
-                    type="submit"
-                    size="sm"
-                    color="neutral"
-                    variant="outline"
-                    class="rounded-full"
-                    :disabled="!presetName.trim()"
-                  >
-                    Speichern
-                  </UButton>
-                </form>
-                <div v-if="presets?.length" class="flex flex-wrap gap-1.5">
-                  <div
-                    v-for="preset in presets"
-                    :key="preset.id"
-                    class="inline-flex items-center gap-0.5 rounded-full border border-hairline bg-surface-muted/40 pl-2 pr-1 py-0.5"
-                  >
-                    <UButton
-                      type="button"
-                      size="sm"
-                      color="neutral"
-                      variant="ghost"
-                      class="h-6 min-h-6 rounded-full px-1.5 text-xs"
-                      @click="emit('applyPreset', preset.id)"
-                    >
-                      {{ preset.name }}
-                    </UButton>
-                    <UButton
-                      type="button"
-                      square
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      icon="i-lucide-x"
-                      class="size-5 min-h-5 rounded-full"
-                      :aria-label="preset.name + ' löschen'"
-                      @click="emit('deletePreset', preset.id)"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </template>
-        </UPopover>
+        <CourseDirectoryFilterPopover
+          v-model:status="status"
+          v-model:offer="offer"
+          v-model:lecturer="lecturer"
+          v-model:company="company"
+          v-model:phase="phase"
+          v-model:sort="sort"
+          :lecturers="lecturers"
+          :companies="companies"
+          :presets="presets"
+          @reset="resetFilters"
+          @save-preset="emit('savePreset', $event)"
+          @apply-preset="emit('applyPreset', $event)"
+          @delete-preset="emit('deletePreset', $event)"
+        />
       </div>
       <div v-if="$slots.export" class="min-w-0">
         <slot name="export" />

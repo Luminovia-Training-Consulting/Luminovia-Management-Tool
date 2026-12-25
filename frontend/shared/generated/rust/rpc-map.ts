@@ -562,6 +562,421 @@ import type {
   PortalBootstrapResponse,
   PortalEmptyInput,
 } from './portal'
+import type {
+  AcademyAdministrationResponse,
+  AcademyAppearanceResponse,
+  AcademyAssignCourseInstructorResponse,
+  AcademyCourseArchiveRunsResponse,
+  AcademyCourseCapacityResultResponse,
+  AcademyCourseDraftOptionsResponse,
+  AcademyCourseInstructorCandidateRecord,
+  AcademyCourseMaterialActionResponse,
+  AcademyCourseParticipationReportResponse,
+  AcademyCoursePublicationResponse,
+  AcademyCustomerSetupResponse,
+  AcademyDraftScheduleResponse,
+  AcademyLearningActionResponse,
+  AcademyLicenceReceiptResponse,
+  AcademyMemberRecord,
+  AcademyMemberRolesResponse,
+  AcademyOrganisationRecord,
+  AcademyPersonalSettingsResponse,
+  AcademyPublicBrandLinksResponse,
+  AcademyPublicBrandingResponse,
+  AcademyPublicLogoResponse,
+  AcademyPwaIconResponse,
+  AcademyReleaseCourseInstructorResponse,
+  AcademyStudentExamPdfOptionRecord,
+  AcademySupportAccessResponse,
+  AcademyTimetableResponse,
+  AcceptCompanyParticipantInvitationResponse,
+  AccountApiAccessResponse,
+  AccountingAccessResponse,
+  AccountingCustomerClaimRecord,
+  AccountingCustomerClaimsPageResponse,
+  AccountingCustomerCreditNotesResponse,
+  AccountingExportResponse,
+  AccountingInvoicesPageResponse,
+  AccountingSettlementJournalResponse,
+  AccountingSettlementResponse,
+  AdminAnnouncementResponse,
+  AdminAnnouncementsResponse,
+  AdminAuditEventsResponse,
+  AnalyticsAccessResponse,
+  AnalyticsReportResponse,
+  AnnouncementResponse,
+  AnnouncementsResponse,
+  ApplyCustomerInvoiceCreditNoteResponse,
+  ApplyJobDirectEditResponse,
+  ApplyJsonCalendarCommandsResponse,
+  ArchivedPersonalMaterialRecord,
+  AssignCompanyParticipantCoursesResponse,
+  AssignmentCalendarMetadataRecord,
+  AssignmentCaseRowRecord,
+  AssignmentChangeCasesPageResponse,
+  AssignmentChangeDetailRecord,
+  AssignmentConfirmationResponse,
+  AssignmentCustomerSettingsResponse,
+  AssignmentFinanceExportResponse,
+  AssignmentFinanceReconciliationResponse,
+  AssignmentJobTitleRecord,
+  AssignmentRemovalAppealRecord,
+  AssignmentWithdrawalCasesResponse,
+  AssignmentWithdrawalsResponse,
+  AttachCourseSessionEvidenceResponse,
+  AttentionPreferencesResponse,
+  AttestQualificationResponse,
+  CalendarCourseRunsResponse,
+  CalendarInvitationRecipientRecord,
+  CalendarInvitationsResponse,
+  ChangeableAssignmentRecord,
+  ChatContactRecord,
+  ChatDirectoryFilterRecord,
+  ChatGroupSettingsResponse,
+  ChatHistoryMessageRecord,
+  ChatMentionCandidateRecord,
+  ChatMessageRecord,
+  ChatReplyPreviewRecord,
+  ChatRetentionPolicyResponse,
+  ChatRoomListItemRecord,
+  ChatRoomMemberRecord,
+  ChatRoomWithManualUnreadRecord,
+  ChatTopicPinnedMessageRecord,
+  ClaimJobResponse,
+  ClassFeedbackResponse,
+  ClearAcademyPublicLogoResponse,
+  ClearAcademyPwaIconResponse,
+  ClearAdministrationActivityResponse,
+  ClientOrganisationRecord,
+  ClientRequestBriefResponse,
+  ClientRequestHistoryEntryRecord,
+  ClientRequestRecord,
+  ClientSpendSummaryRecord,
+  CommercialAccessResponse,
+  CommercialPersonRecord,
+  CommissionAccessResponse,
+  CommissionOfferPolicyResponse,
+  CommissionReportRowRecord,
+  CompanyClassDirectoryResponse,
+  CompanyCourseDraftSnapshotResponse,
+  CompanyCourseWebhookRecord,
+  CompanyEmployeeAccountsResponse,
+  CompanyImportCourseJsonResponse,
+  CompanyIntegrationKeyRecord,
+  CompanyInvoiceIntakeCandidateRecord,
+  CompanyInvoiceIntakeCandidatesPageResponse,
+  CompanyInvoiceIntakesResponse,
+  CompanyInvoiceReviewRecord,
+  CompanyJobForDeletionRecord,
+  CompanyWebhookSubscribeResponse,
+} from './responses-1'
+import type {
+  CompanyLecturerBlocksResponse,
+  CompanyLecturerDecisionItemResponse,
+  CompanyLecturerFeedbackResponse,
+  CompanyLecturerRosterResponse,
+  CompanyLmsActivationResponse,
+  CompanyMonthlySpendingItemResponse,
+  CompanyParticipantAccessResponse,
+  CompanyParticipantAssignableCoursesResponse,
+  CompanyParticipantHistoryResponse,
+  CompanyParticipantItemResponse,
+  CompanyParticipantOverviewResponse,
+  CompanyPremiumSettingItemResponse,
+  CompanyRejectedLecturerItemResponse,
+  ConfigureCompensationPolicyResponse,
+  ContactVisibilityPreferencesResponse,
+  ContractRecordItemResponse,
+  ContractRegistrationCandidateResponse,
+  ControlCenterResponse,
+  CopyTrainingCourseResponse,
+  CourseAssignmentActionResponse,
+  CourseAssignmentsResponse,
+  CourseCardReadinessItemResponse,
+  CourseCatalogueJsonApplyResponse,
+  CourseChatProtectionResponse,
+  CourseCloseoutFollowupsResponse,
+  CourseCloseoutResponse,
+  CourseCompletionPolicyResponse,
+  CourseCompletionStatusResponse,
+  CourseContentStudioResponse,
+  CourseCreatorDraftResponse,
+  CourseEnrolmentCandidateItemResponse,
+  CourseEnrolmentItemResponse,
+  CourseEvaluationCommentsResponse,
+  CourseEvaluationsResponse,
+  CourseExamStateResponse,
+  CourseGradebookExportItemResponse,
+  CourseGradebookHistoryResponse,
+  CourseGradebookResponse,
+  CourseJsonBatchExistingCandidateResponse,
+  CourseJsonExportResponse,
+  CourseJsonLecturerCandidateResponse,
+  CourseLessonLogDetailResponse,
+  CourseLessonLogListResponse,
+  CourseLibraryResponse,
+  CourseLtiAgsGradeItemResponse,
+  CourseLtiToolsResponse,
+  CourseOfferPublicationPreviewResponse,
+  CourseReadinessItemResponse,
+  CourseReadinessOverviewItemResponse,
+  CourseRunJobDefaultsResponse,
+  CourseSeriesClassItemResponse,
+  CourseSeriesForRunResponse,
+  CourseSessionRegisterResponse,
+  CourseStartPlanningResponse,
+  CourseSubmissionsResponse,
+  CourseTemplatePlanningBudgetResponse,
+  CourseTextExamGradeExportResponse,
+  CourseTextExamResponse,
+  CourseWeightedGradebookCommandResponse,
+  CourseWeightedGradebookResponse,
+  CourseWithdrawalWindowResponse,
+  CourseWorkspaceActionResponse,
+  CourseWorkspaceNavigationResponse,
+  CourseWorkspaceResponse,
+  CourseXapiDeliveryMonitorResponse,
+  CourseXapiStatementsResponse,
+  CreateAccountingExportResponse,
+  CreateMyPersonalEventSeriesResponse,
+  DashboardNextCoursePreparationResponse,
+  DashboardPreferencesResponse,
+  DeleteChatArchiveResponse,
+  DeletionContactChoicesResponse,
+  DeliveryHistoryResponse,
+  DeliveryPreferencesResponse,
+  DeliverySessionResponse,
+  DeliverySessionsResponse,
+  DocumentDiscoveryResponse,
+  DocumentIndexResponse,
+  EditMessageWithMentionsResponse,
+  EnquiryContextResponse,
+  EnquiryDetailResponse,
+  EnquiryInboxResponse,
+  EscalateTrainingIssueResponse,
+  ExpenseReceiptDownloadResponse,
+  ExportAdminAuditEventsResponse,
+  ExportChatArchiveResponse,
+  ExportMyCalendarItemResponse,
+  FinanceEarningsExportItemResponse,
+  FinanceEarningsItemResponse,
+  FinanceForecastResponse,
+  FinancePendingInvoiceExceptionItemResponse,
+  ForumPostItemResponse,
+  ForumReportItemResponse,
+  ForumThreadResponse,
+  ForumThreadSummaryItemResponse,
+  GetMailConfigurationResponse,
+  GetMyCalendarColorPreferencesResponse,
+  GetWelcomeProgressResponse,
+  GlobalCalendarEventsResponse,
+  ImportChatArchiveResponse,
+  ImportCourseJsonResponse,
+  ImportMyCalendarResponse,
+  ImportTrainingBlocksResponse,
+  InternalCoursePriceResponse,
+} from './responses-2'
+import type {
+  CustomerInvoiceMutationResponse,
+  InvoiceBrowserInputsItem,
+  InvoiceExceptionOptionsResponse,
+  InvoiceHistoryOverviewResponse,
+  InvoiceHistoryResponse,
+  InvoicePaymentsItem,
+  InvoiceRecordItem,
+  InvoiceReviewCasesItem,
+  InvoiceSeriesCorrectionsResponse,
+  InvoiceSeriesOptionsResponse,
+  InvoiceSeriesRecordItem,
+  IssueAccountApiTokenResponse,
+  IssueCompanyIntegrationKeyResponse,
+  JobBoardItem,
+  JobBoardPageResponse,
+  JobBriefingResponse,
+  JobBuildingBlockReferenceResponse,
+  JobCommissionReportItem,
+  JobDashboardResponse,
+  JobDetailResponse,
+  JobDirectEditSnapshotResponse,
+  JobDiscoveryResponse,
+  JobDispatchOptionsResponse,
+  JobLifecycleResponse,
+  JobMatchingRequirementsResponse,
+  JobOfferItem,
+  JobPickerResponse,
+  JobPublicationCandidatesItem,
+  JobPublicationPlanResponse,
+  JobRelatedNavigationResponse,
+  JobReplacementCandidatesItem,
+  JobSourceMetadataResponse,
+  JobSubstitutionItem,
+  JobWaitlistResponse,
+  KnowledgeAccessResponse,
+  KnowledgeCategoriesItem,
+  LearningAnalyticsAccessResponse,
+  LearningAnalyticsReportResponse,
+  LearningProgramClassProgressItem,
+  LearningProgramCohortGradesResponse,
+  LearningProgramGradeReportResponse,
+  LearningProgramsResponse,
+  LecturerCompensationResponse,
+  LecturerExpenseActionResponse,
+  LecturerExpenseInvoicesItem,
+  LecturerExpenseOptionsItem,
+  LecturerExpenseReportResponse,
+  LecturerReviewsItem,
+  ListChatArchivesResponse,
+  ListTrainingBlockImportsItem,
+  ListTrainingBlockOffersItem,
+  LtiDeepLinkReviewResponse,
+  MailDeliveryFailuresItem,
+  ManageAnnouncementResponse,
+  ManageGlobalEventResponse,
+  ManageTimesheetResponse,
+  ManagedProfileDetailsResponse,
+  ManagedProfileResponse,
+  ManualAssignJobResponse,
+  ManualAssignmentCandidatesItem,
+  MyAssignmentFeesItem,
+  MyAvailabilityItem,
+  MyCalendarSubscriptionsItem,
+  MyCompanyParticipantInvitationsItem,
+  MyCourseWorkspacesFullItem,
+  MyCourseWorkspacesPageResponse,
+  MyFavouritesResponse,
+  MyInvoiceExceptionsItem,
+  MyInvoiceReviewCandidatesItem,
+  MyJobAllocationResponse,
+  MyJobWaitlistItem,
+  MyPushDevicesResponse,
+  NotificationChannelPreferencesResponse,
+  NotificationInboxResponse,
+  NotificationPreferencesResponse,
+  OrganisationContractDownloadResponse,
+  OrganisationContractsResponse,
+  OrganisationDirectoryCompanyItem,
+  OrganisationDirectoryContactItem,
+  OrganisationDirectoryIntakeItem,
+  OrganisationDirectoryMembershipItem,
+  OwnLecturerMatchingPreferencesResponse,
+  OwnProfileDetailsResponse,
+  OwnQualificationCertificatesResponse,
+  OwnQualificationPassportResponse,
+  PeopleDirectoryItem,
+  PersonProfileResponse,
+  PersonRatingResponse,
+  PersonalCalendarWindowResponse,
+  PlanCourseSeriesResponse,
+  PlatformJsonPlanResponse,
+  PlatformJsonTargetsResponse,
+  PlatformLmsSettingsResponse,
+  PlatformSystemOverviewResponse,
+  PreviewCourseDeletionsItem,
+  PreviewTrainingBlockImportResponse,
+  ProfileAvatarResponse,
+  ProfileTopicPreferencesResponse,
+  PublishedCourseExamResultsResponse,
+  QualificationHistoryResponse,
+  QualificationReviewResponse,
+  ReadChatArchiveResponse,
+  ReassignOrganisationContactResponse,
+  RecommendedJobsItem,
+  RemoveCompanyParticipantResponse,
+  ReplacementAssignmentsItem,
+  ReplacementMarketplaceItem,
+  ReportAssignmentSickDayResponse,
+  RequestAssignmentWithdrawalResponse,
+  RequestCompanyParticipantLinkResponse,
+} from './responses-3'
+import type {
+  ReviewAssignmentWithdrawalResponse,
+  ReviewCompanyInvoiceIntakeResponse,
+  ReviewDeliveryResponse,
+  ReviewableCoursesItemResponse,
+  ReviseCourseSeriesResponse,
+  RevokeAccountApiTokenResponse,
+  SaveAcademyPublicBrandingResponse,
+  SaveAcademyWhiteLabelResponse,
+  SaveAccountProfileResponse,
+  SaveAttentionPreferencesResponse,
+  SaveCalendarSubscriptionResponse,
+  SaveCompanyDispatchClassResponse,
+  SaveContactVisibilityPreferencesResponse,
+  SaveCourseEvaluationResponse,
+  SaveCourseSessionAttendanceResponse,
+  SaveDashboardPreferencesResponse,
+  SaveDeliveryPreferencesResponse,
+  SaveDocumentOrganisationResponse,
+  SaveJobBriefingResponse,
+  SaveJobMatchingRequirementsResponse,
+  SaveJobViewResponse,
+  SaveLecturerCompensationResponse,
+  SaveLecturerMatchingPreferencesResponse,
+  SaveMailConfigurationResponse,
+  SaveManagedProfileDetailsResponse,
+  SaveManagedProfileResponse,
+  SaveMyCalendarColorPreferencesResponse,
+  SaveNotificationChannelPreferencesResponse,
+  SaveNotificationPreferencesResponse,
+  SavePersonRatingResponse,
+  SaveProfileTopicPreferencesResponse,
+  SaveQualificationEvidenceResponse,
+  SaveTeachingPreparationResponse,
+  SaveTimesheetResponse,
+  SaveTrainingOperationalPresetResponse,
+  SaveUiPreferencesResponse,
+  SaveWelcomeProgressResponse,
+  SaveWikiPageResponse,
+  SessionDirectoryExpertiseResponse,
+  SessionDirectoryProfileResponse,
+  SessionDirectoryTopicResponse,
+  SetAccountApiAccessResponse,
+  SetAccountRolesResponse,
+  SetChatRetentionPolicyResponse,
+  SetCompanyLecturerBlockResponse,
+  SetCompanyLmsActivationResponse,
+  SetCompanyParticipantReferenceResponse,
+  SetCompanyPremiumResponse,
+  SetCourseChatProtectionResponse,
+  SetCourseCompanyPlatformResponse,
+  SetCourseExamRequiredResponse,
+  SetJobWaitlistResponse,
+  SetPlatformLmsEnabledResponse,
+  SetProfileAvatarResponse,
+  SharedAvailabilityItemResponse,
+  SignCourseLessonLogResponse,
+  StaffLecturerFinanceAccountsItemResponse,
+  StaffLecturerFinanceAssignmentsResponse,
+  StaffLecturerFinanceReportResponse,
+  StartCourseQuizPoolResponse,
+  SubstitutionCandidatesItemResponse,
+  SupportContextResponse,
+  SupportInboxResponse,
+  SupportTicketResponse,
+  TaxonomyCatalogueItemResponse,
+  TeachingDayResponse,
+  TimesheetHistoryItemResponse,
+  TimesheetsResponse,
+  TopicInvitationInboxItemResponse,
+  TopicInvitationSentItemResponse,
+  TrainingAssignmentCompensationResponse,
+  TrainingBlockReviewResponse,
+  TrainingCommercialPresetsItemResponse,
+  TrainingControlCenterResponse,
+  TrainingDeliveryViewResponse,
+  TrainingOfferCompensationResponse,
+  TrainingOfferCreatorDraftActionResponse,
+  TrainingOfferDeliveryResponse,
+  TrainingVenueDirectoryItemResponse,
+  UnifiedSearchResponse,
+  WikiAttachmentsItemResponse,
+  WikiCourseTemplateChoicesItemResponse,
+  WikiCourseTemplatesItemResponse,
+  WikiPageHistoryItemResponse,
+  WikiPageResponse,
+  WikiPagesListItemResponse,
+  WorkTaskHistoryItemResponse,
+} from './responses-4'
 
 export interface NativeRpcRequestMap {
   academy_administration: AcademyEmptyInput
@@ -1209,647 +1624,660 @@ export interface NativeRpcRequestMap {
 }
 
 export interface NativeRpcResponseMap {
-  academy_administration: unknown
-  academy_assign_course_instructor: unknown
-  academy_course_archive_runs: unknown
-  academy_course_draft_options: unknown
-  academy_course_instructor_candidates: unknown
-  academy_course_material_action: unknown
-  academy_course_participation_report: unknown
-  academy_course_publication: unknown
-  academy_create_organisation: unknown
-  academy_customer_setup: unknown
-  academy_draft_schedule: unknown
-  academy_learning_action: unknown
-  academy_licence_receipt: unknown
-  academy_member_roles: unknown
-  academy_personal_settings: unknown
-  academy_public_brand_links: unknown
-  academy_public_branding: unknown
-  academy_public_logo: unknown
-  academy_publish_course: unknown
-  academy_pwa_icon: unknown
-  academy_release_course_instructor: unknown
-  academy_save_appearance: unknown
+  academy_administration: AcademyAdministrationResponse | null
+  academy_assign_course_instructor: AcademyAssignCourseInstructorResponse
+  academy_course_archive_runs: AcademyCourseArchiveRunsResponse
+  academy_course_draft_options: AcademyCourseDraftOptionsResponse | null
+  academy_course_instructor_candidates: Array<AcademyCourseInstructorCandidateRecord>
+  academy_course_material_action: AcademyCourseMaterialActionResponse
+  academy_course_participation_report: AcademyCourseParticipationReportResponse
+  academy_course_publication: AcademyCoursePublicationResponse | null
+  academy_create_organisation: AcademyOrganisationRecord
+  academy_customer_setup: AcademyCustomerSetupResponse
+  academy_draft_schedule: AcademyDraftScheduleResponse | null
+  academy_learning_action: AcademyLearningActionResponse
+  academy_licence_receipt: AcademyLicenceReceiptResponse
+  academy_member_roles: AcademyMemberRolesResponse
+  academy_personal_settings: AcademyPersonalSettingsResponse
+  academy_public_brand_links: AcademyPublicBrandLinksResponse | null
+  academy_public_branding: AcademyPublicBrandingResponse | null
+  academy_public_logo: AcademyPublicLogoResponse | null
+  academy_publish_course: AcademyCourseCapacityResultResponse
+  academy_pwa_icon: AcademyPwaIconResponse | null
+  academy_release_course_instructor: AcademyReleaseCourseInstructorResponse
+  academy_save_appearance: AcademyAppearanceResponse
   academy_save_display_name: string
-  academy_save_draft_schedule: unknown
-  academy_set_course_capacity: unknown
-  academy_set_management: unknown
-  academy_set_member_active: unknown
-  academy_set_member_role: unknown
-  academy_student_exam_pdf_options: unknown
-  academy_support_access: unknown
-  academy_timetable: unknown
-  accept_company_participant_invitation: unknown
+  academy_save_draft_schedule: AcademyDraftScheduleResponse | null
+  academy_set_course_capacity: AcademyCourseCapacityResultResponse
+  academy_set_management: AcademyMemberRecord
+  academy_set_member_active: AcademyMemberRecord
+  academy_set_member_role: AcademyMemberRolesResponse
+  academy_student_exam_pdf_options: Array<AcademyStudentExamPdfOptionRecord>
+  academy_support_access: AcademySupportAccessResponse
+  academy_timetable: AcademyTimetableResponse
+  accept_company_participant_invitation: AcceptCompanyParticipantInvitationResponse
   accept_forum_answer: null
-  account_api_access: unknown
-  accounting_access: unknown
-  accounting_company_settlement: unknown
-  accounting_customer_claims: unknown
-  accounting_customer_claims_page: unknown
-  accounting_customer_credit_notes: unknown
-  accounting_customer_settlement: unknown
-  accounting_export: unknown
-  accounting_invoice_search: unknown
-  accounting_invoices: unknown
-  accounting_settlement_journal: unknown
-  accounting_settlement_with_expenses: unknown
-  acknowledge_announcement: unknown
-  acknowledge_contract: unknown
+  account_api_access: AccountApiAccessResponse
+  accounting_access: AccountingAccessResponse
+  accounting_company_settlement: AccountingSettlementResponse
+  accounting_customer_claims: Array<AccountingCustomerClaimRecord>
+  accounting_customer_claims_page: AccountingCustomerClaimsPageResponse
+  accounting_customer_credit_notes: AccountingCustomerCreditNotesResponse
+  accounting_customer_settlement: AccountingSettlementResponse
+  accounting_export: AccountingExportResponse
+  accounting_invoice_search: AccountingInvoicesPageResponse
+  accounting_invoices: AccountingInvoicesPageResponse
+  accounting_settlement_journal: AccountingSettlementJournalResponse
+  accounting_settlement_with_expenses: AccountingSettlementJournalResponse
+  acknowledge_announcement: string
+  acknowledge_contract: string
   acknowledge_course_instructions: string
   acknowledge_invoice_series_correction: null
   acknowledge_training_issue: boolean
-  add_company_class_note: unknown
+  add_company_class_note: string
   add_forum_post: string
-  admin_announcement: unknown
-  admin_announcements: unknown
-  admin_audit_events: unknown
-  analytics_access: unknown
-  analytics_report: unknown
-  announcement: unknown
-  announcements: unknown
-  apply_customer_invoice_credit_note: unknown
-  apply_job_direct_edit: unknown
-  apply_json_calendar_commands: unknown
+  admin_announcement: AdminAnnouncementResponse
+  admin_announcements: AdminAnnouncementsResponse
+  admin_audit_events: AdminAuditEventsResponse
+  analytics_access: AnalyticsAccessResponse
+  analytics_report: AnalyticsReportResponse
+  announcement: AnnouncementResponse
+  announcements: AnnouncementsResponse
+  apply_customer_invoice_credit_note: ApplyCustomerInvoiceCreditNoteResponse
+  apply_job_direct_edit: ApplyJobDirectEditResponse
+  apply_json_calendar_commands: ApplyJsonCalendarCommandsResponse
   approve_invoice_exception: string
   approve_invoice_series_entry: string
   archive_course_runs: number
-  archived_personal_materials: unknown
-  assign_company_participant_courses: unknown
-  assignment_calendar_metadata: unknown
-  assignment_case_rows: unknown
+  archived_personal_materials: Array<ArchivedPersonalMaterialRecord>
+  assign_company_participant_courses: AssignCompanyParticipantCoursesResponse
+  assignment_calendar_metadata: Array<AssignmentCalendarMetadataRecord>
+  assignment_case_rows: Array<AssignmentCaseRowRecord>
   assignment_change_action: string
-  assignment_change_cases_page: unknown
-  assignment_changes: unknown
-  assignment_changes_for_view: unknown
-  assignment_confirmation: unknown
-  assignment_customer_settings: unknown
-  assignment_finance_export: unknown
-  assignment_finance_reconciliation: unknown
-  assignment_job_titles: unknown
-  assignment_removal_appeals: unknown
-  assignment_withdrawal_cases: unknown
-  assignment_withdrawals: unknown
-  attach_course_session_evidence: unknown
-  attention_preferences: unknown
-  attest_qualification: unknown
+  assignment_change_cases_page: AssignmentChangeCasesPageResponse
+  assignment_changes: Array<AssignmentChangeDetailRecord>
+  assignment_changes_for_view: Array<AssignmentChangeDetailRecord>
+  assignment_confirmation: AssignmentConfirmationResponse
+  assignment_customer_settings: AssignmentCustomerSettingsResponse
+  assignment_finance_export: AssignmentFinanceExportResponse
+  assignment_finance_reconciliation: AssignmentFinanceReconciliationResponse
+  assignment_job_titles: Array<AssignmentJobTitleRecord>
+  assignment_removal_appeals: Array<AssignmentRemovalAppealRecord>
+  assignment_withdrawal_cases: AssignmentWithdrawalCasesResponse
+  assignment_withdrawals: AssignmentWithdrawalsResponse
+  attach_course_session_evidence: AttachCourseSessionEvidenceResponse
+  attention_preferences: AttentionPreferencesResponse
+  attest_qualification: AttestQualificationResponse
   authenticator_settings_available: boolean
   bulk_work_task_state: number
-  calendar_course_runs: unknown
-  calendar_invitation_recipients: unknown
-  calendar_invitations: unknown
+  calendar_course_runs: CalendarCourseRunsResponse
+  calendar_invitation_recipients: Array<CalendarInvitationRecipientRecord>
+  calendar_invitations: CalendarInvitationsResponse
   cancel_client_request: null
-  cancel_job_assignment: unknown
+  cancel_job_assignment: string
   cancel_my_future_personal_events: number
-  cancel_own_course_enrolment: unknown
+  cancel_own_course_enrolment: null
   cancel_replacement: string
-  changeable_assignments: unknown
-  changeable_assignments_for_link: unknown
-  chat_contacts: unknown
-  chat_directory_filters: unknown
-  chat_group_settings: unknown
-  chat_history_context: unknown
-  chat_history_page: unknown
-  chat_mention_candidates: unknown
-  chat_messages: unknown
-  chat_messages_with_mentions: unknown
+  changeable_assignments: Array<ChangeableAssignmentRecord>
+  changeable_assignments_for_link: Array<ChangeableAssignmentRecord>
+  chat_contacts: Array<ChatContactRecord>
+  chat_directory_filters: Array<ChatDirectoryFilterRecord>
+  chat_group_settings: ChatGroupSettingsResponse
+  chat_history_context: Array<ChatHistoryMessageRecord> | null
+  chat_history_page: Array<ChatHistoryMessageRecord>
+  chat_mention_candidates: Array<ChatMentionCandidateRecord>
+  chat_messages: Array<ChatMessageRecord>
+  chat_messages_with_mentions: Array<ChatHistoryMessageRecord>
   chat_personal_archives: Array<string>
   chat_pinned_rooms: Array<string>
-  chat_reply_previews: unknown
-  chat_retention_policy: unknown
-  chat_room_members: unknown
-  chat_rooms_list: unknown
-  chat_rooms_with_manual_unread: unknown
-  chat_topic_pinned_messages: unknown
-  claim_job: unknown
-  claim_replacement: unknown
-  class_feedback: unknown
-  clear_academy_public_logo: unknown
-  clear_academy_pwa_icon: unknown
-  clear_administration_activity: unknown
+  chat_reply_previews: Record<string, ChatReplyPreviewRecord | null>
+  chat_retention_policy: ChatRetentionPolicyResponse
+  chat_room_members: Array<ChatRoomMemberRecord>
+  chat_rooms_list: Array<ChatRoomListItemRecord>
+  chat_rooms_with_manual_unread: Array<ChatRoomWithManualUnreadRecord>
+  chat_topic_pinned_messages: Array<ChatTopicPinnedMessageRecord>
+  claim_job: ClaimJobResponse
+  claim_replacement: ClaimJobResponse
+  class_feedback: ClassFeedbackResponse
+  clear_academy_public_logo: ClearAcademyPublicLogoResponse | null
+  clear_academy_pwa_icon: ClearAcademyPwaIconResponse | null
+  clear_administration_activity: ClearAdministrationActivityResponse
   clear_chat_manual_unread: null
   clear_personal_chat: null
-  client_organisations: unknown
-  client_request_brief: unknown
-  client_request_history: unknown
-  client_requests: unknown
-  client_spend_summary: unknown
-  commercial_access: unknown
-  commercial_people: unknown
-  commission_access: unknown
-  commission_offer_policy: unknown
-  commission_report: unknown
-  commission_report_snapshot: unknown
-  company_accounting_webhook_subscribe: unknown
-  company_class_directory: unknown
-  company_course_draft_snapshot: unknown
-  company_course_webhook_list: unknown
+  client_organisations: Array<ClientOrganisationRecord>
+  client_request_brief: ClientRequestBriefResponse
+  client_request_history: Array<ClientRequestHistoryEntryRecord>
+  client_requests: Array<ClientRequestRecord>
+  client_spend_summary: Array<ClientSpendSummaryRecord>
+  commercial_access: CommercialAccessResponse
+  commercial_people: Array<CommercialPersonRecord>
+  commission_access: CommissionAccessResponse
+  commission_offer_policy: CommissionOfferPolicyResponse | null
+  commission_report: Array<CommissionReportRowRecord>
+  commission_report_snapshot: Array<CommissionReportRowRecord>
+  company_accounting_webhook_subscribe: CompanyWebhookSubscribeResponse
+  company_class_directory: CompanyClassDirectoryResponse
+  company_course_draft_snapshot: CompanyCourseDraftSnapshotResponse
+  company_course_webhook_list: Array<CompanyCourseWebhookRecord>
   company_course_webhook_revoke: null
-  company_course_webhook_subscribe: unknown
-  company_employee_accounts: unknown
-  company_import_course_json: unknown
-  company_import_course_json_batch_item: unknown
-  company_integration_keys: unknown
-  company_invoice_intake_candidates: unknown
-  company_invoice_intake_candidates_page: unknown
-  company_invoice_intakes: unknown
-  company_invoice_reviews: unknown
-  company_jobs_for_deletion: unknown
-  company_lecturer_blocks: unknown
-  company_lecturer_decisions: unknown
-  company_lecturer_feedback: unknown
-  company_lecturer_roster: unknown
-  company_lms_activation: unknown
-  company_monthly_accepted_spending: unknown
-  company_monthly_spending_window: unknown
-  company_participant_access: unknown
-  company_participant_assignable_courses: unknown
-  company_participant_history: unknown
-  company_participant_overview: unknown
-  company_participants: unknown
-  company_premium_settings: unknown
-  company_rejected_lecturers: unknown
+  company_course_webhook_subscribe: CompanyWebhookSubscribeResponse
+  company_employee_accounts: CompanyEmployeeAccountsResponse
+  company_import_course_json: CompanyImportCourseJsonResponse
+  company_import_course_json_batch_item: CompanyImportCourseJsonResponse
+  company_integration_keys: Array<CompanyIntegrationKeyRecord>
+  company_invoice_intake_candidates: Array<CompanyInvoiceIntakeCandidateRecord>
+  company_invoice_intake_candidates_page: CompanyInvoiceIntakeCandidatesPageResponse
+  company_invoice_intakes: CompanyInvoiceIntakesResponse
+  company_invoice_reviews: Array<CompanyInvoiceReviewRecord>
+  company_jobs_for_deletion: Array<CompanyJobForDeletionRecord>
+  company_lecturer_blocks: CompanyLecturerBlocksResponse
+  company_lecturer_decisions: Array<CompanyLecturerDecisionItemResponse>
+  company_lecturer_feedback: CompanyLecturerFeedbackResponse
+  company_lecturer_roster: CompanyLecturerRosterResponse
+  company_lms_activation: CompanyLmsActivationResponse
+  company_monthly_accepted_spending: Array<CompanyMonthlySpendingItemResponse>
+  company_monthly_spending_window: Array<CompanyMonthlySpendingItemResponse>
+  company_participant_access: CompanyParticipantAccessResponse
+  company_participant_assignable_courses: CompanyParticipantAssignableCoursesResponse
+  company_participant_history: CompanyParticipantHistoryResponse
+  company_participant_overview: CompanyParticipantOverviewResponse
+  company_participants: Array<CompanyParticipantItemResponse>
+  company_premium_settings: Array<CompanyPremiumSettingItemResponse>
+  company_rejected_lecturers: Array<CompanyRejectedLecturerItemResponse>
   complete_readiness_task: string
-  configure_compensation_policy: unknown
+  configure_compensation_policy: ConfigureCompensationPolicyResponse
   configure_course_lti_advantage: number
   configure_course_lti_ags: number
   configure_course_lti_deep_link: number
-  configure_learning_program_curriculum: unknown
-  confirm_course_closeout: unknown
+  configure_learning_program_curriculum: number
+  confirm_course_closeout: CourseCloseoutResponse
   confirm_course_sessions: string
   confirm_course_without_exam: number
-  confirm_customer_delivery: unknown
-  contact_visibility_preferences: unknown
-  contract_records: unknown
-  contract_registration_candidates: unknown
-  control_center: unknown
-  copy_training_course: unknown
-  course_assignment_action: unknown
-  course_assignments: unknown
-  course_card_readiness: unknown
-  course_catalogue_json_apply: unknown
-  course_chat_protection: unknown
-  course_closeout: unknown
+  confirm_customer_delivery: DeliverySessionResponse
+  contact_visibility_preferences: ContactVisibilityPreferencesResponse
+  contract_records: Array<ContractRecordItemResponse>
+  contract_registration_candidates: Array<ContractRegistrationCandidateResponse>
+  control_center: ControlCenterResponse
+  copy_training_course: CopyTrainingCourseResponse
+  course_assignment_action: CourseAssignmentActionResponse
+  course_assignments: CourseAssignmentsResponse
+  course_card_readiness: Array<CourseCardReadinessItemResponse>
+  course_catalogue_json_apply: CourseCatalogueJsonApplyResponse
+  course_chat_protection: CourseChatProtectionResponse
+  course_closeout: CourseCloseoutResponse
   course_closeout_followup: WorkRelatedTaskDetail
-  course_closeout_followups: unknown
-  course_completion_policy: unknown
-  course_completion_policy_action: unknown
-  course_completion_status: unknown
-  course_content_action: unknown
-  course_content_studio: unknown
-  course_creator_draft_action: unknown
-  course_creator_drafts: unknown
-  course_enrolment_candidates: unknown
-  course_enrolments: unknown
-  course_evaluation_comments: unknown
-  course_evaluations: unknown
-  course_exam_state: unknown
-  course_gradebook: unknown
-  course_gradebook_export: unknown
-  course_gradebook_history: unknown
-  course_json_batch_existing: unknown
-  course_json_export: unknown
-  course_json_lecturer_candidates: unknown
-  course_json_marketplace_lecturer_candidates: unknown
-  course_lesson_log_detail: unknown
-  course_lesson_log_list: unknown
-  course_library: unknown
-  course_lti_ags_grades: unknown
-  course_lti_tools: unknown
-  course_offer_publication_preview: unknown
-  course_readiness: unknown
-  course_readiness_overview: unknown
-  course_run_job_defaults: unknown
-  course_series_classes: unknown
-  course_series_for_run: unknown
-  course_session_register: unknown
-  course_start_planning: unknown
-  course_submissions: unknown
-  course_template_planning_budget: unknown
-  course_text_exam: unknown
-  course_text_exam_action: unknown
-  course_text_exam_grade_export: unknown
-  course_weighted_gradebook: unknown
-  course_weighted_gradebook_command: unknown
-  course_withdrawal_window: unknown
-  course_workspace: unknown
-  course_workspace_action: unknown
-  course_workspace_navigation: unknown
-  course_xapi_delivery_monitor: unknown
-  course_xapi_statements: unknown
+  course_closeout_followups: CourseCloseoutFollowupsResponse
+  course_completion_policy: CourseCompletionPolicyResponse
+  course_completion_policy_action: number
+  course_completion_status: CourseCompletionStatusResponse
+  course_content_action: CourseContentStudioResponse
+  course_content_studio: CourseContentStudioResponse
+  course_creator_draft_action: CourseCreatorDraftResponse
+  course_creator_drafts: Array<CourseCreatorDraftResponse>
+  course_enrolment_candidates: Array<CourseEnrolmentCandidateItemResponse>
+  course_enrolments: Array<CourseEnrolmentItemResponse>
+  course_evaluation_comments: CourseEvaluationCommentsResponse
+  course_evaluations: CourseEvaluationsResponse
+  course_exam_state: CourseExamStateResponse | null
+  course_gradebook: CourseGradebookResponse
+  course_gradebook_export: Array<CourseGradebookExportItemResponse>
+  course_gradebook_history: CourseGradebookHistoryResponse
+  course_json_batch_existing: Record<string, Array<CourseJsonBatchExistingCandidateResponse>>
+  course_json_export: CourseJsonExportResponse
+  course_json_lecturer_candidates: Array<CourseJsonLecturerCandidateResponse>
+  course_json_marketplace_lecturer_candidates: Array<CourseJsonLecturerCandidateResponse>
+  course_lesson_log_detail: CourseLessonLogDetailResponse
+  course_lesson_log_list: CourseLessonLogListResponse
+  course_library: CourseLibraryResponse | null
+  course_lti_ags_grades: Array<CourseLtiAgsGradeItemResponse>
+  course_lti_tools: CourseLtiToolsResponse
+  course_offer_publication_preview: CourseOfferPublicationPreviewResponse
+  course_readiness: Array<CourseReadinessItemResponse>
+  course_readiness_overview: Array<CourseReadinessOverviewItemResponse>
+  course_run_job_defaults: CourseRunJobDefaultsResponse
+  course_series_classes: Array<CourseSeriesClassItemResponse>
+  course_series_for_run: CourseSeriesForRunResponse | null
+  course_session_register: CourseSessionRegisterResponse
+  course_start_planning: CourseStartPlanningResponse
+  course_submissions: CourseSubmissionsResponse
+  course_template_planning_budget: CourseTemplatePlanningBudgetResponse | null
+  course_text_exam: CourseTextExamResponse
+  course_text_exam_action: number
+  course_text_exam_grade_export: CourseTextExamGradeExportResponse
+  course_weighted_gradebook: CourseWeightedGradebookResponse
+  course_weighted_gradebook_command: CourseWeightedGradebookCommandResponse
+  course_withdrawal_window: CourseWithdrawalWindowResponse
+  course_workspace: CourseWorkspaceResponse
+  course_workspace_action: CourseWorkspaceActionResponse
+  course_workspace_navigation: CourseWorkspaceNavigationResponse
+  course_xapi_delivery_monitor: CourseXapiDeliveryMonitorResponse | null
+  course_xapi_statements: CourseXapiStatementsResponse
   create_account_organisation: string
-  create_accounting_export: unknown
-  create_capacity_job: unknown
+  create_accounting_export: CreateAccountingExportResponse
+  create_capacity_job: string
   create_chat_group: string
   create_client_request_with_brief: string
-  create_commission_job: unknown
-  create_course_run_job: unknown
+  create_commission_job: string
+  create_course_run_job: string
   create_dm: string
   create_forum_thread: string
   create_invitation_only_topic: string
-  create_job: unknown
-  create_my_personal_event_series: unknown
+  create_job: string
+  create_my_personal_event_series: CreateMyPersonalEventSeriesResponse
   create_support_ticket: string
-  create_training_offer_from_preset: unknown
+  create_training_offer_from_preset: string
   dashboard_financial_summary: Array<DashboardFinancialSummaryRow>
-  dashboard_next_course_preparation: unknown
-  dashboard_preferences: unknown
+  dashboard_next_course_preparation: DashboardNextCoursePreparationResponse | null
+  dashboard_preferences: DashboardPreferencesResponse
   decide_company_assignment_change: string
   decide_company_lecturer: null
-  delete_chat_archive: unknown
-  delete_course_review: unknown
+  delete_chat_archive: DeleteChatArchiveResponse
+  delete_course_review: null
   delete_forum_post: null
   delete_message: null
-  deletion_contact_choices: unknown
-  delivery_history: unknown
-  delivery_preferences: unknown
-  delivery_session: unknown
-  delivery_sessions: unknown
+  deletion_contact_choices: DeletionContactChoicesResponse
+  delivery_history: DeliveryHistoryResponse
+  delivery_preferences: DeliveryPreferencesResponse
+  delivery_session: DeliverySessionResponse
+  delivery_sessions: DeliverySessionsResponse
   dispute_invoice_series_correction: null
-  document_discovery: unknown
-  document_index: unknown
-  duplicate_course_run: unknown
+  document_discovery: DocumentDiscoveryResponse
+  document_index: DocumentIndexResponse | null
+  duplicate_course_run: string
   duplicate_course_template: string
   edit_forum_post: null
   edit_forum_thread_metadata: number
-  edit_message_with_mentions: unknown
-  enquiry_context: unknown
-  enquiry_detail: unknown
-  enquiry_inbox: unknown
-  enrol_learning_program: unknown
+  edit_message_with_mentions: EditMessageWithMentionsResponse
+  enquiry_context: EnquiryContextResponse
+  enquiry_detail: EnquiryDetailResponse
+  enquiry_inbox: EnquiryInboxResponse
+  enrol_learning_program: null
   ensure_general_chat: string
-  escalate_training_issue: unknown
-  expense_receipt_download: unknown
-  export_admin_audit_events: unknown
-  export_chat_archive: unknown
-  export_my_calendar: unknown
-  finance_earnings: unknown
-  finance_earnings_export: unknown
-  finance_earnings_snapshot: unknown
-  finance_forecast: unknown
-  finance_pending_invoice_exceptions: unknown
-  forum_posts: unknown
-  forum_quote: unknown
-  forum_reports: unknown
-  forum_thread: unknown
-  forum_threads_list: unknown
-  get_mail_configuration: unknown
-  get_my_calendar_color_preferences: unknown
+  escalate_training_issue: EscalateTrainingIssueResponse
+  expense_receipt_download: ExpenseReceiptDownloadResponse | null
+  export_admin_audit_events: ExportAdminAuditEventsResponse
+  export_chat_archive: ExportChatArchiveResponse
+  export_my_calendar: Array<ExportMyCalendarItemResponse>
+  finance_earnings: Array<FinanceEarningsItemResponse>
+  finance_earnings_export: Array<FinanceEarningsExportItemResponse>
+  finance_earnings_snapshot: Array<FinanceEarningsItemResponse>
+  finance_forecast: FinanceForecastResponse
+  finance_pending_invoice_exceptions: Array<FinancePendingInvoiceExceptionItemResponse>
+  forum_posts: Array<ForumPostItemResponse>
+  forum_quote: string
+  forum_reports: Array<ForumReportItemResponse>
+  forum_thread: ForumThreadResponse
+  forum_threads_list: Array<ForumThreadSummaryItemResponse>
+  get_mail_configuration: GetMailConfigurationResponse
+  get_my_calendar_color_preferences: GetMyCalendarColorPreferencesResponse
   get_my_permissions: Array<string>
-  get_welcome_progress: unknown
-  global_calendar_events: unknown
+  get_welcome_progress: GetWelcomeProgressResponse
+  global_calendar_events: GlobalCalendarEventsResponse
   hide_chat_message: null
-  import_chat_archive: unknown
-  import_course_exam_grades: unknown
-  import_course_json: unknown
-  import_course_json_batch_item: unknown
-  import_my_calendar: unknown
-  import_table_row: unknown
-  import_training_blocks: unknown
+  import_chat_archive: ImportChatArchiveResponse
+  import_course_exam_grades: number
+  import_course_json: ImportCourseJsonResponse
+  import_course_json_batch_item: ImportCourseJsonResponse
+  import_my_calendar: ImportMyCalendarResponse
+  import_table_row: boolean
+  import_training_blocks: ImportTrainingBlocksResponse
   installation_capabilities: InstallationCapabilities
-  internal_course_price: unknown
+  internal_course_price: InternalCoursePriceResponse | null
   invite_topic_member: string
-  invoice_browser_inputs: unknown
-  invoice_exception_options: unknown
-  invoice_history: unknown
-  invoice_history_overview: unknown
-  invoice_payments: unknown
-  invoice_record: unknown
-  invoice_records: unknown
-  invoice_review_cases: unknown
-  invoice_series_corrections: unknown
-  invoice_series_options: unknown
-  invoice_series_records: unknown
-  issue_account_api_token: unknown
-  issue_company_integration_key: unknown
-  issue_scoped_company_integration_key: unknown
-  job_board: unknown
-  job_board_page: unknown
-  job_briefing: unknown
-  job_building_block_reference: unknown
-  job_commission_report: unknown
-  job_dashboard: unknown
-  job_detail: unknown
-  job_direct_edit_snapshot: unknown
-  job_discovery: unknown
-  job_dispatch_options: unknown
-  job_lifecycle: unknown
-  job_matching_requirements: unknown
-  job_offers: unknown
-  job_picker: unknown
-  job_publication_action: unknown
-  job_publication_candidates: unknown
-  job_publication_plan: unknown
-  job_related_navigation: unknown
-  job_replacement_candidates: unknown
-  job_source_metadata: unknown
-  job_substitutions: unknown
-  job_waitlist: unknown
-  knowledge_access: unknown
-  knowledge_categories: unknown
-  learning_analytics_access: unknown
-  learning_analytics_report: unknown
-  learning_program_class_progress: unknown
-  learning_program_cohort_grades: unknown
-  learning_program_grade_report: unknown
-  learning_programs: unknown
+  invoice_browser_inputs: Array<InvoiceBrowserInputsItem> | null
+  invoice_exception_options: InvoiceExceptionOptionsResponse
+  invoice_history: InvoiceHistoryResponse
+  invoice_history_overview: InvoiceHistoryOverviewResponse
+  invoice_payments: Array<InvoicePaymentsItem>
+  invoice_record: Array<InvoiceRecordItem>
+  invoice_records: Array<InvoiceRecordItem>
+  invoice_review_cases: Array<InvoiceReviewCasesItem>
+  invoice_series_corrections: InvoiceSeriesCorrectionsResponse
+  invoice_series_options: InvoiceSeriesOptionsResponse
+  invoice_series_records: Array<InvoiceSeriesRecordItem>
+  issue_account_api_token: IssueAccountApiTokenResponse
+  issue_company_integration_key: IssueCompanyIntegrationKeyResponse
+  issue_scoped_company_integration_key: IssueCompanyIntegrationKeyResponse
+  job_board: Array<JobBoardItem>
+  job_board_page: JobBoardPageResponse
+  job_briefing: JobBriefingResponse
+  job_building_block_reference: JobBuildingBlockReferenceResponse | null
+  job_commission_report: Array<JobCommissionReportItem>
+  job_dashboard: JobDashboardResponse
+  job_detail: JobDetailResponse
+  job_direct_edit_snapshot: JobDirectEditSnapshotResponse
+  job_discovery: JobDiscoveryResponse
+  job_dispatch_options: JobDispatchOptionsResponse
+  job_lifecycle: JobLifecycleResponse
+  job_matching_requirements: JobMatchingRequirementsResponse
+  job_offers: Array<JobOfferItem>
+  job_picker: JobPickerResponse
+  job_publication_action: JobPublicationPlanResponse
+  job_publication_candidates: Array<JobPublicationCandidatesItem>
+  job_publication_plan: JobPublicationPlanResponse
+  job_related_navigation: JobRelatedNavigationResponse
+  job_replacement_candidates: Array<JobReplacementCandidatesItem>
+  job_source_metadata: JobSourceMetadataResponse
+  job_substitutions: Array<JobSubstitutionItem>
+  job_waitlist: JobWaitlistResponse
+  knowledge_access: KnowledgeAccessResponse
+  knowledge_categories: Array<KnowledgeCategoriesItem>
+  learning_analytics_access: LearningAnalyticsAccessResponse
+  learning_analytics_report: LearningAnalyticsReportResponse
+  learning_program_class_progress: Array<LearningProgramClassProgressItem>
+  learning_program_cohort_grades: LearningProgramCohortGradesResponse
+  learning_program_grade_report: LearningProgramGradeReportResponse
+  learning_programs: LearningProgramsResponse
   leave_topic_group: null
-  lecturer_compensation: unknown
-  lecturer_expense_action: unknown
-  lecturer_expense_invoices: unknown
-  lecturer_expense_options: unknown
-  lecturer_expense_report: unknown
-  lecturer_reviews: unknown
-  list_chat_archives: unknown
-  list_training_block_imports: unknown
-  list_training_block_offers: unknown
-  lti_deep_link_review: unknown
-  mail_delivery_failures: unknown
-  manage_announcement: unknown
+  lecturer_compensation: LecturerCompensationResponse
+  lecturer_expense_action: LecturerExpenseActionResponse
+  lecturer_expense_invoices: Array<LecturerExpenseInvoicesItem>
+  lecturer_expense_options: Array<LecturerExpenseOptionsItem>
+  lecturer_expense_report: LecturerExpenseReportResponse
+  lecturer_reviews: Array<LecturerReviewsItem>
+  list_chat_archives: ListChatArchivesResponse
+  list_training_block_imports: Array<ListTrainingBlockImportsItem>
+  list_training_block_offers: Array<ListTrainingBlockOffersItem>
+  lti_deep_link_review: LtiDeepLinkReviewResponse
+  mail_delivery_failures: Array<MailDeliveryFailuresItem>
+  manage_announcement: ManageAnnouncementResponse
   manage_chat_member: null
-  manage_course_enrolment: unknown
+  manage_course_enrolment: null
   manage_enquiry: string
-  manage_global_event: unknown
-  manage_job_offer: unknown
-  manage_timesheet: unknown
+  manage_global_event: ManageGlobalEventResponse
+  manage_job_offer: string
+  manage_timesheet: ManageTimesheetResponse
   manage_wiki_attachment: null
   manage_wiki_course_template: null
-  managed_profile: unknown
-  managed_profile_details: unknown
-  manual_assign_job: unknown
-  manual_assign_job_with_exception: unknown
-  manual_assignment_candidates: unknown
+  managed_profile: ManagedProfileResponse
+  managed_profile_details: ManagedProfileDetailsResponse
+  manual_assign_job: ManualAssignJobResponse
+  manual_assign_job_with_exception: ManualAssignJobResponse
+  manual_assignment_candidates: Array<ManualAssignmentCandidatesItem>
   mark_chat_read: null
   mark_chat_unread: null
-  mark_course_day_prepared: unknown
+  mark_course_day_prepared: string
   mark_course_exam_prepared: number
   mark_notifications: number
-  moderate_course_review: unknown
+  moderate_course_review: null
   moderate_forum_thread: null
   move_chat_pin: null
-  my_assignment_fees: unknown
-  my_availability: unknown
-  my_calendar_subscriptions: unknown
-  my_company_participant_invitations: unknown
-  my_course_workspaces: unknown
-  my_favourites: unknown
-  my_invoice_exceptions: unknown
-  my_invoice_review_candidates: unknown
-  my_job_allocation: unknown
-  my_job_waitlist: unknown
-  my_push_devices: unknown
-  notification_channel_preferences: unknown
-  notification_inbox: unknown
-  notification_preferences: unknown
-  organisation_contract_download: unknown
-  organisation_contracts: unknown
-  organisation_directory: unknown
-  own_lecturer_matching_preferences: unknown
-  own_profile_details: unknown
-  own_qualification_certificates: unknown
-  own_qualification_passport: unknown
-  people_directory: unknown
-  person_profile: unknown
-  person_rating: unknown
-  personal_calendar_window: unknown
-  plan_course_series: unknown
-  platform_json_plan: unknown
-  platform_json_targets: unknown
-  platform_lms_settings: unknown
-  platform_system_overview: unknown
+  my_assignment_fees: Array<MyAssignmentFeesItem>
+  my_availability: Array<MyAvailabilityItem>
+  my_calendar_subscriptions: Array<MyCalendarSubscriptionsItem>
+  my_company_participant_invitations: Array<MyCompanyParticipantInvitationsItem>
+  my_course_workspaces: Array<MyCourseWorkspacesFullItem> | MyCourseWorkspacesPageResponse
+  my_favourites: MyFavouritesResponse
+  my_invoice_exceptions: Array<MyInvoiceExceptionsItem>
+  my_invoice_review_candidates: Array<MyInvoiceReviewCandidatesItem>
+  my_job_allocation: MyJobAllocationResponse | null
+  my_job_waitlist: Array<MyJobWaitlistItem>
+  my_push_devices: MyPushDevicesResponse
+  notification_channel_preferences: NotificationChannelPreferencesResponse
+  notification_inbox: NotificationInboxResponse
+  notification_preferences: NotificationPreferencesResponse | null
+  organisation_contract_download: OrganisationContractDownloadResponse | null
+  organisation_contracts: OrganisationContractsResponse
+  organisation_directory:
+    | Array<OrganisationDirectoryCompanyItem>
+    | Array<OrganisationDirectoryContactItem>
+    | Array<OrganisationDirectoryMembershipItem>
+    | Array<OrganisationDirectoryIntakeItem>
+    | string
+    | null
+  own_lecturer_matching_preferences: OwnLecturerMatchingPreferencesResponse
+  own_profile_details: OwnProfileDetailsResponse
+  own_qualification_certificates: OwnQualificationCertificatesResponse
+  own_qualification_passport: OwnQualificationPassportResponse
+  people_directory: Array<PeopleDirectoryItem>
+  person_profile: PersonProfileResponse
+  person_rating: PersonRatingResponse | null
+  personal_calendar_window: PersonalCalendarWindowResponse
+  plan_course_series: PlanCourseSeriesResponse
+  platform_json_plan: PlatformJsonPlanResponse
+  platform_json_targets: PlatformJsonTargetsResponse
+  platform_lms_settings: PlatformLmsSettingsResponse
+  platform_system_overview: PlatformSystemOverviewResponse
   portal_access: boolean | string | null
   portal_bootstrap: PortalBootstrapResponse
-  preview_course_deletions: unknown
-  preview_training_block_import: unknown
-  profile_avatar: unknown
-  profile_topic_preferences: unknown
+  preview_course_deletions: Array<PreviewCourseDeletionsItem | null>
+  preview_training_block_import: PreviewTrainingBlockImportResponse
+  profile_avatar: ProfileAvatarResponse | null
+  profile_topic_preferences: ProfileTopicPreferencesResponse
   propose_invoice_series_correction: string
   propose_job_substitution: string
   publish_client_request: string
-  published_course_exam_results: unknown
-  qualification_history: unknown
-  qualification_review: unknown
+  published_course_exam_results: PublishedCourseExamResultsResponse
+  qualification_history: QualificationHistoryResponse
+  qualification_review: QualificationReviewResponse
   queue_mail_connection_test: string
   react_to_message: null
-  read_chat_archive: unknown
-  reassign_organisation_contact: unknown
-  recommended_jobs: unknown
-  record_customer_invoice_payment: unknown
-  record_customer_invoice_refund: unknown
+  read_chat_archive: ReadChatArchiveResponse
+  reassign_organisation_contact: ReassignOrganisationContactResponse
+  recommended_jobs: Array<RecommendedJobsItem>
+  record_customer_invoice_payment: CustomerInvoiceMutationResponse
+  record_customer_invoice_refund: CustomerInvoiceMutationResponse
   record_invoice_payment: string
   record_invoice_series_repayment: string
   refresh_my_notifications: number
-  register_customer_credit_note: unknown
-  register_customer_invoice: unknown
-  register_executed_contract: unknown
+  register_customer_credit_note: CustomerInvoiceMutationResponse
+  register_customer_invoice: CustomerInvoiceMutationResponse
+  register_executed_contract: string
   register_push_device: string
   release_company_rejection: null
-  remove_company_participant: unknown
-  remove_course_exam_pdf: unknown
+  remove_company_participant: RemoveCompanyParticipantResponse
+  remove_course_exam_pdf: null
   remove_job_view: null
   remove_lecturer_availability: null
   remove_push_device: boolean
   rename_document: null
-  replace_job_lecturer: unknown
-  replacement_assignments: unknown
-  replacement_marketplace: unknown
+  replace_job_lecturer: ManualAssignJobResponse
+  replacement_assignments: Array<ReplacementAssignmentsItem>
+  replacement_marketplace: Array<ReplacementMarketplaceItem>
   reply_calendar_invitation: boolean
-  report_assignment_sick_day: unknown
+  report_assignment_sick_day: ReportAssignmentSickDayResponse
   report_forum_post: string
-  request_assignment_withdrawal: unknown
-  request_company_participant_link: unknown
-  request_invoice_review: unknown
+  request_assignment_withdrawal: RequestAssignmentWithdrawalResponse
+  request_company_participant_link: RequestCompanyParticipantLinkResponse
+  request_invoice_review: string
   request_replacement: string
   resolve_company_invoice_rejection: null
   resolve_forum_report: null
-  resolve_invoice_review_request: unknown
+  resolve_invoice_review_request: null
   resolve_participant_chat_origin: null
-  respond_job_substitution: unknown
+  respond_job_substitution: ManualAssignJobResponse
   respond_topic_invitation: string
   restore_personal_material: null
   retry_course_mail_delivery: string
-  reverse_customer_invoice_credit_note: unknown
-  reverse_customer_invoice_payment: unknown
-  reverse_customer_invoice_refund: unknown
+  reverse_customer_invoice_credit_note: CustomerInvoiceMutationResponse
+  reverse_customer_invoice_payment: CustomerInvoiceMutationResponse
+  reverse_customer_invoice_refund: CustomerInvoiceMutationResponse
   review_assignment_removal_appeal: null
-  review_assignment_withdrawal: unknown
-  review_company_invoice_intake: unknown
-  review_delivery: unknown
+  review_assignment_withdrawal: ReviewAssignmentWithdrawalResponse
+  review_company_invoice_intake: ReviewCompanyInvoiceIntakeResponse
+  review_delivery: ReviewDeliveryResponse
   review_invoice: null
-  review_organisation_contract: unknown
-  reviewable_courses: unknown
-  revise_course_series: unknown
-  revoke_account_api_token: unknown
+  review_organisation_contract: null
+  reviewable_courses: Array<ReviewableCoursesItemResponse>
+  revise_course_series: ReviseCourseSeriesResponse
+  revoke_account_api_token: RevokeAccountApiTokenResponse
   revoke_calendar_subscription: boolean
   revoke_company_integration_key: null
   revoke_invoice_exception: null
   revoke_invoice_series_entry: null
   revoke_topic_invitation: null
-  save_academy_public_branding: unknown
-  save_academy_white_label: unknown
-  save_account_profile: unknown
+  save_academy_public_branding: SaveAcademyPublicBrandingResponse
+  save_academy_white_label: SaveAcademyWhiteLabelResponse
+  save_account_profile: SaveAccountProfileResponse
   save_assignment_change: string
-  save_attention_preferences: unknown
-  save_calendar_subscription: unknown
+  save_attention_preferences: SaveAttentionPreferencesResponse
+  save_calendar_subscription: SaveCalendarSubscriptionResponse
   save_client_request_brief: number
-  save_company_dispatch_class: unknown
-  save_company_dispatch_settings: unknown
-  save_contact_visibility_preferences: unknown
-  save_course_evaluation: unknown
-  save_course_exam_grades: unknown
-  save_course_exam_schedule: unknown
+  save_company_dispatch_class: SaveCompanyDispatchClassResponse
+  save_company_dispatch_settings: SaveCompanyDispatchClassResponse
+  save_contact_visibility_preferences: SaveContactVisibilityPreferencesResponse
+  save_course_evaluation: SaveCourseEvaluationResponse
+  save_course_exam_grades: boolean
+  save_course_exam_schedule: boolean
   save_course_lti_tool: number
   save_course_quiz_draft: number
-  save_course_run: unknown
-  save_course_session_attendance: unknown
+  save_course_run: string
+  save_course_session_attendance: SaveCourseSessionAttendanceResponse
   save_course_teaching_outline: number
-  save_course_template: unknown
-  save_dashboard_preferences: unknown
-  save_delivery_draft: unknown
-  save_delivery_preferences: unknown
-  save_document_organisation: unknown
-  save_internal_course_prices: unknown
-  save_job_briefing: unknown
+  save_course_template: string
+  save_dashboard_preferences: SaveDashboardPreferencesResponse
+  save_delivery_draft: ReviewDeliveryResponse
+  save_delivery_preferences: SaveDeliveryPreferencesResponse
+  save_document_organisation: SaveDocumentOrganisationResponse
+  save_internal_course_prices: number
+  save_job_briefing: SaveJobBriefingResponse
   save_job_dispatch: string
-  save_job_matching_requirements: unknown
-  save_job_view: unknown
+  save_job_matching_requirements: SaveJobMatchingRequirementsResponse
+  save_job_view: SaveJobViewResponse
   save_knowledge_category: string
-  save_learning_program: unknown
+  save_learning_program: string
   save_lecturer_availability: string
-  save_lecturer_compensation: unknown
-  save_lecturer_matching_preferences: unknown
-  save_mail_configuration: unknown
-  save_managed_profile: unknown
-  save_managed_profile_details: unknown
-  save_my_calendar_color_preferences: unknown
-  save_notification_channel_preferences: unknown
-  save_notification_preferences: unknown
+  save_lecturer_compensation: SaveLecturerCompensationResponse
+  save_lecturer_matching_preferences: SaveLecturerMatchingPreferencesResponse
+  save_mail_configuration: SaveMailConfigurationResponse
+  save_managed_profile: SaveManagedProfileResponse
+  save_managed_profile_details: SaveManagedProfileDetailsResponse
+  save_my_calendar_color_preferences: SaveMyCalendarColorPreferencesResponse
+  save_notification_channel_preferences: SaveNotificationChannelPreferencesResponse
+  save_notification_preferences: SaveNotificationPreferencesResponse | null
   save_organisation: string
   save_organisation_contact: string
-  save_own_expertise: unknown
-  save_person_rating: unknown
+  save_own_expertise: null
+  save_person_rating: SavePersonRatingResponse
   save_profile_details: null
-  save_profile_display_name: unknown
-  save_profile_topic_preferences: unknown
-  save_qualification_evidence: unknown
+  save_profile_display_name: string
+  save_profile_topic_preferences: SaveProfileTopicPreferencesResponse
+  save_qualification_evidence: SaveQualificationEvidenceResponse
   save_readiness_settings: string
   save_readiness_task: string
   save_taxonomy_topic: string
-  save_teaching_preparation: unknown
-  save_timesheet: unknown
-  save_training_delivery: unknown
-  save_training_operational_preset: unknown
-  save_training_venue: unknown
-  save_ui_preferences: unknown
-  save_welcome_progress: unknown
-  save_wiki_page: unknown
+  save_teaching_preparation: SaveTeachingPreparationResponse
+  save_timesheet: SaveTimesheetResponse
+  save_training_delivery: TrainingDeliveryViewResponse | null
+  save_training_operational_preset: SaveTrainingOperationalPresetResponse
+  save_training_venue: string
+  save_ui_preferences: SaveUiPreferencesResponse
+  save_welcome_progress: SaveWelcomeProgressResponse
+  save_wiki_page: SaveWikiPageResponse
   save_work_task: WorkTaskRecord
-  saved_job_views: unknown
+  saved_job_views: Array<SaveJobViewResponse>
   send_chat_reply: string
   send_message_with_mentions: string
-  session_directory: unknown
-  set_account_api_access: unknown
-  set_account_roles: unknown
-  set_account_roles_checked: unknown
+  session_directory:
+    | Array<string>
+    | SessionDirectoryProfileResponse
+    | null
+    | Array<SessionDirectoryExpertiseResponse>
+    | Array<SessionDirectoryTopicResponse>
+  set_account_api_access: SetAccountApiAccessResponse
+  set_account_roles: SetAccountRolesResponse
+  set_account_roles_checked: SetAccountRolesResponse
   set_account_roles_with_organisation: null
   set_calendar_invitation: boolean
   set_chat_personal_archive: null
   set_chat_pin: null
-  set_chat_retention_policy: unknown
+  set_chat_retention_policy: SetChatRetentionPolicyResponse
   set_chat_topic_message_pin: null
-  set_company_lecturer: unknown
-  set_company_lecturer_block: unknown
-  set_company_lms_activation: unknown
+  set_company_lecturer: null
+  set_company_lecturer_block: SetCompanyLecturerBlockResponse
+  set_company_lms_activation: SetCompanyLmsActivationResponse
   set_company_participant_class: null
-  set_company_participant_reference: unknown
-  set_company_premium: unknown
-  set_contract_status: unknown
+  set_company_participant_reference: SetCompanyParticipantReferenceResponse
+  set_company_premium: SetCompanyPremiumResponse
+  set_contract_status: null
   set_course_access_prepared: string
-  set_course_chat_protection: unknown
-  set_course_closeout_followup_state: unknown
-  set_course_company_platform: unknown
-  set_course_exam_extra_time: unknown
-  set_course_exam_required: unknown
-  set_course_meeting_link: unknown
+  set_course_chat_protection: SetCourseChatProtectionResponse
+  set_course_closeout_followup_state: WorkRelatedTaskDetail
+  set_course_company_platform: SetCourseCompanyPlatformResponse
+  set_course_exam_extra_time: number
+  set_course_exam_required: SetCourseExamRequiredResponse
+  set_course_meeting_link: SetCourseCompanyPlatformResponse
   set_course_start_responsibility: number
   set_course_submissions: boolean
-  set_favourite: unknown
+  set_favourite: boolean
   set_invoice_labels: null
-  set_job_commission: unknown
-  set_job_commission_daily: unknown
-  set_job_commission_fixed_total: unknown
-  set_job_waitlist: unknown
-  set_learning_program_path_exception: unknown
-  set_learning_program_prerequisite: unknown
+  set_job_commission: null
+  set_job_commission_daily: null
+  set_job_commission_fixed_total: null
+  set_job_waitlist: SetJobWaitlistResponse
+  set_learning_program_path_exception: number
+  set_learning_program_prerequisite: null
   set_lecturer_expertise: null
-  set_platform_lms_enabled: unknown
-  set_profile_avatar: unknown
+  set_platform_lms_enabled: SetPlatformLmsEnabledResponse
+  set_profile_avatar: SetProfileAvatarResponse | null
   set_takeover_exemption: boolean
   set_taxonomy_topic_archived: null
   set_topic_invitation_only: boolean
-  set_training_escalation_state: unknown
+  set_training_escalation_state: WorkRelatedTaskDetail
   set_user_active: null
-  share_course_exam_pdf: unknown
-  shared_availability: unknown
-  sign_course_lesson_log: unknown
-  staff_lecturer_finance_accounts: unknown
-  staff_lecturer_finance_assignments: unknown
-  staff_lecturer_finance_report: unknown
-  start_course_quiz_pool: unknown
-  start_learning_program_course: unknown
+  share_course_exam_pdf: string
+  shared_availability: Array<SharedAvailabilityItemResponse>
+  sign_course_lesson_log: SignCourseLessonLogResponse
+  staff_lecturer_finance_accounts: Array<StaffLecturerFinanceAccountsItemResponse>
+  staff_lecturer_finance_assignments: StaffLecturerFinanceAssignmentsResponse
+  staff_lecturer_finance_report: StaffLecturerFinanceReportResponse
+  start_course_quiz_pool: StartCourseQuizPoolResponse
+  start_learning_program_course: null
   submit_assignment_removal_appeal: null
-  submit_company_assignment_change: unknown
-  submit_company_invoice_intake: unknown
-  submit_course_exam: unknown
-  submit_course_review: unknown
-  submit_delivery: unknown
+  submit_company_assignment_change: never
+  submit_company_invoice_intake: never
+  submit_course_exam: string
+  submit_course_review: string
+  submit_delivery: ReviewDeliveryResponse
   submit_exception_invoice: string
   submit_invoice: string
   submit_invoice_series_entry: string
   subscribe_forum_thread: null
-  substitution_candidates: unknown
-  support_context: unknown
-  support_inbox: unknown
-  support_ticket: unknown
-  support_tickets: unknown
+  substitution_candidates: Array<SubstitutionCandidatesItemResponse>
+  support_context: SupportContextResponse
+  support_inbox: SupportInboxResponse
+  support_ticket: SupportTicketResponse
+  support_tickets: SupportInboxResponse
   takeover_exemption: boolean
-  taxonomy_catalogue: unknown
-  teaching_day: unknown
-  timesheet_history: unknown
-  timesheets: unknown
-  topic_invitation_inbox: unknown
+  taxonomy_catalogue: Array<TaxonomyCatalogueItemResponse>
+  teaching_day: TeachingDayResponse
+  timesheet_history: Array<TimesheetHistoryItemResponse>
+  timesheets: TimesheetsResponse
+  topic_invitation_inbox: Array<TopicInvitationInboxItemResponse>
   topic_invitation_only: boolean
-  topic_invitation_sent: unknown
-  training_assignment_compensation: unknown
-  training_block_review: unknown
-  training_commercial_presets: unknown
-  training_control_center: unknown
-  training_delivery_view: unknown
+  topic_invitation_sent: Array<TopicInvitationSentItemResponse>
+  training_assignment_compensation: TrainingAssignmentCompensationResponse | null
+  training_block_review: TrainingBlockReviewResponse | null
+  training_commercial_presets:
+    | Array<TrainingCommercialPresetsItemResponse>
+    | TrainingCommercialPresetsItemResponse
+  training_control_center: TrainingControlCenterResponse
+  training_delivery_view: TrainingDeliveryViewResponse | null
   training_escalation_assignees: Array<WorkAssigneeOption>
   training_escalation_detail: WorkRelatedTaskDetail
-  training_offer_compensation: unknown
-  training_offer_creator_draft_action: unknown
-  training_offer_creator_drafts: unknown
-  training_offer_delivery: unknown
-  training_operational_presets: unknown
-  training_venue_directory: unknown
+  training_offer_compensation: TrainingOfferCompensationResponse | null
+  training_offer_creator_draft_action: TrainingOfferCreatorDraftActionResponse
+  training_offer_creator_drafts: Array<TrainingOfferCreatorDraftActionResponse>
+  training_offer_delivery: TrainingOfferDeliveryResponse | null
+  training_operational_presets: Array<SaveTrainingOperationalPresetResponse>
+  training_venue_directory: Array<TrainingVenueDirectoryItemResponse>
   transfer_topic_group_owner: null
-  ui_preferences: unknown
-  unified_search: unknown
+  ui_preferences: SaveUiPreferencesResponse
+  unified_search: UnifiedSearchResponse
   update_chat_group_settings: number
   update_support_ticket: string
   void_invoice_payment: null
   void_invoice_series_repayment: null
-  wiki_attachments: unknown
-  wiki_course_template_choices: unknown
-  wiki_course_templates: unknown
-  wiki_page: unknown
-  wiki_page_history: unknown
-  wiki_pages_list: unknown
+  wiki_attachments: Array<WikiAttachmentsItemResponse>
+  wiki_course_template_choices: Array<WikiCourseTemplateChoicesItemResponse>
+  wiki_course_templates: Array<WikiCourseTemplatesItemResponse>
+  wiki_page: WikiPageResponse
+  wiki_page_history: Array<WikiPageHistoryItemResponse>
+  wiki_pages_list: Array<WikiPagesListItemResponse>
   withdraw_course_submission: boolean
   withdraw_invoice_series_correction: null
   work_task_detail: WorkTaskRecord | null
-  work_task_history: unknown
+  work_task_history: Array<WorkTaskHistoryItemResponse>
   work_tasks: WorkTasksResponse
 }
 

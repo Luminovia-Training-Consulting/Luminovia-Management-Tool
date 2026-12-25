@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { z } from 'zod'
 import { useDirtyGuard } from '~/composables/useDirtyGuard'
@@ -5,7 +6,6 @@ import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
-import { abortSignalAny, abortSignalTimeout } from '~/lib/abort-signal'
 import { instant as toInstant } from '~/lib/agenda-command'
 import { companyLimit } from '~/lib/company-directory'
 import { courseTitle, type CourseDetail } from '~/lib/course-library'
@@ -16,14 +16,8 @@ import { sessionRequest } from '~/lib/order-request'
 import { readTopics, type ProfileTopic } from '~/lib/profile'
 import { fetchPortalQuery, invalidateDomainQueries } from '~/lib/query-client'
 import { safeRandomUuid } from '~/lib/random-uuid'
-import {
-  BUSY_RETRY_DELAYS_MS,
-  RPC_TIMEOUT_MS,
-  isAuthTokenError,
-  resolveCurrentSession,
-  shouldRetryBusyRpc,
-  sleepAbortable,
-} from '~/lib/scoped-rpc'
+import { scopedRpc } from '~/lib/scoped-rpc'
+import type { JsonValue } from '../../../shared/generated/rust'
 import { teachingLanguageCodes } from '../../../shared/jobs/matching'
 
 const uuid = z.uuid()
@@ -479,46 +473,35 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
     await Promise.allSettled(tasks)
   }
 
+  function withCourseEditorHeader(client: SupabaseClient): SupabaseClient {
+    return new Proxy(client, {
+      get(target, prop) {
+        if (prop === 'rpc') {
+          return (fn: string, args?: Record<string, unknown>) =>
+            target.rpc(fn, args).setHeader('X-Luminovia-Editor', 'course-v1')
+        }
+        return Reflect.get(target, prop, target)
+      },
+    })
+  }
+
   async function saveWithEditor(
     rpcName: 'save_course_template' | 'save_course_run',
     id: string,
-    payload: Record<string, unknown>,
+    payload: Record<string, JsonValue>,
     signal: AbortSignal,
   ) {
     if (!portal || !session.value) throw new Error('session_changed')
-    signal.throwIfAborted()
-    let activeSession = (await resolveCurrentSession(portal, session.value)).session
-    signal.throwIfAborted()
-    let tokenRetried = false
-    let busyAttempt = 0
-    const args = { p_id: id, p_payload: payload }
-    for (;;) {
-      const { error: err, status } = await portal
-        .rpc(rpcName, args)
-        .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
-        .setHeader('X-Luminovia-Editor', 'course-v1')
-        .abortSignal(abortSignalAny([signal, abortSignalTimeout(RPC_TIMEOUT_MS)]))
-      signal.throwIfAborted()
-      if (!err) {
-        await resolveCurrentSession(portal, activeSession)
-        signal.throwIfAborted()
-        return
-      }
-      if (!tokenRetried && isAuthTokenError(err, status)) {
-        const resolved = await resolveCurrentSession(portal, activeSession)
-        signal.throwIfAborted()
-        if (resolved.rotated) {
-          activeSession = resolved.session
-          tokenRetried = true
-          continue
-        }
-      }
-      const delay = BUSY_RETRY_DELAYS_MS[busyAttempt++]
-      if (delay === undefined || !shouldRetryBusyRpc(err, status, args)) throw err
-      await sleepAbortable(delay, signal)
-      activeSession = (await resolveCurrentSession(portal, activeSession)).session
-      signal.throwIfAborted()
-    }
+    await scopedRpc(
+      {
+        client: withCourseEditorHeader(portal),
+        session: session.value,
+        signal,
+        permissions: permissions.value,
+      },
+      rpcName,
+      { p_id: id, p_payload: payload },
+    )
   }
 
   async function loadCompanyProposal(orgId: string) {
@@ -661,7 +644,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
     notice.value = ''
     try {
       const validTopicIds = topicIds.value.filter((item) => uuid.safeParse(item).success)
-      const payload = {
+      const payload: Record<string, JsonValue> = {
         title: cleanTitle,
         description: description.value,
         syllabus: syllabus.value,
@@ -669,8 +652,8 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
         exam_required: examRequired.value,
         topic_ids: validTopicIds,
         archived: Boolean(currentCourse.course_templates?.archived_at),
-        ...(isAdmin.value ? { p_admin_override: true } : {}),
       }
+      if (isAdmin.value) payload.p_admin_override = true
       await saveWithEditor('save_course_template', currentCourse.template_id, payload, active.signal)
       if (active.signal.aborted) return
       templateBaseline.value = snapshotTemplate()
@@ -709,7 +692,7 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
     notice.value = ''
     try {
       const sessionRows = formatSlotsPayload(slots.value)
-      const payload = {
+      const payload: Record<string, JsonValue> = {
         template_id: currentCourse.template_id,
         organisation_id: companyId.value ? uuid.parse(companyId.value) : null,
         delivery_type: deliveryType.value,
@@ -719,8 +702,8 @@ export function useCourseAdminForm({ course, open, onSaved }: UseCourseAdminForm
         published: currentCourse.published,
         archived: archived.value,
         sessions: sessionRows,
-        ...(isAdmin.value ? { p_admin_override: true } : {}),
       }
+      if (isAdmin.value) payload.p_admin_override = true
       await saveWithEditor('save_course_run', currentCourse.id, payload, active.signal)
       if (active.signal.aborted) return
       runBaseline.value = snapshotRun()

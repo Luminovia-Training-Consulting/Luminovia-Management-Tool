@@ -10,6 +10,7 @@ import {
 } from '../app/lib/company-directory'
 import { dispatch, updateDispatch } from '../app/lib/company-dispatch'
 import { changeRoster, readRoster, restrictions, setRestriction } from '../app/lib/company-roster'
+import type { ScopedRpc } from '../app/lib/scoped-rpc'
 
 const companyId = 'c1000000-0000-4000-8000-000000000001'
 const lecturerId = 'c2000000-0000-4000-8000-000000000001'
@@ -288,9 +289,9 @@ describe('company participant management, invitations, and lecturer decisions', 
           return null
       }
     })
-    const inv = await inviteMod.readMyParticipantInvitations(scoped)
+    const inv = await inviteMod.readMyParticipantInvitations(scoped as unknown as ScopedRpc)
     expect(inv).toHaveLength(1)
-    await inviteMod.acceptParticipantInvitation(scoped, inv[0]!, reqId)
+    await inviteMod.acceptParticipantInvitation(scoped as unknown as ScopedRpc, inv[0]!, reqId)
     expect(scoped).toHaveBeenLastCalledWith('accept_company_participant_invitation', {
       p_organisation_id: companyId,
       p_request_id: reqId,

@@ -1,10 +1,10 @@
 //! Unified operational, CI, maintenance, updater, Academy operator, and release-check library.
 
 #[cfg(target_os = "linux")]
-pub mod academy_exchange;
-pub mod academy_export;
+pub use luminovia_academy_export::academy_exchange;
+pub use luminovia_academy_export::academy_export;
 pub mod academy_operator;
-pub mod academy_public;
+pub use luminovia_academy_export::academy_public;
 pub mod academy_registry;
 pub(crate) mod academy_runtime;
 pub mod ci;
@@ -16,7 +16,7 @@ pub mod release_check;
 pub mod ts_bindings;
 pub mod updater;
 #[cfg(unix)]
-pub mod xapi;
+pub use luminovia_academy_export::xapi;
 
 mod academy_bin;
 mod maintenance_bin;

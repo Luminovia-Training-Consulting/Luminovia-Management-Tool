@@ -1,4 +1,5 @@
 import { useRuntimeConfig } from '#app'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
@@ -13,6 +14,8 @@ import { deCollator } from '~/lib/format-cache'
 import { sessionRequest } from '~/lib/order-request'
 import { fetchPortalQuery, invalidateDomainQueries } from '~/lib/query-client'
 import { portableExport, saveJson } from '~/lib/exchange-export'
+import { scopedRpc } from '~/lib/scoped-rpc'
+import type { JsonValue } from '../../../shared/generated/rust'
 import {
   deleteFilterPreset,
   loadFilterPresets,
@@ -592,10 +595,19 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     success.value = operationError.value = ''
     let updated = 0
     let failed = 0
+    const editorClient = new Proxy(ctx.client, {
+      get(target, prop) {
+        if (prop === 'rpc') {
+          return (fn: string, args?: Record<string, unknown>) =>
+            target.rpc(fn, args).setHeader('X-Luminovia-Editor', 'course-v1')
+        }
+        return Reflect.get(target, prop, target)
+      },
+    }) as SupabaseClient
     try {
       for (const row of targets) {
         if (ctx.signal.aborted) break
-        const payload = {
+        const payload: Record<string, JsonValue> = {
           title: templateName(row),
           description: row.description ?? '',
           syllabus: row.syllabus ?? '',
@@ -603,16 +615,20 @@ export function useTemplateDirectory(initialSearch?: () => string) {
           exam_required: row.exam_required,
           topic_ids: row.course_template_topics.map((t) => t.topic_id),
           archived,
-          ...(row.owner_organisation_id ? { owner_organisation_id: row.owner_organisation_id } : {}),
-          ...(isAdmin.value ? { p_admin_override: true } : {}),
         }
+        if (row.owner_organisation_id) payload.owner_organisation_id = row.owner_organisation_id
+        if (isAdmin.value) payload.p_admin_override = true
         try {
-          const request = ctx.client
-            .rpc('save_course_template', { p_id: row.id, p_payload: payload })
-            .setHeader('Authorization', 'Bearer ' + ctx.session.access_token)
-            .setHeader('X-Luminovia-Editor', 'course-v1')
-          const { error } = await request.abortSignal(ctx.signal)
-          if (error) throw error
+          await scopedRpc(
+            {
+              client: editorClient,
+              session: ctx.session,
+              signal: ctx.signal,
+              permissions: permissions.value,
+            },
+            'save_course_template',
+            { p_id: row.id, p_payload: payload },
+          )
           updated++
         } catch {
           failed++

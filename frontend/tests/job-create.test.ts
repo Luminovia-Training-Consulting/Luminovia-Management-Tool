@@ -168,6 +168,7 @@ describe('job creation payload builders', () => {
       nowMs,
     )
     expect(internalReq.rpc).toBe('create_course_run_job')
+    if (internalReq.rpc !== 'create_course_run_job') return
     expect(internalReq.args.p_platform_percent).toBeNull()
     expect(internalReq.args.p_payload).toMatchObject({
       source_revision: 'abc123revision',

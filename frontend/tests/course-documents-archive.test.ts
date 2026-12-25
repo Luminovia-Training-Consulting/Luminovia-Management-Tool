@@ -99,7 +99,7 @@ describe('archive uploads and course/wiki document downloads', () => {
     const sha256 = await coursePackageDigest(payload.buffer)
 
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    const fetchMock = vi.fn(async () => new Response(payload, { status: 200 }))
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(payload, { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
     await downloadCourseDocument({

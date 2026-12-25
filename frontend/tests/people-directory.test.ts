@@ -47,10 +47,12 @@ function fixture() {
     setHeader: vi.fn(),
     abortSignal: async () => ({ data: [person], error: null }),
   }))
-  const invoke = vi.fn(async (): Promise<{ data: unknown; error: unknown }> => ({
-    data: { items: [target] },
-    error: null,
-  }))
+  const invoke = vi.fn<(path: string, options?: unknown) => Promise<{ data: unknown; error: unknown }>>(
+    async () => ({
+      data: { items: [target] },
+      error: null,
+    }),
+  )
   const resetPasswordForEmail = vi.fn(async () => ({ error: null }))
   const getSession = vi.fn(async () => ({ data: { session }, error: null }))
   const client = {

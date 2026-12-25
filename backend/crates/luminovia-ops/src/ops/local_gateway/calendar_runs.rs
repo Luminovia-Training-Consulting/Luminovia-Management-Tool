@@ -1,6 +1,6 @@
 //! HTTP/PostgREST enrichment bridge for `/rest/v1/rpc/calendar_course_runs`.
 //!
-//! Mirrors `backend/src/bin/reader/planner/scope.rs` (`time_zone` and confirmed
+//! Mirrors `backend/crates/luminovia-reader/src/planner/scope.rs` (`time_zone` and confirmed
 //! `lecturers`) using only the caller's JWT against PostgREST — zero SQLx.
 
 use super::{GatewayState, error_response, json_response, proxy, secure_headers};

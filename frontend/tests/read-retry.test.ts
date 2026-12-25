@@ -250,7 +250,13 @@ describe('read-retry', () => {
       auth: { getSession: vi.fn(async () => ({ data: { session: original }, error: null })) },
     } as unknown as SupabaseClient
     await expect(
-      sessionReadRequest(readClient, original, 'session_directory', {}, new AbortController().signal),
+      sessionReadRequest(
+        readClient,
+        original,
+        'session_directory',
+        { p_lookup: 'roles', user: original.user.id },
+        new AbortController().signal,
+      ),
     ).resolves.toEqual([1, 2])
     expect(readRpc).toHaveBeenCalledTimes(2)
   })

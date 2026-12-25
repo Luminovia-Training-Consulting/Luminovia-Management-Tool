@@ -2,6 +2,7 @@ import { onUnmounted, ref, watch, type ComputedRef } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { readProfile, type Profile } from '~/lib/profile'
+import { scopedRpc } from '~/lib/scoped-rpc'
 import { validZone } from '../../../shared/courses/dates'
 
 export function useAgendaProfileZone(
@@ -73,11 +74,12 @@ export function useAgendaProfileZone(
     const ctrl = new AbortController()
     zoneSaveController = ctrl
     try {
-      const { error } = await client
-        .rpc('save_account_profile', { p_payload: { time_zone: nextZone } })
-        .setHeader('Authorization', 'Bearer ' + currentSession.access_token)
-        .abortSignal(ctrl.signal)
-      if (!ctrl.signal.aborted && !error && actorId.value === uid) {
+      await scopedRpc(
+        { client, session: currentSession, signal: ctrl.signal, permissions: [] },
+        'save_account_profile',
+        { p_payload: { time_zone: nextZone } },
+      )
+      if (!ctrl.signal.aborted && actorId.value === uid) {
         lastProfileZone = nextZone
       }
     } catch {

@@ -1,10 +1,10 @@
 import { useRuntimeConfig } from '#app'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
-import { abortSignalAny, abortSignalTimeout } from '~/lib/abort-signal'
 import { applyArchive, archiveRows } from '~/lib/course-archive'
 import {
   courseFacetOptions,
@@ -48,14 +48,8 @@ import {
   saveFilterPreset,
   type FilterPreset,
 } from '~/lib/saved-presets'
-import {
-  BUSY_RETRY_DELAYS_MS,
-  RPC_TIMEOUT_MS,
-  isAuthTokenError,
-  resolveCurrentSession,
-  shouldRetryBusyRpc,
-  sleepAbortable,
-} from '~/lib/scoped-rpc'
+import { scopedRpc } from '~/lib/scoped-rpc'
+import type { JsonValue } from '../../../shared/generated/rust'
 
 export type ServerFacets = {
   lecturers: { id: string; display_name: string }[]
@@ -737,41 +731,33 @@ export function useCourseDirectoryPanel({ props, onRefresh }: UseCourseDirectory
       }
     }
   }
-  async function saveCourseRunWithEditor(id: string, payload: Record<string, unknown>, signal: AbortSignal) {
-    if (!portal || !session.value) throw new Error('session_changed')
-    signal.throwIfAborted()
-    let activeSession = (await resolveCurrentSession(portal, session.value)).session
-    signal.throwIfAborted()
-    let tokenRetried = false
-    let busyAttempt = 0
-    const args = { p_id: id, p_payload: payload }
-    for (;;) {
-      const { error, status: rpcStatus } = await portal
-        .rpc('save_course_run', args)
-        .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
-        .setHeader('X-Luminovia-Editor', 'course-v1')
-        .abortSignal(abortSignalAny([signal, abortSignalTimeout(RPC_TIMEOUT_MS)]))
-      signal.throwIfAborted()
-      if (!error) {
-        await resolveCurrentSession(portal, activeSession)
-        signal.throwIfAborted()
-        return
-      }
-      if (!tokenRetried && isAuthTokenError(error, rpcStatus)) {
-        const resolved = await resolveCurrentSession(portal, activeSession)
-        signal.throwIfAborted()
-        if (resolved.rotated) {
-          activeSession = resolved.session
-          tokenRetried = true
-          continue
+  function withCourseEditorHeader(client: SupabaseClient): SupabaseClient {
+    return new Proxy(client, {
+      get(target, prop) {
+        if (prop === 'rpc') {
+          return (fn: string, args?: Record<string, unknown>) =>
+            target.rpc(fn, args).setHeader('X-Luminovia-Editor', 'course-v1')
         }
-      }
-      const delay = BUSY_RETRY_DELAYS_MS[busyAttempt++]
-      if (delay === undefined || !shouldRetryBusyRpc(error, rpcStatus, args)) throw error
-      await sleepAbortable(delay, signal)
-      activeSession = (await resolveCurrentSession(portal, activeSession)).session
-      signal.throwIfAborted()
-    }
+        return Reflect.get(target, prop, target)
+      },
+    })
+  }
+  async function saveCourseRunWithEditor(
+    id: string,
+    payload: Record<string, JsonValue>,
+    signal: AbortSignal,
+  ) {
+    if (!portal || !session.value) throw new Error('session_changed')
+    await scopedRpc(
+      {
+        client: withCourseEditorHeader(portal),
+        session: session.value,
+        signal,
+        permissions: permissions.value,
+      },
+      'save_course_run',
+      { p_id: id, p_payload: payload },
+    )
   }
   async function publishCourseRuns(targets: readonly CourseSummary[], publish: boolean) {
     if (!portal || !session.value || bulkBusy.value || !targets.length) return
@@ -792,7 +778,7 @@ export function useCourseDirectoryPanel({ props, onRefresh }: UseCourseDirectory
           continue
         }
         try {
-          const payload = {
+          const payload: Record<string, JsonValue> = {
             template_id: row.template_id,
             organisation_id: row.organisation_id ?? null,
             delivery_type: row.delivery_type ?? 'online',
@@ -802,8 +788,8 @@ export function useCourseDirectoryPanel({ props, onRefresh }: UseCourseDirectory
             published: publish,
             archived: Boolean(row.archived_at),
             sessions: row.course_sessions.map((s) => ({ starts_at: s.starts_at, ends_at: s.ends_at })),
-            ...(isAdmin.value ? { p_admin_override: true } : {}),
           }
+          if (isAdmin.value) payload.p_admin_override = true
           await saveCourseRunWithEditor(row.id, payload, controller.signal)
           updated++
           updatedIds.push(row.id)

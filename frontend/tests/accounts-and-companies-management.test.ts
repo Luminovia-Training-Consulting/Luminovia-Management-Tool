@@ -177,6 +177,9 @@ const blockedPerson: Person = {
   country: 'DE',
   luminovia_user_id: 'LUM-001',
   account: {
+    id: '20000000-0000-4000-8000-000000000001',
+    luminovia_user_id: 'LUM-001',
+    display_name: 'Anna Dozentin',
     active: false,
     roles: ['lecturer'],
     can_assign_roles: true,

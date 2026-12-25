@@ -21,7 +21,7 @@ check-types:
 
 check-frontend:
 	npm --prefix frontend run check
-	npm --prefix frontend run typecheck
+	npm run typecheck
 	npm run lint
 	npm run format:check
 	npm test

@@ -14,7 +14,7 @@ import UTabs from '@nuxt/ui/components/Tabs.vue'
 import { de } from '@nuxt/ui/locale'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick, ref } from 'vue'
+import { defineComponent, h, nextTick, ref, type DefineComponent } from 'vue'
 import ExportButton from '../app/components/atoms/ExportButton.vue'
 import FieldLabel from '../app/components/atoms/FieldLabel.vue'
 import MetricLink from '../app/components/atoms/MetricLink.vue'
@@ -246,7 +246,9 @@ describe('ui primitives (@nuxt/ui v4 foundation)', () => {
     expect(singleInput.attributes('aria-label')).toBe('Datei wählen')
     expect(singleInput.attributes('accept')).toBe('.pdf,.json')
     expect(singleInput.attributes('multiple')).toBeUndefined()
-    const singleUpload = single.getComponent(UFileUpload)
+    const singleUpload = single.getComponent(
+      UFileUpload as unknown as DefineComponent<{ modelValue?: File | File[] | null }>,
+    )
     singleUpload.vm.$emit('update:modelValue', fileA)
     await nextTick()
     await nextTick()
@@ -260,7 +262,9 @@ describe('ui primitives (@nuxt/ui v4 foundation)', () => {
     const multiInput = multi.get('input[type="file"]')
     expect(multiInput.attributes('multiple')).toBeDefined()
     expect(multiInput.attributes('disabled')).toBeDefined()
-    const multiUpload = multi.getComponent(UFileUpload)
+    const multiUpload = multi.getComponent(
+      UFileUpload as unknown as DefineComponent<{ modelValue?: File | File[] | null }>,
+    )
     multiUpload.vm.$emit('update:modelValue', [fileA, fileB])
     await nextTick()
     await nextTick()
@@ -313,7 +317,9 @@ describe('ui primitives (@nuxt/ui v4 foundation)', () => {
     metric.unmount()
 
     const search = mount(SearchField, { props: { label: 'Kurse suchen', modelValue: '' } })
-    expect(search.getComponent(UInput).props('icon')).toBe('i-lucide-search')
+    expect(search.getComponent(UInput as unknown as DefineComponent<{ icon?: string }>).props('icon')).toBe(
+      'i-lucide-search',
+    )
     expect(search.get('input').attributes('type')).toBe('search')
     expect(search.get('input').attributes('aria-label')).toBe('Kurse suchen')
     await search.get('input').setValue('TypeScript')

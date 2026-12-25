@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { mergeResults, searchPortal, validSearch } from '../app/lib/portal-search'
+import { asScopedRpc } from '../app/lib/order-request'
 import { accessDenied } from '../app/lib/scoped-rpc'
 const id = '7c680159-342a-4326-95d2-8f7658b7529e'
 const term = { term: ' Test ', category: '' }
@@ -32,7 +33,7 @@ describe('Global discovery', () => {
   })
   it('links only to portal pages and preserves pagination for enabled categories', async () => {
     const page = await searchPortal(
-      async () => ({
+      asScopedRpc(async () => ({
         ...payload,
         items: [
           { ...row, kind: 'chats', url: '/chats?room=' + id },
@@ -41,7 +42,7 @@ describe('Global discovery', () => {
         ],
         has_more: true,
         next_cursor: cursor,
-      }),
+      })),
       term,
     )
     expect(page.items.map((v) => v.url)).toEqual([
@@ -52,10 +53,17 @@ describe('Global discovery', () => {
     expect(page.cursor).toEqual(cursor)
     for (const url of ['//example.invalid', '/\\outside', 'https://outside.invalid'])
       await expect(
-        searchPortal(async () => ({ ...payload, items: [{ ...row, url }] }), term),
+        searchPortal(
+          asScopedRpc(async () => ({ ...payload, items: [{ ...row, url }] })),
+          term,
+        ),
       ).rejects.toThrow()
     await expect(
-      searchPortal(async () => ({ ...payload, has_more: true, next_cursor: cursor }), term, cursor),
+      searchPortal(
+        asScopedRpc(async () => ({ ...payload, has_more: true, next_cursor: cursor })),
+        term,
+        cursor,
+      ),
     ).rejects.toThrow('invalid_cursor')
   })
   it('suggests a narrower query only on a server chat scan limit', async () => {

@@ -25,7 +25,7 @@ const run = {
   archived_at: null,
   published: false,
   time_zone: 'Europe/Berlin',
-  delivery_type: 'onsite',
+  delivery_type: 'onsite' as const,
   venue: 'Hauptstraße',
   teaching_language: 'de',
   organisations: { name: 'Köln GmbH' },

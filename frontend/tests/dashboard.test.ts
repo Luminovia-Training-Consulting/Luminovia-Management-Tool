@@ -15,6 +15,7 @@ import {
   upcomingOverviewCourses,
 } from '../app/lib/dashboard'
 import type { CourseSummary } from '../app/lib/course-library'
+import type { ScopedRpc } from '../app/lib/scoped-rpc'
 afterEach(() => {
   clearPortalQueries()
 })
@@ -79,7 +80,10 @@ describe('dashboard projections', () => {
       { ...dates, accepted_fee: null },
       { ...dates, id: other, accepted_fee: undefined },
     ]
-    const result = await readDashboard(async () => ({ ...data, next_assignments: rows }), teaching)
+    const result = await readDashboard(
+      (async () => ({ ...data, next_assignments: rows })) as unknown as ScopedRpc,
+      teaching,
+    )
     const ids = missingFees(result)
     expect(ids).toEqual([job])
     const read = vi.fn().mockResolvedValue([{ job_id: job, currency: 'EUR', total_amount: 0 }])
@@ -91,9 +95,17 @@ describe('dashboard projections', () => {
     expect(read).toHaveBeenCalledTimes(2)
   })
   it('rejects unexpected receipt shapes and preparation codes', async () => {
-    await expect(readDashboard(async () => ({ ...data, open_count: -1 }), teaching)).rejects.toThrow()
     await expect(
-      readNextStep(async () => ({ id: actor, step: { code: 'unknown', responsible: 'lecturer' } }), job),
+      readDashboard((async () => ({ ...data, open_count: -1 })) as unknown as ScopedRpc, teaching),
+    ).rejects.toThrow()
+    await expect(
+      readNextStep(
+        (async () => ({
+          id: actor,
+          step: { code: 'unknown', responsible: 'lecturer' },
+        })) as unknown as ScopedRpc,
+        job,
+      ),
     ).rejects.toThrow()
   })
   it('commits only acknowledged versions and updates all sessions for that claim', async () => {
@@ -129,7 +141,13 @@ describe('dashboard projections', () => {
       'denied',
     )
     await expect(
-      changePreparation(async () => prep, day, day.sessions[0]!, 'contact_ready', true),
+      changePreparation(
+        (async () => prep) as unknown as ScopedRpc,
+        day,
+        day.sessions[0]!,
+        'contact_ready',
+        true,
+      ),
     ).rejects.toThrow('stale_preparation')
   })
   it('caches actor-scoped dashboard reads via SWR without leaking across actors', async () => {

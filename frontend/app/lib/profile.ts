@@ -4,7 +4,7 @@ import { uuid as identity } from '../../shared/wire/zod-primitives'
 import { deCollator, getDateTimeFormatter } from './format-cache'
 import { assertCurrent } from './portal-setup'
 import { fetchPortalQuery } from './query-client'
-import { withReadRetry } from './read-retry'
+import { executeScopedRpc, scopedRpc } from './scoped-rpc'
 
 const profile = z.object({
   id: identity,
@@ -46,25 +46,16 @@ function checkedProfile(data: unknown, actor: string) {
   if (record.id !== actor) throw new Error('profile_actor')
   return record
 }
-async function directory(
+function directory(
   client: SupabaseClient,
   session: Session,
   args: Record<string, unknown>,
   signal: AbortSignal,
 ) {
-  return withReadRetry(
-    async () => {
-      signal.throwIfAborted()
-      const { data, error } = await client
-        .rpc('session_directory', args)
-        .setHeader('Authorization', 'Bearer ' + session.access_token)
-        .abortSignal(signal)
-      signal.throwIfAborted()
-      if (error) throw error
-      return data
-    },
-    { signal },
-  )
+  // Keep optional undefined cursor fields untouched on the wire instead of forcing null.
+  return executeScopedRpc({ client, session, signal, permissions: [] }, 'session_directory', args, {
+    retry: 'read',
+  })
 }
 export async function readProfile(client: SupabaseClient, session: Session, signal: AbortSignal) {
   return checkedProfile(
@@ -103,13 +94,16 @@ export async function updateProfile(
   if (changed.some((key) => fresh[key] !== original[key])) throw new Error('profile_conflict')
   await assertCurrent(client, session)
   signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc('save_account_profile', { p_payload: patch })
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
-  const saved = checkedProfile(data?.profile, session.user.id)
+  const payload = Object.fromEntries(
+    Object.entries(patch).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  )
+  const data = await scopedRpc({ client, session, signal, permissions: [] }, 'save_account_profile', {
+    p_payload: payload,
+  })
+  const saved = checkedProfile(
+    typeof data === 'object' && data !== null && 'profile' in data ? data.profile : undefined,
+    session.user.id,
+  )
   if (changed.some((key) => saved[key] !== patch[key])) throw new Error('profile_unconfirmed')
   await assertCurrent(client, session)
   return saved
@@ -126,12 +120,9 @@ export async function updateProfileDisplayName(
   if (!trimmed || trimmed.length > 120 || trimmed.includes('\0')) throw new Error('profile_invalid')
   await assertCurrent(client, session)
   signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc('save_profile_display_name', { p_display_name: trimmed })
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
+  const data = await scopedRpc({ client, session, signal, permissions: [] }, 'save_profile_display_name', {
+    p_display_name: trimmed,
+  })
   const saved = z.string().parse(data)
   if (saved !== trimmed) throw new Error('profile_unconfirmed')
   await assertCurrent(client, session)
@@ -266,11 +257,10 @@ export async function selectExpertise(
 ) {
   await assertCurrent(client, session)
   signal.throwIfAborted()
-  const { error } = await client
-    .rpc('save_own_expertise', { p_topic_id: identity.parse(topicId), p_selected: selected })
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  if (error) throw error
+  await scopedRpc({ client, session, signal, permissions: [] }, 'save_own_expertise', {
+    p_topic_id: identity.parse(topicId),
+    p_selected: selected,
+  })
   await assertCurrent(client, session)
   signal.throwIfAborted()
 }
@@ -309,18 +299,14 @@ export async function readProfileFiles(
   for (;;) {
     signal.throwIfAborted()
     const last = rows.at(-1)
-    const { data, error } = await client
-      .rpc('document_index', {
-        p_lookup: 'page',
-        owner,
-        kind,
-        before_at: last?.created_at,
-        before_id: last?.id,
-      })
-      .setHeader('Authorization', 'Bearer ' + session.access_token)
-      .abortSignal(signal)
-    signal.throwIfAborted()
-    if (error) throw error
+    // Preserve the exact page wire payload without injecting job: null or null cursors.
+    const data = await executeScopedRpc({ client, session, signal, permissions: [] }, 'document_index', {
+      p_lookup: 'page',
+      owner,
+      kind,
+      before_at: last?.created_at,
+      before_id: last?.id,
+    })
     const page = z.array(file).max(250).parse(data)
     for (const row of page) {
       const previous = rows.at(-1)
@@ -372,12 +358,7 @@ export async function readOwnProfileDetails(
   signal: AbortSignal,
 ): Promise<ProfileDetails> {
   signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc('own_profile_details', {})
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
+  const data = await scopedRpc({ client, session, signal, permissions: [] }, 'own_profile_details', {})
   return profileDetails.parse(data)
 }
 
@@ -399,11 +380,8 @@ export async function saveOwnProfileDetails(
   }
   await assertCurrent(client, session)
   signal.throwIfAborted()
-  const { error } = await client
-    .rpc('save_profile_details', { p_payload: payload })
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
+  await scopedRpc({ client, session, signal, permissions: [] }, 'save_profile_details', {
+    p_payload: payload,
+  })
   await assertCurrent(client, session)
 }

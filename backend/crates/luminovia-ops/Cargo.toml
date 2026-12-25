@@ -26,6 +26,7 @@ httpdate.workspace = true
 hyper = { workspace = true, features = ["server"] }
 hyper-util = { workspace = true, features = ["service"] }
 jiff.workspace = true
+luminovia-academy-export.workspace = true
 luminovia-auth.workspace = true
 luminovia-db.workspace = true
 luminovia-domain = { workspace = true, features = ["http"] }

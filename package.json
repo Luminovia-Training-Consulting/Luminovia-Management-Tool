@@ -13,7 +13,7 @@
     "build": "npm --prefix frontend run build:prod",
     "build:quality": "npm --prefix frontend run build:quality",
     "preview": "npm --prefix frontend run preview",
-    "typecheck": "npm --prefix frontend run typecheck",
+    "typecheck": "npm --prefix frontend run typecheck && npm --prefix frontend run typecheck:tests",
     "lint": "oxlint . --max-warnings 0",
     "test": "npm --prefix frontend test",
     "test:coverage": "npm --prefix frontend run test:coverage",

@@ -1501,6 +1501,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
+name = "luminovia-academy-export"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "getrandom 0.4.4",
+ "jiff",
+ "libc",
+ "luminovia-auth",
+ "luminovia-db",
+ "luminovia-domain",
+ "reqwest",
+ "rustix",
+ "sea-query",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
 name = "luminovia-api"
 version = "0.1.0"
 dependencies = [
@@ -1594,6 +1617,8 @@ dependencies = [
  "luminovia-domain",
  "luminovia-ops",
  "luminovia-pdf",
+ "luminovia-reader",
+ "luminovia-test-support",
  "luminovia-workers",
  "multer",
  "p256",
@@ -1643,6 +1668,7 @@ dependencies = [
  "jiff",
  "libc",
  "luminovia-domain",
+ "luminovia-notices",
  "luminovia-pdf",
  "md-5",
  "moka",
@@ -1709,6 +1735,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "luminovia-notices"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "jiff",
+ "luminovia-domain",
+ "serde_json",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "luminovia-ops"
 version = "0.1.0"
 dependencies = [
@@ -1729,6 +1767,7 @@ dependencies = [
  "hyper-util",
  "jiff",
  "libc",
+ "luminovia-academy-export",
  "luminovia-auth",
  "luminovia-db",
  "luminovia-domain",
@@ -1774,6 +1813,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "luminovia-reader"
+version = "0.1.0"
+dependencies = [
+ "luminovia-db",
+ "luminovia-domain",
+ "sea-query",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
 name = "luminovia-storage-export"
 version = "0.1.0"
 dependencies = [
@@ -1781,6 +1834,19 @@ dependencies = [
  "hyper",
  "hyper-util",
  "luminovia-domain",
+ "tokio",
+]
+
+[[package]]
+name = "luminovia-test-support"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "luminovia-domain",
+ "reqwest",
+ "serde_json",
+ "sha2",
+ "sqlx",
  "tokio",
 ]
 

@@ -30,7 +30,7 @@ import { formatDateTimeDe } from '~/lib/format-cache'
 import { abortSignalAny } from '~/lib/abort-signal'
 import { invalidateDomainQueries } from '~/lib/query-client'
 import { safeRandomUuid } from '~/lib/random-uuid'
-import type { RequestContext } from '~/lib/scoped-rpc'
+import { scopedRpc, type RequestContext } from '~/lib/scoped-rpc'
 
 type UploadMode = 'course' | 'personal' | 'job'
 type QueueStatus = 'ready' | 'uploading' | 'done' | 'error'
@@ -152,11 +152,8 @@ watch(
     cleanup(() => request.abort())
     void (async () => {
       try {
-        const { data, error: rpcError } = await ctx.client
-          .rpc('course_library', courseRequest(ctx.session.user.id))
-          .abortSignal(signal)
+        const data = await scopedRpc({ ...ctx, signal }, 'course_library', courseRequest(ctx.session.user.id))
         if (signal.aborted) return
-        if (rpcError) throw rpcError
         courses.value = coursePage(data)
       } catch {
         if (!signal.aborted) courseError.value = 'Kurse konnten nicht geladen werden.'

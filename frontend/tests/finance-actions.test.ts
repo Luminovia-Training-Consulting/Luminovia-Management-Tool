@@ -130,7 +130,7 @@ describe('Auftragsboard', () => {
     { job_board: [card, card] },
   ])('never submits unavailable transitions %o', async (patch) => {
     const { ctx, rpc } = fixture(patch)
-    const caller = 'permissions' in patch ? { ...ctx, permissions: patch.permissions } : ctx
+    const caller = patch.permissions !== undefined ? { ...ctx, permissions: patch.permissions } : ctx
     await expect(transition(caller, moveRequest(card, 'published'))).rejects.toThrow()
     expect(rpc.mock.calls.map(([name]) => name)).not.toContain('manage_job_offer')
   })

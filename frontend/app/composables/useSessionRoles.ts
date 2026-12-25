@@ -19,7 +19,6 @@ const roleListSchema = z.array(z.string())
 const ROLES_CACHE_TTL_MS = REFERENCE_QUERY_STALE_MS
 
 type RoleFailure = 'denied' | 'unavailable'
-type CachedRoles = { roles: readonly string[]; fetchedAt: number }
 type InflightLookup = { controller: AbortController; promise: Promise<readonly string[]> }
 
 function createSessionRolesState() {
@@ -31,7 +30,6 @@ function createSessionRolesState() {
   const retryCount = ref(0)
   const sources = shallowRef<readonly (() => boolean)[]>([])
   const shouldFetch = computed(() => sources.value.some((fn) => fn()))
-  const cache = new Map<string, CachedRoles>()
   const inflight = new Map<string, InflightLookup>()
   let activeUser = ''
 
@@ -44,7 +42,6 @@ function createSessionRolesState() {
 
   function resetAll() {
     activeUser = ''
-    cache.clear()
     clearInflight()
     roles.value = []
     loaded.value = false
@@ -62,7 +59,6 @@ function createSessionRolesState() {
 
   function retry() {
     if (activeUser) {
-      cache.delete(activeUser)
       removePortalQuery(portalBootstrapKey(activeUser, 'session_directory', 'roles'))
     }
     clearInflight()
@@ -71,22 +67,12 @@ function createSessionRolesState() {
   }
 
   function readCachedRoles(userId: string): readonly string[] | undefined {
-    const local = cache.get(userId)
-    if (local && Date.now() - local.fetchedAt < ROLES_CACHE_TTL_MS) {
-      return local.roles
-    }
-    if (local) cache.delete(userId)
-    const seeded = peekPortalQuery<readonly string[]>(
-      portalBootstrapKey(userId, 'session_directory', 'roles'),
-      ROLES_CACHE_TTL_MS,
-    )
-    if (seeded) {
-      const parsed = roleListSchema.safeParse(seeded)
-      if (parsed.success) {
-        cache.set(userId, { roles: parsed.data, fetchedAt: Date.now() })
-        return parsed.data
-      }
-    }
+    const queryKey = portalBootstrapKey(userId, 'session_directory', 'roles')
+    const seeded = peekPortalQuery<readonly string[]>(queryKey, ROLES_CACHE_TTL_MS)
+    if (seeded === undefined) return undefined
+    const parsed = roleListSchema.safeParse(seeded)
+    if (parsed.success) return parsed.data
+    removePortalQuery(queryKey)
     return undefined
   }
 
@@ -110,8 +96,7 @@ function createSessionRolesState() {
       },
       { signal },
     )
-    if (activeUser === userId) {
-      cache.set(userId, { roles: parsed, fetchedAt: Date.now() })
+    if (activeUser === userId && !signal.aborted) {
       setPortalQueryData(portalBootstrapKey(userId, 'session_directory', 'roles'), parsed)
     }
     return parsed
@@ -125,7 +110,7 @@ function createSessionRolesState() {
         return
       }
       if (activeUser && activeUser !== userId) {
-        cache.clear()
+        removePortalQuery(portalBootstrapKey(activeUser, 'session_directory', 'roles'))
         clearInflight()
       }
       activeUser = userId

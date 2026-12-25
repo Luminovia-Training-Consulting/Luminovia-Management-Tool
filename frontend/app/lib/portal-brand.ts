@@ -1,58 +1,16 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
-import { academyBrandingSettings } from '../../shared/branding/academy-branding-schema'
-import { academyPublicLogo, academyLogoMaxBytes } from '../../shared/branding/academy-logo-schema'
-import { assertCurrent } from './portal-setup'
-import { documentEndpoint } from './document-download'
-import { requireAdminRoute, type AdminContext } from './admin'
-import { validateAvatar } from '../../shared/branding/canonical-png'
-import { withReadRetry } from './read-retry'
-import { scopedRpc } from './scoped-rpc'
-import { abortSignalAny, abortSignalTimeout } from './abort-signal'
+import { academyLogoMaxBytes } from '../../shared/branding/academy-logo-schema'
+import type { AdminContext } from './admin'
+import {
+  brandingSchema,
+  checkedBrand,
+  readPublicBrand,
+  type PublicBrand,
+  type PublicLogo,
+} from './portal-brand-public'
 
-export const brandingSchema = academyBrandingSettings.refine(
-  (value) =>
-    (value.name === null) === (value.short_name === null) &&
-    (value.name === null) === (value.theme_color === null),
-)
-export type PublicBrand = z.infer<typeof brandingSchema>
-export type PublicLogo = z.infer<typeof academyPublicLogo>
-export function checkedBrand(branding: unknown, logo: unknown, installation?: string) {
-  const appearance = brandingSchema.nullable().parse(branding)
-  const asset = academyPublicLogo.nullable().parse(logo)
-  const expected = installation ?? appearance?.installation_id ?? asset?.installation_id
-  if (
-    (appearance && appearance.installation_id !== expected) ||
-    (asset && asset.installation_id !== expected)
-  )
-    throw new Error('installation_changed')
-  if (
-    asset?.png_base64 &&
-    (!asset.png_base64.startsWith('iVBORw0KGgo') || atob(asset.png_base64).length > academyLogoMaxBytes)
-  )
-    throw new Error('logo')
-  return { appearance, asset }
-}
-export async function readPublicBrand(client: SupabaseClient, signal: AbortSignal, installation?: string) {
-  const [branding, logo] = await Promise.all(
-    ['academy_public_branding', 'academy_public_logo'].map((name) =>
-      withReadRetry(
-        async () => {
-          const { data, error, status } = await client.rpc(name, {}, { get: true }).abortSignal(signal)
-          signal.throwIfAborted()
-          if (error) {
-            throw typeof error === 'object' && error !== null && status !== undefined
-              ? Object.assign(error, { status })
-              : error
-          }
-          return data
-        },
-        { signal },
-      ),
-    ),
-  )
-  return checkedBrand(branding, logo, installation)
-}
+export { brandingSchema, checkedBrand, readPublicBrand, type PublicBrand, type PublicLogo }
+
 export async function uploadLogo(
   ctx: AdminContext,
   config: { supabaseUrl: string; supabasePublishableKey: string },
@@ -60,6 +18,19 @@ export async function uploadLogo(
   installation: string | undefined,
   file: File,
 ) {
+  const [
+    { requireAdminRoute },
+    { validateAvatar },
+    { documentEndpoint },
+    { assertCurrent },
+    { abortSignalAny, abortSignalTimeout },
+  ] = await Promise.all([
+    import('./admin'),
+    import('../../shared/branding/canonical-png'),
+    import('./document-download'),
+    import('./portal-setup'),
+    import('./abort-signal'),
+  ])
   requireAdminRoute(ctx, '/admin/platform/branding')
   if (file.type !== 'image/png' || file.size < 8 || file.size > academyLogoMaxBytes) throw new Error('logo')
   await validateAvatar(new Uint8Array(await file.arrayBuffer()), academyLogoMaxBytes + 1)
@@ -89,7 +60,13 @@ export async function uploadLogo(
   signal.throwIfAborted()
   return asset
 }
+
 export async function clearLogo(ctx: AdminContext, logo: PublicLogo) {
+  const [{ requireAdminRoute }, { assertCurrent }, { scopedRpc }] = await Promise.all([
+    import('./admin'),
+    import('./portal-setup'),
+    import('./scoped-rpc'),
+  ])
   requireAdminRoute(ctx, '/admin/platform/branding')
   if (!logo.png_base64 || (ctx.academy && ctx.academy.installationId !== logo.installation_id))
     throw new Error('changed')

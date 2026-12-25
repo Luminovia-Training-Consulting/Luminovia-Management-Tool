@@ -293,9 +293,10 @@ fn company_course_webhook_worker_contract_and_v1_hmac_verification_hold() {
     let queue_src =
         fs::read_to_string(root.join("backend/crates/luminovia-db/src/company_webhook_queue.rs"))
             .unwrap();
-    let round_src =
-        fs::read_to_string(root.join("backend/crates/luminovia-db/src/company_webhook_round.rs"))
-            .unwrap();
+    let round_src = fs::read_to_string(
+        root.join("backend/crates/luminovia-notices/src/company_webhook_round.rs"),
+    )
+    .unwrap();
     assert!(bin_src.contains("--check-destination"));
     assert!(bin_src.contains("--watch"));
     assert!(bin_src.contains("--run"));

@@ -143,7 +143,13 @@ describe('finance_busy retry helpers', () => {
       ],
       session,
     )
-    const pending = sessionRequest(client, session, 'session_directory', {}, new AbortController().signal)
+    const pending = sessionRequest(
+      client,
+      session,
+      'session_directory',
+      { p_lookup: 'roles', user: session.user.id },
+      new AbortController().signal,
+    )
     await vi.runAllTimersAsync()
     await expect(pending).resolves.toEqual([{ id: '1' }])
     expect(rpc).toHaveBeenCalledTimes(3)
@@ -153,7 +159,13 @@ describe('finance_busy retry helpers', () => {
       session,
     )
     await expect(
-      sessionRequest(failClient, session, 'session_directory', {}, new AbortController().signal),
+      sessionRequest(
+        failClient,
+        session,
+        'session_directory',
+        { p_lookup: 'roles', user: session.user.id },
+        new AbortController().signal,
+      ),
     ).rejects.toMatchObject({ message: 'request_failed', code: '42501', status: 403 })
     expect(failRpc).toHaveBeenCalledTimes(1)
   })
@@ -185,7 +197,13 @@ describe('finance_busy retry helpers', () => {
     const client = { rpc, auth: { getSession } } as unknown as SupabaseClient
 
     await expect(
-      sessionRequest(client, original, 'session_directory', {}, new AbortController().signal),
+      sessionRequest(
+        client,
+        original,
+        'session_directory',
+        { p_lookup: 'roles', user: original.user.id },
+        new AbortController().signal,
+      ),
     ).resolves.toEqual({ ok: true })
     expect(seenHeaders).toEqual(['Bearer tok-test', 'Bearer tok-fresh'])
     expect(rpc).toHaveBeenCalledTimes(2)
@@ -217,7 +235,13 @@ describe('finance_busy retry helpers', () => {
       scopedRpc(
         { client, session, signal: new AbortController().signal, permissions: [] },
         'manage_enquiry',
-        { p_request_id: '00000000-0000-4000-8000-000000000099' },
+        {
+          p_enquiry_id: '00000000-0000-4000-8000-000000000010',
+          p_action: 'note',
+          p_payload: { note: 'test' },
+          p_expected_version: 1,
+          p_request_id: '00000000-0000-4000-8000-000000000099',
+        },
       ),
     ).rejects.toMatchObject({ code: 'PT503' })
     expect(rpc).toHaveBeenCalledTimes(1)
@@ -233,7 +257,13 @@ describe('finance_busy retry helpers', () => {
     const pending = scopedRpc(
       { client: busyClient, session, signal: new AbortController().signal, permissions: [] },
       'manage_enquiry',
-      { p_request_id: '00000000-0000-4000-8000-000000000099' },
+      {
+        p_enquiry_id: '00000000-0000-4000-8000-000000000010',
+        p_action: 'note',
+        p_payload: { note: 'test' },
+        p_expected_version: 1,
+        p_request_id: '00000000-0000-4000-8000-000000000099',
+      },
     )
     await vi.advanceTimersByTimeAsync(180)
     await expect(pending).resolves.toEqual({ ok: true })

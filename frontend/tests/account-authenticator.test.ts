@@ -67,6 +67,8 @@ describe('AccountAuthenticator', () => {
       client,
       session: initialSession,
       signal: new AbortController().signal,
+      permissions: [],
+      academy: false,
       writable: true,
     }
 

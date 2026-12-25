@@ -45,9 +45,7 @@ function makeInvoice(n: number): FinanceInvoice {
     total_amount: 100 * n,
     paid_amount: 0,
     document_version_id: `f4000000-0000-4000-8000-00000000000${n}`,
-    note: null,
     labels: [],
-    version: 1,
     created_at: '2026-02-10T10:00:00Z',
   }
 }
@@ -192,6 +190,7 @@ describe('Shard W4-C splits, deduplication, and wirings', () => {
             {
               id: 'c1',
               title: 'Kurs',
+              description: '',
               start: '2026-03-05T09:00:00Z',
               end: '2026-03-05T11:00:00Z',
               run: 'r1',
@@ -216,7 +215,14 @@ describe('Shard W4-C splits, deduplication, and wirings', () => {
     expect(shiftIsoDayByMonths('2026-03-29', 1)).toBe('2026-04-29')
     expect(
       matchesAgendaCategory(
-        { id: '1', title: 'T', start: '2026-03-05T09:00:00Z', end: '2026-03-05T10:00:00Z', run: 'r1' },
+        {
+          id: '1',
+          title: 'T',
+          description: '',
+          start: '2026-03-05T09:00:00Z',
+          end: '2026-03-05T10:00:00Z',
+          run: 'r1',
+        },
         'course',
       ),
     ).toBe(true)

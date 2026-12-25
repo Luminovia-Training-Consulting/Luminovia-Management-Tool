@@ -14,7 +14,9 @@ const router = useRouter()
 const { authenticated, ready } = usePortalAuth()
 const path = computed(() => router.currentRoute.value.path.replace(/\/$/, '') || '/')
 const standalonePage = computed(
-  () => publicPaths.includes(path.value) && !(path.value === '/auth/password' && authenticated.value),
+  () =>
+    publicPaths.includes(path.value) &&
+    !((path.value === '/auth/password' || path.value === '/help') && authenticated.value),
 )
 </script>
 <template>

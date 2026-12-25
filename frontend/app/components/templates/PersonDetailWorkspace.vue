@@ -3,18 +3,19 @@ import { useRoute, useRuntimeConfig, navigateTo } from '#app'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
-import PageHeader from '~/components/atoms/PageHeader.vue'
-import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import PersonProfileDocuments from '~/components/molecules/PersonProfileDocuments.vue'
+import PersonDetailHeader from '~/components/organisms/PersonDetailHeader.vue'
+import PersonInternalRating from '~/components/organisms/PersonInternalRating.vue'
 import PeopleEvidence from '~/components/templates/PeopleEvidence.vue'
+import { usePersonProfileDocuments } from '~/composables/people/usePersonProfileDocuments'
+import { usePersonRating } from '~/composables/people/usePersonRating'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
-import { downloadDocument } from '~/lib/document-download'
 import { deletionAccess } from '~/lib/entity-removal'
 import { editProfileAllowed } from '~/lib/managed-account'
-import { sessionRequest } from '~/lib/order-request'
 import { readAccounts, type Person } from '~/lib/people-directory'
 import { evidenceAllowed, type PeopleContext, type PersonDetails } from '~/lib/people-details'
 import { readProfileRoles } from '~/lib/profile'
@@ -27,27 +28,6 @@ const PermanentDeletionDialog = defineAsyncComponent(
 )
 const PeopleManaged = defineAsyncComponent(() => import('~/components/templates/PeopleManaged.vue'))
 
-type ProfileDocumentRef = { id: string; current_version_id: string; name: string }
-
-const receivedRatingSchema = z.object({
-  id: z.string(),
-  stars: z.number().int().min(1).max(5),
-  comment: z.string(),
-})
-const personRatingSchema = z.union([
-  z.null(),
-  z.object({
-    stars: z.number().int().min(1).max(5).nullable(),
-    comment: z.string(),
-    received: z.array(receivedRatingSchema).optional(),
-  }),
-])
-const savedRatingSchema = z.object({
-  stars: z.number().int().min(1).max(5),
-  comment: z.string(),
-})
-type PersonRatingState = z.infer<typeof personRatingSchema>
-
 const route = useRoute()
 const config = useRuntimeConfig().public
 const client = usePortal()
@@ -58,22 +38,12 @@ const person = shallowRef<Person>()
 const accountPerson = shallowRef<Person>()
 const loadedName = ref('')
 const loadedDetails = shallowRef<PersonDetails>()
-const downloading = ref('')
-const downloadError = ref('')
 const canDeleteAccount = ref(false)
 const deleteDialogOpen = ref(false)
 const profileDialogOpen = ref(false)
 const profileBusy = ref(false)
 const evidenceReloadKey = ref(0)
-const ratingOpen = ref(false)
-const ratingLoaded = ref(false)
-const ratingLoading = ref(false)
-const ratingSaving = ref(false)
-const ratingError = ref<'denied' | 'unavailable'>()
-const ratingFeedback = ref<{ tone: 'success' | 'destructive'; text: string }>()
-const ratingData = shallowRef<PersonRatingState>()
-const ratingDraftStars = ref<number>(0)
-const ratingDraftComment = ref('')
+
 const { copiedKey, copy } = useClipboardCopy()
 const copiedId = computed(() => copiedKey.value === 'id')
 const copyIdValue = computed(() => accountPerson.value?.luminovia_user_id ?? user.value ?? '')
@@ -81,7 +51,35 @@ function copyId() {
   if (!copyIdValue.value) return
   void copy(copyIdValue.value, 'id')
 }
+
 const isSelf = computed(() => Boolean(user.value && user.value === session.value?.user.id))
+const {
+  ratingOpen,
+  ratingLoading,
+  ratingSaving,
+  ratingError,
+  ratingFeedback,
+  ratingData,
+  ratingDraftStars,
+  ratingDraftComment,
+  ratingChanged,
+  resetRating,
+  loadPersonRating,
+  onRatingToggle,
+  savePersonRating,
+} = usePersonRating({
+  getContext: () => ctx.value,
+  getUserId: () => user.value,
+  isSelf: () => isSelf.value,
+})
+const { downloading, downloadError, profileCertificates, resetDocuments, downloadProfileFile } =
+  usePersonProfileDocuments({
+    getContext: () => ctx.value,
+    getOwnerId: () => user.value,
+    getDetails: () => loadedDetails.value,
+    getConfig: () => config,
+  })
+
 const PEOPLE_DIRECTORY_PERMISSIONS = [
   'users.manage',
   'courses.manage',
@@ -106,31 +104,6 @@ const canShowRating = computed(
     permissions.value.includes('users.manage') ||
     Boolean(ctx.value?.roles.some((role) => role === 'admin' || role === 'owner' || role === 'management')),
 )
-const ratingChanged = computed(() => {
-  const current = ratingData.value
-  if (!current || ratingDraftStars.value < 1 || ratingDraftStars.value > 5) return false
-  return (
-    current.stars !== ratingDraftStars.value || current.comment.trim() !== ratingDraftComment.value.trim()
-  )
-})
-
-const profileCertificates = computed<ProfileDocumentRef[]>(() => {
-  const value = loadedDetails.value
-  if (!value || !('certificates' in value) || !Array.isArray(value.certificates)) return []
-  const items: unknown[] = value.certificates
-  return items.filter(
-    (item): item is ProfileDocumentRef =>
-      typeof item === 'object' &&
-      item !== null &&
-      'id' in item &&
-      typeof item.id === 'string' &&
-      'current_version_id' in item &&
-      typeof item.current_version_id === 'string' &&
-      'name' in item &&
-      typeof item.name === 'string',
-  )
-})
-
 const canShowAccountEvidence = computed(() =>
   Boolean(ctx.value && accountPerson.value && evidenceAllowed(ctx.value, accountPerson.value)),
 )
@@ -190,21 +163,12 @@ watch(
     accountPerson.value = undefined
     loadedName.value = ''
     loadedDetails.value = undefined
-    downloading.value = ''
-    downloadError.value = ''
+    resetDocuments()
     canDeleteAccount.value = false
     deleteDialogOpen.value = false
     profileDialogOpen.value = false
     profileBusy.value = false
-    ratingOpen.value = false
-    ratingLoaded.value = false
-    ratingLoading.value = false
-    ratingSaving.value = false
-    ratingError.value = undefined
-    ratingFeedback.value = undefined
-    ratingData.value = undefined
-    ratingDraftStars.value = 0
-    ratingDraftComment.value = ''
+    resetRating()
     user.value = z.uuid().safeParse('id' in route.params ? route.params.id : undefined).data
     if (!session.value || !client || !user.value) return
     if (
@@ -275,120 +239,9 @@ watch(
   { immediate: true, flush: 'sync' },
 )
 
-async function loadPersonRating() {
-  const active = ctx.value
-  const targetId = user.value
-  if (!active || !targetId || active.signal.aborted || ratingLoading.value) return
-  ratingLoading.value = true
-  ratingError.value = undefined
-  ratingFeedback.value = undefined
-  try {
-    const raw = await sessionRequest(
-      active.client,
-      active.session,
-      'person_rating',
-      { p_person_id: targetId },
-      active.signal,
-    )
-    if (active.signal.aborted || user.value !== targetId) return
-    const parsed = personRatingSchema.parse(raw)
-    ratingData.value = parsed
-    ratingLoaded.value = true
-    if (parsed && !isSelf.value) {
-      ratingDraftStars.value = parsed.stars ?? 0
-      ratingDraftComment.value = parsed.comment
-    }
-  } catch (cause) {
-    if (active.signal.aborted || user.value !== targetId) return
-    const status =
-      typeof cause === 'object' && cause !== null && 'status' in cause ? Number(cause.status) : undefined
-    const code = typeof cause === 'object' && cause !== null && 'code' in cause ? String(cause.code) : ''
-    ratingError.value = status === 401 || status === 403 || code === '42501' ? 'denied' : 'unavailable'
-  } finally {
-    if (!active.signal.aborted) ratingLoading.value = false
-  }
-}
-
-function onRatingToggle(open: boolean) {
-  ratingOpen.value = open
-  if (open && !ratingLoaded.value && !ratingLoading.value) void loadPersonRating()
-}
-
-async function savePersonRating() {
-  const active = ctx.value
-  const targetId = user.value
-  if (!active || !targetId || isSelf.value || active.signal.aborted || ratingSaving.value) return
-  if (ratingDraftStars.value < 1 || ratingDraftStars.value > 5) {
-    ratingFeedback.value = { tone: 'destructive', text: 'Bitte wähle 1 bis 5 Sterne.' }
-    return
-  }
-  const comment = ratingDraftComment.value.trim()
-  if (comment.length > 2000 || comment.includes('\0')) {
-    ratingFeedback.value = {
-      tone: 'destructive',
-      text: 'Die Notiz darf höchstens 2.000 Zeichen ohne Nullzeichen enthalten.',
-    }
-    return
-  }
-  ratingSaving.value = true
-  ratingFeedback.value = undefined
-  try {
-    const raw = await sessionRequest(
-      active.client,
-      active.session,
-      'save_person_rating',
-      { p_person_id: targetId, p_stars: ratingDraftStars.value, p_comment: comment || null },
-      active.signal,
-    )
-    if (active.signal.aborted || user.value !== targetId) return
-    const saved = savedRatingSchema.parse(raw)
-    ratingData.value = saved
-    ratingDraftStars.value = saved.stars
-    ratingDraftComment.value = saved.comment
-    ratingFeedback.value = { tone: 'success', text: 'Interne Bewertung gespeichert.' }
-  } catch (cause) {
-    if (active.signal.aborted || user.value !== targetId) return
-    const status =
-      typeof cause === 'object' && cause !== null && 'status' in cause ? Number(cause.status) : undefined
-    const code = typeof cause === 'object' && cause !== null && 'code' in cause ? String(cause.code) : ''
-    ratingFeedback.value = {
-      tone: 'destructive',
-      text:
-        status === 401 || status === 403 || code === '42501'
-          ? 'Keine Berechtigung zum Speichern dieser Bewertung.'
-          : status === 400
-            ? 'Bewertung ungültig. Bitte prüfe Sterne (1–5) und Notiz (max. 2.000 Zeichen).'
-            : 'Bewertung konnte nicht gespeichert werden.',
-    }
-  } finally {
-    if (!active.signal.aborted) ratingSaving.value = false
-  }
-}
-
 function onLoaded(details: PersonDetails) {
   loadedDetails.value = details
   if (details.display_name) loadedName.value = details.display_name
-}
-
-async function downloadProfileFile(file: { id: string; current_version_id: string }) {
-  const active = ctx.value
-  const ownerId = user.value
-  if (!active || !ownerId || active.signal.aborted || downloading.value) return
-  downloading.value = file.id
-  downloadError.value = ''
-  try {
-    await downloadDocument({
-      ...active,
-      config,
-      documentId: file.id,
-      ownerId,
-      expectedVersionId: file.current_version_id,
-    })
-  } catch {
-    if (!active.signal.aborted) downloadError.value = file.id
-  } finally {
-    if (!active.signal.aborted) downloading.value = ''
-  }
 }
 
 function onManageSelect(key: string) {
@@ -439,89 +292,19 @@ function onAccountDeleted() {
 </script>
 <template>
   <div v-if="ctx && user && person" class="mx-auto grid min-w-0 max-w-5xl gap-4">
-    <PageHeader
+    <PersonDetailHeader
       :title="loadedName || accountPerson?.display_name || 'Profil'"
-      eyebrow="Personen"
-      accent="mint"
-      :level="2"
-    >
-      <template #actions>
-        <UButton
-          type="button"
-          color="neutral"
-          variant="outline"
-          size="sm"
-          :icon="copiedId ? 'i-lucide-check' : 'i-lucide-copy'"
-          class="min-h-11 lg:min-h-9 rounded-full"
-          @click="copyId"
-        >
-          {{ copiedId ? 'ID kopiert' : 'ID kopieren' }}
-        </UButton>
-        <UButton
-          v-if="canBrowsePeople"
-          to="/people"
-          color="neutral"
-          variant="outline"
-          size="sm"
-          icon="i-lucide-arrow-left"
-          class="min-h-11 lg:min-h-9 rounded-full"
-        >
-          Zurück zu Personen
-        </UButton>
-        <UButton
-          v-if="!isSelf"
-          :to="{ path: '/chat', query: { contact: user } }"
-          color="primary"
-          variant="solid"
-          size="sm"
-          icon="i-lucide-message-square"
-          class="min-h-11 lg:min-h-9 rounded-full btn-brand-gradient text-white shadow-sm shadow-brand/25 hover:shadow-md hover:brightness-110"
-        >
-          Nachricht senden
-        </UButton>
-        <UButton
-          v-if="!manageItems.length && canEditProfile"
-          type="button"
-          color="neutral"
-          variant="outline"
-          size="sm"
-          icon="i-lucide-pencil"
-          class="min-h-11 lg:min-h-9 rounded-full"
-          @click="profileDialogOpen = true"
-        >
-          Profil bearbeiten
-        </UButton>
-        <UButton
-          v-if="!manageItems.length && canDeleteThisAccount"
-          type="button"
-          color="error"
-          variant="solid"
-          size="sm"
-          icon="i-lucide-trash-2"
-          class="min-h-11 lg:min-h-9 rounded-full"
-          @click="deleteDialogOpen = true"
-        >
-          Account löschen
-        </UButton>
-        <UDropdownMenu
-          v-if="manageItems.length"
-          :items="manageItems"
-          :content="{ align: 'end', sideOffset: 6 }"
-        >
-          <UButton
-            type="button"
-            color="neutral"
-            variant="outline"
-            size="sm"
-            icon="i-lucide-more-horizontal"
-            class="min-h-11 lg:min-h-9 rounded-full"
-            aria-label="Verwalten"
-          >
-            Verwalten
-          </UButton>
-        </UDropdownMenu>
-      </template>
-    </PageHeader>
+      :copied-id="copiedId"
+      :can-browse-people="canBrowsePeople"
+      :is-self="isSelf"
+      :user-id="user"
+      :manage-items="manageItems"
+      :can-edit-profile="canEditProfile"
+      :can-delete-this-account="canDeleteThisAccount"
+      @copy-id="copyId"
+      @edit-profile="profileDialogOpen = true"
+      @delete-account="deleteDialogOpen = true"
+    />
     <TakeoverExemption
       v-if="canManageTakeover(ctx.roles, ctx.permissions, 'lecturer') && !isSelf"
       :ctx="ctx"
@@ -539,71 +322,14 @@ function onAccountDeleted() {
         @loaded="onLoaded"
       />
     </UCard>
-    <div v-if="loadedDetails && !canShowAccountEvidence" class="grid min-w-0 gap-4 md:grid-cols-2">
-      <UCard
-        :class="portalCardClass({ accent: 'mint' })"
-        :ui="{ body: 'grid min-w-0 content-start gap-3 p-5' }"
-      >
-        <h3 class="font-display font-semibold">Lebenslauf</h3>
-        <div v-if="loadedDetails.cv" class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <div class="flex min-w-0 items-center gap-2">
-            <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted" aria-hidden="true" />
-            <span class="min-w-0 wrap-anywhere text-sm">{{ loadedDetails.cv.name }}</span>
-          </div>
-          <UButton
-            color="neutral"
-            variant="outline"
-            size="sm"
-            icon="i-lucide-download"
-            class="min-h-11 lg:min-h-9 rounded-full"
-            :disabled="!!downloading"
-            @click="downloadProfileFile(loadedDetails.cv)"
-          >
-            Lebenslauf herunterladen
-          </UButton>
-        </div>
-        <p v-else class="text-sm text-muted">Kein Lebenslauf hinterlegt.</p>
-      </UCard>
-      <UCard
-        :class="portalCardClass({ accent: 'mint' })"
-        :ui="{ body: 'grid min-w-0 content-start gap-3 p-5' }"
-      >
-        <h3 class="font-display font-semibold">Qualifikationsnachweise / Zertifikate</h3>
-        <ul v-if="profileCertificates.length" class="divide-y divide-hairline">
-          <li
-            v-for="cert in profileCertificates"
-            :key="cert.id"
-            class="flex min-w-0 flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
-          >
-            <div class="flex min-w-0 items-center gap-2">
-              <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted" aria-hidden="true" />
-              <span class="min-w-0 wrap-anywhere text-sm">{{ cert.name }}</span>
-            </div>
-            <UButton
-              color="neutral"
-              variant="outline"
-              size="sm"
-              icon="i-lucide-download"
-              class="min-h-11 lg:min-h-9 rounded-full"
-              :aria-label="cert.name + ' herunterladen'"
-              :disabled="!!downloading"
-              @click="downloadProfileFile(cert)"
-            >
-              Herunterladen
-            </UButton>
-          </li>
-        </ul>
-        <p v-else class="text-sm text-muted">Keine Zertifikate hinterlegt.</p>
-      </UCard>
-      <UAlert
-        v-if="downloadError"
-        color="error"
-        variant="subtle"
-        role="alert"
-        description="Download fehlgeschlagen. Öffne das Profil erneut."
-        class="md:col-span-2"
-      />
-    </div>
+    <PersonProfileDocuments
+      v-if="loadedDetails && !canShowAccountEvidence"
+      :cv="loadedDetails.cv"
+      :certificates="profileCertificates"
+      :downloading="downloading"
+      :download-error="downloadError"
+      @download="downloadProfileFile"
+    />
     <UCard
       v-if="canShowAccountEvidence && accountPerson"
       :class="portalCardClass({ accent: 'mint' })"
@@ -615,122 +341,23 @@ function onAccountDeleted() {
       </div>
       <PeopleEvidence :ctx="ctx" :person="accountPerson" :reload-key="evidenceReloadKey" hide-heading />
     </UCard>
-    <PortalDisclosure
+    <PersonInternalRating
       v-if="canShowRating"
-      label="Interne Bewertung & Notiz"
+      v-model:draft-comment="ratingDraftComment"
       :open="ratingOpen"
+      :loading="ratingLoading"
+      :saving="ratingSaving"
+      :error="ratingError"
+      :feedback="ratingFeedback"
+      :is-self="isSelf"
+      :rating-data="ratingData"
+      :draft-stars="ratingDraftStars"
+      :rating-changed="ratingChanged"
       @update:open="onRatingToggle"
-    >
-      <template #icon>
-        <UIcon name="i-lucide-star" class="size-4 shrink-0 text-muted" aria-hidden="true" />
-      </template>
-      <div class="grid min-w-0 gap-4">
-        <AsyncState v-if="ratingLoading" state="loading" />
-        <AsyncState v-else-if="ratingError" :state="ratingError" @retry="loadPersonRating" />
-        <template v-else-if="isSelf">
-          <p v-if="!ratingData?.received?.length" class="text-sm text-muted">
-            Noch keine Bewertungen erhalten.
-          </p>
-          <ul v-else class="divide-y divide-hairline">
-            <li
-              v-for="item in ratingData.received"
-              :key="item.id"
-              class="grid gap-1.5 py-3 first:pt-0 last:pb-0"
-            >
-              <div class="flex flex-wrap items-center gap-2">
-                <UBadge color="warning" variant="subtle" class="tabular-nums">{{ item.stars }} / 5</UBadge>
-                <div class="flex items-center gap-0.5" :aria-label="`${item.stars} von 5 Sternen`">
-                  <UIcon
-                    v-for="n in 5"
-                    :key="n"
-                    name="i-lucide-star"
-                    class="size-3.5"
-                    :class="n <= item.stars ? 'fill-current text-warning' : 'text-muted/40'"
-                    aria-hidden="true"
-                  />
-                </div>
-              </div>
-              <p v-if="item.comment" class="text-sm wrap-anywhere">{{ item.comment }}</p>
-              <p v-else class="text-xs text-muted">Keine Notiz hinterlegt.</p>
-            </li>
-          </ul>
-        </template>
-        <p v-else-if="ratingData === null" class="text-sm text-muted">
-          Du bist für eine interne Bewertung dieses Profils nicht freigegeben.
-        </p>
-        <form v-else-if="ratingData" class="grid min-w-0 gap-4" @submit.prevent="savePersonRating">
-          <div class="grid gap-2">
-            <span class="block text-sm font-medium leading-none">Bewertung (1–5 Sterne)</span>
-            <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sternebewertung">
-              <UButton
-                v-for="n in 5"
-                :key="n"
-                type="button"
-                size="sm"
-                square
-                :color="ratingDraftStars === n ? 'primary' : 'neutral'"
-                :variant="ratingDraftStars === n ? 'solid' : 'outline'"
-                class="min-h-11 lg:min-h-9 size-11 lg:size-9 rounded-full"
-                :aria-label="`${n} von 5 Sternen`"
-                :aria-pressed="ratingDraftStars === n"
-                :disabled="ratingSaving"
-                @click="ratingDraftStars = n"
-              >
-                <UIcon
-                  name="i-lucide-star"
-                  class="size-4"
-                  :class="n <= ratingDraftStars ? 'fill-current' : ''"
-                  aria-hidden="true"
-                />
-              </UButton>
-              <span v-if="ratingDraftStars" class="ms-2 text-sm text-muted tabular-nums">
-                {{ ratingDraftStars }} / 5
-              </span>
-            </div>
-          </div>
-          <div class="grid gap-2">
-            <div class="flex items-center justify-between gap-2">
-              <label for="person-internal-rating-note" class="block text-sm font-medium leading-none">
-                Interne Notiz
-              </label>
-              <span class="text-xs text-muted tabular-nums"> {{ ratingDraftComment.length }} / 2000 </span>
-            </div>
-            <UTextarea
-              id="person-internal-rating-note"
-              v-model="ratingDraftComment"
-              :maxlength="2000"
-              placeholder="Interne Beobachtungen oder Hinweise erfassen …"
-              :disabled="ratingSaving"
-              class="w-full"
-            />
-          </div>
-          <UAlert
-            v-if="ratingFeedback"
-            :color="ratingFeedback.tone === 'destructive' ? 'error' : 'success'"
-            variant="subtle"
-            :role="ratingFeedback.tone === 'destructive' ? 'alert' : 'status'"
-            :description="ratingFeedback.text"
-          />
-          <div class="flex flex-wrap gap-2">
-            <UButton
-              type="submit"
-              color="primary"
-              variant="solid"
-              class="rounded-full"
-              :disabled="
-                ratingSaving ||
-                ratingDraftStars < 1 ||
-                ratingDraftStars > 5 ||
-                ratingDraftComment.trim().length > 2000 ||
-                !ratingChanged
-              "
-            >
-              {{ ratingSaving ? 'Wird gespeichert …' : 'Bewertung speichern' }}
-            </UButton>
-          </div>
-        </form>
-      </div>
-    </PortalDisclosure>
+      @update:draft-stars="ratingDraftStars = $event"
+      @retry="loadPersonRating"
+      @save="savePersonRating"
+    />
     <UModal
       :open="Boolean(accountPerson && profileDialogOpen)"
       title="Kontoprofil bearbeiten"

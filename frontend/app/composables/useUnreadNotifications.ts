@@ -4,9 +4,8 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { abortSignalTimeout } from '~/lib/abort-signal'
 import { appendNotifications, type NotificationItem } from '~/lib/notifications'
-import { assertCurrent } from '~/lib/portal-setup'
 import { registerPortalCacheClearHook } from '~/lib/query-client'
-import { withReadRetry } from '~/lib/read-retry'
+import { scopedReadRpc, scopedRpc } from '~/lib/scoped-rpc'
 
 export interface NotificationMutationEvent {
   seq: number
@@ -148,28 +147,16 @@ export function useUnreadNotifications() {
     activeController = controller
     loading.value = true
     try {
-      const data = await withReadRetry(
-        async () => {
-          await assertCurrent(client, actor)
-          controller.signal.throwIfAborted()
-          const result = await client
-            .rpc('notification_inbox', {
-              p_limit: POPOVER_LIMIT,
-              p_unread_only: nextUnreadOnly,
-              p_before_at: null,
-              p_before_id: null,
-            })
-            .setHeader('Authorization', 'Bearer ' + actor.access_token)
-            .abortSignal(controller.signal)
-          controller.signal.throwIfAborted()
-          if (result.error) {
-            throw Object.assign(result.error, { status: result.status })
-          }
-          return result.data
+      const data = await scopedReadRpc(
+        { client, session: actor, signal: controller.signal, permissions: [] },
+        'notification_inbox',
+        {
+          p_limit: POPOVER_LIMIT,
+          p_unread_only: nextUnreadOnly,
+          p_before_at: null,
+          p_before_id: null,
         },
-        { signal: controller.signal },
       )
-      await assertCurrent(client, actor)
       controller.signal.throwIfAborted()
       const parsed = appendNotifications(data, nextUnreadOnly)
       if (session.value?.user.id !== actor.user.id || activeActorId !== actor.user.id) return
@@ -221,12 +208,11 @@ export function useUnreadNotifications() {
     lastMutation.value = { seq: ++mutationSeq, actorId, kind: 'item', id, readAt: nextReadAt }
     busy.value = true
     try {
-      await assertCurrent(client, actor)
-      const { error } = await client
-        .rpc('mark_notifications', { p_ids: [id], p_all_before: null, p_read: read })
-        .setHeader('Authorization', 'Bearer ' + actor.access_token)
-        .abortSignal(abortSignalTimeout(15_000))
-      if (error) throw error
+      await scopedRpc(
+        { client, session: actor, signal: abortSignalTimeout(15_000), permissions: [] },
+        'mark_notifications',
+        { p_ids: [id], p_all_before: null, p_read: read },
+      )
       if (session.value?.user.id === actorId && activeActorId === actorId) {
         lastFetchedAt.value = Date.now()
       }
@@ -268,12 +254,11 @@ export function useUnreadNotifications() {
     lastMutation.value = { seq: ++mutationSeq, actorId, kind: 'all', cutoff }
     busy.value = true
     try {
-      await assertCurrent(client, actor)
-      const { error } = await client
-        .rpc('mark_notifications', { p_ids: null, p_all_before: cutoff, p_read: true })
-        .setHeader('Authorization', 'Bearer ' + actor.access_token)
-        .abortSignal(abortSignalTimeout(15_000))
-      if (error) throw error
+      await scopedRpc(
+        { client, session: actor, signal: abortSignalTimeout(15_000), permissions: [] },
+        'mark_notifications',
+        { p_ids: null, p_all_before: cutoff, p_read: true },
+      )
       if (session.value?.user.id === actorId && activeActorId === actorId) {
         lastFetchedAt.value = Date.now()
       }

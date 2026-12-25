@@ -3,6 +3,7 @@ import type { JobDetail } from '../app/lib/jobs'
 import { initialPrice, priceQuote, jobPricing, savePrice } from '../app/lib/job-commission'
 import { splitSnapshot, saveSplit, splitAdjustment } from '../app/lib/job-split'
 import { retries } from '../app/lib/request-key'
+import type { ScopedRpc } from '../app/lib/scoped-rpc'
 const uuid = () => crypto.randomUUID(),
   id = uuid(),
   claim = uuid(),
@@ -38,7 +39,7 @@ const row = {
 }
 function fixture() {
   let version = 4
-  const rpc = vi.fn(async (name: string) => {
+  const mock = vi.fn<(name: string, args?: Record<string, unknown>) => Promise<unknown>>(async (name) => {
     switch (name) {
       case 'commission_access':
         return { can_manage_gross: true }
@@ -52,10 +53,10 @@ function fixture() {
         return null
     }
   })
-  return { rpc, advance: () => version++ }
+  return { rpc: mock as unknown as ScopedRpc, mock, advance: () => version++ }
 }
 it('uses saved quantity before the schedule, correctly rounds in cents and binds the write to a fresh quote', async () => {
-  const { rpc, advance } = fixture(),
+  const { rpc, mock, advance } = fixture(),
     p = await jobPricing(rpc, job, actor, true)
   const draft = { ...initialPrice(p), gross: '125,05' }
   const quote = priceQuote(p, draft)
@@ -67,10 +68,10 @@ it('uses saved quantity before the schedule, correctly rounds in cents and binds
   })
   expect(quote?.regular?.lecturer).toBe(225.09)
   await savePrice(rpc, p, draft)
-  expect(rpc).toHaveBeenLastCalledWith('set_job_commission', quote!.args)
+  expect(mock).toHaveBeenLastCalledWith('set_job_commission', quote!.args)
   advance()
   await expect(savePrice(rpc, p, draft)).rejects.toThrow('stale')
-  expect(rpc.mock.calls.filter(([name]) => name === 'set_job_commission')).toHaveLength(1)
+  expect(mock.mock.calls.filter(([name]) => name === 'set_job_commission')).toHaveLength(1)
 })
 it('prevents out-of-scope daily prices and invalid fixed totals', async () => {
   const { rpc } = fixture(),

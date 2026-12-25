@@ -44,7 +44,7 @@ function fixture(initial: Session | null = null, link: PortalLink | null = null)
     },
   }
   const invoke = vi.fn(async (): Promise<{ data: unknown; error: unknown }> => ok(account))
-  const rpc = vi.fn(async (name: string): Promise<{ data: unknown; error: unknown }> =>
+  const rpc = vi.fn(async (name: string): Promise<{ data: unknown; error: unknown; status?: number }> =>
     ok(name === 'portal_access' ? true : ['courses.read']),
   )
   const state = createPortalAuth({ auth, functions: { invoke }, rpc } as unknown as SupabaseClient, {

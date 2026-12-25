@@ -2,28 +2,29 @@
 import { useRuntimeConfig } from '#app'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import PeopleEvidenceDetailsView from '~/components/molecules/PeopleEvidenceDetailsView.vue'
 import ProfileUpload from '~/components/molecules/ProfileUpload.vue'
+import PeopleEvidenceFileModals from '~/components/organisms/PeopleEvidenceFileModals.vue'
 import PeopleQualifications from '~/components/templates/PeopleQualifications.vue'
+import { usePeopleEvidenceFiles, type EvidenceFileKind } from '~/composables/people/usePeopleEvidenceFiles'
+import type { ProfileDocumentRef } from '~/composables/people/usePersonProfileDocuments'
 import { abortSignalAny } from '~/lib/abort-signal'
-const PermanentDeletionDialog = defineAsyncComponent(
-  () => import('~/components/templates/PermanentDeletionDialog.vue'),
-)
+import { companyFailure } from '~/lib/company-directory'
+import { deletionAccess } from '~/lib/entity-removal'
 import type { Person } from '~/lib/people-directory'
-import type { ProfileFile } from '~/lib/profile'
 import {
-  personDetails,
-  delegatedTarget,
   certificateAllowed,
+  delegatedTarget,
   managedFiles,
-  delegatedUpload,
+  personDetails,
   type PeopleContext,
   type PersonDetails,
 } from '~/lib/people-details'
-import { downloadDocument } from '~/lib/document-download'
-import { uploadFailure } from '~/lib/document-upload'
-import { companyFailure } from '~/lib/company-directory'
-import { deletionAccess } from '~/lib/entity-removal'
-import { canManageLecturerFile, renameManagedProfileFile, validateDocumentName } from '~/lib/files'
+import type { ProfileFile } from '~/lib/profile'
+
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 
 const props = defineProps<{
   ctx: PeopleContext
@@ -34,36 +35,19 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ loaded: [details: PersonDetails] }>()
 const config = useRuntimeConfig().public
-type Kind = ProfileFile['kind']
-type ProfileDocumentRef = { id: string; current_version_id: string; name: string }
 
-const labels: Record<Kind, string> = { cv: 'Lebenslauf', certificate: 'Zertifikate' }
-const kinds = computed<Kind[]>(() =>
+const labels: Record<EvidenceFileKind, string> = { cv: 'Lebenslauf', certificate: 'Zertifikate' }
+const kinds = computed<EvidenceFileKind[]>(() =>
   certificateAllowed(props.ctx, props.person) ? ['cv', 'certificate'] : ['cv'],
 )
 const details = shallowRef<PersonDetails>()
 const activeCtx = shallowRef<PeopleContext>()
 const failure = ref<'unavailable' | 'denied'>()
-const files = shallowRef<Partial<Record<Kind, ProfileFile[]>>>({})
+const files = shallowRef<Partial<Record<EvidenceFileKind, ProfileFile[]>>>({})
 const failed = ref({ cv: false, certificate: false })
 const editable = ref(false)
 const canPermanentDeleteDocument = ref(false)
-const removingFile = shallowRef<{ file: ProfileFile; kind: Kind }>()
-const renamingFile = shallowRef<ProfileFile>()
-const renameValue = ref('')
-const renameError = ref('')
-const renaming = ref('')
-const archivingFile = shallowRef<ProfileFile>()
-const archiveError = ref('')
-const replacingFile = shallowRef<ProfileFile>()
-const replaceError = ref('')
 const retry = ref(0)
-const sending = ref('')
-const deleting = ref('')
-const downloading = ref('')
-const downloadError = ref('')
-const errors = ref({ cv: '', certificate: '' })
-const notices = ref({ cv: '', certificate: '' })
 let context: PeopleContext | undefined
 
 const detailCertificates = computed<ProfileDocumentRef[]>(() => {
@@ -89,13 +73,7 @@ function statusLabel(status: string) {
   return 'Nicht verfügbar'
 }
 
-function canManageFile(file: ProfileFile) {
-  const ctx = activeCtx.value
-  if (!ctx || !editable.value) return false
-  return certificateAllowed(ctx, props.person) && canManageLecturerFile(ctx, file)
-}
-
-async function refresh(kind: Kind) {
+async function refresh(kind: EvidenceFileKind) {
   const ctx = context
   if (!ctx || ctx.signal.aborted) return
   const nextFiles = { ...files.value }
@@ -110,6 +88,46 @@ async function refresh(kind: Kind) {
   }
 }
 
+const {
+  removingFile,
+  renamingFile,
+  renameValue,
+  renameError,
+  renaming,
+  archivingFile,
+  archiveError,
+  replacingFile,
+  replaceError,
+  sending,
+  deleting,
+  downloading,
+  downloadError,
+  errors,
+  notices,
+  canManageFile,
+  resetFileActions,
+  edit,
+  upload,
+  openRenameDialog,
+  closeRenameDialog,
+  submitRename,
+  openReplaceDialog,
+  closeReplaceDialog,
+  openArchiveDialog,
+  closeArchiveDialog,
+  confirmArchive,
+  openPermanentDelete,
+  onDocumentDeleted,
+  download,
+} = usePeopleEvidenceFiles({
+  getContext: () => context,
+  getPerson: () => props.person,
+  getConfig: () => config,
+  getEditable: () => editable.value,
+  getCanPermanentDelete: () => canPermanentDeleteDocument.value,
+  refresh,
+})
+
 watch(
   [() => props.ctx, () => props.person, retry, () => props.reloadKey],
   async (_, __, cleanup) => {
@@ -122,20 +140,9 @@ watch(
     details.value = undefined
     editable.value = false
     canPermanentDeleteDocument.value = false
-    removingFile.value = undefined
-    renamingFile.value = undefined
-    renameValue.value = ''
-    renameError.value = ''
-    renaming.value = ''
-    archivingFile.value = undefined
-    archiveError.value = ''
-    replacingFile.value = undefined
-    replaceError.value = ''
+    resetFileActions()
     failure.value = undefined
     files.value = {}
-    sending.value = deleting.value = downloading.value = downloadError.value = ''
-    errors.value = { cv: '', certificate: '' }
-    notices.value = { cv: '', certificate: '' }
     try {
       if (props.person.account) {
         await Promise.all([
@@ -167,168 +174,6 @@ watch(
   },
   { immediate: true },
 )
-
-function edit(kind: Kind) {
-  errors.value[kind] = ''
-  notices.value[kind] = ''
-}
-
-async function upload(kind: Kind, file: File, request: string, fromReplaceDialog = false) {
-  const ctx = context
-  if (!ctx || ctx.signal.aborted || !editable.value || sending.value) return
-  sending.value = kind
-  if (fromReplaceDialog) replaceError.value = ''
-  else edit(kind)
-  try {
-    await delegatedUpload(ctx, props.person, kind, file, request, config)
-    if (ctx.signal.aborted) return
-    notices.value[kind] = fromReplaceDialog
-      ? file.name + ' wurde neu hochgeladen. Die bisherige Datei kann bei Bedarf archiviert werden.'
-      : file.name + ' wurde dem Konto zugeordnet.'
-    if (fromReplaceDialog) replacingFile.value = undefined
-    await refresh(kind)
-  } catch (error) {
-    if (!ctx.signal.aborted) {
-      const message = uploadFailure(error)
-      if (fromReplaceDialog) replaceError.value = message
-      else errors.value[kind] = message
-    }
-  } finally {
-    if (!ctx.signal.aborted) sending.value = ''
-  }
-}
-
-function openRenameDialog(file: ProfileFile) {
-  if (!canManageFile(file) || renaming.value || deleting.value || sending.value) return
-  edit(file.kind)
-  renameValue.value = file.original_name
-  renameError.value = ''
-  renamingFile.value = file
-}
-
-function closeRenameDialog(open: boolean) {
-  if (!open && !renaming.value) {
-    renamingFile.value = undefined
-    renameError.value = ''
-  }
-}
-
-async function submitRename() {
-  const ctx = context
-  const target = renamingFile.value
-  if (!ctx || ctx.signal.aborted || !target || renaming.value || !canManageFile(target)) return
-  renameError.value = ''
-  let validatedName: string
-  try {
-    validatedName = validateDocumentName(renameValue.value)
-  } catch {
-    renameError.value = 'Gib einen gültigen Dateinamen (1–200 Zeichen, ohne Schrägstriche) ein.'
-    return
-  }
-  renaming.value = target.id
-  try {
-    await renameManagedProfileFile(ctx, target, validatedName, false)
-    if (ctx.signal.aborted) return
-    renamingFile.value = undefined
-    notices.value[target.kind] = validatedName + ' wurde umbenannt.'
-    await refresh(target.kind)
-  } catch (error) {
-    if (!ctx.signal.aborted) {
-      renameError.value =
-        error instanceof Error && error.message === 'changed'
-          ? 'Die Datei wurde zwischenzeitlich geändert. Bitte aktualisiere die Dateiliste.'
-          : 'Dokument konnte nicht umbenannt werden.'
-    }
-  } finally {
-    if (!ctx.signal.aborted) renaming.value = ''
-  }
-}
-
-function openReplaceDialog(file: ProfileFile) {
-  if (!editable.value || sending.value) return
-  edit(file.kind)
-  replaceError.value = ''
-  replacingFile.value = file
-}
-
-function closeReplaceDialog(open: boolean) {
-  if (!open && !sending.value) {
-    replacingFile.value = undefined
-    replaceError.value = ''
-  }
-}
-
-function openArchiveDialog(file: ProfileFile) {
-  if (!canManageFile(file) || deleting.value || renaming.value) return
-  edit(file.kind)
-  archiveError.value = ''
-  archivingFile.value = file
-}
-
-function closeArchiveDialog(open: boolean) {
-  if (!open && !deleting.value) {
-    archivingFile.value = undefined
-    archiveError.value = ''
-  }
-}
-
-async function confirmArchive() {
-  const ctx = context
-  const target = archivingFile.value
-  if (!ctx || ctx.signal.aborted || !target || deleting.value || !canManageFile(target)) return
-  archiveError.value = ''
-  deleting.value = target.id
-  try {
-    await renameManagedProfileFile(ctx, target, target.original_name, true)
-    if (ctx.signal.aborted) return
-    archivingFile.value = undefined
-    notices.value[target.kind] = target.original_name + ' wurde archiviert.'
-    await refresh(target.kind)
-  } catch (error) {
-    if (!ctx.signal.aborted) {
-      archiveError.value =
-        error instanceof Error && error.message === 'changed'
-          ? 'Die Datei wurde zwischenzeitlich geändert. Bitte aktualisiere die Dateiliste.'
-          : 'Dokument konnte nicht archiviert werden.'
-    }
-  } finally {
-    if (!ctx.signal.aborted) deleting.value = ''
-  }
-}
-
-function openPermanentDelete(kind: Kind, file: ProfileFile) {
-  if (!canPermanentDeleteDocument.value || deleting.value) return
-  edit(kind)
-  removingFile.value = { file, kind }
-}
-
-async function onDocumentDeleted() {
-  const target = removingFile.value
-  removingFile.value = undefined
-  if (!target) return
-  notices.value[target.kind] = 'Dokument endgültig gelöscht.'
-  await refresh(target.kind)
-}
-
-async function download(file: { id: string; current_version_id: string | null }) {
-  const ctx = context
-  if (!ctx || ctx.signal.aborted || downloading.value || !file.current_version_id) return
-  downloading.value = file.id
-  downloadError.value = ''
-  try {
-    await downloadDocument({
-      ...ctx,
-      config,
-      documentId: file.id,
-      ownerId: props.person.id,
-      expectedVersionId: file.current_version_id,
-    })
-  } catch {
-    if (!ctx.signal.aborted) downloadError.value = file.id
-  } finally {
-    if (!ctx.signal.aborted) downloading.value = ''
-  }
-}
 </script>
 <template>
   <section
@@ -481,157 +326,26 @@ async function download(file: { id: string; current_version_id: string | null })
           </ul>
         </section>
       </div>
-      <UModal
-        :open="!!renamingFile"
-        title="Dokument umbenennen"
-        :description="
-          renamingFile ? 'Dateiname für ' + renamingFile.original_name + ' ändern.' : 'Dateiname ändern.'
-        "
-        :dismissible="!renaming"
-        :ui="{ content: 'w-[min(36rem,calc(100%-2rem))] sm:max-w-none' }"
-        @update:open="closeRenameDialog"
-      >
-        <template #body>
-          <form class="grid gap-4" @submit.prevent="submitRename">
-            <div class="grid gap-1.5">
-              <label for="managed-document-name" class="block text-sm font-medium leading-none">
-                Neuer Dateiname
-              </label>
-              <UInput
-                id="managed-document-name"
-                v-model="renameValue"
-                :maxlength="200"
-                required
-                :disabled="!!renaming"
-                class="w-full"
-              />
-            </div>
-            <UAlert
-              v-if="renameError"
-              color="error"
-              variant="subtle"
-              role="alert"
-              :description="renameError"
-            />
-            <div class="flex flex-wrap justify-end gap-2">
-              <UButton
-                type="button"
-                color="neutral"
-                variant="outline"
-                class="rounded-full"
-                :disabled="!!renaming"
-                @click="closeRenameDialog(false)"
-              >
-                Abbrechen
-              </UButton>
-              <UButton
-                type="submit"
-                color="primary"
-                variant="solid"
-                class="rounded-full"
-                :disabled="!!renaming || !renameValue.trim()"
-              >
-                {{ renaming ? 'Wird gespeichert …' : 'Speichern' }}
-              </UButton>
-            </div>
-          </form>
-        </template>
-      </UModal>
-      <UModal
-        :open="!!replacingFile"
-        title="Ersetzen / Neu hochladen"
-        :description="
-          replacingFile
-            ? 'Neue Datei im Bereich ' + labels[replacingFile.kind] + ' hinterlegen.'
-            : 'Neue Datei hinterlegen.'
-        "
-        :dismissible="!sending"
-        :ui="{ content: 'w-[min(36rem,calc(100%-2rem))] sm:max-w-none' }"
-        @update:open="closeReplaceDialog"
-      >
-        <template #body>
-          <div v-if="replacingFile" class="grid gap-4">
-            <p class="text-sm text-muted">
-              Aktuelle Datei:
-              <strong class="wrap-anywhere text-default">{{ replacingFile.original_name }}</strong>
-            </p>
-            <UAlert
-              color="info"
-              variant="subtle"
-              role="status"
-              description="Die hochgeladene Datei wird als neues Dokument im Konto gespeichert. Die bisherige Datei bleibt erhalten, bis du sie archivierst."
-            />
-            <ProfileUpload
-              :label="labels[replacingFile.kind]"
-              :disabled="!!sending"
-              :busy="sending === replacingFile.kind"
-              :error="replaceError"
-              notice=""
-              @edit="replaceError = ''"
-              @submit="(file, request) => replacingFile && upload(replacingFile.kind, file, request, true)"
-            />
-            <div class="flex justify-end">
-              <UButton
-                type="button"
-                color="neutral"
-                variant="outline"
-                class="rounded-full"
-                :disabled="!!sending"
-                @click="closeReplaceDialog(false)"
-              >
-                Abbrechen
-              </UButton>
-            </div>
-          </div>
-        </template>
-      </UModal>
-      <UModal
-        :open="!!archivingFile"
-        title="Dokument archivieren"
-        description="Die Datei wird aus der aktiven Übersicht entfernt."
-        :dismissible="!deleting"
-        :ui="{ content: 'w-[min(36rem,calc(100%-2rem))] sm:max-w-none' }"
-        @update:open="closeArchiveDialog"
-      >
-        <template #body>
-          <div v-if="archivingFile" class="grid gap-4">
-            <p class="text-sm text-muted">
-              Möchtest du
-              <strong class="wrap-anywhere text-default">{{ archivingFile.original_name }}</strong>
-              wirklich archivieren? Die Datei ist danach nicht mehr für Lehrkraft oder Kundschaft sichtbar.
-            </p>
-            <UAlert
-              v-if="archiveError"
-              color="error"
-              variant="subtle"
-              role="alert"
-              :description="archiveError"
-            />
-            <div class="flex flex-wrap justify-end gap-2">
-              <UButton
-                type="button"
-                color="neutral"
-                variant="outline"
-                class="rounded-full"
-                :disabled="!!deleting"
-                @click="closeArchiveDialog(false)"
-              >
-                Abbrechen
-              </UButton>
-              <UButton
-                type="button"
-                color="error"
-                variant="solid"
-                class="rounded-full"
-                :disabled="!!deleting"
-                @click="confirmArchive"
-              >
-                {{ deleting ? 'Wird archiviert …' : 'Archivieren bestätigen' }}
-              </UButton>
-            </div>
-          </div>
-        </template>
-      </UModal>
+      <PeopleEvidenceFileModals
+        v-model:rename-value="renameValue"
+        :labels="labels"
+        :renaming-file="renamingFile"
+        :rename-error="renameError"
+        :renaming="renaming"
+        :replacing-file="replacingFile"
+        :replace-error="replaceError"
+        :sending="sending"
+        :archiving-file="archivingFile"
+        :archive-error="archiveError"
+        :deleting="deleting"
+        @close-rename="closeRenameDialog"
+        @submit-rename="submitRename"
+        @close-replace="closeReplaceDialog"
+        @clear-replace-error="replaceError = ''"
+        @replace-upload="(file, request) => replacingFile && upload(replacingFile.kind, file, request, true)"
+        @close-archive="closeArchiveDialog"
+        @confirm-archive="confirmArchive"
+      />
       <PermanentDeletionDialog
         v-if="activeCtx && removingFile"
         :open="!!removingFile"
@@ -647,81 +361,17 @@ async function download(file: { id: string; current_version_id: string | null })
         @deleted="onDocumentDeleted"
       />
     </template>
-    <template v-else-if="details">
-      <h3 v-if="!hideHeading" class="font-display font-semibold wrap-anywhere">
-        {{ details.display_name || person.display_name }}
-      </h3>
-      <p v-if="details.bio_de || details.bio_en" class="whitespace-pre-wrap wrap-anywhere">
-        {{ details.bio_de || details.bio_en }}
-      </p>
-      <p v-if="details.teaching_experience" class="whitespace-pre-wrap wrap-anywhere">
-        {{ details.teaching_experience }}
-      </p>
-      <p v-if="details.teaching_minutes !== null" class="tabular-nums">
-        Unterrichtszeit {{ details.teaching_minutes.toLocaleString('de') }} Min.
-      </p>
-      <p v-if="details.languages.length" class="wrap-anywhere">
-        Sprachen · {{ details.languages.join(', ') }}
-      </p>
-      <div v-if="details.topics.length" class="flex flex-wrap gap-2">
-        <UBadge
-          v-for="topic in details.topics"
-          :key="topic.id"
-          :color="topic.verified ? 'success' : 'neutral'"
-          :variant="topic.verified ? 'subtle' : 'outline'"
-          class="whitespace-normal wrap-anywhere"
-        >
-          {{ topic.label_de || topic.label_en }}{{ topic.verified ? ' · bestätigt' : '' }}
-        </UBadge>
-      </div>
-      <template v-if="!hideDocuments">
-        <UButton
-          v-if="details.cv"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-download"
-          class="justify-self-start rounded-full"
-          :disabled="!!downloading"
-          @click="download(details.cv)"
-        >
-          Lebenslauf herunterladen
-        </UButton>
-        <section v-if="detailCertificates.length" class="grid min-w-0 gap-2">
-          <h4 class="font-display font-semibold">Qualifikationsnachweise / Zertifikate</h4>
-          <ul class="divide-y divide-hairline rounded-xl border border-hairline bg-elevated px-3">
-            <li
-              v-for="cert in detailCertificates"
-              :key="cert.id"
-              class="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2"
-            >
-              <div class="flex min-w-0 items-center gap-2">
-                <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted" aria-hidden="true" />
-                <span class="min-w-0 wrap-anywhere">{{ cert.name }}</span>
-              </div>
-              <UButton
-                color="neutral"
-                variant="outline"
-                size="sm"
-                icon="i-lucide-download"
-                class="min-h-11 lg:min-h-9 rounded-full"
-                :aria-label="cert.name + ' herunterladen'"
-                :disabled="!!downloading"
-                @click="download(cert)"
-              >
-                Herunterladen
-              </UButton>
-            </li>
-          </ul>
-        </section>
-        <UAlert
-          v-if="downloadError"
-          color="error"
-          variant="subtle"
-          role="alert"
-          description="Download fehlgeschlagen. Öffne das Profil erneut."
-        />
-      </template>
-    </template>
+    <PeopleEvidenceDetailsView
+      v-else-if="details"
+      :details="details"
+      :fallback-name="person.display_name"
+      :hide-heading="hideHeading"
+      :hide-documents="hideDocuments"
+      :certificates="detailCertificates"
+      :downloading="downloading"
+      :download-error="downloadError"
+      @download="download"
+    />
     <AsyncState v-else-if="!failure" state="loading" />
   </section>
 </template>
