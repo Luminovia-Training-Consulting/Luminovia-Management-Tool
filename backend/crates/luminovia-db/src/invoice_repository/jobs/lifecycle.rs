@@ -356,6 +356,8 @@ async fn manage_inner(db: &mut PgConnection, p: Request, admin_override: bool) -
 pub(super) struct Status {
     p_job_id: String,
     p_status: String,
+    #[serde(default)]
+    p_request_id: Option<String>,
 }
 /// Legacy transition for vacancies without assignment history.
 pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value> {
@@ -364,6 +366,30 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
     let desired = p.p_status.as_str();
     if !matches!(desired, "draft" | "published" | "archived") {
         return Err(BAD);
+    }
+    let request = p
+        .p_request_id
+        .as_deref()
+        .map(|raw| {
+            let req = id(raw)?;
+            Ok::<_, ReadError>((
+                req,
+                json!({"action":"set_job_status","job_id":key,"status":desired}),
+            ))
+        })
+        .transpose()?;
+    if let Some((req, payload)) = &request {
+        crate::invoice_repository::context_dao::Lock::actor("job-request:", req)
+            .acquire(&mut *db)
+            .await?;
+        if let Some((previous, result)) = dao::receipt(db, req).await? {
+            if serde_json::from_str::<Value>(&previous).map_err(|_| INVALID)? != *payload
+                || result != key
+            {
+                return Err(STALE);
+            }
+            return Ok(Value::Null);
+        }
     }
     let (version, deadline, old_status) =
         crate::invoice_repository::projection_dao::lifecycle_offer_for_id_locked(&key)
@@ -376,6 +402,18 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
         .is_some()
     {
         return Err(BAD);
+    }
+    if old_status == desired {
+        if let Some((req, payload)) = &request {
+            crate::invoice_repository::insert_dao::market_write_actions(
+                db,
+                req,
+                &payload.to_string(),
+                &key,
+            )
+            .await?;
+        }
+        return Ok(Value::Null);
     }
     if desired == "published" {
         let first = dao::first_slot(db, &key).await?.ok_or(BAD)?;
@@ -391,7 +429,7 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
         }
     }
     local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
-    let publish = desired == "published" && old_status != desired;
+    let publish = desired == "published";
     if publish {
         events::arm(db).await?;
     }
@@ -414,6 +452,15 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
         events::finish(db, &key, true, old_status == "draft").await?;
     }
     audit(db, &format!("job.status.{desired}"), &key, json!({})).await?;
+    if let Some((req, payload)) = &request {
+        crate::invoice_repository::insert_dao::market_write_actions(
+            db,
+            req,
+            &payload.to_string(),
+            &key,
+        )
+        .await?;
+    }
     Ok(Value::Null)
 }
 

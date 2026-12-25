@@ -176,6 +176,26 @@ pub(super) async fn serve(
         .await;
 }
 
+fn gotrue_breaker() -> &'static super::site::CircuitBreaker {
+    static BREAKER: std::sync::OnceLock<super::site::CircuitBreaker> = std::sync::OnceLock::new();
+    BREAKER.get_or_init(|| super::site::CircuitBreaker::new(5, Duration::from_secs(30)))
+}
+
+async fn sign_in_guarded(
+    breaker: &super::site::CircuitBreaker,
+    call: impl AsyncFnOnce() -> Result<super::login_auth::Session, u16>,
+) -> Result<super::login_auth::Session, u16> {
+    if !breaker.allow() {
+        return Err(503);
+    }
+    let result = call().await;
+    match result {
+        Ok(_) | Err(401 | 429) => breaker.record_success(),
+        Err(_) => breaker.record_failure(),
+    }
+    result
+}
+
 async fn handle(
     request: Request<hyper::body::Incoming>,
     worker: Arc<Worker>,
@@ -187,7 +207,12 @@ async fn handle(
         auth.origin(),
         &limiter,
         async |attempt| worker.reserve_login(attempt).await,
-        async |email, password| auth.sign_in(email, password).await,
+        async |email, password| {
+            sign_in_guarded(gotrue_breaker(), async || {
+                auth.sign_in(email, password).await
+            })
+            .await
+        },
         async |id| worker.profile_active(id).await,
     )
     .await
@@ -772,5 +797,49 @@ mod tests {
         let disabled = LoginRateLimiter::new(false, false, one, one);
         assert_eq!(disabled.check(ip, start), Ok(()));
         assert_eq!(disabled.check(ip, start), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn gotrue_circuit_breaker_opens_on_outages_and_stays_closed_on_401() {
+        let breaker = super::super::site::CircuitBreaker::new(2, Duration::from_secs(30));
+        let mut calls = 0u32;
+        assert_eq!(
+            sign_in_guarded(&breaker, async || {
+                calls += 1;
+                Err(401)
+            })
+            .await
+            .err(),
+            Some(401)
+        );
+        assert_eq!(
+            sign_in_guarded(&breaker, async || {
+                calls += 1;
+                Err(503)
+            })
+            .await
+            .err(),
+            Some(503)
+        );
+        assert_eq!(
+            sign_in_guarded(&breaker, async || {
+                calls += 1;
+                Err(503)
+            })
+            .await
+            .err(),
+            Some(503)
+        );
+        // Circuit is now open; subsequent calls short-circuit without invoking GoTrue.
+        assert_eq!(
+            sign_in_guarded(&breaker, async || {
+                calls += 1;
+                Err(401)
+            })
+            .await
+            .err(),
+            Some(503)
+        );
+        assert_eq!(calls, 3);
     }
 }

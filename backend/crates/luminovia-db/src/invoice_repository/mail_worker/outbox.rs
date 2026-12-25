@@ -52,20 +52,29 @@ async fn lease(
     let at = super::super::period::utc(reference);
     let rows = dao::expired(db, push, &at).await?;
     // A crashed sender may have transmitted DATA. Never return an expired
-    // sending lease to the queue. A leased-only attempt did not touch the wire.
-    let mut pending = Vec::new();
-    let mut restored = Vec::new();
-    let mut uncertain = Vec::new();
-    for (key, state, attempts) in rows {
-        if state == "sending" {
-            uncertain.push(key)
-        } else {
-            restored.push(attempts.saturating_sub(1).max(0));
-            pending.push(key)
-        }
-    }
+    // sending lease to the queue. Leased-only rows retain their attempt count
+    // so deterministic prepare failures dead-letter instead of looping forever.
+    let ExpiredReclaim {
+        pending,
+        restored,
+        uncertain,
+        failed,
+    } = classify_expired(rows);
     if !pending.is_empty() {
         dao::restore(db, push, pending, restored, &at).await?;
+    }
+    if !failed.is_empty() {
+        let events = if push {
+            Some(
+                failed
+                    .iter()
+                    .map(|_| super::super::request_keys::fresh())
+                    .collect::<Result<Vec<_>>>()?,
+            )
+        } else {
+            None
+        };
+        transition_dao::fail_leased_expired(db, failed, &at, events).await?;
     }
     if !uncertain.is_empty() {
         let events = if push {
@@ -224,4 +233,47 @@ async fn finish(
     )
     .await?;
     Ok(true)
+}
+
+#[derive(Default, PartialEq, Eq, Debug)]
+struct ExpiredReclaim {
+    pending: Vec<String>,
+    restored: Vec<i32>,
+    uncertain: Vec<String>,
+    failed: Vec<String>,
+}
+
+fn classify_expired(rows: Vec<(String, String, i32)>) -> ExpiredReclaim {
+    let mut out = ExpiredReclaim::default();
+    for (key, state, attempts) in rows {
+        if state == "sending" {
+            out.uncertain.push(key);
+        } else if attempts >= 5 {
+            out.failed.push(key);
+        } else {
+            out.restored.push(attempts.max(0));
+            out.pending.push(key);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expired_leased_rows_retain_attempts_and_dead_letter_at_five() {
+        let got = classify_expired(vec![
+            ("sending-row".into(), "sending".into(), 2),
+            ("leased-1".into(), "leased".into(), 1),
+            ("leased-4".into(), "leased".into(), 4),
+            ("leased-5".into(), "leased".into(), 5),
+            ("leased-0".into(), "leased".into(), -1),
+        ]);
+        assert_eq!(got.uncertain, ["sending-row"]);
+        assert_eq!(got.pending, ["leased-1", "leased-4", "leased-0"]);
+        assert_eq!(got.restored, [1, 4, 0]);
+        assert_eq!(got.failed, ["leased-5"]);
+    }
 }

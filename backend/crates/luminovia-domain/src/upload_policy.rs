@@ -78,7 +78,12 @@ pub fn expected_mime(
     declared: &str,
     archive_format: Option<ArchiveFormat>,
 ) -> Result<&'static str, PolicyError> {
-    let extension = name.rsplit('.').next().unwrap_or("");
+    let Some((stem, extension)) = name.rsplit_once('.') else {
+        return Err(PolicyError::UnsupportedType);
+    };
+    if stem.is_empty() || extension.is_empty() {
+        return Err(PolicyError::UnsupportedType);
+    }
     if let Some(format) = archive_format {
         let expected = match format {
             ArchiveFormat::Scorm => "zip",

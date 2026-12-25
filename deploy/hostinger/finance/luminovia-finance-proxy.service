@@ -13,5 +13,6 @@ PrivateTmp=yes
 PrivateDevices=yes
 RestrictAddressFamilies=AF_UNIX AF_INET
 CapabilityBoundingSet=
-MemoryMax=64M
+MemoryMax=16M
 TasksMax=16
+OOMScoreAdjust=-200

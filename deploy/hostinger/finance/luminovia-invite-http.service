@@ -3,6 +3,8 @@ Description=Luminovia direct lecturer invitation HTTP worker
 After=docker.service luminovia-worker@identity.service luminovia-finance.service
 Requires=docker.service
 ConditionPathExists=/etc/luminovia/invite-http/ingress.approved
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=exec
@@ -38,8 +40,10 @@ IPAddressDeny=any
 IPAddressAllow=127.0.0.1/32
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-MemoryMax=384M
+MemoryMax=48M
 TasksMax=24
+LimitNOFILE=65536
+OOMScoreAdjust=100
 LimitCORE=0
 
 [Install]

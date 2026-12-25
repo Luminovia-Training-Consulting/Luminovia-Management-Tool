@@ -151,6 +151,58 @@ pub(super) async fn expire(db: &mut PgConnection, expiry: &str) -> Result<()> {
     sqlx::query_with(s, a).execute(db).await?;
     Ok(())
 }
+fn reap_exhausted_query(ready: &str, now: &str) -> sea_query::WithQuery {
+    use sea_query::{CommonTableExpression, Keyword, OnConflict, WithQuery};
+    let mut stale = Query::select();
+    stale
+        .column("id")
+        .from(("private", "webhook_queue"))
+        .and_where(Expr::col("state").eq(Expr::Constant("pending".into())))
+        .and_where(Expr::col("attempts").gte(5))
+        .and_where(Expr::col("available_at").lte(time(ready)))
+        .order_by("available_at", Order::Asc)
+        .order_by("id", Order::Asc)
+        .limit(200)
+        .lock_with_behavior(LockType::Update, LockBehavior::SkipLocked);
+    let write = Query::update()
+        .table(("private", "webhook_queue"))
+        .value("state", Expr::Constant("failed".into()))
+        .value("lease_token", Expr::Keyword(Keyword::Null))
+        .and_where(Expr::col("id").in_subquery(stale))
+        .returning_col("id")
+        .take();
+    let mut changed = CommonTableExpression::new();
+    changed.table_name("changed").query(write);
+    let insert = Query::insert()
+        .into_table(("private", "webhook_delivery_events"))
+        .columns(["id", "action", "resource_id", "created_at"])
+        .select_from_checked(
+            Query::select()
+                .expr(Func::cust("gen_random_uuid"))
+                .expr(Expr::Constant("webhook.delivery_failed".into()))
+                .column("id")
+                .expr(time(now))
+                .from("changed")
+                .take(),
+        )
+        .on_conflict(OnConflict::column("id").do_nothing().to_owned())
+        .take();
+    let mut recorded = CommonTableExpression::new();
+    recorded.table_name("recorded").query(insert);
+    let mut q = WithQuery::new();
+    q.cte(changed).cte(recorded).query(
+        Query::select()
+            .expr(Expr::Constant(1.into()))
+            .from("changed")
+            .take(),
+    );
+    q
+}
+pub(super) async fn reap_exhausted(db: &mut PgConnection, ready: &str, now: &str) -> Result<()> {
+    let (sql, args) = statement(&reap_exhausted_query(ready, now));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
 pub(super) async fn claim(
     db: &mut PgConnection,
     id: &str,
@@ -213,6 +265,17 @@ mod tests {
         assert!(!s.0.contains("route1"));
         assert!(!s.0.contains("cursor"));
         assert_eq!(s.0.matches("unnest").count(), 2);
+    }
+    #[test]
+    fn reap_exhausted_marks_expired_fifth_attempt_rows_failed() {
+        let (s, _) = statement(&reap_exhausted_query("ready", "now"));
+        assert!(s.0.contains("SKIP LOCKED"));
+        assert!(s.0.contains("webhook_delivery_events"));
+        assert!(s.0.contains("gen_random_uuid"));
+        assert!(s.0.contains("attempts"));
+        assert!(s.0.contains("available_at"));
+        assert!(s.0.contains("lease_token"));
+        assert!(!s.0.contains("secret"));
     }
 }
 fn finish_query(

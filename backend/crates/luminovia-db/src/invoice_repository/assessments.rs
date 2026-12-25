@@ -207,6 +207,13 @@ pub(super) async fn lock(db: &mut PgConnection, run: &str, staff: bool) -> Resul
             .drain(&mut *db)
             .await?;
     }
+    crate::invoice_repository::row_dao::assess_lock_profile()
+        .optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    crate::invoice_repository::row_dao::assess_lock_roles()
+        .drain(&mut *db)
+        .await?;
     crate::invoice_repository::row_dao::assess_lock_run()
         .optional(&mut *db)
         .await?
@@ -227,13 +234,6 @@ pub(super) async fn lock(db: &mut PgConnection, run: &str, staff: bool) -> Resul
             .await?
             .ok_or(DENIED)?;
     }
-    crate::invoice_repository::row_dao::assess_lock_profile()
-        .optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    crate::invoice_repository::row_dao::assess_lock_roles()
-        .drain(&mut *db)
-        .await?;
     if staff {
         if !a.internal {
             crate::invoice_repository::row_dao::assess_lock_jobs()

@@ -391,7 +391,7 @@ export type TrainingOfferCreatorDraftActionInput = {
 
 export type CourseRunJobDefaultsInput = { p_course_run_id: string }
 
-export type CreateJobInput = { p_payload: JsonValue }
+export type CreateJobInput = { p_payload: JsonValue; p_request_id?: string }
 
 export type CreateCommissionJobInput = {
   p_payload: JsonValue

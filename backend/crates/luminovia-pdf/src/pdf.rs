@@ -269,6 +269,30 @@ mod layout {
 
     const MAX_WIDTH: f32 = 506.0;
 
+    pub(super) fn has_notdef(text: &str, face: &Face<'_>) -> bool {
+        if text.chars().any(|ch| {
+            !matches!(ch, '\r' | '\n' | '\t') && face.glyph_index(ch).is_none_or(|g| g.0 == 0)
+        }) {
+            return true;
+        }
+        for segment in text.split('\n') {
+            if segment.is_empty() {
+                continue;
+            }
+            let normalized: String = segment
+                .chars()
+                .map(|ch| if matches!(ch, '\r' | '\t') { ' ' } else { ch })
+                .collect();
+            let mut buffer = UnicodeBuffer::new();
+            buffer.push_str(&normalized);
+            let shaped = shape(face, &[], buffer);
+            if shaped.glyph_infos().iter().any(|glyph| glyph.glyph_id == 0) {
+                return true;
+            }
+        }
+        false
+    }
+
     pub(super) fn width(text: &str, size: f32, face: &Face<'_>) -> Option<f32> {
         if !size.is_finite() || size <= 0.0 {
             return None;
@@ -339,7 +363,7 @@ mod layout {
         // 506pt boundary without repeatedly shaping every growing prefix.
         let mut advances = Vec::with_capacity(paragraph.len());
         for character in paragraph {
-            let glyph = face.glyph_index(*character)?;
+            let glyph = face.glyph_index(*character).filter(|g| g.0 != 0)?;
             let advance = face.glyph_hor_advance(glyph)?;
             advances.push(f32::from(advance) * size / face.units_per_em() as f32);
         }
@@ -500,6 +524,13 @@ pub fn render_pdf_value(value: &Value) -> Result<Vec<u8>, PdfError> {
     render_input(input)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum RenderError {
+    UnsupportedGlyph,
+    BrandTooWide,
+    Unavailable,
+}
+
 fn render_input(input: input::Input) -> Result<Vec<u8>, PdfError> {
     let Some(face) = SHAPING_FACE
         .get_or_init(|| rustybuzz::Face::from_slice(FONT_BYTES, 0))
@@ -507,36 +538,53 @@ fn render_input(input: input::Input) -> Result<Vec<u8>, PdfError> {
     else {
         return Err(PdfError::Unavailable);
     };
-    if let Some(bytes) = render(&input, face) {
-        return Ok(bytes);
+    match render(&input, face) {
+        Ok(bytes) => Ok(bytes),
+        // Preserve HTTP 422 in callers that match `PdfError` exhaustively.
+        // External crates (`luminovia-workers`, `luminovia-ops`) map
+        // `PdfError::UnsupportedGlyph => 422` and `PdfError::Unavailable => 503`.
+        Err(RenderError::UnsupportedGlyph | RenderError::BrandTooWide) => {
+            Err(PdfError::UnsupportedGlyph)
+        }
+        Err(RenderError::Unavailable) => {
+            let mut texts = input
+                .lines
+                .iter()
+                .chain(input.brand.iter())
+                .chain(input.short_name.iter())
+                .chain(std::iter::once(&input.title));
+            if texts.any(|line| layout::has_notdef(line, face)) {
+                Err(PdfError::UnsupportedGlyph)
+            } else {
+                Err(PdfError::Unavailable)
+            }
+        }
     }
-    // Preserve the API's 422 response only for an actual missing glyph.
-    // Successful renders already inspected the glyphs during layout.
-    let mut texts = input
-        .lines
-        .iter()
-        .chain(input.brand.iter())
-        .chain(input.short_name.iter());
-    if texts.any(|line| {
-        line.chars()
-            .any(|ch| !matches!(ch, '\r' | '\n' | '\t') && face.glyph_index(ch).is_none())
-    }) {
-        return Err(PdfError::UnsupportedGlyph);
-    }
-    Err(PdfError::Unavailable)
 }
 
-fn render(input: &input::Input, face: &rustybuzz::Face<'_>) -> Option<Vec<u8>> {
+fn checked_width(text: &str, size: f32, face: &rustybuzz::Face<'_>) -> Result<f32, RenderError> {
+    layout::width(text, size, face).ok_or_else(|| {
+        if layout::has_notdef(text, face) {
+            RenderError::UnsupportedGlyph
+        } else {
+            RenderError::Unavailable
+        }
+    })
+}
+
+fn render(input: &input::Input, face: &rustybuzz::Face<'_>) -> Result<Vec<u8>, RenderError> {
     let font = FONT
         .get_or_init(|| Font::new(FONT_BYTES.into(), 0))
-        .as_ref()?;
+        .as_ref()
+        .ok_or(RenderError::Unavailable)?;
     let mut document = Document::new();
     metadata::set(
         &mut document,
         &input.title,
         input.brand.as_deref(),
         input.issued_at.as_deref(),
-    )?;
+    )
+    .ok_or(RenderError::Unavailable)?;
     let footer = input
         .short_name
         .as_deref()
@@ -549,24 +597,35 @@ fn render(input: &input::Input, face: &rustybuzz::Face<'_>) -> Option<Vec<u8>> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or("LUMINOVIA");
-    if layout::width(heading, 20., face)? > 506. {
+    if checked_width(heading, 20., face)? > 506. {
         heading = footer;
     }
-    if layout::width(heading, 20., face)? > 506. || layout::width(footer, 8., face)? > 470. {
-        return None;
+    if checked_width(heading, 20., face)? > 506. || checked_width(footer, 8., face)? > 470. {
+        return Err(RenderError::BrandTooWide);
     }
     let mut lines = Vec::new();
     for (text, size) in std::iter::once((input.title.as_str(), 16.0))
         .chain(input.lines.iter().map(|s| (s.as_str(), 10.0)))
     {
-        let wrapped = layout::wrap(text, size, face)?;
+        let wrapped = layout::wrap(text, size, face).ok_or_else(|| {
+            if layout::has_notdef(text, face) {
+                RenderError::UnsupportedGlyph
+            } else {
+                RenderError::Unavailable
+            }
+        })?;
         if lines.len() + wrapped.len() > 20_000 {
-            return None;
+            return Err(RenderError::Unavailable);
         }
         lines.extend(wrapped.into_iter().map(|s| (s, size)));
     }
-    draw::draw(&mut document, font, heading, footer, input.accent, &lines)?;
-    document.finish().ok().filter(|pdf| pdf.len() <= MAX_PDF)
+    draw::draw(&mut document, font, heading, footer, input.accent, &lines)
+        .ok_or(RenderError::Unavailable)?;
+    document
+        .finish()
+        .ok()
+        .filter(|pdf| pdf.len() <= MAX_PDF)
+        .ok_or(RenderError::Unavailable)
 }
 
 #[cfg(test)]
@@ -623,5 +682,49 @@ mod tests {
             "academy_pdf_brand": brand
         });
         assert!(input::parse_value(&too_many).is_none());
+    }
+
+    #[test]
+    fn oversized_short_name_and_notdef_glyphs_fail_with_422_validation_error() {
+        let face = rustybuzz::Face::from_slice(FONT_BYTES, 0).expect("embedded font loads");
+
+        // U+2030 (PER MILLE) exists in DejaVuSans (non-zero glyph ID), passes
+        // safe_brand(20), and exceeds 506 pt when used as the 20 pt fallback heading.
+        let wide_short_name = "\u{2030}".repeat(20);
+        assert!(!layout::has_notdef(&wide_short_name, &face));
+        let oversized = json!({
+            "kind": "attendance",
+            "render_lines": ["row"],
+            "academy_pdf_brand": {
+                "name": "W".repeat(40),
+                "short_name": wide_short_name,
+                "theme_color": "#1747b5"
+            }
+        });
+        let parsed = input::parse_value(&oversized).expect("valid schema");
+        assert_eq!(
+            render(&parsed, &face).unwrap_err(),
+            RenderError::BrandTooWide
+        );
+        assert!(matches!(
+            render_pdf_value(&oversized),
+            Err(PdfError::UnsupportedGlyph)
+        ));
+
+        // Unmapped / .notdef glyph in render_lines and short_name maps to UnsupportedGlyph.
+        let missing = json!({
+            "kind": "attendance",
+            "render_lines": ["hello \u{10fffe}"],
+        });
+        let parsed_missing = input::parse_value(&missing).expect("valid schema");
+        assert!(layout::has_notdef("hello \u{10fffe}", &face));
+        assert_eq!(
+            render(&parsed_missing, &face).unwrap_err(),
+            RenderError::UnsupportedGlyph
+        );
+        assert!(matches!(
+            render_pdf_value(&missing),
+            Err(PdfError::UnsupportedGlyph)
+        ));
     }
 }

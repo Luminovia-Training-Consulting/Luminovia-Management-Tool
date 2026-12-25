@@ -5,7 +5,7 @@ use luminovia_db::{
     mail_notice_delivery::{MailDeliveryConfig, MailNoticeDelivery},
     mail_notice_queue::MailNoticeQueue,
     mail_notice_relay::ProtectedMailRelay,
-    mail_notice_round::{TokioClock, run_round},
+    mail_notice_round::{RoundOptions, TokioClock, run_round_with_stop},
 };
 use std::{env, io, path::Path, time::Duration};
 
@@ -168,73 +168,59 @@ async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io
         return Ok(0);
     }
     let looping = watch || watch_academy;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
     use tokio::signal::unix::{SignalKind, signal};
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    let notify = Arc::new(tokio::sync::Notify::new());
     let signal_stop = stop.clone();
-    let shutdown = async {
+    let signal_notify = notify.clone();
+    let signal_task = tokio::spawn(async move {
         tokio::select! {
             _ = terminate.recv() => {},
             _ = interrupt.recv() => {},
         }
-        signal_stop.store(true, std::sync::atomic::Ordering::Release);
+        signal_stop.store(true, Ordering::Release);
+        signal_notify.notify_waiters();
+    });
+    let options = RoundOptions {
+        academy: edition == Edition::Academy,
+        batch_limit: batch,
+        budget: Duration::from_secs(240),
+        call_timeout: timeout,
     };
-    tokio::pin!(shutdown);
     let mut mail_seq = 0u64;
-    loop {
-        // A signal received during the previous idle wait prevents another
-        // lease round from starting. Once a round starts, let it settle every
-        // lease it acquired before honoring shutdown.
-        if stop.load(std::sync::atomic::Ordering::Acquire)
-            || tokio::select! {
-                biased;
-                _ = &mut shutdown => true,
-                _ = std::future::ready(()) => false,
-            }
-        {
+    let code = loop {
+        // A signal received before starting or between leased items halts cleanly.
+        if stop.load(Ordering::Acquire) {
             println!("{{\"status\":\"shutdown\"}}");
-            return Ok(0);
+            break 0;
         }
+        let stopped = || stop.load(Ordering::Acquire);
         if !looping {
-            match run_round(
-                &mut queue,
-                &mut delivery,
-                &TokioClock,
-                edition == Edition::Academy,
-                batch,
-                Duration::from_secs(240),
-                timeout,
-            )
-            .await
+            match run_round_with_stop(&mut queue, &mut delivery, &TokioClock, options, stopped)
+                .await
             {
                 Ok(c) => {
                     println!(
                         "{{\"status\":\"batch_complete\",\"accepted\":{},\"retry\":{},\"failed\":{},\"uncertain\":{},\"suppressed\":{},\"rpc_errors\":{}}}",
                         c.accepted, c.retry, c.failed, c.uncertain, c.suppressed, c.rpc_errors
                     );
-                    return Ok(i32::from(
-                        c.retry + c.failed + c.uncertain + c.rpc_errors > 0,
-                    ));
+                    break i32::from(c.retry + c.failed + c.uncertain + c.rpc_errors > 0);
                 }
                 Err(_) => {
                     eprintln!("{{\"status\":\"rpc_unavailable\"}}");
-                    return Ok(1);
+                    break 1;
                 }
             }
         }
-        let stopped = || stop.load(std::sync::atomic::Ordering::Acquire);
         if drain_rounds(batch, stopped, async || {
-            let result = run_round(
-                &mut queue,
-                &mut delivery,
-                &TokioClock,
-                edition == Edition::Academy,
-                batch,
-                Duration::from_secs(240),
-                timeout,
-            )
-            .await;
+            let result =
+                run_round_with_stop(&mut queue, &mut delivery, &TokioClock, options, stopped).await;
             if let Ok(c) = &result {
                 println!(
                     "{{\"status\":\"batch_complete\",\"accepted\":{},\"retry\":{},\"failed\":{},\"uncertain\":{},\"suppressed\":{},\"rpc_errors\":{}}}",
@@ -248,23 +234,29 @@ async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io
         {
             eprintln!("{{\"status\":\"rpc_unavailable\"}}");
         }
-        if stop.load(std::sync::atomic::Ordering::Acquire) {
+        if stop.load(Ordering::Acquire) {
             println!("{{\"status\":\"shutdown\"}}");
-            return Ok(0);
+            break 0;
+        }
+        let wait_stop = notify.notified();
+        tokio::pin!(wait_stop);
+        if stop.load(Ordering::Acquire) {
+            println!("{{\"status\":\"shutdown\"}}");
+            break 0;
         }
         tokio::select! {
-            _ = &mut shutdown => {
+            _ = &mut wait_stop => {
                 println!("{{\"status\":\"shutdown\"}}");
-                return Ok(0);
+                break 0;
             }
             result = queue.wait_mail_wakeup(mail_seq, sweep) => {
                 match result {
                     Ok((new_seq, _)) => mail_seq = new_seq,
                     Err(_) => {
                         tokio::select! {
-                            _ = &mut shutdown => {
+                            _ = &mut wait_stop => {
                                 println!("{{\"status\":\"shutdown\"}}");
-                                return Ok(0);
+                                break 0;
                             }
                             _ = tokio::time::sleep(sweep) => {}
                         }
@@ -272,7 +264,9 @@ async fn execute(run: bool, check: bool, watch: bool, watch_academy: bool) -> io
                 }
             }
         }
-    }
+    };
+    signal_task.abort();
+    Ok(code)
 }
 
 #[cfg(test)]

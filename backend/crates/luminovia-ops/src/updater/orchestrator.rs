@@ -22,6 +22,7 @@ use super::{
 use crate::updater_bin::github::{GitHubClient, ReleaseCandidate};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsString,
@@ -32,8 +33,10 @@ use std::{
     path::{Component, Path, PathBuf},
     pin::Pin,
     process::ExitCode,
+    sync::Arc,
     time::Duration,
 };
+use tokio::sync::watch;
 
 #[cfg(unix)]
 use rustix::fs::{FlockOperation, flock};
@@ -50,6 +53,168 @@ const RETRY_BASE_SECONDS: i64 = 300;
 const RETRY_MAX_SECONDS: i64 = 3600;
 const RETRY_MAX_ATTEMPTS: u32 = 10;
 const NATIVE_DATABASE_GUARD_PATH: &str = "/usr/local/libexec/luminovia-native-database";
+const UPDATE_BACKUP_FORMAT: &str = "luminovia-automatic-update-backup-v1";
+const UPDATE_BACKUP_ARTIFACTS: [&str; 3] = ["database.dump", "roles.sql", "storage.tar"];
+
+const NATIVE_TIMERS: [&str; 4] = [
+    "luminovia-maintenance.timer",
+    "luminovia-alerts.timer",
+    "luminovia-publication.timer",
+    "luminovia-auth-events.timer",
+];
+
+const NATIVE_ONESHOT_SERVICES: [&str; 4] = [
+    "luminovia-maintenance.service",
+    "luminovia-alerts.service",
+    "luminovia-publication.service",
+    "luminovia-auth-events.service",
+];
+
+const NATIVE_PROXY_SOCKETS: [&str; 9] = [
+    "luminovia-branding-proxy.socket",
+    "luminovia-deletions-proxy.socket",
+    "luminovia-documents-proxy.socket",
+    "luminovia-finance-proxy.socket",
+    "luminovia-integration-proxy.socket",
+    "luminovia-invite-proxy.socket",
+    "luminovia-login-proxy.socket",
+    "luminovia-lti-proxy.socket",
+    "luminovia-website-proxy.socket",
+];
+
+const NATIVE_DEPENDENT_SERVICES: [&str; 6] = [
+    "luminovia-notices.service",
+    "luminovia-push.service",
+    "luminovia-webhook.service",
+    "luminovia-website-enquiry.service",
+    "luminovia-invite-http.service",
+    "luminovia-deletions-http.service",
+];
+
+const NATIVE_CORE_SERVICES: [&str; 10] = [
+    "luminovia-finance.service",
+    "luminovia-worker@entry.service",
+    "luminovia-worker@files.service",
+    "luminovia-worker@identity.service",
+    "luminovia-worker@integration.service",
+    "luminovia-worker@launch.service",
+    "luminovia-worker@mail.service",
+    "luminovia-worker@platform.service",
+    "luminovia-worker@removal.service",
+    "luminovia-worker@webhook.service",
+];
+
+/// Cooperative cancellation signal driven by SIGTERM/SIGINT during updates.
+#[derive(Clone)]
+pub(crate) struct CancelSignal {
+    tx: Arc<watch::Sender<bool>>,
+    rx: watch::Receiver<bool>,
+}
+
+impl Default for CancelSignal {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CancelSignal {
+    pub(crate) fn new() -> Self {
+        let (tx, rx) = watch::channel(false);
+        Self {
+            tx: Arc::new(tx),
+            rx,
+        }
+    }
+
+    pub(crate) fn trigger(&self) {
+        let _ = self.tx.send(true);
+    }
+
+    pub(crate) fn is_cancelled(&self) -> bool {
+        *self.rx.borrow()
+    }
+
+    pub(crate) async fn cancelled(&self) {
+        let mut rx = self.rx.clone();
+        while !*rx.borrow() {
+            if rx.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+fn native_quiesce_sequence() -> Vec<(&'static str, bool)> {
+    let mut seq = Vec::with_capacity(
+        NATIVE_TIMERS.len()
+            + NATIVE_ONESHOT_SERVICES.len()
+            + NATIVE_PROXY_SOCKETS.len()
+            + NATIVE_DEPENDENT_SERVICES.len()
+            + NATIVE_CORE_SERVICES.len(),
+    );
+    for unit in NATIVE_TIMERS {
+        seq.push((unit, true));
+    }
+    for unit in NATIVE_ONESHOT_SERVICES {
+        seq.push((unit, false));
+    }
+    for unit in NATIVE_PROXY_SOCKETS {
+        seq.push((unit, true));
+    }
+    for unit in NATIVE_DEPENDENT_SERVICES {
+        seq.push((unit, true));
+    }
+    for unit in NATIVE_CORE_SERVICES {
+        seq.push((unit, true));
+    }
+    seq
+}
+
+fn is_active_systemd_state(state: &str) -> bool {
+    matches!(
+        state.trim(),
+        "active" | "activating" | "reloading" | "deactivating"
+    )
+}
+
+fn native_unit_stop_timeout_secs(unit: &str) -> u64 {
+    match unit {
+        "luminovia-notices.service" | "luminovia-push.service" => 300,
+        "luminovia-webhook.service"
+        | "luminovia-invite-http.service"
+        | "luminovia-deletions-http.service"
+        | "luminovia-maintenance.service"
+        | "luminovia-alerts.service"
+        | "luminovia-publication.service"
+        | "luminovia-auth-events.service" => 90,
+        _ => 30,
+    }
+}
+
+fn should_quiesce_native_units(storage_only: bool, env: &BTreeMap<String, String>) -> bool {
+    storage_only || env.get("PORTAL_RUST_RUNTIME").map(String::as_str) == Some("1")
+}
+
+fn unfence_if_update_in_progress(www_dir: &Path) -> OrchestratorResult<bool> {
+    match gateway::gateway_fence_state(www_dir).map_err(UpdateFailure::new)? {
+        gateway::FenceState::FencedUpdate => {
+            gateway::unfence_gateway(www_dir).map_err(UpdateFailure::new)?;
+            Ok(true)
+        }
+        gateway::FenceState::Unfenced => Ok(false),
+        gateway::FenceState::FencedRecovery | gateway::FenceState::FencedOther => {
+            Err(UpdateFailure::new("unsafe_maintenance_marker"))
+        }
+    }
+}
+
+fn check_cancelled(cancel: &CancelSignal) -> OrchestratorResult<()> {
+    if cancel.is_cancelled() {
+        Err(UpdateFailure::new("update_cancelled"))
+    } else {
+        Ok(())
+    }
+}
 
 /// Stable non-sensitive operator error with optional pre-mutation image-pull classification.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -903,6 +1068,202 @@ fn parse_string_map(
     }
 }
 
+fn is_valid_update_backup_dir_name(dir: &str, expected_commit: Option<&str>) -> bool {
+    let bytes = dir.as_bytes();
+    // Format: YYYYMMDDTHHMMSSZ-<12-hex>-<8-hex> (length 16 + 1 + 12 + 1 + 8 = 38)
+    if bytes.len() != 38 || !dir.is_ascii() {
+        return false;
+    }
+    let prefix_ok = match expected_commit {
+        Some(commit) => commit.is_ascii() && commit.len() >= 12 && dir[17..29] == commit[..12],
+        None => config::is_lower_hex(&dir[17..29], 12),
+    };
+    bytes[..8].iter().all(u8::is_ascii_digit)
+        && bytes[8] == b'T'
+        && bytes[9..15].iter().all(u8::is_ascii_digit)
+        && bytes[15] == b'Z'
+        && bytes[16] == b'-'
+        && prefix_ok
+        && bytes[29] == b'-'
+        && config::is_lower_hex(&dir[30..38], 8)
+}
+
+/// Validate a `luminovia-automatic-update-backup-v1` manifest matching `maintenance::update_backup`.
+pub(crate) fn validate_update_backup_manifest(
+    manifest: &Value,
+    dir_name: Option<&str>,
+    expected_commit: Option<&str>,
+) -> OrchestratorResult<BTreeMap<String, (String, u64)>> {
+    let invalid = || UpdateFailure::new("invalid_update_backup_manifest");
+    let obj = manifest.as_object().ok_or_else(invalid)?;
+    if obj.get("format").and_then(Value::as_str) != Some(UPDATE_BACKUP_FORMAT)
+        || obj.get("status").and_then(Value::as_str) != Some("complete")
+        || obj.get("quiescence").and_then(Value::as_str) != Some("backend writer services stopped")
+        || obj.get("offSite").and_then(Value::as_bool) != Some(false)
+        || obj
+            .get("configurationSecretsIncluded")
+            .and_then(Value::as_bool)
+            != Some(false)
+    {
+        return Err(invalid());
+    }
+    let commit = obj
+        .get("commit")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
+    if !is_sha40(commit) || expected_commit.is_some_and(|exp| exp != commit) {
+        return Err(invalid());
+    }
+    if let Some(name) = dir_name
+        && !is_valid_update_backup_dir_name(name, Some(commit))
+    {
+        return Err(invalid());
+    }
+    let created_at = obj
+        .get("createdAt")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
+    if created_at.parse::<Timestamp>().is_err() {
+        return Err(invalid());
+    }
+    let artifacts = obj
+        .get("artifacts")
+        .and_then(Value::as_object)
+        .ok_or_else(invalid)?;
+    if artifacts.len() != UPDATE_BACKUP_ARTIFACTS.len() {
+        return Err(invalid());
+    }
+    let mut parsed = BTreeMap::new();
+    for name in UPDATE_BACKUP_ARTIFACTS {
+        let entry = artifacts
+            .get(name)
+            .and_then(Value::as_object)
+            .ok_or_else(invalid)?;
+        if entry.len() != 2 {
+            return Err(invalid());
+        }
+        let sha = entry
+            .get("sha256")
+            .and_then(Value::as_str)
+            .filter(|s| is_sha256_hex(s))
+            .ok_or_else(invalid)?;
+        let size = entry
+            .get("size")
+            .and_then(Value::as_u64)
+            .filter(|&n| n > 0)
+            .ok_or_else(invalid)?;
+        parsed.insert(name.to_owned(), (sha.to_owned(), size));
+    }
+    Ok(parsed)
+}
+
+fn verify_private_backup_artifact(
+    path: &Path,
+    expected_sha256: &str,
+    expected_size: u64,
+) -> OrchestratorResult<()> {
+    let invalid = || UpdateFailure::new("invalid_update_backup_artifact");
+    let before = fs::symlink_metadata(path).map_err(|_| invalid())?;
+    if before.file_type().is_symlink() || !before.is_file() || before.len() != expected_size {
+        return Err(invalid());
+    }
+    #[cfg(unix)]
+    {
+        let euid = rustix::process::geteuid().as_raw();
+        if before.uid() != euid || (before.mode() & 0o077) != 0 || before.nlink() != 1 {
+            return Err(invalid());
+        }
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let mut file = opts.open(path).map_err(|_| invalid())?;
+    let opened = file.metadata().map_err(|_| invalid())?;
+    if !opened.is_file() || opened.len() != expected_size {
+        return Err(invalid());
+    }
+    #[cfg(unix)]
+    {
+        let euid = rustix::process::geteuid().as_raw();
+        if opened.uid() != euid
+            || (opened.mode() & 0o077) != 0
+            || opened.nlink() != 1
+            || opened.dev() != before.dev()
+            || opened.ino() != before.ino()
+        {
+            return Err(invalid());
+        }
+    }
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let n = file.read(&mut buf).map_err(|_| invalid())?;
+        if n == 0 {
+            break;
+        }
+        total = total.checked_add(n as u64).ok_or_else(invalid)?;
+        hasher.update(&buf[..n]);
+    }
+    if total != expected_size {
+        return Err(invalid());
+    }
+    let actual_sha = luminovia_domain::hex::encode_lower(&hasher.finalize());
+    if actual_sha != expected_sha256 {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+/// Validate an on-disk `luminovia-automatic-update-backup-v1` directory, manifest, and artifacts.
+pub(crate) fn validate_update_backup_dir(
+    backup_dir: &Path,
+    expected_commit: Option<&str>,
+) -> OrchestratorResult<Value> {
+    let invalid = || UpdateFailure::new("invalid_update_backup_manifest");
+    let meta = fs::symlink_metadata(backup_dir).map_err(|_| invalid())?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(invalid());
+    }
+    #[cfg(unix)]
+    {
+        let euid = rustix::process::geteuid().as_raw();
+        if meta.uid() != euid || (meta.mode() & 0o077) != 0 {
+            return Err(invalid());
+        }
+    }
+    let dir_name = backup_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(invalid)?;
+    let manifest_path = backup_dir.join("manifest.json");
+    #[cfg(unix)]
+    {
+        let m_meta = fs::symlink_metadata(&manifest_path).map_err(|_| invalid())?;
+        let euid = rustix::process::geteuid().as_raw();
+        if m_meta.file_type().is_symlink()
+            || !m_meta.is_file()
+            || m_meta.uid() != euid
+            || (m_meta.mode() & 0o077) != 0
+            || m_meta.nlink() != 1
+        {
+            return Err(invalid());
+        }
+    }
+    let raw = read_plain_limited(
+        &manifest_path,
+        MAX_STATE_BYTES,
+        "invalid_update_backup_manifest",
+    )?;
+    let manifest: Value = serde_json::from_slice(&raw).map_err(|_| invalid())?;
+    let artifacts = validate_update_backup_manifest(&manifest, Some(dir_name), expected_commit)?;
+    for (name, (sha, size)) in artifacts {
+        verify_private_backup_artifact(&backup_dir.join(name), &sha, size)?;
+    }
+    Ok(manifest)
+}
+
 fn validate_backup_receipt_json(bytes: &[u8], commit: &str) -> OrchestratorResult<String> {
     let val: Value = serde_json::from_slice(bytes)
         .map_err(|_| UpdateFailure::new("invalid_native_backup_receipt"))?;
@@ -918,19 +1279,7 @@ fn validate_backup_receipt_json(bytes: &[u8], commit: &str) -> OrchestratorResul
         .get("directory")
         .and_then(Value::as_str)
         .ok_or_else(|| UpdateFailure::new("invalid_native_backup_receipt"))?;
-    let expected_mid = &commit[..12];
-    let bytes = dir.as_bytes();
-    // Format: YYYYMMDDTHHMMSSZ-<12-hex>-<8-hex> (length 16 + 1 + 12 + 1 + 8 = 38)
-    let format_ok = bytes.len() == 38
-        && bytes[..8].iter().all(u8::is_ascii_digit)
-        && bytes[8] == b'T'
-        && bytes[9..15].iter().all(u8::is_ascii_digit)
-        && bytes[15] == b'Z'
-        && bytes[16] == b'-'
-        && &dir[17..29] == expected_mid
-        && bytes[29] == b'-'
-        && config::is_lower_hex(&dir[30..38], 8);
-    if !format_ok {
+    if !is_valid_update_backup_dir_name(dir, Some(commit)) {
         return Err(UpdateFailure::new("invalid_native_backup_receipt"));
     }
     Ok(dir.to_owned())
@@ -1238,6 +1587,10 @@ pub(crate) trait HostDriver {
 
     fn configure_compose_profile(&mut self, _profile: ComposeProfile) {}
 
+    fn unpause_web_if_paused<'a>(&'a mut self) -> BoxFuture<'a, OrchestratorResult<bool>> {
+        Box::pin(async move { Ok(false) })
+    }
+
     fn run_candidate_verifier<'a>(
         &'a mut self,
         tree: &'a Path,
@@ -1517,6 +1870,39 @@ impl HostDriver for SystemHostDriver {
         self.compose_profile = profile;
     }
 
+    fn unpause_web_if_paused<'a>(&'a mut self) -> BoxFuture<'a, OrchestratorResult<bool>> {
+        Box::pin(async move {
+            let out = compose::run_command(
+                "/usr/bin/docker",
+                &[
+                    "inspect",
+                    "--type=container",
+                    "--format",
+                    "{{.State.Paused}}",
+                    compose::WEB_CONTAINER,
+                ],
+                None,
+                10,
+                "web_pause_inspect_failed",
+            )
+            .await?;
+            let text = std::str::from_utf8(&out)
+                .map_err(|_| UpdateFailure::new("web_pause_inspect_failed"))?;
+            if text.trim() != "true" {
+                return Ok(false);
+            }
+            compose::run_command(
+                "/usr/bin/docker",
+                &["unpause", compose::WEB_CONTAINER],
+                None,
+                15,
+                "web_unpause_failed",
+            )
+            .await?;
+            Ok(true)
+        })
+    }
+
     fn run_candidate_verifier<'a>(
         &'a mut self,
         tree: &'a Path,
@@ -1607,6 +1993,8 @@ pub(crate) struct UpdateController<D: HostDriver> {
     pub(crate) database_probes: Option<(String, String)>,
     pub(crate) verification_stage: Option<PathBuf>,
     pub(crate) changed_image_services: Vec<String>,
+    pub(crate) stopped_native_units: Vec<&'static str>,
+    pub(crate) cancel_signal: CancelSignal,
     #[cfg(test)]
     pub(crate) override_pending: Option<Vec<PendingMigration>>,
     #[cfg(test)]
@@ -1651,6 +2039,8 @@ impl<D: HostDriver> UpdateController<D> {
             database_probes: None,
             verification_stage: None,
             changed_image_services: Vec::new(),
+            stopped_native_units: Vec::new(),
+            cancel_signal: CancelSignal::new(),
             #[cfg(test)]
             override_pending: None,
             #[cfg(test)]
@@ -2234,11 +2624,7 @@ impl<D: HostDriver> UpdateController<D> {
             if let Ok(entries) = fs::read_dir(&root) {
                 for entry in entries.flatten() {
                     let p = entry.path();
-                    if let Ok(meta) = fs::symlink_metadata(&p)
-                        && !meta.file_type().is_symlink()
-                        && meta.is_dir()
-                        && p.join("manifest.json").is_file()
-                    {
+                    if validate_update_backup_dir(&p, None).is_ok() {
                         complete.push(p);
                     }
                 }
@@ -2246,14 +2632,7 @@ impl<D: HostDriver> UpdateController<D> {
             complete.sort();
             if complete.len() > 1 {
                 for old in &complete[..complete.len() - 1] {
-                    if let Ok(raw) = fs::read(old.join("manifest.json"))
-                        && let Ok(val) = serde_json::from_slice::<Value>(&raw)
-                        && val.get("format").and_then(Value::as_str)
-                            == Some("luminovia-automatic-update-backup-v1")
-                        && val.get("status").and_then(Value::as_str) == Some("complete")
-                    {
-                        let _ = fs::remove_dir_all(old);
-                    }
+                    let _ = fs::remove_dir_all(old);
                 }
             }
             let backup_dir = root.join(dir_name);
@@ -2338,7 +2717,7 @@ impl<D: HostDriver> UpdateController<D> {
                 atomic_json(
                     &write_dir.join("manifest.json"),
                     &json!({
-                        "format": "luminovia-automatic-update-backup-v1",
+                        "format": UPDATE_BACKUP_FORMAT,
                         "status": "complete",
                         "commit": commit_owned,
                         "createdAt": created_at,
@@ -2348,6 +2727,7 @@ impl<D: HostDriver> UpdateController<D> {
                         "artifacts": Value::Object(artifacts),
                     }),
                 )?;
+                validate_update_backup_dir(&write_dir, Some(&commit_owned))?;
                 Ok(())
             })
             .await
@@ -2389,6 +2769,7 @@ impl<D: HostDriver> UpdateController<D> {
         if let Some(code) = self.override_restore_error {
             return Err(UpdateFailure::new(code));
         }
+        self.detach_removal_auth().await?;
         let writers = self.active_writers();
         let mut stop_args = vec!["stop"];
         stop_args.extend(writers.iter().copied());
@@ -2414,6 +2795,9 @@ impl<D: HostDriver> UpdateController<D> {
         self.restart_old_runtime()
             .await
             .map_err(|_| UpdateFailure::new("old_runtime_private_health_failed"))?;
+        self.restart_native_units(true, false)
+            .await
+            .map_err(|_| UpdateFailure::new("old_runtime_private_health_failed"))?;
         self.driver
             .health(env, None, true)
             .await
@@ -2422,6 +2806,123 @@ impl<D: HostDriver> UpdateController<D> {
             self.checkpoint_step("confirm", "restored", Some(checkpoint))
                 .await?;
         }
+        Ok(())
+    }
+
+    async fn quiesce_native_units(
+        &mut self,
+        env: &BTreeMap<String, String>,
+    ) -> OrchestratorResult<()> {
+        if !should_quiesce_native_units(self.storage_only, env) {
+            return Ok(());
+        }
+        for (unit, restart_after) in native_quiesce_sequence() {
+            let state_raw = self
+                .driver
+                .command(
+                    "/usr/bin/systemctl",
+                    &["show", unit, "--property=ActiveState", "--value"],
+                    None,
+                    10,
+                    "native_unit_status_failed",
+                )
+                .await?;
+            let state = std::str::from_utf8(&state_raw)
+                .map_err(|_| UpdateFailure::new("native_unit_status_failed"))?;
+            if !is_active_systemd_state(state) {
+                continue;
+            }
+            if restart_after {
+                self.stopped_native_units.push(unit);
+            }
+            self.driver
+                .command(
+                    "/usr/bin/systemctl",
+                    &["stop", unit],
+                    None,
+                    native_unit_stop_timeout_secs(unit),
+                    "native_unit_stop_failed",
+                )
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn restart_native_units(
+        &mut self,
+        daemon_reload: bool,
+        include_timers: bool,
+    ) -> OrchestratorResult<()> {
+        let mut to_start = Vec::new();
+        let mut remaining = Vec::new();
+        for unit in self.stopped_native_units.drain(..).rev() {
+            if !include_timers && unit.ends_with(".timer") {
+                remaining.push(unit);
+            } else {
+                to_start.push(unit);
+            }
+        }
+        // Restore original stop order so a later reverse drain starts dependencies first.
+        remaining.reverse();
+        self.stopped_native_units = remaining;
+
+        if to_start.is_empty() {
+            return Ok(());
+        }
+        if daemon_reload {
+            self.driver
+                .command(
+                    "/usr/bin/systemctl",
+                    &["daemon-reload"],
+                    None,
+                    30,
+                    "native_unit_reload_failed",
+                )
+                .await?;
+        }
+        let mut first_err: Option<UpdateFailure> = None;
+        let mut unstarted = Vec::new();
+        for unit in to_start {
+            if let Err(err) = self
+                .driver
+                .command(
+                    "/usr/bin/systemctl",
+                    &["start", unit],
+                    None,
+                    60,
+                    "native_unit_start_failed",
+                )
+                .await
+            {
+                unstarted.push(unit);
+                if first_err.is_none() {
+                    first_err = Some(err);
+                }
+            }
+        }
+        if !unstarted.is_empty() {
+            unstarted.reverse();
+            unstarted.append(&mut self.stopped_native_units);
+            self.stopped_native_units = unstarted;
+        }
+        match first_err {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
+    }
+
+    async fn detach_removal_auth(&mut self) -> OrchestratorResult<()> {
+        if !self.removal_accounts {
+            return Ok(());
+        }
+        self.driver
+            .compose(
+                ComposeKind::Backend,
+                &["rm", "--force", "--stop", compose::REMOVAL_AUTH_SERVICE],
+                None,
+                false,
+            )
+            .await?;
         Ok(())
     }
 
@@ -2455,6 +2956,23 @@ impl<D: HostDriver> UpdateController<D> {
         self.driver
             .compose(ComposeKind::Backend, &refs, None, false)
             .await?;
+        if self.removal_accounts {
+            self.driver
+                .compose(
+                    ComposeKind::Backend,
+                    &[
+                        "up",
+                        "-d",
+                        "--wait",
+                        "--force-recreate",
+                        "--no-deps",
+                        compose::REMOVAL_AUTH_SERVICE,
+                    ],
+                    None,
+                    false,
+                )
+                .await?;
+        }
         Ok(())
     }
 
@@ -3455,6 +3973,8 @@ impl<D: HostDriver> UpdateController<D> {
             .configure_compose_profile(switches.compose_profile());
         self.database_probes = None;
         self.verification_stage = None;
+        self.stopped_native_units.clear();
+        let cancel = self.cancel_signal.clone();
         let files_arr = manifest["files"]
             .as_array()
             .ok_or_else(|| UpdateFailure::new("invalid_release_file_list"))?;
@@ -3492,396 +4012,569 @@ impl<D: HostDriver> UpdateController<D> {
             gateway::mail_relay_services(&self.config.source_dir).map_err(UpdateFailure::new)?;
         let old_target = self.driver.read_current_symlink(&self.config.www_dir)?;
 
-        let attempt: OrchestratorResult<Value> = async {
-            let expected_files = expected_files_from_manifest(manifest)?;
-            let archive_sha = manifest["archiveSha256"]
-                .as_str()
-                .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?;
-            let archive_path = archive.to_path_buf();
-            let archive_sha_owned = archive_sha.to_owned();
-            let stage_path = stage.clone();
-            let expected_files = tokio::task::spawn_blocking(move || {
-                tarball::unpack_verified(
-                    &archive_path,
-                    &archive_sha_owned,
-                    &expected_files,
-                    &stage_path,
-                )
-                .map(|_| expected_files)
-            })
-            .await
-            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))??;
+        let attempt: OrchestratorResult<Value> = {
+            let attempt_fut = async {
+                let expected_files = expected_files_from_manifest(manifest)?;
+                let archive_sha = manifest["archiveSha256"]
+                    .as_str()
+                    .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?;
+                let archive_path = archive.to_path_buf();
+                let archive_sha_owned = archive_sha.to_owned();
+                let stage_path = stage.clone();
+                let expected_files = tokio::task::spawn_blocking(move || {
+                    tarball::unpack_verified(
+                        &archive_path,
+                        &archive_sha_owned,
+                        &expected_files,
+                        &stage_path,
+                    )
+                    .map(|_| expected_files)
+                })
+                .await
+                .map_err(|_| UpdateFailure::new("unexpected_update_failure"))??;
 
-            if env.get("PORTAL_RUST_RUNTIME").map(String::as_str) == Some("1")
-                && self.config.root != Path::new(DEFAULT_ROOT)
-            {
-                return Err(UpdateFailure::new("unsupported_native_host"));
-            }
-
-            let handoff = self.verify_release_handoff(&stage, manifest, &switches)?;
-            let mut monitor_unit_verified = false;
-            let mut reviewed_plan: Option<ReviewedMigrationPlan> = None;
-            let pending = if self.storage_only {
-                if reviewed_migration_plan.is_some() {
-                    return Err(UpdateFailure::new("storage_only_disallows_migration_plan"));
-                }
-                monitor_unit_verified = self
-                    .verify_native_release_and_baseline(&stage, manifest, &handoff)
-                    .await?;
-                Vec::new()
-            } else if let Some(plan_path) = reviewed_migration_plan {
-                let current_commit = state_str(&self.state, "currentCommit")
-                    .unwrap_or("")
-                    .to_owned();
-                let history = self.current_history().await?;
-                let uid = self.driver.expected_root_uid();
-                let (plan, pending) = migration::validate_reviewed_migration_plan(
-                    &self.config.root,
-                    plan_path,
-                    &stage,
-                    manifest,
-                    &current_commit,
-                    &history,
-                    uid,
-                )
-                .map_err(UpdateFailure::new)?;
-                reviewed_plan = Some(plan);
-                pending
-            } else {
-                self.plan_migrations(&stage, manifest).await?
-            };
-            if recovering && !pending.is_empty() {
-                return Err(UpdateFailure::new(
-                    "forward_recovery_requires_applied_migrations",
-                ));
-            }
-
-            let omitted = if self.storage_only {
-                self.direct_edge_modules(&stage, &switches, &handoff)
-                    .await?
-            } else {
-                BTreeSet::new()
-            };
-            let native_compose = handoff.native_compose
-                || gateway::verify_native_compose_tree(&stage).map_err(UpdateFailure::new)?;
-            let (facts, mut deferred) = compute_release_facts(
-                &self.config,
-                &self.state,
-                manifest,
-                &omitted,
-                native_compose,
-                self.storage_only,
-            )?;
-
-            let (runtime_changed, database_changed, _changed_services) =
-                self.verify_runtime(&stage, manifest).await?;
-            if database_changed {
-                let pin = env
-                    .get("PORTAL_RUST_DB_GUARD_SHA256")
-                    .map(String::as_str)
-                    .unwrap_or("");
-                self.verify_postgres_guard(&stage, pin).await?;
-            }
-            if let Ok(meta) = tokio::fs::symlink_metadata(self.config.www_dir.join("current")).await
-                && !meta.file_type().is_symlink()
-            {
-                return Err(UpdateFailure::new("static_current_must_be_release_symlink"));
-            }
-
-            let plan = self
-                .activation_plan(
-                    &stage,
-                    &facts,
-                    recovering,
-                    !pending.is_empty(),
-                    runtime_changed,
-                    old_target.is_some(),
-                )
-                .await?;
-            mode = plan.mode.clone();
-
-            if mode == "full" {
-                self.checkpoint_pin = self.checkpoint_owner(&env).await?;
-                if self.storage_only {
-                    self.init_database_probes(&stage).await?;
-                }
-                self.preflight_space(&stage).await?;
-                self.driver.pull_runtime_images(&stage).await?;
-                self.preflight_space(&stage).await?;
-            }
-
-            let release = self.prepare_site(&stage, &commit, &expected_files)?;
-
-            if mode == "full" {
-                gateway::fence_gateway(&self.config.www_dir, FenceReason::UpdateInProgress)
-                    .map_err(UpdateFailure::new)?;
-                stopped = true;
-
-                let writers = self.active_writers();
-                let stop_args = gateway::build_stop_writers_args(&writers, &previous_relay);
-                let stop_refs: Vec<&str> = stop_args.iter().map(String::as_str).collect();
-                self.driver
-                    .compose(ComposeKind::Backend, &stop_refs, None, false)
-                    .await?;
-
-                let backup = self.backup(&commit).await?;
-                self.state.insert(
-                    "lastBackup".to_owned(),
-                    Value::String(backup.to_string_lossy().into_owned()),
-                );
-                if self.checkpoint_pin.is_some() {
-                    self.state.insert(
-                        "checkpointOwner".to_owned(),
-                        Value::String("runtime-checkpoint-v2".to_owned()),
-                    );
-                }
-                save_state(&self.config.state_file, &self.state)?;
-                rollback = backup.join("runtime-before");
-                config::ensure_private_directory(&rollback)?;
-
-                let cp_id = self.create_checkpoint().await?;
-                checkpoint = Some(cp_id);
-
-                if database_changed {
-                    let pin = env
-                        .get("PORTAL_RUST_DB_GUARD_SHA256")
-                        .map(String::as_str)
-                        .unwrap_or("");
-                    let pf = self.postgres_preflight(&stage, manifest, pin).await?;
-                    self.state.insert("lastPostgresPreflight".to_owned(), pf);
-                    save_state(&self.config.state_file, &self.state)?;
-                }
-                if !pending.is_empty() {
-                    self.require_migration_headroom().await?;
-                }
-                if let (Some(plan_path), Some(initial_plan)) =
-                    (reviewed_migration_plan, reviewed_plan.as_ref())
+                if env.get("PORTAL_RUST_RUNTIME").map(String::as_str) == Some("1")
+                    && self.config.root != Path::new(DEFAULT_ROOT)
                 {
+                    return Err(UpdateFailure::new("unsupported_native_host"));
+                }
+
+                let handoff = self.verify_release_handoff(&stage, manifest, &switches)?;
+                let mut monitor_unit_verified = false;
+                let mut reviewed_plan: Option<ReviewedMigrationPlan> = None;
+                let pending = if self.storage_only {
+                    if reviewed_migration_plan.is_some() {
+                        return Err(UpdateFailure::new("storage_only_disallows_migration_plan"));
+                    }
+                    monitor_unit_verified = self
+                        .verify_native_release_and_baseline(&stage, manifest, &handoff)
+                        .await?;
+                    Vec::new()
+                } else if let Some(plan_path) = reviewed_migration_plan {
                     let current_commit = state_str(&self.state, "currentCommit")
                         .unwrap_or("")
                         .to_owned();
                     let history = self.current_history().await?;
                     let uid = self.driver.expected_root_uid();
-                    let (current_plan, current_pending) =
-                        migration::validate_reviewed_migration_plan(
-                            &self.config.root,
-                            plan_path,
-                            &stage,
-                            manifest,
-                            &current_commit,
-                            &history,
-                            uid,
-                        )
-                        .map_err(UpdateFailure::new)?;
-                    let cur_val = serde_json::to_value(&current_plan)
-                        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-                    let cur_digest =
-                        migration::canonical_digest(&cur_val).map_err(UpdateFailure::new)?;
-                    let init_val = serde_json::to_value(initial_plan)
-                        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-                    let init_digest =
-                        migration::canonical_digest(&init_val).map_err(UpdateFailure::new)?;
-                    if cur_digest != init_digest || current_pending != pending {
-                        return Err(UpdateFailure::new("reviewed_plan_changed_during_preflight"));
-                    }
-                    self.verify_reviewed_release_identity(manifest).await?;
-                    let consumed =
-                        migration::consume_reviewed_migration_plan(&self.config.root, initial_plan)
-                            .map_err(UpdateFailure::new)?;
-                    let consumed_val = serde_json::to_value(&consumed)
-                        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-                    self.state
-                        .insert("lastReviewedMigrationPlan".to_owned(), consumed_val);
-                    save_state(&self.config.state_file, &self.state)?;
+                    let (plan, pending) = migration::validate_reviewed_migration_plan(
+                        &self.config.root,
+                        plan_path,
+                        &stage,
+                        manifest,
+                        &current_commit,
+                        &history,
+                        uid,
+                    )
+                    .map_err(UpdateFailure::new)?;
+                    reviewed_plan = Some(plan);
+                    pending
+                } else {
+                    self.plan_migrations(&stage, manifest).await?
+                };
+                if recovering && !pending.is_empty() {
+                    return Err(UpdateFailure::new(
+                        "forward_recovery_requires_applied_migrations",
+                    ));
                 }
 
-                runtime_mutated = true;
-                self.copy_runtime(CopyRuntimeParams {
-                    tree: &stage,
+                let omitted = if self.storage_only {
+                    self.direct_edge_modules(&stage, &switches, &handoff)
+                        .await?
+                } else {
+                    BTreeSet::new()
+                };
+                let native_compose = handoff.native_compose
+                    || gateway::verify_native_compose_tree(&stage).map_err(UpdateFailure::new)?;
+                let (facts, mut deferred) = compute_release_facts(
+                    &self.config,
+                    &self.state,
                     manifest,
-                    rollback: &rollback,
-                    original: &mut original,
-                    omitted: &omitted,
-                    deferred: &mut deferred,
-                    delivery_only: handoff.delivery_only || self.no_edge,
+                    &omitted,
                     native_compose,
-                    monitor_unit_verified,
-                })?;
+                    self.storage_only,
+                )?;
 
-                self.driver
-                    .compose(
-                        ComposeKind::Backend,
-                        &["up", "-d", "--wait", "db", "mailpit"],
-                        None,
-                        false,
+                let (runtime_changed, database_changed, _changed_services) =
+                    self.verify_runtime(&stage, manifest).await?;
+                if database_changed {
+                    let pin = env
+                        .get("PORTAL_RUST_DB_GUARD_SHA256")
+                        .map(String::as_str)
+                        .unwrap_or("");
+                    self.verify_postgres_guard(&stage, pin).await?;
+                }
+                if let Ok(meta) =
+                    tokio::fs::symlink_metadata(self.config.www_dir.join("current")).await
+                    && !meta.file_type().is_symlink()
+                {
+                    return Err(UpdateFailure::new("static_current_must_be_release_symlink"));
+                }
+
+                let plan = self
+                    .activation_plan(
+                        &stage,
+                        &facts,
+                        recovering,
+                        !pending.is_empty(),
+                        runtime_changed,
+                        old_target.is_some(),
                     )
                     .await?;
-                self.collation_guard(manifest).await?;
-                if !pending.is_empty() {
-                    self.apply_pending_migrations(&pending, reviewed_migration_plan.is_some())
+                mode = plan.mode.clone();
+
+                if mode == "full" {
+                    self.checkpoint_pin = self.checkpoint_owner(&env).await?;
+                    if self.storage_only {
+                        self.init_database_probes(&stage).await?;
+                    }
+                    self.preflight_space(&stage).await?;
+                    self.driver.pull_runtime_images(&stage).await?;
+                    self.preflight_space(&stage).await?;
+                }
+
+                let release = self.prepare_site(&stage, &commit, &expected_files)?;
+
+                if mode == "full" {
+                    check_cancelled(&cancel)?;
+                    gateway::fence_gateway(&self.config.www_dir, FenceReason::UpdateInProgress)
+                        .map_err(UpdateFailure::new)?;
+                    stopped = true;
+
+                    self.quiesce_native_units(&env).await?;
+                    check_cancelled(&cancel)?;
+                    self.detach_removal_auth().await?;
+                    let writers = self.active_writers();
+                    let stop_args = gateway::build_stop_writers_args(&writers, &previous_relay);
+                    let stop_refs: Vec<&str> = stop_args.iter().map(String::as_str).collect();
+                    self.driver
+                        .compose(ComposeKind::Backend, &stop_refs, None, false)
                         .await?;
-                }
-                self.driver
-                    .sql("NOTIFY pgrst, 'reload schema';", "postgres", "postgres")
-                    .await?;
-                self.start_writers().await?;
-                self.activate_web(plan.recreate_web).await?;
-            }
 
-            verify_site_before_promotion(&self.config.www_dir, &release, &expected_files)?;
-            self.driver
-                .promote_symlink(&self.config.www_dir, &format!("releases/{commit}"))?;
-            promoted = true;
+                    check_cancelled(&cancel)?;
+                    let backup = self.backup(&commit).await?;
+                    self.state.insert(
+                        "lastBackup".to_owned(),
+                        Value::String(backup.to_string_lossy().into_owned()),
+                    );
+                    if self.checkpoint_pin.is_some() {
+                        self.state.insert(
+                            "checkpointOwner".to_owned(),
+                            Value::String("runtime-checkpoint-v2".to_owned()),
+                        );
+                    }
+                    save_state(&self.config.state_file, &self.state)?;
+                    rollback = backup.join("runtime-before");
+                    config::ensure_private_directory(&rollback)?;
 
-            let expected_index = tokio::fs::read(stage.join("site/index.html"))
-                .await
-                .map_err(|_| UpdateFailure::new("static_release_health_failed"))?;
+                    check_cancelled(&cancel)?;
+                    let cp_id = self.create_checkpoint().await?;
+                    checkpoint = Some(cp_id);
 
-            if mode == "full" {
-                self.driver
-                    .health(&env, Some(&expected_index), true)
-                    .await?;
-                if let Some(cp_id) = checkpoint.as_deref()
-                    && self.checkpoint_pin.is_some()
-                {
-                    self.checkpoint_step("release", "released", Some(cp_id))
+                    if database_changed {
+                        let pin = env
+                            .get("PORTAL_RUST_DB_GUARD_SHA256")
+                            .map(String::as_str)
+                            .unwrap_or("");
+                        let pf = self.postgres_preflight(&stage, manifest, pin).await?;
+                        self.state.insert("lastPostgresPreflight".to_owned(), pf);
+                        save_state(&self.config.state_file, &self.state)?;
+                    }
+                    if !pending.is_empty() {
+                        self.require_migration_headroom().await?;
+                    }
+                    if let (Some(plan_path), Some(initial_plan)) =
+                        (reviewed_migration_plan, reviewed_plan.as_ref())
+                    {
+                        let current_commit = state_str(&self.state, "currentCommit")
+                            .unwrap_or("")
+                            .to_owned();
+                        let history = self.current_history().await?;
+                        let uid = self.driver.expected_root_uid();
+                        let (current_plan, current_pending) =
+                            migration::validate_reviewed_migration_plan(
+                                &self.config.root,
+                                plan_path,
+                                &stage,
+                                manifest,
+                                &current_commit,
+                                &history,
+                                uid,
+                            )
+                            .map_err(UpdateFailure::new)?;
+                        let cur_val = serde_json::to_value(&current_plan)
+                            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+                        let cur_digest =
+                            migration::canonical_digest(&cur_val).map_err(UpdateFailure::new)?;
+                        let init_val = serde_json::to_value(initial_plan)
+                            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+                        let init_digest =
+                            migration::canonical_digest(&init_val).map_err(UpdateFailure::new)?;
+                        if cur_digest != init_digest || current_pending != pending {
+                            return Err(UpdateFailure::new(
+                                "reviewed_plan_changed_during_preflight",
+                            ));
+                        }
+                        self.verify_reviewed_release_identity(manifest).await?;
+                        let consumed = migration::consume_reviewed_migration_plan(
+                            &self.config.root,
+                            initial_plan,
+                        )
+                        .map_err(UpdateFailure::new)?;
+                        let consumed_val = serde_json::to_value(&consumed)
+                            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+                        self.state
+                            .insert("lastReviewedMigrationPlan".to_owned(), consumed_val);
+                        save_state(&self.config.state_file, &self.state)?;
+                    }
+
+                    check_cancelled(&cancel)?;
+                    runtime_mutated = true;
+                    self.copy_runtime(CopyRuntimeParams {
+                        tree: &stage,
+                        manifest,
+                        rollback: &rollback,
+                        original: &mut original,
+                        omitted: &omitted,
+                        deferred: &mut deferred,
+                        delivery_only: handoff.delivery_only || self.no_edge,
+                        native_compose,
+                        monitor_unit_verified,
+                    })?;
+
+                    self.driver
+                        .compose(
+                            ComposeKind::Backend,
+                            &["up", "-d", "--wait", "db", "mailpit"],
+                            None,
+                            false,
+                        )
                         .await?;
+                    check_cancelled(&cancel)?;
+                    self.collation_guard(manifest).await?;
+                    if !pending.is_empty() {
+                        self.apply_pending_migrations(&pending, reviewed_migration_plan.is_some())
+                            .await?;
+                    }
+                    self.driver
+                        .sql("NOTIFY pgrst, 'reload schema';", "postgres", "postgres")
+                        .await?;
+                    check_cancelled(&cancel)?;
+                    self.start_writers().await?;
+                    self.activate_web(plan.recreate_web).await?;
+                    self.restart_native_units(true, false).await?;
                 }
-                public_unblocked = true;
-                gateway::unfence_gateway(&self.config.www_dir).map_err(UpdateFailure::new)?;
-            }
 
-            self.driver
-                .health(&env, Some(&expected_index), false)
-                .await?;
+                check_cancelled(&cancel)?;
+                verify_site_before_promotion(&self.config.www_dir, &release, &expected_files)?;
+                self.driver
+                    .promote_symlink(&self.config.www_dir, &format!("releases/{commit}"))?;
+                promoted = true;
 
-            if plan.controller_changed {
-                self.install_controller(&stage)?;
-            }
+                let expected_index = tokio::fs::read(stage.join("site/index.html"))
+                    .await
+                    .map_err(|_| UpdateFailure::new("static_release_health_failed"))?;
 
-            let file_hashes: BTreeMap<String, String> = files_arr
-                .iter()
-                .filter_map(|i| {
-                    Some((
-                        i.get("path")?.as_str()?.to_owned(),
-                        i.get("sha256")?.as_str()?.to_owned(),
-                    ))
-                })
-                .collect();
-            let mut delivery_hashes = Map::new();
-            for name in &plan.inventory.delivery {
-                if let Some(h) = file_hashes.get(name) {
-                    delivery_hashes.insert(name.clone(), Value::String(h.clone()));
+                if mode == "full" {
+                    self.driver
+                        .health(&env, Some(&expected_index), true)
+                        .await?;
+                    if let Some(cp_id) = checkpoint.as_deref()
+                        && self.checkpoint_pin.is_some()
+                    {
+                        self.checkpoint_step("release", "released", Some(cp_id))
+                            .await?;
+                    }
+                    public_unblocked = true;
+                    gateway::unfence_gateway(&self.config.www_dir).map_err(UpdateFailure::new)?;
+                    if let Err(timer_err) = self.restart_native_units(false, true).await {
+                        eprintln!("failed to restart native timers: {}", timer_err.code);
+                        self.state
+                            .insert("timerRestartFailed".to_owned(), Value::Bool(true));
+                    } else {
+                        self.state.remove("timerRestartFailed");
+                    }
                 }
-            }
-            let mut edge_hashes = Map::new();
-            for name in &plan.inventory.edge {
-                if let Some(h) = file_hashes.get(name) {
-                    edge_hashes.insert(name.clone(), Value::String(h.clone()));
+
+                self.driver
+                    .health(&env, Some(&expected_index), false)
+                    .await?;
+
+                if plan.controller_changed {
+                    self.install_controller(&stage)?;
                 }
-            }
-            let deferred_obj: Map<String, Value> = deferred
-                .into_iter()
-                .map(|(k, v)| (k, Value::String(v)))
-                .collect();
 
-            let previous_commit = self
-                .state
-                .get("currentCommit")
-                .cloned()
-                .unwrap_or(Value::Null);
-            let applied_versions: Vec<Value> = pending
-                .iter()
-                .map(|p| Value::String(p.version.clone()))
-                .collect();
+                let file_hashes: BTreeMap<String, String> = files_arr
+                    .iter()
+                    .filter_map(|i| {
+                        Some((
+                            i.get("path")?.as_str()?.to_owned(),
+                            i.get("sha256")?.as_str()?.to_owned(),
+                        ))
+                    })
+                    .collect();
+                let mut delivery_hashes = Map::new();
+                for name in &plan.inventory.delivery {
+                    if let Some(h) = file_hashes.get(name) {
+                        delivery_hashes.insert(name.clone(), Value::String(h.clone()));
+                    }
+                }
+                let mut edge_hashes = Map::new();
+                for name in &plan.inventory.edge {
+                    if let Some(h) = file_hashes.get(name) {
+                        edge_hashes.insert(name.clone(), Value::String(h.clone()));
+                    }
+                }
+                let deferred_obj: Map<String, Value> = deferred
+                    .into_iter()
+                    .map(|(k, v)| (k, Value::String(v)))
+                    .collect();
 
-            self.state.insert(
-                "installedDeliveryHashes".to_owned(),
-                Value::Object(delivery_hashes),
-            );
-            self.state
-                .insert("installedEdgeHashes".to_owned(), Value::Object(edge_hashes));
-            self.state
-                .insert("deferredEdgeHashes".to_owned(), Value::Object(deferred_obj));
-            if self.storage_only {
+                let previous_commit = self
+                    .state
+                    .get("currentCommit")
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let applied_versions: Vec<Value> = pending
+                    .iter()
+                    .map(|p| Value::String(p.version.clone()))
+                    .collect();
+
                 self.state.insert(
-                    "lastChangedImageServices".to_owned(),
-                    json!(self.changed_image_services),
+                    "installedDeliveryHashes".to_owned(),
+                    Value::Object(delivery_hashes),
                 );
+                self.state
+                    .insert("installedEdgeHashes".to_owned(), Value::Object(edge_hashes));
+                self.state
+                    .insert("deferredEdgeHashes".to_owned(), Value::Object(deferred_obj));
+                if self.storage_only {
+                    self.state.insert(
+                        "lastChangedImageServices".to_owned(),
+                        json!(self.changed_image_services),
+                    );
+                } else {
+                    self.state.remove("lastChangedImageServices");
+                }
+                if handoff.native_compose {
+                    self.state.insert(
+                        "nativeComposeOwner".to_owned(),
+                        Value::String("native-compose-v1".to_owned()),
+                    );
+                }
+                if handoff.native_relay {
+                    self.state.insert(
+                        "nativeRelayOwner".to_owned(),
+                        Value::String("native-relay-v1".to_owned()),
+                    );
+                }
+                if handoff.function_only {
+                    self.state.insert(
+                        "nativeFunctionOwner".to_owned(),
+                        Value::String("native-functions-v1".to_owned()),
+                    );
+                }
+                self.state
+                    .insert("status".to_owned(), Value::String("updated".to_owned()));
+                self.state
+                    .insert("currentCommit".to_owned(), Value::String(commit.clone()));
+                self.state
+                    .insert("previousCommit".to_owned(), previous_commit);
+                self.state.insert(
+                    "lastSuccessAt".to_owned(),
+                    Value::String(now_utc_iso(self.driver.now_utc())),
+                );
+                self.state.insert("failedCommit".to_owned(), Value::Null);
+                self.state.insert("failureCode".to_owned(), Value::Null);
+                self.state
+                    .insert("manualRecoveryRequired".to_owned(), Value::Bool(false));
+                self.state
+                    .insert("forwardRetryAvailable".to_owned(), Value::Bool(false));
+                self.state
+                    .insert("bootstrapApproved".to_owned(), Value::Bool(false));
+                self.state.insert(
+                    "appliedMigrationVersions".to_owned(),
+                    Value::Array(applied_versions),
+                );
+                self.state
+                    .insert("lastUpdateMode".to_owned(), Value::String(mode.clone()));
+                self.state
+                    .insert("lastAttemptMode".to_owned(), Value::String(mode.clone()));
+                self.state.insert(
+                    "backupCreatedForCurrentUpdate".to_owned(),
+                    Value::Bool(mode == "full"),
+                );
+                self.state.insert(
+                    "installedRuntimeFiles".to_owned(),
+                    json!(plan.runtime_files),
+                );
+                self.state
+                    .insert("networkRetryAttempts".to_owned(), json!(0));
+                self.state
+                    .insert("nextNetworkRetryAt".to_owned(), Value::Null);
+                save_state(&self.config.state_file, &self.state)?;
+
+                Ok(json!({
+                    "status": "updated",
+                    "commit": commit,
+                    "mode": mode,
+                }))
+            };
+            if cancel.is_cancelled() {
+                Err(UpdateFailure::new("update_cancelled"))
             } else {
-                self.state.remove("lastChangedImageServices");
+                tokio::select! {
+                    res = attempt_fut => res,
+                    _ = cancel.cancelled() => Err(UpdateFailure::new("update_cancelled")),
+                }
             }
-            if handoff.native_compose {
-                self.state.insert(
-                    "nativeComposeOwner".to_owned(),
-                    Value::String("native-compose-v1".to_owned()),
-                );
-            }
-            if handoff.native_relay {
-                self.state.insert(
-                    "nativeRelayOwner".to_owned(),
-                    Value::String("native-relay-v1".to_owned()),
-                );
-            }
-            if handoff.function_only {
-                self.state.insert(
-                    "nativeFunctionOwner".to_owned(),
-                    Value::String("native-functions-v1".to_owned()),
-                );
-            }
-            self.state
-                .insert("status".to_owned(), Value::String("updated".to_owned()));
-            self.state
-                .insert("currentCommit".to_owned(), Value::String(commit.clone()));
-            self.state
-                .insert("previousCommit".to_owned(), previous_commit);
-            self.state.insert(
-                "lastSuccessAt".to_owned(),
-                Value::String(now_utc_iso(self.driver.now_utc())),
-            );
-            self.state.insert("failedCommit".to_owned(), Value::Null);
-            self.state.insert("failureCode".to_owned(), Value::Null);
-            self.state
-                .insert("manualRecoveryRequired".to_owned(), Value::Bool(false));
-            self.state
-                .insert("forwardRetryAvailable".to_owned(), Value::Bool(false));
-            self.state
-                .insert("bootstrapApproved".to_owned(), Value::Bool(false));
-            self.state.insert(
-                "appliedMigrationVersions".to_owned(),
-                Value::Array(applied_versions),
-            );
-            self.state
-                .insert("lastUpdateMode".to_owned(), Value::String(mode.clone()));
-            self.state
-                .insert("lastAttemptMode".to_owned(), Value::String(mode.clone()));
-            self.state.insert(
-                "backupCreatedForCurrentUpdate".to_owned(),
-                Value::Bool(mode == "full"),
-            );
-            self.state.insert(
-                "installedRuntimeFiles".to_owned(),
-                json!(plan.runtime_files),
-            );
-            self.state
-                .insert("networkRetryAttempts".to_owned(), json!(0));
-            self.state
-                .insert("nextNetworkRetryAt".to_owned(), Value::Null);
-            save_state(&self.config.state_file, &self.state)?;
-
-            Ok(json!({
-                "status": "updated",
-                "commit": commit,
-                "mode": mode,
-            }))
-        }
-        .await;
+        };
         self.database_probes = None;
         self.verification_stage = None;
 
         match attempt {
-            Ok(result) => Ok(result),
+            Ok(result) => {
+                self.stopped_native_units.clear();
+                Ok(result)
+            }
             Err(error) => {
+                if error.code == "update_cancelled" {
+                    let unpause_ok = if stopped {
+                        self.driver.unpause_web_if_paused().await.is_ok()
+                    } else {
+                        true
+                    };
+                    if !unpause_ok {
+                        eprintln!("failed to unpause web container during cancellation");
+                    }
+                    if !stopped && !runtime_mutated && !promoted {
+                        self.stopped_native_units.clear();
+                        return Err(error);
+                    }
+                    if !runtime_mutated && !promoted {
+                        let resume_res: OrchestratorResult<()> = async {
+                            if !unpause_ok {
+                                return Err(UpdateFailure::new("web_unpause_failed"));
+                            }
+                            self.rollback_runtime(&original, &rollback)?;
+                            self.driver
+                                .compose(
+                                    ComposeKind::Backend,
+                                    &["up", "-d", "--wait", "db", "mailpit"],
+                                    None,
+                                    false,
+                                )
+                                .await?;
+                            self.start_writers().await?;
+                            self.driver
+                                .compose(
+                                    ComposeKind::Web,
+                                    &["up", "-d", "--wait", "--force-recreate", "--no-deps", "web"],
+                                    None,
+                                    false,
+                                )
+                                .await?;
+                            self.restart_native_units(false, false).await?;
+                            self.driver.health(&env, None, true).await?;
+                            if !recovering {
+                                unfence_if_update_in_progress(&self.config.www_dir)?;
+                                if let Err(timer_err) = self.restart_native_units(false, true).await
+                                {
+                                    eprintln!(
+                                        "failed to restart native timers: {}",
+                                        timer_err.code
+                                    );
+                                    self.state
+                                        .insert("timerRestartFailed".to_owned(), Value::Bool(true));
+                                } else {
+                                    self.state.remove("timerRestartFailed");
+                                }
+                                self.driver.health(&env, None, false).await?;
+                            }
+                            Ok(())
+                        }
+                        .await;
+                        let resumed_cleanly = resume_res.is_ok() && !recovering;
+                        if !resumed_cleanly
+                            && let Err(fence_err) = gateway::fence_gateway(
+                                &self.config.www_dir,
+                                FenceReason::OperatorRecoveryRequired,
+                            )
+                        {
+                            eprintln!("failed to fence gateway during cancellation: {fence_err}");
+                        }
+                        self.state.insert(
+                            "status".to_owned(),
+                            Value::String(if resumed_cleanly {
+                                "cancelled".to_owned()
+                            } else {
+                                "failed".to_owned()
+                            }),
+                        );
+                        if !resumed_cleanly {
+                            self.state
+                                .insert("failedCommit".to_owned(), Value::String(commit));
+                        }
+                        self.state.insert(
+                            "failureCode".to_owned(),
+                            Value::String(error.code.to_owned()),
+                        );
+                        self.state.insert(
+                            "lastFailureAt".to_owned(),
+                            Value::String(now_utc_iso(self.driver.now_utc())),
+                        );
+                        self.state.insert(
+                            "manualRecoveryRequired".to_owned(),
+                            Value::Bool(!resumed_cleanly),
+                        );
+                        self.state
+                            .insert("forwardRetryAvailable".to_owned(), Value::Bool(false));
+                        self.state
+                            .insert("lastAttemptMode".to_owned(), Value::String(mode));
+                        self.state
+                            .insert("automaticRollbackCompleted".to_owned(), Value::Bool(false));
+                        save_state(&self.config.state_file, &self.state)?;
+                        return Err(error);
+                    }
+                    // Cancellation after runtime mutation or promotion: unpause web to prevent
+                    // TCP hangs, revert symlink if still fenced, and fail closed behind
+                    // OperatorRecoveryRequired rather than exposing partially mutated state.
+                    if promoted
+                        && !public_unblocked
+                        && let Some(ref old) = old_target
+                    {
+                        let _ = self.driver.promote_symlink(&self.config.www_dir, old);
+                    }
+                    if let Err(fence_err) = gateway::fence_gateway(
+                        &self.config.www_dir,
+                        FenceReason::OperatorRecoveryRequired,
+                    ) {
+                        eprintln!("failed to fence gateway during cancellation: {fence_err}");
+                    }
+                    self.state
+                        .insert("status".to_owned(), Value::String("failed".to_owned()));
+                    self.state
+                        .insert("failedCommit".to_owned(), Value::String(commit));
+                    self.state.insert(
+                        "failureCode".to_owned(),
+                        Value::String(error.code.to_owned()),
+                    );
+                    self.state.insert(
+                        "lastFailureAt".to_owned(),
+                        Value::String(now_utc_iso(self.driver.now_utc())),
+                    );
+                    self.state
+                        .insert("manualRecoveryRequired".to_owned(), Value::Bool(true));
+                    self.state.insert(
+                        "forwardRetryAvailable".to_owned(),
+                        Value::Bool(public_unblocked),
+                    );
+                    self.state
+                        .insert("lastAttemptMode".to_owned(), Value::String(mode));
+                    self.state
+                        .insert("automaticRollbackCompleted".to_owned(), Value::Bool(false));
+                    save_state(&self.config.state_file, &self.state)?;
+                    return Err(error);
+                }
                 let mut fence_failed = false;
                 if stopped
                     && public_unblocked
@@ -3928,6 +4621,13 @@ impl<D: HostDriver> UpdateController<D> {
                         if !recovering {
                             gateway::unfence_gateway(&self.config.www_dir)
                                 .map_err(UpdateFailure::new)?;
+                            if let Err(timer_err) = self.restart_native_units(false, true).await {
+                                eprintln!("failed to restart native timers: {}", timer_err.code);
+                                self.state
+                                    .insert("timerRestartFailed".to_owned(), Value::Bool(true));
+                            } else {
+                                self.state.remove("timerRestartFailed");
+                            }
                             self.driver.health(&env, None, false).await?;
                         }
                         Ok(())
@@ -3954,10 +4654,18 @@ impl<D: HostDriver> UpdateController<D> {
                                 false,
                             )
                             .await?;
+                        self.restart_native_units(false, false).await?;
                         self.driver.health(&env, None, true).await?;
                         if !recovering {
                             gateway::unfence_gateway(&self.config.www_dir)
                                 .map_err(UpdateFailure::new)?;
+                            if let Err(timer_err) = self.restart_native_units(false, true).await {
+                                eprintln!("failed to restart native timers: {}", timer_err.code);
+                                self.state
+                                    .insert("timerRestartFailed".to_owned(), Value::Bool(true));
+                            } else {
+                                self.state.remove("timerRestartFailed");
+                            }
                             self.driver.health(&env, None, false).await?;
                         }
                         Ok(())
@@ -4190,57 +4898,79 @@ impl<D: HostDriver> UpdateController<D> {
             .to_owned();
 
         config::ensure_private_directory(&self.config.downloads_dir)?;
-        let dl_attempt: OrchestratorResult<Value> = async {
-            let required = MAX_ARCHIVE
-                .checked_add(MIN_FREE)
-                .ok_or_else(|| UpdateFailure::new("insufficient_free_disk_for_release_download"))?;
-            self.check_disk_space(
-                &self.config.root,
-                required,
-                "insufficient_free_disk_for_release_download",
-            )?;
-            let dl_dir = tempfile::Builder::new()
-                .prefix(&format!("{cand_commit}-"))
-                .tempdir_in(&self.config.downloads_dir)
-                .map_err(|_| UpdateFailure::new("release_download_failed"))?;
-            let manifest_file = dl_dir.path().join("manifest.json");
-            let archive_file = dl_dir.path().join("release.tar.gz");
-            self.driver
-                .download_manifest(&manifest_url, &manifest_file)
-                .await?;
-            let manifest_raw = tokio::fs::read_to_string(&manifest_file)
-                .await
-                .map_err(|_| UpdateFailure::new("incomplete_release_metadata_download"))?;
-            let manifest: Value = serde_json::from_str(&manifest_raw)
-                .map_err(|_| UpdateFailure::new("incomplete_release_metadata_download"))?;
-            validate_manifest(&manifest)?;
-            if manifest["commit"].as_str() != Some(cand_commit.as_str()) {
-                return Err(UpdateFailure::new("release_manifest_commit_mismatch"));
-            }
-            let expected_archive_sha = manifest["archiveSha256"]
-                .as_str()
-                .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?;
-            self.driver
-                .download_archive(
-                    &archive_url,
-                    &archive_file,
-                    expected_archive_sha,
-                    MAX_ARCHIVE,
-                )
-                .await?;
-            let head = self.driver.fetch_main_commit().await?;
-            if head != cand_commit {
-                return Ok(json!({
-                    "status": "main_advanced_during_download",
-                    "commit": head,
-                }));
-            }
-            self.apply(&archive_file, &manifest, None).await
+        enum DownloadStep {
+            Advanced(Value),
+            Ready(tempfile::TempDir, PathBuf, Value),
         }
-        .await;
+        let cancel = self.cancel_signal.clone();
+        let dl_attempt: OrchestratorResult<DownloadStep> = {
+            let dl_fut = async {
+                let required = MAX_ARCHIVE.checked_add(MIN_FREE).ok_or_else(|| {
+                    UpdateFailure::new("insufficient_free_disk_for_release_download")
+                })?;
+                self.check_disk_space(
+                    &self.config.root,
+                    required,
+                    "insufficient_free_disk_for_release_download",
+                )?;
+                let dl_dir = tempfile::Builder::new()
+                    .prefix(&format!("{cand_commit}-"))
+                    .tempdir_in(&self.config.downloads_dir)
+                    .map_err(|_| UpdateFailure::new("release_download_failed"))?;
+                let manifest_file = dl_dir.path().join("manifest.json");
+                let archive_file = dl_dir.path().join("release.tar.gz");
+                self.driver
+                    .download_manifest(&manifest_url, &manifest_file)
+                    .await?;
+                let manifest_raw = tokio::fs::read_to_string(&manifest_file)
+                    .await
+                    .map_err(|_| UpdateFailure::new("incomplete_release_metadata_download"))?;
+                let manifest: Value = serde_json::from_str(&manifest_raw)
+                    .map_err(|_| UpdateFailure::new("incomplete_release_metadata_download"))?;
+                validate_manifest(&manifest)?;
+                if manifest["commit"].as_str() != Some(cand_commit.as_str()) {
+                    return Err(UpdateFailure::new("release_manifest_commit_mismatch"));
+                }
+                let expected_archive_sha = manifest["archiveSha256"]
+                    .as_str()
+                    .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?;
+                self.driver
+                    .download_archive(
+                        &archive_url,
+                        &archive_file,
+                        expected_archive_sha,
+                        MAX_ARCHIVE,
+                    )
+                    .await?;
+                let head = self.driver.fetch_main_commit().await?;
+                if head != cand_commit {
+                    return Ok(DownloadStep::Advanced(json!({
+                        "status": "main_advanced_during_download",
+                        "commit": head,
+                    })));
+                }
+                Ok(DownloadStep::Ready(dl_dir, archive_file, manifest))
+            };
+            if cancel.is_cancelled() {
+                Err(UpdateFailure::new("update_cancelled"))
+            } else {
+                tokio::select! {
+                    res = dl_fut => res,
+                    _ = cancel.cancelled() => Err(UpdateFailure::new("update_cancelled")),
+                }
+            }
+        };
+        let outcome: OrchestratorResult<Value> = match dl_attempt {
+            Ok(DownloadStep::Advanced(val)) => Ok(val),
+            Ok(DownloadStep::Ready(_dl_dir, archive_file, manifest)) => {
+                self.apply(&archive_file, &manifest, None).await
+            }
+            Err(err) => Err(err),
+        };
 
-        match dl_attempt {
+        match outcome {
             Ok(val) => Ok(val),
+            Err(err) if err.code == "update_cancelled" => Err(err),
             Err(err) => {
                 let transient = matches!(
                     err.code,
@@ -4741,6 +5471,42 @@ fn print_usage() {
     );
 }
 
+#[cfg(unix)]
+fn spawn_shutdown_signal_watcher(cancel: CancelSignal) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut sigint = signal(SignalKind::interrupt()).ok();
+        let mut sigterm = signal(SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = async {
+                if let Some(ref mut s) = sigint {
+                    let _ = s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+            _ = async {
+                if let Some(ref mut s) = sigterm {
+                    let _ = s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+        }
+        eprintln!("received shutdown signal; cancelling update and running safe cleanup");
+        cancel.trigger();
+    })
+}
+
+#[cfg(not(unix))]
+fn spawn_shutdown_signal_watcher(cancel: CancelSignal) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let _ = tokio::signal::ctrl_c().await;
+        eprintln!("received shutdown signal; cancelling update and running safe cleanup");
+        cancel.trigger();
+    })
+}
+
 async fn execute_cli(inv: CliInvocation) -> OrchestratorResult<Value> {
     match inv.mode {
         CliMode::Installed => installed_release(&inv.root),
@@ -4754,14 +5520,17 @@ async fn execute_cli(inv: CliInvocation) -> OrchestratorResult<Value> {
             let cfg = UpdaterConfig::from_root(&inv.root)?;
             let driver = SystemHostDriver::new(cfg.clone());
             let mut controller = UpdateController::new(cfg, driver)?;
-            controller
+            let watcher = spawn_shutdown_signal_watcher(controller.cancel_signal.clone());
+            let result = controller
                 .once(
                     inv.package.as_deref(),
                     inv.manifest.as_deref(),
                     inv.retry_failed,
                     inv.reviewed_migration_plan.as_deref(),
                 )
-                .await
+                .await;
+            watcher.abort();
+            result
         }
         CliMode::PlanMigrations => {
             let cfg = UpdaterConfig::from_root(&inv.root)?;
@@ -5124,6 +5893,8 @@ mod tests {
         fail_public_health: bool,
         health_error: Option<UpdateFailure>,
         guard_path: Option<PathBuf>,
+        web_paused: bool,
+        unpause_calls: usize,
         calls: Vec<FakeCall>,
         sql_queries: Vec<(String, String, String)>,
         #[cfg(not(unix))]
@@ -5157,6 +5928,8 @@ mod tests {
                 fail_public_health: false,
                 health_error: None,
                 guard_path: Some(PathBuf::from("/guard")),
+                web_paused: false,
+                unpause_calls: 0,
                 calls: Vec::new(),
                 sql_queries: Vec::new(),
                 #[cfg(not(unix))]
@@ -5381,6 +6154,18 @@ mod tests {
 
         fn configure_compose_profile(&mut self, profile: ComposeProfile) {
             self.compose_profile = profile;
+        }
+
+        fn unpause_web_if_paused<'a>(&'a mut self) -> BoxFuture<'a, OrchestratorResult<bool>> {
+            Box::pin(async move {
+                self.unpause_calls += 1;
+                if self.web_paused {
+                    self.web_paused = false;
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            })
         }
 
         fn run_candidate_verifier<'a>(
@@ -7444,5 +8229,556 @@ mod tests {
             let err = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
             assert_eq!(err.code, "inconsistent_native_activation_plan");
         }
+    }
+
+    #[test]
+    fn native_unit_list_completeness_order_and_timeouts() {
+        let seq = native_quiesce_sequence();
+        let names: Vec<&str> = seq.iter().map(|(u, _)| *u).collect();
+        let unique: BTreeSet<&str> = names.iter().copied().collect();
+        assert_eq!(unique.len(), names.len(), "duplicate unit in quiesce list");
+
+        for required in [
+            "luminovia-finance.service",
+            "luminovia-worker@entry.service",
+            "luminovia-worker@files.service",
+            "luminovia-worker@identity.service",
+            "luminovia-worker@integration.service",
+            "luminovia-worker@launch.service",
+            "luminovia-worker@mail.service",
+            "luminovia-worker@platform.service",
+            "luminovia-worker@removal.service",
+            "luminovia-worker@webhook.service",
+            "luminovia-notices.service",
+            "luminovia-push.service",
+            "luminovia-webhook.service",
+            "luminovia-website-enquiry.service",
+            "luminovia-invite-http.service",
+            "luminovia-deletions-http.service",
+            "luminovia-maintenance.timer",
+            "luminovia-alerts.timer",
+            "luminovia-publication.timer",
+            "luminovia-auth-events.timer",
+            "luminovia-maintenance.service",
+            "luminovia-alerts.service",
+            "luminovia-publication.service",
+            "luminovia-auth-events.service",
+            "luminovia-branding-proxy.socket",
+            "luminovia-deletions-proxy.socket",
+            "luminovia-documents-proxy.socket",
+            "luminovia-finance-proxy.socket",
+            "luminovia-integration-proxy.socket",
+            "luminovia-invite-proxy.socket",
+            "luminovia-login-proxy.socket",
+            "luminovia-lti-proxy.socket",
+            "luminovia-website-proxy.socket",
+        ] {
+            assert!(unique.contains(required), "missing unit: {required}");
+        }
+
+        // Retired notice/push timers must never reappear.
+        assert!(!unique.contains("luminovia-notices.timer"));
+        assert!(!unique.contains("luminovia-push.timer"));
+
+        // Oneshot services are stopped if active, never force-started directly.
+        for (unit, restart_after) in &seq {
+            if NATIVE_ONESHOT_SERVICES.contains(unit) {
+                assert!(!restart_after, "oneshot should not auto-start: {unit}");
+            } else {
+                assert!(*restart_after, "daemon/timer/socket should restart: {unit}");
+            }
+        }
+
+        // Timers stop before oneshots, sockets stop before dependents, dependents stop before core.
+        let pos = |u: &str| names.iter().position(|x| *x == u).unwrap();
+        assert!(pos("luminovia-maintenance.timer") < pos("luminovia-maintenance.service"));
+        assert!(pos("luminovia-login-proxy.socket") < pos("luminovia-worker@entry.service"));
+        assert!(pos("luminovia-notices.service") < pos("luminovia-worker@mail.service"));
+        assert!(pos("luminovia-push.service") < pos("luminovia-worker@mail.service"));
+        assert!(pos("luminovia-webhook.service") < pos("luminovia-worker@webhook.service"));
+        assert!(pos("luminovia-website-enquiry.service") < pos("luminovia-worker@entry.service"));
+        assert!(pos("luminovia-deletions-http.service") < pos("luminovia-worker@removal.service"));
+        assert!(pos("luminovia-invite-http.service") < pos("luminovia-finance.service"));
+
+        // Stop timeouts must cover systemd TimeoutStopSec headroom.
+        assert!(native_unit_stop_timeout_secs("luminovia-notices.service") >= 270);
+        assert!(native_unit_stop_timeout_secs("luminovia-push.service") >= 270);
+        assert!(native_unit_stop_timeout_secs("luminovia-webhook.service") >= 65);
+        assert!(native_unit_stop_timeout_secs("luminovia-invite-http.service") >= 78);
+        assert!(native_unit_stop_timeout_secs("luminovia-deletions-http.service") >= 55);
+        assert!(native_unit_stop_timeout_secs("luminovia-worker@entry.service") >= 18);
+        assert!(native_unit_stop_timeout_secs("luminovia-finance.service") >= 12);
+    }
+
+    #[tokio::test]
+    async fn native_units_quiesce_restart_and_rollback_in_dependency_order() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = setup_instance(tmp.path());
+        fs::write(&cfg.selfhost_env_file, schema5_env_text()).unwrap();
+        fs::write(cfg.private_dir.join("web.env"), schema5_env_text()).unwrap();
+        let mut ctrl = make_fake_controller(tmp.path(), cfg);
+
+        let active_units: BTreeSet<&'static str> = BTreeSet::from([
+            "luminovia-maintenance.timer",
+            "luminovia-maintenance.service",
+            "luminovia-login-proxy.socket",
+            "luminovia-notices.service",
+            "luminovia-finance.service",
+            "luminovia-worker@entry.service",
+            "luminovia-worker@mail.service",
+        ]);
+        let ops = Rc::new(RefCell::new(Vec::<String>::new()));
+        let ops_c = ops.clone();
+        ctrl.driver.command_fn = Some(Box::new(move |prog, args, _| {
+            assert_eq!(prog, "/usr/bin/systemctl");
+            match args {
+                ["show", unit, "--property=ActiveState", "--value"] => {
+                    if active_units.contains(*unit) {
+                        Ok(b"active\n".to_vec())
+                    } else {
+                        Ok(b"inactive\n".to_vec())
+                    }
+                }
+                ["stop", unit] => {
+                    ops_c.borrow_mut().push(format!("stop:{unit}"));
+                    Ok(Vec::new())
+                }
+                ["daemon-reload"] => {
+                    ops_c.borrow_mut().push("daemon-reload".to_owned());
+                    Ok(Vec::new())
+                }
+                ["start", unit] => {
+                    ops_c.borrow_mut().push(format!("start:{unit}"));
+                    Ok(Vec::new())
+                }
+                _ => Ok(Vec::new()),
+            }
+        }));
+
+        let env = BTreeMap::new();
+        ctrl.quiesce_native_units(&env).await.unwrap();
+        assert_eq!(
+            *ops.borrow(),
+            vec![
+                "stop:luminovia-maintenance.timer",
+                "stop:luminovia-maintenance.service",
+                "stop:luminovia-login-proxy.socket",
+                "stop:luminovia-notices.service",
+                "stop:luminovia-finance.service",
+                "stop:luminovia-worker@entry.service",
+                "stop:luminovia-worker@mail.service",
+            ]
+        );
+        // Oneshot service is omitted from restart list.
+        assert!(
+            !ctrl
+                .stopped_native_units
+                .contains(&"luminovia-maintenance.service")
+        );
+
+        ops.borrow_mut().clear();
+        ctrl.restart_native_units(true, false).await.unwrap();
+        assert_eq!(
+            *ops.borrow(),
+            vec![
+                "daemon-reload",
+                "start:luminovia-worker@mail.service",
+                "start:luminovia-worker@entry.service",
+                "start:luminovia-finance.service",
+                "start:luminovia-notices.service",
+                "start:luminovia-login-proxy.socket",
+            ]
+        );
+        assert_eq!(
+            ctrl.stopped_native_units,
+            vec!["luminovia-maintenance.timer"]
+        );
+
+        ops.borrow_mut().clear();
+        ctrl.restart_native_units(false, true).await.unwrap();
+        assert_eq!(*ops.borrow(), vec!["start:luminovia-maintenance.timer"]);
+        assert!(ctrl.stopped_native_units.is_empty());
+    }
+
+    #[tokio::test]
+    async fn removal_auth_detached_before_stop_and_recreated_after_start_and_rollback() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, _) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        fs::write(
+            &cfg.selfhost_env_file,
+            format!(
+                "SUPABASE_PUBLIC_URL='https://cms.luminovia.org/backend'\n\
+                 SUPABASE_PUBLISHABLE_KEY='{KEY}'\n\
+                 PORTAL_APP_ORIGIN='https://cms.luminovia.org'\n\
+                 PORTAL_RUST_REMOVAL_ACCOUNT=1\n"
+            ),
+        )
+        .unwrap();
+        let mut ctrl = make_fake_controller(tmp.path(), cfg);
+        assert!(ctrl.removal_accounts);
+        assert!(ctrl.driver.compose_profile.removal_accounts);
+
+        ctrl.override_runtime_change = Some((true, false, vec!["auth".to_owned()]));
+        let res = ctrl.apply(&archive, &manifest, None).await.unwrap();
+        assert_eq!(res["mode"], "full");
+
+        let backend_calls: Vec<&[String]> = ctrl
+            .driver
+            .calls
+            .iter()
+            .filter_map(|c| match c {
+                FakeCall::Compose(k, args) if k == "backend" => Some(args.as_slice()),
+                _ => None,
+            })
+            .collect();
+        let detach_idx = backend_calls
+            .iter()
+            .position(|a| {
+                a.iter()
+                    .map(String::as_str)
+                    .eq(["rm", "--force", "--stop", "removal-auth"])
+            })
+            .expect("removal-auth detach call missing");
+        let stop_idx = backend_calls
+            .iter()
+            .position(|a| a.first().map(String::as_str) == Some("stop"))
+            .expect("writers stop call missing");
+        let start_writers_idx = backend_calls
+            .iter()
+            .position(|a| {
+                a.first().map(String::as_str) == Some("up") && a.iter().any(|s| s == "auth")
+            })
+            .expect("writers start call missing");
+        let start_removal_idx = backend_calls
+            .iter()
+            .position(|a| {
+                a.iter().map(String::as_str).eq([
+                    "up",
+                    "-d",
+                    "--wait",
+                    "--force-recreate",
+                    "--no-deps",
+                    "removal-auth",
+                ])
+            })
+            .expect("removal-auth recreate call missing");
+        assert!(detach_idx < stop_idx);
+        assert!(start_writers_idx < start_removal_idx);
+
+        // Rollback via restore_checkpoint must also detach and recreate removal-auth.
+        ctrl.driver.calls.clear();
+        ctrl.checkpoint_pin = Some("a".repeat(64));
+        ctrl.driver.guard_path = Some(PathBuf::from("/guard"));
+        let cp_id = "b".repeat(32);
+        let cp_c = cp_id.clone();
+        ctrl.driver.command_fn = Some(Box::new(move |_, args, data| {
+            if args == ["--runtime-checkpoint"] {
+                let req: Value = serde_json::from_slice(data.unwrap()).unwrap();
+                let status = if req["action"] == "restore" {
+                    "data_restored_pending_health"
+                } else {
+                    "restored"
+                };
+                return Ok(serde_json::to_vec(&json!({"id": cp_c, "status": status})).unwrap());
+            }
+            Ok(Vec::new())
+        }));
+        ctrl.restore_checkpoint(&cp_id, false, &BTreeMap::new())
+            .await
+            .unwrap();
+        let rb_calls: Vec<&[String]> = ctrl
+            .driver
+            .calls
+            .iter()
+            .filter_map(|c| match c {
+                FakeCall::Compose(k, args) if k == "backend" => Some(args.as_slice()),
+                _ => None,
+            })
+            .collect();
+        let rb_detach = rb_calls
+            .iter()
+            .position(|a| {
+                a.iter()
+                    .map(String::as_str)
+                    .eq(["rm", "--force", "--stop", "removal-auth"])
+            })
+            .expect("rollback removal-auth detach missing");
+        let rb_stop = rb_calls
+            .iter()
+            .position(|a| a.first().map(String::as_str) == Some("stop"))
+            .expect("rollback stop missing");
+        let rb_up_writers = rb_calls
+            .iter()
+            .position(|a| {
+                a.first().map(String::as_str) == Some("up") && a.iter().any(|s| s == "auth")
+            })
+            .expect("rollback writers up missing");
+        let rb_up_removal = rb_calls
+            .iter()
+            .position(|a| {
+                a.iter().map(String::as_str).eq([
+                    "up",
+                    "-d",
+                    "--wait",
+                    "--force-recreate",
+                    "--no-deps",
+                    "removal-auth",
+                ])
+            })
+            .expect("rollback removal-auth up missing");
+        assert!(rb_detach < rb_stop);
+        assert!(rb_up_writers < rb_up_removal);
+    }
+
+    #[test]
+    fn update_backup_v1_validator_accepts_valid_and_rejects_tampered_or_missing() {
+        let tmp = TempDir::new().unwrap();
+        let dir_name = format!("20261225T120000Z-{}-1234abcd", &OLD[..12]);
+        let backup_dir = tmp.path().join(&dir_name);
+        config::ensure_private_directory(&backup_dir).unwrap();
+
+        let mut artifacts = Map::new();
+        for (name, bytes) in [
+            ("database.dump", b"PGDMP-fixture-db".as_slice()),
+            ("roles.sql", b"-- roles\nCREATE ROLE test;\n".as_slice()),
+            ("storage.tar", b"ustar-fixture-storage-archive".as_slice()),
+        ] {
+            tarball::atomic_write_file(&backup_dir.join(name), bytes, 0o600).unwrap();
+            artifacts.insert(
+                name.to_owned(),
+                json!({
+                    "sha256": sha_hex(bytes),
+                    "size": bytes.len() as u64,
+                }),
+            );
+        }
+        let manifest = json!({
+            "format": "luminovia-automatic-update-backup-v1",
+            "status": "complete",
+            "commit": OLD,
+            "createdAt": "2026-12-25T12:00:00Z",
+            "quiescence": "backend writer services stopped",
+            "offSite": false,
+            "configurationSecretsIncluded": false,
+            "artifacts": Value::Object(artifacts),
+        });
+        atomic_json(&backup_dir.join("manifest.json"), &manifest).unwrap();
+
+        assert_eq!(
+            validate_update_backup_dir(&backup_dir, Some(OLD)).unwrap(),
+            manifest
+        );
+        assert!(validate_update_backup_dir(&backup_dir, None).is_ok());
+        assert_eq!(
+            validate_update_backup_dir(&backup_dir, Some(COMMIT))
+                .unwrap_err()
+                .code,
+            "invalid_update_backup_manifest"
+        );
+
+        // Wrong format, status, quiescence, offSite, secrets, extra artifact, missing artifact, bad timestamp
+        for mutate in [
+            Box::new(|v: &mut Value| v["format"] = json!("luminovia-development-backup-v1"))
+                as Box<dyn FnOnce(&mut Value)>,
+            Box::new(|v: &mut Value| v["status"] = json!("partial")),
+            Box::new(|v: &mut Value| v["quiescence"] = json!("running")),
+            Box::new(|v: &mut Value| v["offSite"] = json!(true)),
+            Box::new(|v: &mut Value| v["configurationSecretsIncluded"] = json!(true)),
+            Box::new(|v: &mut Value| v["createdAt"] = json!("not-a-timestamp")),
+            Box::new(|v: &mut Value| {
+                v["artifacts"].as_object_mut().unwrap().remove("roles.sql");
+            }),
+            Box::new(|v: &mut Value| {
+                v["artifacts"]["extra.bin"] = json!({"sha256": "a".repeat(64), "size": 1});
+            }),
+            Box::new(|v: &mut Value| v["artifacts"]["database.dump"]["size"] = json!(0)),
+            Box::new(|v: &mut Value| {
+                v["artifacts"]["database.dump"]["sha256"] = json!("A".repeat(64))
+            }),
+            Box::new(|v: &mut Value| {
+                v["artifacts"]["database.dump"]["extra"] = json!(true);
+            }),
+        ] {
+            let mut tampered = manifest.clone();
+            mutate(&mut tampered);
+            assert!(
+                validate_update_backup_manifest(&tampered, Some(&dir_name), Some(OLD)).is_err()
+            );
+        }
+
+        // Tampered artifact bytes on disk
+        let orig_db = fs::read(backup_dir.join("database.dump")).unwrap();
+        tarball::atomic_write_file(
+            &backup_dir.join("database.dump"),
+            b"CORRUPTED-BYTES!",
+            0o600,
+        )
+        .unwrap();
+        assert_eq!(
+            validate_update_backup_dir(&backup_dir, Some(OLD))
+                .unwrap_err()
+                .code,
+            "invalid_update_backup_artifact"
+        );
+        tarball::atomic_write_file(&backup_dir.join("database.dump"), &orig_db, 0o600).unwrap();
+
+        // Missing artifact file on disk
+        fs::remove_file(backup_dir.join("storage.tar")).unwrap();
+        assert_eq!(
+            validate_update_backup_dir(&backup_dir, Some(OLD))
+                .unwrap_err()
+                .code,
+            "invalid_update_backup_artifact"
+        );
+        tarball::atomic_write_file(
+            &backup_dir.join("storage.tar"),
+            b"ustar-fixture-storage-archive",
+            0o600,
+        )
+        .unwrap();
+
+        // Loose permissions rejected on Unix
+        #[cfg(unix)]
+        {
+            fs::set_permissions(
+                backup_dir.join("database.dump"),
+                fs::Permissions::from_mode(0o644),
+            )
+            .unwrap();
+            assert_eq!(
+                validate_update_backup_dir(&backup_dir, Some(OLD))
+                    .unwrap_err()
+                    .code,
+                "invalid_update_backup_artifact"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn cancel_signal_and_unfence_cleanup_flag_behavior() {
+        let cancel = CancelSignal::new();
+        assert!(!cancel.is_cancelled());
+        let waiter = {
+            let c = cancel.clone();
+            tokio::spawn(async move {
+                c.cancelled().await;
+            })
+        };
+        cancel.trigger();
+        assert!(cancel.is_cancelled());
+        waiter.await.unwrap();
+        // Calling cancelled() after trigger returns immediately.
+        cancel.cancelled().await;
+
+        let tmp = TempDir::new().unwrap();
+        let www = tmp.path().join("www");
+        assert!(!unfence_if_update_in_progress(&www).unwrap());
+
+        gateway::fence_gateway(&www, FenceReason::UpdateInProgress).unwrap();
+        assert!(unfence_if_update_in_progress(&www).unwrap());
+        assert!(!gateway::maintenance_marker_path(&www).exists());
+
+        gateway::fence_gateway(&www, FenceReason::OperatorRecoveryRequired).unwrap();
+        assert_eq!(
+            unfence_if_update_in_progress(&www).unwrap_err().code,
+            "unsafe_maintenance_marker"
+        );
+        assert!(gateway::maintenance_marker_path(&www).exists());
+
+        fs::write(
+            gateway::maintenance_marker_path(&www),
+            "operator custom maintenance\n",
+        )
+        .unwrap();
+        assert_eq!(
+            unfence_if_update_in_progress(&www).unwrap_err().code,
+            "unsafe_maintenance_marker"
+        );
+        assert!(gateway::maintenance_marker_path(&www).exists());
+    }
+
+    #[tokio::test]
+    async fn cancellation_before_mutation_unpauses_web_resumes_and_clears_maintenance() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, _) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+        ctrl.override_runtime_change = Some((true, false, vec!["auth".to_owned()]));
+        ctrl.driver.web_paused = true;
+
+        let cancel_trigger = ctrl.cancel_signal.clone();
+        ctrl.driver.compose_fn = Some(Box::new(move |kind, args, _| {
+            if kind == ComposeKind::Backend && args.first().copied() == Some("stop") {
+                cancel_trigger.trigger();
+            }
+            if args == ["config", "--format", "json"] {
+                return Ok(serde_json::to_vec(&json!({
+                    "services": {
+                        "db": {
+                            "image": format!("supabase/postgres:17.12.0@sha256:{}", "c".repeat(64)),
+                        }
+                    }
+                }))
+                .unwrap());
+            }
+            Ok(b"{}".to_vec())
+        }));
+
+        let err = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
+        assert_eq!(err.code, "update_cancelled");
+        assert!(!ctrl.driver.web_paused, "web container must be unpaused");
+        assert_eq!(ctrl.driver.unpause_calls, 1);
+        assert!(
+            !cfg.maintenance_flag.exists(),
+            "update-in-progress marker must be cleared on safe cancellation"
+        );
+        let st = load_state(&cfg.state_file).unwrap();
+        assert_eq!(st["status"], "cancelled");
+        assert_eq!(st["failureCode"], "update_cancelled");
+        assert_eq!(st["manualRecoveryRequired"], false);
+        assert!(st.get("failedCommit").is_none() || st["failedCommit"].is_null());
+    }
+
+    #[tokio::test]
+    async fn cancellation_after_mutation_unpauses_web_and_keeps_recovery_fence() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, _) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+        ctrl.override_runtime_change = Some((true, false, vec!["auth".to_owned()]));
+        ctrl.driver.web_paused = true;
+
+        let cancel_trigger = ctrl.cancel_signal.clone();
+        ctrl.driver.compose_fn = Some(Box::new(move |kind, args, _| {
+            if kind == ComposeKind::Backend && args == ["up", "-d", "--wait", "db", "mailpit"] {
+                cancel_trigger.trigger();
+            }
+            if args == ["config", "--format", "json"] {
+                return Ok(serde_json::to_vec(&json!({
+                    "services": {
+                        "db": {
+                            "image": format!("supabase/postgres:17.12.0@sha256:{}", "c".repeat(64)),
+                        }
+                    }
+                }))
+                .unwrap());
+            }
+            Ok(b"{}".to_vec())
+        }));
+
+        let err = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
+        assert_eq!(err.code, "update_cancelled");
+        assert!(!ctrl.driver.web_paused, "web container must be unpaused");
+        assert_eq!(ctrl.driver.unpause_calls, 1);
+        assert_eq!(
+            gateway::gateway_fence_state(&cfg.www_dir).unwrap(),
+            gateway::FenceState::FencedRecovery
+        );
+        let st = load_state(&cfg.state_file).unwrap();
+        assert_eq!(st["status"], "failed");
+        assert_eq!(st["failureCode"], "update_cancelled");
+        assert_eq!(st["manualRecoveryRequired"], true);
+        assert_eq!(st["failedCommit"], COMMIT);
     }
 }

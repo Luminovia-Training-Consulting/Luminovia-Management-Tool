@@ -21,6 +21,12 @@ async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Resul
         .row_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
+    crate::invoice_repository::context_dao::Lock::actor(
+        "duplicate-course-run:",
+        format!(":{source}"),
+    )
+    .acquire(&mut *db)
+    .await?;
     crate::invoice_repository::period::arm_stored_zone(db, original.try_get("time_zone")?).await?;
     let restricted = internal || original.try_get::<bool, _>(0)?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;

@@ -145,22 +145,32 @@ fn init_sentry_hook() {
     }
 }
 
+static TRACING_INIT: std::sync::Once = std::sync::Once::new();
+
 /// Initialize structured JSON tracing to stderr using `RUST_LOG` (defaulting
 /// to `info`). Safe to call once at startup; repeat calls are ignored.
 pub(crate) fn init_tracing() {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let layer = tracing_subscriber::fmt::layer()
-        .json()
-        .with_writer(std::io::stderr)
-        .flatten_event(true)
-        .with_current_span(false)
-        .with_span_list(false);
-    let _ = tracing_subscriber::registry()
-        .with(filter)
-        .with(layer)
-        .try_init();
-    #[cfg(feature = "sentry")]
-    init_sentry_hook();
+    TRACING_INIT.call_once(|| {
+        let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+        let layer = tracing_subscriber::fmt::layer()
+            .json()
+            .with_writer(std::io::stderr)
+            .flatten_event(true)
+            .with_current_span(false)
+            .with_span_list(false);
+        let _ = tracing_subscriber::registry()
+            .with(filter)
+            .with(layer)
+            .try_init();
+        #[cfg(feature = "sentry")]
+        init_sentry_hook();
+    });
+}
+
+/// Record the router's static `MatchedPath` template onto the active
+/// `TraceLayer` span once route matching completes.
+pub(crate) fn record_matched_path(route: &MatchedPath) {
+    Span::current().record("route", route.as_str());
 }
 
 async fn observe(request: Request, next: Next) -> Response {
@@ -168,6 +178,10 @@ async fn observe(request: Request, next: Next) -> Response {
     let method = verb(request.method());
     let fallback = fallback_route(request.uri().path());
     let response = next.run(request).await;
+    let route = response.extensions().get::<MatchedPath>().cloned();
+    if let Some(ref matched) = route {
+        record_matched_path(matched);
+    }
     let at_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -179,7 +193,7 @@ async fn observe(request: Request, next: Next) -> Response {
             .get("x-request-id")
             .and_then(|v| v.to_str().ok()?.parse().ok()),
         method,
-        route: response.extensions().get::<MatchedPath>().cloned(),
+        route,
         fallback,
         status: response.status().as_u16(),
         elapsed_us: u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX),
@@ -230,7 +244,9 @@ pub(crate) fn attach(app: Router) -> Router {
                 }
             },
         );
-    app.layer(trace).layer(middleware::from_fn(observe))
+    // Wrap `observe` inside `trace` so completion events and matched route
+    // updates share the active `http_request` span.
+    app.layer(middleware::from_fn(observe)).layer(trace)
 }
 
 #[cfg(test)]
@@ -411,5 +427,36 @@ mod tests {
         assert!(line.contains("\"level\":\"WARN\""), "{line}");
         assert!(line.contains("\"slow\":true"), "{line}");
         assert!(line.contains("\"route\":\"human-login\""), "{line}");
+    }
+
+    #[test]
+    fn init_tracing_is_idempotent() {
+        init_tracing();
+        init_tracing();
+    }
+
+    #[tokio::test]
+    async fn trace_layer_span_records_matched_path() {
+        let (writer, _guard) = capture_logs();
+        let app = attach(crate::server::router(Router::new().route(
+            "/items/{id}",
+            axum::routing::get(|| async { axum::http::StatusCode::INTERNAL_SERVER_ERROR }),
+        )));
+        let response = app
+            .oneshot(
+                Request::get("/items/secret-id")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        );
+        let output = captured_output(&writer);
+        assert!(output.contains("\"event\":\"http_failure\""), "{output}");
+        assert!(output.contains("\"route\":\"/items/{id}\""), "{output}");
+        assert!(!output.contains("secret-id"), "{output}");
     }
 }

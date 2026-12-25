@@ -735,16 +735,20 @@ impl WorkerError {
             Self::Unavailable => "58000",
         }
     }
-}
-impl From<sqlx::Error> for WorkerError {
-    fn from(error: sqlx::Error) -> Self {
-        match error.as_database_error().and_then(|e| e.code()).as_deref() {
+
+    fn from_sqlstate(code: Option<&str>) -> Self {
+        match code {
             Some("42501") => Self::Denied,
             Some("22023" | "22P02" | "23514") => Self::BadRequest,
-            Some("PT409") => Self::Superseded,
+            Some("PT409" | "23505" | "23503" | "40001") => Self::Superseded,
             Some("55000") => Self::StateChanged,
             _ => Self::Unavailable,
         }
+    }
+}
+impl From<sqlx::Error> for WorkerError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::from_sqlstate(error.as_database_error().and_then(|e| e.code()).as_deref())
     }
 }
 type Result<T> = std::result::Result<T, WorkerError>;
@@ -930,4 +934,42 @@ async fn fenced(db: &mut PgConnection, id: &str) -> Result<bool> {
             .record_optional(db)
             .await?;
     Ok(facts.is_none_or(|(operation, storage)| operation || storage))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WorkerError;
+
+    #[test]
+    fn worker_error_maps_conflict_sqlstates_to_pt409() {
+        assert_eq!(
+            WorkerError::from_sqlstate(Some("42501")),
+            WorkerError::Denied
+        );
+        for code in ["22023", "22P02", "23514"] {
+            assert_eq!(
+                WorkerError::from_sqlstate(Some(code)),
+                WorkerError::BadRequest,
+                "expected BadRequest for {code}"
+            );
+        }
+        for code in ["PT409", "23505", "23503", "40001"] {
+            let err = WorkerError::from_sqlstate(Some(code));
+            assert_eq!(
+                err,
+                WorkerError::Superseded,
+                "expected Superseded for {code}"
+            );
+            assert_eq!(err.code(), "PT409");
+        }
+        assert_eq!(
+            WorkerError::from_sqlstate(Some("55000")),
+            WorkerError::StateChanged
+        );
+        assert_eq!(
+            WorkerError::from_sqlstate(Some("08006")),
+            WorkerError::Unavailable
+        );
+        assert_eq!(WorkerError::from_sqlstate(None), WorkerError::Unavailable);
+    }
 }

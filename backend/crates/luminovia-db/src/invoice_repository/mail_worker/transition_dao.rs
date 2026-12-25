@@ -264,6 +264,87 @@ pub(super) async fn expired(
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
+fn fail_leased_expired_query(ids: &[String], at: &str, events: Option<&[String]>) -> WithQuery {
+    let mut update = change(events.is_some(), "leased");
+    update
+        .value("state", fixed("failed"))
+        .value("error_code", fixed("lease_expired"))
+        .value("finished_at", timestamp(Some(at)))
+        .and_where(uuid_set("id", ids));
+    let receipt = if let Some(events) = events {
+        let expand = |input: &[String]| {
+            Expr::from(Func::cust("unnest").arg(Expr::val(input.to_vec()).cast_as("text[]")))
+                .cast_as("uuid")
+        };
+        let pairs = Query::select()
+            .expr_as(expand(ids), "resource")
+            .expr_as(expand(events), "event_id")
+            .take();
+        push(
+            Query::select()
+                .column(("e", "event_id"))
+                .expr(fixed("push.delivery_failed"))
+                .column(("changed", "id"))
+                .expr(timestamp(Some(at)))
+                .from("changed")
+                .join_subquery(
+                    JoinType::InnerJoin,
+                    pairs,
+                    "e",
+                    Expr::col(("e", "resource")).equals(("changed", "id")),
+                )
+                .take(),
+        )
+    } else {
+        update.value("available_at", timestamp(Some(at)));
+        mail(fixed("mail.delivery_failed").cast_as("text"))
+    };
+    journal(update, receipt)
+}
+
+fn fail_prepared_query(at: &str, error_code: &'static str, event: Option<&str>) -> WithQuery {
+    let mut update = change(event.is_some(), "leased");
+    update
+        .value("state", fixed("failed"))
+        .value("error_code", fixed(error_code))
+        .value("finished_at", timestamp(Some(at)));
+    let receipt = if let Some(event) = event {
+        push(
+            Query::select()
+                .expr(uuid(event))
+                .expr(fixed("push.delivery_failed"))
+                .column("id")
+                .expr(timestamp(Some(at)))
+                .from("changed")
+                .take(),
+        )
+    } else {
+        mail(fixed("mail.delivery_failed").cast_as("text"))
+    };
+    journal(update, receipt)
+}
+
+pub(super) async fn fail_leased_expired(
+    db: &mut PgConnection,
+    ids: Vec<String>,
+    at: &str,
+    events: Option<Vec<String>>,
+) -> Result<()> {
+    if events.as_ref().is_some_and(|keys| keys.len() != ids.len()) {
+        return Err(INVALID);
+    }
+    let (sql, args) = statement(&fail_leased_expired_query(&ids, at, events.as_deref()));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+pub(super) async fn fail_prepared(
+    db: &mut PgConnection,
+    at: String,
+    error_code: &'static str,
+    event: Option<String>,
+) -> Result<()> {
+    execute_one(db, fail_prepared_query(&at, error_code, event.as_deref())).await
+}
 pub(super) async fn suppress(
     db: &mut PgConnection,
     at: String,
@@ -321,4 +402,27 @@ fn signed_relay_transitions_keep_constant_shapes() {
             .0
             .0
     );
+    for is_push in [false, true] {
+        let event = is_push.then_some("private-key");
+        let ids = ["private-id".into()];
+        let expired_sql = statement(&fail_leased_expired_query(
+            &ids,
+            "at",
+            is_push.then_some(&ids[..]),
+        ))
+        .0
+        .0;
+        assert!(expired_sql.contains("RETURNING"));
+        assert!(expired_sql.contains("FROM \"changed\""));
+        assert!(expired_sql.contains("leased"));
+        assert!(expired_sql.contains("failed"));
+        assert_eq!(expired_sql.contains("relay_delivery_events"), is_push);
+        let prepared_sql = statement(&fail_prepared_query("at", "prepare_failed", event))
+            .0
+            .0;
+        assert!(prepared_sql.contains("RETURNING"));
+        assert!(prepared_sql.contains("FROM \"changed\""));
+        assert!(prepared_sql.contains("prepare_failed"));
+        assert_eq!(prepared_sql.contains("relay_delivery_events"), is_push);
+    }
 }

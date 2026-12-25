@@ -48,8 +48,8 @@ fn retry_after(value: Option<&reqwest::header::HeaderValue>, now: SystemTime) ->
     Some((wait.as_secs() + u64::from(wait.subsec_nanos() != 0)).min(86_400) as u32)
 }
 
-fn destination(answers: impl Iterator<Item = SocketAddr>) -> Result<SocketAddr, Outcome> {
-    pinned::select(answers).map_err(|error| match error {
+fn destination(answers: impl Iterator<Item = SocketAddr>) -> Result<Vec<SocketAddr>, Outcome> {
+    pinned::select_all(answers).map_err(|error| match error {
         pinned::Error::Unavailable => ("retry", Some("provider_resolution"), None),
         pinned::Error::Denied => ("failed", Some("endpoint_address_blocked"), None),
     })
@@ -75,10 +75,90 @@ fn receipt(status: u16, header: Option<&reqwest::header::HeaderValue>, now: Syst
 use std::collections::BTreeMap;
 
 const MAX_CLIENTS: usize = 32;
+const BREAKER_THRESHOLD: u32 = 5;
+const BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
+
+struct CircuitBreaker {
+    epoch: std::time::Instant,
+    threshold: u32,
+    cooldown_ms: u64,
+    failures: std::sync::atomic::AtomicU32,
+    open_until_ms: std::sync::atomic::AtomicU64,
+}
+
+impl CircuitBreaker {
+    fn new(threshold: u32, cooldown: Duration) -> Self {
+        Self {
+            epoch: std::time::Instant::now(),
+            threshold,
+            cooldown_ms: u64::try_from(cooldown.as_millis())
+                .unwrap_or(u64::MAX)
+                .max(1),
+            failures: std::sync::atomic::AtomicU32::new(0),
+            open_until_ms: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.epoch.elapsed().as_millis())
+            .unwrap_or(u64::MAX)
+            .max(1)
+    }
+
+    fn allow_at(&self, now_ms: u64) -> Result<(), u32> {
+        use std::sync::atomic::Ordering;
+        let open_until = self.open_until_ms.load(Ordering::Acquire);
+        if open_until == 0 {
+            return Ok(());
+        }
+        if now_ms < open_until {
+            let wait_secs = (open_until - now_ms).div_ceil(1000).max(1);
+            return Err(u32::try_from(wait_secs).unwrap_or(u32::MAX));
+        }
+        let probe_until = now_ms.saturating_add(self.cooldown_ms);
+        if self
+            .open_until_ms
+            .compare_exchange(open_until, probe_until, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            Ok(())
+        } else {
+            let wait_secs = self.cooldown_ms.div_ceil(1000).max(1);
+            Err(u32::try_from(wait_secs).unwrap_or(u32::MAX))
+        }
+    }
+
+    fn allow(&self) -> Result<(), u32> {
+        self.allow_at(self.now_ms())
+    }
+
+    fn record_success(&self) {
+        use std::sync::atomic::Ordering;
+        self.failures.store(0, Ordering::Release);
+        self.open_until_ms.store(0, Ordering::Release);
+    }
+
+    fn record_failure_at(&self, now_ms: u64) {
+        use std::sync::atomic::Ordering;
+        let count = self
+            .failures
+            .fetch_add(1, Ordering::AcqRel)
+            .saturating_add(1);
+        if count >= self.threshold {
+            let until = now_ms.saturating_add(self.cooldown_ms);
+            self.open_until_ms.store(until, Ordering::Release);
+        }
+    }
+
+    fn record_failure(&self) {
+        self.record_failure_at(self.now_ms());
+    }
+}
 
 #[derive(Default)]
 pub(super) struct ClientPool {
     clients: BTreeMap<(String, SocketAddr), reqwest::Client>,
+    breakers: BTreeMap<String, CircuitBreaker>,
 }
 
 impl ClientPool {
@@ -103,49 +183,97 @@ impl ClientPool {
         Ok(client)
     }
 
+    fn breaker(&mut self, host: &str) -> &CircuitBreaker {
+        if !self.breakers.contains_key(host) && self.breakers.len() >= PROVIDERS.len() {
+            self.breakers.clear();
+        }
+        self.breakers
+            .entry(host.to_owned())
+            .or_insert_with(|| CircuitBreaker::new(BREAKER_THRESHOLD, BREAKER_COOLDOWN))
+    }
+
     pub(super) async fn transmit(
         &mut self,
         url: reqwest::Url,
         authorization: String,
         body: Vec<u8>,
     ) -> Outcome {
-        let Some(host) = url.host_str() else {
+        let Some(host) = url.host_str().map(str::to_owned) else {
             return ("failed", Some("endpoint_or_keys_invalid"), None);
         };
-        let address = match tokio::time::timeout(
+        if let Err(retry_secs) = self.breaker(&host).allow() {
+            return (
+                "retry",
+                Some("provider_connection"),
+                Some(retry_secs.min(86_400)),
+            );
+        }
+        let addresses = match tokio::time::timeout(
             Duration::from_secs(15),
-            tokio::net::lookup_host((host, 443)),
+            tokio::net::lookup_host((host.as_str(), 443)),
         )
         .await
         {
             Ok(Ok(found)) => match destination(found) {
-                Ok(addr) => addr,
-                Err(outcome) => return outcome,
+                Ok(addrs) => addrs,
+                Err(outcome) => {
+                    if outcome.0 == "retry" {
+                        self.breaker(&host).record_failure();
+                    }
+                    return outcome;
+                }
             },
-            _ => return ("retry", Some("provider_resolution"), None),
+            _ => {
+                self.breaker(&host).record_failure();
+                return ("retry", Some("provider_resolution"), None);
+            }
         };
-        let Ok(client) = self.get_or_build(host, address) else {
-            return ("retry", Some("provider_connection"), None);
+        let Some((last_idx, _)) = addresses.iter().enumerate().next_back() else {
+            self.breaker(&host).record_failure();
+            return ("retry", Some("provider_resolution"), None);
         };
-        let response = client
-            .post(url)
-            .header(reqwest::header::AUTHORIZATION, authorization)
-            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-            .header(reqwest::header::CONTENT_ENCODING, "aes128gcm")
-            .header("TTL", "300")
-            .header("Urgency", "normal")
-            .body(body)
-            .send()
-            .await;
-        match response {
-            Err(error) if error.is_connect() => ("retry", Some("provider_connection"), None),
-            Err(_) => ("uncertain", Some("provider_acceptance_unknown"), None),
-            Ok(response) => receipt(
-                response.status().as_u16(),
-                response.headers().get(reqwest::header::RETRY_AFTER),
-                SystemTime::now(),
-            ),
+        for (idx, address) in addresses.into_iter().enumerate() {
+            let Ok(client) = self.get_or_build(&host, address) else {
+                self.breaker(&host).record_failure();
+                return ("retry", Some("provider_connection"), None);
+            };
+            let response = client
+                .post(url.clone())
+                .header(reqwest::header::AUTHORIZATION, authorization.clone())
+                .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+                .header(reqwest::header::CONTENT_ENCODING, "aes128gcm")
+                .header("TTL", "300")
+                .header("Urgency", "normal")
+                .body(body.clone())
+                .send()
+                .await;
+            match response {
+                Err(error) if error.is_connect() && idx < last_idx => continue,
+                Err(error) if error.is_connect() => {
+                    self.breaker(&host).record_failure();
+                    return ("retry", Some("provider_connection"), None);
+                }
+                Err(_) => {
+                    self.breaker(&host).record_failure();
+                    return ("uncertain", Some("provider_acceptance_unknown"), None);
+                }
+                Ok(response) => {
+                    let status = response.status().as_u16();
+                    if matches!(status, 408 | 500..=599) {
+                        self.breaker(&host).record_failure();
+                    } else if status != 429 {
+                        self.breaker(&host).record_success();
+                    }
+                    return receipt(
+                        status,
+                        response.headers().get(reqwest::header::RETRY_AFTER),
+                        SystemTime::now(),
+                    );
+                }
+            }
         }
+        self.breaker(&host).record_failure();
+        ("retry", Some("provider_connection"), None)
     }
 }
 
@@ -185,7 +313,7 @@ mod tests {
             assert!(endpoint(&format!("https://{host}/push/token")).is_ok());
         }
         let public: SocketAddr = "8.8.8.8:443".parse().unwrap();
-        assert_eq!(destination([public].into_iter()), Ok(public));
+        assert_eq!(destination([public].into_iter()), Ok(vec![public]));
         assert_eq!(destination(std::iter::empty()).unwrap_err().0, "retry");
         for blocked in [
             "127.0.0.1:443",
@@ -237,5 +365,20 @@ mod tests {
         ] {
             assert_eq!(retry_after(Some(&text.parse().unwrap()), now), expected);
         }
+    }
+
+    #[test]
+    fn circuit_breaker_opens_reports_retry_after_and_half_opens() {
+        let breaker = CircuitBreaker::new(2, Duration::from_secs(60));
+        assert_eq!(breaker.allow_at(1), Ok(()));
+        breaker.record_failure_at(10);
+        assert_eq!(breaker.allow_at(11), Ok(()));
+        breaker.record_failure_at(20);
+        assert_eq!(breaker.allow_at(21), Err(60));
+        assert_eq!(breaker.allow_at(59_020), Err(1));
+        assert_eq!(breaker.allow_at(60_020), Ok(()));
+        assert_eq!(breaker.allow_at(60_021), Err(60));
+        breaker.record_success();
+        assert_eq!(breaker.allow_at(60_022), Ok(()));
     }
 }

@@ -417,6 +417,21 @@ pub async fn get_mail_delivery_transport(
     Ok(DeliveryTransport::Disabled { version })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClaimDisposition {
+    Claim,
+    FailTimeout,
+    Unavailable,
+}
+
+fn classify_claim(status: &str, expired: bool) -> ClaimDisposition {
+    match (status, expired) {
+        ("pending", false) => ClaimDisposition::Claim,
+        ("pending" | "running", true) => ClaimDisposition::FailTimeout,
+        _ => ClaimDisposition::Unavailable,
+    }
+}
+
 async fn failed(db: &mut PgConnection, error_code: &'static str) -> Result<TestClaim> {
     wire_read_dao::fail_test(db, error_code, jiff::Timestamp::now().to_string()).await?;
     Ok(TestClaim::Failed { error_code })
@@ -447,8 +462,12 @@ pub async fn claim_mail_connection_test(
         .map(super::period::stamp)
         .transpose()?;
     let observed = jiff::Timestamp::now();
-    if row.try_get::<&str, _>("status")? != "pending" || expires.is_none_or(|end| end <= observed) {
-        return Ok(unavailable());
+    let status = row.try_get::<&str, _>("status")?;
+    let expired = expires.is_none_or(|end| end <= observed);
+    match classify_claim(status, expired) {
+        ClaimDisposition::Claim => {}
+        ClaimDisposition::FailTimeout => return failed(tx, "timeout").await,
+        ClaimDisposition::Unavailable => return Ok(unavailable()),
     }
     let protocol: String = row.try_get("protocol")?;
     let version: i32 = row.try_get("settings_version")?;
@@ -569,4 +588,34 @@ pub async fn record_auth_mail_activity(
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expired_running_and_pending_connection_tests_fail_with_timeout() {
+        assert_eq!(classify_claim("pending", false), ClaimDisposition::Claim);
+        assert_eq!(
+            classify_claim("pending", true),
+            ClaimDisposition::FailTimeout
+        );
+        assert_eq!(
+            classify_claim("running", false),
+            ClaimDisposition::Unavailable
+        );
+        assert_eq!(
+            classify_claim("running", true),
+            ClaimDisposition::FailTimeout
+        );
+        assert_eq!(
+            classify_claim("succeeded", true),
+            ClaimDisposition::Unavailable
+        );
+        assert_eq!(
+            classify_claim("failed", true),
+            ClaimDisposition::Unavailable
+        );
+    }
 }

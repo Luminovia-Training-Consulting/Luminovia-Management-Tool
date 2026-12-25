@@ -87,7 +87,9 @@ pub(super) fn safe_name(input: &str) -> String {
         .next()
         .unwrap_or_default()
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| {
+            !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
         .nfc()
         .collect();
     let trimmed = name.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');

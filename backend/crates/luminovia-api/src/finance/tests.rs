@@ -370,3 +370,103 @@ async fn maps_coursework_and_finance_size_and_conflict_contracts() {
         assert_eq!(body["instance"], "urn:luminovia:request:3", "{name}");
     }
 }
+
+#[tokio::test]
+async fn too_large_maps_to_413_public_pwa_bad_request_to_400_and_direct_read_preserves_slugs() {
+    use luminovia_db::invoice_repository::{EditError, ImportFailure, ReadError as E};
+
+    async fn decode(resp: Response) -> (StatusCode, Value) {
+        let status = resp.status();
+        assert_eq!(
+            resp.headers()[header::CONTENT_TYPE],
+            luminovia_domain::problem::PROBLEM_JSON
+        );
+        let bytes = axum::body::to_bytes(resp.into_body(), 2048).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    assert_eq!(
+        DashboardRepository::status(E::TooLarge),
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    assert_eq!(
+        DashboardRepository::status(E::Unavailable),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+
+    for name in ["course_xapi_statements", "own_qualification_passport"] {
+        let (status, body) = decode(operation_failure(
+            &format!("/rest/v1/rpc/{name}"),
+            E::TooLarge,
+            RequestId(10),
+        ))
+        .await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{name}");
+        assert_eq!(body["code"], "54000", "{name}");
+        assert_eq!(body["request_id"], 10, "{name}");
+    }
+
+    let (status, body) = decode(operation_failure(
+        "/rest/v1/rpc/other_op",
+        E::TooLarge,
+        RequestId(11),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(body["code"], "body_too_large");
+
+    let (status, body) = decode(import_failure(
+        ImportFailure::Storage(E::TooLarge),
+        RequestId(12),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(body["code"], "body_too_large");
+
+    let (status, body) = decode(editor_failure(
+        EditError::Storage(E::TooLarge),
+        RequestId(13),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(body["code"], "body_too_large");
+
+    let (status, body) = decode(public_error_response(E::BadRequest, RequestId(14))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "invalid_arguments");
+    assert_eq!(body["request_id"], 14);
+
+    let (status, body) = decode(public_error_response(E::TooLarge, RequestId(15))).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(body["code"], "body_too_large");
+
+    let (status, body) = decode(public_error_response(E::Unavailable, RequestId(16))).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["code"], "portal_unavailable");
+
+    assert_eq!(
+        direct_read_error_slug(StatusCode::UNAUTHORIZED),
+        "authentication_required"
+    );
+    assert_eq!(direct_read_error_slug(StatusCode::FORBIDDEN), "forbidden");
+    assert_eq!(
+        direct_read_error_slug(StatusCode::BAD_REQUEST),
+        "invalid_arguments"
+    );
+    assert_eq!(
+        direct_read_error_slug(StatusCode::CONFLICT),
+        "revision_conflict"
+    );
+    assert_eq!(
+        direct_read_error_slug(StatusCode::PAYLOAD_TOO_LARGE),
+        "body_too_large"
+    );
+    assert_eq!(
+        direct_read_error_slug(StatusCode::TOO_MANY_REQUESTS),
+        "rate_limited"
+    );
+    assert_eq!(
+        direct_read_error_slug(StatusCode::SERVICE_UNAVAILABLE),
+        "finance_unavailable"
+    );
+}

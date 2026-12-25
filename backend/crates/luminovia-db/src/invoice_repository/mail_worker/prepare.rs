@@ -175,6 +175,22 @@ async fn heading(db: &mut PgConnection, n: &Value, out: &mut Value) -> Result<()
     Ok(())
 }
 
+async fn fail_prepare(
+    db: &mut PgConnection,
+    push: bool,
+    now: jiff::Timestamp,
+) -> Result<Option<Value>> {
+    let event = push.then(super::super::request_keys::fresh).transpose()?;
+    super::transition_dao::fail_prepared(
+        db,
+        super::super::period::utc(now),
+        "prepare_failed",
+        event,
+    )
+    .await?;
+    Ok(None)
+}
+
 pub async fn prepare_notification_email(
     tx: &mut Tx<'_>,
     installation: &str,
@@ -225,21 +241,40 @@ async fn prepare(
     }
     let attempts = delivery.attempts;
     let now = delivery.now;
-    let n = facts(db, now, internal).await?.unwrap_or(Value::Null);
+    let n = match facts(db, now, internal).await {
+        Ok(value) => value.unwrap_or(Value::Null),
+        Err(ReadError::Invalid) => return fail_prepare(db, push, now).await,
+        Err(error) => return Err(error),
+    };
     let mut out = json!({"id":id(key)?,"lease_token":id(token)?});
-    if !recipient::allowed(&n, internal, push)
-        || !recipient::target(db, reader, &n, &mut out, push).await?
-        || push && !device(db, &mut out).await?
-    {
+    if !recipient::allowed(&n, internal, push) {
         let event = push.then(super::super::request_keys::fresh).transpose()?;
         super::transition_dao::suppress(db, super::super::period::utc(now), event).await?;
         return Ok(None);
     }
-    if let Some(until) = quiet(now, &n)? {
+    let target_ok = match recipient::target(db, reader, &n, &mut out, push).await {
+        Ok(ok) => ok,
+        Err(ReadError::Invalid) => return fail_prepare(db, push, now).await,
+        Err(error) => return Err(error),
+    };
+    if !target_ok || (push && !device(db, &mut out).await?) {
+        let event = push.then(super::super::request_keys::fresh).transpose()?;
+        super::transition_dao::suppress(db, super::super::period::utc(now), event).await?;
+        return Ok(None);
+    }
+    let quiet_until = match quiet(now, &n) {
+        Ok(until) => until,
+        Err(ReadError::Invalid) => return fail_prepare(db, push, now).await,
+        Err(error) => return Err(error),
+    };
+    if let Some(until) = quiet_until {
         super::outbox::dao::defer(db, push, until, attempts.saturating_sub(1).max(0)).await?;
         return Ok(None);
     }
-    out["locale"] = json!(n["locale"].as_str().ok_or(INVALID)?.split('-').next());
+    let Some(locale) = n["locale"].as_str().and_then(|v| v.split('-').next()) else {
+        return fail_prepare(db, push, now).await;
+    };
+    out["locale"] = json!(locale);
     if !push {
         out["kind"] = n["kind"].clone();
         out["recipient"] = n["email"].clone();
@@ -317,4 +352,26 @@ pub async fn authorize_academy_notification_email(
             .rows_affected()
             == 1,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_quiet_hours_fail_deterministically() {
+        let now = jiff::Timestamp::from_second(1_766_688_000).unwrap();
+        let bad_zone = json!({
+            "time_zone": "Invalid/Zone",
+            "quiet_start": "22:00",
+            "quiet_end": "07:00"
+        });
+        assert!(matches!(quiet(now, &bad_zone), Err(ReadError::Invalid)));
+        let bad_time = json!({
+            "time_zone": "UTC",
+            "quiet_start": "99:99",
+            "quiet_end": "07:00"
+        });
+        assert!(matches!(quiet(now, &bad_time), Err(ReadError::Invalid)));
+    }
 }

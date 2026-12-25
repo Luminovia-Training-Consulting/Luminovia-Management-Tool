@@ -1,6 +1,6 @@
 //! File lifecycle statements execute on the worker's existing transaction.
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, JoinType, Query};
+use sea_query::{Expr, ExprTrait, InsertStatement, JoinType, OnConflict, Query};
 use sqlx::PgConnection;
 
 pub(super) async fn guards(
@@ -25,19 +25,45 @@ pub(super) async fn guards(
     sqlx::query_as_with(sql, args).fetch_optional(db).await
 }
 
+fn begin_query(document: &str, version: &str) -> InsertStatement {
+    Query::insert()
+        .into_table(("private", "file_worker_lease"))
+        .columns(["document_id", "version_id"])
+        .values_panic([uuid(document), uuid(version)])
+        .on_conflict(OnConflict::column("version_id").do_nothing().to_owned())
+        .returning(Query::returning().expr(Expr::col("id").cast_as("text")))
+        .take()
+}
+
 pub(super) async fn begin(
     db: &mut PgConnection,
     document: &str,
     version: &str,
-) -> Result<String, sqlx::Error> {
+) -> Result<Option<String>, sqlx::Error> {
+    let (sql, args) = statement(&begin_query(document, version));
+    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
+}
+
+pub(super) async fn reclaim_stale_lease(
+    db: &mut PgConnection,
+    document: &str,
+    version: &str,
+    cutoff_iso: &str,
+) -> Result<u64, sqlx::Error> {
     let (sql, args) = statement(
-        Query::insert()
-            .into_table(("private", "file_worker_lease"))
-            .columns(["document_id", "version_id"])
-            .values_panic([uuid(document), uuid(version)])
-            .returning(Query::returning().expr(Expr::col("id").cast_as("text"))),
+        Query::delete()
+            .from_table(("private", "file_worker_lease"))
+            .and_where(Expr::col("document_id").eq(uuid(document)))
+            .and_where(Expr::col("version_id").eq(uuid(version)))
+            .and_where(
+                Expr::col("created_at")
+                    .lt(Expr::val(cutoff_iso).cast_as("text").cast_as("timestamptz")),
+            ),
     );
-    sqlx::query_scalar_with(sql, args).fetch_one(db).await
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
 }
 
 pub(super) async fn end(db: &mut PgConnection) -> Result<(), sqlx::Error> {
@@ -87,4 +113,20 @@ pub(super) async fn retain(db: &mut PgConnection, at: &str) -> Result<u64, sqlx:
         .execute(db)
         .await?
         .rows_affected())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn begin_handles_version_id_conflict_without_raising() {
+        let (sql, _) = statement(&begin_query(
+            "00000000-0000-0000-0000-000000000001",
+            "00000000-0000-0000-0000-000000000002",
+        ));
+        assert!(sql.0.contains("file_worker_lease"));
+        assert!(sql.0.contains("ON CONFLICT (\"version_id\") DO NOTHING"));
+        assert!(sql.0.contains("RETURNING"));
+    }
 }

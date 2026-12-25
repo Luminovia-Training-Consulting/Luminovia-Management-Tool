@@ -14,8 +14,9 @@ pub(super) async fn lock(db: &mut PgConnection, runs: &[&str]) -> Result<()> {
             crate::invoice_repository::row_dao::material_lock_identity(),
         )
         .await?;
-        actor(db).await?;
     }
+    // Lock actor profile and roles before course_runs across all editions.
+    actor(db).await?;
     let rows = crate::invoice_repository::row_dao::material_lock_runs()
         .all(&mut *db)
         .await?;
@@ -34,9 +35,6 @@ pub(super) async fn lock(db: &mut PgConnection, runs: &[&str]) -> Result<()> {
         crate::invoice_repository::row_dao::material_lock_companies(),
     )
     .await?;
-    if edition == "internal" {
-        actor(db).await?;
-    }
     crate::invoice_repository::row_dao::material_lock_clients()
         .drain(&mut *db)
         .await?;

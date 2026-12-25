@@ -23,6 +23,16 @@ pub fn upload_input(body: &[u8]) -> Value {
         .unwrap_or(Value::Null)
 }
 
+fn contains_bidi_control(name: &str) -> bool {
+    name.chars()
+        .any(|c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+}
+
+fn has_valid_extension(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty())
+}
+
 /// Native callers that already parsed the bounded multipart stream can use
 /// the same validation and projection without serializing an intermediate
 /// JSON request. The wire adapter above remains the worker IPC entry point.
@@ -32,6 +42,9 @@ pub fn upload_input_parts(
     declared: &str,
     metadata: &[(String, Option<String>)],
 ) -> Option<Value> {
+    if contains_bidi_control(name) {
+        return None;
+    }
     let mode = UploadMode::parse(query)?;
     let mut fields = BTreeMap::new();
     for (name, value) in metadata {
@@ -268,7 +281,9 @@ pub fn upload_input_parts(
     };
     use luminovia_domain::upload_policy::expected_mime;
     let format = mode.archive();
-    let expected = expected_mime(name, declared, format).ok();
+    let expected = has_valid_extension(name)
+        .then(|| expected_mime(name, declared, format).ok())
+        .flatten();
     Some(json!({
         "expectedMime":expected,
         "reservation":{"operation":operation,"args":args,"mime":mime,"digest":digest},
@@ -276,4 +291,64 @@ pub fn upload_input_parts(
         "pdf":company || kind == "invoice" || matches!(mode,UploadMode::AcademyStudentExam | UploadMode::AcademyAnswerKey | UploadMode::AcademyAttendance),
         "submissionRun":get("course_run_id"),"clientId":client,"kind":kind
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn general_fields() -> Vec<(String, Option<String>)> {
+        vec![
+            (
+                "client_id".to_owned(),
+                Some("00000000-0000-0000-0000-000000000001".to_owned()),
+            ),
+            ("file".to_owned(), None),
+        ]
+    }
+
+    #[test]
+    fn upload_input_parts_rejects_bidi_control_characters() {
+        let fields = general_fields();
+        for ch in ('\u{202a}'..='\u{202e}').chain('\u{2066}'..='\u{2069}') {
+            let name = format!("invoice{ch}fdp.pdf");
+            assert!(
+                upload_input_parts("", &name, "application/pdf", &fields).is_none(),
+                "expected rejection for U+{:04X}",
+                ch as u32
+            );
+        }
+    }
+
+    #[test]
+    fn upload_input_parts_requires_dot_extension_for_expected_mime() {
+        let fields = general_fields();
+        for bare in ["pdf", "txt", ".pdf", "notes."] {
+            let plan = upload_input_parts("", bare, "", &fields).expect("plan should parse");
+            assert!(
+                plan["expectedMime"].is_null(),
+                "expected null expectedMime for {bare:?}"
+            );
+        }
+        let valid =
+            upload_input_parts("", "notes.pdf", "application/pdf", &fields).expect("valid plan");
+        assert_eq!(valid["expectedMime"], "application/pdf");
+        let scorm_fields = vec![
+            (
+                "client_id".to_owned(),
+                Some("00000000-0000-0000-0000-000000000001".to_owned()),
+            ),
+            (
+                "scorm_course_id".to_owned(),
+                Some("00000000-0000-0000-0000-000000000002".to_owned()),
+            ),
+            ("file".to_owned(), None),
+        ];
+        let bare_zip = upload_input_parts("?mode=scorm-package", "zip", "", &scorm_fields)
+            .expect("scorm plan");
+        assert!(bare_zip["expectedMime"].is_null());
+        let valid_zip = upload_input_parts("?mode=scorm-package", "course.zip", "", &scorm_fields)
+            .expect("valid scorm plan");
+        assert_eq!(valid_zip["expectedMime"], "application/zip");
+    }
 }

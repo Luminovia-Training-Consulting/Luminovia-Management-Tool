@@ -89,10 +89,16 @@ mod relay {
             {
                 return Err("mail relay unavailable");
             }
+            // Timeout hierarchy: relay probe (18s) < RELAY_TIMEOUT (24s) < server mail-admin
+            // budget (32s) < OUTER_TIMEOUT (42s) < Caddy response_header_timeout (95s).
+            const RELAY_TIMEOUT: Duration = Duration::from_secs(24);
+            const RELAY_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+
             let client = Client::builder()
                 .no_proxy()
                 .redirect(Policy::none())
-                .timeout(Duration::from_secs(20))
+                .connect_timeout(RELAY_CONNECT_TIMEOUT)
+                .timeout(RELAY_TIMEOUT)
                 .build()
                 .map_err(|_| "mail relay unavailable")?;
             Ok(Self {
@@ -206,24 +212,25 @@ mod request {
         Check(MailCheck),
     }
 
+    pub(super) const MAX_BODY: usize = 2048;
+
+    pub(super) fn is_json_content_type(headers: &HeaderMap) -> bool {
+        headers.get_all(header::CONTENT_TYPE).iter().count() == 1
+            && headers
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.split(';').next())
+                .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
+    }
+
     pub(super) fn parse(method: &Method, headers: &HeaderMap, body: &[u8]) -> Option<Command> {
         if method == Method::GET {
             return Some(Command::Status);
         }
-        if method != Method::POST
-            || headers.get_all(header::CONTENT_TYPE).iter().count() != 1
-            || !headers
-                .get(header::CONTENT_TYPE)?
-                .to_str()
-                .ok()?
-                .split(';')
-                .next()?
-                .trim()
-                .eq_ignore_ascii_case("application/json")
-        {
+        if method != Method::POST || !is_json_content_type(headers) {
             return None;
         }
-        if body.len() > 2048 {
+        if body.len() > MAX_BODY {
             return None;
         }
         MailCheck::parse(body).map(Command::Check)
@@ -259,7 +266,7 @@ mod request {
 use super::DashboardRepository;
 use axum::{
     Extension, Json, Router,
-    body::Bytes,
+    body::{Body, Bytes},
     extract::State,
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Response},
@@ -322,57 +329,28 @@ type Failure = (StatusCode, &'static str);
 const UNAVAILABLE: Failure = (StatusCode::SERVICE_UNAVAILABLE, "test_unavailable");
 const UNAUTHORIZED: Failure = (StatusCode::UNAUTHORIZED, "authentication_required");
 const DENIED: Failure = (StatusCode::FORBIDDEN, "permission_denied");
-async fn handle(
-    State(admin): State<Arc<Admin>>,
-    Extension(reader): Extension<InvoiceRepository>,
-    Extension(id): Extension<crate::server::RequestId>,
-    method: Method,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    respond(
-        &admin.origin,
-        &method,
-        &headers,
-        &body,
-        id.0,
-        async |bearer, command| admin.dispatch(&reader, bearer, command).await,
-    )
-    .await
+fn problem_response((status, error): Failure, request_id: u64) -> Response {
+    let mut response = ApiError::from_slug(status, error)
+        .with_request_id(request_id)
+        .into_response();
+    if status == StatusCode::METHOD_NOT_ALLOWED {
+        response.headers_mut().insert(
+            header::ALLOW,
+            HeaderValue::from_static("GET, POST, OPTIONS"),
+        );
+    }
+    response
 }
 
-async fn respond(
-    allowed: &HeaderValue,
-    method: &Method,
-    headers: &HeaderMap,
-    body: &[u8],
-    request_id: u64,
-    dispatch: impl AsyncFnOnce(HeaderValue, Command) -> Result<Value, Failure>,
-) -> Response {
-    let mut origins = headers.get_all(header::ORIGIN).iter();
-    let origin = origins.next();
-    if origin.is_some_and(|value| value != allowed) || origins.next().is_some() {
-        return ApiError::from_slug(StatusCode::FORBIDDEN, "origin_not_allowed")
-            .with_request_id(request_id)
-            .with_header(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))
-            .with_header(header::VARY, HeaderValue::from_static("Origin"))
-            .into_response();
-    }
-    let mut response = if *method == Method::OPTIONS {
-        StatusCode::NO_CONTENT.into_response()
-    } else {
-        let result = match admission(method, headers, body) {
-            Ok((bearer, command)) => dispatch(bearer, command).await,
-            Err(error) => Err(error),
-        };
-        match result {
-            Ok(data) => Json(data).into_response(),
-            Err((status, error)) => ApiError::from_slug(status, error)
-                .with_request_id(request_id)
-                .into_response(),
-        }
-    };
-    let output = response.headers_mut();
+fn origin_denied(request_id: u64) -> Response {
+    ApiError::from_slug(StatusCode::FORBIDDEN, "origin_not_allowed")
+        .with_request_id(request_id)
+        .with_header(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))
+        .with_header(header::VARY, HeaderValue::from_static("Origin"))
+        .into_response()
+}
+
+fn apply_response_headers(output: &mut HeaderMap, method: &Method, origin: Option<&HeaderValue>) {
     output.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     output.insert(header::VARY, HeaderValue::from_static("Origin"));
     if let Some(origin) = origin {
@@ -392,6 +370,87 @@ async fn respond(
             );
         }
     }
+}
+
+fn check_bearer(headers: &HeaderMap) -> Result<HeaderValue, Failure> {
+    super::bearer(headers)
+        .filter(|v| v.as_bytes().starts_with(b"Bearer ") && v.as_bytes().len() >= 27)
+        .ok_or(UNAUTHORIZED)
+}
+
+async fn handle(
+    State(admin): State<Arc<Admin>>,
+    Extension(reader): Extension<InvoiceRepository>,
+    Extension(id): Extension<crate::server::RequestId>,
+    method: Method,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    let origin = origins.next();
+    if origin.is_some_and(|value| value != admin.origin) || origins.next().is_some() {
+        return origin_denied(id.0);
+    }
+    let body_bytes = if method == Method::POST {
+        if let Err(err) = check_bearer(&headers) {
+            let mut response = problem_response(err, id.0);
+            apply_response_headers(response.headers_mut(), &method, origin);
+            return response;
+        }
+        if !request::is_json_content_type(&headers) {
+            let mut response = problem_response((StatusCode::BAD_REQUEST, "invalid_request"), id.0);
+            apply_response_headers(response.headers_mut(), &method, origin);
+            return response;
+        }
+        match axum::body::to_bytes(body, request::MAX_BODY).await {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                let mut response =
+                    problem_response((StatusCode::BAD_REQUEST, "invalid_request"), id.0);
+                apply_response_headers(response.headers_mut(), &method, origin);
+                return response;
+            }
+        }
+    } else {
+        Bytes::new()
+    };
+    respond(
+        &admin.origin,
+        &method,
+        &headers,
+        &body_bytes,
+        id.0,
+        async |bearer, command| admin.dispatch(&reader, bearer, command).await,
+    )
+    .await
+}
+
+async fn respond(
+    allowed: &HeaderValue,
+    method: &Method,
+    headers: &HeaderMap,
+    body: &[u8],
+    request_id: u64,
+    dispatch: impl AsyncFnOnce(HeaderValue, Command) -> Result<Value, Failure>,
+) -> Response {
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    let origin = origins.next();
+    if origin.is_some_and(|value| value != allowed) || origins.next().is_some() {
+        return origin_denied(request_id);
+    }
+    let mut response = if *method == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        let result = match admission(method, headers, body) {
+            Ok((bearer, command)) => dispatch(bearer, command).await,
+            Err(error) => Err(error),
+        };
+        match result {
+            Ok(data) => Json(data).into_response(),
+            Err(err) => problem_response(err, request_id),
+        }
+    };
+    apply_response_headers(response.headers_mut(), method, origin);
     response
 }
 
@@ -403,9 +462,7 @@ fn admission(
     if !matches!(*method, Method::GET | Method::POST) {
         return Err((StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"));
     }
-    let bearer = super::bearer(headers)
-        .filter(|v| v.as_bytes().starts_with(b"Bearer ") && v.as_bytes().len() >= 27)
-        .ok_or(UNAUTHORIZED)?;
+    let bearer = check_bearer(headers)?;
     let command = request::parse(method, headers, body)
         .ok_or((StatusCode::BAD_REQUEST, "invalid_request"))?;
     Ok((bearer, command))
@@ -610,6 +667,14 @@ mod tests {
             request(Method::GET, &headers).await,
             StatusCode::UNAUTHORIZED,
             "authentication_required",
+        )
+        .await;
+        let wrong_method = request(Method::DELETE, &headers).await;
+        assert_eq!(wrong_method.headers()[header::ALLOW], "GET, POST, OPTIONS");
+        assert_problem(
+            wrong_method,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method_not_allowed",
         )
         .await;
         headers.insert(

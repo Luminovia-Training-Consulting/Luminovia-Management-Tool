@@ -313,6 +313,10 @@ mod download {
         Network(String),
         DigestMismatch(String),
         InvalidEntry(String),
+        ArchiveRejected {
+            library: String,
+            reason: super::zip_guard::ZipGuardError,
+        },
         Conflict(String),
         CatalogueMismatch,
         InvalidArguments(String),
@@ -342,6 +346,9 @@ mod download {
                 }
                 Self::InvalidEntry(library) => {
                     write!(f, "Invalid filename in pinned H5P release {library}")
+                }
+                Self::ArchiveRejected { library, reason } => {
+                    write!(f, "Rejected pinned H5P archive {library}: {reason}")
                 }
                 Self::Conflict(filename) => {
                     write!(f, "Conflicting pinned copies of {filename}")
@@ -640,6 +647,7 @@ mod download {
 mod policy;
 mod routing;
 mod stream;
+mod zip_guard;
 
 use axum::{
     Router,
@@ -648,13 +656,31 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::Response,
 };
-use std::{io, net::Ipv4Addr, sync::Arc};
+use std::{
+    io,
+    net::Ipv4Addr,
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    task::{Context, Poll},
+    time::Duration,
+};
+use tokio::sync::Semaphore;
+
+const MAX_CONCURRENT_REQUESTS: usize = 128;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 struct Runtime {
     assets: assets::Assets,
     headers: HeaderMap,
     suffix: String,
     configuration: Bytes,
+    concurrency: Arc<Semaphore>,
+    request_timeout: Duration,
+    shutting_down: Arc<AtomicBool>,
 }
 
 type Content = (Body, u64, &'static str);
@@ -678,7 +704,103 @@ impl Runtime {
     }
 }
 
+struct PermitBody {
+    inner: Body,
+    permit: Option<tokio::sync::OwnedSemaphorePermit>,
+    idle: Pin<Box<tokio::time::Sleep>>,
+    idle_timeout: Duration,
+}
+
+impl PermitBody {
+    fn new(inner: Body, permit: tokio::sync::OwnedSemaphorePermit, idle_timeout: Duration) -> Self {
+        Self {
+            inner,
+            permit: Some(permit),
+            idle: Box::pin(tokio::time::sleep(idle_timeout)),
+            idle_timeout,
+        }
+    }
+}
+
+impl http_body::Body for PermitBody {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn is_end_stream(&self) -> bool {
+        self.permit.is_none() || http_body::Body::is_end_stream(&self.inner)
+    }
+
+    fn size_hint(&self) -> http_body::SizeHint {
+        http_body::Body::size_hint(&self.inner)
+    }
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+        if self.permit.is_none() {
+            return Poll::Ready(None);
+        }
+        match http_body::Body::poll_frame(Pin::new(&mut self.inner), cx) {
+            Poll::Ready(Some(Ok(frame))) => {
+                let next = tokio::time::Instant::now() + self.idle_timeout;
+                self.idle.as_mut().reset(next);
+                Poll::Ready(Some(Ok(frame)))
+            }
+            Poll::Ready(other) => {
+                self.permit = None;
+                Poll::Ready(other)
+            }
+            Poll::Pending => {
+                if Future::poll(self.idle.as_mut(), cx).is_ready() {
+                    self.permit = None;
+                    Poll::Ready(Some(Err(axum::Error::new(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "response stream idle timeout",
+                    )))))
+                } else {
+                    Poll::Pending
+                }
+            }
+        }
+    }
+}
+
+async fn run_with_timeout<T>(
+    duration: Duration,
+    fut: impl Future<Output = Result<T, StatusCode>>,
+) -> Result<T, StatusCode> {
+    match tokio::time::timeout(duration, fut).await {
+        Ok(result) => result,
+        Err(_) => Err(StatusCode::GATEWAY_TIMEOUT),
+    }
+}
+
+fn error_response(runtime: &Runtime, status: StatusCode) -> Response {
+    let mut response = Response::new(Body::empty());
+    *response.headers_mut() = runtime.headers.clone();
+    *response.status_mut() = status;
+    response
+}
+
 async fn serve(State(runtime): State<Arc<Runtime>>, request: Request) -> Response {
+    if runtime.shutting_down.load(Ordering::Acquire) {
+        let mut response = error_response(&runtime, StatusCode::SERVICE_UNAVAILABLE);
+        response
+            .headers_mut()
+            .insert(header::CONNECTION, HeaderValue::from_static("close"));
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+        return response;
+    }
+    let Ok(permit) = runtime.concurrency.clone().try_acquire_owned() else {
+        let mut response = error_response(&runtime, StatusCode::SERVICE_UNAVAILABLE);
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+        return response;
+    };
     let path = routing::route(
         request.method(),
         request.uri(),
@@ -686,15 +808,19 @@ async fn serve(State(runtime): State<Arc<Runtime>>, request: Request) -> Respons
         &runtime.suffix,
     );
     drop(request);
-    let result = match path {
-        Ok(route) => runtime.content(&route).await,
-        Err(status) => Err(status),
-    };
+    let result = run_with_timeout(runtime.request_timeout, async {
+        match path {
+            Ok(route) => runtime.content(&route).await,
+            Err(status) => Err(status),
+        }
+    })
+    .await;
     let mut response = Response::new(Body::empty());
     *response.headers_mut() = runtime.headers.clone();
     match result {
         Ok((body, size, mime)) => {
-            *response.body_mut() = body;
+            *response.body_mut() =
+                Body::new(PermitBody::new(body, permit, runtime.request_timeout));
             response
                 .headers_mut()
                 .insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
@@ -702,9 +828,73 @@ async fn serve(State(runtime): State<Arc<Runtime>>, request: Request) -> Respons
                 .headers_mut()
                 .insert(header::CONTENT_LENGTH, HeaderValue::from(size));
         }
-        Err(status) => *response.status_mut() = status,
+        Err(status) => {
+            drop(permit);
+            *response.status_mut() = status;
+        }
     }
     response
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sig) => {
+                let _ = sig.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
+}
+
+async fn run_server<F>(
+    listener: tokio::net::TcpListener,
+    state: Arc<Runtime>,
+    shutdown: F,
+    drain_timeout: Duration,
+) -> io::Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let (tx, mut rx) = tokio::sync::oneshot::channel::<()>();
+    let shutting_down = state.shutting_down.clone();
+    let signal = async move {
+        shutdown.await;
+        shutting_down.store(true, Ordering::Release);
+        let _ = tx.send(());
+    };
+    let app = Router::new().fallback(serve).with_state(state);
+    let mut server = std::pin::pin!(
+        axum::serve(listener, app)
+            .with_graceful_shutdown(signal)
+            .into_future()
+    );
+    tokio::select! {
+        biased;
+        result = &mut server => result,
+        Ok(()) = &mut rx => {
+            match tokio::time::timeout(drain_timeout, &mut server).await {
+                Ok(result) => result,
+                Err(_) => {
+                    eprintln!(
+                        "H5P runtime shutdown drain timed out after {}s",
+                        drain_timeout.as_secs()
+                    );
+                    Ok(())
+                }
+            }
+        }
+    }
 }
 
 fn main() -> std::process::ExitCode {
@@ -783,6 +973,9 @@ fn serve_main() -> io::Result<()> {
         suffix: config.suffix,
         configuration: serde_json::to_vec(&serde_json::json!({"portalOrigin": config.portal}))?
             .into(),
+        concurrency: Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS)),
+        request_timeout: REQUEST_TIMEOUT,
+        shutting_down: Arc::new(AtomicBool::new(false)),
     });
     let runtime = tokio::runtime::Builder::new_current_thread()
         .max_blocking_threads(8)
@@ -794,7 +987,7 @@ fn serve_main() -> io::Result<()> {
             "Isolated H5P runtime listening on loopback port {}",
             socket.local_addr()?.port()
         );
-        axum::serve(socket, Router::new().fallback(serve).with_state(state)).await
+        run_server(socket, state, shutdown_signal(), SHUTDOWN_DRAIN_TIMEOUT).await
     })
 }
 
@@ -888,6 +1081,9 @@ mod tests {
             configuration: Bytes::from_static(
                 br#"{"portalOrigin":"https://portal.example.invalid"}"#,
             ),
+            concurrency: Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS)),
+            request_timeout: REQUEST_TIMEOUT,
+            shutting_down: Arc::new(AtomicBool::new(false)),
         });
         let fetch = |path: &str| {
             serve(
@@ -935,5 +1131,157 @@ mod tests {
         }
         fs::rename(root.0.join("content-policy.mjs"), root.0.join("index.html")).unwrap();
         assert_eq!(fetch("/h5p/").await.status(), StatusCode::BAD_REQUEST);
+    }
+
+    fn build_test_runtime(
+        concurrency: usize,
+        request_timeout: Duration,
+    ) -> (tempfile::TempDir, Arc<Runtime>) {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "index.html",
+            "launch.mjs",
+            "virtual-files.js",
+            "content-policy.mjs",
+            "catalogue.json",
+        ] {
+            fs::write(dir.path().join(name), name).unwrap();
+        }
+        for directory in ["player", "libraries"] {
+            fs::create_dir(dir.path().join(directory)).unwrap();
+        }
+        let portal = "https://portal.example.invalid";
+        let runtime = Arc::new(Runtime {
+            assets: assets::Assets::load(dir.path()).unwrap(),
+            headers: policy::headers(portal).unwrap(),
+            suffix: SUFFIX.into(),
+            configuration: Bytes::from_static(
+                br#"{"portalOrigin":"https://portal.example.invalid"}"#,
+            ),
+            concurrency: Arc::new(Semaphore::new(concurrency)),
+            request_timeout,
+            shutting_down: Arc::new(AtomicBool::new(false)),
+        });
+        (dir, runtime)
+    }
+
+    #[tokio::test]
+    async fn concurrency_limit_and_shutdown_flag_return_503() {
+        let (_dir, runtime) = build_test_runtime(1, Duration::from_secs(5));
+        let held = runtime.concurrency.clone().try_acquire_owned().unwrap();
+        let req = || {
+            Request::get("/h5p/configuration.json")
+                .header(header::HOST, HOST)
+                .body(Body::empty())
+                .unwrap()
+        };
+
+        let saturated = serve(State(runtime.clone()), req()).await;
+        assert_eq!(saturated.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(saturated.headers()[header::RETRY_AFTER], "1");
+
+        drop(held);
+        let ok = serve(State(runtime.clone()), req()).await;
+        assert_eq!(ok.status(), StatusCode::OK);
+        let _ = axum::body::to_bytes(ok.into_body(), 1024).await.unwrap();
+        assert_eq!(runtime.concurrency.available_permits(), 1);
+
+        runtime.shutting_down.store(true, Ordering::Release);
+        let draining = serve(State(runtime.clone()), req()).await;
+        assert_eq!(draining.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(draining.headers()[header::CONNECTION], "close");
+        assert_eq!(draining.headers()[header::RETRY_AFTER], "1");
+    }
+
+    #[tokio::test]
+    async fn request_timeout_and_stream_idle_timeout_fail_cleanly() {
+        let timed_out = run_with_timeout(
+            Duration::from_millis(20),
+            std::future::pending::<Result<Content, StatusCode>>(),
+        )
+        .await;
+        assert!(matches!(timed_out, Err(StatusCode::GATEWAY_TIMEOUT)));
+
+        struct PendingBody;
+        impl http_body::Body for PendingBody {
+            type Data = Bytes;
+            type Error = axum::Error;
+
+            fn poll_frame(
+                self: Pin<&mut Self>,
+                _cx: &mut Context<'_>,
+            ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+                Poll::Pending
+            }
+        }
+
+        let sem = Arc::new(Semaphore::new(1));
+        let permit = sem.clone().try_acquire_owned().unwrap();
+        let body = Body::new(PermitBody::new(
+            Body::new(PendingBody),
+            permit,
+            Duration::from_millis(25),
+        ));
+        assert!(axum::body::to_bytes(body, 64).await.is_err());
+        assert_eq!(sem.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn graceful_shutdown_drains_and_bounds_stalled_connections() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let (_dir_a, runtime_a) = build_test_runtime(8, Duration::from_secs(5));
+        let listener_a = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let addr_a = listener_a.local_addr().unwrap();
+        let (tx_a, rx_a) = tokio::sync::oneshot::channel::<()>();
+        let server_a = tokio::spawn(run_server(
+            listener_a,
+            runtime_a,
+            async move {
+                let _ = rx_a.await;
+            },
+            Duration::from_secs(2),
+        ));
+        let mut stream_a = tokio::net::TcpStream::connect(addr_a).await.unwrap();
+        let raw_req = format!(
+            "GET /h5p/configuration.json HTTP/1.1\r\nHost: {HOST}\r\nConnection: close\r\n\r\n"
+        );
+        stream_a.write_all(raw_req.as_bytes()).await.unwrap();
+        let mut resp_a = Vec::new();
+        stream_a.read_to_end(&mut resp_a).await.unwrap();
+        assert!(String::from_utf8_lossy(&resp_a).starts_with("HTTP/1.1 200 "));
+        let _ = tx_a.send(());
+        let drained = tokio::time::timeout(Duration::from_secs(2), server_a)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(drained.is_ok());
+
+        let (_dir_b, runtime_b) = build_test_runtime(8, Duration::from_secs(5));
+        let listener_b = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let addr_b = listener_b.local_addr().unwrap();
+        let (tx_b, rx_b) = tokio::sync::oneshot::channel::<()>();
+        let server_b = tokio::spawn(run_server(
+            listener_b,
+            runtime_b,
+            async move {
+                let _ = rx_b.await;
+            },
+            Duration::from_millis(100),
+        ));
+        let mut stream_b = tokio::net::TcpStream::connect(addr_b).await.unwrap();
+        stream_b.write_all(b"GET /h5p/ HTTP/1.1\r\n").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let _ = tx_b.send(());
+        let bounded = tokio::time::timeout(Duration::from_secs(2), server_b)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(bounded.is_ok());
+        drop(stream_b);
     }
 }

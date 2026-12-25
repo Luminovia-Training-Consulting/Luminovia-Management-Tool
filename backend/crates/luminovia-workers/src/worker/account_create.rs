@@ -26,6 +26,16 @@ pub(super) async fn handle(
     };
     let (creation_id, replay) = match creation_receipt(&result) {
         Ok(ready) => ready,
+        Err((409, body)) => {
+            if body["status"] == "failed"
+                && let Some(creation_id) = body["creation_id"].as_str()
+                && let Some(orphan_id) = auth.reserved_user(creation_id, email).await
+                && !remove_with_retry(auth, &orphan_id, creation_id).await
+            {
+                return (503, json!({"error":"creation_unavailable"}));
+            }
+            return (409, body);
+        }
         Err(response) => return response,
     };
     // A replay never repeats the Auth POST. Resume only a provable
@@ -73,6 +83,8 @@ pub(super) async fn handle(
     }
     // A definite failure transition commits the reservation to `failed`. Only
     // then may this request delete the UUID returned by its own Auth create.
+    // On a later retry with the same idempotency key, any matching orphan is
+    // removed via `reserved_user` before returning 409.
     let failed = store
         .identity(
             "complete_account_creation",
@@ -88,11 +100,26 @@ pub(super) async fn handle(
         return (503, json!({"error":"service_unavailable"}));
     }
     if let Some(user_id) = created_id.as_deref().filter(|id| super::uuid(id))
-        && auth.remove(user_id).await.is_err()
+        && !remove_with_retry(auth, user_id, creation_id).await
     {
         return (503, json!({"error":"creation_unavailable"}));
     }
     (502, json!({"error":"creation_failed"}))
+}
+
+async fn remove_with_retry(auth: &InviteAuth, user_id: &str, creation_id: &str) -> bool {
+    const BACKOFF_MS: [u64; 2] = [150, 400];
+    if auth.remove(user_id).await.is_ok() {
+        return true;
+    }
+    for delay_ms in BACKOFF_MS {
+        tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+        if auth.remove(user_id).await.is_ok() {
+            return true;
+        }
+    }
+    eprintln!("account creation auth cleanup pending: creation_id={creation_id} user_id={user_id}");
+    false
 }
 
 // The identity projection is local. Never serialize the password into the

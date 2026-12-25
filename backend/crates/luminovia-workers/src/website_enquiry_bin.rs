@@ -159,6 +159,57 @@ mod linux {
         }
     }
 
+    fn remove_stale_socket(path: &Path, owner: u32, directory: &fs::File) -> bool {
+        if path.extension() != Some(std::ffi::OsStr::new("sock")) {
+            return false;
+        }
+        let (Ok(held), Ok(named)) = (directory.metadata(), fs::symlink_metadata(DIRECTORY)) else {
+            return false;
+        };
+        if held.dev() != named.dev() || held.ino() != named.ino() {
+            return false;
+        }
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        if !meta.file_type().is_socket() || meta.uid() != owner || meta.nlink() != 1 {
+            return false;
+        }
+        match std::os::unix::net::UnixStream::connect(path) {
+            Err(err) if err.kind() == io::ErrorKind::ConnectionRefused => {}
+            _ => return false,
+        }
+        let Ok(current) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        if !current.file_type().is_socket()
+            || current.uid() != owner
+            || current.nlink() != 1
+            || current.dev() != meta.dev()
+            || current.ino() != meta.ino()
+        {
+            return false;
+        }
+        fs::remove_file(path).is_ok()
+    }
+
+    fn bind_socket(
+        path: &Path,
+        owner: u32,
+        directory: &fs::File,
+    ) -> io::Result<std::os::unix::net::UnixListener> {
+        match std::os::unix::net::UnixListener::bind(path) {
+            Ok(listener) => Ok(listener),
+            Err(err)
+                if err.kind() == io::ErrorKind::AddrInUse
+                    && remove_stale_socket(path, owner, directory) =>
+            {
+                std::os::unix::net::UnixListener::bind(path).map_err(|_| denied())
+            }
+            Err(_) => Err(denied()),
+        }
+    }
+
     pub async fn run() -> io::Result<()> {
         if !enabled(env::var(ENABLED))? {
             return Ok(());
@@ -198,7 +249,7 @@ mod linux {
         let mut interrupt =
             tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
                 .map_err(|_| denied())?;
-        let standard = std::os::unix::net::UnixListener::bind(INGRESS).map_err(|_| denied())?;
+        let standard = bind_socket(Path::new(INGRESS), owner, &directory)?;
         // A metadata failure leaves identity unknown; deliberately do not unlink blindly.
         let socket = match tokio::fs::symlink_metadata(INGRESS).await {
             Ok(m) => m,

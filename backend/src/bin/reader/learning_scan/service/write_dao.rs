@@ -355,7 +355,7 @@ pub(super) fn definitions() -> impl IntoIterator<Item = Access> {
         ),
         access(
             "lease",
-            ["id", "document_id", "version_id"],
+            ["id", "document_id", "version_id", "created_at"],
             ("private", "deletion_upload_leases"),
             lease(),
             "select,update(id),insert(document_id,version_id),delete",

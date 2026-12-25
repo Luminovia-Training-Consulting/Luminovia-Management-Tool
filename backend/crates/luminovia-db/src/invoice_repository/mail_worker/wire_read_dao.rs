@@ -53,7 +53,11 @@ pub(super) async fn fail_test(db: &mut PgConnection, code: &str, now: String) ->
             .value(
                 "finished_at",
                 Expr::val(now).cast_as("text").cast_as("timestamptz"),
-            ),
+            )
+            .and_where(Expr::col("status").is_in([
+                Expr::Constant("pending".into()),
+                Expr::Constant("running".into()),
+            ])),
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
@@ -63,7 +67,8 @@ pub(super) async fn start_test(db: &mut PgConnection) -> Result<()> {
     let (sql, args) = statement(
         Query::update()
             .table(("private", "relay_test"))
-            .value("status", Expr::Constant("running".into())),
+            .value("status", Expr::Constant("running".into()))
+            .and_where(Expr::col("status").eq(Expr::Constant("pending".into()))),
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())

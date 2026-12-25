@@ -15,11 +15,10 @@
 			}
 		}
 	}
-	# Caddy emits errors processed by handle_errors at debug level, including
-	# upstream failures that pass through the Academy asset fallback matcher.
+	# Keep runtime/error logs at ERROR level while omitting query strings and headers.
 	log portal_http_errors {
 		include http.log.error
-		level DEBUG
+		level ERROR
 		format filter {
 			wrap json
 			fields {
@@ -180,7 +179,8 @@
 }
 
 {$PORTAL_DOMAIN} {
-	encode zstd gzip
+	@compressible not path /backend/auth/v1 /backend/auth/v1/* /backend/functions/v1/human-login /backend/functions/v1/human-login/* /backend/functions/v1/human-recovery /backend/functions/v1/human-recovery/* /backend/functions/v1/accounts/v1/sessions /backend/functions/v1/accounts/v1/sessions/* /backend/functions/v1/learning-lti/token /backend/functions/v1/learning-lti/token/* /backend/rest/v1/rpc/issue_account_api_token /backend/rest/v1/rpc/issue_company_integration_key /backend/rest/v1/rpc/issue_scoped_company_integration_key
+	encode @compressible zstd gzip
 	import {$PORTAL_CADDY_ERROR_PROFILE:portal_standard_errors}
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -331,7 +331,7 @@
 					header_up -X-Auth-Token
 					transport http {
 						dial_timeout 2s
-						response_header_timeout 12s
+						response_header_timeout 18s
 					}
 				}
 				@nativeLoginInvalid {
@@ -578,7 +578,7 @@
 					header_up -X-Auth-Token
 					transport http {
 						dial_timeout 2s
-						response_header_timeout 12s
+						response_header_timeout 25s
 					}
 				}
 				@nativeLtiFullInvalid {
@@ -611,7 +611,7 @@
 					header_up -X-Auth-Token
 					transport http {
 						dial_timeout 2s
-						response_header_timeout 24s
+						response_header_timeout 25s
 					}
 				}
 				@nativeMailAdminInvalid {
@@ -644,7 +644,7 @@
 					header_up -X-Auth-Token
 					transport http {
 						dial_timeout 2s
-						response_header_timeout 35s
+						response_header_timeout 95s
 					}
 				}
 				@nativeIntegrationInvalid {

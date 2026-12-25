@@ -163,17 +163,6 @@ mod repository {
             .await
         }
 
-        pub(super) async fn direct_read(
-            &self,
-            reader: &luminovia_db::invoice_repository::InvoiceRepository,
-            authorization: HeaderValue,
-            query: super::direct::Query,
-        ) -> Result<Vec<u8>, StatusCode> {
-            let session = self.direct_session(authorization).await?;
-            Self::run(reader, session, query)
-                .await
-                .map_err(Self::status)
-        }
         pub(super) async fn run(
             reader: &luminovia_db::invoice_repository::InvoiceRepository,
             session: luminovia_db::invoice_repository::InvoiceSession,
@@ -227,7 +216,8 @@ mod repository {
                 ReadError::BadRequest => StatusCode::BAD_REQUEST,
                 ReadError::Denied => StatusCode::FORBIDDEN,
                 ReadError::Invalid => StatusCode::BAD_GATEWAY,
-                ReadError::Unavailable | ReadError::TooLarge => StatusCode::SERVICE_UNAVAILABLE,
+                ReadError::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+                ReadError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             }
         }
     }
@@ -241,7 +231,7 @@ use tokio::sync::Semaphore;
 use crate::server::{RequestId, api_error};
 use axum::{
     Extension, Router,
-    body::Bytes,
+    body::{Body, Bytes, HttpBody as _},
     extract::State,
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     response::{IntoResponse, Response},
@@ -881,6 +871,10 @@ fn bearer(headers: &HeaderMap) -> Option<HeaderValue> {
     Some(value)
 }
 
+pub(crate) fn has_valid_bearer(headers: &HeaderMap) -> bool {
+    bearer(headers).is_some()
+}
+
 fn rpc_failure(status: StatusCode, code: &str, message: &str, id: RequestId) -> Response {
     ApiError::rpc(status, code, message)
         .with_request_id(id.0)
@@ -1039,6 +1033,7 @@ fn operation_failure(
         }
         (E::Conflict, _) => return api_error(status, "revision_conflict", id),
         (E::BadRequest, _) => return api_error(status, "invalid_arguments", id),
+        (E::TooLarge, _) => return api_error(status, "body_too_large", id),
         _ => return api_error(status, "finance_unavailable", id),
     };
     rpc_failure(status, code, message, id)
@@ -1211,24 +1206,83 @@ async fn logout_current_session(
     }
 }
 
+enum RpcBody {
+    Ready(Bytes),
+    Pending(Body),
+}
+
+async fn read_rpc_body(body: RpcBody, limit: usize) -> Result<Bytes, (StatusCode, &'static str)> {
+    let body = match body {
+        RpcBody::Ready(bytes) => return Ok(bytes),
+        RpcBody::Pending(body) => body,
+    };
+    if body.size_hint().lower() > limit as u64 {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "body_too_large"));
+    }
+    axum::body::to_bytes(body, limit).await.map_err(|error| {
+        if std::error::Error::source(&error)
+            .is_some_and(|source| source.is::<http_body_util::LengthLimitError>())
+        {
+            (StatusCode::PAYLOAD_TOO_LARGE, "body_too_large")
+        } else {
+            (StatusCode::BAD_REQUEST, "invalid_body")
+        }
+    })
+}
+
+fn public_error_response(
+    error: luminovia_db::invoice_repository::ReadError,
+    id: RequestId,
+) -> Response {
+    use luminovia_db::invoice_repository::ReadError as E;
+    match error {
+        E::BadRequest => api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id),
+        E::TooLarge => api_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", id),
+        E::Denied => api_error(StatusCode::FORBIDDEN, "forbidden", id),
+        _ => api_error(StatusCode::SERVICE_UNAVAILABLE, "portal_unavailable", id),
+    }
+}
+
+fn direct_read_error_slug(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::UNAUTHORIZED => "authentication_required",
+        StatusCode::FORBIDDEN => "forbidden",
+        StatusCode::BAD_REQUEST => "invalid_arguments",
+        StatusCode::CONFLICT => "revision_conflict",
+        StatusCode::PRECONDITION_FAILED => "authenticator_required",
+        StatusCode::PAYLOAD_TOO_LARGE => "body_too_large",
+        StatusCode::UNPROCESSABLE_ENTITY => "unprocessable_entity",
+        StatusCode::PRECONDITION_REQUIRED => "password_setup_required",
+        StatusCode::TOO_MANY_REQUESTS => "rate_limited",
+        _ => "finance_unavailable",
+    }
+}
+
 async fn summary(
     State((repository, capacity)): State<(DashboardRepository, Arc<Semaphore>)>,
     Extension(id): Extension<RequestId>,
     Extension(read_cache): Extension<Arc<read_cache::ReadCache>>,
     direct_reader: Option<Extension<luminovia_db::invoice_repository::InvoiceRepository>>,
-    (method, uri): (Method, Uri),
-    headers: HeaderMap,
-    body: Bytes,
+    request: axum::extract::Request,
 ) -> Response {
+    let (parts, body) = request.into_parts();
+    let method = parts.method;
+    let uri = parts.uri;
+    let headers = parts.headers;
+    let is_portal_forwarded = parts
+        .extensions
+        .get::<crate::server::PortalApiRequest>()
+        .is_some();
     let requires_reader =
         PortalRequest::contains(uri.path()) || fixed_routes().any(|&p| p == uri.path());
     let Some(Extension(reader)) = direct_reader.as_ref() else {
         return api_error(StatusCode::NOT_FOUND, "not_found", id);
     };
+    let body_is_empty = body.is_end_stream();
     let mail_read = requires_reader
         && uri.path() == "/rest/v1/rpc/mail_delivery_failures"
         && method == Method::GET
-        && body.is_empty()
+        && body_is_empty
         && uri.query().is_none();
     let brand = matches!(
         uri.path(),
@@ -1251,7 +1305,7 @@ async fn summary(
         );
     let probe_read = bootstrap
         && matches!(method, Method::GET | Method::HEAD)
-        && body.is_empty()
+        && body_is_empty
         && (pwa || uri.query().is_none());
     let body = if pwa && probe_read {
         let Some(json) =
@@ -1259,11 +1313,11 @@ async fn summary(
         else {
             return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
         };
-        Bytes::from(json)
+        RpcBody::Ready(Bytes::from(json))
     } else if pwa && uri.query().is_some() {
         return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
     } else {
-        body
+        RpcBody::Pending(body)
     };
     if brand && !probe_read || method != Method::POST && !mail_read && !probe_read {
         let mut response = api_error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", id);
@@ -1273,6 +1327,8 @@ async fn summary(
                 "GET, HEAD"
             } else if bootstrap {
                 "GET, HEAD, POST"
+            } else if uri.path() == "/rest/v1/rpc/mail_delivery_failures" {
+                "GET, POST"
             } else {
                 "POST"
             }),
@@ -1282,17 +1338,23 @@ async fn summary(
     if (brand || pwa || uri.path() == "/rest/v1/rpc/installation_capabilities")
         && repository.public_probe(&headers)
     {
-        if !pwa
-            && (uri.query().is_some()
-                || (!body.is_empty()
-                    && !serde_json::from_slice::<serde_json::Value>(&body)
-                        .is_ok_and(|v| v.as_object().is_some_and(|o| o.is_empty()))))
-        {
+        if !pwa && uri.query().is_some() {
             return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
         }
         let Ok(_permit) = capacity.try_acquire_owned() else {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "portal_busy", id);
         };
+        let body = match read_rpc_body(body, crate::server::BODY_LIMIT).await {
+            Ok(bytes) => bytes,
+            Err((status, slug)) => return api_error(status, slug, id),
+        };
+        if !pwa
+            && !body.is_empty()
+            && !serde_json::from_slice::<serde_json::Value>(&body)
+                .is_ok_and(|v| v.as_object().is_some_and(|o| o.is_empty()))
+        {
+            return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
+        }
         let content = if pwa {
             reader.public_pwa(uri.path(), &body).await.map(Bytes::from)
         } else if let Some(cache_path) = read_cache::public_cache_path(uri.path()) {
@@ -1329,12 +1391,13 @@ async fn summary(
                 data,
             )
                 .into_response(),
-            Err(_) => api_error(StatusCode::SERVICE_UNAVAILABLE, "portal_unavailable", id),
+            Err(error) => public_error_response(error, id),
         };
     }
     let Some(authorization) = bearer(&headers) else {
         return api_error(StatusCode::UNAUTHORIZED, "authentication_required", id);
     };
+    let body_limit = crate::server::effective_body_limit(uri.path(), &method, is_portal_forwarded);
     if requires_reader && uri.path() != FORECAST {
         if IMPORT_ROUTES.contains(&uri.path()) || EDITOR_ROUTES.contains(&uri.path()) {
             if uri.query().is_some() {
@@ -1346,6 +1409,10 @@ async fn summary(
             let session = match repository.direct_session(authorization).await {
                 Ok(session) => session,
                 Err(status) => return api_error(status, "authentication_required", id),
+            };
+            let body = match read_rpc_body(body, body_limit).await {
+                Ok(bytes) => bytes,
+                Err((status, slug)) => return api_error(status, slug, id),
             };
             if EDITOR_ROUTES.contains(&uri.path()) {
                 return match reader.edit_course(session, uri.path(), &body).await {
@@ -1365,6 +1432,26 @@ async fn summary(
                 Err(error) => import_failure(error, id),
             };
         }
+        // The browser explicitly orders the job report by claim ID.
+        // SQLx already uses this order within a job.
+        let supported = uri.query().is_none()
+            || (pwa && probe_read)
+            || FRAMEWORK_ROUTES.contains(&uri.path())
+            || (uri.path() == JOB && uri.query() == Some("order=claim_id.asc"));
+        if !supported {
+            return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
+        }
+        let Some(_permit) = request_slot(capacity).await else {
+            return busy_error("finance_busy", id);
+        };
+        let session = match repository.direct_session(authorization).await {
+            Ok(s) => s,
+            Err(status) => return api_error(status, "authentication_required", id),
+        };
+        let body = match read_rpc_body(body, body_limit).await {
+            Ok(bytes) => bytes,
+            Err((status, slug)) => return api_error(status, slug, id),
+        };
         use luminovia_db::invoice_repository::{
             CommissionRequest, EarningsRequest, PaymentRequest, RecordRequest,
         };
@@ -1458,21 +1545,8 @@ async fn summary(
             }
             _ => None,
         };
-        // The browser explicitly orders the job report by claim ID.
-        // SQLx already uses this order within a job.
-        let supported = uri.query().is_none()
-            || (pwa && probe_read)
-            || FRAMEWORK_ROUTES.contains(&uri.path())
-            || (uri.path() == JOB && uri.query() == Some("order=claim_id.asc"));
-        let Some(args) = args.filter(|_| supported) else {
+        let Some(args) = args else {
             return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
-        };
-        let Some(_permit) = request_slot(capacity).await else {
-            return busy_error("finance_busy", id);
-        };
-        let session = match repository.direct_session(authorization).await {
-            Ok(s) => s,
-            Err(status) => return api_error(status, "authentication_required", id),
         };
         let result = if let Some(cache_path) = read_cache::user_cache_path(uri.path()) {
             let scope = read_cache::UserScope::from_session(&session);
@@ -1513,37 +1587,40 @@ async fn summary(
     if uri.query().is_some() {
         return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
     }
-    let Some(query) = finance_query(uri.path(), &body) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
-    };
     let Some(_permit) = request_slot(capacity).await else {
         return busy_error("finance_busy", id);
     };
+    let session = match repository.direct_session(authorization).await {
+        Ok(session) => session,
+        Err(status) => return api_error(status, direct_read_error_slug(status), id),
+    };
+    let body = match read_rpc_body(body, body_limit).await {
+        Ok(bytes) => bytes,
+        Err((status, slug)) => return api_error(status, slug, id),
+    };
+    let Some(query) = finance_query(uri.path(), &body) else {
+        return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
+    };
     let result = if let Some(cache_path) = read_cache::user_cache_path(uri.path()) {
-        match repository.direct_session(authorization).await {
-            Ok(session) => {
-                let scope = read_cache::UserScope::from_session(&session);
-                read_cache
-                    .get_or_load_user(&scope, cache_path, &body, || async move {
-                        DashboardRepository::run(reader, session, query)
-                            .await
-                            .map(Bytes::from)
-                            .map_err(DashboardRepository::status)
-                    })
+        let scope = read_cache::UserScope::from_session(&session);
+        read_cache
+            .get_or_load_user(&scope, cache_path, &body, || async move {
+                DashboardRepository::run(reader, session, query)
                     .await
-                    .map_err(|e| *e)
-            }
-            Err(status) => Err(status),
-        }
+                    .map(Bytes::from)
+                    .map_err(DashboardRepository::status)
+            })
+            .await
+            .map_err(|e| *e)
     } else {
-        repository
-            .direct_read(reader, authorization, query)
+        DashboardRepository::run(reader, session, query)
             .await
             .map(Bytes::from)
+            .map_err(DashboardRepository::status)
     };
     match result {
         Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
-        Err(status) => api_error(status, "finance_unavailable", id),
+        Err(status) => api_error(status, direct_read_error_slug(status), id),
     }
 }
 
@@ -1594,6 +1671,9 @@ fn import_failure(
         F::Storage(ReadError::Conflict) => {
             return api_error(StatusCode::CONFLICT, "revision_conflict", id);
         }
+        F::Storage(ReadError::TooLarge) => {
+            return api_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", id);
+        }
         F::Storage(_) => {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "import_unavailable", id);
         }
@@ -1631,6 +1711,9 @@ fn editor_failure(error: luminovia_db::invoice_repository::EditError, id: Reques
         }
         E::Storage(ReadError::BadRequest) => {
             (StatusCode::BAD_REQUEST, "22023", "Invalid course input")
+        }
+        E::Storage(ReadError::TooLarge) => {
+            return api_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", id);
         }
         E::Storage(_) => {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "course_unavailable", id);

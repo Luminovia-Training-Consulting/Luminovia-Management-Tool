@@ -3,6 +3,8 @@ Description=Luminovia public website enquiry ingress
 After=luminovia-worker@entry.service
 Requisite=luminovia-worker@entry.service
 ConditionPathExists=/etc/luminovia/website-enquiry/ingress.approved
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=exec
@@ -35,8 +37,10 @@ RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_UNIX
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-MemoryMax=256M
+MemoryMax=48M
 TasksMax=16
+LimitNOFILE=65536
+OOMScoreAdjust=200
 LimitCORE=0
 
 [Install]

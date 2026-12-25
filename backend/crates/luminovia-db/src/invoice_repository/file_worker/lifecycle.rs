@@ -61,13 +61,18 @@ pub(super) async fn begin(db: &mut PgConnection, input: Target) -> Result<Value>
             .scalar_optional(&mut *db)
             .await?;
     let document = document.ok_or(STATE)?;
+    let version = id(&input.p_version_id)?;
+    let cutoff = (jiff::Timestamp::now() - jiff::SignedDuration::from_secs(900)).to_string();
+    wire_read_dao::reclaim_stale_lease(db, &document, &version, &cutoff).await?;
     // The global deletion lock and the document lock were acquired in
     // earlier statements. Observe both guards together after those locks.
     let guards = wire_read_dao::guards(db, &document).await?;
     if !matches!(guards, Some((false, false, None))) {
         return Err(STATE);
     }
-    let lease = wire_read_dao::begin(db, &document, &id(&input.p_version_id)?).await?;
+    let lease = wire_read_dao::begin(db, &document, &version)
+        .await?
+        .ok_or(STATE)?;
     Ok(json!(lease))
 }
 

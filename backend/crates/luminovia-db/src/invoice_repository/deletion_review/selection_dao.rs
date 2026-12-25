@@ -76,6 +76,7 @@ pub(super) async fn uploads(db: &mut PgConnection, scope: &Scope) -> Result<u64>
         return Ok(0);
     };
     let mut q = select("public.documents", &filter)?;
+    let cutoff = (jiff::Timestamp::now() - jiff::SignedDuration::from_secs(900)).to_string();
     let (sql, args) = statement(
         q.expr(Expr::val(1))
             .join_as(
@@ -83,6 +84,10 @@ pub(super) async fn uploads(db: &mut PgConnection, scope: &Scope) -> Result<u64>
                 ("private", "deletion_upload_leases"),
                 "l",
                 Expr::col(("x", "id")).equals(("l", "document_id")),
+            )
+            .and_where(
+                Expr::col(("l", "created_at"))
+                    .gt(Expr::val(cutoff).cast_as("text").cast_as("timestamptz")),
             )
             .limit(1),
     );

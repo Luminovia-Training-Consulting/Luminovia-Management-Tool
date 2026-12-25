@@ -95,6 +95,12 @@ async fn lock(
         crate::invoice_repository::row_dao::path_lock_role()
             .drain(&mut *db)
             .await?;
+    } else if !cancel {
+        // Lock profiles before course_runs on all enrolment paths.
+        crate::invoice_repository::row_dao::enrol_lock_profile_on_id_key_share()
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     }
     crate::invoice_repository::row_dao::enrol_lock_course()
         .optional(&mut *db)
@@ -110,12 +116,6 @@ async fn lock(
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    if !cancel {
-        crate::invoice_repository::row_dao::enrol_lock_profile_on_id_key_share()
-            .optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    }
     crate::invoice_repository::row_dao::enrol_lock_member()
         .optional(&mut *db)
         .await?

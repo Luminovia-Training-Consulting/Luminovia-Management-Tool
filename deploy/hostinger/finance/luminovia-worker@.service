@@ -35,8 +35,10 @@ RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_UNIX
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-MemoryMax=384M
+MemoryMax=64M
 TasksMax=64
+LimitNOFILE=65536
+OOMScoreAdjust=100
 LimitCORE=0
 
 [Install]

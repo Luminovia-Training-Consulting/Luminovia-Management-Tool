@@ -6,6 +6,9 @@ use crate::invoice_repository::jobs::activity_dao as writes;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Plain {
     p_payload: Value,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
+    p_request_id: Option<String>,
 }
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -40,11 +43,41 @@ pub(in crate::invoice_repository::jobs) async fn plain(
     p: Plain,
 ) -> Result<Value> {
     let access = Access::load(db).await?;
+    if !p.p_payload.is_object() {
+        return Err(BAD);
+    }
     let org = p
         .p_payload
         .get("organisation_id")
         .map(|v| id(v.as_str().ok_or(BAD)?))
         .transpose()?;
+    if let Some(raw) = p.p_request_id.as_deref() {
+        let req = id(raw)?;
+        let receipt = json!({"action":"create_job","payload":p.p_payload,"organisation_id":org});
+        crate::invoice_repository::context_dao::Lock::actor("job-request:", &req)
+            .acquire(&mut *db)
+            .await?;
+        if let Some((previous, job)) =
+            crate::invoice_repository::projection_dao::market_write_actions_for_request_id(&req)
+                .record_optional::<(String, String)>(&mut *db)
+                .await?
+        {
+            if serde_json::from_str::<Value>(&previous).map_err(|_| INVALID)? != receipt {
+                return Err(STALE);
+            }
+            return Ok(json!(job));
+        }
+        let result = create(db, &access, p.p_payload, org, None, Value::Null, false).await?;
+        let job = result.as_str().ok_or(INVALID)?;
+        crate::invoice_repository::insert_dao::market_write_actions(
+            &mut *db,
+            &req,
+            &receipt.to_string(),
+            job,
+        )
+        .await?;
+        return Ok(result);
+    }
     create(db, &access, p.p_payload, org, None, Value::Null, false).await
 }
 pub(in crate::invoice_repository::jobs) async fn commission(

@@ -135,6 +135,8 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
             .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
+        let cutoff = (jiff::Timestamp::now() - jiff::SignedDuration::from_secs(900)).to_string();
+        wire_read_dao::reclaim_stale_lease(db, &doc, &version, &cutoff).await?;
         if crate::invoice_repository::row_dao::learning_worker_lease_on_id()
             .optional(&mut *db)
             .await?
@@ -142,7 +144,9 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
         {
             return Err(ReadError::Conflict);
         }
-        let token = wire_read_dao::acquire(db, &doc, &version).await?;
+        let token = wire_read_dao::acquire(db, &doc, &version)
+            .await?
+            .ok_or(ReadError::Conflict)?;
         local_context!(&mut *db, "scan_lease" => &token).await?;
         token
     };

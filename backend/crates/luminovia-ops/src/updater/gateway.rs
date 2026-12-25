@@ -119,7 +119,6 @@ impl FenceReason {
     }
 }
 
-#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FenceState {
     Unfenced,
@@ -247,7 +246,6 @@ pub(crate) fn unfence_gateway(www_dir: &Path) -> GatewayResult<()> {
 }
 
 /// Inspect the current Caddy maintenance fence state without following symlinks.
-#[cfg(test)]
 pub(crate) fn gateway_fence_state(www_dir: &Path) -> GatewayResult<FenceState> {
     use std::io::Read;
     let marker = maintenance_marker_path(www_dir);

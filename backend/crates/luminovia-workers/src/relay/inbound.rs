@@ -9,7 +9,13 @@ use tokio::{
 
 const MAX_MESSAGE: usize = 4 * 1024 * 1024;
 const MAX_LINE: usize = 8192;
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(90);
+const COMMAND_LINE_TIMEOUT: Duration = Duration::from_secs(15);
+const PRE_DATA_DEADLINE: Duration = Duration::from_secs(30);
+const DATA_LINE_TIMEOUT: Duration = Duration::from_secs(15);
+const DATA_DEADLINE: Duration = Duration::from_secs(30);
+// Exceeds outbound::smtp (55s) + ipc::call (10s) and stays below mail_notice_relay RELAY_REPLY_TIMEOUT (75s).
+const DELIVERY_TIMEOUT: Duration = Duration::from_secs(70);
+const TIMEOUT_REPLY: &[u8] = b"421 4.4.2 Connection timeout\r\n";
 
 async fn reply(stream: &mut TcpStream, text: &[u8]) -> Outcome<()> {
     timeout(Duration::from_secs(8), stream.write_all(text))
@@ -17,10 +23,18 @@ async fn reply(stream: &mut TcpStream, text: &[u8]) -> Outcome<()> {
         .map_err(|_| Failure::Timeout)?
         .map_err(|_| Failure::Protocol)
 }
-async fn line(reader: &mut BufReader<TcpStream>) -> Outcome<Vec<u8>> {
+async fn line(
+    reader: &mut BufReader<TcpStream>,
+    line_limit: Duration,
+    phase_deadline: tokio::time::Instant,
+) -> Outcome<Vec<u8>> {
+    let Some(remaining) = phase_deadline.checked_duration_since(tokio::time::Instant::now()) else {
+        return Err(Failure::Timeout);
+    };
+    let wait = line_limit.min(remaining);
     let mut b = Vec::new();
     let n = timeout(
-        COMMAND_TIMEOUT,
+        wait,
         (&mut *reader)
             .take(MAX_LINE as u64 + 1)
             .read_until(b'\n', &mut b),
@@ -35,6 +49,20 @@ async fn line(reader: &mut BufReader<TcpStream>) -> Outcome<Vec<u8>> {
         return Err(Failure::Protocol);
     }
     Ok(b)
+}
+async fn read_line_or_421(
+    reader: &mut BufReader<TcpStream>,
+    line_limit: Duration,
+    phase_deadline: tokio::time::Instant,
+) -> Outcome<Vec<u8>> {
+    match line(reader, line_limit, phase_deadline).await {
+        Ok(raw) => Ok(raw),
+        Err(Failure::Timeout) => {
+            let _ = reply(reader.get_mut(), TIMEOUT_REPLY).await;
+            Err(Failure::Timeout)
+        }
+        Err(err) => Err(err),
+    }
 }
 fn auth_decode(s: &str) -> Option<Vec<Vec<u8>>> {
     STANDARD
@@ -60,13 +88,14 @@ pub(super) async fn handle(config: &Config, stream: TcpStream, auth_listener: bo
     let mut authenticated = false;
     let mut sender = false;
     let mut recipient: Option<String> = None;
+    let mut pre_data_deadline = tokio::time::Instant::now() + PRE_DATA_DEADLINE;
     reply(
         reader.get_mut(),
         b"220 Luminovia private mail relay ready\r\n",
     )
     .await?;
     loop {
-        let raw = line(&mut reader).await?;
+        let raw = read_line_or_421(&mut reader, COMMAND_LINE_TIMEOUT, pre_data_deadline).await?;
         if raw.is_empty() {
             return Ok(());
         }
@@ -86,6 +115,7 @@ pub(super) async fn handle(config: &Config, stream: TcpStream, auth_listener: bo
             "RSET" => {
                 sender = false;
                 recipient = None;
+                pre_data_deadline = tokio::time::Instant::now() + PRE_DATA_DEADLINE;
                 reply(reader.get_mut(), b"250 2.0.0 Reset\r\n").await?
             }
             "EHLO" => {
@@ -113,9 +143,12 @@ pub(super) async fn handle(config: &Config, stream: TcpStream, auth_listener: bo
                         x.to_owned()
                     } else {
                         reply(reader.get_mut(), b"334 \r\n").await?;
-                        String::from_utf8_lossy(&line(&mut reader).await?)
-                            .trim()
-                            .to_owned()
+                        String::from_utf8_lossy(
+                            &read_line_or_421(&mut reader, COMMAND_LINE_TIMEOUT, pre_data_deadline)
+                                .await?,
+                        )
+                        .trim()
+                        .to_owned()
                     };
                     auth_decode(&v).is_some_and(|v| {
                         v.len() == 3
@@ -128,13 +161,18 @@ pub(super) async fn handle(config: &Config, stream: TcpStream, auth_listener: bo
                         x.to_owned()
                     } else {
                         reply(reader.get_mut(), b"334 VXNlcm5hbWU6\r\n").await?;
-                        String::from_utf8_lossy(&line(&mut reader).await?)
-                            .trim()
-                            .to_owned()
+                        String::from_utf8_lossy(
+                            &read_line_or_421(&mut reader, COMMAND_LINE_TIMEOUT, pre_data_deadline)
+                                .await?,
+                        )
+                        .trim()
+                        .to_owned()
                     };
                     let user = auth_decode(&u);
                     reply(reader.get_mut(), b"334 UGFzc3dvcmQ6\r\n").await?;
-                    let pwd = line(&mut reader).await?;
+                    let pwd =
+                        read_line_or_421(&mut reader, COMMAND_LINE_TIMEOUT, pre_data_deadline)
+                            .await?;
                     let pw = auth_decode(String::from_utf8_lossy(&pwd).trim());
                     let valid_user = user.is_some_and(|v| {
                         v.len() == 1 && super::equal(&v[0], config.username.as_bytes())
@@ -198,9 +236,11 @@ pub(super) async fn handle(config: &Config, stream: TcpStream, auth_listener: bo
                     continue;
                 };
                 reply(reader.get_mut(), b"354 End data with <CR><LF>.<CR><LF>\r\n").await?;
+                let data_deadline = tokio::time::Instant::now() + DATA_DEADLINE;
                 let mut data = Vec::new();
                 loop {
-                    let mut l = line(&mut reader).await?;
+                    let mut l =
+                        read_line_or_421(&mut reader, DATA_LINE_TIMEOUT, data_deadline).await?;
                     if !l.ends_with(b"\n") {
                         return Err(Failure::Protocol);
                     }
@@ -228,7 +268,7 @@ pub(super) async fn handle(config: &Config, stream: TcpStream, auth_listener: bo
                     data.extend_from_slice(&l);
                 }
                 let delivered = timeout(
-                    COMMAND_TIMEOUT,
+                    DELIVERY_TIMEOUT,
                     super::deliver(config, &data, &to, auth_listener),
                 )
                 .await;
@@ -276,8 +316,36 @@ pub(super) async fn handle(config: &Config, stream: TcpStream, auth_listener: bo
                 }
                 sender = false;
                 recipient = None;
+                pre_data_deadline = tokio::time::Instant::now() + PRE_DATA_DEADLINE;
             }
             _ => reply(reader.get_mut(), b"502 5.5.1 Command not supported\r\n").await?,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn slow_loris_command_deadline_replies_421_and_closes() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut reader = BufReader::new(stream);
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(40);
+            read_line_or_421(&mut reader, Duration::from_secs(5), deadline).await
+        });
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        client.write_all(b"EHLO partial").await.unwrap();
+        let mut buf = Vec::new();
+        tokio::time::timeout(Duration::from_secs(1), client.read_to_end(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(buf, TIMEOUT_REPLY);
+        assert!(matches!(server.await.unwrap(), Err(Failure::Timeout)));
     }
 }

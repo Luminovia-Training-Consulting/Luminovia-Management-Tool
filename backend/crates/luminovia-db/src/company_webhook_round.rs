@@ -151,17 +151,18 @@ where
                         && envelope.destination == lease.destination
                     {
                         if !valid_envelope(&envelope) {
-                            return Err(RoundError::InvalidEnvelope);
+                            outcome = WebhookResult::Failed;
+                        } else {
+                            outcome = match sender
+                                .send(&destination, envelope)
+                                .await
+                                .map_err(|_| RoundError::Sender)?
+                            {
+                                SendResult::Delivered => WebhookResult::Delivered,
+                                SendResult::Retry => WebhookResult::Retry,
+                                SendResult::Failed => WebhookResult::Failed,
+                            };
                         }
-                        outcome = match sender
-                            .send(&destination, envelope)
-                            .await
-                            .map_err(|_| RoundError::Sender)?
-                        {
-                            SendResult::Delivered => WebhookResult::Delivered,
-                            SendResult::Retry => WebhookResult::Retry,
-                            SendResult::Failed => WebhookResult::Failed,
-                        };
                     }
                 }
             }
@@ -421,20 +422,30 @@ mod tests {
         assert_eq!(q.prepare_refs, q.finish_refs);
     }
     #[tokio::test]
-    async fn malformed_envelope_aborts_without_leaking_or_sending() {
+    async fn malformed_envelope_fails_item_without_sending_and_continues_round() {
         let mut bad = envelope("tenant/course-sync");
         bad.signature = "private malformed signature".into();
         let (mut q, mut r, mut s, _) = setup(
-            vec![lease("tenant/course-sync")],
-            vec![Some(bad)],
+            vec![lease("tenant/course-sync"), lease("tenant/course-sync")],
+            vec![Some(bad), Some(envelope("tenant/course-sync"))],
             Resolution::Resolved(Pin),
         );
+        let counts = dispatch_round(&mut q, &mut r, &mut s, &names(), &active())
+            .await
+            .unwrap();
+        assert_eq!(counts.finished, 2);
         assert_eq!(
-            dispatch_round(&mut q, &mut r, &mut s, &names(), &active()).await,
-            Err(RoundError::InvalidEnvelope)
+            &*q.trace.borrow(),
+            &[
+                "lease", "resolve", "prepare", "finish", "lease", "resolve", "prepare", "send",
+                "finish", "lease",
+            ]
         );
-        assert_eq!(&*q.trace.borrow(), &["lease", "resolve", "prepare"]);
-        assert_eq!(s.sent, 0);
+        assert_eq!(
+            q.finished,
+            [WebhookResult::Failed, WebhookResult::Delivered]
+        );
+        assert_eq!(s.sent, 1);
     }
     #[tokio::test]
     async fn shutdown_during_send_finishes_current_and_does_not_lease_next() {

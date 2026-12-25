@@ -4,6 +4,7 @@ services:
   db:
     mem_limit: 4500m
     shm_size: 2g
+    oom_score_adj: -500
     cpu_shares: 1536
     command:
       - postgres
@@ -37,6 +38,10 @@ services:
       - max_wal_size=2GB
       - -c
       - pg_stat_statements.track=top
+      - -c
+      - lock_timeout=2000ms
+      - -c
+      - idle_in_transaction_session_timeout=15000ms
       - -c
       - unix_socket_directories=/var/run/postgresql,/run/luminovia-postgres
     volumes:

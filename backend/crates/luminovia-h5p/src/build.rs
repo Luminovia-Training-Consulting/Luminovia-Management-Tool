@@ -1,17 +1,17 @@
 use super::download::{
     H5pBuildError, MAX_PACKAGE_BYTES, PINNED_SOURCES, download_official_package, sha256_hex,
 };
+use super::zip_guard;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
     fs::{self, File},
-    io::{self, Cursor, Read},
+    io::{self, Read},
     path::{Path, PathBuf},
 };
-use zip::ZipArchive;
 
-const MAX_ENTRY_BYTES: usize = 32 * 1024 * 1024;
+const MAX_TOTAL_BUILD_BYTES: u64 = 256 * 1024 * 1024;
 
 const STATIC_FILES: [&str; 4] = [
     "index.html",
@@ -164,8 +164,10 @@ pub(super) fn build_runtime_from_archives(
     test_sample: Option<&Path>,
 ) -> Result<usize, H5pBuildError> {
     let mut catalogue = BTreeSet::new();
-    let mut written: BTreeMap<String, String> = BTreeMap::new();
+    let mut written: BTreeMap<String, (String, String)> = BTreeMap::new();
     let mut verified_sample: Option<&[u8]> = None;
+    let mut total_build_bytes = 0u64;
+    let zip_limits = zip_guard::ZipLimits::default();
 
     for &(library, expected_hash) in &PINNED_SOURCES {
         let bytes = archives
@@ -177,21 +179,20 @@ pub(super) fn build_runtime_from_archives(
         if test_sample.is_some() && library == "H5P.TrueFalse" {
             verified_sample = Some(bytes.as_slice());
         }
-        let mut zip = ZipArchive::new(Cursor::new(bytes))
-            .map_err(|e| H5pBuildError::Io(format!("invalid H5P zip {library}: {e}")))?;
-        for idx in 0..zip.len() {
-            let mut entry = zip
-                .by_index(idx)
-                .map_err(|e| H5pBuildError::Io(format!("invalid H5P zip entry {library}: {e}")))?;
-            if entry.is_dir() {
-                continue;
-            }
-            let name = entry
-                .name()
-                .map_err(|e| {
-                    H5pBuildError::Io(format!("invalid H5P zip entry name {library}: {e}"))
-                })?
-                .into_owned();
+        let (entries, archive_bytes) =
+            zip_guard::extract_archive_entries(bytes, &zip_limits, |name| {
+                name.split_once('/')
+                    .is_some_and(|(first, _)| is_library_folder(first))
+            })
+            .map_err(|reason| H5pBuildError::ArchiveRejected {
+                library: library.to_owned(),
+                reason,
+            })?;
+        total_build_bytes = total_build_bytes
+            .checked_add(archive_bytes)
+            .filter(|&total| total <= MAX_TOTAL_BUILD_BYTES)
+            .ok_or(H5pBuildError::SizeExceeded)?;
+        for (name, data) in entries {
             let parts: Vec<&str> = name.split('/').collect();
             if parts.len() < 2 || !is_library_folder(parts[0]) {
                 continue;
@@ -202,19 +203,10 @@ pub(super) fn build_runtime_from_archives(
             if !is_allowed_asset_ext(&name) {
                 continue;
             }
-            if entry.size() > MAX_ENTRY_BYTES as u64 {
-                return Err(H5pBuildError::SizeExceeded);
-            }
-            let mut data = Vec::with_capacity(entry.size() as usize);
-            (&mut entry)
-                .take((MAX_ENTRY_BYTES + 1) as u64)
-                .read_to_end(&mut data)?;
-            if data.len() > MAX_ENTRY_BYTES {
-                return Err(H5pBuildError::SizeExceeded);
-            }
+            let normalized = name.to_ascii_lowercase();
             let digest = sha256_hex(&data);
-            if let Some(prev) = written.get(&name) {
-                if prev != &digest {
+            if let Some((prev_name, prev_digest)) = written.get(&normalized) {
+                if prev_name != &name || prev_digest != &digest {
                     return Err(H5pBuildError::Conflict(name));
                 }
                 continue;
@@ -226,7 +218,7 @@ pub(super) fn build_runtime_from_archives(
             for part in &parts {
                 target.push(part);
             }
-            written.insert(name, digest);
+            written.insert(normalized, (name, digest));
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
@@ -393,6 +385,7 @@ pub(super) async fn run_build(args: &[String]) -> Result<(), H5pBuildError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
     use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
     #[test]

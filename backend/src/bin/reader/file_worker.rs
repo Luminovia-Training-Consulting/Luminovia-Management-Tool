@@ -757,7 +757,7 @@ mod mutations {
             (
                 "lease",
                 Query::select()
-                    .columns(["id", "document_id", "version_id"])
+                    .columns(["id", "document_id", "version_id", "created_at"])
                     .from(("private", "deletion_upload_leases"))
                     .and_where(exists(lease))
                     .take(),

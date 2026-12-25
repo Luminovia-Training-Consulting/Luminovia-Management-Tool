@@ -61,7 +61,12 @@ fn request(client: &Client, url: &str, head: bool, accept: &str) -> Response {
     let mut body = Vec::new();
     if !head && status == 200 {
         res.take(65537).read_to_end(&mut body).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::TimedOut {
+            if e.kind() == std::io::ErrorKind::TimedOut
+                || e.kind() == std::io::ErrorKind::WouldBlock
+                || e.get_ref()
+                    .and_then(|err| err.downcast_ref::<reqwest::Error>())
+                    .is_some_and(reqwest::Error::is_timeout)
+            {
                 "timeout"
             } else {
                 "network_error"
@@ -154,6 +159,7 @@ fn main() -> ExitCode {
     let Ok(client) = Client::builder()
         .https_only(true)
         .redirect(Policy::none())
+        .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(8))
         .build()
     else {

@@ -506,7 +506,7 @@ mod outbound {
     type Message<'a> = (&'a str, &'a [u8], Option<(&'a str, &'a str)>);
     pub(super) async fn smtp(settings: &Value, message: Option<Message<'_>>) -> Outcome<()> {
         let data_started = AtomicBool::new(false);
-        timeout(Duration::from_secs(90), async {
+        timeout(Duration::from_secs(55), async {
             super::check_transport(settings, false)?;
             let host = settings["host"].as_str().ok_or(Failure::Config)?;
             let port = settings["port"]
@@ -898,7 +898,7 @@ async fn connection_test(id: &str, recipient: Option<&str>) -> Value {
             .unwrap_or(Failure::Config.code()),
         );
     }
-    let result = timeout(Duration::from_secs(60), probe(&mut claim, recipient))
+    let result = timeout(Duration::from_secs(18), probe(&mut claim, recipient))
         .await
         .unwrap_or(Err(Failure::Timeout));
     let saved=ipc::call("complete_mail_connection_test",json!({"p_test_id":id,"p_success":result.is_ok(),"p_error_code":result.err().map(Failure::code)})).await;
@@ -910,36 +910,109 @@ async fn connection_test(id: &str, recipient: Option<&str>) -> Value {
         _ => failed(Failure::Config.code()),
     }
 }
-async fn listen(listener: TcpListener, config: Arc<Config>, auth: bool) -> std::io::Result<()> {
-    let limit = Arc::new(Semaphore::new(2));
-    loop {
-        let (stream, _) = listener.accept().await?;
-        let Ok(permit) = limit.clone().try_acquire_owned() else {
-            continue;
-        };
-        let config = config.clone();
-        tokio::spawn(async move {
-            let _permit = permit;
-            let _ = inbound::handle(&config, stream, auth).await;
-        });
+const BUSY_REPLY: &[u8] = b"421 4.3.2 Service busy, try again later\r\n";
+const MAX_ACTIVE_SMTP: usize = 2;
+const MAX_REJECT_TASKS: usize = 8;
+const RELAY_DRAIN_TIMEOUT: Duration = Duration::from_secs(25);
+
+async fn reject_busy(mut stream: tokio::net::TcpStream) {
+    use tokio::io::AsyncWriteExt;
+    let _ = timeout(Duration::from_secs(2), async {
+        stream.write_all(BUSY_REPLY).await?;
+        stream.shutdown().await
+    })
+    .await;
+}
+
+async fn wait_shutdown(mut shutdown: tokio::sync::watch::Receiver<bool>) {
+    while !*shutdown.borrow_and_update() {
+        if shutdown.changed().await.is_err() {
+            return;
+        }
     }
 }
+
+async fn listen(
+    listener: TcpListener,
+    config: Arc<Config>,
+    auth: bool,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    let limit = Arc::new(Semaphore::new(MAX_ACTIVE_SMTP));
+    let reject_limit = Arc::new(Semaphore::new(MAX_REJECT_TASKS));
+    let mut tasks = tokio::task::JoinSet::new();
+    loop {
+        tokio::select! {
+            biased;
+            _ = wait_shutdown(shutdown.clone()) => break,
+            Some(_) = tasks.join_next(), if !tasks.is_empty() => {},
+            accepted = listener.accept() => {
+                let (stream, _) = accepted?;
+                match limit.clone().try_acquire_owned() {
+                    Ok(permit) => {
+                        let config = config.clone();
+                        tasks.spawn(async move {
+                            let _permit = permit;
+                            let _ = inbound::handle(&config, stream, auth).await;
+                        });
+                    }
+                    Err(_) => {
+                        if let Ok(reject_permit) = reject_limit.clone().try_acquire_owned() {
+                            tasks.spawn(async move {
+                                let _permit = reject_permit;
+                                reject_busy(stream).await;
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let _ = shutdown.borrow_and_update();
+    drop(listener);
+    if timeout(RELAY_DRAIN_TIMEOUT, async {
+        while tasks.join_next().await.is_some() {}
+    })
+    .await
+    .is_err()
+    {
+        tasks.abort_all();
+        let _ = timeout(Duration::from_secs(2), async {
+            while tasks.join_next().await.is_some() {}
+        })
+        .await;
+    }
+    Ok(())
+}
 async fn run(config: Arc<Config>) -> std::io::Result<()> {
+    use tokio::signal::unix::{SignalKind, signal};
     let auth = TcpListener::bind("127.0.0.1:2525").await?;
     let notices = TcpListener::bind("0.0.0.0:2526").await?;
     let http = TcpListener::bind("0.0.0.0:8080").await?;
-    tokio::try_join!(
-        listen(auth, config.clone(), true),
-        listen(notices, config.clone(), false),
+    let mut terminate = signal(SignalKind::terminate())?;
+    let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+    let signal_task = tokio::spawn(async move {
+        tokio::select! {
+            _ = terminate.recv() => {},
+            _ = tokio::signal::ctrl_c() => {},
+        }
+        let _ = stop_tx.send(true);
+    });
+    let result = tokio::try_join!(
+        listen(auth, config.clone(), true, stop_rx.clone()),
+        listen(notices, config.clone(), false, stop_rx.clone()),
         async {
             axum::serve(
                 http,
                 control::router(config)
                     .into_make_service_with_connect_info::<std::net::SocketAddr>(),
             )
+            .with_graceful_shutdown(wait_shutdown(stop_rx))
             .await
         }
-    )?;
+    );
+    signal_task.abort();
+    result?;
     Ok(())
 }
 pub async fn serve() -> ExitCode {
@@ -965,4 +1038,28 @@ pub async fn health() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncReadExt;
+
+    #[tokio::test]
+    async fn saturated_smtp_listener_sends_421_and_closes() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            reject_busy(stream).await;
+        });
+        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut buf = Vec::new();
+        timeout(Duration::from_secs(1), client.read_to_end(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(buf, BUSY_REPLY);
+        server.await.unwrap();
+    }
 }

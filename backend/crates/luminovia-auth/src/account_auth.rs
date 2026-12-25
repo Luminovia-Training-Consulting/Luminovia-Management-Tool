@@ -105,6 +105,7 @@ pub mod session {
     const MAX_JWT_BYTES: usize = 16 * 1024;
     const MAX_KID_BYTES: usize = 256;
     const MAX_FUTURE_IAT_SKEW_SECS: u64 = 60;
+    const MAX_NBF_SKEW_SECS: u64 = MAX_FUTURE_IAT_SKEW_SECS;
     const MAX_CACHE_ENTRIES: u64 = 1024;
     const MAX_REVOCATION_ENTRIES: u64 = 16_384;
     const MAX_WATERMARK_ENTRIES: u64 = 16_384;
@@ -607,6 +608,18 @@ pub mod session {
         force_refresh_before.is_some_and(|cutoff| iat.is_none_or(|issued| issued <= cutoff))
     }
 
+    fn force_refresh_cutoff(now_secs: u64, existing: Option<&WatermarkEntry>) -> Option<u64> {
+        // Cover the full future `iat` skew window accepted by `validate_claims`
+        // so tokens minted before or at invalidation with a skewed clock cannot
+        // bypass the watermark and take the JWKS fast path.
+        let cutoff = now_secs.saturating_add(MAX_FUTURE_IAT_SKEW_SECS);
+        Some(
+            existing
+                .and_then(|entry| entry.force_refresh_before)
+                .map_or(cutoff, |prev| prev.max(cutoff)),
+        )
+    }
+
     fn now_unix_secs() -> Option<u64> {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -932,7 +945,9 @@ pub mod session {
             && claims.role == "authenticated"
             && claims.aud == "authenticated"
             && claims.exp > now_secs
-            && claims.nbf.is_none_or(|nbf| nbf <= now_secs)
+            && claims
+                .nbf
+                .is_none_or(|nbf| nbf <= now_secs.saturating_add(MAX_NBF_SKEW_SECS))
             && claims
                 .iat
                 .is_none_or(|iat| iat <= now_secs.saturating_add(MAX_FUTURE_IAT_SKEW_SECS))
@@ -1240,6 +1255,10 @@ pub mod session {
                 LookupOutcome::Verified => {
                     let now_secs = now_unix_secs().unwrap_or(u64::MAX);
                     if parsed.claims.exp <= now_secs
+                        || parsed
+                            .claims
+                            .nbf
+                            .is_some_and(|nbf| nbf > now_secs.saturating_add(MAX_NBF_SKEW_SECS))
                         || iat.is_some_and(|issued| {
                             issued > now_secs.saturating_add(MAX_FUTURE_IAT_SKEW_SECS)
                         })
@@ -1439,7 +1458,7 @@ pub mod session {
         let Some(canonical) = canonical_user_id(user_id) else {
             return;
         };
-        let now_secs = now_unix_secs().unwrap_or(0);
+        let now_secs = now_unix_secs().unwrap_or(u64::MAX);
         {
             let _guard = caches.revocation_lock.lock().await;
             let existing = caches.revocations.watermarks.get(&canonical).await;
@@ -1459,6 +1478,7 @@ pub mod session {
             let roles_epoch = existing
                 .as_ref()
                 .map_or(1, |entry| entry.state.roles_epoch.saturating_add(1));
+            let force_refresh_before = force_refresh_cutoff(now_secs, existing.as_ref());
             let state = AccountRevocationState {
                 active: !deleted && !banned,
                 banned,
@@ -1474,7 +1494,7 @@ pub mod session {
                     canonical.clone(),
                     WatermarkEntry {
                         state,
-                        force_refresh_before: Some(now_secs),
+                        force_refresh_before,
                     },
                 )
                 .await;
@@ -1487,7 +1507,7 @@ pub mod session {
         let Some(canonical) = canonical_user_id(user_id) else {
             return;
         };
-        let now_secs = now_unix_secs().unwrap_or(0);
+        let now_secs = now_unix_secs().unwrap_or(u64::MAX);
         {
             let _guard = caches.revocation_lock.lock().await;
             let existing = caches.revocations.watermarks.get(&canonical).await;
@@ -1506,6 +1526,7 @@ pub mod session {
             let roles_epoch = existing
                 .as_ref()
                 .map_or(1, |entry| entry.state.roles_epoch.saturating_add(1));
+            let force_refresh_before = force_refresh_cutoff(now_secs, existing.as_ref());
             let state = AccountRevocationState {
                 active: !deleted,
                 banned: false,
@@ -1521,7 +1542,7 @@ pub mod session {
                     canonical.clone(),
                     WatermarkEntry {
                         state,
-                        force_refresh_before: Some(now_secs),
+                        force_refresh_before,
                     },
                 )
                 .await;
@@ -1669,14 +1690,16 @@ pub mod session {
 
     /// Evict cached sessions and revocation entries for `user_id`, preserve any
     /// existing `banned` or `deleted` watermark, bump `roles_epoch`, and force
-    /// older tokens (`iat <= now`) to verify freshly against GoTrue.
+    /// tokens within the future `iat` skew window (`iat <= now + 60s`) to
+    /// verify freshly against GoTrue.
     pub async fn invalidate_user(user_id: &str) {
         invalidate_user_in(global_caches(), user_id).await;
     }
 
     /// Explicitly clear a temporary ban watermark for `user_id` while
-    /// preserving permanent deletion, bump `roles_epoch`, and force older
-    /// tokens (`iat <= now`) to verify freshly against GoTrue.
+    /// preserving permanent deletion, bump `roles_epoch`, and force tokens
+    /// within the future `iat` skew window (`iat <= now + 60s`) to verify
+    /// freshly against GoTrue.
     pub async fn clear_ban(user_id: &str) {
         clear_ban_in(global_caches(), user_id).await;
     }
@@ -2165,6 +2188,216 @@ pub mod session {
         }
 
         #[tokio::test]
+        async fn accepts_nbf_within_skew_and_rejects_beyond_skew() {
+            let now = 1_700_000_000u64;
+            let make_claims = |exp: u64, nbf: Option<u64>| Claims {
+                sub: ID.to_owned(),
+                role: "authenticated".to_owned(),
+                aud: "authenticated".to_owned(),
+                aal: Assurance::Aal2,
+                session_id: "sess-nbf".to_owned(),
+                iss: ISSUER.to_owned(),
+                exp,
+                iat: Some(now),
+                nbf,
+                is_anonymous: Some(false),
+                email: None,
+            };
+            assert!(validate_claims(&make_claims(now + 3600, None), ISSUER, now));
+            assert!(validate_claims(
+                &make_claims(now + 3600, Some(now.saturating_sub(10))),
+                ISSUER,
+                now
+            ));
+            assert!(validate_claims(
+                &make_claims(now + 3600, Some(now)),
+                ISSUER,
+                now
+            ));
+            assert!(validate_claims(
+                &make_claims(now + 3600, Some(now + MAX_NBF_SKEW_SECS)),
+                ISSUER,
+                now
+            ));
+            assert!(!validate_claims(
+                &make_claims(now + 3600, Some(now + MAX_NBF_SKEW_SECS + 1)),
+                ISSUER,
+                now
+            ));
+            assert!(!validate_claims(
+                &make_claims(now + 3600, Some(u64::MAX)),
+                ISSUER,
+                now
+            ));
+            // `exp` stays strictly enforced with zero leeway.
+            assert!(!validate_claims(&make_claims(now, Some(now)), ISSUER, now));
+            // Saturating math prevents overflow near u64::MAX.
+            assert!(validate_claims(
+                &make_claims(u64::MAX, Some(u64::MAX)),
+                ISSUER,
+                u64::MAX - 10
+            ));
+
+            let (ec_key, ec_jwk) = p256_fixture("ec-nbf", 0xaa);
+            let state = MockAuthState::new(200, 0, json!({"keys": [ec_jwk]}));
+            let (base, stop) = spawn_auth_mock(Arc::clone(&state)).await;
+            let client = client().unwrap();
+            let key = publishable_key("sb_publishable_test").unwrap();
+            let issuer = resource(&base, "/auth/v1");
+            let caches = AuthCaches::new(
+                Duration::from_secs(5),
+                Duration::from_secs(5),
+                JWKS_TTL,
+                JWKS_REFRESH_COOLDOWN,
+            );
+            let real_now = now_unix_secs().unwrap();
+            let far_nbf = real_now + MAX_NBF_SKEW_SECS + 30;
+            let input = make_signing_input(
+                json!({"alg":"ES256","typ":"JWT","kid":"ec-nbf"}),
+                make_payload(issuer.as_str(), json!({"nbf": far_nbf})),
+            );
+            let sig: P256Signature = ec_key
+                .sign_prehash(&Sha256::digest(input.as_bytes()))
+                .unwrap();
+            assert_eq!(
+                authenticate_with_email_inner(
+                    &caches,
+                    &client,
+                    &base,
+                    &key,
+                    bearer_token(&input, &sig.to_bytes()),
+                    false,
+                )
+                .await
+                .err(),
+                Some(StatusCode::UNAUTHORIZED)
+            );
+            assert_eq!(state.jwks_hits.load(Ordering::SeqCst), 0);
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 0);
+            let _ = stop.send(());
+        }
+
+        #[tokio::test]
+        async fn force_refresh_before_blocks_future_skewed_iat_and_preserves_monotonicity() {
+            let fixed = 1_700_000_000u64;
+            assert_eq!(
+                force_refresh_cutoff(fixed, None),
+                Some(fixed + MAX_FUTURE_IAT_SKEW_SECS)
+            );
+            let higher = WatermarkEntry {
+                state: AccountRevocationState::default_active(),
+                force_refresh_before: Some(fixed + MAX_FUTURE_IAT_SKEW_SECS + 25),
+            };
+            assert_eq!(
+                force_refresh_cutoff(fixed, Some(&higher)),
+                Some(fixed + MAX_FUTURE_IAT_SKEW_SECS + 25)
+            );
+            assert_eq!(force_refresh_cutoff(u64::MAX - 5, None), Some(u64::MAX));
+
+            let (ec_key, ec_jwk) = p256_fixture("ec-skew", 0xbb);
+            let state = MockAuthState::new(200, 0, json!({"keys": [ec_jwk]}));
+            let (base, stop) = spawn_auth_mock(Arc::clone(&state)).await;
+            let client = client().unwrap();
+            let key = publishable_key("sb_publishable_test").unwrap();
+            let issuer = resource(&base, "/auth/v1");
+            let caches = AuthCaches::new(
+                Duration::from_secs(10),
+                Duration::from_secs(10),
+                JWKS_TTL,
+                JWKS_REFRESH_COOLDOWN,
+            );
+            let now = now_unix_secs().unwrap();
+            let skewed_input = make_signing_input(
+                json!({"alg":"ES256","typ":"JWT","kid":"ec-skew"}),
+                make_payload(
+                    issuer.as_str(),
+                    json!({"iat": now.saturating_add(MAX_FUTURE_IAT_SKEW_SECS)}),
+                ),
+            );
+            let skewed_sig: P256Signature = ec_key
+                .sign_prehash(&Sha256::digest(skewed_input.as_bytes()))
+                .unwrap();
+            let skewed_tok = bearer_token(&skewed_input, &skewed_sig.to_bytes());
+
+            // Cold start hits GoTrue once and populates revocations.cache; warm call uses JWKS.
+            let _ = authenticate_with_email_inner(
+                &caches,
+                &client,
+                &base,
+                &key,
+                skewed_tok.clone(),
+                false,
+            )
+            .await
+            .unwrap();
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 1);
+            let _ = authenticate_with_email_inner(
+                &caches,
+                &client,
+                &base,
+                &key,
+                skewed_tok.clone(),
+                false,
+            )
+            .await
+            .unwrap();
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 1);
+
+            // Invalidation sets force_refresh_before >= now + MAX_FUTURE_IAT_SKEW_SECS,
+            // so even a maximally future-skewed token must re-verify against GoTrue.
+            invalidate_user_in(&caches, ID).await;
+            let wm = caches.revocations.watermarks.get(ID).await.unwrap();
+            assert!(
+                wm.force_refresh_before
+                    .is_some_and(|cutoff| cutoff >= now.saturating_add(MAX_FUTURE_IAT_SKEW_SECS))
+            );
+            let _ = authenticate_with_email_inner(
+                &caches,
+                &client,
+                &base,
+                &key,
+                skewed_tok.clone(),
+                false,
+            )
+            .await
+            .unwrap();
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 2);
+
+            // clear_ban_in enforces the same +60s skew buffer on force_refresh_before.
+            clear_ban_in(&caches, ID).await;
+            let _ = authenticate_with_email_inner(
+                &caches,
+                &client,
+                &base,
+                &key,
+                skewed_tok.clone(),
+                false,
+            )
+            .await
+            .unwrap();
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 3);
+
+            // A token issued strictly after the watermark cutoff continues to use the JWKS fast path.
+            let current = caches.revocations.watermarks.get(ID).await.unwrap();
+            caches
+                .revocations
+                .watermarks
+                .insert(
+                    ID.to_owned(),
+                    WatermarkEntry {
+                        state: current.state,
+                        force_refresh_before: Some(now.saturating_sub(1)),
+                    },
+                )
+                .await;
+            let _ = authenticate_with_email_inner(&caches, &client, &base, &key, skewed_tok, false)
+                .await
+                .unwrap();
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 3);
+            let _ = stop.send(());
+        }
+
+        #[tokio::test]
         async fn invalidate_user_clears_session_cache_reactivates_ban_and_forces_jwks_refresh() {
             let (ec_key, ec_jwk) = p256_fixture("ec-rev", 0x44);
             let state = MockAuthState::new(200, 0, json!({"keys": [ec_jwk]}));
@@ -2224,7 +2457,8 @@ pub mod session {
                 .unwrap();
             let new_tok = bearer_token(&new_input, &new_sig.to_bytes());
 
-            // invalidate_user clears SessionCache and forces old iat to bypass JWKS fast path.
+            // invalidate_user clears SessionCache and forces both old and future-skewed iat tokens
+            // within the +60s clock-skew window to bypass the JWKS fast path.
             invalidate_user_in(&caches, ID).await;
             let _ =
                 authenticate_with_email_inner(&caches, &client, &base, &key, hs_tok.clone(), false)
@@ -2252,7 +2486,7 @@ pub mod session {
             )
             .await
             .unwrap();
-            assert_eq!(state.user_hits.load(Ordering::SeqCst), 3);
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 4);
 
             // Banning rejects both JWKS fast-path and cached HS256 tokens immediately with 401.
             revoke_user_in(&caches, ID, true, false).await;
@@ -2264,7 +2498,7 @@ pub mod session {
                     Some(StatusCode::UNAUTHORIZED)
                 );
             }
-            assert_eq!(state.user_hits.load(Ordering::SeqCst), 3);
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 4);
 
             // Non-ban invalidate_user (case-insensitive UUID) preserves the ban watermark
             // without hitting GoTrue; explicit clear_ban is required to reactivate.
@@ -2277,19 +2511,19 @@ pub mod session {
                     Some(StatusCode::UNAUTHORIZED)
                 );
             }
-            assert_eq!(state.user_hits.load(Ordering::SeqCst), 3);
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 4);
 
             // Explicit clear_ban (case-insensitive UUID) clears the ban watermark
-            // and re-verifies once against GoTrue because revocations.cache was invalidated.
+            // and forces tokens inside the +60s iat skew window to verify against GoTrue.
             clear_ban_in(&caches, &ID.to_ascii_uppercase()).await;
             let _ = authenticate_with_email_inner(&caches, &client, &base, &key, new_tok, false)
                 .await
                 .unwrap();
-            assert_eq!(state.user_hits.load(Ordering::SeqCst), 4);
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 5);
             let _ = authenticate_with_email_inner(&caches, &client, &base, &key, old_tok, false)
                 .await
                 .unwrap();
-            assert_eq!(state.user_hits.load(Ordering::SeqCst), 5);
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 6);
             let _ = stop.send(());
         }
 

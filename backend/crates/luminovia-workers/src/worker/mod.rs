@@ -305,7 +305,7 @@ mod deletion_service {
             }
         };
         drop(listener);
-        while tasks.join_next().await.is_some() {}
+        super::drain_join_set(&mut tasks, Duration::from_secs(48)).await;
         result
     }
 
@@ -438,7 +438,7 @@ mod upload_lease {
     fn worker_error(error: &'static str) -> (u16, &'static str) {
         match error {
             "42501" => (403, "access_denied"),
-            "PT409" => (409, "version_superseded"),
+            "PT409" | "40001" => (409, "version_superseded"),
             _ => (503, "deletion_unavailable"),
         }
     }
@@ -1018,6 +1018,31 @@ async fn run_queue_listener(
     }
 }
 
+fn drain_budget(family: &str) -> Duration {
+    match family {
+        // Stay below TimeoutStopSec=75 on files/platform, 30 on launch, 55 on deletions-http,
+        // 78 on invite-http, and 18 on the default luminovia-worker@.service template.
+        "files" | "platform" => Duration::from_secs(65),
+        "launch" => Duration::from_secs(24),
+        "deletions-http" => Duration::from_secs(48),
+        "invite-http" => Duration::from_secs(68),
+        _ => Duration::from_secs(14),
+    }
+}
+
+async fn drain_join_set<T: 'static>(tasks: &mut JoinSet<T>, budget: Duration) {
+    if timeout(budget, async { while tasks.join_next().await.is_some() {} })
+        .await
+        .is_err()
+    {
+        tasks.abort_all();
+        let _ = timeout(Duration::from_secs(2), async {
+            while tasks.join_next().await.is_some() {}
+        })
+        .await;
+    }
+}
+
 // Restrict the socket directory to the operator-created worker directory.
 // systemd removes the instance directory on stop. Never unlink a path on startup.
 pub async fn run() -> Result<(), &'static str> {
@@ -1163,7 +1188,14 @@ pub async fn run() -> Result<(), &'static str> {
                         let _=timeout(Duration::from_secs(210), document_http::serve(stream,service)).await;
                         return;
                     }
-                    let _=timeout(Duration::from_secs(if base.is_some(){22}else{12}), async move {
+                    let budget_secs = if auth.is_some() {
+                        25
+                    } else if base.is_some() {
+                        22
+                    } else {
+                        12
+                    };
+                    let _=timeout(Duration::from_secs(budget_secs), async move {
                         match (auth, login_limiter, base) {
                             (Some(auth), Some(limiter), _) => {
                                 login_http::serve(stream, shared, auth, limiter).await
@@ -1179,9 +1211,9 @@ pub async fn run() -> Result<(), &'static str> {
     let _ = listener_stop_tx.send(true);
     drop(http);
     drop(listener);
-    while tasks.join_next().await.is_some() {}
+    drain_join_set(&mut tasks, drain_budget(worker.family())).await;
     if let Some(task) = listener_task {
-        let _ = task.await;
+        let _ = timeout(Duration::from_secs(2), task).await;
     }
     Ok(())
 }
@@ -1202,11 +1234,47 @@ struct Bound {
     own: fs::Metadata,
 }
 impl Bound {
+    fn remove_stale_socket(path: &Path) -> bool {
+        if path.extension() != Some(std::ffi::OsStr::new("sock")) {
+            return false;
+        }
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        if !meta.file_type().is_socket() || meta.nlink() != 1 {
+            return false;
+        }
+        match std::os::unix::net::UnixStream::connect(path) {
+            Err(err) if err.kind() == std::io::ErrorKind::ConnectionRefused => {}
+            _ => return false,
+        }
+        let Ok(current) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        if !current.file_type().is_socket()
+            || current.nlink() != 1
+            || current.dev() != meta.dev()
+            || current.ino() != meta.ino()
+        {
+            return false;
+        }
+        fs::remove_file(path).is_ok()
+    }
+
     fn bind(path: std::path::PathBuf) -> Result<Self, &'static str> {
         const ERROR: &str = "invalid private socket";
-        let listener = UnixListener::bind(&path).map_err(|_| ERROR)?;
+        let listener = match UnixListener::bind(&path) {
+            Ok(listener) => listener,
+            Err(err)
+                if err.kind() == std::io::ErrorKind::AddrInUse
+                    && Self::remove_stale_socket(&path) =>
+            {
+                UnixListener::bind(&path).map_err(|_| ERROR)?
+            }
+            Err(_) => return Err(ERROR),
+        };
         let own = fs::symlink_metadata(&path).map_err(|_| ERROR)?;
-        if !own.file_type().is_socket() {
+        if !own.file_type().is_socket() || own.nlink() != 1 {
             return Err(ERROR);
         }
         let socket = Self {
@@ -1278,10 +1346,14 @@ async fn run_invitations() -> Result<(), &'static str> {
         }
     };
     drop(listener);
-    while tasks.join_next().await.is_some() {}
+    let drain_deadline = tokio::time::Instant::now() + drain_budget("invite-http");
+    drain_join_set(&mut tasks, drain_budget("invite-http")).await;
     // Hyper can drop a response future on disconnect. The detached delivery
     // still owns its permit until the identity worker has recorded the result.
-    let _drained = delivery.acquire_many(LIMIT).await.map_err(|_| ERROR)?;
+    let remaining = drain_deadline.saturating_duration_since(tokio::time::Instant::now());
+    if !remaining.is_zero() {
+        let _ = timeout(remaining, delivery.acquire_many(LIMIT)).await;
+    }
     result
 }
 
@@ -1426,5 +1498,39 @@ mod wakeup_tests {
             Ok((1, true))
         );
         notify_task.await.unwrap();
+    }
+}
+
+#[cfg(test)]
+mod drain_tests {
+    use super::{drain_budget, drain_join_set};
+    use std::time::Duration;
+    use tokio::task::JoinSet;
+
+    #[test]
+    fn drain_budgets_stay_below_systemd_timeout_stop_sec() {
+        assert!(drain_budget("files") < Duration::from_secs(75));
+        assert!(drain_budget("platform") < Duration::from_secs(75));
+        assert!(drain_budget("launch") < Duration::from_secs(30));
+        assert!(drain_budget("deletions-http") < Duration::from_secs(55));
+        assert!(drain_budget("invite-http") < Duration::from_secs(78));
+        assert!(drain_budget("entry") < Duration::from_secs(18));
+        assert!(drain_budget("mail") < Duration::from_secs(18));
+        assert!(drain_budget("webhook") < Duration::from_secs(18));
+    }
+
+    #[tokio::test]
+    async fn drain_join_set_aborts_tasks_exceeding_budget() {
+        let mut tasks = JoinSet::new();
+        tasks.spawn(std::future::pending::<()>());
+        let started = tokio::time::Instant::now();
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            drain_join_set(&mut tasks, Duration::from_millis(30)),
+        )
+        .await
+        .unwrap();
+        assert!(started.elapsed() < Duration::from_millis(500));
+        assert!(tasks.is_empty());
     }
 }

@@ -29,6 +29,8 @@ use crate::{
 
 const RELAY_PORT: u16 = 2526;
 const MAX_TIMEOUT: Duration = Duration::from_secs(20);
+// Exceeds relay/inbound DELIVERY_TIMEOUT (70s) so post-DATA waits do not close early.
+const RELAY_REPLY_TIMEOUT: Duration = Duration::from_secs(75);
 
 /// A fixed-edition connector. No address or DNS name is configurable.
 pub struct ProtectedMailRelay {
@@ -70,7 +72,11 @@ impl MailStreamConnector for ProtectedMailRelay {
             }
         })
         .await?;
-        Ok(TimedStream::new(stream, per_io_timeout))
+        Ok(TimedStream::with_timeouts(
+            stream,
+            per_io_timeout.max(RELAY_REPLY_TIMEOUT),
+            per_io_timeout,
+        ))
     }
 }
 
@@ -89,16 +95,22 @@ where
 /// so the limit applies to contiguous pending time, not total message length.
 pub struct TimedStream<S> {
     inner: S,
-    timeout: Duration,
+    read_timeout: Duration,
+    write_timeout: Duration,
     read_timer: Option<Pin<Box<Sleep>>>,
     write_timer: Option<Pin<Box<Sleep>>>,
 }
 
 impl<S> TimedStream<S> {
     pub fn new(inner: S, timeout: Duration) -> Self {
+        Self::with_timeouts(inner, timeout, timeout)
+    }
+
+    pub fn with_timeouts(inner: S, read_timeout: Duration, write_timeout: Duration) -> Self {
         Self {
             inner,
-            timeout,
+            read_timeout,
+            write_timeout,
             read_timer: None,
             write_timer: None,
         }
@@ -130,7 +142,7 @@ impl<S: AsyncRead + Unpin> AsyncRead for TimedStream<S> {
                 this.read_timer = None;
                 Poll::Ready(result)
             }
-            Poll::Pending if pending_timed_out(&mut this.read_timer, this.timeout, cx) => {
+            Poll::Pending if pending_timed_out(&mut this.read_timer, this.read_timeout, cx) => {
                 this.read_timer = None;
                 Poll::Ready(Err(timed_out()))
             }
@@ -151,7 +163,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for TimedStream<S> {
                 this.write_timer = None;
                 Poll::Ready(result)
             }
-            Poll::Pending if pending_timed_out(&mut this.write_timer, this.timeout, cx) => {
+            Poll::Pending if pending_timed_out(&mut this.write_timer, this.write_timeout, cx) => {
                 this.write_timer = None;
                 Poll::Ready(Err(timed_out()))
             }
@@ -166,7 +178,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for TimedStream<S> {
                 this.write_timer = None;
                 Poll::Ready(result)
             }
-            Poll::Pending if pending_timed_out(&mut this.write_timer, this.timeout, cx) => {
+            Poll::Pending if pending_timed_out(&mut this.write_timer, this.write_timeout, cx) => {
                 this.write_timer = None;
                 Poll::Ready(Err(timed_out()))
             }
@@ -181,7 +193,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for TimedStream<S> {
                 this.write_timer = None;
                 Poll::Ready(result)
             }
-            Poll::Pending if pending_timed_out(&mut this.write_timer, this.timeout, cx) => {
+            Poll::Pending if pending_timed_out(&mut this.write_timer, this.write_timeout, cx) => {
                 this.write_timer = None;
                 Poll::Ready(Err(timed_out()))
             }
@@ -347,5 +359,33 @@ mod tests {
             .expect("the shutdown-operation timer should fire")
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[tokio::test]
+    async fn independent_read_and_write_timeouts_preserve_post_data_reply_window() {
+        assert!(RELAY_REPLY_TIMEOUT > Duration::from_secs(70));
+        assert!(RELAY_REPLY_TIMEOUT > MAX_TIMEOUT);
+
+        let (client, _peer) = tokio::io::duplex(1);
+        let mut stream = TimedStream::with_timeouts(
+            client,
+            Duration::from_millis(120),
+            Duration::from_millis(25),
+        );
+        stream.write_all(b"x").await.unwrap();
+        let write_err = tokio::time::timeout(Duration::from_millis(90), stream.write_all(b"y"))
+            .await
+            .expect("short write timeout should fire before read timeout")
+            .unwrap_err();
+        assert_eq!(write_err.kind(), io::ErrorKind::TimedOut);
+
+        let mut buf = [0u8; 1];
+        let started = Instant::now();
+        let read_err = tokio::time::timeout(Duration::from_millis(300), stream.read(&mut buf))
+            .await
+            .expect("longer read timeout should fire")
+            .unwrap_err();
+        assert_eq!(read_err.kind(), io::ErrorKind::TimedOut);
+        assert!(started.elapsed() >= Duration::from_millis(80));
     }
 }

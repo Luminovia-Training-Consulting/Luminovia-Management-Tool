@@ -19,6 +19,13 @@ use luminovia_domain::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::{
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+    },
+    time::Instant,
+};
 
 type Failure = (u16, &'static str);
 const FAILED: Failure = (503, "upload_failed");
@@ -26,6 +33,138 @@ const BAD: Failure = (400, "invalid_request");
 const CONFLICT: Failure = (409, "idempotency_conflict");
 const DENIED: Failure = (403, "access_denied");
 const DELETION: Failure = (503, "deletion_unavailable");
+
+const CLAMAV_FAILURE_THRESHOLD: u32 = 3;
+const CLAMAV_COOLDOWN_MS: u64 = 30_000;
+
+static CLAMAV_BREAKER: ClamAvBreaker = ClamAvBreaker::new();
+static CLAMAV_EPOCH: OnceLock<Instant> = OnceLock::new();
+
+fn monotonic_ms() -> u64 {
+    let elapsed = CLAMAV_EPOCH
+        .get_or_init(Instant::now)
+        .elapsed()
+        .as_millis()
+        .min((u64::MAX - 1) as u128) as u64;
+    elapsed + 1
+}
+
+struct ClamAvBreaker {
+    consecutive_failures: AtomicU32,
+    open_until_ms: AtomicU64,
+    probe_in_flight: AtomicBool,
+}
+
+impl ClamAvBreaker {
+    const fn new() -> Self {
+        Self {
+            consecutive_failures: AtomicU32::new(0),
+            open_until_ms: AtomicU64::new(0),
+            probe_in_flight: AtomicBool::new(false),
+        }
+    }
+
+    fn try_acquire(&self, now_ms: u64) -> Result<ProbeGuard<'_>, ()> {
+        let open_until = self.open_until_ms.load(Ordering::Acquire);
+        if open_until == 0 {
+            return Ok(ProbeGuard {
+                breaker: self,
+                is_probe: false,
+                disarmed: false,
+            });
+        }
+        if now_ms < open_until {
+            return Err(());
+        }
+        if self
+            .probe_in_flight
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            Ok(ProbeGuard {
+                breaker: self,
+                is_probe: true,
+                disarmed: false,
+            })
+        } else {
+            Err(())
+        }
+    }
+}
+
+struct ProbeGuard<'a> {
+    breaker: &'a ClamAvBreaker,
+    is_probe: bool,
+    disarmed: bool,
+}
+
+impl ProbeGuard<'_> {
+    fn record_success(mut self) {
+        self.disarmed = true;
+        self.breaker
+            .consecutive_failures
+            .store(0, Ordering::Release);
+        self.breaker.open_until_ms.store(0, Ordering::Release);
+        if self.is_probe {
+            self.breaker.probe_in_flight.store(false, Ordering::Release);
+        }
+    }
+
+    fn record_failure(mut self, now_ms: u64) {
+        self.disarmed = true;
+        if self.is_probe {
+            self.breaker
+                .open_until_ms
+                .store(now_ms.saturating_add(CLAMAV_COOLDOWN_MS), Ordering::Release);
+            self.breaker.probe_in_flight.store(false, Ordering::Release);
+            return;
+        }
+        let failures = self
+            .breaker
+            .consecutive_failures
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                Some(current.saturating_add(1))
+            })
+            .map_or(CLAMAV_FAILURE_THRESHOLD, |prev| prev.saturating_add(1));
+        if failures >= CLAMAV_FAILURE_THRESHOLD {
+            self.breaker
+                .open_until_ms
+                .store(now_ms.saturating_add(CLAMAV_COOLDOWN_MS), Ordering::Release);
+        }
+    }
+}
+
+impl Drop for ProbeGuard<'_> {
+    fn drop(&mut self) {
+        if !self.disarmed && self.is_probe {
+            self.breaker.probe_in_flight.store(false, Ordering::Release);
+        }
+    }
+}
+
+async fn scan_with_breaker(bytes: &[u8]) -> Result<(bool, String), ()> {
+    let guard = CLAMAV_BREAKER.try_acquire(monotonic_ms())?;
+    let result = super::upload_scan::scan(bytes).await;
+    match &result {
+        Ok(_) => guard.record_success(),
+        Err(()) => guard.record_failure(monotonic_ms()),
+    }
+    result
+}
+
+fn should_cleanup_clean(
+    uploaded_clean: bool,
+    record_status: u16,
+    state_check: Option<Result<bool, u16>>,
+) -> bool {
+    if !uploaded_clean {
+        return false;
+    }
+    if record_status != 503 {
+        return true;
+    }
+    matches!(state_check, Some(Ok(false)) | Some(Err(409 | 422)))
+}
 struct LeaseError(Failure);
 impl UploadLeaseError for LeaseError {
     fn deletion_unavailable() -> Self {
@@ -129,17 +268,18 @@ async fn process(
     body: Incoming,
     document: &mut Option<String>,
 ) -> Result<Value, Failure> {
-    // Bound active uploads while queueing brief bursts instead of instant 429.
-    static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
-    let _permit = tokio::time::timeout(std::time::Duration::from_secs(10), SLOT.acquire())
-        .await
-        .map_err(|_| (429, "upload_busy"))?
-        .map_err(|_| FAILED)?;
     let actor = service
         .authenticate(token)
         .await
         .map_err(|_| FAILED)?
         .ok_or((401, "authentication_required"))?;
+    // Acquire active upload capacity only after authentication succeeds so
+    // unauthenticated requests cannot saturate upload slots.
+    static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let _permit = tokio::time::timeout(std::time::Duration::from_secs(10), SLOT.acquire())
+        .await
+        .map_err(|_| (429, "upload_busy"))?
+        .map_err(|_| FAILED)?;
     let (limit, archive) = file_worker::multipart_limits(query).ok_or(BAD)?;
     let form = super::upload_form::parse(axum::body::Body::new(body), content_type, limit).await?;
     let size = form.bytes.len();
@@ -337,7 +477,7 @@ impl Version<'_> {
             }
         }
         self.record(lease, "start", None, invoice).await?;
-        let verdict = super::upload_scan::scan(&stored).await;
+        let verdict = scan_with_breaker(&stored).await;
         let (latest, settled) = self.state().await?;
         if settled {
             return self.finish().await;
@@ -352,6 +492,8 @@ impl Version<'_> {
             }
             Ok((false, v)) => {
                 self.record(lease, "rejected", Some(&v), invoice).await?;
+                self.cleanup_object(false, &writes, "quarantine_cleanup_pending")
+                    .await;
                 return Err((422, "scan_rejected"));
             }
             Ok((true, v)) => v,
@@ -370,13 +512,14 @@ impl Version<'_> {
         {
             return Err(DENIED);
         }
-        if self
+        let uploaded_clean = if self
             .service
             .clean_matches(self.path, size, self.digest)
             .await
             .map_err(map)?
         {
             drop(stored);
+            false
         } else {
             let ack = writes.begin().map_err(|_| DELETION)?;
             self.service
@@ -384,7 +527,8 @@ impl Version<'_> {
                 .await
                 .map_err(|_| FAILED)?;
             ack.acknowledge();
-        }
+            true
+        };
         if let Err(failure) = self.record(lease, "clean", Some(&version), invoice).await {
             if self.plan["submissionRun"].is_string() && failure.0 == 403 {
                 let ack = writes.begin().map_err(|_| DELETION)?;
@@ -393,9 +537,103 @@ impl Version<'_> {
                     .await
                     .map_err(|_| DELETION)?;
                 ack.acknowledge();
+            } else {
+                let state_check = if uploaded_clean && failure.0 == 503 {
+                    Some(
+                        self.state()
+                            .await
+                            .map(|(_, settled)| settled)
+                            .map_err(|(status, _)| status),
+                    )
+                } else {
+                    None
+                };
+                if should_cleanup_clean(uploaded_clean, failure.0, state_check) {
+                    self.cleanup_object(true, &writes, "clean_cleanup_pending")
+                        .await;
+                } else if uploaded_clean {
+                    eprintln!("clean_cleanup_skipped");
+                }
             }
             return Err(failure);
         }
         self.finish().await
+    }
+
+    async fn cleanup_object(
+        &self,
+        clean: bool,
+        writes: &UploadWrites,
+        pending_label: &'static str,
+    ) {
+        let Ok(ack) = writes.begin() else {
+            eprintln!("{pending_label}");
+            return;
+        };
+        if self.service.remove_upload(clean, self.path).await.is_ok() {
+            ack.acknowledge();
+        } else {
+            eprintln!("{pending_label}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_cleanup_preserves_preexisting_and_uncertain_commits() {
+        assert!(!should_cleanup_clean(false, 403, None));
+        assert!(!should_cleanup_clean(false, 409, None));
+        assert!(!should_cleanup_clean(false, 503, Some(Ok(false))));
+        assert!(should_cleanup_clean(true, 400, None));
+        assert!(should_cleanup_clean(true, 403, None));
+        assert!(should_cleanup_clean(true, 409, None));
+        assert!(should_cleanup_clean(true, 422, None));
+        assert!(should_cleanup_clean(true, 503, Some(Ok(false))));
+        assert!(should_cleanup_clean(true, 503, Some(Err(409))));
+        assert!(should_cleanup_clean(true, 503, Some(Err(422))));
+        assert!(!should_cleanup_clean(true, 503, Some(Ok(true))));
+        assert!(!should_cleanup_clean(true, 503, Some(Err(503))));
+        assert!(!should_cleanup_clean(true, 503, Some(Err(403))));
+    }
+
+    #[test]
+    fn clamav_breaker_opens_after_threshold_and_allows_single_probe() {
+        let breaker = ClamAvBreaker::new();
+
+        // Two failures keep the circuit closed; a success resets the streak.
+        breaker.try_acquire(1).unwrap().record_failure(1);
+        breaker.try_acquire(2).unwrap().record_failure(2);
+        assert!(breaker.try_acquire(3).is_ok());
+        breaker.try_acquire(3).unwrap().record_success();
+
+        breaker.try_acquire(10).unwrap().record_failure(10);
+        breaker.try_acquire(11).unwrap().record_failure(11);
+        assert!(breaker.try_acquire(12).is_ok());
+        breaker.try_acquire(12).unwrap().record_failure(12);
+
+        // Breaker is open until cooldown elapses.
+        assert!(breaker.try_acquire(13).is_err());
+        assert!(breaker.try_acquire(12 + CLAMAV_COOLDOWN_MS - 1).is_err());
+
+        // Exactly one half-open probe is permitted; dropping it releases the slot.
+        let probe_at = 12 + CLAMAV_COOLDOWN_MS;
+        let dropped_probe = breaker.try_acquire(probe_at).unwrap();
+        assert!(breaker.try_acquire(probe_at + 1).is_err());
+        drop(dropped_probe);
+
+        // A failing probe re-opens the circuit for another full cooldown.
+        let retry_probe = breaker.try_acquire(probe_at + 2).unwrap();
+        retry_probe.record_failure(probe_at + 2);
+        assert!(breaker.try_acquire(probe_at + 3).is_err());
+
+        // A succeeding probe closes the circuit and resets failures.
+        let recovery_at = probe_at + 2 + CLAMAV_COOLDOWN_MS;
+        breaker.try_acquire(recovery_at).unwrap().record_success();
+        assert!(breaker.try_acquire(recovery_at + 1).is_ok());
+        assert_eq!(breaker.consecutive_failures.load(Ordering::Acquire), 0);
+        assert_eq!(breaker.open_until_ms.load(Ordering::Acquire), 0);
     }
 }

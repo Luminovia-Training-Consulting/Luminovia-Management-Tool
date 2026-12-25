@@ -22,6 +22,84 @@ pub(super) fn origin_url(origin: &str) -> Result<Url, &'static str> {
     }
     Ok(url)
 }
+const SITE_TIMEOUT: Duration = Duration::from_secs(12);
+const SITE_BREAKER_THRESHOLD: u32 = 5;
+const SITE_BREAKER_COOLDOWN: Duration = Duration::from_secs(30);
+
+pub(super) struct CircuitBreaker {
+    epoch: std::time::Instant,
+    threshold: u32,
+    cooldown_ms: u64,
+    failures: std::sync::atomic::AtomicU32,
+    open_until_ms: std::sync::atomic::AtomicU64,
+}
+
+impl CircuitBreaker {
+    pub(super) fn new(threshold: u32, cooldown: Duration) -> Self {
+        Self {
+            epoch: std::time::Instant::now(),
+            threshold,
+            cooldown_ms: u64::try_from(cooldown.as_millis())
+                .unwrap_or(u64::MAX)
+                .max(1),
+            failures: std::sync::atomic::AtomicU32::new(0),
+            open_until_ms: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.epoch.elapsed().as_millis())
+            .unwrap_or(u64::MAX)
+            .max(1)
+    }
+
+    pub(super) fn allow_at(&self, now_ms: u64) -> bool {
+        use std::sync::atomic::Ordering;
+        let open_until = self.open_until_ms.load(Ordering::Acquire);
+        if open_until == 0 {
+            return true;
+        }
+        if now_ms < open_until {
+            return false;
+        }
+        let probe_until = now_ms.saturating_add(self.cooldown_ms);
+        self.open_until_ms
+            .compare_exchange(open_until, probe_until, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    pub(super) fn allow(&self) -> bool {
+        self.allow_at(self.now_ms())
+    }
+
+    pub(super) fn record_success(&self) {
+        use std::sync::atomic::Ordering;
+        self.failures.store(0, Ordering::Release);
+        self.open_until_ms.store(0, Ordering::Release);
+    }
+
+    pub(super) fn record_failure_at(&self, now_ms: u64) {
+        use std::sync::atomic::Ordering;
+        let count = self
+            .failures
+            .fetch_add(1, Ordering::AcqRel)
+            .saturating_add(1);
+        if count >= self.threshold {
+            let until = now_ms.saturating_add(self.cooldown_ms);
+            self.open_until_ms.store(until, Ordering::Release);
+        }
+    }
+
+    pub(super) fn record_failure(&self) {
+        self.record_failure_at(self.now_ms());
+    }
+}
+
+fn site_breaker() -> &'static CircuitBreaker {
+    static BREAKER: std::sync::OnceLock<CircuitBreaker> = std::sync::OnceLock::new();
+    BREAKER.get_or_init(|| CircuitBreaker::new(SITE_BREAKER_THRESHOLD, SITE_BREAKER_COOLDOWN))
+}
+
 pub(super) fn connect(origin: &str) -> Result<(Url, Client), &'static str> {
     let url = origin_url(origin)?;
     let host = url.host_str().ok_or("invalid worker site configuration")?;
@@ -30,7 +108,7 @@ pub(super) fn connect(origin: &str) -> Result<(Url, Client), &'static str> {
         .redirect(reqwest::redirect::Policy::none())
         .https_only(true)
         .resolve(host, SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 443))
-        .timeout(Duration::from_secs(8))
+        .timeout(SITE_TIMEOUT)
         .build()
         .map_err(|_| "worker site unavailable")?;
     Ok((url, client))
@@ -78,6 +156,10 @@ pub(super) async fn post_bounded(
     {
         return Err(503);
     }
+    let breaker = site_breaker();
+    if !breaker.allow() {
+        return Err(503);
+    }
     let mut url = root.clone();
     url.set_path(&format!("/backend{path}"));
     let payload = serde_json::to_vec(body).map_err(|_| 503u16)?;
@@ -92,13 +174,25 @@ pub(super) async fn post_bounded(
     if let Some(timeout) = operation_timeout(operation) {
         request = request.timeout(timeout);
     }
-    let response = request.send().await.map_err(|_| 503u16)?;
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(_) => {
+            breaker.record_failure();
+            return Err(503);
+        }
+    };
+    let status = response.status().as_u16();
+    if response.status().is_server_error() {
+        breaker.record_failure();
+    } else {
+        breaker.record_success();
+    }
     // Keep the reservation timeout distinct from a generic service outage.
     // Do not forward the upstream response body or change unrelated RPCs.
-    if operation == "reserve_document" && response.status().as_u16() == 408 {
+    if operation == "reserve_document" && status == 408 {
         return Err(408);
     }
-    if response.status().as_u16() == 409
+    if status == 409
         && matches!(
             operation,
             "reserve_academy_account" | "academy_reserve_invitation_delivery_retry"
@@ -113,13 +207,11 @@ pub(super) async fn post_bounded(
         return Err(if limit { 460 } else { 409 });
     }
     if !response.status().is_success() {
-        return Err(
-            if matches!(response.status().as_u16(), 401 | 403 | 400 | 409 | 429) {
-                response.status().as_u16()
-            } else {
-                503
-            },
-        );
+        return Err(if matches!(status, 401 | 403 | 400 | 409 | 429) {
+            status
+        } else {
+            503
+        });
     }
     let bytes = super::response::private_bytes(response, limit)
         .await
@@ -132,12 +224,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reserve_document_uses_42s_per_request_timeout_only() {
+    fn site_timeout_exceeds_api_ten_second_budget_and_reserve_document_stays_42s() {
+        assert!(SITE_TIMEOUT > Duration::from_secs(10));
+        assert_eq!(SITE_TIMEOUT, Duration::from_secs(12));
         assert_eq!(
             operation_timeout("reserve_document"),
             Some(Duration::from_secs(42))
         );
         assert_eq!(operation_timeout("reserve_academy_account"), None);
         assert_eq!(operation_timeout("other_rpc"), None);
+    }
+
+    #[test]
+    fn site_circuit_breaker_opens_half_opens_and_closes() {
+        let breaker = CircuitBreaker::new(2, Duration::from_secs(30));
+        assert!(breaker.allow_at(1));
+        breaker.record_failure_at(10);
+        assert!(breaker.allow_at(11));
+        breaker.record_failure_at(20);
+        assert!(!breaker.allow_at(21));
+        assert!(!breaker.allow_at(30_019));
+        assert!(breaker.allow_at(30_020));
+        assert!(!breaker.allow_at(30_021));
+        breaker.record_success();
+        assert!(breaker.allow_at(30_022));
     }
 }

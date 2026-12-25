@@ -182,6 +182,15 @@ pub enum RoundError {
 
 /// Run one finite batch. Queue calls are externally timed as a final bound;
 /// only the delivery adapter may interrupt/classify SMTP cancellation.
+/// Options controlling a single finite notification-mail round.
+#[derive(Debug, Clone, Copy)]
+pub struct RoundOptions {
+    pub academy: bool,
+    pub batch_limit: usize,
+    pub budget: Duration,
+    pub call_timeout: Duration,
+}
+
 pub async fn run_round<Q, D, C>(
     queue: &mut Q,
     delivery: &mut D,
@@ -196,6 +205,42 @@ where
     D: NotificationDelivery,
     C: RoundClock,
 {
+    run_round_with_stop(
+        queue,
+        delivery,
+        clock,
+        RoundOptions {
+            academy,
+            batch_limit,
+            budget,
+            call_timeout,
+        },
+        || false,
+    )
+    .await
+}
+
+/// Same as `run_round`, checking `stopped()` before preparing each leased item
+/// so shutdown does not process the rest of a 20-item batch.
+pub async fn run_round_with_stop<Q, D, C, S>(
+    queue: &mut Q,
+    delivery: &mut D,
+    clock: &C,
+    options: RoundOptions,
+    stopped: S,
+) -> Result<RoundCounts, RoundError>
+where
+    Q: NotificationQueue,
+    D: NotificationDelivery,
+    C: RoundClock,
+    S: Fn() -> bool,
+{
+    let RoundOptions {
+        academy,
+        batch_limit,
+        budget,
+        call_timeout,
+    } = options;
     if batch_limit == 0
         || batch_limit > MAX_BATCH
         || budget.is_zero()
@@ -241,6 +286,9 @@ where
     };
 
     for lease in leases {
+        if stopped() {
+            break;
+        }
         let Some(wait) = bounded_wait(clock, global_deadline, call_timeout) else {
             counts.rpc_errors = counts.rpc_errors.saturating_add(1);
             break;
@@ -802,6 +850,37 @@ mod tests {
         assert_eq!(counts.rpc_errors, 1);
         assert_eq!(q.finish_args.len(), 1);
         assert_eq!(q.finish_args[0].3, call);
+        assert_eq!(q.trace, ["lease", "prepare", "finish"]);
+    }
+
+    #[tokio::test]
+    async fn stop_between_leased_items_skips_remaining_prepare() {
+        let (clock, mut q, mut d) = setup(
+            vec![lease(ID, TOKEN), lease(ID2, TOKEN2)],
+            vec![Ok(Some(Value::Null)), Ok(Some(Value::Null))],
+            vec![accepted()],
+        );
+        let checks = Cell::new(0u8);
+        let counts = run_round_with_stop(
+            &mut q,
+            &mut d,
+            &clock,
+            RoundOptions {
+                academy: true,
+                batch_limit: 2,
+                budget: Duration::from_secs(30),
+                call_timeout: Duration::from_secs(20),
+            },
+            || {
+                let n = checks.get();
+                checks.set(n + 1);
+                n >= 1
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(counts.accepted, 1);
+        assert_eq!(d.sends, 1);
         assert_eq!(q.trace, ["lease", "prepare", "finish"]);
     }
 }

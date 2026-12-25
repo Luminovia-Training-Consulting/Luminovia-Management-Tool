@@ -63,12 +63,15 @@ impl Resolver {
                 .ok()?
                 .with_no_client_auth();
             let server_name = rustls::pki_types::ServerName::try_from(host.to_owned()).ok()?;
-            let stream = tokio::net::TcpStream::connect(checked.address).await.ok()?;
-            tokio_rustls::TlsConnector::from(std::sync::Arc::new(config))
-                .connect(server_name, stream)
-                .await
-                .ok()?;
-            Some(())
+            let connector = tokio_rustls::TlsConnector::from(std::sync::Arc::new(config));
+            for address in &checked.addresses {
+                if let Ok(stream) = tokio::net::TcpStream::connect(*address).await
+                    && connector.connect(server_name.clone(), stream).await.is_ok()
+                {
+                    return Some(());
+                }
+            }
+            None
         };
         match tokio::time::timeout(Duration::from_secs(10), handshake).await {
             Ok(Some(())) => "tls_verified",
@@ -80,7 +83,7 @@ impl Resolver {
 #[derive(Clone)]
 pub struct CheckedDestination {
     url: reqwest::Url,
-    address: SocketAddr,
+    addresses: Vec<SocketAddr>,
 }
 impl ResolvedDestination for CheckedDestination {}
 
@@ -108,10 +111,10 @@ fn destination(
     url: &reqwest::Url,
     answers: impl Iterator<Item = SocketAddr>,
 ) -> Resolution<CheckedDestination> {
-    match pinned::select(answers) {
-        Ok(address) => Resolution::Resolved(CheckedDestination {
+    match pinned::select_all(answers) {
+        Ok(addresses) => Resolution::Resolved(CheckedDestination {
             url: url.clone(),
-            address,
+            addresses,
         }),
         Err(pinned::Error::Unavailable) => Resolution::DnsUnavailable,
         Err(pinned::Error::Denied) => Resolution::AddressDenied,
@@ -127,10 +130,110 @@ fn receipt(status: u16) -> SendResult {
 }
 
 const MAX_CLIENTS: usize = 64;
+const BREAKER_THRESHOLD: u32 = 5;
+const BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
+
+struct CircuitBreaker {
+    epoch: std::time::Instant,
+    threshold: u32,
+    cooldown_ms: u64,
+    failures: std::sync::atomic::AtomicU32,
+    open_until_ms: std::sync::atomic::AtomicU64,
+}
+
+impl CircuitBreaker {
+    fn new(threshold: u32, cooldown: Duration) -> Self {
+        Self {
+            epoch: std::time::Instant::now(),
+            threshold,
+            cooldown_ms: u64::try_from(cooldown.as_millis())
+                .unwrap_or(u64::MAX)
+                .max(1),
+            failures: std::sync::atomic::AtomicU32::new(0),
+            open_until_ms: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.epoch.elapsed().as_millis())
+            .unwrap_or(u64::MAX)
+            .max(1)
+    }
+
+    fn allow_at(&self, now_ms: u64) -> bool {
+        use std::sync::atomic::Ordering;
+        let open_until = self.open_until_ms.load(Ordering::Acquire);
+        if open_until == 0 {
+            return true;
+        }
+        if now_ms < open_until {
+            return false;
+        }
+        // Admit one half-open probe while holding other callers off for one cooldown window.
+        let probe_until = now_ms.saturating_add(self.cooldown_ms);
+        self.open_until_ms
+            .compare_exchange(open_until, probe_until, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    fn allow(&self) -> bool {
+        self.allow_at(self.now_ms())
+    }
+
+    fn record_success(&self) {
+        use std::sync::atomic::Ordering;
+        self.failures.store(0, Ordering::Release);
+        self.open_until_ms.store(0, Ordering::Release);
+    }
+
+    fn record_failure_at(&self, now_ms: u64) {
+        use std::sync::atomic::Ordering;
+        let count = self
+            .failures
+            .fetch_add(1, Ordering::AcqRel)
+            .saturating_add(1);
+        if count >= self.threshold {
+            let until = now_ms.saturating_add(self.cooldown_ms);
+            self.open_until_ms.store(until, Ordering::Release);
+        }
+    }
+
+    fn record_failure(&self) {
+        self.record_failure_at(self.now_ms());
+    }
+}
+
+fn permanent_rustls_error(error: &rustls::Error) -> bool {
+    matches!(
+        error,
+        rustls::Error::InvalidCertificate(_)
+            | rustls::Error::InvalidCertRevocationList(_)
+            | rustls::Error::NoCertificatesPresented
+            | rustls::Error::UnsupportedNameType
+    )
+}
+
+fn is_permanent_tls_error(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(err) = current {
+        if let Some(tls) = err.downcast_ref::<rustls::Error>() {
+            return permanent_rustls_error(tls);
+        }
+        if let Some(io_err) = err.downcast_ref::<std::io::Error>()
+            && let Some(inner) = io_err.get_ref()
+            && let Some(tls) = inner.downcast_ref::<rustls::Error>()
+        {
+            return permanent_rustls_error(tls);
+        }
+        current = err.source();
+    }
+    false
+}
 
 #[derive(Default)]
 pub struct Sender {
     clients: BTreeMap<(String, SocketAddr), reqwest::Client>,
+    breakers: BTreeMap<String, CircuitBreaker>,
 }
 
 impl Sender {
@@ -155,6 +258,15 @@ impl Sender {
         self.clients.insert(key, client.clone());
         Ok(client)
     }
+
+    fn breaker(&mut self, host: &str) -> &CircuitBreaker {
+        if !self.breakers.contains_key(host) && self.breakers.len() >= MAX_CLIENTS {
+            self.breakers.clear();
+        }
+        self.breakers
+            .entry(host.to_owned())
+            .or_insert_with(|| CircuitBreaker::new(BREAKER_THRESHOLD, BREAKER_COOLDOWN))
+    }
 }
 
 impl EventSender<CheckedDestination> for Sender {
@@ -164,18 +276,44 @@ impl EventSender<CheckedDestination> for Sender {
         destination: &CheckedDestination,
         envelope: SignedEnvelope,
     ) -> Result<SendResult, Self::Error> {
-        let host = destination.url.host_str().ok_or(())?;
-        let client = self.get_or_build(host, destination.address)?;
-        let response = client
-            .post(destination.url.clone())
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .header("X-Luminovia-Event-Id", &envelope.event_id)
-            .header("X-Luminovia-Timestamp", &envelope.timestamp)
-            .header("X-Luminovia-Signature", &envelope.signature)
-            .body(envelope.body)
-            .send()
-            .await;
-        Ok(response.map_or(SendResult::Retry, |r| receipt(r.status().as_u16())))
+        let host = destination.url.host_str().ok_or(())?.to_owned();
+        if !self.breaker(&host).allow() {
+            return Ok(SendResult::Retry);
+        }
+        let Some((last_idx, _)) = destination.addresses.iter().enumerate().next_back() else {
+            return Ok(SendResult::Retry);
+        };
+        for (idx, address) in destination.addresses.iter().enumerate() {
+            let client = self.get_or_build(&host, *address)?;
+            let response = client
+                .post(destination.url.clone())
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .header("X-Luminovia-Event-Id", &envelope.event_id)
+                .header("X-Luminovia-Timestamp", &envelope.timestamp)
+                .header("X-Luminovia-Signature", &envelope.signature)
+                .body(envelope.body.clone())
+                .send()
+                .await;
+            match response {
+                Ok(r) => {
+                    let status = r.status().as_u16();
+                    if matches!(status, 408 | 500..=599) {
+                        self.breaker(&host).record_failure();
+                    } else {
+                        self.breaker(&host).record_success();
+                    }
+                    return Ok(receipt(status));
+                }
+                Err(error) if is_permanent_tls_error(&error) => return Ok(SendResult::Failed),
+                Err(error) if error.is_connect() && idx < last_idx => continue,
+                Err(_) => {
+                    self.breaker(&host).record_failure();
+                    return Ok(SendResult::Retry);
+                }
+            }
+        }
+        self.breaker(&host).record_failure();
+        Ok(SendResult::Retry)
     }
 }
 
@@ -226,7 +364,7 @@ mod tests {
             panic!()
         };
         assert_eq!(pin.url.as_str(), URL);
-        assert_eq!(pin.address, public);
+        assert_eq!(pin.addresses, vec![public]);
     }
 
     #[test]
@@ -254,5 +392,46 @@ mod tests {
             assert!(sender.get_or_build("receiver.example.org", next).is_ok());
         }
         assert!(sender.clients.len() <= MAX_CLIENTS);
+    }
+
+    #[test]
+    fn permanent_tls_errors_are_terminal_and_transient_errors_retry() {
+        let cert_err = rustls::Error::InvalidCertificate(rustls::CertificateError::Expired);
+        assert!(is_permanent_tls_error(&cert_err));
+        let wrapped = std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            rustls::Error::NoCertificatesPresented,
+        );
+        assert!(is_permanent_tls_error(&wrapped));
+        let revoked = std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            rustls::Error::UnsupportedNameType,
+        );
+        assert!(is_permanent_tls_error(&revoked));
+        let transient = std::io::Error::new(std::io::ErrorKind::TimedOut, "timeout");
+        assert!(!is_permanent_tls_error(&transient));
+        assert!(!is_permanent_tls_error(&rustls::Error::DecryptError));
+    }
+
+    #[test]
+    fn circuit_breaker_opens_half_opens_and_resets() {
+        let breaker = CircuitBreaker::new(2, Duration::from_secs(60));
+        assert!(breaker.allow_at(1));
+        breaker.record_failure_at(10);
+        assert!(breaker.allow_at(11));
+        breaker.record_failure_at(20);
+        assert!(!breaker.allow_at(21));
+        assert!(!breaker.allow_at(60_019));
+        // Cooldown elapsed: admit exactly one half-open probe.
+        assert!(breaker.allow_at(60_020));
+        assert!(!breaker.allow_at(60_021));
+        // Failed probe stays open for another cooldown window.
+        breaker.record_failure_at(60_025);
+        assert!(!breaker.allow_at(120_024));
+        // Half-open probe succeeds and closes the breaker.
+        assert!(breaker.allow_at(120_025));
+        breaker.record_success();
+        assert!(breaker.allow_at(120_026));
+        assert!(breaker.allow_at(120_027));
     }
 }

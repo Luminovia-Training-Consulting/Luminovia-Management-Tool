@@ -144,14 +144,17 @@ impl WorkerError {
         }
     }
 }
+fn map_sqlstate(code: Option<&str>) -> WorkerError {
+    match code {
+        Some("42501") => WorkerError::Denied,
+        Some("22023" | "23514" | "23503") => WorkerError::Invalid,
+        Some("40001" | "40P01" | "23505") => WorkerError::Conflict,
+        _ => WorkerError::Unavailable,
+    }
+}
 impl From<sqlx::Error> for WorkerError {
     fn from(error: sqlx::Error) -> Self {
-        match error.as_database_error().and_then(|e| e.code()).as_deref() {
-            Some("42501") => Self::Denied,
-            Some("22023" | "23514") => Self::Invalid,
-            Some("40001" | "40P01" | "23505") => Self::Conflict,
-            _ => Self::Unavailable,
-        }
+        map_sqlstate(error.as_database_error().and_then(|e| e.code()).as_deref())
     }
 }
 type Result<T> = std::result::Result<T, WorkerError>;
@@ -363,4 +366,22 @@ pub async fn record_creation_mail(
         )
         .await
         .map_err(|_| ERROR)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sqlstate_mapping_classifies_constraints_and_conflicts() {
+        assert_eq!(map_sqlstate(Some("42501")).code(), "42501");
+        assert_eq!(map_sqlstate(Some("22023")).code(), "22023");
+        assert_eq!(map_sqlstate(Some("23514")).code(), "22023");
+        assert_eq!(map_sqlstate(Some("23503")).code(), "22023");
+        assert_eq!(map_sqlstate(Some("40001")).code(), "40001");
+        assert_eq!(map_sqlstate(Some("40P01")).code(), "40001");
+        assert_eq!(map_sqlstate(Some("23505")).code(), "40001");
+        assert_eq!(map_sqlstate(Some("XX000")).code(), "08006");
+        assert_eq!(map_sqlstate(None).code(), "08006");
+    }
 }

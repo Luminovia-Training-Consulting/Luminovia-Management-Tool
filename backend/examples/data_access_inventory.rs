@@ -1351,7 +1351,10 @@ mod tests {
                             && matches!(function, r#""concat_ws""# | r#""strpos""#))
                         || (file == "staff_accounts/dao.rs" && function == r#""strpos""#)
                         || (file == "webhook_worker/dao.rs"
-                            && function == r#""statement_timestamp""#)
+                            && matches!(
+                                function,
+                                r#""statement_timestamp""# | r#""gen_random_uuid""#
+                            ))
                         || ([
                             "identity_worker/transition_dao.rs",
                             "mail_worker/outbox/signed_dao.rs",

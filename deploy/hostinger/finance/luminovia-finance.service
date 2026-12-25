@@ -15,7 +15,7 @@ Environment=PORTAL_RATE_LIMIT_TRUST_PROXY=1
 ExecStart=/opt/luminovia-portal/finance/luminovia-api
 Restart=on-failure
 RestartSec=5
-TimeoutStopSec=12
+TimeoutStopSec=55
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -30,8 +30,10 @@ RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-MemoryMax=512M
+MemoryMax=256M
 TasksMax=128
+LimitNOFILE=65536
+OOMScoreAdjust=-300
 
 [Install]
 WantedBy=multi-user.target

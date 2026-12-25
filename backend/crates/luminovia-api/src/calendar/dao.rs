@@ -54,12 +54,24 @@ pub(super) async fn safe_login(db: &mut PgConnection) -> Result<bool> {
 }
 
 pub(super) async fn begin(pool: &PgPool, hash: &str) -> Result<Transaction<'static, Postgres>> {
+    let acquire_start = std::time::Instant::now();
     let mut tx = TxProfile::Snapshot.pool(pool).await?;
+    let acquire_wait_ms = u64::try_from(acquire_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+    if acquire_wait_ms >= 100 {
+        tracing::warn!(
+            target: "luminovia_api::calendar_db",
+            event = "db_pool_slow_acquire",
+            acquire_wait_ms,
+            "slow calendar DB pool acquire"
+        );
+    }
     let mut q = Query::select();
     for (key, value) in [
         ("timezone", "UTC"),
         ("datestyle", "ISO, YMD"),
         ("statement_timeout", "3500ms"),
+        ("lock_timeout", "2000ms"),
+        ("idle_in_transaction_session_timeout", "15000ms"),
         ("search_path", "pg_catalog"),
         ("luminovia.calendar_hash", hash),
     ] {

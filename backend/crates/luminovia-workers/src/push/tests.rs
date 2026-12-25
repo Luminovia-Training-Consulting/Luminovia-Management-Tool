@@ -1,9 +1,18 @@
 use super::{
     crypto,
     network::Outcome,
-    runtime::{Queue, deliver, prepare},
+    runtime::{Counts, Queue, deliver_with_stop, prepare},
     vapid::Vapid,
 };
+
+async fn deliver(
+    queue: &mut impl Queue,
+    leases: Vec<Lease>,
+    deadline: Instant,
+    send: impl AsyncFnMut(&Value) -> Outcome,
+) -> Counts {
+    deliver_with_stop(queue, leases, deadline, || false, send).await
+}
 use aes_gcm::{Aes128Gcm, KeyInit, Nonce, aead::Aead};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use hkdf::Hkdf;
@@ -243,4 +252,37 @@ async fn push_drain_caps_at_three_full_rounds_and_stops_on_partial_or_rpc_error(
     .await
     .unwrap();
     assert_eq!(rounds, 1);
+}
+
+#[tokio::test]
+async fn deliver_with_stop_halts_before_preparing_remaining_leases() {
+    use super::runtime::deliver_with_stop;
+    use std::cell::Cell;
+
+    let first = lease();
+    let second = Lease {
+        id: "c3333333-3333-4333-8333-333333333333".into(),
+        lease_token: "d4444444-4444-4444-8444-444444444444".into(),
+    };
+    let mut queue = Fixture {
+        row: Some(json!({"id": first.id, "lease_token": first.lease_token})),
+        ..Default::default()
+    };
+    let stopped = Cell::new(false);
+    let mut sends = 0;
+    let counts = deliver_with_stop(
+        &mut queue,
+        vec![first, second],
+        Instant::now() + Duration::from_secs(5),
+        || stopped.get(),
+        async |_| {
+            sends += 1;
+            stopped.set(true);
+            ("accepted", None, None)
+        },
+    )
+    .await;
+    assert_eq!(counts.accepted, 1);
+    assert_eq!(sends, 1);
+    assert_eq!(queue.prepared, 1);
 }

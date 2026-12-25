@@ -3,6 +3,8 @@ Description=Luminovia direct account deletion HTTP worker
 After=docker.service luminovia-worker@removal.service luminovia-finance.service
 Requires=docker.service luminovia-worker@removal.service
 ConditionPathExists=/etc/luminovia/deletions-http/ingress.approved
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=exec
@@ -35,8 +37,10 @@ RestrictAddressFamilies=AF_UNIX
 IPAddressDeny=any
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-MemoryMax=384M
+MemoryMax=48M
 TasksMax=24
+LimitNOFILE=65536
+OOMScoreAdjust=100
 LimitCORE=0
 
 [Install]

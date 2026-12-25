@@ -69,8 +69,14 @@ fn text<'a>(r: &'a PgRow, col: &str) -> Result<Option<&'a str>> {
 fn flag(r: &PgRow, col: &str) -> Result<bool> {
     Ok(r.try_get::<Option<bool>, _>(col)? == Some(true))
 }
+fn parse_optional_stamp(raw: Option<&str>) -> Option<Timestamp> {
+    raw.and_then(|value| stamp(value).ok())
+}
+fn parse_modules(raw: Option<&str>) -> Option<Value> {
+    serde_json::from_str(raw?).ok()
+}
 fn time(r: &PgRow, col: &str) -> Result<Option<Timestamp>> {
-    text(r, col)?.map(stamp).transpose()
+    Ok(parse_optional_stamp(text(r, col)?))
 }
 fn alias(r: &PgRow) -> Result<String> {
     Ok(format!(
@@ -138,8 +144,9 @@ fn allowed(r: &PgRow, now: Timestamp) -> Result<bool> {
             text(r, "event_type")?,
             Some("course.exam_published" | "course.completion_changed")
         ) {
-            let modules = serde_json::from_str::<Value>(text(r, "parts")?.ok_or(INVALID)?)
-                .map_err(|_| INVALID)?;
+            let Some(modules) = parse_modules(text(r, "parts")?) else {
+                return Ok(false);
+            };
             if !super::capabilities::full_licence(&modules) {
                 return Ok(false);
             }
@@ -161,9 +168,10 @@ async fn lease(db: &mut PgConnection, args: Destinations, now: Timestamp) -> Res
     let expiry = after(now, -30 * 86400)?;
     local_context!(&mut *db, "webhook_expiry" => &expiry).await?;
     dao::expire(db, &expiry).await?;
+    let ready = utc(now);
+    dao::reap_exhausted(db, &ready, &ready).await?;
     let earliest = after(now, -86400)?;
     let mut cursor: Option<(String, String)> = None;
-    let ready = utc(now);
     loop {
         let page = dao::page(db, &ready, &earliest, &companies, &aliases, cursor.as_ref()).await?;
         for r in &page {
@@ -173,7 +181,7 @@ async fn lease(db: &mut PgConnection, args: Destinations, now: Timestamp) -> Res
             let id = r.try_get::<&str, _>("delivery")?;
             let attempts = r.try_get::<i32, _>("attempts")?;
             if !(0..5).contains(&attempts) {
-                return Err(INVALID);
+                continue;
             }
             let token = super::request_keys::fresh()?;
             if dao::claim(
@@ -310,5 +318,23 @@ pub async fn execute(
         "prepare_company_course_webhook" => prepare(db, arguments(body).ok_or(BAD)?).await,
         "finish_company_course_webhook" => finish(db, arguments(body).ok_or(BAD)?).await,
         _ => Err(ReadError::Denied),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_timestamps_and_modules_json_do_not_error() {
+        assert!(parse_optional_stamp(None).is_none());
+        assert!(parse_optional_stamp(Some("not-a-timestamp")).is_none());
+        assert!(parse_optional_stamp(Some("2026-12-25 10:00:00+00")).is_some());
+        assert!(parse_modules(None).is_none());
+        assert!(parse_modules(Some("{bad json")).is_none());
+        assert_eq!(
+            parse_modules(Some(r#"{"exams":true}"#)),
+            Some(json!({"exams":true}))
+        );
     }
 }

@@ -19,14 +19,39 @@ fn id(s: &str) -> Result<String> {
 // Only the outbox notice selects the recipient. Resolve that exact notice
 // under the recipient's AAL1 claims, with no administrator session ID.
 async fn current(db: &mut PgConnection, user: &str, notice: &str) -> Result<bool> {
+    use sqlx::Connection as _;
     let (claims, subject) = crate::invoice_repository::context_dao::claims(db).await?;
     let next = json!({"sub":user,"role":"authenticated","aal":"aal1"}).to_string();
-    local_context!(&mut *db,"request.jwt.claims"=>@fixed: next, "request.jwt.claim.sub"=>@fixed: user).await?;
-    let allowed = inbox::delivery_target(db, notice).await;
-    local_context!(db,"request.jwt.claims"=>@fixed: claims, "request.jwt.claim.sub"=>@fixed: subject.unwrap_or_default()).await?;
+    let mut savepoint = db.begin().await?;
+    let allowed = async {
+        local_context!(
+            &mut *savepoint,
+            "request.jwt.claims" => @fixed: next,
+            "request.jwt.claim.sub" => @fixed: user
+        )
+        .await?;
+        inbox::delivery_target(&mut savepoint, notice).await
+    }
+    .await;
     match allowed {
-        Err(ReadError::Denied) => Ok(false),
-        other => other,
+        Ok(value) => {
+            savepoint.commit().await?;
+            local_context!(
+                db,
+                "request.jwt.claims" => @fixed: claims,
+                "request.jwt.claim.sub" => @fixed: subject.unwrap_or_default()
+            )
+            .await?;
+            Ok(value)
+        }
+        Err(ReadError::Denied) => {
+            savepoint.rollback().await?;
+            Ok(false)
+        }
+        Err(err) => {
+            let _ = savepoint.rollback().await;
+            Err(err)
+        }
     }
 }
 

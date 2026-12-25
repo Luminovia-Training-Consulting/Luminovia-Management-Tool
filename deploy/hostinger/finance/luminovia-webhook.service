@@ -3,6 +3,8 @@ Description=Luminovia native webhook delivery relay
 After=luminovia-worker@webhook.service
 Requisite=luminovia-worker@webhook.service
 ConditionPathExists=/etc/luminovia/webhook/delivery.approved
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=exec
@@ -30,8 +32,9 @@ RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-MemoryMax=256M
+MemoryMax=64M
 TasksMax=16
+OOMScoreAdjust=300
 LimitCORE=0
 
 [Install]

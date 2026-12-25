@@ -12,6 +12,7 @@ pub(super) async fn dispatch(
     gateway: std::sync::Arc<Gateway>,
     next: axum::middleware::Next,
     headers: &mut HeaderMap,
+    request_id: u64,
 ) -> Result<Response, Failure> {
     match request.method().as_str() {
         "OPTIONS" => {
@@ -28,6 +29,7 @@ pub(super) async fn dispatch(
             headers.insert(header::ALLOW, HeaderValue::from_static("GET, OPTIONS"));
             return Ok(
                 ApiError::from_slug(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed")
+                    .with_request_id(request_id)
                     .into_response(),
             );
         }
@@ -37,7 +39,7 @@ pub(super) async fn dispatch(
         .ok_or((StatusCode::UNAUTHORIZED, "authentication_required"))?;
 
     // Validate the session through the same authenticated router as GET /me.
-    let session = super::forward(next, "account_me", bearer, "{}", true).await?;
+    let session = super::forward(next, "account_me", bearer, "{}", true, request_id, false).await?;
     match session.status() {
         StatusCode::OK => (),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
@@ -52,7 +54,9 @@ pub(super) async fn dispatch(
         .await
         .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?
     {
-        return Ok(ApiError::from_slug(StatusCode::NOT_FOUND, "not_found").into_response());
+        return Ok(ApiError::from_slug(StatusCode::NOT_FOUND, "not_found")
+            .with_request_id(request_id)
+            .into_response());
     }
     Ok((
         [(header::CONTENT_TYPE, "application/json; charset=utf-8")],

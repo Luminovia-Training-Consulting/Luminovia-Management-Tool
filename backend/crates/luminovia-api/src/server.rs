@@ -32,18 +32,18 @@ use governor::{
 use http_body_util::LengthLimitError;
 use luminovia_domain::problem::{ApiError, PROBLEM_JSON};
 use tokio::{net::TcpListener, time::timeout};
-use tower_http::{
-    request_id::{
-        MakeRequestId, PropagateRequestIdLayer, RequestId as TowerRequestId, SetRequestIdLayer,
-    },
-    timeout::TimeoutLayer,
+use tower_http::request_id::{
+    MakeRequestId, PropagateRequestIdLayer, RequestId as TowerRequestId, SetRequestIdLayer,
 };
 
-const BODY_LIMIT: usize = 16 * 1024;
+pub(crate) const BODY_LIMIT: usize = 16 * 1024;
+pub(crate) const PORTAL_API_BODY_LIMIT: usize = 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const IMPORT_TIMEOUT: Duration = Duration::from_secs(40);
+pub(crate) const PORTAL_API_TIMEOUT: Duration = Duration::from_secs(45);
 const OUTER_TIMEOUT: Duration = Duration::from_secs(42);
-const DRAIN_TIMEOUT: Duration = Duration::from_secs(8);
+const PORTAL_API_OUTER_TIMEOUT: Duration = Duration::from_secs(47);
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(48);
 
 // IDs correlate responses within this process. They can repeat across restarts
 // and carry no authority. Relaxed ordering is enough for the counter.
@@ -51,6 +51,11 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy)]
 pub(crate) struct RequestId(pub(crate) u64);
+
+/// Internal marker attached only by `finance::portal::forward` so forwarded
+/// portal-api requests keep their 1 MiB body limit and 45 s deadline.
+#[derive(Clone, Copy)]
+pub(crate) struct PortalApiRequest;
 
 #[derive(Clone, Copy, Default)]
 struct SequentialRequestId;
@@ -95,13 +100,22 @@ async fn not_found(Extension(id): Extension<RequestId>) -> Response {
     api_error(StatusCode::NOT_FOUND, "not_found", id)
 }
 
-/// Publish the allowed methods for liveness on a method mismatch.
-async fn method_not_allowed(Extension(id): Extension<RequestId>) -> Response {
+/// Publish the allowed methods for matched routes on a method mismatch.
+async fn method_not_allowed(Extension(id): Extension<RequestId>, uri: axum::http::Uri) -> Response {
+    let allow = if uri.path() == "/functions/v1/accounts/v1/sessions/current" {
+        "DELETE, OPTIONS"
+    } else {
+        "GET, HEAD"
+    };
     let mut response = api_error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", id);
     response
         .headers_mut()
-        .insert(header::ALLOW, HeaderValue::from_static("GET, HEAD"));
+        .insert(header::ALLOW, HeaderValue::from_static(allow));
     response
+}
+
+fn is_portal_api_request(path: &str, extensions: &Extensions) -> bool {
+    extensions.get::<PortalApiRequest>().is_some() || path.starts_with("/functions/v1/portal-api/")
 }
 
 /// Keep the retired recovery alias inert while directing callers to native email Auth.
@@ -121,12 +135,30 @@ async fn live() -> &'static str {
 /// Preserve request parts, including the server-owned ID, for downstream routing.
 async fn bounded_request(request: Request, next: Next, id: RequestId) -> Response {
     let (parts, body) = request.into_parts();
-    // The retired recovery route ignores all input. Dispatch it before reading
-    // or applying the ordinary body cap, discarding any request body.
-    if parts.uri.path() == "/functions/v1/human-recovery" {
+    let path = parts.uri.path();
+    // Retired recovery and calendar-feed ignore all request bodies. Dispatch
+    // them before reading so method/error status codes stay intact.
+    if path == "/functions/v1/human-recovery" || path == "/functions/v1/calendar-feed" {
         return next.run(Request::from_parts(parts, Body::empty())).await;
     }
-    let limit = request_body_limit(parts.uri.path(), &parts.method);
+    // mail-admin checks Origin, OPTIONS, Method (405 + Allow), Bearer (401),
+    // Content-Type, and its 2048-byte cap (400) before buffering any POST body.
+    if path == "/functions/v1/mail-admin" {
+        return next.run(Request::from_parts(parts, body)).await;
+    }
+    let portal_forwarded = parts.extensions.get::<PortalApiRequest>().is_some();
+    if path.starts_with("/functions/v1/portal-api/")
+        && !portal_forwarded
+        && !crate::finance::has_valid_bearer(&parts.headers)
+    {
+        return next.run(Request::from_parts(parts, Body::empty())).await;
+    }
+    let limit = effective_body_limit(path, &parts.method, portal_forwarded);
+    // Defer buffering large RPC payloads (up to 10 MiB) to `finance::summary`
+    // so method, bearer, and remote session authentication run before allocation.
+    if path.starts_with("/rest/v1/rpc/") && limit > BODY_LIMIT {
+        return next.run(Request::from_parts(parts, body)).await;
+    }
     if body.size_hint().lower() > limit as u64 {
         return api_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", id);
     }
@@ -147,7 +179,31 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
     }
 }
 
+pub(crate) fn effective_body_limit(
+    path: &str,
+    method: &axum::http::Method,
+    portal_api: bool,
+) -> usize {
+    let limit = request_body_limit(path, method);
+    if portal_api {
+        limit.max(PORTAL_API_BODY_LIMIT)
+    } else {
+        limit
+    }
+}
+
 fn request_body_limit(path: &str, method: &axum::http::Method) -> usize {
+    if path.starts_with("/functions/v1/portal-api/")
+        && matches!(
+            *method,
+            axum::http::Method::POST
+                | axum::http::Method::PUT
+                | axum::http::Method::PATCH
+                | axum::http::Method::DELETE
+        )
+    {
+        return PORTAL_API_BODY_LIMIT;
+    }
     let limit = BODY_LIMIT;
     if method == axum::http::Method::POST {
         match path {
@@ -287,7 +343,19 @@ fn import_and_catalogue_body_caps_are_768kib() {
     );
 }
 
+fn effective_request_budget(path: &str, method: &axum::http::Method, portal_api: bool) -> Duration {
+    let budget = request_budget(path, method);
+    if portal_api {
+        budget.max(PORTAL_API_TIMEOUT)
+    } else {
+        budget
+    }
+}
+
 fn request_budget(path: &str, method: &axum::http::Method) -> Duration {
+    if path.starts_with("/functions/v1/portal-api/") {
+        return PORTAL_API_TIMEOUT;
+    }
     if path == "/functions/v1/calendar-feed" {
         return Duration::from_secs(11);
     }
@@ -737,11 +805,14 @@ impl Metrics {
         let _ = self.pool_repository.set(repository);
     }
 
-    fn pool_metrics_snapshot(&self) -> Option<(u32, u32, u64)> {
+    fn pool_metrics_snapshot(&self) -> Option<(u32, u32, Option<u64>)> {
         self.pool_repository.get().map(|repository| {
             let stats = repository.pool_stats().reader;
             let idle = u32::try_from(stats.num_idle).unwrap_or(u32::MAX);
-            (stats.size, idle, 0)
+            // `luminovia_db::invoice_repository::PoolStats` currently exposes only
+            // `{ size, num_idle, max_connections }`; omit `acquire_wait_ms` rather
+            // than reporting a hardcoded zero.
+            (stats.size, idle, None)
         })
     }
 
@@ -776,7 +847,7 @@ impl Metrics {
         counter.fetch_add(1, Ordering::Relaxed);
     }
 
-    fn render_prometheus(&self, pool: Option<(u32, u32, u64)>) -> String {
+    fn render_prometheus(&self, pool: Option<(u32, u32, Option<u64>)>) -> String {
         let mut out = String::with_capacity(1536);
         let _ = writeln!(
             out,
@@ -883,12 +954,14 @@ impl Metrics {
             );
             let _ = writeln!(out, "# TYPE luminovia_db_pool_idle gauge");
             let _ = writeln!(out, "luminovia_db_pool_idle {idle}");
-            let _ = writeln!(
-                out,
-                "# HELP luminovia_db_pool_acquire_wait_ms Observed DB pool acquire wait time in milliseconds."
-            );
-            let _ = writeln!(out, "# TYPE luminovia_db_pool_acquire_wait_ms gauge");
-            let _ = writeln!(out, "luminovia_db_pool_acquire_wait_ms {wait_ms}");
+            if let Some(wait_ms) = wait_ms {
+                let _ = writeln!(
+                    out,
+                    "# HELP luminovia_db_pool_acquire_wait_ms Observed DB pool acquire wait time in milliseconds."
+                );
+                let _ = writeln!(out, "# TYPE luminovia_db_pool_acquire_wait_ms gauge");
+                let _ = writeln!(out, "luminovia_db_pool_acquire_wait_ms {wait_ms}");
+            }
         }
         out
     }
@@ -958,10 +1031,14 @@ async fn transport(mut request: Request, next: Next) -> Response {
         .extensions()
         .get::<axum::extract::MatchedPath>()
         .cloned();
+    if let Some(ref matched) = route {
+        api_log::record_matched_path(matched);
+    }
     let id = request_id_from_extensions(request.extensions());
     request.extensions_mut().insert(id);
 
-    let budget = request_budget(request.uri().path(), request.method());
+    let portal_api = is_portal_api_request(request.uri().path(), request.extensions());
+    let budget = effective_request_budget(request.uri().path(), request.method(), portal_api);
     let mut response = match timeout(budget, bounded_request(request, next, id)).await {
         Ok(response) => response,
         Err(_) => api_error(StatusCode::REQUEST_TIMEOUT, "request_timeout", id),
@@ -974,6 +1051,39 @@ async fn transport(mut request: Request, next: Next) -> Response {
         .entry(header::CACHE_CONTROL)
         .or_insert(HeaderValue::from_static("no-store"));
     if let Some(route) = route {
+        response.extensions_mut().insert(route);
+    }
+    response
+}
+
+/// Apply an outer safety deadline above `transport` while preserving the
+/// 45 s budget for `portal-api` requests and emitting Problem Details with
+/// `request_id` on timeout.
+async fn outer_deadline(request: Request, next: Next) -> Response {
+    let route = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .cloned();
+    let id = request_id_from_extensions(request.extensions());
+    let budget = if is_portal_api_request(request.uri().path(), request.extensions()) {
+        PORTAL_API_OUTER_TIMEOUT
+    } else {
+        OUTER_TIMEOUT
+    };
+    let mut response = match timeout(budget, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => api_error(StatusCode::REQUEST_TIMEOUT, "request_timeout", id),
+    };
+    response
+        .headers_mut()
+        .entry("x-request-id")
+        .or_insert_with(|| HeaderValue::from(id.0));
+    if let Some(route) = route
+        && response
+            .extensions()
+            .get::<axum::extract::MatchedPath>()
+            .is_none()
+    {
         response.extensions_mut().insert(route);
     }
     response
@@ -994,10 +1104,7 @@ fn core_router(application: Router, metrics: Arc<Metrics>) -> Router {
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn(transport))
         .layer(middleware::from_fn(vary_accept_encoding_guard))
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            OUTER_TIMEOUT,
-        ))
+        .layer(middleware::from_fn(outer_deadline))
 }
 
 /// Wrap the router (and optional portal ingress) with rate limiting,
@@ -1182,6 +1289,7 @@ async fn run_auth_revocation_listener(
         .max_connections(1)
         .connect_lazy_with(options);
     let mut backoff = AUTH_REVOKE_BACKOFF_MIN;
+    let mut needs_resync = false;
     loop {
         if *shutdown.borrow() {
             return;
@@ -1194,6 +1302,7 @@ async fn run_auth_revocation_listener(
         let mut listener = match listener {
             Ok(listener) => listener,
             Err(_) => {
+                needs_resync = true;
                 tracing::warn!(
                     target: "luminovia_api::auth_revoke",
                     "auth revocation listener unavailable; retrying"
@@ -1216,6 +1325,7 @@ async fn run_auth_revocation_listener(
             } => result,
         };
         if listen_result.is_err() {
+            needs_resync = true;
             tracing::warn!(
                 target: "luminovia_api::auth_revoke",
                 "auth revocation listener subscribe failed; retrying"
@@ -1227,6 +1337,17 @@ async fn run_auth_revocation_listener(
             }
             backoff = (backoff.saturating_mul(2)).min(AUTH_REVOKE_BACKOFF_MAX);
             continue;
+        }
+        if std::mem::take(&mut needs_resync) {
+            read_cache.invalidate_public();
+            read_cache.invalidate_all();
+            tracing::info!(
+                target: "luminovia_api::auth_revoke",
+                "auth revocation listener reconnected; invalidated read cache"
+            );
+            // Persistent ban/deletion resync via `luminovia_auth::account_auth::seed_revoked_users`
+            // should be invoked here and at startup once `luminovia-db` exposes a restricted
+            // reader query returning active banned and deleted user IDs.
         }
         backoff = AUTH_REVOKE_BACKOFF_MIN;
         loop {
@@ -1243,6 +1364,7 @@ async fn run_auth_revocation_listener(
                     handle_auth_revoke_payload(notification.payload(), &read_cache).await;
                 }
                 Err(_) => {
+                    needs_resync = true;
                     tracing::warn!(
                         target: "luminovia_api::auth_revoke",
                         "auth revocation listener disconnected; reconnecting"
@@ -2045,10 +2167,14 @@ mod tests {
         assert!(body.contains("luminovia_http_slow_requests_total"));
         assert!(body.contains("luminovia_http_rate_limit_rejections_total{bucket=\"login\"}"));
 
-        let with_pool = metrics.render_prometheus(Some((16, 12, 4)));
+        let with_pool = metrics.render_prometheus(Some((16, 12, Some(4))));
         assert!(with_pool.contains("luminovia_db_pool_size 16"));
         assert!(with_pool.contains("luminovia_db_pool_idle 12"));
         assert!(with_pool.contains("luminovia_db_pool_acquire_wait_ms 4"));
+        let without_wait = metrics.render_prometheus(Some((16, 12, None)));
+        assert!(without_wait.contains("luminovia_db_pool_size 16"));
+        assert!(without_wait.contains("luminovia_db_pool_idle 12"));
+        assert!(!without_wait.contains("luminovia_db_pool_acquire_wait_ms"));
 
         stop.send(()).unwrap();
         server.await.unwrap().unwrap();
@@ -2128,5 +2254,162 @@ mod tests {
 
         let _ = stop.send(());
         let _ = mock.await;
+    }
+
+    #[tokio::test]
+    async fn portal_api_limits_timeouts_and_bounded_request_ordering() {
+        use axum::routing::{delete, post};
+        use tower::ServiceExt as _;
+
+        // Portal-api body limit (1 MiB), request timeout (45 s), and graceful drain.
+        assert_eq!(PORTAL_API_BODY_LIMIT, 1024 * 1024);
+        assert_eq!(PORTAL_API_TIMEOUT, Duration::from_secs(45));
+        assert!(DRAIN_TIMEOUT >= Duration::from_secs(45));
+        assert!(DRAIN_TIMEOUT > OUTER_TIMEOUT);
+        assert!(DRAIN_TIMEOUT > PORTAL_API_OUTER_TIMEOUT);
+        assert_eq!(
+            effective_body_limit(
+                "/functions/v1/portal-api/v1/example",
+                &axum::http::Method::POST,
+                false
+            ),
+            PORTAL_API_BODY_LIMIT
+        );
+        assert_eq!(
+            effective_body_limit("/rest/v1/rpc/ordinary_op", &axum::http::Method::POST, true),
+            PORTAL_API_BODY_LIMIT
+        );
+        assert_eq!(
+            effective_body_limit(
+                "/rest/v1/rpc/import_chat_archive",
+                &axum::http::Method::POST,
+                true
+            ),
+            10240 * 1024
+        );
+        assert_eq!(
+            effective_request_budget(
+                "/functions/v1/portal-api/v1/example",
+                &axum::http::Method::POST,
+                false
+            ),
+            Duration::from_secs(45)
+        );
+        assert_eq!(
+            effective_request_budget("/rest/v1/rpc/ordinary_op", &axum::http::Method::POST, true),
+            Duration::from_secs(45)
+        );
+        assert_eq!(
+            effective_request_budget("/rest/v1/rpc/ordinary_op", &axum::http::Method::POST, false),
+            REQUEST_TIMEOUT
+        );
+
+        // Route-specific Allow header on 405 Method Not Allowed fallback,
+        // calendar-feed 405 with oversized body, mail-admin passthrough,
+        // and unauthenticated portal-api / large RPC zero-buffer guard.
+        let app = router(
+            Router::new()
+                .route(
+                    "/functions/v1/accounts/v1/sessions/current",
+                    delete(|| async { StatusCode::NO_CONTENT }),
+                )
+                .route(
+                    "/functions/v1/calendar-feed",
+                    any(|| async {
+                        (
+                            StatusCode::METHOD_NOT_ALLOWED,
+                            [(header::ALLOW, "GET")],
+                            "method_not_allowed",
+                        )
+                    }),
+                )
+                .route(
+                    "/functions/v1/mail-admin",
+                    any(|| async { (StatusCode::UNAUTHORIZED, "unauthorized") }),
+                )
+                .route(
+                    "/functions/v1/portal-api/v1/example",
+                    post(|body: axum::body::Bytes| async move {
+                        if body.is_empty() {
+                            StatusCode::UNAUTHORIZED
+                        } else {
+                            StatusCode::OK
+                        }
+                    }),
+                )
+                .route(
+                    "/rest/v1/rpc/import_chat_archive",
+                    post(|body: axum::body::Bytes| async move {
+                        if body.is_empty() {
+                            StatusCode::UNAUTHORIZED
+                        } else {
+                            StatusCode::OK
+                        }
+                    }),
+                ),
+        );
+
+        let wrong_session_method = app
+            .clone()
+            .oneshot(
+                Request::get("/functions/v1/accounts/v1/sessions/current")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            wrong_session_method.status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+        assert_eq!(
+            wrong_session_method.headers()[header::ALLOW],
+            "DELETE, OPTIONS"
+        );
+
+        let oversized_calendar = app
+            .clone()
+            .oneshot(
+                Request::post("/functions/v1/calendar-feed")
+                    .body(Body::from(vec![b'x'; BODY_LIMIT + 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(oversized_calendar.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(oversized_calendar.headers()[header::ALLOW], "GET");
+
+        let oversized_mail = app
+            .clone()
+            .oneshot(
+                Request::post("/functions/v1/mail-admin")
+                    .body(Body::from(vec![b'x'; BODY_LIMIT + 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(oversized_mail.status(), StatusCode::UNAUTHORIZED);
+
+        let unauth_portal = app
+            .clone()
+            .oneshot(
+                Request::post("/functions/v1/portal-api/v1/example")
+                    .body(Body::from(vec![b'x'; PORTAL_API_BODY_LIMIT + 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth_portal.status(), StatusCode::UNAUTHORIZED);
+
+        // Large RPC routes defer buffering past bounded_request.
+        let unauth_import = app
+            .oneshot(
+                Request::post("/rest/v1/rpc/import_chat_archive")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth_import.status(), StatusCode::UNAUTHORIZED);
     }
 }

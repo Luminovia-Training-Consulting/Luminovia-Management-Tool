@@ -53,7 +53,8 @@ cat > /etc/systemd/system/apt-daily-upgrade.service.d/luminovia-coordination.con
 [Service]
 # Full backups are handled by VPS/platform backups; coordinate via the shared maintenance lock.
 ExecStart=
-ExecStart=/usr/bin/flock --wait 1800 /run/lock/luminovia-maintenance.lock /usr/local/sbin/luminovia-apt-upgrade
+ExecStart=/usr/bin/flock --wait 300 /run/lock/luminovia-maintenance.lock /usr/local/sbin/luminovia-apt-upgrade
+RuntimeMaxSec=20min
 Nice=10
 IOSchedulingClass=idle
 CPUWeight=25
@@ -70,9 +71,9 @@ if ! systemctl --no-block reboot; then
   rm -f /run/luminovia-reboot-pending
   exit 1
 fi
-# Keep the global lock until shutdown stops this unit. The /run marker also
-# fences newly queued maintenance and disappears on the next boot.
-while :; do sleep 10; done
+# Keep the global lock while shutdown stops this unit, capped at 5 minutes so a
+# stalled reboot cannot wedge the maintenance lock indefinitely.
+for _ in $(seq 1 30); do sleep 10; done
 EOF
 chmod 0755 /usr/local/sbin/luminovia-required-reboot
 cat > /etc/systemd/system/luminovia-required-reboot.service <<'EOF'
@@ -87,10 +88,10 @@ Type=simple
 User=root
 UMask=0077
 # Full backups are handled by VPS/platform backups; no host complete-backup ExecStartPre.
-ExecStart=/usr/bin/flock --wait 1800 /run/lock/luminovia-maintenance.lock /usr/local/sbin/luminovia-required-reboot
-TimeoutStartSec=45min
+ExecStart=/usr/bin/flock --wait 300 /run/lock/luminovia-maintenance.lock /usr/local/sbin/luminovia-required-reboot
+TimeoutStartSec=5min
 TimeoutStopSec=20s
-RuntimeMaxSec=45min
+RuntimeMaxSec=5min
 NoNewPrivileges=true
 EOF
 cat > /etc/systemd/system/luminovia-required-reboot.timer <<'EOF'
@@ -116,10 +117,19 @@ AccuracySec=1min
 Persistent=true
 EOF
 
+install -d -m 0755 /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/99-luminovia-retention.conf <<'EOF'
+[Journal]
+SystemMaxUse=256M
+MaxRetentionSec=14day
+EOF
+chmod 0644 /etc/systemd/journald.conf.d/99-luminovia-retention.conf
+
 apt-config dump > "$private_root/effective-apt-policy.log"
 apt-get update -o APT::Update::Error-Mode=any > "$private_root/daily-index-validation.log" 2>&1
 unattended-upgrade --dry-run > "$private_root/daily-upgrade-dry-run.log" 2>&1
 systemctl daemon-reload
+systemctl restart systemd-journald
 # Installing a new persistent reboot timer must not reboot immediately during
 # setup. Start its history now; the first activation is the next 03:30 window.
 install -d -m 0755 /var/lib/systemd/timers

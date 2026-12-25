@@ -182,6 +182,39 @@ mod command {
         (StatusCode::BAD_REQUEST, "invalid_request")
     }
 
+    pub(super) fn allowed_methods(path: &str) -> Option<&'static str> {
+        match path {
+            "/functions/v1/accounts/v1/me" => Some("GET, PATCH, OPTIONS"),
+            "/functions/v1/accounts/v1/roles" | "/functions/v1/accounts/v1/users" => {
+                Some("GET, OPTIONS")
+            }
+            _ => {
+                if let Some((user, organisation)) = path
+                    .strip_prefix("/functions/v1/accounts/v1/users/")
+                    .and_then(|tail| tail.split_once("/organisations/"))
+                {
+                    return (is_uuid_any_case(user)
+                        && is_uuid_any_case(organisation)
+                        && !organisation.contains('/'))
+                    .then_some("PUT, DELETE, OPTIONS");
+                }
+                if let Some((user, kind)) = path
+                    .strip_prefix("/functions/v1/accounts/v1/users/")
+                    .and_then(|tail| tail.split_once('/'))
+                    && is_uuid_any_case(user)
+                    && !user.contains('/')
+                {
+                    return match kind {
+                        "roles" => Some("PUT, OPTIONS"),
+                        "status" => Some("PATCH, OPTIONS"),
+                        _ => None,
+                    };
+                }
+                None
+            }
+        }
+    }
+
     fn method_not_allowed() -> Failure {
         (StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed")
     }
@@ -360,12 +393,70 @@ pub(super) async fn dispatch(
         if method == Method::DELETE {
             return Ok(next.run(request).await);
         }
+        headers.insert(header::ALLOW, HeaderValue::from_static("DELETE, OPTIONS"));
         return Err((StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"));
     }
     let payload = input::payload(request).await?;
-    let (operation, args) = command::project(uri.path(), method.as_str(), uri.query(), payload)?;
+    let (operation, args) =
+        match command::project(uri.path(), method.as_str(), uri.query(), payload) {
+            Ok(projected) => projected,
+            Err(err @ (StatusCode::METHOD_NOT_ALLOWED, _)) => {
+                if let Some(allow) = command::allowed_methods(uri.path()) {
+                    headers.insert(header::ALLOW, HeaderValue::from_static(allow));
+                }
+                return Err(err);
+            }
+            Err(err) => return Err(err),
+        };
     let body =
         serde_json::to_vec(&args).map_err(|_| (StatusCode::BAD_REQUEST, "invalid_request"))?;
-    let result = forward(next, operation, auth, body, method == Method::GET).await?;
+    let result = forward(
+        next,
+        operation,
+        auth,
+        body,
+        method == Method::GET,
+        request_id,
+        false,
+    )
+    .await?;
     Ok(response::translate(operation, result, request_id).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::command::allowed_methods;
+
+    #[test]
+    fn accounts_allowed_methods_match_routes() {
+        let uid = "11111111-1111-4111-8111-111111111111";
+        let org = "22222222-2222-4222-8222-222222222222";
+        assert_eq!(
+            allowed_methods("/functions/v1/accounts/v1/me"),
+            Some("GET, PATCH, OPTIONS")
+        );
+        assert_eq!(
+            allowed_methods("/functions/v1/accounts/v1/roles"),
+            Some("GET, OPTIONS")
+        );
+        assert_eq!(
+            allowed_methods("/functions/v1/accounts/v1/users"),
+            Some("GET, OPTIONS")
+        );
+        assert_eq!(
+            allowed_methods(&format!(
+                "/functions/v1/accounts/v1/users/{uid}/organisations/{org}"
+            )),
+            Some("PUT, DELETE, OPTIONS")
+        );
+        assert_eq!(
+            allowed_methods(&format!("/functions/v1/accounts/v1/users/{uid}/roles")),
+            Some("PUT, OPTIONS")
+        );
+        assert_eq!(
+            allowed_methods(&format!("/functions/v1/accounts/v1/users/{uid}/status")),
+            Some("PATCH, OPTIONS")
+        );
+        assert_eq!(allowed_methods("/functions/v1/accounts/v1/unknown"), None);
+    }
 }

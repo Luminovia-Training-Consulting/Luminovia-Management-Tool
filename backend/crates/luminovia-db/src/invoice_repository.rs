@@ -770,8 +770,8 @@ impl From<sqlx::Error> for ReadError {
     fn from(error: sqlx::Error) -> Self {
         match error.as_database_error().and_then(|e| e.code()).as_deref() {
             Some("42501") => Self::Denied,
-            Some("40001" | "40P01" | "23505" | "23P01") => Self::Conflict,
-            Some("22023" | "23514") => Self::BadRequest,
+            Some("40001" | "40P01" | "23505" | "23503" | "23P01" | "PT409") => Self::Conflict,
+            Some("22023" | "22P02" | "23502" | "23514") => Self::BadRequest,
             _ => Self::Unavailable,
         }
     }
@@ -790,6 +790,296 @@ fn serializable_retry_policy_retries_only_conflicts_for_up_to_three_attempts() {
     assert!(!should_retry_conflict(ReadError::Conflict, 2));
     assert!(!should_retry_conflict(ReadError::BadRequest, 0));
     assert!(!should_retry_conflict(ReadError::ExistingCourse, 0));
+}
+
+#[cfg(test)]
+#[test]
+fn sqlstate_mapping_covers_integrity_and_conflict_codes() {
+    use sqlx::error::{DatabaseError, ErrorKind};
+    use std::borrow::Cow;
+    use std::fmt;
+
+    #[derive(Debug)]
+    struct StubDbError(&'static str);
+
+    impl fmt::Display for StubDbError {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for StubDbError {}
+
+    impl DatabaseError for StubDbError {
+        fn message(&self) -> &str {
+            self.0
+        }
+        fn code(&self) -> Option<Cow<'_, str>> {
+            Some(Cow::Borrowed(self.0))
+        }
+        fn kind(&self) -> ErrorKind {
+            ErrorKind::Other
+        }
+        fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+            self
+        }
+    }
+
+    let map = |code| ReadError::from(sqlx::Error::Database(Box::new(StubDbError(code))));
+    assert_eq!(map("42501"), ReadError::Denied);
+    for code in ["40001", "40P01", "23505", "23503", "23P01", "PT409"] {
+        assert_eq!(map(code), ReadError::Conflict, "code {code}");
+    }
+    for code in ["22023", "22P02", "23502", "23514"] {
+        assert_eq!(map(code), ReadError::BadRequest, "code {code}");
+    }
+    assert_eq!(map("99999"), ReadError::Unavailable);
+}
+
+/// Write routes that wait on a tenant, course, taxonomy, or `pg_advisory_xact_lock`
+/// gate must run under `READ COMMITTED` (`Isolation::Fresh`) so retries observe rows
+/// committed by the previous lock holder instead of failing on a stale `SERIALIZABLE`
+/// snapshot. Routes with explicit `SERIALIZABLE` snapshot/predicate contracts
+/// (`academy_ensure_course_chat`, `set_calendar_invitation`, and retry-loop batch
+/// commands) remain on `Isolation::Write`.
+fn requires_fresh_isolation(path: &str) -> bool {
+    matches!(
+        path,
+        "/rpc/academy_assign_course_instructor"
+            | "/rpc/academy_course_material_action"
+            | "/rpc/academy_create_course_draft"
+            | "/rpc/academy_create_organisation"
+            | "/rpc/academy_learning_action"
+            | "/rpc/academy_release_course_instructor"
+            | "/rpc/academy_reserve_invitation_delivery_retry"
+            | "/rpc/academy_set_course_capacity"
+            | "/rpc/acknowledge_course_instructions"
+            | "/rpc/add_company_class_note"
+            | "/rpc/add_forum_post"
+            | "/rpc/add_resource_comment"
+            | "/rpc/apply_customer_invoice_credit_note"
+            | "/rpc/apply_job_direct_edit"
+            | "/rpc/apply_json_calendar_commands"
+            | "/rpc/apply_work_template"
+            | "/rpc/assign_company_participant_courses"
+            | "/rpc/assignment_change_action"
+            | "/rpc/cancel_own_course_enrolment"
+            | "/rpc/claim_job"
+            | "/rpc/claim_replacement"
+            | "/rpc/clear_administration_activity"
+            | "/rpc/clear_personal_chat"
+            | "/rpc/complete_readiness_task"
+            | "/rpc/confirm_course_closeout"
+            | "/rpc/confirm_course_sessions"
+            | "/rpc/confirm_course_without_exam"
+            | "/rpc/confirm_customer_delivery"
+            | "/rpc/confirm_training_block_assignment"
+            | "/rpc/copy_training_course"
+            | "/rpc/course_competency_action"
+            | "/rpc/course_creator_draft_action"
+            | "/rpc/course_h5p_collection_import"
+            | "/rpc/course_h5p_question_import"
+            | "/rpc/course_workspace_action"
+            | "/rpc/create_account_organisation"
+            | "/rpc/create_accounting_export"
+            | "/rpc/create_chat_group"
+            | "/rpc/create_client_request"
+            | "/rpc/create_client_request_with_brief"
+            | "/rpc/create_dm"
+            | "/rpc/create_forum_thread"
+            | "/rpc/create_my_personal_event_series"
+            | "/rpc/create_support_ticket"
+            | "/rpc/decide_company_assignment_change"
+            | "/rpc/delete_chat_archive"
+            | "/rpc/edit_forum_post"
+            | "/rpc/edit_message"
+            | "/rpc/edit_message_with_mentions"
+            | "/rpc/enrol_learning_program"
+            | "/rpc/ensure_general_chat"
+            | "/rpc/escalate_training_issue"
+            | "/rpc/import_chat_archive"
+            | "/rpc/import_chat_message_drafts"
+            | "/rpc/import_course_session_attendance"
+            | "/rpc/import_my_calendar"
+            | "/rpc/import_training_blocks"
+            | "/rpc/issue_account_api_token"
+            | "/rpc/job_publication_action"
+            | "/rpc/learning_portfolio_command"
+            | "/rpc/lecturer_expense_action"
+            | "/rpc/manage_announcement"
+            | "/rpc/manage_chat_member"
+            | "/rpc/manage_client_organisation"
+            | "/rpc/manage_course_enrolment"
+            | "/rpc/manage_enquiry"
+            | "/rpc/manage_job_offer"
+            | "/rpc/manual_assign_job"
+            | "/rpc/manual_assign_job_with_exception"
+            | "/rpc/mark_course_day_prepared"
+            | "/rpc/mark_course_exam_prepared"
+            | "/rpc/move_chat_pin"
+            | "/rpc/plan_course_series"
+            | "/rpc/propose_job_substitution"
+            | "/rpc/record_customer_invoice_payment"
+            | "/rpc/record_customer_invoice_refund"
+            | "/rpc/record_invoice_payment"
+            | "/rpc/register_customer_credit_note"
+            | "/rpc/register_customer_invoice"
+            | "/rpc/register_push_device"
+            | "/rpc/remove_job_view"
+            | "/rpc/repeat_client_request"
+            | "/rpc/replace_job_lecturer"
+            | "/rpc/report_assignment_sick_day"
+            | "/rpc/report_forum_post"
+            | "/rpc/request_company_participant_link"
+            | "/rpc/request_replacement"
+            | "/rpc/reserve_academy_account"
+            | "/rpc/reserve_academy_answer_key_pdf"
+            | "/rpc/reserve_academy_attendance_pdf"
+            | "/rpc/reserve_academy_course_chat_file"
+            | "/rpc/reserve_academy_course_material"
+            | "/rpc/reserve_academy_student_exam_pdf"
+            | "/rpc/reserve_account_creation"
+            | "/rpc/reserve_account_invitation"
+            | "/rpc/reserve_class_participant_invitation"
+            | "/rpc/reserve_company_participant_invitation"
+            | "/rpc/reserve_course_assignment_submission"
+            | "/rpc/reserve_course_chat_document"
+            | "/rpc/reserve_course_exam_submission"
+            | "/rpc/reserve_course_h5p_package"
+            | "/rpc/reserve_course_scorm_package"
+            | "/rpc/reserve_course_submission"
+            | "/rpc/reserve_document"
+            | "/rpc/reserve_expense_receipt"
+            | "/rpc/reserve_invitation_delivery_retry"
+            | "/rpc/reserve_learning_portfolio_evidence"
+            | "/rpc/reserve_message_document"
+            | "/rpc/reserve_organisation_contract"
+            | "/rpc/reserve_participant_account_creation"
+            | "/rpc/respond_to_training_block"
+            | "/rpc/restore_personal_material"
+            | "/rpc/reuse_course_material"
+            | "/rpc/reverse_customer_invoice_credit_note"
+            | "/rpc/reverse_customer_invoice_payment"
+            | "/rpc/reverse_customer_invoice_refund"
+            | "/rpc/review_company_invoice_intake"
+            | "/rpc/review_delivery"
+            | "/rpc/revise_course_series"
+            | "/rpc/revoke_account_api_token"
+            | "/rpc/save_assignment_change"
+            | "/rpc/save_company_dispatch_class"
+            | "/rpc/save_company_dispatch_settings"
+            | "/rpc/save_company_participant_profile"
+            | "/rpc/save_course_quiz_draft"
+            | "/rpc/save_course_session_attendance"
+            | "/rpc/save_course_teaching_outline"
+            | "/rpc/save_delivery_draft"
+            | "/rpc/save_document_organisation"
+            | "/rpc/save_job_briefing"
+            | "/rpc/save_job_class_rating"
+            | "/rpc/save_job_view"
+            | "/rpc/save_knowledge_category"
+            | "/rpc/save_learning_program"
+            | "/rpc/save_lecturer_matching_preferences"
+            | "/rpc/save_managed_profile"
+            | "/rpc/save_organisation"
+            | "/rpc/save_organisation_assignment_customer_settings"
+            | "/rpc/save_organisation_contact"
+            | "/rpc/save_readiness_settings"
+            | "/rpc/save_readiness_task"
+            | "/rpc/save_taxonomy_topic"
+            | "/rpc/save_wiki_page"
+            | "/rpc/save_work_task"
+            | "/rpc/send_chat_reply"
+            | "/rpc/send_message"
+            | "/rpc/send_message_with_mentions"
+            | "/rpc/set_account_api_access"
+            | "/rpc/set_account_roles"
+            | "/rpc/set_account_roles_checked"
+            | "/rpc/set_account_roles_with_organisation"
+            | "/rpc/set_chat_pin"
+            | "/rpc/set_chat_retention_policy"
+            | "/rpc/set_chat_topic_message_pin"
+            | "/rpc/set_company_lms_activation"
+            | "/rpc/set_company_participant_class"
+            | "/rpc/set_company_participant_reference"
+            | "/rpc/set_company_premium"
+            | "/rpc/set_course_access_prepared"
+            | "/rpc/set_course_class"
+            | "/rpc/set_job_status"
+            | "/rpc/set_lecturer_expertise"
+            | "/rpc/set_roles_with_participant_company"
+            | "/rpc/set_takeover_exemption"
+            | "/rpc/set_taxonomy_topic_archived"
+            | "/rpc/set_training_module_qualification"
+            | "/rpc/set_user_active"
+            | "/rpc/sign_course_lesson_log"
+            | "/rpc/start_course_quiz_pool"
+            | "/rpc/start_learning_program_course"
+            | "/rpc/submit_company_invoice_intake"
+            | "/rpc/submit_delivery"
+            | "/rpc/submit_exception_invoice"
+            | "/rpc/submit_invoice"
+            | "/rpc/submit_invoice_series_entry"
+            | "/rpc/training_offer_creator_draft_action"
+            | "/rpc/update_support_ticket"
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn advisory_lock_routes_use_fresh_isolation() {
+    for path in [
+        "/rpc/record_invoice_payment",
+        "/rpc/save_delivery_draft",
+        "/rpc/lecturer_expense_action",
+        "/rpc/create_accounting_export",
+        "/rpc/submit_company_invoice_intake",
+        "/rpc/review_company_invoice_intake",
+        "/rpc/register_customer_invoice",
+        "/rpc/register_customer_credit_note",
+        "/rpc/apply_customer_invoice_credit_note",
+        "/rpc/reverse_customer_invoice_credit_note",
+        "/rpc/record_customer_invoice_payment",
+        "/rpc/reverse_customer_invoice_payment",
+        "/rpc/record_customer_invoice_refund",
+        "/rpc/reverse_customer_invoice_refund",
+        "/rpc/academy_assign_course_instructor",
+        "/rpc/academy_release_course_instructor",
+        "/rpc/sign_course_lesson_log",
+        "/rpc/save_course_session_attendance",
+        "/rpc/manage_job_offer",
+        "/rpc/send_message",
+        "/rpc/send_message_with_mentions",
+        "/rpc/send_chat_reply",
+        "/rpc/edit_message",
+        "/rpc/edit_message_with_mentions",
+        "/rpc/add_forum_post",
+        "/rpc/acknowledge_course_instructions",
+        "/rpc/complete_readiness_task",
+        "/rpc/save_readiness_task",
+        "/rpc/save_readiness_settings",
+    ] {
+        assert!(requires_fresh_isolation(path), "expected Fresh for {path}");
+    }
+    for path in [
+        "/rpc/academy_ensure_course_chat",
+        "/rpc/set_calendar_invitation",
+        "/rpc/company_import_course_json",
+        "/rpc/company_import_course_json_batch_item",
+        "/rpc/course_catalogue_json_apply",
+        "/rpc/platform_json_plan",
+    ] {
+        assert!(
+            !requires_fresh_isolation(path),
+            "expected Serializable for {path}"
+        );
+    }
 }
 
 #[derive(Clone)]
@@ -878,7 +1168,7 @@ impl InvoiceRepository {
         let pool = PgPoolOptions::new()
             .max_connections(connections)
             .min_connections(min_connections)
-            .acquire_timeout(Duration::from_secs(10))
+            .acquire_timeout(Duration::from_secs(3))
             .idle_timeout(Some(Duration::from_secs(1800)))
             .max_lifetime(Some(Duration::from_secs(1800)))
             .test_before_acquire(false)
@@ -963,38 +1253,9 @@ impl InvoiceRepository {
         let (pool, isolation) = if write {
             (
                 self.writer.as_ref().ok_or(ReadError::Unavailable)?,
-                // Read fresh facts after waiting for a tenant, course or
-                // taxonomy lock, including spreadsheet row commands.
-                if locked_import
-                    || matches!(
-                        path,
-                        "/rpc/register_push_device"
-                            | "/rpc/clear_administration_activity"
-                            | "/rpc/save_taxonomy_topic"
-                            | "/rpc/set_taxonomy_topic_archived"
-                            | "/rpc/manage_course_enrolment"
-                            | "/rpc/assign_company_participant_courses"
-                            | "/rpc/enrol_learning_program"
-                            | "/rpc/start_learning_program_course"
-                            | "/rpc/academy_set_course_capacity"
-                            | "/rpc/reserve_academy_course_material"
-                            | "/rpc/reserve_academy_student_exam_pdf"
-                            | "/rpc/reserve_academy_answer_key_pdf"
-                            | "/rpc/reserve_academy_attendance_pdf"
-                            | "/rpc/reserve_academy_course_chat_file"
-                            | "/rpc/reserve_document"
-                            | "/rpc/reserve_message_document"
-                            | "/rpc/reserve_course_chat_document"
-                            | "/rpc/reserve_organisation_contract"
-                            | "/rpc/reserve_learning_portfolio_evidence"
-                            | "/rpc/reserve_course_h5p_package"
-                            | "/rpc/reserve_course_scorm_package"
-                            | "/rpc/reserve_course_assignment_submission"
-                            | "/rpc/reserve_course_exam_submission"
-                            | "/rpc/reserve_course_submission"
-                            | "/rpc/reserve_expense_receipt"
-                    )
-                {
+                // Read fresh facts after waiting for a tenant, course,
+                // taxonomy, or advisory lock, including spreadsheet row commands.
+                if locked_import || requires_fresh_isolation(path) {
                     session_dao::Isolation::Fresh
                 } else {
                     session_dao::Isolation::Write

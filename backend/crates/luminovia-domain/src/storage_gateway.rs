@@ -176,7 +176,7 @@ header_up -X-Supabase-Api-Key
 header_up -X-Auth-Token
 transport http {
 dial_timeout 2s
-response_header_timeout 12s
+response_header_timeout 18s
 }
 }
 @nativeLoginInvalid {
@@ -423,7 +423,7 @@ header_up -X-Supabase-Api-Key
 header_up -X-Auth-Token
 transport http {
 dial_timeout 2s
-response_header_timeout 12s
+response_header_timeout 25s
 }
 }
 @nativeLtiFullInvalid {
@@ -456,7 +456,7 @@ header_up -X-Supabase-Api-Key
 header_up -X-Auth-Token
 transport http {
 dial_timeout 2s
-response_header_timeout 24s
+response_header_timeout 25s
 }
 }
 @nativeMailAdminInvalid {
@@ -489,7 +489,7 @@ header_up -X-Supabase-Api-Key
 header_up -X-Auth-Token
 transport http {
 dial_timeout 2s
-response_header_timeout 35s
+response_header_timeout 95s
 }
 }
 @nativeIntegrationInvalid {

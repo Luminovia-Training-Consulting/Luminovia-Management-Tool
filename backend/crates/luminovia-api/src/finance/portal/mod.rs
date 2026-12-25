@@ -505,7 +505,6 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use luminovia_db::portal_route::validate_arguments;
-use std::time::Duration;
 
 pub(crate) fn configured(
     app: Router,
@@ -602,7 +601,7 @@ async fn dispatch(
     }
     let uri = request.uri().clone();
     if uri.path() == ACCOUNTS_OPENAPI {
-        return openapi::dispatch(request, gateway, next, headers).await;
+        return openapi::dispatch(request, gateway, next, headers, request_id).await;
     }
     if uri.path().starts_with(accounts::PREFIX) {
         return accounts::dispatch(request, next, headers, request_id).await;
@@ -628,7 +627,8 @@ async fn dispatch(
         None
     };
     let read = request.method() == axum::http::Method::GET;
-    let (body, fields) = tokio::time::timeout(Duration::from_secs(8), input::arguments(request))
+    let portal_timeout = crate::server::PORTAL_API_TIMEOUT;
+    let (body, fields) = tokio::time::timeout(portal_timeout, input::arguments(request))
         .await
         .map_err(|_| (StatusCode::REQUEST_TIMEOUT, "request_timeout"))??;
     let operation = route.operation;
@@ -647,28 +647,32 @@ async fn dispatch(
             .try_acquire_owned()
             .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?;
         let operation = operation.to_owned();
-        return tokio::spawn(async move {
-            let _permit = permit;
-            tokio::time::timeout(
-                Duration::from_secs(8),
-                token::execute(
-                    gateway.repository.clone(),
-                    gateway.tenant.clone(),
-                    credential,
-                    operation,
-                    fields,
-                    request_id,
-                ),
-            )
-            .await
-        })
+        let span = tracing::Span::current();
+        return tokio::spawn(tracing::Instrument::instrument(
+            async move {
+                let _permit = permit;
+                tokio::time::timeout(
+                    portal_timeout,
+                    token::execute(
+                        gateway.repository.clone(),
+                        gateway.tenant.clone(),
+                        credential,
+                        operation,
+                        fields,
+                        request_id,
+                    ),
+                )
+                .await
+            },
+            span,
+        ))
         .await
         .ok()
         .and_then(Result::ok)
         .ok_or((StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"));
     }
     drop(fields);
-    let response = forward(next, operation, auth, body, read).await?;
+    let response = forward(next, operation, auth, body, read, request_id, true).await?;
     Ok(response::translate(response, request_id).await)
 }
 
@@ -679,17 +683,25 @@ async fn forward(
     auth: HeaderValue,
     body: impl Into<Body>,
     read: bool,
+    request_id: u64,
+    portal_api: bool,
 ) -> Result<Response, Failure> {
-    let rpc = axum::http::Request::post(format!("/rest/v1/rpc/{operation}"))
+    let mut rpc = axum::http::Request::post(format!("/rest/v1/rpc/{operation}"))
         .header(header::AUTHORIZATION, auth)
         .header(header::CONTENT_TYPE, "application/json")
         .body(body.into())
         .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?;
+    rpc.extensions_mut()
+        .insert(crate::server::RequestId(request_id));
+    if portal_api {
+        rpc.extensions_mut().insert(crate::server::PortalApiRequest);
+    }
     // A disconnected client must not cancel an admitted write mid-receipt.
     let response = if read {
         next.run(rpc).await
     } else {
-        tokio::spawn(next.run(rpc))
+        let span = tracing::Span::current();
+        tokio::spawn(tracing::Instrument::instrument(next.run(rpc), span))
             .await
             .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?
     };

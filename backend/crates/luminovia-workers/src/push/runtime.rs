@@ -100,27 +100,36 @@ async fn batch(
     queue: &mut MailNoticeQueue<'_>,
     vapid: &Vapid,
     clients: &mut network::ClientPool,
+    stopped: impl Fn() -> bool,
 ) -> Result<Counts, ()> {
     let deadline = Instant::now() + Duration::from_secs(240);
     queue.refresh_push().await.map_err(|_| ())?;
     let leases = queue.lease_push().await.map_err(|_| ())?;
-    Ok(deliver(queue, leases, deadline, async |row: &Value| {
-        match prepare(row, vapid) {
+    Ok(deliver_with_stop(
+        queue,
+        leases,
+        deadline,
+        stopped,
+        async |row: &Value| match prepare(row, vapid) {
             Ok((url, auth, body)) => clients.transmit(url, auth, body).await,
             Err(()) => ("failed", Some("endpoint_or_keys_invalid"), None),
-        }
-    })
+        },
+    )
     .await)
 }
 
-pub(super) async fn deliver(
+pub(super) async fn deliver_with_stop(
     queue: &mut impl Queue,
     leases: Vec<Lease>,
     deadline: Instant,
+    stopped: impl Fn() -> bool,
     mut send: impl AsyncFnMut(&Value) -> Outcome,
 ) -> Counts {
     let mut counts = Counts::default();
     for lease in leases {
+        if stopped() {
+            break;
+        }
         if Instant::now() >= deadline {
             counts.rpc_errors += 1;
             break;
@@ -212,13 +221,32 @@ async fn execute(check: bool, watch: bool) -> Result<i32, ()> {
         );
         return Ok(0);
     }
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
     use tokio::signal::unix::{SignalKind, signal};
     let mut terminate = signal(SignalKind::terminate()).map_err(|_| ())?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|_| ())?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let notify = Arc::new(tokio::sync::Notify::new());
+    let signal_stop = stop.clone();
+    let signal_notify = notify.clone();
+    let signal_task = tokio::spawn(async move {
+        tokio::select! {
+            _ = terminate.recv() => {},
+            _ = interrupt.recv() => {},
+        }
+        signal_stop.store(true, Ordering::Release);
+        signal_notify.notify_waiters();
+    });
     let mut clients = network::ClientPool::default();
     if !watch {
-        // Finite oneshot: drain already leased rows before exiting.
-        let counts = batch(&mut queue, &vapid, &mut clients).await?;
+        // Finite oneshot: stop between leased rows on SIGTERM after finishing in-flight send.
+        let stopped = || stop.load(Ordering::Acquire);
+        let result = batch(&mut queue, &vapid, &mut clients, stopped).await;
+        signal_task.abort();
+        let counts = result?;
         let mut summary = serde_json::to_value(&counts).map_err(|_| ())?;
         summary["status"] = json!("batch_complete");
         println!("{summary}");
@@ -226,31 +254,16 @@ async fn execute(check: bool, watch: bool) -> Result<i32, ()> {
             counts.failed + counts.uncertain + counts.retry + counts.rpc_errors > 0,
         ));
     }
-    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let signal_stop = stop.clone();
-    let shutdown = async {
-        tokio::select! {
-            _ = terminate.recv() => {},
-            _ = interrupt.recv() => {},
-        }
-        signal_stop.store(true, std::sync::atomic::Ordering::Release);
-    };
-    tokio::pin!(shutdown);
     let mut push_seq = 0u64;
     loop {
-        if stop.load(std::sync::atomic::Ordering::Acquire)
-            || tokio::select! {
-                biased;
-                _ = &mut shutdown => true,
-                _ = std::future::ready(()) => false,
-            }
-        {
+        if stop.load(Ordering::Acquire) {
+            signal_task.abort();
             println!("{}", json!({"status":"shutdown"}));
             return Ok(0);
         }
-        let stopped = || stop.load(std::sync::atomic::Ordering::Acquire);
+        let stopped = || stop.load(Ordering::Acquire);
         if drain_rounds(stopped, async || {
-            let result = batch(&mut queue, &vapid, &mut clients).await;
+            let result = batch(&mut queue, &vapid, &mut clients, stopped).await;
             if let Ok(counts) = &result {
                 let mut summary = serde_json::to_value(counts).map_err(|_| ())?;
                 summary["status"] = json!("batch_complete");
@@ -263,12 +276,21 @@ async fn execute(check: bool, watch: bool) -> Result<i32, ()> {
         {
             eprintln!("{}", json!({"status":"rpc_unavailable"}));
         }
-        if stop.load(std::sync::atomic::Ordering::Acquire) {
+        if stop.load(Ordering::Acquire) {
+            signal_task.abort();
+            println!("{}", json!({"status":"shutdown"}));
+            return Ok(0);
+        }
+        let wait_stop = notify.notified();
+        tokio::pin!(wait_stop);
+        if stop.load(Ordering::Acquire) {
+            signal_task.abort();
             println!("{}", json!({"status":"shutdown"}));
             return Ok(0);
         }
         tokio::select! {
-            _ = &mut shutdown => {
+            _ = &mut wait_stop => {
+                signal_task.abort();
                 println!("{}", json!({"status":"shutdown"}));
                 return Ok(0);
             }
@@ -277,7 +299,8 @@ async fn execute(check: bool, watch: bool) -> Result<i32, ()> {
                     Ok((new_seq, _)) => push_seq = new_seq,
                     Err(_) => {
                         tokio::select! {
-                            _ = &mut shutdown => {
+                            _ = &mut wait_stop => {
+                                signal_task.abort();
                                 println!("{}", json!({"status":"shutdown"}));
                                 return Ok(0);
                             }

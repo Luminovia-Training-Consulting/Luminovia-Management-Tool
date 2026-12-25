@@ -119,6 +119,10 @@ services:
       - max_wal_size=2GB
       - -c
       - pg_stat_statements.track=top
+      - -c
+      - lock_timeout=2000ms
+      - -c
+      - idle_in_transaction_session_timeout=15000ms
     networks:
       - backend
     # Bound PostgreSQL for KVM-2 (2 vCPU, 8 GB RAM) with headroom for projection reads.
@@ -427,6 +431,7 @@ services:
       - --adapter
       - caddyfile
     mem_limit: 64m
+    oom_score_adj: -300
     cpu_shares: 512
     pids_limit: 256
     logging:
@@ -462,6 +467,7 @@ services:
       start_period: 30s
       start_interval: 5s
     mem_limit: 64m
+    oom_score_adj: 300
     cpu_shares: 128
     pids_limit: 64
     security_opt:
