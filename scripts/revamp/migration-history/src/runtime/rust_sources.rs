@@ -159,6 +159,12 @@ pub(crate) fn run(root: &Path, dest: &Path, revision: &str, toolchain: &str) -> 
         revision,
         "deploy/hostinger/backups/extension-recovery.json",
     )?;
+    stage_extra_file(
+        root,
+        dest,
+        revision,
+        "deploy/academy/api-ingress.template.yml",
+    )?;
     serde_json::to_writer(
         io::stdout().lock(),
         &json!({"sourceTree":tree,"cargoLockSha256":lock}),
