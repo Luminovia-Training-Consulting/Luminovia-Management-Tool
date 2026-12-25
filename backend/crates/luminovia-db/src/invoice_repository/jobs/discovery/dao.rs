@@ -3,10 +3,59 @@
 use super::{
     LIMIT, PgConnection, PgRow, Result, Row, Subject, Timestamp, amendments, bounded, utc,
 };
-use crate::invoice_repository::period::visit_limited;
+use crate::invoice_repository::{
+    ReadError,
+    builder::{literal_pattern, statement, text, uuid, uuid_set},
+    period::visit_limited,
+};
+use sea_query::{
+    Asterisk, Expr, ExprTrait, Frame, FrameType, Func, JoinType, Order, Query, WindowStatement,
+    extension::postgres::PgFunc,
+};
 
-use crate::invoice_repository::builder::{literal_pattern, statement, text, uuid, uuid_set};
-use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query};
+fn ts_param(value: Timestamp) -> Expr {
+    Expr::val(utc(value)).cast_as("text").cast_as("timestamptz")
+}
+
+fn uuid_set_qualified(table: &'static str, column: &'static str, keys: &[String]) -> Expr {
+    Expr::col((table, column)).eq(PgFunc::any(
+        Expr::val(keys.to_vec()).cast_as("text[]").cast_as("uuid[]"),
+    ))
+}
+
+fn confirmed_counts_subquery() -> sea_query::SelectStatement {
+    Query::select()
+        .column("job_id")
+        .expr_as(
+            Func::count(Expr::col(Asterisk)).cast_as("bigint"),
+            "confirmed_count",
+        )
+        .from(("private", "dispatch_capacity"))
+        .group_by_col("job_id")
+        .take()
+}
+
+fn slot_bounds_subquery(include_last_end: bool) -> sea_query::SelectStatement {
+    let mut q = Query::select();
+    q.column("job_id")
+        .expr_as(Func::min(Expr::col("starts_at")), "first_starts_at");
+    if include_last_end {
+        q.expr_as(Func::max(Expr::col("ends_at")), "last_ends_at");
+    }
+    q.from(("private", "discovery_times"))
+        .group_by_col("job_id")
+        .take()
+}
+
+fn upcoming_jobs_subquery(now: Timestamp, until: Timestamp) -> sea_query::SelectStatement {
+    Query::select()
+        .column("job_id")
+        .from(("private", "discovery_times"))
+        .and_where(Expr::col("starts_at").gte(ts_param(now)))
+        .and_where(Expr::col("starts_at").lt(ts_param(until)))
+        .group_by_col("job_id")
+        .take()
+}
 
 pub(super) struct BoardItem {
     pub id: String,
@@ -283,12 +332,7 @@ pub(super) async fn identity(db: &mut PgConnection) -> Result<Option<PgRow>> {
     Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
 }
 
-pub(super) async fn jobs(
-    db: &mut PgConnection,
-    key: Option<&str>,
-    active: bool,
-    exclude_own: bool,
-) -> Result<Vec<PgRow>> {
+fn job_select() -> sea_query::SelectStatement {
     let mut q = Query::select();
     q.expr_as(Expr::col(("j", "id")).cast_as("text"), "id")
         .column(("j", "title"))
@@ -374,11 +418,33 @@ pub(super) async fn jobs(
             ("private", "discovery_terms"),
             "t",
             Expr::col(("j", "id")).equals(("t", "id")),
-        )
-        .and_where(match key {
-            Some(id) => Expr::col(("j", "id")).eq(uuid(id)),
-            None => Expr::col(("j", "visible")),
-        });
+        );
+    q
+}
+
+pub(super) async fn jobs_by_ids(db: &mut PgConnection, keys: &[String]) -> Result<Vec<PgRow>> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut q = job_select();
+    q.and_where(Expr::col(("j", "visible")))
+        .and_where(uuid_set_qualified("j", "id", keys))
+        .limit(keys.len() as u64);
+    let (sql, args) = statement(&q);
+    bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) async fn jobs(
+    db: &mut PgConnection,
+    key: Option<&str>,
+    active: bool,
+    exclude_own: bool,
+) -> Result<Vec<PgRow>> {
+    let mut q = job_select();
+    q.and_where(match key {
+        Some(id) => Expr::col(("j", "id")).eq(uuid(id)),
+        None => Expr::col(("j", "visible")),
+    });
     if active {
         q.and_where(Expr::col(("j", "status")).eq("published"));
     }
@@ -478,7 +544,8 @@ pub(super) async fn release(db: &mut PgConnection, key: &str) -> Result<Option<P
             .column("mode")
             .column("lead_hours")
             .from(("private", "reader_release_inputs_v2"))
-            .and_where(Expr::col("job_id").eq(uuid(key))),
+            .and_where(Expr::col("job_id").eq(uuid(key)))
+            .limit(1),
     );
     Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
 }
@@ -518,56 +585,218 @@ pub(super) async fn matches(db: &mut PgConnection, ids: &[&String]) -> Result<Ve
     bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
 }
 
-/// Index rows include confirmed assignments without a future session.
-pub(super) async fn upcoming(
-    db: &mut PgConnection,
-    now: Timestamp,
-    mut visit: impl FnMut(PgRow) -> Result<()>,
-) -> Result<()> {
-    let (sql, args) = statement(
-        Query::select()
-            .expr(Expr::col(("s", "id")).cast_as("text"))
-            .expr(Expr::col(("s", "starts_at")).cast_as("text"))
-            .expr(Expr::col(("s", "ends_at")).cast_as("text"))
-            .expr(Expr::col(("a", "id")).cast_as("text"))
-            .expr(Expr::col(("a", "job_id")).cast_as("text"))
-            .from_as(("private", "discovery_owned_index"), "a")
-            .join_as(
-                JoinType::LeftJoin,
-                ("private", "discovery_owned_slots"),
-                "s",
-                Expr::col(("s", "claim_id")).equals(("a", "id")).and(
-                    Expr::col(("s", "ends_at"))
-                        .gt(Expr::val(utc(now)).cast_as("text").cast_as("timestamptz")),
-                ),
-            )
-            .order_by(("s", "starts_at"), Order::Asc)
-            .order_by(("s", "id"), Order::Asc)
-            .limit((2 * LIMIT - 1) as u64),
-    );
-    let mut rows = sqlx::query_with(sql, args).fetch(db);
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        visit(row?)?;
-    }
-    Ok(())
+fn assignment_counts_query(now: Timestamp) -> sea_query::SelectStatement {
+    Query::select()
+        .expr(Func::count_distinct(Expr::col(("a", "id"))).cast_as("bigint"))
+        .expr(Func::count(Expr::col(("s", "id"))).cast_as("bigint"))
+        .from_as(("private", "discovery_owned_index"), "a")
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "discovery_owned_slots"),
+            "s",
+            Expr::col(("s", "claim_id"))
+                .equals(("a", "id"))
+                .and(Expr::col(("s", "ends_at")).gt(ts_param(now))),
+        )
+        .take()
 }
 
-pub(super) async fn drafts(db: &mut PgConnection) -> Result<usize> {
-    let mut n = 0;
+pub(super) async fn assignment_counts(
+    db: &mut PgConnection,
+    now: Timestamp,
+) -> Result<(usize, usize)> {
+    let (sql, args) = statement(&assignment_counts_query(now));
+    let (assignments, sessions): (i64, i64) = sqlx::query_as_with(sql, args).fetch_one(db).await?;
+    if assignments >= LIMIT || sessions >= LIMIT {
+        return Err(ReadError::TooLarge);
+    }
+    Ok((
+        usize::try_from(assignments).map_err(|_| ReadError::Invalid)?,
+        usize::try_from(sessions).map_err(|_| ReadError::Invalid)?,
+    ))
+}
+
+fn assignment_top_sessions_query(now: Timestamp, display: u64) -> sea_query::SelectStatement {
+    let per_job = WindowStatement::partition_by(("a", "job_id"))
+        .order_by(("s", "starts_at"), Order::Asc)
+        .order_by(("s", "id"), Order::Asc)
+        .frame_start(FrameType::Rows, Frame::UnboundedPreceding)
+        .take();
+    let ranked = Query::select()
+        .expr_as(Expr::col(("s", "id")), "id")
+        .expr_as(Expr::col(("s", "starts_at")), "starts_at")
+        .expr_as(Expr::col(("s", "ends_at")), "ends_at")
+        .expr_as(Expr::col(("a", "id")), "claim_id")
+        .expr_as(Expr::col(("a", "job_id")), "job_id")
+        .expr_window_as(Func::count(Expr::col(Asterisk)), per_job, "job_pos")
+        .from_as(("private", "discovery_owned_index"), "a")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "discovery_owned_slots"),
+            "s",
+            Expr::col(("s", "claim_id"))
+                .equals(("a", "id"))
+                .and(Expr::col(("s", "ends_at")).gt(ts_param(now))),
+        )
+        .order_by("job_pos", Order::Asc)
+        .order_by(("s", "starts_at"), Order::Asc)
+        .order_by(("s", "id"), Order::Asc)
+        .limit(display)
+        .take();
+    Query::select()
+        .expr_as(Expr::col(("r", "id")).cast_as("text"), "id")
+        .expr_as(Expr::col(("r", "starts_at")).cast_as("text"), "starts_at")
+        .expr_as(Expr::col(("r", "ends_at")).cast_as("text"), "ends_at")
+        .expr_as(Expr::col(("r", "claim_id")).cast_as("text"), "claim_id")
+        .expr_as(Expr::col(("r", "job_id")).cast_as("text"), "job_id")
+        .from_subquery(ranked, "r")
+        .order_by(("r", "starts_at"), Order::Asc)
+        .order_by(("r", "id"), Order::Asc)
+        .take()
+}
+
+pub(super) async fn assignment_top_sessions(
+    db: &mut PgConnection,
+    now: Timestamp,
+    display: u64,
+) -> Result<Vec<PgRow>> {
+    let (sql, args) = statement(&assignment_top_sessions_query(now, display));
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) struct ManagerDashboardCounts {
+    pub drafts: usize,
+    pub expired: usize,
+    pub upcoming: usize,
+}
+
+fn manager_dashboard_counts_query(now: Timestamp, until: Timestamp) -> sea_query::SelectStatement {
+    let is_draft = Expr::col(("j", "manager")).and(Expr::col(("j", "status")).eq("draft"));
+    let is_published = Expr::col(("j", "visible")).and(Expr::col(("j", "status")).eq("published"));
+    let is_expired = is_published
+        .clone()
+        .and(Expr::col(("t", "claim_deadline")).is_not_null())
+        .and(Expr::col(("t", "claim_deadline")).lte(ts_param(now)));
+    let is_upcoming = is_published
+        .clone()
+        .and(Expr::col(("up", "job_id")).is_not_null());
+    Query::select()
+        .expr(
+            Expr::from(Func::count(Expr::col(Asterisk)).filter(is_draft.clone())).cast_as("bigint"),
+        )
+        .expr(Expr::from(Func::count(Expr::col(Asterisk)).filter(is_expired)).cast_as("bigint"))
+        .expr(Expr::from(Func::count(Expr::col(Asterisk)).filter(is_upcoming)).cast_as("bigint"))
+        .from_as(("private", "discovery_jobs"), "j")
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "discovery_terms"),
+            "t",
+            Expr::col(("j", "id")).equals(("t", "id")),
+        )
+        .join_subquery(
+            JoinType::LeftJoin,
+            upcoming_jobs_subquery(now, until),
+            "up",
+            Expr::col(("up", "job_id")).equals(("j", "id")),
+        )
+        .and_where(is_draft.or(is_published))
+        .take()
+}
+
+pub(super) async fn manager_dashboard_counts(
+    db: &mut PgConnection,
+    now: Timestamp,
+    until: Timestamp,
+) -> Result<ManagerDashboardCounts> {
+    let (sql, args) = statement(&manager_dashboard_counts_query(now, until));
+    let (drafts, expired, upcoming): (i64, i64, i64) =
+        sqlx::query_as_with(sql, args).fetch_one(db).await?;
+    if drafts >= LIMIT {
+        return Err(ReadError::TooLarge);
+    }
+    Ok(ManagerDashboardCounts {
+        drafts: usize::try_from(drafts).map_err(|_| ReadError::Invalid)?,
+        expired: usize::try_from(expired).map_err(|_| ReadError::Invalid)?,
+        upcoming: usize::try_from(upcoming).map_err(|_| ReadError::Invalid)?,
+    })
+}
+
+fn dashboard_open_jobs_query(now: Timestamp) -> sea_query::SelectStatement {
+    Query::select()
+        .expr_as(Expr::col(("j", "id")).cast_as("text"), "id")
+        .expr_as(
+            Expr::col(("st", "first_starts_at")).cast_as("text"),
+            "first_starts_at",
+        )
+        .expr_as(
+            Expr::col(("st", "last_ends_at")).cast_as("text"),
+            "last_ends_at",
+        )
+        .from_as(("private", "discovery_jobs"), "j")
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "discovery_terms"),
+            "t",
+            Expr::col(("j", "id")).equals(("t", "id")),
+        )
+        .join_subquery(
+            JoinType::InnerJoin,
+            slot_bounds_subquery(true),
+            "st",
+            Expr::col(("st", "job_id")).equals(("j", "id")),
+        )
+        .join_subquery(
+            JoinType::LeftJoin,
+            confirmed_counts_subquery(),
+            "cap",
+            Expr::col(("cap", "job_id")).equals(("j", "id")),
+        )
+        .and_where(Expr::col(("j", "visible")))
+        .and_where(Expr::col(("j", "status")).eq("published"))
+        .and_where(
+            Expr::col(("t", "claim_deadline"))
+                .is_null()
+                .or(Expr::col(("t", "claim_deadline")).gt(ts_param(now))),
+        )
+        .and_where(Expr::col(("st", "first_starts_at")).gt(ts_param(now)))
+        .and_where(
+            Expr::from(Func::coalesce([
+                Expr::col(("cap", "confirmed_count")),
+                Expr::val(0i64),
+            ]))
+            .lt(Expr::col(("j", "capacity")).cast_as("bigint")),
+        )
+        .order_by(("st", "first_starts_at"), Order::Asc)
+        .order_by(("j", "id"), Order::Asc)
+        .limit(LIMIT as u64)
+        .take()
+}
+
+pub(super) async fn dashboard_open_jobs(
+    db: &mut PgConnection,
+    now: Timestamp,
+) -> Result<Vec<(String, String, String)>> {
+    let (sql, args) = statement(&dashboard_open_jobs_query(now));
+    bounded(sqlx::query_as_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) async fn open_topic_ids(
+    db: &mut PgConnection,
+    keys: &[String],
+) -> Result<Vec<(String, String)>> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
     let (sql, args) = statement(
         Query::select()
-            .expr(Expr::val(1))
-            .from(("private", "discovery_jobs"))
-            .and_where(Expr::col("manager"))
-            .and_where(Expr::col("status").eq("draft"))
+            .expr_as(Expr::col("job_id").cast_as("text"), "job_id")
+            .expr_as(Expr::col("topic_id").cast_as("text"), "topic_id")
+            .from(("private", "discovery_subjects"))
+            .and_where(uuid_set("job_id", keys))
+            .order_by("topic_id", Order::Asc)
             .limit(LIMIT as u64),
     );
-    visit_limited(db, sqlx::query_with(sql, args), |_| {
-        n += 1;
-        Ok(())
-    })
-    .await?;
-    Ok(n)
+    bounded(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
 
 pub(super) async fn titles(
@@ -725,7 +954,7 @@ pub(super) async fn has_role(db: &mut PgConnection, role: &str) -> Result<bool> 
         .is_some())
 }
 
-fn company_jobs_query() -> sea_query::SelectStatement {
+fn company_jobs_query(ids: &[String]) -> sea_query::SelectStatement {
     let mut q = Query::select();
     q.expr_as(Expr::col(("j", "id")).cast_as("text"), "id")
         .column(("j", "title"))
@@ -754,26 +983,311 @@ fn company_jobs_query() -> sea_query::SelectStatement {
             Expr::col(("j", "id")).equals(("c", "id")),
         )
         .and_where(Expr::col(("j", "company")))
-        .order_by(("j", "created_at"), Order::Desc)
-        .order_by(("j", "id"), Order::Asc)
-        .limit(LIMIT as u64);
+        .and_where(uuid_set_qualified("j", "id", ids))
+        .limit(ids.len() as u64);
     q
 }
 
-pub(super) async fn company_jobs(db: &mut PgConnection) -> Result<Vec<PgRow>> {
-    let (sql, args) = statement(&company_jobs_query());
+pub(super) async fn company_jobs_by_ids(
+    db: &mut PgConnection,
+    ids: &[String],
+) -> Result<Vec<PgRow>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (sql, args) = statement(&company_jobs_query(ids));
     bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) struct ClientDashboardMetrics {
+    pub drafts: usize,
+    pub active_courses: usize,
+    pub expired: usize,
+    pub upcoming_unfilled: usize,
+    pub open_jobs: usize,
+}
+
+fn client_dashboard_metrics_query(now: Timestamp, until: Timestamp) -> sea_query::SelectStatement {
+    let confirmed = Expr::from(Func::coalesce([
+        Expr::col(("cap", "confirmed_count")),
+        Expr::val(0i64),
+    ]));
+    let is_draft = Expr::col(("j", "status")).eq("draft");
+    let is_active = Expr::col(("j", "status"))
+        .ne("archived")
+        .and(confirmed.clone().gt(Expr::val(0i64)));
+    let unfilled_published = Expr::col(("j", "status"))
+        .eq("published")
+        .and(confirmed.lt(Expr::col(("j", "capacity")).cast_as("bigint")));
+    let is_expired = unfilled_published
+        .clone()
+        .and(Expr::col(("st", "first_starts_at")).is_not_null())
+        .and(Expr::col(("st", "first_starts_at")).lte(ts_param(now)));
+    let is_open = unfilled_published
+        .and(Expr::col(("st", "first_starts_at")).is_not_null())
+        .and(Expr::col(("st", "first_starts_at")).gt(ts_param(now)));
+    let is_upcoming = is_open
+        .clone()
+        .and(Expr::col(("up", "job_id")).is_not_null());
+    Query::select()
+        .expr(Expr::from(Func::count(Expr::col(Asterisk)).filter(is_draft)).cast_as("bigint"))
+        .expr(Expr::from(Func::count(Expr::col(Asterisk)).filter(is_active)).cast_as("bigint"))
+        .expr(Expr::from(Func::count(Expr::col(Asterisk)).filter(is_expired)).cast_as("bigint"))
+        .expr(Expr::from(Func::count(Expr::col(Asterisk)).filter(is_upcoming)).cast_as("bigint"))
+        .expr(Expr::from(Func::count(Expr::col(Asterisk)).filter(is_open)).cast_as("bigint"))
+        .from_as(("private", "discovery_jobs"), "j")
+        .join_subquery(
+            JoinType::LeftJoin,
+            slot_bounds_subquery(false),
+            "st",
+            Expr::col(("st", "job_id")).equals(("j", "id")),
+        )
+        .join_subquery(
+            JoinType::LeftJoin,
+            confirmed_counts_subquery(),
+            "cap",
+            Expr::col(("cap", "job_id")).equals(("j", "id")),
+        )
+        .join_subquery(
+            JoinType::LeftJoin,
+            upcoming_jobs_subquery(now, until),
+            "up",
+            Expr::col(("up", "job_id")).equals(("j", "id")),
+        )
+        .and_where(Expr::col(("j", "company")))
+        .take()
+}
+
+pub(super) async fn client_dashboard_metrics(
+    db: &mut PgConnection,
+    now: Timestamp,
+    until: Timestamp,
+) -> Result<ClientDashboardMetrics> {
+    let (sql, args) = statement(&client_dashboard_metrics_query(now, until));
+    let (drafts, active_courses, expired, upcoming_unfilled, open_jobs): (i64, i64, i64, i64, i64) =
+        sqlx::query_as_with(sql, args).fetch_one(db).await?;
+    Ok(ClientDashboardMetrics {
+        drafts: usize::try_from(drafts).map_err(|_| ReadError::Invalid)?,
+        active_courses: usize::try_from(active_courses).map_err(|_| ReadError::Invalid)?,
+        expired: usize::try_from(expired).map_err(|_| ReadError::Invalid)?,
+        upcoming_unfilled: usize::try_from(upcoming_unfilled).map_err(|_| ReadError::Invalid)?,
+        open_jobs: usize::try_from(open_jobs).map_err(|_| ReadError::Invalid)?,
+    })
+}
+
+fn client_next_session_count_query(now: Timestamp) -> sea_query::SelectStatement {
+    Query::select()
+        .expr(Func::count(Expr::col(("s", "id"))).cast_as("bigint"))
+        .from_as(("private", "discovery_jobs"), "j")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "discovery_times"),
+            "s",
+            Expr::col(("s", "job_id")).equals(("j", "id")),
+        )
+        .and_where(Expr::col(("j", "company")))
+        .and_where(Expr::col(("j", "status")).is_in(["published", "filled"]))
+        .and_where(Expr::col(("s", "starts_at")).gte(ts_param(now)))
+        .take()
+}
+
+pub(super) async fn client_next_session_count(
+    db: &mut PgConnection,
+    now: Timestamp,
+) -> Result<usize> {
+    let (sql, args) = statement(&client_next_session_count_query(now));
+    let count: i64 = sqlx::query_scalar_with(sql, args).fetch_one(db).await?;
+    if count >= LIMIT {
+        return Err(ReadError::TooLarge);
+    }
+    usize::try_from(count).map_err(|_| ReadError::Invalid)
+}
+
+fn client_next_assignments_query(now: Timestamp, display: u64) -> sea_query::SelectStatement {
+    let per_job = WindowStatement::partition_by(("j", "id"))
+        .order_by(("s", "starts_at"), Order::Asc)
+        .order_by(("s", "id"), Order::Asc)
+        .frame_start(FrameType::Rows, Frame::UnboundedPreceding)
+        .take();
+    let ranked = Query::select()
+        .expr_as(Expr::col(("s", "id")), "id")
+        .expr_as(Expr::col(("s", "starts_at")), "starts_at")
+        .expr_as(Expr::col(("s", "ends_at")), "ends_at")
+        .expr_as(Expr::col(("j", "id")), "job_id")
+        .expr_as(Expr::col(("c", "course_run_id")), "course_run_id")
+        .expr_as(Expr::col(("j", "title")), "title")
+        .expr_as(Expr::col(("j", "company_internal")), "company_internal")
+        .expr_window_as(Func::count(Expr::col(Asterisk)), per_job, "job_pos")
+        .from_as(("private", "discovery_jobs"), "j")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "discovery_times"),
+            "s",
+            Expr::col(("s", "job_id")).equals(("j", "id")),
+        )
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "discovery_customers"),
+            "c",
+            Expr::col(("c", "id")).equals(("j", "id")),
+        )
+        .and_where(Expr::col(("j", "company")))
+        .and_where(Expr::col(("j", "status")).is_in(["published", "filled"]))
+        .and_where(Expr::col(("s", "starts_at")).gte(ts_param(now)))
+        .order_by("job_pos", Order::Asc)
+        .order_by(("s", "starts_at"), Order::Asc)
+        .order_by(("j", "id"), Order::Asc)
+        .order_by(("s", "id"), Order::Asc)
+        .limit(display)
+        .take();
+    Query::select()
+        .expr_as(Expr::col(("r", "id")).cast_as("text"), "id")
+        .expr_as(Expr::col(("r", "starts_at")).cast_as("text"), "starts_at")
+        .expr_as(Expr::col(("r", "ends_at")).cast_as("text"), "ends_at")
+        .expr_as(Expr::col(("r", "job_id")).cast_as("text"), "job_id")
+        .expr_as(
+            Expr::col(("r", "course_run_id")).cast_as("text"),
+            "course_run_id",
+        )
+        .columns([("r", "title"), ("r", "company_internal")])
+        .from_subquery(ranked, "r")
+        .order_by(("r", "starts_at"), Order::Asc)
+        .order_by(("r", "job_id"), Order::Asc)
+        .order_by(("r", "id"), Order::Asc)
+        .take()
+}
+
+pub(super) async fn client_next_assignments(
+    db: &mut PgConnection,
+    now: Timestamp,
+    display: u64,
+) -> Result<Vec<PgRow>> {
+    let (sql, args) = statement(&client_next_assignments_query(now, display));
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+fn client_open_suggestion_ids_query(now: Timestamp, display: u64) -> sea_query::SelectStatement {
+    Query::select()
+        .expr_as(Expr::col(("j", "id")).cast_as("text"), "id")
+        .from_as(("private", "discovery_jobs"), "j")
+        .join_subquery(
+            JoinType::InnerJoin,
+            slot_bounds_subquery(false),
+            "st",
+            Expr::col(("st", "job_id")).equals(("j", "id")),
+        )
+        .join_subquery(
+            JoinType::LeftJoin,
+            confirmed_counts_subquery(),
+            "cap",
+            Expr::col(("cap", "job_id")).equals(("j", "id")),
+        )
+        .and_where(Expr::col(("j", "company")))
+        .and_where(Expr::col(("j", "status")).eq("published"))
+        .and_where(Expr::col(("st", "first_starts_at")).gt(ts_param(now)))
+        .and_where(
+            Expr::from(Func::coalesce([
+                Expr::col(("cap", "confirmed_count")),
+                Expr::val(0i64),
+            ]))
+            .lt(Expr::col(("j", "capacity")).cast_as("bigint")),
+        )
+        .order_by(("st", "first_starts_at"), Order::Asc)
+        .order_by(("j", "id"), Order::Asc)
+        .limit(display)
+        .take()
+}
+
+pub(super) async fn client_open_suggestion_ids(
+    db: &mut PgConnection,
+    now: Timestamp,
+    display: u64,
+) -> Result<Vec<String>> {
+    let (sql, args) = statement(&client_open_suggestion_ids_query(now, display));
+    Ok(sqlx::query_scalar_with(sql, args).fetch_all(db).await?)
+}
+
+fn pending_company_requests_query() -> sea_query::SelectStatement {
+    Query::select()
+        .expr(Func::count(Expr::col(("r", "id"))).cast_as("bigint"))
+        .from_as(("private", "spend_requests"), "r")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "spend_companies"),
+            "o",
+            Expr::col(("o", "id")).equals(("r", "organisation_id")),
+        )
+        .and_where(Expr::col(("r", "status")).eq("submitted"))
+        .and_where(Expr::col(("r", "job_id")).is_null())
+        .take()
+}
+
+pub(super) async fn pending_company_requests(db: &mut PgConnection) -> Result<usize> {
+    let (sql, args) = statement(&pending_company_requests_query());
+    let count: i64 = sqlx::query_scalar_with(sql, args).fetch_one(db).await?;
+    if count >= LIMIT {
+        return Err(ReadError::TooLarge);
+    }
+    usize::try_from(count).map_err(|_| ReadError::Invalid)
 }
 
 #[cfg(test)]
 #[test]
 fn company_jobs_selects_course_run_id_from_discovery_customers() {
-    let sql = statement(&company_jobs_query()).0.0;
+    let ids = vec!["00000000-0000-4000-8000-000000000001".to_owned()];
+    let sql = statement(&company_jobs_query(&ids)).0.0;
     assert!(
         sql.contains(r#"CAST("c"."course_run_id" AS text) AS "course_run_id""#),
         "{sql}"
     );
     assert!(!sql.contains(r#""j"."course_run_id""#), "{sql}");
+    assert!(sql.contains(r#""j"."id" = ANY("#), "{sql}");
+}
+
+#[cfg(test)]
+#[test]
+fn dashboard_queries_aggregate_and_rank_in_sql() {
+    let now = Timestamp::from_second(1_760_000_000).unwrap();
+    let until = now
+        .checked_add(jiff::SignedDuration::from_hours(14 * 24))
+        .unwrap();
+    let counts_sql = statement(&assignment_counts_query(now)).0.0;
+    assert!(counts_sql.contains("COUNT(DISTINCT"), "{counts_sql}");
+    assert!(counts_sql.contains("LEFT JOIN"), "{counts_sql}");
+    let top_sql = statement(&assignment_top_sessions_query(now, 5)).0.0;
+    assert!(top_sql.contains("OVER ("), "{top_sql}");
+    assert!(top_sql.contains("ROWS UNBOUNDED PRECEDING"), "{top_sql}");
+    assert!(top_sql.contains("LIMIT"), "{top_sql}");
+    let manager_sql = statement(&manager_dashboard_counts_query(now, until)).0.0;
+    assert_eq!(
+        manager_sql.matches("FILTER (WHERE").count(),
+        3,
+        "{manager_sql}"
+    );
+    let open_sql = statement(&dashboard_open_jobs_query(now)).0.0;
+    assert!(open_sql.contains("dispatch_capacity"), "{open_sql}");
+    assert!(
+        open_sql.contains("MIN(") && open_sql.contains("MAX("),
+        "{open_sql}"
+    );
+    let client_metrics_sql = statement(&client_dashboard_metrics_query(now, until)).0.0;
+    assert_eq!(
+        client_metrics_sql.matches("FILTER (WHERE").count(),
+        5,
+        "{client_metrics_sql}"
+    );
+    let client_sessions_sql = statement(&client_next_session_count_query(now)).0.0;
+    assert!(
+        client_sessions_sql.contains("COUNT("),
+        "{client_sessions_sql}"
+    );
+    let client_next_sql = statement(&client_next_assignments_query(now, 5)).0.0;
+    assert!(client_next_sql.contains("OVER ("), "{client_next_sql}");
+    assert!(client_next_sql.contains("LIMIT"), "{client_next_sql}");
+    let client_open_sql = statement(&client_open_suggestion_ids_query(now, 2)).0.0;
+    assert!(client_open_sql.contains("LIMIT"), "{client_open_sql}");
+    let pending_sql = statement(&pending_company_requests_query()).0.0;
+    assert!(pending_sql.contains("COUNT("), "{pending_sql}");
 }
 
 #[cfg(test)]
@@ -859,22 +1373,4 @@ fn board_page_and_lecturers_queries_filter_and_bound_safely() {
         lecturers_sql.0
     );
     assert!(lecturers_sql.0.contains("LIMIT"), "{}", lecturers_sql.0);
-}
-
-pub(super) async fn pending_company_requests(db: &mut PgConnection) -> Result<usize> {
-    let (sql, args) = statement(
-        Query::select()
-            .expr_as(Expr::col(("r", "id")).cast_as("text"), "id")
-            .from_as(("private", "spend_requests"), "r")
-            .join_as(
-                JoinType::InnerJoin,
-                ("private", "spend_companies"),
-                "o",
-                Expr::col(("o", "id")).equals(("r", "organisation_id")),
-            )
-            .and_where(Expr::col(("r", "status")).eq("submitted"))
-            .and_where(Expr::col(("r", "job_id")).is_null())
-            .limit(LIMIT as u64),
-    );
-    Ok(bounded(sqlx::query_with(sql, args).fetch_all(db).await?)?.len())
 }

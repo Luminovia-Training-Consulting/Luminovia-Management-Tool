@@ -7,22 +7,27 @@ use sqlx::{
     PgConnection, PgPool, Row,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::sync::OnceCell;
-use zeroize::ZeroizeOnDrop;
+use zeroize::{ZeroizeOnDrop, Zeroizing};
 mod envelope {
     //! Versioned envelope compatible with the existing text, S2K and SEIPDv1
     //! packets (both legacy rPGP 0.22.1 and PostgreSQL pgcrypto ciphertexts).
     //! Verify the outer context MAC before decoding any OpenPGP packets.
-    use super::{INVALID, Key, Result};
+    use super::{INVALID, Key, Result, S2kCache, S2kCacheKey};
     use aes::{Aes128, Aes192, Aes256};
     use cfb_mode::{Decryptor, Encryptor, cipher::KeyIvInit};
     use hmac::{Hmac, KeyInit, Mac};
     use luminovia_domain::hex::encode_lower;
     use sha1::Sha1;
     use sha2::{Digest, Sha256, Sha384, Sha512};
+    use std::{borrow::Cow, sync::Mutex};
     use subtle::ConstantTimeEq;
-    use zeroize::Zeroizing;
+    use zeroize::{Zeroize, Zeroizing};
 
     const TAG_SKESK: u8 = 3;
     const TAG_LITERAL: u8 = 11;
@@ -41,6 +46,7 @@ mod envelope {
     const S2K_SALTED: u8 = 1;
     const S2K_ITERATED_SALTED: u8 = 3;
     const S2K_CODED_COUNT: u8 = 112; // 131,072 bytes, matching previous rPGP default.
+    const S2K_CHUNK_BYTES: usize = 4096;
 
     const AES_BLOCK_LEN: usize = 16;
     const SEIPD_PREFIX_LEN: usize = AES_BLOCK_LEN + 2;
@@ -53,31 +59,49 @@ mod envelope {
             .ok_or(INVALID)
     }
 
-    fn mac(secret: &str, input: &str) -> Result<Hmac<Sha256>> {
-        if secret.len() != 64 {
+    fn hex_nibble(b: u8) -> Result<u8> {
+        match b {
+            b'0'..=b'9' => Ok(b - b'0'),
+            b'a'..=b'f' => Ok(b - b'a' + 10),
+            _ => Err(INVALID),
+        }
+    }
+
+    pub(super) fn decode_32(s: &str) -> Result<[u8; 32]> {
+        let bytes = s.as_bytes();
+        if bytes.len() != 64 {
             return Err(INVALID);
         }
-        let key = Zeroizing::new(decode(secret)?);
-        let mut h = Hmac::<Sha256>::new_from_slice(&key).map_err(|_| INVALID)?;
-        h.update(input.as_bytes());
-        Ok(h)
+        let mut out = [0u8; 32];
+        for (dst, pair) in out.iter_mut().zip(bytes.as_chunks::<2>().0) {
+            *dst = (hex_nibble(pair[0])? << 4) | hex_nibble(pair[1])?;
+        }
+        Ok(out)
     }
 
     pub(super) fn receipt(key: &Key, actor: &str, digest: &str) -> Result<String> {
-        let data = format!("chat-message-retry:v1:{actor}:{digest}");
-        let bytes = mac(&key.retry, &data)?.finalize().into_bytes();
+        let mut h = Hmac::<Sha256>::new_from_slice(&key.retry_bytes).map_err(|_| INVALID)?;
+        h.update(b"chat-message-retry:v1:");
+        h.update(actor.as_bytes());
+        h.update(b":");
+        h.update(digest.as_bytes());
+        let bytes = h.finalize().into_bytes();
         Ok(format!(
             "chat-hmac-v{}:{}",
-            key.version,
+            key.version_text,
             encode_lower(&bytes)
         ))
     }
 
     fn tag(key: &Key, context: &str, cipher: &str) -> Result<Hmac<Sha256>> {
-        mac(
-            &key.authentication,
-            &format!("chat-content-auth:v1:{}:{context}:{cipher}", key.version),
-        )
+        let mut h = Hmac::<Sha256>::new_from_slice(&key.auth_bytes).map_err(|_| INVALID)?;
+        h.update(b"chat-content-auth:v1:");
+        h.update(key.version_text.as_bytes());
+        h.update(b":");
+        h.update(context.as_bytes());
+        h.update(b":");
+        h.update(cipher.as_bytes());
+        Ok(h)
     }
 
     fn check(context: &str) -> Result<()> {
@@ -126,7 +150,7 @@ mod envelope {
         Ok(())
     }
 
-    fn read_packet(input: &mut &[u8]) -> Result<(u8, Vec<u8>)> {
+    fn read_packet<'a>(input: &mut &'a [u8]) -> Result<(u8, Cow<'a, [u8]>)> {
         let b0 = take_u8(input)?;
         if (b0 & 0x80) == 0 {
             return Err(INVALID);
@@ -136,30 +160,29 @@ mod envelope {
             let mut body = Vec::new();
             loop {
                 let l0 = take_u8(input)?;
-                match l0 {
-                    0..=191 => {
-                        body.extend_from_slice(take_bytes(input, usize::from(l0))?);
-                        return Ok((packet_tag, body));
-                    }
+                let len = match l0 {
+                    0..=191 => usize::from(l0),
                     192..=223 => {
                         let l1 = take_u8(input)?;
-                        let len = ((usize::from(l0) - 192) << 8) + usize::from(l1) + 192;
-                        body.extend_from_slice(take_bytes(input, len)?);
-                        return Ok((packet_tag, body));
+                        ((usize::from(l0) - 192) << 8) + usize::from(l1) + 192
                     }
                     255 => {
                         let bytes: [u8; 4] =
                             take_bytes(input, 4)?.try_into().map_err(|_| INVALID)?;
-                        let len =
-                            usize::try_from(u32::from_be_bytes(bytes)).map_err(|_| INVALID)?;
-                        body.extend_from_slice(take_bytes(input, len)?);
-                        return Ok((packet_tag, body));
+                        usize::try_from(u32::from_be_bytes(bytes)).map_err(|_| INVALID)?
                     }
                     224..=254 => {
                         let chunk_len = 1usize.checked_shl(u32::from(l0 & 0x1F)).ok_or(INVALID)?;
                         body.extend_from_slice(take_bytes(input, chunk_len)?);
+                        continue;
                     }
+                };
+                let chunk = take_bytes(input, len)?;
+                if body.is_empty() {
+                    return Ok((packet_tag, Cow::Borrowed(chunk)));
                 }
+                body.extend_from_slice(chunk);
+                return Ok((packet_tag, Cow::Owned(body)));
             }
         }
         let packet_tag = (b0 >> 2) & 0x0F;
@@ -175,7 +198,7 @@ mod envelope {
             }
             _ => input.len(),
         };
-        Ok((packet_tag, take_bytes(input, len)?.to_vec()))
+        Ok((packet_tag, Cow::Borrowed(take_bytes(input, len)?)))
     }
 
     #[derive(Clone, Copy)]
@@ -228,11 +251,88 @@ mod envelope {
         }
     }
 
+    enum S2kChunk {
+        Stack {
+            buf: Box<Zeroizing<[u8; S2K_CHUNK_BYTES]>>,
+            len: usize,
+        },
+        Heap(Zeroizing<Vec<u8>>),
+    }
+
+    impl S2kChunk {
+        fn build(salt: &[u8], passphrase: &[u8]) -> Result<Self> {
+            let data_size = salt.len().checked_add(passphrase.len()).ok_or(INVALID)?;
+            if data_size == 0 {
+                return Err(INVALID);
+            }
+            if data_size <= S2K_CHUNK_BYTES {
+                let reps = S2K_CHUNK_BYTES / data_size;
+                let len = reps * data_size;
+                let mut buf = Box::new(Zeroizing::new([0u8; S2K_CHUNK_BYTES]));
+                let mut offset = 0;
+                for _ in 0..reps {
+                    buf[offset..offset + salt.len()].copy_from_slice(salt);
+                    offset += salt.len();
+                    buf[offset..offset + passphrase.len()].copy_from_slice(passphrase);
+                    offset += passphrase.len();
+                }
+                Ok(Self::Stack { buf, len })
+            } else {
+                let mut vec = Zeroizing::new(Vec::with_capacity(data_size));
+                vec.extend_from_slice(salt);
+                vec.extend_from_slice(passphrase);
+                Ok(Self::Heap(vec))
+            }
+        }
+
+        fn as_slice(&self) -> &[u8] {
+            match self {
+                Self::Stack { buf, len } => &buf[..*len],
+                Self::Heap(vec) => vec.as_slice(),
+            }
+        }
+    }
+
+    impl S2kCacheKey {
+        fn from_s2k(version: i32, sym_key_len: usize, spec: S2k<'_>) -> Result<Self> {
+            let out_len = u8::try_from(sym_key_len).map_err(|_| INVALID)?;
+            let (s2k_type, hash_alg, coded_count, salt) = match spec {
+                S2k::Simple { hash_alg } => (S2K_SIMPLE, hash_alg, 0, [0u8; 8]),
+                S2k::Salted { hash_alg, salt } => (
+                    S2K_SALTED,
+                    hash_alg,
+                    0,
+                    salt.try_into().map_err(|_| INVALID)?,
+                ),
+                S2k::IteratedAndSalted {
+                    hash_alg,
+                    salt,
+                    coded_count,
+                } => (
+                    S2K_ITERATED_SALTED,
+                    hash_alg,
+                    coded_count,
+                    salt.try_into().map_err(|_| INVALID)?,
+                ),
+            };
+            Ok(Self {
+                version,
+                out_len,
+                s2k_type,
+                hash_alg,
+                coded_count,
+                salt,
+            })
+        }
+    }
+
     fn hash_s2k_round<D: Digest>(
         round: usize,
         spec: S2k<'_>,
         passphrase: &[u8],
-    ) -> Result<Zeroizing<Vec<u8>>> {
+        chunk: Option<&S2kChunk>,
+        out: &mut [u8],
+    ) -> Result<usize> {
         let mut hasher = D::new();
         for _ in 0..round {
             hasher.update([0u8]);
@@ -246,7 +346,7 @@ mod envelope {
             S2k::IteratedAndSalted {
                 salt, coded_count, ..
             } => {
-                let data_size = salt.len() + passphrase.len();
+                let data_size = salt.len().checked_add(passphrase.len()).ok_or(INVALID)?;
                 if data_size == 0 {
                     return Err(INVALID);
                 }
@@ -254,44 +354,81 @@ mod envelope {
                     .checked_shl(u32::from(coded_count >> 4) + 6)
                     .ok_or(INVALID)?;
                 let mut remaining = decoded.max(data_size);
-                let reps = (1024 / data_size).max(1);
-                let mut chunk = Zeroizing::new(Vec::with_capacity(reps * data_size));
-                for _ in 0..reps {
-                    chunk.extend_from_slice(salt);
-                    chunk.extend_from_slice(passphrase);
-                }
-                while remaining >= chunk.len() {
-                    hasher.update(&*chunk);
-                    remaining -= chunk.len();
+                let bytes = chunk.ok_or(INVALID)?.as_slice();
+                while remaining >= bytes.len() {
+                    hasher.update(bytes);
+                    remaining -= bytes.len();
                 }
                 if remaining > 0 {
-                    hasher.update(&chunk[..remaining]);
+                    hasher.update(&bytes[..remaining]);
                 }
             }
         }
-        Ok(Zeroizing::new(hasher.finalize().to_vec()))
+        let mut digest = hasher.finalize();
+        let take = out.len().min(digest.len());
+        out[..take].copy_from_slice(&digest[..take]);
+        digest[..].zeroize();
+        Ok(take)
     }
 
     fn derive_s2k_key(
         spec: S2k<'_>,
         passphrase: &[u8],
         out_len: usize,
-    ) -> Result<Zeroizing<Vec<u8>>> {
-        let mut out = Zeroizing::new(Vec::with_capacity(out_len));
+    ) -> Result<Zeroizing<[u8; 32]>> {
+        if out_len > 32 {
+            return Err(INVALID);
+        }
+        let chunk = match spec {
+            S2k::IteratedAndSalted { salt, .. } => Some(S2kChunk::build(salt, passphrase)?),
+            S2k::Simple { .. } | S2k::Salted { .. } => None,
+        };
+        let mut out = Zeroizing::new([0u8; 32]);
+        let mut written = 0usize;
         let mut round = 0usize;
-        while out.len() < out_len {
-            let digest = match spec.hash_alg() {
-                HASH_SHA1 => hash_s2k_round::<Sha1>(round, spec, passphrase)?,
-                HASH_SHA256 => hash_s2k_round::<Sha256>(round, spec, passphrase)?,
-                HASH_SHA384 => hash_s2k_round::<Sha384>(round, spec, passphrase)?,
-                HASH_SHA512 => hash_s2k_round::<Sha512>(round, spec, passphrase)?,
+        while written < out_len {
+            let target = &mut out[written..out_len];
+            let take = match spec.hash_alg() {
+                HASH_SHA1 => {
+                    hash_s2k_round::<Sha1>(round, spec, passphrase, chunk.as_ref(), target)?
+                }
+                HASH_SHA256 => {
+                    hash_s2k_round::<Sha256>(round, spec, passphrase, chunk.as_ref(), target)?
+                }
+                HASH_SHA384 => {
+                    hash_s2k_round::<Sha384>(round, spec, passphrase, chunk.as_ref(), target)?
+                }
+                HASH_SHA512 => {
+                    hash_s2k_round::<Sha512>(round, spec, passphrase, chunk.as_ref(), target)?
+                }
                 _ => return Err(INVALID),
             };
-            let take = (out_len - out.len()).min(digest.len());
-            out.extend_from_slice(&digest[..take]);
+            written += take;
             round += 1;
         }
         Ok(out)
+    }
+
+    fn derive_or_cached_s2k_key(
+        key: &Key,
+        spec: S2k<'_>,
+        sym_key_len: usize,
+        s2k_cache: Option<&Mutex<S2kCache>>,
+    ) -> Result<Zeroizing<[u8; 32]>> {
+        let Some(cache) = s2k_cache else {
+            return derive_s2k_key(spec, key.encryption.as_bytes(), sym_key_len);
+        };
+        let cache_key = S2kCacheKey::from_s2k(key.version, sym_key_len, spec)?;
+        if let Some(hit) = cache.lock().ok().and_then(|guard| guard.get(&cache_key)) {
+            return Ok(hit);
+        }
+        let derived = derive_s2k_key(spec, key.encryption.as_bytes(), sym_key_len)?;
+        if let Ok(mut guard) = cache.lock() {
+            let mut copy = Zeroizing::new([0u8; 32]);
+            copy[..sym_key_len].copy_from_slice(&derived[..sym_key_len]);
+            guard.insert(cache_key, copy);
+        }
+        Ok(derived)
     }
 
     fn cfb_encrypt(alg: u8, key: &[u8], buf: &mut [u8]) -> Result<()> {
@@ -350,7 +487,7 @@ mod envelope {
         let mut wrapped_session = Zeroizing::new([0u8; 33]);
         wrapped_session[0] = ALG_AES256;
         wrapped_session[1..].copy_from_slice(&*session_key);
-        cfb_encrypt(ALG_AES256, &kek, &mut *wrapped_session)?;
+        cfb_encrypt(ALG_AES256, &kek[..], &mut *wrapped_session)?;
 
         let mut skesk_body = Vec::with_capacity(4 + salt.len() + 1 + wrapped_session.len());
         skesk_body.extend_from_slice(&[4, ALG_AES256, S2K_ITERATED_SALTED, HASH_SHA256]);
@@ -388,7 +525,26 @@ mod envelope {
         Ok(format!("chat-v{}:{cipher}:{auth}", key.version))
     }
 
-    pub(super) fn decrypt(keys: &[Key], context: &str, ciphertext: &str) -> Result<String> {
+    enum InnerBody<'a> {
+        Borrowed(&'a [u8]),
+        Owned(Zeroizing<Vec<u8>>),
+    }
+
+    impl InnerBody<'_> {
+        fn as_slice(&self) -> &[u8] {
+            match self {
+                Self::Borrowed(bytes) => bytes,
+                Self::Owned(bytes) => bytes.as_slice(),
+            }
+        }
+    }
+
+    pub(super) fn decrypt(
+        keys: &[Key],
+        context: &str,
+        ciphertext: &str,
+        s2k_cache: Option<&Mutex<S2kCache>>,
+    ) -> Result<String> {
         check(context)?;
         let mut fields = ciphertext.strip_prefix("chat-v").ok_or(INVALID)?.split(':');
         let version = fields.next().ok_or(INVALID)?;
@@ -403,8 +559,9 @@ mod envelope {
         }
         let number = version.parse::<i32>().map_err(|_| INVALID)?;
         let key = keys.iter().find(|k| k.version == number).ok_or(INVALID)?;
+        let auth_bytes = decode_32(auth)?;
         tag(key, context, cipher)?
-            .verify_slice(&decode(auth)?)
+            .verify_slice(&auth_bytes)
             .map_err(|_| INVALID)?;
 
         let raw = decode(cipher)?;
@@ -415,35 +572,40 @@ mod envelope {
             return Err(INVALID);
         }
 
-        let mut skesk = skesk_body.as_slice();
+        let mut skesk = skesk_body.as_ref();
         if take_u8(&mut skesk)? != 4 {
             return Err(INVALID);
         }
         let sym_alg = take_u8(&mut skesk)?;
         let sym_key_len = key_len(sym_alg)?;
         let s2k = parse_s2k(&mut skesk)?;
-        let kek = derive_s2k_key(s2k, key.encryption.as_bytes(), sym_key_len)?;
+        let kek = derive_or_cached_s2k_key(key, s2k, sym_key_len, s2k_cache)?;
 
-        let (session_alg, session_key) = if skesk.is_empty() {
-            (sym_alg, kek)
+        let (session_alg, session_key_len, session_key) = if skesk.is_empty() {
+            (sym_alg, sym_key_len, kek)
         } else {
-            let mut decrypted = Zeroizing::new(skesk.to_vec());
-            cfb_decrypt(sym_alg, &kek, &mut decrypted)?;
-            if decrypted.len() < 2 {
+            if skesk.len() < 2 || skesk.len() > 33 {
                 return Err(INVALID);
             }
-            let inner_alg = decrypted[0];
-            if decrypted.len() != 1 + key_len(inner_alg)? {
+            let mut decrypted = Zeroizing::new([0u8; 33]);
+            let dec_slice = &mut decrypted[..skesk.len()];
+            dec_slice.copy_from_slice(skesk);
+            cfb_decrypt(sym_alg, &kek[..sym_key_len], dec_slice)?;
+            let inner_alg = dec_slice[0];
+            let inner_len = key_len(inner_alg)?;
+            if dec_slice.len() != 1 + inner_len {
                 return Err(INVALID);
             }
-            (inner_alg, Zeroizing::new(decrypted[1..].to_vec()))
+            let mut session = Zeroizing::new([0u8; 32]);
+            session[..inner_len].copy_from_slice(&dec_slice[1..]);
+            (inner_alg, inner_len, session)
         };
 
         if seipd_body.first() != Some(&1) || seipd_body.len() < 1 + SEIPD_PREFIX_LEN + MDC_LEN {
             return Err(INVALID);
         }
         let mut plain = Zeroizing::new(seipd_body[1..].to_vec());
-        cfb_decrypt(session_alg, &session_key, &mut plain)?;
+        cfb_decrypt(session_alg, &session_key[..session_key_len], &mut plain)?;
 
         // Verify MDC in constant time without a quick-check oracle (RFC 9580 §5.13.1).
         let mdc_start = plain.len() - MDC_LEN;
@@ -456,22 +618,22 @@ mod envelope {
 
         let mut inner = &plain[SEIPD_PREFIX_LEN..mdc_start];
         let (inner_tag, inner_body) = read_packet(&mut inner)?;
-        let inner_body = Zeroizing::new(inner_body);
+        let inner_body = match inner_body {
+            Cow::Borrowed(bytes) => InnerBody::Borrowed(bytes),
+            Cow::Owned(bytes) => InnerBody::Owned(Zeroizing::new(bytes)),
+        };
         if inner_tag != TAG_LITERAL || !inner.is_empty() {
             return Err(INVALID);
         }
-        if inner_body.len() < 6 || !matches!(inner_body[0], b't' | b'u' | b'b') {
+        let inner_bytes = inner_body.as_slice();
+        if inner_bytes.len() < 6 || !matches!(inner_bytes[0], b't' | b'u' | b'b') {
             return Err(INVALID);
         }
-        let data_offset = 6 + usize::from(inner_body[1]);
-        if inner_body.len() < data_offset {
+        let data_offset = 6 + usize::from(inner_bytes[1]);
+        if inner_bytes.len() < data_offset {
             return Err(INVALID);
         }
-        let payload = Zeroizing::new(
-            std::str::from_utf8(&inner_body[data_offset..])
-                .map_err(|_| INVALID)?
-                .to_owned(),
-        );
+        let payload = std::str::from_utf8(&inner_bytes[data_offset..]).map_err(|_| INVALID)?;
         payload
             .strip_prefix(context)
             .and_then(|v| v.strip_prefix('\u{1f}'))
@@ -491,15 +653,16 @@ mod envelope {
         const PGCRYPTO_CRLF_VECTOR: &str = "chat-v1:c30d04090302a4be7536330b28e87ed2530113a2274c54fecebca80f2618374659d9bf8ded3471355c58329d8db47cd54a93e2e7b59a707d19f03275d5334c0d52cbf1379f5f1f41192c0f1381565f208ae8d9c2928557248bb1473ac9ca6c11d7ddb247:aa8eb0e242a8292e3c22a4ed597515cce92f8cd1398461d0657095e587a80318";
 
         fn test_key(version: i32) -> Key {
-            Key {
+            Key::new(
                 version,
-                active: true,
-                encryption: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-                    .into(),
-                authentication: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
-                    .into(),
-                retry: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
-            }
+                true,
+                Zeroizing::new(
+                    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
+                ),
+                "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            )
+            .unwrap()
         }
 
         fn sign_raw(key: &Key, context: &str, raw: &[u8]) -> String {
@@ -526,7 +689,7 @@ mod envelope {
             let mut wrapped = [0u8; 33];
             wrapped[0] = ALG_AES256;
             wrapped[1..].copy_from_slice(&*session_key);
-            cfb_encrypt(ALG_AES256, &kek, &mut wrapped).unwrap();
+            cfb_encrypt(ALG_AES256, &kek[..], &mut wrapped).unwrap();
 
             let mut skesk_body = vec![4, ALG_AES256, S2K_ITERATED_SALTED, HASH_SHA256];
             skesk_body.extend_from_slice(&salt);
@@ -565,7 +728,7 @@ mod envelope {
                 &long_text,
             ] {
                 let enc = encrypt(&key, CONTEXT, text).unwrap();
-                let dec = decrypt(std::slice::from_ref(&key), CONTEXT, &enc).unwrap();
+                let dec = decrypt(std::slice::from_ref(&key), CONTEXT, &enc, None).unwrap();
                 assert_eq!(dec, text);
             }
         }
@@ -574,19 +737,43 @@ mod envelope {
         fn decrypts_legacy_rpgp_and_pgcrypto_vectors() {
             let key = test_key(1);
             assert_eq!(
-                decrypt(std::slice::from_ref(&key), CONTEXT, RPGP_0_22_1_VECTOR).unwrap(),
+                decrypt(
+                    std::slice::from_ref(&key),
+                    CONTEXT,
+                    RPGP_0_22_1_VECTOR,
+                    None
+                )
+                .unwrap(),
                 SAMPLE_TEXT
             );
             assert_eq!(
-                decrypt(std::slice::from_ref(&key), CONTEXT, PGCRYPTO_SHORT_VECTOR).unwrap(),
+                decrypt(
+                    std::slice::from_ref(&key),
+                    CONTEXT,
+                    PGCRYPTO_SHORT_VECTOR,
+                    None
+                )
+                .unwrap(),
                 SAMPLE_TEXT
             );
             assert_eq!(
-                decrypt(std::slice::from_ref(&key), CONTEXT, PGCRYPTO_EMPTY_VECTOR).unwrap(),
+                decrypt(
+                    std::slice::from_ref(&key),
+                    CONTEXT,
+                    PGCRYPTO_EMPTY_VECTOR,
+                    None
+                )
+                .unwrap(),
                 ""
             );
             assert_eq!(
-                decrypt(std::slice::from_ref(&key), CONTEXT, PGCRYPTO_CRLF_VECTOR).unwrap(),
+                decrypt(
+                    std::slice::from_ref(&key),
+                    CONTEXT,
+                    PGCRYPTO_CRLF_VECTOR,
+                    None
+                )
+                .unwrap(),
                 "a\r\nb\nc"
             );
         }
@@ -610,8 +797,73 @@ mod envelope {
             let mut cursor = old.as_slice();
             let (pkt_tag, body) = read_packet(&mut cursor).unwrap();
             assert_eq!(pkt_tag, TAG_SKESK);
-            assert_eq!(body, vec![0x10, 0x20]);
+            assert_eq!(body.as_ref(), &[0x10, 0x20]);
             assert!(cursor.is_empty());
+        }
+
+        #[test]
+        fn reuses_cached_s2k_key_and_bounds_cache_capacity() {
+            let key = test_key(1);
+            let cache = Mutex::new(S2kCache::new(4));
+            for (vector, expected) in [
+                (RPGP_0_22_1_VECTOR, SAMPLE_TEXT),
+                (PGCRYPTO_SHORT_VECTOR, SAMPLE_TEXT),
+                (PGCRYPTO_EMPTY_VECTOR, ""),
+                (PGCRYPTO_CRLF_VECTOR, "a\r\nb\nc"),
+            ] {
+                assert_eq!(
+                    decrypt(std::slice::from_ref(&key), CONTEXT, vector, Some(&cache)).unwrap(),
+                    expected
+                );
+            }
+            assert_eq!(cache.lock().unwrap().entries.len(), 4);
+            assert_eq!(
+                decrypt(
+                    std::slice::from_ref(&key),
+                    CONTEXT,
+                    RPGP_0_22_1_VECTOR,
+                    Some(&cache)
+                )
+                .unwrap(),
+                SAMPLE_TEXT
+            );
+            assert_eq!(
+                decrypt(
+                    std::slice::from_ref(&key),
+                    CONTEXT,
+                    PGCRYPTO_SHORT_VECTOR,
+                    Some(&cache)
+                )
+                .unwrap(),
+                SAMPLE_TEXT
+            );
+            assert_eq!(cache.lock().unwrap().entries.len(), 4);
+
+            for spec in [
+                S2k::Simple {
+                    hash_alg: HASH_SHA256,
+                },
+                S2k::Salted {
+                    hash_alg: HASH_SHA1,
+                    salt: &[1u8; 8],
+                },
+            ] {
+                let uncached = derive_s2k_key(spec, key.encryption.as_bytes(), 32).unwrap();
+                let cached = derive_or_cached_s2k_key(&key, spec, 32, Some(&cache)).unwrap();
+                assert_eq!(&cached[..], &uncached[..]);
+                let guard = cache.lock().unwrap();
+                assert_eq!(guard.entries.len(), 4);
+                assert_eq!(guard.order.len(), 4);
+            }
+        }
+
+        #[test]
+        fn decode_32_rejects_invalid_and_uppercase_hex() {
+            assert_eq!(decode_32(&"0a".repeat(32)).unwrap(), [0x0au8; 32]);
+            assert!(decode_32(&"0A".repeat(32)).is_err());
+            assert!(decode_32(&"0a".repeat(31)).is_err());
+            assert!(decode_32(&"0a".repeat(33)).is_err());
+            assert!(decode_32(&"zz".repeat(32)).is_err());
         }
 
         #[test]
@@ -622,13 +874,14 @@ mod envelope {
             assert_eq!(parts.len(), 3);
 
             // Wrong key version.
-            assert!(decrypt(&[test_key(2)], CONTEXT, &enc).is_err());
+            assert!(decrypt(&[test_key(2)], CONTEXT, &enc, None).is_err());
             // Wrong context.
             assert!(
                 decrypt(
                     std::slice::from_ref(&key),
                     "message:other:room-1:body",
-                    &enc
+                    &enc,
+                    None
                 )
                 .is_err()
             );
@@ -641,24 +894,24 @@ mod envelope {
                 &parts[2][..63],
                 bad_mac_char
             );
-            assert!(decrypt(std::slice::from_ref(&key), CONTEXT, &bad_mac).is_err());
+            assert!(decrypt(std::slice::from_ref(&key), CONTEXT, &bad_mac, None).is_err());
 
             // Tampered SEIPD byte with recomputed outer MAC must fail MDC check.
             let mut raw = decode(parts[1]).unwrap();
             *raw.last_mut().unwrap() ^= 0x01;
             let bad_mdc = sign_raw(&key, CONTEXT, &raw);
-            assert!(decrypt(std::slice::from_ref(&key), CONTEXT, &bad_mdc).is_err());
+            assert!(decrypt(std::slice::from_ref(&key), CONTEXT, &bad_mdc, None).is_err());
 
             // Truncated packet with recomputed outer MAC.
             let raw_orig = decode(parts[1]).unwrap();
             let truncated = sign_raw(&key, CONTEXT, &raw_orig[..raw_orig.len() - 5]);
-            assert!(decrypt(std::slice::from_ref(&key), CONTEXT, &truncated).is_err());
+            assert!(decrypt(std::slice::from_ref(&key), CONTEXT, &truncated, None).is_err());
 
             // Trailing garbage after SEIPD packet with recomputed outer MAC.
             let mut trailing = raw_orig;
             trailing.push(0x00);
             let bad_trailing = sign_raw(&key, CONTEXT, &trailing);
-            assert!(decrypt(std::slice::from_ref(&key), CONTEXT, &bad_trailing).is_err());
+            assert!(decrypt(std::slice::from_ref(&key), CONTEXT, &bad_trailing, None).is_err());
 
             // Non-SEIPD Tag 9 packet.
             let tag9 = [0xC9, 2, 0x01, 0x02];
@@ -666,14 +919,15 @@ mod envelope {
                 decrypt(
                     std::slice::from_ref(&key),
                     CONTEXT,
-                    &sign_raw(&key, CONTEXT, &tag9)
+                    &sign_raw(&key, CONTEXT, &tag9),
+                    None
                 )
                 .is_err()
             );
 
             // Non-literal inner packet (e.g. compressed Tag 8).
             let non_literal = encrypt_custom_inner(&key, CONTEXT, 8, &[0, 1, 2]);
-            assert!(decrypt(std::slice::from_ref(&key), CONTEXT, &non_literal).is_err());
+            assert!(decrypt(std::slice::from_ref(&key), CONTEXT, &non_literal, None).is_err());
 
             // Invalid UTF-8 in inner literal data packet.
             let mut bad_utf8 = vec![b't', 0, 0, 0, 0, 0];
@@ -681,7 +935,7 @@ mod envelope {
             bad_utf8.push(31);
             bad_utf8.extend_from_slice(&[0xFF, 0xFE]);
             let invalid_utf8 = encrypt_custom_inner(&key, CONTEXT, TAG_LITERAL, &bad_utf8);
-            assert!(decrypt(std::slice::from_ref(&key), CONTEXT, &invalid_utf8).is_err());
+            assert!(decrypt(std::slice::from_ref(&key), CONTEXT, &invalid_utf8, None).is_err());
 
             // NUL byte rejected on encrypt for both plaintext and context.
             assert!(encrypt(&key, CONTEXT, "a\0b").is_err());
@@ -695,18 +949,116 @@ type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const UNAVAILABLE: ReadError = ReadError::Unavailable;
 const KEY_CACHE_TTL: Duration = Duration::from_secs(30);
+const S2K_CACHE_CAPACITY: usize = 4096;
+const SEARCH_BATCH_SIZE: usize = 100;
+const SEARCH_BUFFER_MAX_BYTES: usize = 16 * 1024 * 1024;
+
 #[derive(ZeroizeOnDrop)]
 struct Key {
     version: i32,
     active: bool,
-    encryption: String,
-    authentication: String,
-    retry: String,
+    encryption: Zeroizing<String>,
+    auth_bytes: [u8; 32],
+    retry_bytes: [u8; 32],
+    version_text: String,
 }
+
+impl Key {
+    fn new(
+        version: i32,
+        active: bool,
+        encryption: Zeroizing<String>,
+        authentication: &str,
+        retry: &str,
+    ) -> Result<Self> {
+        if version < 1
+            || encryption.len() != 64
+            || !encryption
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        {
+            return Err(INVALID);
+        }
+        let auth_bytes = envelope::decode_32(authentication)?;
+        let retry_bytes = envelope::decode_32(retry)?;
+        Ok(Self {
+            version,
+            active,
+            encryption,
+            auth_bytes,
+            retry_bytes,
+            version_text: version.to_string(),
+        })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct S2kCacheKey {
+    version: i32,
+    out_len: u8,
+    s2k_type: u8,
+    hash_alg: u8,
+    coded_count: u8,
+    salt: [u8; 8],
+}
+
+struct S2kCache {
+    entries: HashMap<S2kCacheKey, Zeroizing<[u8; 32]>>,
+    order: VecDeque<S2kCacheKey>,
+    cap: usize,
+}
+
+impl S2kCache {
+    fn new(cap: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            cap,
+        }
+    }
+
+    fn get(&self, key: &S2kCacheKey) -> Option<Zeroizing<[u8; 32]>> {
+        self.entries.get(key).map(|v| {
+            let mut out = Zeroizing::new([0u8; 32]);
+            out.copy_from_slice(&v[..]);
+            out
+        })
+    }
+
+    fn insert(&mut self, key: S2kCacheKey, value: Zeroizing<[u8; 32]>) {
+        if self.cap == 0 || self.entries.contains_key(&key) {
+            return;
+        }
+        while self.entries.len() >= self.cap {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            self.entries.remove(&oldest);
+        }
+        self.order.push_back(key);
+        self.entries.insert(key, value);
+    }
+}
+
+struct KeyBundle {
+    keys: Vec<Key>,
+    s2k: Mutex<S2kCache>,
+}
+
+impl KeyBundle {
+    fn new(keys: Vec<Key>) -> Self {
+        Self {
+            keys,
+            s2k: Mutex::new(S2kCache::new(S2K_CACHE_CAPACITY)),
+        }
+    }
+}
+
 pub(super) struct KeyCache {
-    // Store keys behind Arc so cache hits clone only the pointer and Key::drop
-    // zeroizes key material once the cache and all in-flight scopes release it.
-    cache: Cache<(), Arc<Vec<Key>>>,
+    // Store keys and their bounded derived-S2K cache behind Arc so cache hits
+    // clone only the pointer and drop zeroizes all key material once the cache
+    // and all in-flight scopes release it.
+    cache: Cache<(), Arc<KeyBundle>>,
 }
 impl KeyCache {
     pub(super) fn new() -> Self {
@@ -721,13 +1073,15 @@ impl KeyCache {
         self.cache.invalidate(&()).await;
         self.cache.run_pending_tasks().await;
     }
-    async fn load_with<F, Fut>(&self, fetch: F) -> Result<Arc<Vec<Key>>>
+    async fn load_with<F, Fut>(&self, fetch: F) -> Result<Arc<KeyBundle>>
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<Vec<Key>>>,
     {
         self.cache
-            .try_get_with((), async move { fetch().await.map(Arc::new) })
+            .try_get_with((), async move {
+                fetch().await.map(KeyBundle::new).map(Arc::new)
+            })
             .await
             .map_err(|err| *err)
     }
@@ -735,7 +1089,7 @@ impl KeyCache {
 struct Scope {
     pool: Option<PgPool>,
     cache: Option<Arc<KeyCache>>,
-    keys: OnceCell<Arc<Vec<Key>>>,
+    keys: OnceCell<Arc<KeyBundle>>,
 }
 tokio::task_local! {static SCOPE: Scope;}
 pub(super) async fn scoped<T>(repo: &InvoiceRepository, f: impl Future<Output = T>) -> T {
@@ -774,33 +1128,23 @@ async fn fetch_keys(pool: &PgPool) -> Result<Vec<Key>> {
     }
     let mut keys = Vec::with_capacity(rows.len());
     for r in rows {
-        let k = Key {
-            version: r.try_get("version")?,
-            active: r.try_get("active")?,
-            encryption: r.try_get("encryption")?,
-            authentication: r.try_get("authentication")?,
-            retry: r.try_get("retry")?,
-        };
-        if k.version < 1
-            || [&k.encryption, &k.authentication, &k.retry]
-                .iter()
-                .any(|key| {
-                    key.len() != 64
-                        || !key
-                            .bytes()
-                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-                })
-        {
-            return Err(INVALID);
-        }
-        keys.push(k);
+        let encryption = Zeroizing::new(r.try_get::<String, _>("encryption")?);
+        let authentication = Zeroizing::new(r.try_get::<String, _>("authentication")?);
+        let retry = Zeroizing::new(r.try_get::<String, _>("retry")?);
+        keys.push(Key::new(
+            r.try_get("version")?,
+            r.try_get("active")?,
+            encryption,
+            &authentication,
+            &retry,
+        )?);
     }
     if keys.iter().filter(|k| k.active).count() != 1 {
         return Err(UNAVAILABLE);
     }
     Ok(keys)
 }
-async fn keys() -> Result<Arc<Vec<Key>>> {
+async fn keys() -> Result<Arc<KeyBundle>> {
     if let Some(keys) = SCOPE
         .try_with(|s| s.keys.get().cloned())
         .map_err(|_| UNAVAILABLE)?
@@ -813,7 +1157,7 @@ async fn keys() -> Result<Arc<Vec<Key>>> {
     let pool = pool.ok_or(UNAVAILABLE)?;
     let keys = match cache {
         Some(cache) => cache.load_with(|| fetch_keys(&pool)).await?,
-        None => Arc::new(fetch_keys(&pool).await?),
+        None => Arc::new(KeyBundle::new(fetch_keys(&pool).await?)),
     };
     SCOPE
         .try_with(|s| s.keys.set(keys.clone()))
@@ -827,8 +1171,9 @@ pub(super) async fn fingerprint(
     digest: &str,
     version: Option<i32>,
 ) -> Result<String> {
-    let keys = keys().await?;
-    let k = keys
+    let bundle = keys().await?;
+    let k = bundle
+        .keys
         .iter()
         .find(|k| version.map_or(k.active, |v| v == k.version))
         .ok_or(INVALID)?;
@@ -839,16 +1184,16 @@ async fn transform(inputs: Inputs, seal: bool) -> Result<Vec<String>> {
     if inputs.is_empty() {
         return Ok(vec![]);
     }
-    let keys = keys().await?;
+    let bundle = keys().await?;
     tokio::task::spawn_blocking(move || {
-        let active = keys.iter().find(|k| k.active).ok_or(INVALID)?;
+        let active = bundle.keys.iter().find(|k| k.active).ok_or(INVALID)?;
         inputs
             .into_iter()
             .map(|(context, text)| {
                 if seal {
                     envelope::encrypt(active, &context, &text)
                 } else {
-                    envelope::decrypt(&keys, &context, &text)
+                    envelope::decrypt(&bundle.keys, &context, &text, Some(&bundle.s2k))
                 }
             })
             .collect()
@@ -879,28 +1224,111 @@ pub(super) async fn decrypt(db: &mut PgConnection, context: &str, text: &str) ->
         .pop()
         .ok_or(INVALID)
 }
+
+struct SearchMeta {
+    id: String,
+    room: String,
+    run: Option<String>,
+    operational: bool,
+}
+
+async fn decrypt_search_batch(
+    bundle: Arc<KeyBundle>,
+    inputs: Inputs,
+    query: Arc<str>,
+) -> Result<Vec<(usize, String)>> {
+    if inputs.is_empty() {
+        return Ok(vec![]);
+    }
+    tokio::task::spawn_blocking(move || {
+        let mut matches = Vec::new();
+        for (index, (context, text)) in inputs.into_iter().enumerate() {
+            let body = Zeroizing::new(envelope::decrypt(
+                &bundle.keys,
+                &context,
+                &text,
+                Some(&bundle.s2k),
+            )?);
+            if !Zeroizing::new(body.to_lowercase()).contains(&*query) {
+                continue;
+            }
+            matches.push((index, body.chars().take(150).collect()));
+        }
+        Ok(matches)
+    })
+    .await
+    .map_err(|_| UNAVAILABLE)?
+}
+
+async fn flush_search_buffer(
+    bundle: &mut Option<Arc<KeyBundle>>,
+    query: &Arc<str>,
+    pending_meta: &mut Vec<SearchMeta>,
+    pending_inputs: &mut Inputs,
+    buffered_bytes: &mut usize,
+    matched: &mut (impl FnMut(String, String, Option<String>) + Send),
+) -> Result<()> {
+    *buffered_bytes = 0;
+    if pending_inputs.is_empty() {
+        return Ok(());
+    }
+    let key_bundle = match bundle {
+        Some(existing) => Arc::clone(existing),
+        None => {
+            let loaded = keys().await?;
+            Arc::clone(bundle.insert(loaded))
+        }
+    };
+    let mut meta_iter = std::mem::take(pending_meta).into_iter();
+    let mut input_iter = std::mem::take(pending_inputs).into_iter();
+    loop {
+        let mut batch_meta: Vec<SearchMeta> = meta_iter.by_ref().take(SEARCH_BATCH_SIZE).collect();
+        let batch_inputs: Inputs = input_iter.by_ref().take(SEARCH_BATCH_SIZE).collect();
+        if batch_meta.is_empty() {
+            break;
+        }
+        if batch_meta.len() != batch_inputs.len() {
+            return Err(INVALID);
+        }
+        let matched_rows =
+            decrypt_search_batch(Arc::clone(&key_bundle), batch_inputs, Arc::clone(query)).await?;
+        for (index, preview) in matched_rows {
+            let meta = batch_meta.get_mut(index).ok_or(INVALID)?;
+            let url = if meta.operational {
+                Some(format!("/chats?room={}", meta.room))
+            } else {
+                meta.run
+                    .take()
+                    .map(|id| format!("/courses/{id}/workspace#course-chat"))
+            };
+            let id = std::mem::take(&mut meta.id);
+            matched(id, preview, url);
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn search_messages(
     db: &mut PgConnection,
     query: &str,
     limit: i64,
     mut matched: impl FnMut(String, String, Option<String>) + Send,
 ) -> Result<()> {
-    // Reject oversized searches before fetching bodies or doing any costly
-    // OpenPGP work. Both reads use the same actor-bound transaction snapshot.
+    // Single scan with LIMIT (limit + 1) replaces the separate OFFSET probe.
+    // Buffer normal-sized result sets up to SEARCH_BUFFER_MAX_BYTES so oversized
+    // searches fail before loading keys or running OpenPGP work.
     let cap = usize::try_from(limit).map_err(|_| INVALID)?;
-    if wire_read_dao::oversized(db, limit as u64).await? {
-        return Err(ReadError::TooLarge);
-    }
+    let fetch_limit = u64::try_from(limit.checked_add(1).ok_or(INVALID)?).map_err(|_| INVALID)?;
+    let query = Arc::<str>::from(query);
+    let mut key_bundle = None;
+    let mut pending_meta = Vec::new();
+    let mut pending_inputs = Vec::new();
+    let mut buffered_bytes = 0usize;
+    let mut seen = 0usize;
 
-    let mut stream = wire_read_dao::messages(db, limit.checked_add(1).ok_or(INVALID)? as u64);
-    let mut seen = 0;
-    loop {
-        let mut batch = Vec::with_capacity(100);
-        let mut inputs = Vec::with_capacity(100);
-        while batch.len() < 100 {
-            let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await else {
-                break;
-            };
+    {
+        let mut stream = wire_read_dao::messages(db, fetch_limit);
+        while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
             let row = row?;
             if seen == cap {
                 return Err(ReadError::TooLarge);
@@ -908,36 +1336,43 @@ pub(super) async fn search_messages(
             seen += 1;
             let id: String = row.try_get("id")?;
             let room: String = row.try_get("room_id")?;
-            inputs.push((format!("message:{id}:{room}:body"), row.try_get("body")?));
-            batch.push((
+            let context = format!("message:{id}:{room}:body");
+            let cipher: String = row.try_get("body")?;
+            let run: Option<String> = row.try_get("course_run_id")?;
+            let operational: bool = row.try_get("operational")?;
+            buffered_bytes = buffered_bytes
+                .saturating_add(context.len())
+                .saturating_add(cipher.len());
+            pending_inputs.push((context, cipher));
+            pending_meta.push(SearchMeta {
                 id,
                 room,
-                row.try_get::<Option<String>, _>("course_run_id")?,
-                row.try_get::<bool, _>("operational")?,
-            ));
-        }
-        let end = batch.len() < 100;
-        let clear = decrypt_batch(inputs).await?;
-        if batch.len() != clear.len() {
-            return Err(INVALID);
-        }
-        for ((id, room, run, operational), body) in batch.into_iter().zip(clear) {
-            let body = zeroize::Zeroizing::new(body);
-            if !zeroize::Zeroizing::new(body.to_lowercase()).contains(query) {
-                continue;
+                run,
+                operational,
+            });
+            if buffered_bytes >= SEARCH_BUFFER_MAX_BYTES {
+                flush_search_buffer(
+                    &mut key_bundle,
+                    &query,
+                    &mut pending_meta,
+                    &mut pending_inputs,
+                    &mut buffered_bytes,
+                    &mut matched,
+                )
+                .await?;
             }
-            let url = if operational {
-                Some(format!("/chats?room={room}"))
-            } else {
-                run.map(|id| format!("/courses/{id}/workspace#course-chat"))
-            };
-            matched(id, body.chars().take(150).collect(), url);
-        }
-        if end {
-            break;
         }
     }
-    Ok(())
+
+    flush_search_buffer(
+        &mut key_bundle,
+        &query,
+        &mut pending_meta,
+        &mut pending_inputs,
+        &mut buffered_bytes,
+        &mut matched,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -945,13 +1380,14 @@ mod tests {
     use super::*;
 
     fn sample_key(version: i32) -> Key {
-        Key {
+        Key::new(
             version,
-            active: true,
-            encryption: "a".repeat(64),
-            authentication: "b".repeat(64),
-            retry: "c".repeat(64),
-        }
+            true,
+            Zeroizing::new("a".repeat(64)),
+            &"b".repeat(64),
+            &"c".repeat(64),
+        )
+        .unwrap()
     }
 
     #[tokio::test]
@@ -962,7 +1398,7 @@ mod tests {
             .load_with(|| async { Ok(vec![sample_key(1)]) })
             .await
             .unwrap();
-        assert_eq!(first[0].version, 1);
+        assert_eq!(first.keys[0].version, 1);
 
         let hit = cache
             .load_with(|| async { panic!("cache should serve fresh keys without refetching") })
@@ -975,7 +1411,7 @@ mod tests {
             .load_with(|| async { Ok(vec![sample_key(2)]) })
             .await
             .unwrap();
-        assert_eq!(reloaded[0].version, 2);
+        assert_eq!(reloaded.keys[0].version, 2);
         assert!(!Arc::ptr_eq(&first, &reloaded));
 
         cache.clear().await;
@@ -983,7 +1419,7 @@ mod tests {
             .load_with(|| async { Ok(vec![sample_key(3)]) })
             .await
             .unwrap();
-        assert_eq!(after_clear[0].version, 3);
+        assert_eq!(after_clear.keys[0].version, 3);
         assert!(!Arc::ptr_eq(&reloaded, &after_clear));
     }
 
@@ -1032,7 +1468,7 @@ mod tests {
         let first_keys = first.await.unwrap().unwrap();
         let second_keys = second.await.unwrap().unwrap();
         assert_eq!(loads.load(Ordering::SeqCst), 1);
-        assert_eq!(first_keys[0].version, 4);
+        assert_eq!(first_keys.keys[0].version, 4);
         assert!(Arc::ptr_eq(&first_keys, &second_keys));
     }
 }

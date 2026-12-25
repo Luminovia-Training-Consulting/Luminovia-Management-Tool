@@ -13,10 +13,13 @@ impl super::document_http::Service {
             return Err(503);
         }
         let payload = render_facts(kind, facts, brand, locale)?;
-        let permit = super::dispatch::PDF_SLOTS
-            .acquire()
-            .await
-            .map_err(|_| 503u16)?;
+        let permit = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            super::dispatch::PDF_SLOTS.acquire(),
+        )
+        .await
+        .map_err(|_| 503u16)?
+        .map_err(|_| 503u16)?;
         tokio::task::spawn_blocking(move || {
             use luminovia_db::invoice_repository::file_worker::{PdfError, render_pdf_value};
             let _permit = permit;

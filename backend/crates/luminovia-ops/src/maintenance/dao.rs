@@ -181,6 +181,7 @@ pub(super) async fn mark(db: &mut PgConnection, job: &str, slot: i64) -> Result<
     }
     Ok(())
 }
+#[derive(Clone, Copy)]
 pub(super) enum Batch {
     Activity,
     Plans,
@@ -188,32 +189,183 @@ pub(super) enum Batch {
     Attempts,
     Webhooks,
 }
-pub(super) async fn prune(db: &mut PgConnection, batch: Batch, before: String) -> Result<u64> {
-    let (view, key, time, limit) = match batch {
-        Batch::Activity => ("activity", "id", "created_at", 10000),
-        Batch::Plans => ("plans", "id", "expires_at", 10000),
-        Batch::Permits => ("permits", "id", "expires_at", 10000),
-        Batch::Attempts => ("login_attempt", "identifier_hash", "window_start", 5000),
-        Batch::Webhooks => ("webhook", "id", "occurred_at", 10000),
-    };
-    let table = ("maintenance", view);
-    let at = Expr::val(before).cast_as("text").cast_as("timestamptz");
+
+struct PruneSpec {
+    view: &'static str,
+    key: &'static str,
+    time: &'static str,
+    strict_lt: bool,
+    batch_size: u64,
+    max_batches: usize,
+    max_rows: u64,
+    max_wall_time: std::time::Duration,
+}
+
+const CATCHUP_MAX_BATCHES: usize = 6;
+// Three administration views run sequentially inside one 50s job timeout, so
+// capping each call at 12s leaves headroom for commit and cursor updates.
+const CATCHUP_MAX_WALL_TIME: std::time::Duration = std::time::Duration::from_secs(12);
+
+impl Batch {
+    fn spec(self) -> PruneSpec {
+        match self {
+            Self::Activity => PruneSpec {
+                view: "activity",
+                key: "id",
+                time: "created_at",
+                strict_lt: false,
+                batch_size: 5_000,
+                max_batches: CATCHUP_MAX_BATCHES,
+                max_rows: 30_000,
+                max_wall_time: CATCHUP_MAX_WALL_TIME,
+            },
+            Self::Plans => PruneSpec {
+                view: "plans",
+                key: "id",
+                time: "expires_at",
+                strict_lt: false,
+                batch_size: 5_000,
+                max_batches: CATCHUP_MAX_BATCHES,
+                max_rows: 30_000,
+                max_wall_time: CATCHUP_MAX_WALL_TIME,
+            },
+            Self::Permits => PruneSpec {
+                view: "permits",
+                key: "id",
+                time: "expires_at",
+                strict_lt: false,
+                batch_size: 5_000,
+                max_batches: CATCHUP_MAX_BATCHES,
+                max_rows: 30_000,
+                max_wall_time: CATCHUP_MAX_WALL_TIME,
+            },
+            Self::Attempts => PruneSpec {
+                view: "login_attempt",
+                key: "identifier_hash",
+                time: "window_start",
+                strict_lt: true,
+                batch_size: 2_500,
+                max_batches: CATCHUP_MAX_BATCHES,
+                max_rows: 15_000,
+                max_wall_time: CATCHUP_MAX_WALL_TIME,
+            },
+            Self::Webhooks => PruneSpec {
+                view: "webhook",
+                key: "id",
+                time: "occurred_at",
+                strict_lt: true,
+                batch_size: 5_000,
+                max_batches: CATCHUP_MAX_BATCHES,
+                max_rows: 30_000,
+                max_wall_time: CATCHUP_MAX_WALL_TIME,
+            },
+        }
+    }
+}
+
+fn next_batch_limit(
+    spec: &PruneSpec,
+    batches: usize,
+    total: u64,
+    elapsed: std::time::Duration,
+) -> Option<u64> {
+    if batches >= spec.max_batches || total >= spec.max_rows || elapsed >= spec.max_wall_time {
+        return None;
+    }
+    Some(std::cmp::Ord::min(spec.batch_size, spec.max_rows - total))
+}
+
+async fn prune_once(
+    db: &mut PgConnection,
+    spec: &PruneSpec,
+    before: &str,
+    limit: u64,
+) -> Result<u64> {
+    let table = ("maintenance", spec.view);
+    let at = Expr::val(before.to_owned())
+        .cast_as("text")
+        .cast_as("timestamptz");
     let due = Query::select()
-        .column(key)
+        .column(spec.key)
         .from(table)
-        .and_where(match batch {
-            Batch::Attempts | Batch::Webhooks => Expr::col(time).lt(at),
-            _ => Expr::col(time).lte(at),
+        .and_where(if spec.strict_lt {
+            Expr::col(spec.time).lt(at)
+        } else {
+            Expr::col(spec.time).lte(at)
         })
-        .order_by(time, Order::Asc)
-        .order_by(key, Order::Asc)
+        .order_by(spec.time, Order::Asc)
+        .order_by(spec.key, Order::Asc)
         .limit(limit)
         .lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
         .to_owned();
     let (s, a) = statement(
         Query::delete()
             .from_table(table)
-            .and_where(Expr::col(key).in_subquery(due)),
+            .and_where(Expr::col(spec.key).in_subquery(due)),
     );
     Ok(sqlx::query_with(s, a).execute(db).await?.rows_affected())
+}
+
+pub(super) async fn prune(db: &mut PgConnection, batch: Batch, before: String) -> Result<u64> {
+    let spec = batch.spec();
+    let started = std::time::Instant::now();
+    let mut total = 0_u64;
+    let mut batches = 0_usize;
+    while let Some(limit) = next_batch_limit(&spec, batches, total, started.elapsed()) {
+        let deleted = prune_once(&mut *db, &spec, &before, limit).await?;
+        total = total.saturating_add(deleted);
+        batches += 1;
+        if deleted < limit {
+            break;
+        }
+    }
+    Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn catchup_bounds_cap_batches_rows_and_wall_time() {
+        let webhooks = Batch::Webhooks.spec();
+        assert_eq!(
+            next_batch_limit(&webhooks, 0, 0, Duration::ZERO),
+            Some(5_000)
+        );
+        assert_eq!(
+            next_batch_limit(&webhooks, 5, 27_500, Duration::from_secs(1)),
+            Some(2_500)
+        );
+        assert_eq!(
+            next_batch_limit(&webhooks, 6, 30_000, Duration::from_secs(1)),
+            None
+        );
+        assert_eq!(
+            next_batch_limit(&webhooks, 2, 30_000, Duration::from_secs(1)),
+            None
+        );
+        assert_eq!(
+            next_batch_limit(&webhooks, 1, 5_000, Duration::from_secs(12)),
+            None
+        );
+
+        let attempts = Batch::Attempts.spec();
+        assert_eq!(
+            next_batch_limit(&attempts, 0, 0, Duration::ZERO),
+            Some(2_500)
+        );
+        assert_eq!(
+            next_batch_limit(&attempts, 5, 14_000, Duration::from_secs(1)),
+            Some(1_000)
+        );
+        assert_eq!(next_batch_limit(&attempts, 6, 15_000, Duration::ZERO), None);
+
+        // Sequential administration prune calls must fit under the 50s job timeout.
+        let admin_budget = Batch::Activity.spec().max_wall_time
+            + Batch::Plans.spec().max_wall_time
+            + Batch::Permits.spec().max_wall_time;
+        assert!(admin_budget < Duration::from_secs(50));
+    }
 }

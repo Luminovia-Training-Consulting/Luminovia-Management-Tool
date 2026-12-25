@@ -7,6 +7,8 @@ use sea_query::{
     extension::postgres::{PgBinOper, PgFunc},
 };
 const NS: &str = "maintenance";
+pub(super) const MESSAGE_BATCH_SIZE: u64 = 250;
+pub(super) const TASK_BATCH_SIZE: u64 = 250;
 fn at(stamp: &str) -> Expr {
     Expr::val(stamp.to_owned())
         .cast_as("text")
@@ -39,6 +41,10 @@ pub(super) async fn messages(
     cursor: Option<&(String, String)>,
     limit: u64,
 ) -> Result<Vec<(String, String, Option<i32>)>> {
+    let capped = std::cmp::Ord::min(limit, MESSAGE_BATCH_SIZE);
+    if capped == 0 {
+        return Ok(Vec::new());
+    }
     let mut q = Query::select();
     let key = Expr::col(("m", "id"));
     let created = Expr::col(("m", "created_at"));
@@ -58,7 +64,7 @@ pub(super) async fn messages(
     }
     q.order_by(("m", "created_at"), Order::Asc)
         .order_by(("m", "id"), Order::Asc)
-        .limit(limit)
+        .limit(capped)
         .lock_with_tables_behavior(LockType::Update, ["m"], LockBehavior::SkipLocked);
     let (s, v) = statement(&q);
     sqlx::query_as_with(s, v).fetch_all(db).await
@@ -77,7 +83,7 @@ pub(super) async fn tasks(
         q.and_where(Expr::col("id").gt(uuid(key)));
     }
     q.order_by(("tasks", "id"), Order::Asc)
-        .limit(250)
+        .limit(TASK_BATCH_SIZE)
         .lock(LockType::Update);
     let (s, v) = statement(&q);
     sqlx::query_as_with(s, v).fetch_all(db).await

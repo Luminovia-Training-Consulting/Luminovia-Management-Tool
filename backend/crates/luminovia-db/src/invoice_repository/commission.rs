@@ -108,7 +108,6 @@ impl InvoiceRepository {
         if !dao::can_read_gross(&mut tx).await? {
             return Err(ReadError::Denied);
         }
-        super::context_dao::utc(&mut tx).await?;
         let selected = select_versions(
             &mut tx,
             req.job.as_deref(),

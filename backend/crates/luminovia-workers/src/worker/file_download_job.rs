@@ -1,5 +1,6 @@
 //! Caller scoped job source downloads. The metadata RPC establishes the
 //! authorized source and is rechecked around storage reads and the audit.
+use super::file_download_flow::{Download, DownloadBody, DownloadReply};
 use super::file_download_standard::download_disposition;
 use super::uuid;
 use serde_json::{Value, json};
@@ -21,7 +22,7 @@ pub(super) async fn handle(
     token: &str,
     actor: &str,
     input: &Value,
-) -> Result<(Vec<u8>, String, String), (u16, &'static str)> {
+) -> Download {
     let action = input.get("action").and_then(Value::as_str);
     let Some(job_id) = input
         .get("job_id")
@@ -58,22 +59,25 @@ pub(super) async fn handle(
         if !available {
             return Err((404, "file_not_found"));
         }
-        return Ok((Vec::new(), String::new(), String::new()));
+        return Ok(DownloadReply {
+            body: DownloadBody::Empty,
+            mime: String::new(),
+            meta: String::new(),
+            content_length: None,
+            etag: None,
+        });
     }
 
-    let bytes = match service
-        .checked_clean(&path, source.limit, false, Some(&source.sha256))
+    let stream = match service
+        .open_clean_stream(&path, source.limit, false, true, Some(&source.sha256))
         .await
         .map_err(super::document_store::CleanError::status)
     {
-        Ok(bytes) => bytes,
+        Ok(stream) => stream,
         Err(404) => return Err((404, "file_not_found")),
         Err(409) => return Err((409, "file_not_clean")),
         Err(_) => return Err((503, "download_unavailable")),
     };
-    if bytes.is_empty() {
-        return Err((409, "file_not_clean"));
-    }
     if !matches_source(
         select(service, token, job_id, source_id).await.as_ref(),
         &source,
@@ -103,11 +107,15 @@ pub(super) async fn handle(
         return Err((403, "access_denied"));
     }
 
-    Ok((
-        bytes,
-        "application/pdf".to_owned(),
-        download_disposition(&source.file_name),
-    ))
+    let content_length = stream.content_length();
+    let etag = stream.etag();
+    Ok(DownloadReply {
+        body: DownloadBody::Stream(Box::new(stream)),
+        mime: "application/pdf".to_owned(),
+        meta: download_disposition(&source.file_name),
+        content_length,
+        etag,
+    })
 }
 
 async fn select(

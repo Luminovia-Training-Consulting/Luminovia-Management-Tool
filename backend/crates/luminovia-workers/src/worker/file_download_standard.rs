@@ -1,17 +1,13 @@
 //! Standard caller-authorized clean-file download, with audit and a final
 //! version/access check before the bytes leave the service.
+use super::file_download_flow::{Download, DownloadBody, DownloadReply};
 use super::{file_download_http::Service, uuid};
 use luminovia_domain::upload_policy::canonical_sha256 as valid_digest;
 use serde_json::{Value, json};
 
 use luminovia_domain::upload_policy::MAX_FILE_SIZE;
 
-pub(super) async fn handle(
-    service: &Service,
-    token: &str,
-    actor: &str,
-    input: &Value,
-) -> Result<(Vec<u8>, String, String), (u16, &'static str)> {
+pub(super) async fn handle(service: &Service, token: &str, actor: &str, input: &Value) -> Download {
     if token.is_empty() || !uuid(actor) {
         return Err((401, "authentication_required"));
     }
@@ -94,8 +90,8 @@ pub(super) async fn handle(
         .filter(|mime| !mime.is_empty())
         .ok_or((503, "download_unavailable"))?;
 
-    let bytes = service
-        .checked_clean(object_path, size, true, sha256)
+    let stream = service
+        .open_clean_stream(object_path, size, true, false, sha256)
         .await
         .map_err(|error| {
             let status = error.status();
@@ -108,8 +104,8 @@ pub(super) async fn handle(
             }
         })?;
 
-    // The visibility query is repeated after the Storage read because the
-    // caller may have lost resource access while the download was in flight.
+    // The visibility query is repeated after opening the Storage stream because
+    // the caller may have lost resource access while the check was in flight.
     let current = service
         .rpc(
             token,
@@ -173,7 +169,15 @@ pub(super) async fn handle(
         return Err((403, "access_denied"));
     }
 
-    Ok((bytes, mime.to_owned(), download_disposition(original_name)))
+    let content_length = stream.content_length();
+    let etag = stream.etag();
+    Ok(DownloadReply {
+        body: DownloadBody::Stream(Box::new(stream)),
+        mime: mime.to_owned(),
+        meta: download_disposition(original_name),
+        content_length,
+        etag,
+    })
 }
 
 fn same_version(before: &Value, after: &Value) -> bool {

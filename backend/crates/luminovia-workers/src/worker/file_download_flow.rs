@@ -3,8 +3,22 @@
 use super::{file_download_http::Service, uuid};
 use serde_json::{Value, json};
 
-type Failure = (u16, &'static str);
-type Download = Result<(Vec<u8>, String, String), Failure>;
+pub(super) enum DownloadBody {
+    Empty,
+    Bytes(Vec<u8>),
+    Stream(Box<super::document_store::CleanStream>),
+}
+
+pub(super) struct DownloadReply {
+    pub(super) body: DownloadBody,
+    pub(super) mime: String,
+    pub(super) meta: String,
+    pub(super) content_length: Option<u64>,
+    pub(super) etag: Option<String>,
+}
+
+pub(super) type Failure = (u16, &'static str);
+pub(super) type Download = Result<DownloadReply, Failure>;
 const DENIED: Failure = (403, "access_denied");
 const FAILED: Failure = (503, "download_unavailable");
 
@@ -135,11 +149,13 @@ async fn evidence_download(service: &Service, token: &str, actor: &str, input: &
     let disposition = super::file_download_standard::download_disposition(
         row["original_name"].as_str().ok_or(DENIED)?,
     );
-    let bytes = service
-        .download(
+    let stream = service
+        .open_clean_stream(
             row["object_path"].as_str().ok_or(DENIED)?,
-            Some(size),
-            row["sha256"].as_str().ok_or(DENIED)?,
+            size,
+            true,
+            false,
+            Some(row["sha256"].as_str().ok_or(DENIED)?),
         )
         .await
         .map_err(|_| FAILED)?;
@@ -159,5 +175,13 @@ async fn evidence_download(service: &Service, token: &str, actor: &str, input: &
     if grant.select(service, token).await? != selection {
         return Err(DENIED);
     }
-    Ok((bytes, mime.into(), disposition))
+    let content_length = stream.content_length();
+    let etag = stream.etag();
+    Ok(DownloadReply {
+        body: DownloadBody::Stream(Box::new(stream)),
+        mime: mime.into(),
+        meta: disposition,
+        content_length,
+        etag,
+    })
 }

@@ -75,13 +75,14 @@ mod evidence {
         ]
         .into_iter()
         .fold(
-            anti(
-                "public",
-                "messages",
-                "m",
-                "document_id",
-                Expr::col(("d", "id")),
-            ),
+            Expr::not(Expr::exists(
+                Query::select()
+                    .expr(Expr::val(1))
+                    .from_as(("public", "messages"), "m")
+                    .and_where(Expr::col(("m", "document_id")).equals(("d", "id")))
+                    .and_where(Expr::col(("m", "deleted_at")).is_null())
+                    .take(),
+            )),
             |allowed, (schema, table, field)| {
                 allowed.and(anti(
                     schema,
@@ -876,4 +877,5 @@ fn receivable_actor_normalizes_cleared_session_keys_and_proof_tracks_shared_file
     }
     assert!(proof.contains(r#""u"."id" <> "v"."id""#));
     assert!(proof.contains(r#""i"."status" = 'approving'"#));
+    assert!(proof.contains(r#""m"."deleted_at" IS NULL"#));
 }

@@ -82,7 +82,7 @@ impl Request {
         let cutoff = Timestamp::from_microsecond(now.as_microsecond() - 30 * 86400 * 1000000)
             .map_err(|_| ReadError::Invalid)?;
         match self {
-            Self::Cards(ids) => dao::cards(db, ids).await,
+            Self::Cards(_) => Ok(Vec::new()),
             Self::Next(job) => dao::next(db, job, now, cutoff).await,
             Self::Overview(past) => overview_rows(db, if *past { cutoff } else { now }).await,
         }
@@ -150,13 +150,13 @@ pub(crate) async fn card_progress_map(
             unique.push(normalized);
         }
     }
-    let mut rows = dao::cards(db, &unique).await?;
-    if rows.is_empty() {
+    let mut bundle = dao::cards_bundle(db, &unique).await?;
+    if bundle.cards.is_empty() {
         return Ok(HashMap::new());
     }
-    let mut courses = HashMap::with_capacity(rows.len());
-    let mut found_ids = Vec::with_capacity(rows.len());
-    for r in &mut rows {
+    let mut courses = HashMap::with_capacity(bundle.cards.len());
+    let mut found_ids = Vec::with_capacity(bundle.cards.len());
+    for r in &mut bundle.cards {
         let id = std::mem::take(&mut r.id);
         found_ids.push(id.clone());
         courses.insert(
@@ -164,8 +164,9 @@ pub(crate) async fn card_progress_map(
             Course::empty(id, std::mem::take(&mut r.title), r.company.take(), now),
         );
     }
-    schedules(db, &found_ids, &mut courses).await?;
-    let settings = readiness::load(db, &found_ids).await?;
+    super::operations::apply_schedules(bundle.slots, bundle.allocations, &mut courses)?;
+    let exams = readiness::dao::load_exams(db, &found_ids).await?;
+    let settings = readiness::from_bundle(bundle.readiness, exams)?;
     let mut by_id = HashMap::with_capacity(found_ids.len());
     for id in found_ids {
         let Some(course) = courses.get(&id) else {
@@ -222,56 +223,59 @@ impl InvoiceRepository {
     ) -> Result<Vec<u8>, ReadError> {
         let mut tx = self.scoped(&session, false, request.0.path()).await?;
         let now = Timestamp::now();
-        let mut rows = request.0.rows(&mut tx, now).await?;
-        let mut courses = HashMap::new();
-        let mut ids = Vec::with_capacity(rows.len());
-        for r in &mut rows {
-            let id = std::mem::take(&mut r.id);
-            ids.push(id.clone());
-            courses.insert(
-                id.clone(),
-                Course::empty(id, std::mem::take(&mut r.title), r.company.take(), now),
-            );
-        }
-        schedules(&mut tx, &ids, &mut courses).await?;
-        let settings = readiness::load(&mut tx, &ids).await?;
-        tx.commit().await?;
-        let mut output = vec![];
-        for (r, id) in rows.iter().zip(&ids) {
-            let course = &courses[id];
-            let checks = settings.get(id).ok_or(ReadError::Invalid)?;
-            match &request.0 {
-                Request::Overview(_) => output.push(overview(
-                    course,
-                    checks,
-                    r,
-                    now,
-                    &session.actor.to_string(),
-                )?),
-                Request::Cards(_) => output.push(progress(course, &checks.evaluate(course, now)?)),
-                Request::Next(_) => {
-                    let items = checks.evaluate(course, now)?;
-                    let step = items
-                        .iter()
-                        .filter(|v| v.pending())
-                        .min_by_key(|v| !v.blocking())
-                        .map(|v| json!({"code":v.code,"responsible":v.responsible}));
-                    output.push(json!({"id":id,"step":step}));
+        let result = if let Request::Cards(order) = request.0 {
+            let mut by_id = card_progress_map(&mut tx, &order, now).await?;
+            tx.commit().await?;
+            Value::Array(
+                order
+                    .into_iter()
+                    .filter_map(|id| by_id.remove(&id))
+                    .collect(),
+            )
+        } else {
+            let mut rows = request.0.rows(&mut tx, now).await?;
+            let mut courses = HashMap::new();
+            let mut ids = Vec::with_capacity(rows.len());
+            for r in &mut rows {
+                let id = std::mem::take(&mut r.id);
+                ids.push(id.clone());
+                courses.insert(
+                    id.clone(),
+                    Course::empty(id, std::mem::take(&mut r.title), r.company.take(), now),
+                );
+            }
+            schedules(&mut tx, &ids, &mut courses).await?;
+            let settings = readiness::load(&mut tx, &ids).await?;
+            tx.commit().await?;
+            let mut output = vec![];
+            for (r, id) in rows.iter().zip(&ids) {
+                let course = &courses[id];
+                let checks = settings.get(id).ok_or(ReadError::Invalid)?;
+                match &request.0 {
+                    Request::Overview(_) => output.push(overview(
+                        course,
+                        checks,
+                        r,
+                        now,
+                        &session.actor.to_string(),
+                    )?),
+                    Request::Cards(_) => return Err(ReadError::Invalid),
+                    Request::Next(_) => {
+                        let items = checks.evaluate(course, now)?;
+                        let step = items
+                            .iter()
+                            .filter(|v| v.pending())
+                            .min_by_key(|v| !v.blocking())
+                            .map(|v| json!({"code":v.code,"responsible":v.responsible}));
+                        output.push(json!({"id":id,"step":step}));
+                    }
                 }
             }
-        }
-        let result = match request.0 {
-            Request::Next(_) => output.pop().unwrap_or(Value::Null),
-            Request::Cards(order) => {
-                let mut by_id: HashMap<_, _> = ids.into_iter().zip(output).collect();
-                Value::Array(
-                    order
-                        .into_iter()
-                        .filter_map(|id| by_id.remove(&id))
-                        .collect(),
-                )
+            match request.0 {
+                Request::Next(_) => output.pop().unwrap_or(Value::Null),
+                Request::Cards(_) => return Err(ReadError::Invalid),
+                Request::Overview(_) => Value::Array(output),
             }
-            Request::Overview(_) => Value::Array(output),
         };
         serde_json::to_vec(&result).map_err(|_| ReadError::Invalid)
     }

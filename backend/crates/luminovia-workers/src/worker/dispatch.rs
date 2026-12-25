@@ -311,7 +311,11 @@ impl Worker {
                 // Keep CPU-bound font shaping off the async executor. A timed-out
                 // request holds its permit until the blocking work really ends.
 
-                let permit = PDF_SLOTS.acquire().await.map_err(|_| STORAGE)?;
+                let permit =
+                    tokio::time::timeout(std::time::Duration::from_secs(15), PDF_SLOTS.acquire())
+                        .await
+                        .map_err(|_| STORAGE)?
+                        .map_err(|_| STORAGE)?;
                 let input = body.to_owned();
                 return tokio::task::spawn_blocking(move || {
                     let _permit = permit;

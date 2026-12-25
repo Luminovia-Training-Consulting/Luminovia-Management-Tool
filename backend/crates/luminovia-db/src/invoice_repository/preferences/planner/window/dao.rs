@@ -3,9 +3,7 @@ use crate::invoice_repository::{
     builder::{statement, text, uuid},
     period::stamp,
 };
-use sea_query::{
-    Expr, ExprTrait, Func, Order, Query, SelectStatement, extension::postgres::PgExpr,
-};
+use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use sqlx::PgConnection;
 
 #[derive(sqlx::FromRow)]
@@ -107,6 +105,25 @@ pub(super) async fn personal_page(
     let (sql, args) = statement(apply_window(&mut q, from, to, after));
     Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
+fn assignment_page_query(
+    actor: &str,
+    from: String,
+    to: String,
+    after: Option<(String, String)>,
+) -> SelectStatement {
+    let mut q = Query::select();
+    for field in ["id", "starts_at", "ends_at"] {
+        q.expr_as(text(field), field);
+    }
+    q.expr_as(text("job_id"), "job_id")
+        .column("job_title")
+        .expr_as(text("course_run_id"), "course_run_id")
+        .expr_as(text("organisation_id"), "organisation_id")
+        .columns(["organisation_name", "customer_name_fallback"])
+        .from_as(("private", "planner_slots"), "s")
+        .and_where(actor_access(actor));
+    apply_window(&mut q, from, to, after).take()
+}
 pub(super) async fn assignment_page(
     db: &mut PgConnection,
     actor: &str,
@@ -114,28 +131,27 @@ pub(super) async fn assignment_page(
     to: String,
     after: Option<(String, String)>,
 ) -> Result<Vec<AssignmentRow>> {
-    let mut q = Query::select();
-    for field in ["id", "starts_at", "ends_at"] {
-        q.expr_as(text(field), field);
-    }
-    let row_json = Expr::from(Func::cust("to_jsonb").arg(Expr::col("s")));
-    q.expr_as(text("job_id"), "job_id")
-        .column("job_title")
-        .expr_as(text("course_run_id"), "course_run_id")
-        .expr_as(
-            row_json.clone().cast_json_field("organisation_id"),
-            "organisation_id",
-        )
-        .expr_as(
-            row_json.clone().cast_json_field("organisation_name"),
-            "organisation_name",
-        )
-        .expr_as(
-            row_json.cast_json_field("customer_name_fallback"),
-            "customer_name_fallback",
-        )
-        .from_as(("private", "planner_slots"), "s")
-        .and_where(actor_access(actor));
-    let (sql, args) = statement(apply_window(&mut q, from, to, after));
+    let (sql, args) = statement(&assignment_page_query(actor, from, to, after));
     Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
+}
+
+#[cfg(test)]
+#[test]
+fn assignment_page_reads_direct_columns_without_to_jsonb() {
+    let sql = statement(&assignment_page_query(
+        "00000000-0000-4000-8000-000000000001",
+        "2026-01-01T00:00:00Z".into(),
+        "2026-02-01T00:00:00Z".into(),
+        None,
+    ))
+    .0
+    .0;
+    assert!(!sql.contains("to_jsonb"), "{sql}");
+    for col in [
+        r#"CAST("organisation_id" AS text) AS "organisation_id""#,
+        r#""organisation_name""#,
+        r#""customer_name_fallback""#,
+    ] {
+        assert!(sql.contains(col), "{col} missing in {sql}");
+    }
 }

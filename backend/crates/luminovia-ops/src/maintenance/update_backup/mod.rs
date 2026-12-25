@@ -8,12 +8,13 @@ mod retention {
     use std::{
         collections::BTreeSet,
         fs::{self, OpenOptions},
-        io::Read,
+        io::{self, Read},
         os::unix::fs::{MetadataExt, OpenOptionsExt},
         path::{Component, Path, PathBuf},
     };
 
     const FORMAT: &str = "luminovia-automatic-update-backup-v1";
+    const HASH_CHUNK_BYTES: usize = 64 * 1024;
     use super::super::checkpoint::released_checkpoint;
     const ARTIFACTS: [&str; 3] = ["database.dump", "roles.sql", "storage.tar"];
     const RUNTIME_BEFORE: &str = "runtime-before";
@@ -76,9 +77,13 @@ mod retention {
         }
         let mut hash = Sha256::new();
         let mut total = 0u64;
-        let mut buffer = [0u8; 1024 * 1024];
+        let mut buffer = vec![0u8; HASH_CHUNK_BYTES];
         loop {
-            let size = file.read(&mut buffer).ok()?;
+            let size = match file.read(&mut buffer) {
+                Ok(size) => size,
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => return None,
+            };
             if size == 0 {
                 break;
             }
@@ -429,7 +434,8 @@ mod retention {
 }
 mod stream {
     //! Stream fixed rollback artifacts directly to private files while hashing them.
-    use crate::maintenance::host_files::{no_symlink_path, private_dir, space};
+    use crate::maintenance::host_files::{no_symlink_path, private_dir};
+    use rustix::fs::statvfs;
     use serde_json::{Value, json};
     use sha2::{Digest, Sha256};
     use std::{
@@ -449,6 +455,37 @@ mod stream {
     const ERROR: &str = "automatic_update_backup_artifact_failed";
     const TIMEOUT_SECONDS: u64 = 1800;
     const BUFFER_BYTES: usize = 64 * 1024;
+    const MIN_FREE_BYTES: u128 = 2 * 1024 * 1024 * 1024;
+    const SPACE_CHECK_INTERVAL_BYTES: u64 = 16 * 1024 * 1024;
+    const SPACE_TIGHT_HEADROOM_BYTES: u128 = 64 * 1024 * 1024;
+
+    fn available_space_headroom(path: &Path, bytes_needed: u64) -> Result<u128, &'static str> {
+        if !no_symlink_path(path) || !path.is_dir() {
+            return Err("unsafe_recovery_directory");
+        }
+        let required = MIN_FREE_BYTES
+            .checked_add(u128::from(bytes_needed))
+            .ok_or("insufficient_space_for_atomic_runtime_recovery")?;
+        let stats = statvfs(path).map_err(|_| "insufficient_space_for_atomic_runtime_recovery")?;
+        let block_size = if stats.f_frsize > 0 {
+            stats.f_frsize
+        } else {
+            stats.f_bsize
+        };
+        let free = u128::from(stats.f_bavail).saturating_mul(u128::from(block_size));
+        free.checked_sub(required)
+            .ok_or("insufficient_space_for_atomic_runtime_recovery")
+    }
+
+    fn next_space_check_interval(headroom: u128) -> u64 {
+        if headroom >= SPACE_TIGHT_HEADROOM_BYTES {
+            SPACE_CHECK_INTERVAL_BYTES
+        } else {
+            u64::try_from(headroom / 4)
+                .unwrap_or(SPACE_CHECK_INTERVAL_BYTES)
+                .clamp(BUFFER_BYTES as u64, SPACE_CHECK_INTERVAL_BYTES)
+        }
+    }
 
     fn valid_container_id(db: &str) -> bool {
         db.len() == 64
@@ -518,38 +555,58 @@ mod stream {
         path: &Path,
         seconds: u64,
     ) -> Result<Value, &'static str> {
+        let parent = path.parent().ok_or(ERROR)?.to_path_buf();
         let mut stdout = child.stdout.take().ok_or(ERROR)?;
         timeout(Duration::from_secs(seconds), async {
-        let mut hash = Sha256::new();
-        let mut bytes = 0u64;
-        let mut buffer = vec![0u8; BUFFER_BYTES];
-        loop {
-            let count = stdout.read(&mut buffer).await.map_err(|_| ERROR)?;
-            if count == 0 {
-                break;
+            let initial_parent = parent.clone();
+            let headroom =
+                tokio::task::spawn_blocking(move || available_space_headroom(&initial_parent, 0))
+                    .await
+                    .map_err(|_| ERROR)??;
+            let mut next_check_at = next_space_check_interval(headroom);
+            let mut bytes_since_check = 0u64;
+            let mut hash = Sha256::new();
+            let mut bytes = 0u64;
+            let mut buffer = vec![0u8; BUFFER_BYTES];
+            loop {
+                let count = stdout.read(&mut buffer).await.map_err(|_| ERROR)?;
+                if count == 0 {
+                    break;
+                }
+                let next = bytes.checked_add(count as u64).ok_or(ERROR)?;
+                let needed = count as u64;
+                if bytes == 0 || bytes_since_check.saturating_add(needed) >= next_check_at {
+                    let check_parent = parent.clone();
+                    let headroom = tokio::task::spawn_blocking(move || {
+                        available_space_headroom(&check_parent, needed)
+                    })
+                    .await
+                    .map_err(|_| ERROR)??;
+                    next_check_at = next_space_check_interval(headroom);
+                    bytes_since_check = 0;
+                } else {
+                    bytes_since_check = bytes_since_check.saturating_add(needed);
+                }
+                output
+                    .write_all(&buffer[..count])
+                    .await
+                    .map_err(|_| ERROR)?;
+                hash.update(&buffer[..count]);
+                bytes = next;
             }
-            let next = bytes.checked_add(count as u64).ok_or(ERROR)?;
-            let parent = path.parent().ok_or(ERROR)?.to_path_buf();
-            tokio::task::spawn_blocking(move || space(&parent, count as u64))
+            let status = child.wait().await.map_err(|_| ERROR)?;
+            if !status.success() || bytes == 0 {
+                return Err(ERROR);
+            }
+            tokio::task::spawn_blocking(move || available_space_headroom(&parent, 0))
                 .await
                 .map_err(|_| ERROR)??;
-            output
-                .write_all(&buffer[..count])
-                .await
-                .map_err(|_| ERROR)?;
-            hash.update(&buffer[..count]);
-            bytes = next;
-        }
-        let status = child.wait().await.map_err(|_| ERROR)?;
-        if !status.success() || bytes == 0 {
-            return Err(ERROR);
-        }
-        output.flush().await.map_err(|_| ERROR)?;
-        output.sync_all().await.map_err(|_| ERROR)?;
-        Ok(json!({"sha256": luminovia_domain::hex::encode_lower(&hash.finalize()), "size": bytes}))
-    })
-    .await
-    .unwrap_or(Err(ERROR))
+            output.flush().await.map_err(|_| ERROR)?;
+            output.sync_all().await.map_err(|_| ERROR)?;
+            Ok(json!({"sha256": luminovia_domain::hex::encode_lower(&hash.finalize()), "size": bytes}))
+        })
+        .await
+        .unwrap_or(Err(ERROR))
     }
 
     fn docker_arguments(db: &str, role_dump: bool) -> Vec<String> {
@@ -766,7 +823,7 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
@@ -827,7 +884,10 @@ pub(crate) async fn execute() -> Outcome<()> {
     let request: Request = files::root_request(INVALID)?;
     let root = Path::new(ROOT);
     let initial = backup_source(root, request.no_edge).await?;
-    let dir = prepare(root, &request.commit)?;
+    let commit = request.commit.clone();
+    let dir = tokio::task::spawn_blocking(move || prepare(Path::new(ROOT), &commit))
+        .await
+        .map_err(|_| INVALID)??;
     let result = async {
         let artifacts = stream::capture(root, &dir, &initial.1).await?;
         if backup_source(root, request.no_edge).await? != initial {
@@ -837,7 +897,9 @@ pub(crate) async fn execute() -> Outcome<()> {
     }
     .await;
     if let Err(reason) = result {
-        fs::remove_dir_all(&dir).map_err(|_| "update_backup_cleanup_failed")?;
+        tokio::fs::remove_dir_all(&dir)
+            .await
+            .map_err(|_| "update_backup_cleanup_failed")?;
         return Err(reason);
     }
     serde_json::to_writer(io::stdout().lock(), &json!({"directory":dir.file_name().and_then(|v|v.to_str()),"commit":request.commit,"status":"complete"})).map_err(|_|INVALID)
@@ -846,7 +908,7 @@ pub(crate) async fn execute() -> Outcome<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
+    use std::{fs, os::unix::fs::symlink};
 
     #[test]
     fn only_a_complete_backup_can_enter_checkpoint_capture() {

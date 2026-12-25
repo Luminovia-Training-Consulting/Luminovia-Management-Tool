@@ -1,7 +1,7 @@
 use super::{Cursor, INVALID, Result};
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::{literal_pattern, statement, text, uuid};
 use sea_query::{
-    Expr, ExprTrait, Func, Order, Query, SelectStatement, extension::postgres::PgExpr,
+    Expr, ExprTrait, Func, LikeExpr, Order, Query, SelectStatement, extension::postgres::PgExpr,
 };
 use sqlx::{PgConnection, postgres::PgRow};
 fn lookup(
@@ -72,8 +72,10 @@ fn lookup(
             .concatenate(Expr::col("content_text")),
         _ => subject,
     };
-    let contains =
-        |body: Expr| Expr::from(Func::cust("strpos").arg(Func::lower(body)).arg(term)).gt(0);
+    let pattern = literal_pattern(term);
+    let contains = |body: Expr| {
+        Expr::from(Func::lower(body)).like(LikeExpr::new(pattern.clone()).escape('\\'))
+    };
     let mut predicate = contains(body);
     if kind == "forum" {
         let posts = Query::select()
@@ -117,7 +119,12 @@ fn literal_terms_and_cursor_never_enter_query_text() {
     };
     for kind in super::KINDS.into_iter().filter(|k| *k != "chats") {
         let (sql, _) = statement(&lookup(kind, "literal %_!", Some(&cursor), 6).unwrap());
-        assert!(sql.0.as_str().contains("strpos("));
+        assert!(
+            sql.0.as_str().contains("LOWER(")
+                && sql.0.as_str().contains("LIKE")
+                && sql.0.as_str().contains("ESCAPE")
+                && !sql.0.as_str().contains("strpos(")
+        );
         assert!(
             !sql.0.as_str().contains("literal %_!")
                 && !sql.0.as_str().contains(&cursor.title)

@@ -1,16 +1,20 @@
-use super::rows::Page;
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::{
+    builder::{literal_pattern, statement, text, uuid},
+    period::Cursor,
+};
 use futures_core::stream::BoxStream;
-use sea_query::{Expr, ExprTrait, Order, Query};
+use sea_query::{
+    Expr, ExprTrait, Func, LikeExpr, Order, Query, SelectStatement, extension::postgres::PgExpr,
+};
 use sqlx::{PgConnection, postgres::PgRow};
 type Rows<'a> = BoxStream<'a, Result<PgRow, sqlx::Error>>;
 
-pub(super) async fn inbox(
-    db: &mut PgConnection,
-    page: &Page,
+fn inbox_query(
+    cursor: &Cursor,
     own: bool,
     status: Option<&[&str]>,
-) -> Result<Vec<PgRow>, sqlx::Error> {
+    search: &str,
+) -> SelectStatement {
     let mut q = Query::select()
         .expr_as(text("id"), "id")
         .columns(["title", "category", "status", "priority", "version"])
@@ -19,9 +23,6 @@ pub(super) async fn inbox(
         .columns(["requester_name", "assigned_name", "mine"])
         .from_as(("private", "assist_tickets"), "t")
         .take();
-    if page.searching() {
-        q.column("description");
-    }
     if own {
         q.and_where(Expr::col("mine").eq(true));
     }
@@ -33,7 +34,16 @@ pub(super) async fn inbox(
             )),
         );
     }
-    if let (Some(at), Some(key)) = (&page.cursor.at, &page.cursor.key) {
+    if !search.is_empty() {
+        let haystack = Expr::col(("t", "title"))
+            .concatenate(" ")
+            .concatenate(Expr::col(("t", "description")));
+        q.and_where(
+            Expr::from(Func::lower(haystack))
+                .like(LikeExpr::new(literal_pattern(search)).escape('\\')),
+        );
+    }
+    if let (Some(at), Some(key)) = (&cursor.at, &cursor.key) {
         q.and_where(
             Expr::tuple([Expr::col(("t", "updated_at")), Expr::col(("t", "id"))]).lt(Expr::tuple(
                 [
@@ -43,11 +53,20 @@ pub(super) async fn inbox(
             )),
         );
     }
-    let (sql, args) = statement(
-        q.order_by(("t", "updated_at"), Order::Desc)
-            .order_by(("t", "id"), Order::Desc)
-            .limit(page.batch() as u64),
-    );
+    q.order_by(("t", "updated_at"), Order::Desc)
+        .order_by(("t", "id"), Order::Desc)
+        .limit(cursor.limit as u64 + 1)
+        .take()
+}
+
+pub(super) async fn inbox(
+    db: &mut PgConnection,
+    cursor: &Cursor,
+    own: bool,
+    status: Option<&[&str]>,
+    search: &str,
+) -> Result<Vec<PgRow>, sqlx::Error> {
+    let (sql, args) = statement(&inbox_query(cursor, own, status, search));
     sqlx::query_with(sql, args).fetch_all(db).await
 }
 
@@ -135,4 +154,35 @@ pub(super) async fn options(
     };
     let (sql, args) = statement(&q);
     sqlx::query_as_with(sql, args).fetch_all(db).await
+}
+
+#[test]
+fn inbox_pushes_filters_search_and_pagination_to_sql() {
+    let cursor = Cursor {
+        at: Some("cursor-time".into()),
+        key: Some("ticket-key".into()),
+        limit: 40,
+    };
+    let (filtered, _) = statement(&inbox_query(
+        &cursor,
+        true,
+        Some(&["open", "in_progress"]),
+        "literal %_\\",
+    ));
+    assert!(str::contains(&filtered.0, r#""mine" ="#));
+    assert!(str::contains(&filtered.0, "ANY("));
+    assert!(
+        str::contains(&filtered.0, "LOWER(")
+            && str::contains(&filtered.0, "LIKE")
+            && str::contains(&filtered.0, "ESCAPE")
+    );
+    assert!(str::contains(&filtered.0, r#""t"."description""#));
+    let (projection, _) = filtered.0.split_once(" FROM ").unwrap_or((&filtered.0, ""));
+    assert!(!str::contains(projection, "description"));
+    assert!(!str::contains(&filtered.0, "literal %_"));
+    assert!(!str::contains(&filtered.0, "cursor-time"));
+    assert!(!str::contains(&filtered.0, "ticket-key"));
+    assert!(str::contains(&filtered.0, "ORDER BY") && str::contains(&filtered.0, "LIMIT"));
+    let (empty, _) = statement(&inbox_query(&cursor, false, None, ""));
+    assert!(!str::contains(&empty.0, "LIKE") && !str::contains(&empty.0, "description"));
 }

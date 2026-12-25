@@ -71,22 +71,33 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
         }
         Query::Block { block } => {
             let key = id(&block)?;
-            let Some(row) = wire_read_dao::block(&mut *db, &key).await? else {
+            let (row, mut sources) = wire_read_dao::block_with_sources(&mut *db, &key).await?;
+            let Some(row) = row else {
                 return Ok(Value::Null);
             };
-            let sources = wire_read_dao::sources(db, &key).await?;
             if sources.len() > 500 {
                 return Err(ReadError::TooLarge);
             }
+            sources.sort_by(|a, b| {
+                b.is_primary
+                    .cmp(&a.is_primary)
+                    .then_with(|| match (&a.revision_on, &b.revision_on) {
+                        (None, None) => std::cmp::Ordering::Equal,
+                        (None, Some(_)) => std::cmp::Ordering::Less,
+                        (Some(_), None) => std::cmp::Ordering::Greater,
+                        (Some(x), Some(y)) => y.cmp(x),
+                    })
+                    .then_with(|| a.id.cmp(&b.id))
+            });
             for s in sources {
-                list.push(json!({"id":text(&s,"id")?,"file_name":text(&s,"file_name")?,"sha256":text(&s,"sha256")?,
- "page_count":s.try_get::<i32,_>("page_count")?,"content_pages":s.try_get::<Vec<i32>,_>("content_pages")?,
- "created_on":s.try_get::<Option<&str>,_>("created_on")?,"revision_on":s.try_get::<Option<&str>,_>("revision_on")?,
- "is_primary":flag(&s,"is_primary")?}));
+                list.push(json!({"id":s.id,"file_name":s.file_name,"sha256":s.sha256,
+ "page_count":s.page_count,"content_pages":s.content_pages,
+ "created_on":s.created_on,"revision_on":s.revision_on,
+ "is_primary":s.is_primary}));
             }
             return Ok(
-                json!({"id":key,"code":text(&row,"code")?,"duration_days":row.try_get::<i32,_>("duration_days")?,
- "duration_hours":row.try_get::<f64,_>("duration_hours")?,"notes":text(&row,"notes")?,"building_block_sources":list}),
+                json!({"id":key,"code":row.code,"duration_days":row.duration_days,
+ "duration_hours":row.duration_hours,"notes":row.notes,"building_block_sources":list}),
             );
         }
         Query::Reference { template } => {
@@ -100,8 +111,10 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
         Query::Templates { company, after } => {
             let after = after.as_deref().map(id).transpose()?;
             let company = company.as_deref().map(id).transpose()?;
-            let rows = wire_read_dao::templates(db, after.as_deref(), company.as_deref()).await?;
-            return Ok(Value::Array(templates(db, rows).await?));
+            let (rows, topics) =
+                wire_read_dao::templates_with_topics(db, after.as_deref(), company.as_deref())
+                    .await?;
+            return Ok(Value::Array(templates(rows, topics)?));
         }
         Query::Linked {
             template,
@@ -116,26 +129,41 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             }
             let template = id(&template)?;
             let before_id = before_id.as_deref().map(id).transpose()?;
-            let runs =
-                wire_read_dao::linked(db, &template, before_at.as_deref(), before_id.as_deref())
-                    .await?;
-            let ids = runs
-                .iter()
-                .map(|r| text(r, "id"))
-                .collect::<Result<Vec<_>>>()?;
-            let first = crate::invoice_repository::period::earliest(
+            let (raw_runs, start_rows) = wire_read_dao::linked_with_starts(
                 db,
-                crate::invoice_repository::period::Starts::LibraryLinked,
-                ids,
+                &template,
+                before_at.as_deref(),
+                before_id.as_deref(),
             )
             .await?;
-            for r in runs {
+            let mut runs = Vec::with_capacity(raw_runs.len());
+            for r in raw_runs {
+                let at = crate::invoice_repository::period::stamp(&r.created_at)?;
+                runs.push((at, r));
+            }
+            runs.sort_by(|(at_a, a), (at_b, b)| at_b.cmp(at_a).then_with(|| a.id.cmp(&b.id)));
+            let mut first = std::collections::HashMap::<String, jiff::Timestamp>::new();
+            for (run_id, raw_start) in start_rows {
+                let Some(raw) = raw_start else {
+                    continue;
+                };
+                let start = crate::invoice_repository::period::stamp(&raw)?;
+                if let Some(existing) = first.get_mut(&run_id) {
+                    *existing = (*existing).min(start);
+                } else {
+                    if first.len() == crate::invoice_repository::MAX_PAYMENTS {
+                        return Err(ReadError::TooLarge);
+                    }
+                    first.insert(run_id, start);
+                }
+            }
+            for (_, r) in runs {
                 let sessions: Vec<_> = first
-                    .get(text(&r, "id")?)
+                    .get(&r.id)
                     .map(|at| json!({"starts_at":crate::invoice_repository::period::utc(*at)}))
                     .into_iter()
                     .collect();
-                list.push(json!({"id":text(&r,"id")?,"created_at":instant(text(&r,"created_at")?)?,"time_zone":text(&r,"time_zone")?,"course_sessions":sessions}));
+                list.push(json!({"id":r.id,"created_at":instant(&r.created_at)?,"time_zone":r.time_zone,"course_sessions":sessions}));
             }
         }
     }
@@ -157,85 +185,86 @@ async fn export(
         (None, Some(template)) => id(template)?,
         (Some(run), None) => {
             let run = id(run)?;
-            let row = wire_read_dao::export_run(&mut *db, &run, &company)
-                .await?
-                .ok_or(DENIED)?;
-            let slots = wire_read_dao::export_slots(&mut *db, &run).await?;
-            if slots.len() > 60 {
+            let (row, raw_slots) =
+                wire_read_dao::export_run_with_slots(&mut *db, &run, &company).await?;
+            let row = row.ok_or(DENIED)?;
+            if raw_slots.len() > 60 {
                 return Err(ReadError::TooLarge);
             }
+            let mut slots = Vec::with_capacity(raw_slots.len());
+            for (start, end) in raw_slots {
+                let s_ts = crate::invoice_repository::period::stamp(&start)?;
+                let e_ts = crate::invoice_repository::period::stamp(&end)?;
+                slots.push((s_ts, e_ts, start, end));
+            }
+            slots.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
             let mut sessions = Vec::with_capacity(slots.len());
-            for (start, end) in slots {
+            for (_, _, start, end) in slots {
                 sessions.push(json!({"starts_at":instant(&start)?,"ends_at":instant(&end)?}));
             }
-            let delivery = text(&row, "delivery_type")?;
-            let mut item = json!({"delivery_type":delivery,"time_zone":text(&row,"time_zone")?,
-              "teaching_language":row.try_get::<Option<&str>,_>("teaching_language")?,"sessions":sessions});
-            if let Some(required) = row.try_get::<Option<bool>, _>("required")? {
+            let delivery = row.delivery_type;
+            let mut item = json!({"delivery_type":delivery,"time_zone":row.time_zone,
+              "teaching_language":row.teaching_language,"sessions":sessions});
+            if let Some(required) = row.required {
                 item["exam_required"] = json!(required);
             }
             if delivery == "onsite"
-                && let Some(place) = row
-                    .try_get::<Option<&str>, _>("venue")?
-                    .filter(|s| location(s))
+                && let Some(place) = row.venue.as_deref().filter(|s| location(s))
             {
                 item["venue"] = json!(place);
             }
             package["run"] = item;
-            text(&row, "template_id")?.to_owned()
+            row.template_id
         }
         _ => return Err(BAD),
     };
-    let course = wire_read_dao::export_course(&mut *db, &key, &company, run.is_some())
-        .await?
-        .ok_or(DENIED)?;
-    let rows =
-        crate::invoice_repository::projection_dao::library_export_topics_for_template_id(&key)
-            .record_all::<(String, String, String)>(db)
-            .await?;
+    let (course, mut rows) =
+        wire_read_dao::export_course_with_topics(&mut *db, &key, &company, run.is_some()).await?;
+    let course = course.ok_or(DENIED)?;
     if rows.len() > 50 {
         return Err(ReadError::TooLarge);
     }
+    rows.sort();
     let topics: Vec<_> = rows
         .into_iter()
         .map(|(kind, de, en)| json!({"kind":kind,"label_de":de,"label_en":en}))
         .collect();
-    package["organisation_name"] = json!(text(&course, "name")?);
-    package["course"] = json!({"title":text(&course,"title")?,"description":text(&course,"description")?,
-    "syllabus":text(&course,"syllabus")?,"prerequisites":text(&course,"prerequisites")?,
-    "exam_required":flag(&course,"exam_required")?,"topics":topics});
+    package["organisation_name"] = json!(course.name);
+    package["course"] = json!({"title":course.title,"description":course.description,
+    "syllabus":course.syllabus,"prerequisites":course.prerequisites,
+    "exam_required":course.exam_required,"topics":topics});
     Ok(package)
 }
 
-async fn templates(db: &mut PgConnection, rows: Vec<PgRow>) -> Result<Vec<Value>> {
+fn templates(
+    mut rows: Vec<wire_read_dao::TemplateRow>,
+    mut topics: Vec<(String, String)>,
+) -> Result<Vec<Value>> {
+    if topics.len() > 10000 {
+        return Err(ReadError::TooLarge);
+    }
+    rows.sort_by(|a, b| a.id.cmp(&b.id));
+    topics.sort();
     let mut list = Vec::with_capacity(rows.len());
-    let mut ids = Vec::new();
+    let mut ids = Vec::with_capacity(rows.len());
     for row in rows {
-        let key = text(&row, "id")?;
-        ids.push(key.to_owned());
-        let mut item = json!({"id":key,"exam_required":flag(&row,"exam_required")?,
- "archived_at":row.try_get::<Option<&str>,_>("archived_at")?.map(instant).transpose()?,"course_template_topics":[]});
-        for k in [
-            "title",
-            "description",
-            "syllabus",
-            "prerequisites",
-            "owner_organisation_id",
-            "building_block_id",
-            "building_block_source_id",
-        ] {
-            item[k] = json!(row.try_get::<Option<&str>, _>(k)?);
-        }
+        ids.push(row.id.clone());
+        let item = json!({
+            "id": row.id,
+            "exam_required": row.exam_required,
+            "archived_at": row.archived_at.as_deref().map(instant).transpose()?,
+            "course_template_topics": [],
+            "title": row.title,
+            "description": row.description,
+            "syllabus": row.syllabus,
+            "prerequisites": row.prerequisites,
+            "owner_organisation_id": row.owner_organisation_id,
+            "building_block_id": row.building_block_id,
+            "building_block_source_id": row.building_block_source_id,
+        });
         list.push(item);
     }
     if !ids.is_empty() {
-        let topics =
-            crate::invoice_repository::projection_dao::library_topics_for_many_template_id(&ids)
-                .record_all::<(String, String)>(db)
-                .await?;
-        if topics.len() > 10000 {
-            return Err(ReadError::TooLarge);
-        }
         for (parent, topic) in topics {
             let pos = ids.binary_search(&parent).map_err(|_| INVALID)?;
             list[pos]["course_template_topics"]

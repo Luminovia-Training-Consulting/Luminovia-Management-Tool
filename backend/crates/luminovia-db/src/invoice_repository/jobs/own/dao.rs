@@ -29,10 +29,16 @@ pub(super) async fn slots(
     );
     Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
-type Case = (String, String, String, String, String, String, String);
-pub(super) async fn history(db: &mut PgConnection, actor: &str, page: u32) -> Result<Vec<Case>> {
+const HISTORY_PAGE_SIZE: u64 = 25;
+const MAX_HISTORY_OFFSET: u64 = 100_000;
+
+fn history_query(actor: &str, page: u32) -> Option<sea_query::SelectStatement> {
+    let offset = u64::from(page).saturating_mul(HISTORY_PAGE_SIZE);
+    if offset > MAX_HISTORY_OFFSET {
+        return None;
+    }
     let uid: Expr = crate::invoice_repository::builder::auth_uid();
-    let (sql, args) = statement(
+    Some(
         Query::select()
             .expr(text("id"))
             .expr(text("claim_id"))
@@ -44,9 +50,17 @@ pub(super) async fn history(db: &mut PgConnection, actor: &str, page: u32) -> Re
             .and_where(uid.eq(uuid(actor)))
             .order_by("created_at", Order::Desc)
             .order_by("id", Order::Desc)
-            .limit(26)
-            .offset(u64::from(page) * 25),
-    );
+            .limit(HISTORY_PAGE_SIZE + 1)
+            .offset(offset)
+            .take(),
+    )
+}
+type Case = (String, String, String, String, String, String, String);
+pub(super) async fn history(db: &mut PgConnection, actor: &str, page: u32) -> Result<Vec<Case>> {
+    let Some(q) = history_query(actor, page) else {
+        return Ok(Vec::new());
+    };
+    let (sql, args) = statement(&q);
     Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
 pub(super) async fn upcoming(
@@ -76,4 +90,14 @@ pub(super) async fn upcoming(
             .limit(100),
     );
     Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
+}
+
+#[cfg(test)]
+#[test]
+fn history_query_enforces_max_offset() {
+    let actor = "00000000-0000-4000-8000-000000000001";
+    assert!(history_query(actor, 0).is_some());
+    assert!(history_query(actor, 4_000).is_some());
+    assert!(history_query(actor, 4_001).is_none());
+    assert!(history_query(actor, u32::MAX).is_none());
 }

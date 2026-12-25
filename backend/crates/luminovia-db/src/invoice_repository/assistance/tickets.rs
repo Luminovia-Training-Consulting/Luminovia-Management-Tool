@@ -67,13 +67,15 @@ pub(in crate::invoice_repository) async fn inbox(db: &mut PgConnection, p: Inbox
     };
     search(&p.p_search, 200)?;
     let cursor = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 100)?;
-    let mut pager = rows::Page::new(db, cursor, "updated_at", p.p_search.trim_matches(' ')).await?;
-    loop {
-        let batch = dao::inbox(db, &pager, own, filters.as_deref()).await?;
-        if pager.complete(batch, &["title", "description"], summary)? {
-            return Ok(pager.finish());
-        }
-    }
+    let term = p.p_search.trim_matches(' ');
+    let needle = if term.is_empty() {
+        String::new()
+    } else {
+        crate::invoice_repository::text_case::Case::term(db, term).await?
+    };
+    let rows = dao::inbox(db, &cursor, own, filters.as_deref(), &needle).await?;
+    let items = rows.iter().map(summary).collect::<Result<Vec<_>>>()?;
+    Ok(page(items, cursor.limit, "updated_at"))
 }
 
 pub(super) async fn detail(db: &mut PgConnection, p: Key) -> Result<Value> {

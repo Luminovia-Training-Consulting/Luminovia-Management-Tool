@@ -1,17 +1,13 @@
 //! Read only the caller's currently selected avatar version. The selected
 //! version is checked on both sides of the object read so stale bytes never
 //! escape after a profile change.
+use super::file_download_flow::{Download, DownloadBody, DownloadReply};
 use super::{file_download_http::Service, uuid};
 use serde_json::{Value, json};
 
 const MAX_AVATAR: usize = 2 * 1024 * 1024;
 
-pub(super) async fn handle(
-    service: &Service,
-    token: &str,
-    actor: &str,
-    input: &Value,
-) -> Result<(Vec<u8>, String, String), (u16, &'static str)> {
+pub(super) async fn handle(service: &Service, token: &str, actor: &str, input: &Value) -> Download {
     if token.is_empty() || !uuid(actor) {
         return Err((401, "authentication_required"));
     }
@@ -94,7 +90,15 @@ pub(super) async fn handle(
         return Err((403, "access_denied"));
     }
 
-    Ok((bytes, "image/png".to_owned(), selected))
+    let content_length = Some(bytes.len() as u64);
+    let etag = Some(format!("\"{selected}\""));
+    Ok(DownloadReply {
+        body: DownloadBody::Bytes(bytes),
+        mime: "image/png".to_owned(),
+        meta: selected,
+        content_length,
+        etag,
+    })
 }
 
 fn parse_metadata<'a>(

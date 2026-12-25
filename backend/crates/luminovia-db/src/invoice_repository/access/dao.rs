@@ -2,8 +2,9 @@
 //! invoice relations must have RLS enabled for the effective role.
 use super::PgConnection;
 use crate::invoice_repository::{
-    MAX_PAYMENTS,
+    MAX_PAYMENTS, ReadError,
     builder::{auth_uid, statement, text, uuid},
+    period::visit_limited,
 };
 use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
 use sqlx::{Error, postgres::PgRow};
@@ -67,7 +68,10 @@ pub(super) async fn identity(db: &mut PgConnection, id: &str) -> Result<Option<P
     sqlx::query_with(sql, args).fetch_optional(db).await
 }
 
-pub(super) async fn release_inputs(db: &mut PgConnection) -> Result<Vec<PgRow>, Error> {
+pub(super) async fn visit_release_inputs(
+    db: &mut PgConnection,
+    visit: impl FnMut(PgRow) -> Result<(), ReadError>,
+) -> Result<(), ReadError> {
     let (sql, args) = statement(
         Query::select()
             .expr_as(text("id"), "id")
@@ -75,7 +79,7 @@ pub(super) async fn release_inputs(db: &mut PgConnection) -> Result<Vec<PgRow>, 
             .from(("private", "reader_release_inputs_v2"))
             .limit(MAX_PAYMENTS as u64 + 1),
     );
-    sqlx::query_with(sql, args).fetch_all(db).await
+    visit_limited(db, sqlx::query_with(sql, args), visit).await
 }
 
 fn protected_actor(q: &mut SelectStatement, id: &str) {

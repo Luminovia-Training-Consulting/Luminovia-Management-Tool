@@ -217,17 +217,13 @@ mod customer {
             )
             .and_where(col("x", "job_id").equals(("j", "id")))
             .take();
-        let released = membership("reader_teacher_jobs", "private")
-            .join_as(
-                JoinType::InnerJoin,
-                ("public", "job_claims"),
-                "c",
-                col("c", "job_id").equals(("x", "id")),
-            )
-            .and_where(col("x", "id").equals(("j", "id")))
-            .and_where(col("c", "lecturer_id").eq(uid()))
-            .and_where(col("c", "status").eq("confirmed"))
-            .and_where(selected_uuid(col("c", "id"), "luminovia.released_claims"))
+        let released = membership("job_claims", "public")
+            .and_where(col("x", "job_id").equals(("j", "id")))
+            .and_where(col("x", "lecturer_id").eq(uid()))
+            .and_where(col("x", "status").eq("confirmed"))
+            .and_where(selected_uuid(col("x", "id"), "luminovia.released_claims"))
+            .and_where(teaching_role())
+            .and_where(super::release::not_blocked(col("j", "id")))
             .take();
         Query::select()
             .column(("j", "id"))
@@ -434,9 +430,53 @@ mod links {
 }
 mod release {
     use super::scalar_uid;
+    use crate::reader_scope::teaching_role;
     use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
+    pub(super) fn not_blocked(job_id: Expr) -> Expr {
+        let no_company_blocks = Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from(("private", "reader_company_blocks"))
+                .take(),
+        )
+        .not();
+        let job_not_blocked = Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as(("private", "reader_blocked_jobs"), "b")
+                .and_where(Expr::col(("b", "id")).eq(job_id))
+                .take(),
+        )
+        .not();
+        no_company_blocks.or(job_not_blocked)
+    }
+
     pub(super) fn reader_release_inputs_v2() -> SelectStatement {
+        let org_override = Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from(("private", "organisation_assignment_customer_policies"))
+                .and_where(Expr::col("mode").ne("inherit"))
+                .take(),
+        );
+        let policy_active = Expr::col(("d", "mode"))
+            .is_in(["on_confirmation", "scheduled"])
+            .or(Expr::exists(
+                Query::select()
+                    .expr(Expr::val(1))
+                    .from(("private", "organisation_assignment_customer_policies"))
+                    .and_where(Expr::col("mode").is_in(["on_confirmation", "scheduled"]))
+                    .take(),
+            ));
+        let effective_mode: Expr = Expr::case(
+            Expr::col(("p", "mode"))
+                .is_not_null()
+                .and(Expr::col(("p", "mode")).ne("inherit")),
+            Expr::col(("p", "mode")),
+        )
+        .finally(Expr::col(("d", "mode")))
+        .into();
         Query::select()
             .columns([("c", "id"), ("c", "job_id")])
             .expr_as(Expr::col(("d", "mode")), "default_mode")
@@ -450,16 +490,12 @@ mod release {
                 Expr::val(true),
             )
             .join_as(
-                JoinType::InnerJoin,
-                ("private", "reader_teacher_jobs"),
-                "t",
-                Expr::col(("t", "id")).equals(("c", "job_id")),
-            )
-            .join_as(
                 JoinType::LeftJoin,
                 ("private", "reader_job_owners"),
                 "o",
-                Expr::col(("o", "job_id")).equals(("c", "job_id")),
+                Expr::col(("o", "job_id"))
+                    .equals(("c", "job_id"))
+                    .and(org_override),
             )
             .join_as(
                 JoinType::LeftJoin,
@@ -469,6 +505,10 @@ mod release {
             )
             .and_where(Expr::col(("c", "status")).eq("confirmed"))
             .and_where(Expr::col(("c", "lecturer_id")).eq(scalar_uid()))
+            .and_where(teaching_role())
+            .and_where(policy_active)
+            .and_where(effective_mode.is_in(["on_confirmation", "scheduled"]))
+            .and_where(not_blocked(Expr::col(("c", "job_id"))))
             .take()
     }
 
@@ -479,12 +519,6 @@ mod release {
             .from_as(("public", "job_claims"), "c")
             .join_as(
                 JoinType::InnerJoin,
-                ("private", "reader_teacher_jobs"),
-                "t",
-                Expr::col(("t", "id")).equals(("c", "job_id")),
-            )
-            .join_as(
-                JoinType::InnerJoin,
                 ("public", "assignment_sessions"),
                 "s",
                 Expr::col(("s", "claim_id"))
@@ -493,6 +527,8 @@ mod release {
             )
             .and_where(Expr::col(("c", "status")).eq("confirmed"))
             .and_where(Expr::col(("c", "lecturer_id")).eq(scalar_uid()))
+            .and_where(teaching_role())
+            .and_where(not_blocked(Expr::col(("c", "job_id"))))
             .take()
     }
 }
@@ -609,6 +645,23 @@ mod tests {
     fn audience_release_keeps_claim_and_licence_checks() {
         let release = release::reader_release_inputs_v2().to_string(PostgresQueryBuilder);
         assert!(release.contains("SELECT auth.uid()"));
+        assert!(release.contains("reader_company_blocks"));
+        assert!(release.contains("reader_blocked_jobs"));
+        assert!(release.contains("organisation_assignment_customer_policies"));
+        assert!(release.contains("on_confirmation"));
+        assert!(release.contains("scheduled"));
+        assert!(release.contains("inherit"));
+        assert!(!release.contains("reader_teacher_jobs"));
+        let times = release::reader_release_session_times().to_string(PostgresQueryBuilder);
+        assert!(times.contains("SELECT auth.uid()"));
+        assert!(times.contains("reader_company_blocks"));
+        assert!(times.contains("reader_blocked_jobs"));
+        assert!(!times.contains("reader_teacher_jobs"));
+        let jobs = customer::reader_customer_jobs().to_string(PostgresQueryBuilder);
+        assert!(jobs.contains("luminovia.released_claims"));
+        assert!(jobs.contains("reader_company_blocks"));
+        assert!(jobs.contains("reader_blocked_jobs"));
+        assert!(!jobs.contains("reader_teacher_jobs"));
         let runs = customer::reader_customer_runs().to_string(PostgresQueryBuilder);
         assert!(runs.contains("release_commit"));
         assert!(runs.contains("grace_until"));

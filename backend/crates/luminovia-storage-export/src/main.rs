@@ -20,10 +20,34 @@ mod http {
         time::timeout,
     };
 
-    const IDLE: Duration = Duration::from_secs(15);
+    pub(super) const IDLE: Duration = Duration::from_secs(15);
+    const MAX_TRANSFER_AGE: Duration = Duration::from_secs(270);
 
-    async fn timed<T, E>(io: impl Future<Output = Result<T, E>>) -> Result<T, ()> {
-        timeout(IDLE, io).await.map_err(|_| ())?.map_err(|_| ())
+    fn remaining_budget(
+        deadline: tokio::time::Instant,
+        last_progress: tokio::time::Instant,
+        idle: Duration,
+    ) -> Result<Duration, ()> {
+        let now = tokio::time::Instant::now();
+        let age_left = deadline.checked_duration_since(now).ok_or(())?;
+        let idle_left = idle
+            .checked_sub(now.saturating_duration_since(last_progress))
+            .ok_or(())?;
+        let budget = age_left.min(idle_left);
+        if budget.is_zero() {
+            return Err(());
+        }
+        Ok(budget)
+    }
+
+    async fn timed_until<T, E>(
+        deadline: tokio::time::Instant,
+        last_progress: tokio::time::Instant,
+        idle: Duration,
+        io: impl Future<Output = Result<T, E>>,
+    ) -> Result<T, ()> {
+        let budget = remaining_budget(deadline, last_progress, idle)?;
+        timeout(budget, io).await.map_err(|_| ())?.map_err(|_| ())
     }
 
     pub(super) async fn download(
@@ -31,6 +55,17 @@ mod http {
         path: &str,
         key: &str,
         out: &mut (impl AsyncWrite + Unpin),
+    ) -> Result<(), ()> {
+        download_with_timeouts(addr, path, key, out, IDLE, MAX_TRANSFER_AGE).await
+    }
+
+    pub(super) async fn download_with_timeouts(
+        addr: SocketAddr,
+        path: &str,
+        key: &str,
+        out: &mut (impl AsyncWrite + Unpin),
+        idle: Duration,
+        max_age: Duration,
     ) -> Result<(), ()> {
         if !addr.ip().is_loopback() || key.is_empty() || !key.bytes().all(|b| b.is_ascii_graphic())
         {
@@ -45,12 +80,31 @@ mod http {
             .body(Empty::<Bytes>::new())
             .map_err(|_| ())?;
 
-        let socket = timed(TcpStream::connect(addr)).await?;
-        let (mut sender, connection) = timed(http1::handshake(TokioIo::new(socket))).await?;
+        let deadline = tokio::time::Instant::now() + max_age;
+        let socket = timed_until(
+            deadline,
+            tokio::time::Instant::now(),
+            idle,
+            TcpStream::connect(addr),
+        )
+        .await?;
+        let (mut sender, connection) = timed_until(
+            deadline,
+            tokio::time::Instant::now(),
+            idle,
+            http1::handshake(TokioIo::new(socket)),
+        )
+        .await?;
         // Dropping the set also cancels the driver on errors and outer timeouts.
         let mut driver = JoinSet::new();
         driver.spawn(connection);
-        let response = timed(sender.send_request(request)).await?;
+        let response = timed_until(
+            deadline,
+            tokio::time::Instant::now(),
+            idle,
+            sender.send_request(request),
+        )
+        .await?;
         if response.status() != StatusCode::OK
             || response.headers().contains_key(header::CONTENT_RANGE)
         {
@@ -65,14 +119,24 @@ mod http {
         }
 
         let mut total = 0_u64;
-        while let Some(frame) = timeout(IDLE, body.frame()).await.map_err(|_| ())? {
+        let mut last_progress = tokio::time::Instant::now();
+        loop {
+            let budget = remaining_budget(deadline, last_progress, idle)?;
+            let Some(frame) = timeout(budget, body.frame()).await.map_err(|_| ())? else {
+                break;
+            };
             let frame = frame.map_err(|_| ())?;
             if let Some(data) = frame.data_ref() {
+                if data.is_empty() {
+                    // Empty data frames must not reset the stall watchdog.
+                    continue;
+                }
                 if data.len() as u64 > limit - total {
                     return Err(());
                 }
-                timed(out.write_all(data)).await?;
+                timed_until(deadline, last_progress, idle, out.write_all(data)).await?;
                 total += data.len() as u64;
+                last_progress = tokio::time::Instant::now();
             } else if frame
                 .trailers_ref()
                 .is_some_and(|h| h.contains_key(header::CONTENT_RANGE))
@@ -83,7 +147,7 @@ mod http {
         if total == 0 || declared.is_some_and(|size| size != total) {
             return Err(());
         }
-        timed(out.flush()).await
+        timed_until(deadline, last_progress, idle, out.flush()).await
     }
 }
 use luminovia_domain::identifiers::canonical_uuid;
@@ -107,7 +171,10 @@ async fn run() -> Result<(), ()> {
     }
     let mut out = tokio::io::BufWriter::with_capacity(64 * 1024, tokio::io::stdout());
     http::download((Ipv4Addr::LOCALHOST, 5000).into(), &path, &key, &mut out).await?;
-    out.flush().await.map_err(|_| ())
+    tokio::time::timeout(http::IDLE, out.flush())
+        .await
+        .map_err(|_| ())?
+        .map_err(|_| ())
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -272,5 +339,72 @@ mod tests {
         false,
     ).await;
         assert!(result.is_err());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn age_watchdog_aborts_slow_drip_transfer() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let peer = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut bytes = Vec::new();
+            while !bytes.ends_with(b"\r\n\r\n") {
+                bytes.push(socket.read_u8().await.unwrap());
+            }
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                .await;
+            for _ in 0..20 {
+                if socket.write_all(b"1\r\na\r\n").await.is_err() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(35)).await;
+            }
+        });
+        let mut output = Vec::new();
+        let start = tokio::time::Instant::now();
+        let result = super::http::download_with_timeouts(
+            addr,
+            PATH,
+            KEY,
+            &mut output,
+            Duration::from_millis(200),
+            Duration::from_millis(120),
+        )
+        .await;
+        assert!(result.is_err());
+        assert!(start.elapsed() < Duration::from_secs(1));
+        peer.abort();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn idle_timeout_aborts_stalled_chunked_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let peer = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut bytes = Vec::new();
+            while !bytes.ends_with(b"\r\n\r\n") {
+                bytes.push(socket.read_u8().await.unwrap());
+            }
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n")
+                .await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        });
+        let mut output = Vec::new();
+        let start = tokio::time::Instant::now();
+        let result = super::http::download_with_timeouts(
+            addr,
+            PATH,
+            KEY,
+            &mut output,
+            Duration::from_millis(80),
+            Duration::from_secs(2),
+        )
+        .await;
+        assert!(result.is_err());
+        assert!(start.elapsed() < Duration::from_millis(600));
+        peer.abort();
     }
 }

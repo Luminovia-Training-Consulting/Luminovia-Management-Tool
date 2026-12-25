@@ -42,17 +42,27 @@ fn append(target: &mut Value, key: &str, value: Value) -> Result<()> {
     Ok(())
 }
 pub(super) async fn facets(db: &mut PgConnection, internal: bool, own: bool) -> Result<Value> {
-    let lecturers = wire_read_dao::facet_lecturers(db, internal, own)
-        .await?
+    let wire_read_dao::Facets {
+        lecturers,
+        companies,
+    } = wire_read_dao::facets(db, internal, own).await?;
+    let lecturers = lecturers
         .into_iter()
         .map(|(id, display_name)| json!({ "id": id, "display_name": display_name }))
         .collect::<Vec<_>>();
-    let companies = wire_read_dao::facet_companies(db, internal, own)
-        .await?
+    let companies = companies
         .into_iter()
         .map(|(id, name)| json!({ "id": id, "name": name }))
         .collect::<Vec<_>>();
     Ok(json!({ "lecturers": lecturers, "companies": companies }))
+}
+fn pg_opt_cmp(a: &Option<String>, b: &Option<String>) -> std::cmp::Ordering {
+    match (a, b) {
+        (Some(x), Some(y)) => x.cmp(y),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => std::cmp::Ordering::Equal,
+    }
 }
 pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     if q.before_at.is_some() != q.before_id.is_some() || (q.run.is_some() && q.before_at.is_some())
@@ -94,7 +104,7 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
         return Ok(json!([]));
     }
     let mut items = Vec::with_capacity(rows.len());
-    let mut index = HashMap::new();
+    let mut index = HashMap::with_capacity(rows.len());
     for r in rows {
         let key = r.id;
         index.insert(key.clone(), items.len());
@@ -118,11 +128,53 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
         items.push(row);
     }
     let ids = index.keys().cloned().collect::<Vec<_>>();
-    let slots = wire_read_dao::slots(db, &ids).await?;
-    if slots.len() > 10000 {
+    let (company_ids, template_ids) = if q.metadata {
+        let mut companies = items
+            .iter()
+            .filter_map(|row| row["organisation_id"].as_str().map(str::to_owned))
+            .collect::<Vec<_>>();
+        companies.sort_unstable();
+        companies.dedup();
+        let mut templates = items
+            .iter()
+            .filter_map(|row| row["template_id"].as_str().map(str::to_owned))
+            .collect::<Vec<_>>();
+        templates.sort_unstable();
+        templates.dedup();
+        (companies, templates)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let full = q.run.is_some();
+    let mut children = wire_read_dao::run_children(
+        db,
+        &wire_read_dao::ChildrenQuery {
+            run_ids: &ids,
+            internal: q.internal,
+            own: q.own,
+            assignments: q.assignments,
+            metadata: q.metadata,
+            full,
+            company_ids: &company_ids,
+            template_ids: &template_ids,
+        },
+    )
+    .await?;
+    if children.slots.len() > 10000 {
         return Err(ReadError::TooLarge);
     }
-    for slot in slots {
+    let mut slots = Vec::with_capacity(children.slots.len());
+    for slot in children.slots {
+        let at = crate::invoice_repository::period::stamp(&slot.starts_at)?;
+        slots.push((at, slot));
+    }
+    slots.sort_by(|(at_a, a), (at_b, b)| {
+        a.course_run_id
+            .cmp(&b.course_run_id)
+            .then_with(|| at_a.cmp(at_b))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    for (_, slot) in slots {
         let pos = *index.get(&slot.course_run_id).ok_or(INVALID)?;
         append(
             &mut items[pos],
@@ -134,38 +186,47 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
             }),
         )?;
     }
-    let offers = wire_read_dao::offers(db, &ids, q.internal, q.own).await?;
-    if offers.len() > 2000 {
+    if children.offers.len() > 2000 {
         return Err(ReadError::TooLarge);
     }
-    let keys = offers.iter().map(|j| j.id.as_str()).collect::<Vec<_>>();
+    children.offers.sort_by(|a, b| {
+        a.course_run_id
+            .cmp(&b.course_run_id)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    let keys = children
+        .offers
+        .iter()
+        .map(|j| j.id.as_str())
+        .collect::<Vec<_>>();
     let mut starts = if keys.is_empty() {
         HashMap::new()
     } else {
         crate::invoice_repository::period::earliest(
             db,
             crate::invoice_repository::period::Starts::LibraryOffer,
-            keys.clone(),
+            keys,
         )
         .await?
     };
     let mut claims = HashMap::<String, Vec<Value>>::new();
-    if q.assignments && !offers.is_empty() {
-        let rows =
-            crate::invoice_repository::projection_dao::library_assignments_for_many_job_id(&keys)
-                .row_all(&mut *db)
-                .await?;
-        if rows.len() > 10000 {
+    if q.assignments && !children.offers.is_empty() {
+        if children.assignments.len() > 10000 {
             return Err(ReadError::TooLarge);
         }
-        for r in rows {
-            let profile = r
-                .try_get::<Option<&str>, _>("display_name")?
-                .map(|name| json!({"display_name":name}));
-            claims.entry(text(&r,"job_id")?.to_owned()).or_default().push(json!({"lecturer_id":text(&r,"lecturer_id")?,"profiles":profile,"status":"confirmed"}));
+        children.assignments.sort_by(|a, b| {
+            a.job_id
+                .cmp(&b.job_id)
+                .then_with(|| a.lecturer_id.cmp(&b.lecturer_id))
+        });
+        for r in children.assignments {
+            let profile = r.display_name.map(|name| json!({ "display_name": name }));
+            claims.entry(r.job_id).or_default().push(
+                json!({"lecturer_id": r.lecturer_id, "profiles": profile, "status": "confirmed"}),
+            );
         }
     }
-    for j in &offers {
+    for j in &children.offers {
         let pos = *index.get(&j.course_run_id).ok_or(INVALID)?;
         let key = j.id.as_str();
         let first = starts
@@ -195,7 +256,13 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
         append(&mut items[pos], "jobs", row)?;
     }
     if q.metadata {
-        metadata(db, &mut items, q.run.is_some()).await?;
+        apply_metadata(
+            &mut items,
+            full,
+            children.customers,
+            children.templates,
+            children.topics,
+        )?;
     }
     if q.include_readiness {
         let active_ids = items
@@ -224,77 +291,66 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     Ok(Value::Array(items))
 }
 
-async fn metadata(db: &mut PgConnection, items: &mut [Value], full: bool) -> Result<()> {
-    let mut companies = HashMap::new();
-    let mut company_ids = items
-        .iter()
-        .filter_map(|row| row["organisation_id"].as_str().map(str::to_owned))
-        .collect::<Vec<_>>();
-    company_ids.sort_unstable();
-    company_ids.dedup();
-    if !company_ids.is_empty() {
-        for company in
-            crate::invoice_repository::projection_dao::library_customers_for_many_id(&company_ids)
-                .row_all(&mut *db)
-                .await?
-        {
-            companies.insert(
-                text(&company, "id")?.to_owned(),
-                json!({"name":text(&company,"name")?,"archived_at":time(company.try_get::<Option<&str>, _>("archived_at")?)?}),
-            );
-        }
+fn apply_metadata(
+    items: &mut [Value],
+    full: bool,
+    customer_rows: Vec<wire_read_dao::CustomerRow>,
+    template_rows: Vec<wire_read_dao::TemplateRow>,
+    mut topic_rows: Vec<wire_read_dao::TopicRow>,
+) -> Result<()> {
+    let mut companies = HashMap::with_capacity(customer_rows.len());
+    for company in customer_rows {
+        companies.insert(
+            company.id,
+            json!({"name": company.name, "archived_at": time(company.archived_at.as_deref())?}),
+        );
     }
-    let mut keys = items
-        .iter()
-        .filter_map(|row| row["template_id"].as_str().map(str::to_owned))
-        .collect::<Vec<_>>();
-    keys.sort_unstable();
-    keys.dedup();
-    let mut templates = HashMap::new();
-    if !keys.is_empty() {
-        let rows = wire_read_dao::templates(db, &keys, full).await?;
-        if rows.len() > 50 {
-            return Err(ReadError::TooLarge);
-        }
-        for row in rows {
-            let key = row.id;
-            let mut item = json!({
-                "id": &key,
-                "exam_required": row.exam_required,
-                "archived_at": time(row.archived_at.as_deref())?,
-                "title": row.title,
-                "description": row.description,
-                "owner_organisation_id": row.owner_organisation_id,
-                "building_block_id": row.building_block_id,
-                "building_block_source_id": row.building_block_source_id,
-            });
-            if full {
-                item["syllabus"] = json!(row.syllabus);
-                item["prerequisites"] = json!(row.prerequisites);
-            }
-            templates.insert(key, item);
-        }
+    if template_rows.len() > 50 {
+        return Err(ReadError::TooLarge);
     }
+    let mut templates = HashMap::with_capacity(template_rows.len());
+    for row in template_rows {
+        let key = row.id;
+        let mut item = json!({
+            "id": &key,
+            "exam_required": row.exam_required,
+            "archived_at": time(row.archived_at.as_deref())?,
+            "title": row.title,
+            "description": row.description,
+            "owner_organisation_id": row.owner_organisation_id,
+            "building_block_id": row.building_block_id,
+            "building_block_source_id": row.building_block_source_id,
+        });
+        if full {
+            item["syllabus"] = json!(row.syllabus);
+            item["prerequisites"] = json!(row.prerequisites);
+        }
+        templates.insert(key, item);
+    }
+    if topic_rows.len() > 2500 {
+        return Err(ReadError::TooLarge);
+    }
+    topic_rows.sort_by(|a, b| {
+        a.template_id
+            .cmp(&b.template_id)
+            .then_with(|| a.kind.cmp(&b.kind))
+            .then_with(|| pg_opt_cmp(&a.label_de, &b.label_de))
+            .then_with(|| pg_opt_cmp(&a.label_en, &b.label_en))
+    });
     let mut topics_by_template = HashMap::<String, Vec<Value>>::new();
-    if !keys.is_empty() {
-        let rows = wire_read_dao::topics(db, &keys).await?;
-        if rows.len() > 2500 {
-            return Err(ReadError::TooLarge);
-        }
-        for row in rows {
-            let label_de = row.label_de.as_deref().unwrap_or_default().trim();
-            let label_en = row.label_en.as_deref().unwrap_or_default().trim();
-            let name = if !label_de.is_empty() {
-                label_de
-            } else {
-                label_en
-            };
-            if !name.is_empty() {
-                topics_by_template
-                    .entry(row.template_id)
-                    .or_default()
-                    .push(json!({"id": format!("{}:{name}", row.kind), "name": name}));
-            }
+    for row in topic_rows {
+        let label_de = row.label_de.as_deref().unwrap_or_default().trim();
+        let label_en = row.label_en.as_deref().unwrap_or_default().trim();
+        let name = if !label_de.is_empty() {
+            label_de
+        } else {
+            label_en
+        };
+        if !name.is_empty() {
+            topics_by_template
+                .entry(row.template_id)
+                .or_default()
+                .push(json!({"id": format!("{}:{name}", row.kind), "name": name}));
         }
     }
     let field = if full {

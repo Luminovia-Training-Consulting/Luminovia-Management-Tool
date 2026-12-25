@@ -1,8 +1,12 @@
 //! Bounded card and metadata reads. Visit schedule rows as they arrive.
+use super::super::{
+    operations::dao as operations_dao,
+    readiness::dao::{self as readiness_dao, BundleRow, bundle_select, push_bounded},
+};
 use super::{PgConnection, ReadError, Timestamp, utc};
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use crate::invoice_repository::period::stamp;
-use sea_query::{Expr, ExprTrait, JoinType, Order, Query};
+use sea_query::{Expr, ExprTrait, JoinType, Order, Query, UnionType};
 
 pub(super) struct Run {
     pub id: String,
@@ -10,6 +14,13 @@ pub(super) struct Run {
     pub company: Option<String>,
     pub name: Option<String>,
     pub zone: Option<String>,
+}
+#[derive(Default)]
+pub(super) struct CardBundle {
+    pub(super) cards: Vec<Run>,
+    pub(super) slots: Vec<operations_dao::SlotRow>,
+    pub(super) allocations: Vec<operations_dao::AllocationRow>,
+    pub(super) readiness: readiness_dao::Bundle,
 }
 #[derive(sqlx::FromRow)]
 struct CardRow {
@@ -41,25 +52,69 @@ impl From<CardRow> for Run {
         }
     }
 }
-pub(super) async fn cards(db: &mut PgConnection, ids: &[String]) -> Result<Vec<Run>, ReadError> {
+pub(super) async fn cards_bundle(
+    db: &mut PgConnection,
+    ids: &[String],
+) -> Result<CardBundle, ReadError> {
     if ids.is_empty() {
-        return Ok(Vec::new());
+        return Ok(CardBundle::default());
     }
-    let (sql, values) = statement(
-        Query::select()
-            .expr_as(text("id"), "id")
-            .column("title")
-            .expr_as(text("organisation_id"), "organisation_id")
-            .from(("private", "readiness_runs"))
-            .and_where(uuid_set("id", ids))
-            .limit(super::super::LIMIT as u64),
+    let mut query = bundle_select(
+        ("card", "rcard", "readiness_runs", "id"),
+        ids,
+        [
+            Some(Expr::col("title")),
+            Some(text("organisation_id")),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ],
+        [None, None, None, None, None],
+        [None, None],
     );
-    let rows = super::super::bounded(
-        sqlx::query_as_with::<_, CardRow, _>(sql, values)
-            .fetch_all(db)
-            .await?,
-    )?;
-    Ok(rows.into_iter().map(Run::from).collect())
+    for arm in operations_dao::schedule_arms(ids) {
+        query.union(UnionType::All, arm);
+    }
+    for arm in readiness_dao::arms(ids) {
+        query.union(UnionType::All, arm);
+    }
+    let (sql, args) = statement(&query);
+    let mut bundle = CardBundle::default();
+    let mut rows = sqlx::query_as_with::<_, BundleRow, _>(sql, args).fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        match row.kind.as_str() {
+            "card" => push_bounded(
+                &mut bundle.cards,
+                Run {
+                    id: row.run_id.ok_or(ReadError::Invalid)?,
+                    title: row.t1.ok_or(ReadError::Invalid)?,
+                    company: row.t2,
+                    name: None,
+                    zone: None,
+                },
+            )?,
+            "slot" | "allocation" => {
+                if !operations_dao::push_schedule_row(
+                    row,
+                    &mut bundle.slots,
+                    &mut bundle.allocations,
+                )? {
+                    return Err(ReadError::Invalid);
+                }
+            }
+            _ => {
+                if !readiness_dao::push_bundle_row(row, &mut bundle.readiness)? {
+                    return Err(ReadError::Invalid);
+                }
+            }
+        }
+    }
+    Ok(bundle)
 }
 pub(super) async fn next(
     db: &mut PgConnection,

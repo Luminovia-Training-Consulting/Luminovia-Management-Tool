@@ -40,9 +40,16 @@ impl TryFrom<PgRow> for Invoice {
         })
     }
 }
+#[derive(Default, Clone, Copy)]
+pub(super) struct InvoiceFilter<'a> {
+    pub status: Option<&'a str>,
+    pub currency: Option<&'a str>,
+}
+
 fn page_query(
     owner: Option<&str>,
     invoice: Option<&str>,
+    filter: InvoiceFilter<'_>,
     page: &Page,
     limit: u64,
 ) -> SelectStatement {
@@ -67,6 +74,12 @@ fn page_query(
     if let Some(key) = invoice {
         q.and_where(Expr::col("id").eq(uuid(key)));
     }
+    if let Some(status) = filter.status {
+        q.and_where(text("status").eq(Expr::val(status.to_owned())));
+    }
+    if let Some(currency) = filter.currency {
+        q.and_where(Expr::col("currency").eq(Expr::val(currency.to_owned())));
+    }
     if let (Some(at), Some(key)) = (&page.p_before_at, &page.p_before_id) {
         let ts = Expr::val(at.clone()).cast_as("text").cast_as("timestamptz");
         q.and_where(
@@ -86,10 +99,11 @@ pub(super) async fn invoices(
     db: &mut PgConnection,
     owner: Option<&str>,
     invoice: Option<&str>,
+    filter: InvoiceFilter<'_>,
     page: &Page,
     limit: u64,
 ) -> Result<Vec<Invoice>, ReadError> {
-    let (sql, args) = statement(&page_query(owner, invoice, page, limit));
+    let (sql, args) = statement(&page_query(owner, invoice, filter, page, limit));
     Ok(sqlx::query_with(sql, args)
         .try_map(Invoice::try_from)
         .fetch_all(db)
@@ -206,13 +220,19 @@ fn filters_use_indexed_keys_and_bound_cursors() {
         p_before_id: Some("identifier".into()),
         ..Page::default()
     };
-    let query = statement(&page_query(Some("customer"), None, &page, 25))
+    let filter = InvoiceFilter {
+        status: Some("paid"),
+        currency: Some("EUR"),
+    };
+    let query = statement(&page_query(Some("customer"), None, filter, &page, 25))
         .0
         .0;
-    for value in ["cursor", "identifier", "customer"] {
+    for value in ["cursor", "identifier", "customer", "paid", "EUR"] {
         assert!(!query.contains(value));
     }
     assert!(query.contains(r#""user_id" ="#));
+    assert!(query.contains(r#"CAST("status" AS text) ="#));
+    assert!(query.contains(r#""currency" ="#));
     assert!(query.contains(r#""created_at" <"#));
     assert!(query.contains(r#""id" >"#));
     assert!(query.contains(r#"ORDER BY "created_at" DESC, "id" ASC"#));

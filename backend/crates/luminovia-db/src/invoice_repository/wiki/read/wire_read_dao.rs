@@ -1,5 +1,5 @@
-use crate::invoice_repository::builder::{statement, text};
-use sea_query::{Condition, Expr, ExprTrait, Order, Query};
+use crate::invoice_repository::builder::{literal_pattern, statement, text};
+use sea_query::{Condition, Expr, ExprTrait, Order, Query, extension::postgres::PgExpr};
 use sqlx::{PgConnection, postgres::PgRow};
 
 pub(super) async fn visible(db: &mut PgConnection) -> Result<Option<PgRow>, sqlx::Error> {
@@ -88,7 +88,7 @@ pub(super) async fn list(
     locale: &str,
     search: &str,
 ) -> Result<Vec<PgRow>, sqlx::Error> {
-    use sea_query::{Func, extension::postgres::PgExpr};
+    use sea_query::{Func, LikeExpr};
     let mut q = current();
     if !archived {
         q.and_where(Expr::col("archived").eq(false));
@@ -105,7 +105,9 @@ pub(super) async fn list(
         let body = Expr::col("title")
             .concatenate(" ")
             .concatenate(Expr::col("content_text"));
-        q.and_where(Expr::from(Func::cust("strpos").arg(Func::lower(body)).arg(search)).gt(0));
+        q.and_where(
+            Expr::from(Func::lower(body)).like(LikeExpr::new(literal_pattern(search)).escape('\\')),
+        );
     }
     let (sql, args) = statement(
         q.order_by(("wiki_reader_current", "updated_at"), Order::Desc)

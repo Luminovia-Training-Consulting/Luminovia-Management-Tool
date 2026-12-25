@@ -1,5 +1,5 @@
 //! Fixed forum read projections executed in the caller's actor-scoped transaction.
-use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::{literal_pattern, statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Query, SelectStatement};
 use sqlx::{PgConnection, postgres::PgRow};
 
@@ -100,25 +100,30 @@ pub(super) async fn reports(
     sqlx::query_with(sql, args).fetch_all(db).await
 }
 
-/// Stream one key per live post so the caller can count only visible threads.
-pub(super) fn live_post_threads(
+/// Return live post counts grouped per thread for the visible thread page.
+pub(super) async fn live_post_counts(
     db: &mut PgConnection,
     keys: Vec<String>,
-) -> futures_core::stream::BoxStream<'_, sqlx::Result<String>> {
+) -> Result<Vec<(String, i64)>, sqlx::Error> {
     let (sql, args) = counts_statement(keys);
-    sqlx::query_scalar_with::<_, String, _>(sql, args).fetch(db)
+    sqlx::query_as_with(sql, args).fetch_all(db).await
 }
 fn counts_statement(
     keys: Vec<String>,
 ) -> (sqlx::AssertSqlSafe<String>, sea_query_sqlx::SqlxValues) {
-    use sea_query::extension::postgres::PgFunc;
+    use sea_query::{Asterisk, Func, extension::postgres::PgFunc};
     statement(
         Query::select()
             .expr_as(text("thread_id"), "thread_id")
+            .expr_as(
+                Func::count(Expr::col(Asterisk)).cast_as("bigint"),
+                "post_count",
+            )
             .from(("private", "forum_live_post_facts"))
             .and_where(Expr::col("thread_id").eq(PgFunc::any(
                 Expr::val(keys).cast_as("text[]").cast_as("uuid[]"),
-            ))),
+            )))
+            .group_by_col("thread_id"),
     )
 }
 
@@ -162,7 +167,7 @@ pub(super) async fn thread(
 }
 
 fn list_query(archived: bool, category: Option<&str>, search: &str) -> SelectStatement {
-    use sea_query::{Func, Order};
+    use sea_query::{Func, LikeExpr, Order};
     let mut q = threads();
     if !archived {
         q.and_where(Expr::col(("t", "archived")).not());
@@ -171,11 +176,10 @@ fn list_query(archived: bool, category: Option<&str>, search: &str) -> SelectSta
         q.and_where(Expr::col(("t", "category_id")).eq(uuid(key)));
     }
     if !search.is_empty() {
+        let pattern = literal_pattern(search);
         let contains = |column: (&'static str, &'static str)| {
-            Func::cust("pg_catalog.strpos")
-                .arg(Func::lower(Expr::col(column)))
-                .arg(Expr::val(search.to_owned()))
-                .gt(0)
+            Expr::from(Func::lower(Expr::col(column)))
+                .like(LikeExpr::new(pattern.clone()).escape('\\'))
         };
         let post = Query::select()
             .column(("p", "thread_id"))
@@ -207,15 +211,19 @@ fn empty_search_skips_entry_scan() {
     assert!(!empty.0.contains("forum_entries"));
     let (filtered, _) = statement(&list_query(false, Some("category-key"), "hidden-needle"));
     assert!(filtered.0.contains(r#""p"."deleted_at" IS NULL"#));
+    assert!(filtered.0.contains("LOWER("));
+    assert!(filtered.0.contains("LIKE") && filtered.0.contains("ESCAPE"));
+    assert!(!filtered.0.contains("strpos"));
     assert!(!filtered.0.contains("hidden-needle"));
     assert!(!filtered.0.contains("category-key"));
 }
 
 #[test]
-fn live_post_stream_uses_one_bound_key_set() {
+fn live_post_counts_use_one_bound_key_set_and_group_by() {
     let (single, _) = counts_statement(vec!["first".into()]);
     let (batch, args) = counts_statement(vec!["first".into(), "second".into()]);
     assert_eq!(single.0, batch.0);
     assert_eq!(args.0.0.len(), 1);
     assert!(batch.0.contains("forum_live_post_facts"));
+    assert!(batch.0.contains("COUNT(*)") && batch.0.contains("GROUP BY"));
 }

@@ -2,6 +2,20 @@ mod dao;
 use super::{PgConnection, Result, Timestamp, cutoff, refused};
 use luminovia_domain::chat_retention::Retention;
 use sqlx::Connection;
+use std::time::{Duration, Instant};
+
+const MAX_CATCHUP_BATCHES: usize = 8;
+const MAX_CATCHUP_ROWS: u64 = 2_000;
+// Leaves headroom inside the 50s job timeout for cursor update and commit.
+const MAX_CATCHUP_TIME: Duration = Duration::from_secs(30);
+
+fn next_batch_limit(batches: usize, removed: u64, elapsed: Duration) -> Option<u64> {
+    if batches >= MAX_CATCHUP_BATCHES || removed >= MAX_CATCHUP_ROWS || elapsed >= MAX_CATCHUP_TIME
+    {
+        return None;
+    }
+    Some(dao::MESSAGE_BATCH_SIZE.min(MAX_CATCHUP_ROWS - removed))
+}
 
 pub(super) async fn run(db: &mut PgConnection, now: Timestamp) -> Result<Option<u64>> {
     let locked = dao::locked(db).await?;
@@ -12,15 +26,17 @@ pub(super) async fn run(db: &mut PgConnection, now: Timestamp) -> Result<Option<
     let [default] = defaults.as_slice() else {
         return Err(refused());
     };
+    let started = Instant::now();
     let mut cursor: Option<(String, String)> = None;
     let mut removed = 0_u64;
+    let mut batches = 0_usize;
     let before = cutoff(now, 8)?;
-    while removed < 250 {
-        let limit = 250 - removed;
+    while let Some(limit) = next_batch_limit(batches, removed, started.elapsed()) {
         let batch = dao::messages(db, &before, cursor.as_ref(), limit).await?;
         if batch.is_empty() {
             break;
         }
+        batches += 1;
         let mut ids = Vec::with_capacity(batch.len());
         for (id, at, retention) in &batch {
             let hours = retention.unwrap_or(*default);
@@ -36,8 +52,11 @@ pub(super) async fn run(db: &mut PgConnection, now: Timestamp) -> Result<Option<
         // A pending operation may fence arbitrary related records. Keep its
         // installed trigger authoritative, without granting the worker EXECUTE
         // on a function accepting arbitrary tables or exposing deletion scopes.
-        removed += remove_available(db, now, &ids).await?;
+        removed = removed.saturating_add(remove_available(db, now, &ids).await?);
         if batch.len() < limit as usize {
+            break;
+        }
+        if next_batch_limit(batches, removed, started.elapsed()).is_none() {
             break;
         }
         let last = batch.last().ok_or_else(refused)?;
@@ -108,7 +127,7 @@ async fn remove(db: &mut PgConnection, now: Timestamp, ids: &[String]) -> Result
         if updated != keys.len() as u64 {
             return Err(refused());
         }
-        if keys.len() < 250 {
+        if keys.len() < dao::TASK_BATCH_SIZE as usize {
             break;
         }
         cursor = keys.pop();
@@ -118,4 +137,22 @@ async fn remove(db: &mut PgConnection, now: Timestamp, ids: &[String]) -> Result
         return Err(refused());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catchup_bounds_stop_after_batches_rows_or_wall_time() {
+        assert_eq!(next_batch_limit(0, 0, Duration::ZERO), Some(250));
+        assert_eq!(
+            next_batch_limit(7, 1_900, Duration::from_secs(5)),
+            Some(100)
+        );
+        // Even if every fetched message was fenced (removed == 0), batch cap stops the loop.
+        assert_eq!(next_batch_limit(8, 0, Duration::from_secs(1)), None);
+        assert_eq!(next_batch_limit(2, 2_000, Duration::from_secs(1)), None);
+        assert_eq!(next_batch_limit(1, 250, Duration::from_secs(30)), None);
+    }
 }

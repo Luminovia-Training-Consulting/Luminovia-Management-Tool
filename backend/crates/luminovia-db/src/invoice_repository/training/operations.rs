@@ -1,4 +1,4 @@
-mod dao;
+pub(super) mod dao;
 
 use super::{
     BTreeMap, Companies, Context, HashMap, HashSet, PgConnection, ReadError, Timestamp, Topics,
@@ -38,12 +38,12 @@ struct Staffing {
 }
 type Courses = HashMap<String, Course>;
 type Occupancy = HashMap<(String, Timestamp, Timestamp), HashSet<String>>;
-pub(super) async fn schedules(
-    db: &mut PgConnection,
-    ids: &[String],
+pub(super) fn apply_schedules(
+    slots: Vec<dao::SlotRow>,
+    allocations: Vec<dao::AllocationRow>,
     courses: &mut Courses,
 ) -> Result<Occupancy, ReadError> {
-    for (run, id, raw_start, raw_end) in dao::slots(db, ids).await? {
+    for (run, id, raw_start, raw_end) in slots {
         let course = courses.get_mut(&run).ok_or(ReadError::Invalid)?;
         let slot = Slot {
             start: stamp(&raw_start)?,
@@ -61,7 +61,7 @@ pub(super) async fn schedules(
         course.slots.insert(id, slot);
     }
     let mut claims = HashMap::<(String, Timestamp, Timestamp), HashSet<String>>::new();
-    for row in dao::allocations(db, ids).await? {
+    for row in allocations {
         let item = Allocation {
             id: row.id,
             teacher: row.teacher,
@@ -84,6 +84,14 @@ pub(super) async fn schedules(
     }
 
     Ok(claims)
+}
+pub(super) async fn schedules(
+    db: &mut PgConnection,
+    ids: &[String],
+    courses: &mut Courses,
+) -> Result<Occupancy, ReadError> {
+    let (slots, allocations) = dao::schedules(db, ids).await?;
+    apply_schedules(slots, allocations, courses)
 }
 impl Course {
     pub(super) fn empty(

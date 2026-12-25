@@ -1,6 +1,6 @@
-mod dao;
+pub(super) mod dao;
 pub(super) mod delivery {
-    use super::{BTreeMap, Course, PgRow, ReadError, Row, Value, json};
+    use super::{BTreeMap, Course, ReadError, Value, dao::Settings, json};
 
     pub(in crate::invoice_repository::training) use crate::invoice_repository::links::secure_url;
     pub(in crate::invoice_repository::training) fn complete(config: &Value) -> bool {
@@ -19,22 +19,19 @@ pub(super) mod delivery {
         }
     }
     pub(super) fn snapshot(
-        settings: &PgRow,
+        settings: &Settings,
         course: &Course,
         overrides: &BTreeMap<String, String>,
     ) -> Result<Value, ReadError> {
-        let value = |key: &str| settings.try_get::<Option<&str>, _>(key);
-        let venue = value("venue")?;
-        let company = settings
-            .try_get::<Option<bool>, _>("company_platform")?
-            .unwrap_or_default();
-        let link = value("url")?.unwrap_or_default();
-        let custom = value("meeting_url")?.unwrap_or_default();
-        let mode: &str = settings.try_get("delivery_type")?;
+        let venue = settings.venue.as_deref();
+        let company = settings.company_platform.unwrap_or_default();
+        let link = settings.url.as_deref().unwrap_or_default();
+        let custom = settings.meeting_url.as_deref().unwrap_or_default();
+        let mode = settings.delivery_type.as_str();
         let mut sessions = vec![];
-        let ready = if let Some(raw) = value("defaults")? {
+        let ready = if let Some(raw) = settings.defaults.as_deref() {
             let defaults = parse(raw)?;
-            let enabled = settings.try_get::<bool, _>("overrides_enabled")?;
+            let enabled = settings.overrides_enabled.ok_or(ReadError::Invalid)?;
             let mut valid = true;
             for id in course.slots.keys() {
                 let config = effective(
@@ -52,10 +49,8 @@ pub(super) mod delivery {
         } else {
             venue.is_some_and(|s| !s.trim_matches(' ').is_empty())
         };
-        Ok(
-            json!({"zone":settings.try_get::<&str,_>("time_zone")?,"mode":mode,"venue":venue,
- "readiness_link":custom,"meeting_link":link,"company_platform":company,"ready":ready,"sessions":sessions}),
-        )
+        Ok(json!({"zone":settings.time_zone,"mode":mode,"venue":venue,
+ "readiness_link":custom,"meeting_link":link,"company_platform":company,"ready":ready,"sessions":sessions}))
     }
     pub(super) use crate::invoice_repository::canonical::canonical;
     pub(in crate::invoice_repository::training) fn effective(
@@ -82,13 +77,12 @@ pub(super) mod delivery {
     }
 }
 use super::{
-    BTreeMap, HashMap, HashSet, PgConnection, PgRow, ReadError, Row, TimeZone, Timestamp, Value,
-    json,
+    BTreeMap, HashMap, HashSet, PgConnection, PgRow, ReadError, TimeZone, Timestamp, Value, json,
     operations::Course,
     receipts::{epoch, fingerprint},
     stamp,
 };
-use dao::Input;
+use dao::{Bundle, ContactRow, Settings};
 #[derive(Default)]
 struct Contact {
     own: Option<bool>,
@@ -96,25 +90,22 @@ struct Contact {
     reachable: usize,
 }
 impl Contact {
-    fn add(&mut self, row: &PgRow) -> Result<(), ReadError> {
-        let field = |key: &str| row.try_get::<Option<&str>, _>(key);
-        let id = field("id")?;
+    fn add(&mut self, row: &ContactRow) {
         let usable = crate::invoice_repository::links::reachable(
-            field("name")?.unwrap_or_default(),
-            field("email")?.unwrap_or_default(),
-            field("phone")?.unwrap_or_default(),
+            row.name.as_deref().unwrap_or_default(),
+            row.email.as_deref().unwrap_or_default(),
+            row.phone.as_deref().unwrap_or_default(),
         );
-        if id == field("own_id")? {
+        if row.id == row.own_id {
             self.own = Some(usable);
         }
-        if field("configured")?.is_some() {
+        if row.configured.is_some() {
             self.default.get_or_insert(false);
-            if id == field("default_id")? {
+            if row.id == row.default_id {
                 self.default = Some(usable);
             }
         }
         self.reachable += usize::from(usable);
-        Ok(())
     }
     fn ready(&self) -> bool {
         self.own.or(self.default).unwrap_or(self.reachable == 1)
@@ -123,7 +114,7 @@ impl Contact {
 type SlotKey = (Timestamp, Timestamp);
 type SlotLinks = HashMap<(String, SlotKey), HashSet<Option<String>>>;
 pub(super) struct Checks {
-    settings: PgRow,
+    settings: Settings,
     contact: Contact,
     prepared: HashMap<(String, String), String>,
     access: HashMap<String, String>,
@@ -133,17 +124,19 @@ pub(super) struct Checks {
     paper: bool,
 }
 impl Checks {
+    fn exam_ready(&self) -> bool {
+        let prepared = self.settings.written
+            || self.settings.required.unwrap_or(true) && (self.settings.timed || self.paper);
+        prepared
+            || (self.settings.required != Some(true)
+                && self.settings.without_exam_version.is_some()
+                && self.settings.without_exam_version == self.settings.version)
+    }
     fn sessions_ready(&self, c: &Course) -> Result<bool, ReadError> {
-        let Some(schedule) = self
-            .settings
-            .try_get::<Option<&str>, _>("confirmed_schedule")?
-        else {
+        let Some(schedule) = self.settings.confirmed_schedule.as_deref() else {
             return Ok(false);
         };
-        let Some(staff) = self
-            .settings
-            .try_get::<Option<&str>, _>("confirmed_staffing")?
-        else {
+        let Some(staff) = self.settings.confirmed_staffing.as_deref() else {
             return Ok(false);
         };
         let mut coverage = crate::invoice_repository::staffing::Coverage::default();
@@ -163,8 +156,7 @@ impl Checks {
             .is_some_and(|r| r.matches(Some(schedule), Some(staff))))
     }
     fn preparation(&self, c: &Course, details: &Value) -> Result<(bool, bool, bool), ReadError> {
-        let zone =
-            TimeZone::get(self.settings.try_get("time_zone")?).map_err(|_| ReadError::Invalid)?;
+        let zone = TimeZone::get(&self.settings.time_zone).map_err(|_| ReadError::Invalid)?;
         let mut days = BTreeMap::<(&str, String), BTreeMap<&str, String>>::new();
         let mut entries = 0;
         for b in &c.bookings {
@@ -209,7 +201,8 @@ impl Checks {
     }
     pub(super) fn deadline(&self) -> Result<Option<Timestamp>, ReadError> {
         self.settings
-            .try_get::<Option<&str>, _>("preparation_deadline")?
+            .preparation_deadline
+            .as_deref()
             .map(stamp)
             .transpose()
     }
@@ -231,7 +224,7 @@ impl Checks {
             Check::new(
                 "exam",
                 true,
-                super::super::readiness::ExamDecision::read(&self.settings, self.paper)?.ready(),
+                self.exam_ready(),
                 if assigned { "lecturer" } else { "management" },
             ),
             Check::new("teaching_outline", outline_required, outline, "lecturer"),
@@ -300,19 +293,18 @@ impl Check {
 }
 fn target<'a>(
     all: &'a mut HashMap<String, Checks>,
-    row: &PgRow,
+    run_id: &str,
 ) -> Result<&'a mut Checks, ReadError> {
-    all.get_mut(row.try_get::<&str, _>("run_id")?)
-        .ok_or(ReadError::Invalid)
+    all.get_mut(run_id).ok_or(ReadError::Invalid)
 }
-pub(super) async fn load(
-    db: &mut PgConnection,
-    ids: &[String],
+pub(super) fn from_bundle(
+    bundle: Bundle,
+    exams: Vec<PgRow>,
 ) -> Result<HashMap<String, Checks>, ReadError> {
-    let mut data = HashMap::new();
-    for settings in Input::Settings.load(db, ids).await? {
+    let mut data = HashMap::with_capacity(bundle.settings.len());
+    for settings in bundle.settings {
         data.insert(
-            settings.try_get::<String, _>("run_id")?,
+            settings.run_id.clone(),
             Checks {
                 settings,
                 contact: Contact::default(),
@@ -326,7 +318,7 @@ pub(super) async fn load(
         );
     }
     let mut papers = crate::invoice_repository::exam_papers::Papers::default();
-    for row in Input::Exams.load(db, ids).await? {
+    for row in exams {
         papers.observe(&row)?;
     }
     for run in papers.ready_runs() {
@@ -334,36 +326,40 @@ pub(super) async fn load(
             checks.paper = true;
         }
     }
-    for r in Input::Contacts.load(db, ids).await? {
-        target(&mut data, &r)?.contact.add(&r)?;
+    for row in &bundle.contacts {
+        target(&mut data, &row.run_id)?.contact.add(row);
     }
-    for r in Input::Overrides.load(db, ids).await? {
-        target(&mut data, &r)?
-            .overrides
-            .insert(r.try_get(1)?, r.try_get(2)?);
+    for (run_id, id, config) in bundle.overrides {
+        target(&mut data, &run_id)?.overrides.insert(id, config);
     }
-    for r in Input::Prepared.load(db, ids).await? {
-        target(&mut data, &r)?
+    for (run_id, lecturer, day, key) in bundle.prepared {
+        target(&mut data, &run_id)?
             .prepared
-            .insert((r.try_get(1)?, r.try_get(2)?), r.try_get(3)?);
+            .insert((lecturer, day), key);
     }
-    for r in Input::AccessChecks.load(db, ids).await? {
-        target(&mut data, &r)?
-            .access
-            .insert(r.try_get(1)?, r.try_get(2)?);
+    for (run_id, lecturer, key) in bundle.access {
+        target(&mut data, &run_id)?.access.insert(lecturer, key);
     }
-    for r in Input::Outlines.load(db, ids).await? {
-        target(&mut data, &r)?.outlines.insert(r.try_get(1)?);
+    for (run_id, lecturer) in bundle.outlines {
+        target(&mut data, &run_id)?.outlines.insert(lecturer);
     }
-    for r in Input::StaffSlots.load(db, ids).await? {
-        target(&mut data, &r)?
+    for (run_id, job, start, end, session) in bundle.staff_slots {
+        target(&mut data, &run_id)?
             .links
-            .entry((
-                r.try_get(1)?,
-                (stamp(r.try_get(2)?)?, stamp(r.try_get(3)?)?),
-            ))
+            .entry((job, (stamp(&start)?, stamp(&end)?)))
             .or_default()
-            .insert(r.try_get(4)?);
+            .insert(session);
     }
     Ok(data)
+}
+pub(super) async fn load(
+    db: &mut PgConnection,
+    ids: &[String],
+) -> Result<HashMap<String, Checks>, ReadError> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let bundle = dao::load_bundle(db, ids).await?;
+    let exams = dao::load_exams(db, ids).await?;
+    from_bundle(bundle, exams)
 }

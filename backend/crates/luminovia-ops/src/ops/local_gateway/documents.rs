@@ -247,10 +247,11 @@ async fn flow(
                 Value::Array(lines.into_iter().map(Value::String).collect());
             let payload = render_facts(render_kind, &render_input, brand, locale)
                 .map_err(|_| Failure(503, "document_unavailable"))?;
-            let permit = PDF_SLOTS
-                .acquire()
-                .await
-                .map_err(|_| Failure(503, "document_unavailable"))?;
+            let permit =
+                tokio::time::timeout(std::time::Duration::from_secs(15), PDF_SLOTS.acquire())
+                    .await
+                    .map_err(|_| Failure(503, "document_unavailable"))?
+                    .map_err(|_| Failure(503, "document_unavailable"))?;
             let bytes = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
                 render_pdf_value(&payload).map_err(|error| match error {

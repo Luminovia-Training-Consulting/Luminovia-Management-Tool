@@ -1,8 +1,8 @@
 //! Invoice candidate projections. Keep the financial directory separate from
 //! company searches, which must exclude reserved claims.
 use super::{Cursor, LIMIT};
-use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
-use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement};
+use crate::invoice_repository::builder::{literal_pattern, statement, text, uuid, uuid_set};
+use sea_query::{Expr, ExprTrait, Func, LikeExpr, Order, Query, SelectStatement};
 use sqlx::{Error, PgConnection, postgres::PgRow};
 pub(super) async fn number_exists(db: &mut PgConnection, number: &str) -> Result<bool, Error> {
     let (sql, args) = statement(
@@ -55,12 +55,12 @@ impl Scope<'_> {
                 cursor,
                 batch,
             } => {
-                q.and_where(
-                    Func::cust("pg_catalog.strpos")
-                        .arg(Func::lower(Expr::col("title")))
-                        .arg(Expr::val(search.to_owned()))
-                        .gt(0),
-                );
+                if !search.is_empty() {
+                    q.and_where(
+                        Expr::from(Func::lower(Expr::col("title")))
+                            .like(LikeExpr::new(literal_pattern(search)).escape('\\')),
+                    );
+                }
                 if let (Some(at), Some(key)) = (&cursor.at, &cursor.key) {
                     let stamp = Expr::val(at.clone()).cast_as("text").cast_as("timestamptz");
                     q.and_where(
@@ -122,8 +122,19 @@ fn company_page_hides_reserved_and_walks_mixed_order() {
     assert!(sql.0.contains(r#""reserved" IS NULL"#));
     assert!(sql.0.contains(r#""accepted_at" <"#));
     assert!(sql.0.contains(r#""claim_id" >"#));
+    assert!(sql.0.contains("LOWER(") && sql.0.contains("LIKE") && sql.0.contains("ESCAPE"));
+    assert!(!sql.0.contains("strpos"));
     assert!(!sql.0.contains("needle"));
     assert!(!sql.0.contains("cursor-time"));
+    let (empty, _) = statement(
+        &Scope::Page {
+            search: "",
+            cursor: &cursor,
+            batch: 100,
+        }
+        .projection(),
+    );
+    assert!(!empty.0.contains("LIKE"));
     let (sql, _) = statement(&Scope::Finance.projection());
     assert!(!sql.0.contains("reserved"));
     assert!(sql.0.contains("organisation_name"));

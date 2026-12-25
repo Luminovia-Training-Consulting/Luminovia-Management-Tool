@@ -492,23 +492,30 @@ mod file_download_http {
         input: &Value,
     ) -> Response {
         match super::file_download_flow::handle(service, token, actor, input).await {
-            Ok((bytes, mime, filename_or_version)) => {
-                if input["action"] == "job_source_available" && bytes.is_empty() {
+            Ok(reply) => {
+                if input["action"] == "job_source_available"
+                    && matches!(reply.body, super::file_download_flow::DownloadBody::Empty)
+                {
                     return (StatusCode::NO_CONTENT, Body::empty()).into_response();
                 }
                 let avatar = input["action"] == "avatar";
                 let disposition = if avatar {
                     "inline; filename=\"avatar.png\"".to_owned()
                 } else {
-                    filename_or_version.clone()
+                    reply.meta.clone()
                 };
                 let (Ok(mime), Ok(disposition)) = (
-                    HeaderValue::from_str(&mime),
+                    HeaderValue::from_str(&reply.mime),
                     HeaderValue::from_str(&disposition),
                 ) else {
                     return error(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
                 };
-                let mut response = Response::new(Body::from(bytes));
+                let body = match reply.body {
+                    super::file_download_flow::DownloadBody::Empty => Body::empty(),
+                    super::file_download_flow::DownloadBody::Bytes(bytes) => Body::from(bytes),
+                    super::file_download_flow::DownloadBody::Stream(stream) => Body::new(*stream),
+                };
+                let mut response = Response::new(body);
                 *response.status_mut() = StatusCode::OK;
                 let headers = response.headers_mut();
                 headers.insert(header::CONTENT_TYPE, mime);
@@ -517,11 +524,21 @@ mod file_download_http {
                     header::HeaderName::from_static("content-security-policy"),
                     HeaderValue::from_static("default-src 'none'; sandbox"),
                 );
+                if let Some(len) = reply.content_length
+                    && let Ok(value) = HeaderValue::from_str(&len.to_string())
+                {
+                    headers.insert(header::CONTENT_LENGTH, value);
+                }
+                if let Some(etag) = reply.etag
+                    && let Ok(value) = HeaderValue::from_str(&etag)
+                {
+                    headers.insert(header::ETAG, value);
+                }
                 if avatar {
-                    if !valid_uuid(&filename_or_version) {
+                    if !valid_uuid(&reply.meta) {
                         return error(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
                     }
-                    let Ok(version) = HeaderValue::from_str(&filename_or_version) else {
+                    let Ok(version) = HeaderValue::from_str(&reply.meta) else {
                         return error(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
                     };
                     headers.insert(header::HeaderName::from_static("x-avatar-version"), version);
@@ -815,11 +832,14 @@ mod transport {
                 .await
                 .map_err(|_| Error::from(ErrorKind::TimedOut))?;
             }
-            let Ok(_db_permit) = self.db_limit.clone().try_acquire_owned() else {
-                return Err(ErrorKind::WouldBlock.into());
-            };
+            let db_permit = self
+                .db_limit
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| Error::from(ErrorKind::WouldBlock))?;
             timeout(IPC_TIMEOUT, async {
                 let result = self.worker.call(name, &body[1..]).await;
+                drop(db_permit);
                 self.write_reply(&mut io, &challenge, result).await
             })
             .await
@@ -1168,10 +1188,9 @@ pub async fn run() -> Result<(), &'static str> {
                     let _=auth.serve(stream).await;
                 });
             }
-            connection=async { match &http { Some(socket) => socket.listener.accept().await, None => std::future::pending().await } }, if !(documents || branding) || (public_capacity.available_permits()>0 && limit.available_permits()>0) =>{
+            connection=async { match &http { Some(socket) => socket.listener.accept().await, None => std::future::pending().await } }, if public_capacity.available_permits()>0 =>{
                 let (stream,_) = connection.map_err(|_| SOCKET)?;
                 let Ok(slot)=public_capacity.clone().try_acquire_owned() else {continue};
-                let Ok(permit)=limit.clone().try_acquire_owned() else {continue};
                 let shared = worker.clone();
                 let auth = auth.clone();
                 let login_limiter = login_limiter.clone();
@@ -1179,7 +1198,7 @@ pub async fn run() -> Result<(), &'static str> {
                 let documents=documents_service.clone();
                 let branding=branding_service.clone();
                 tasks.spawn(async move {
-                    let _permits=(slot,permit);
+                    let _slot=slot;
                     if let Some(service)=branding {
                         let _=timeout(Duration::from_secs(45), branding_http::serve(stream,service)).await;
                         return;

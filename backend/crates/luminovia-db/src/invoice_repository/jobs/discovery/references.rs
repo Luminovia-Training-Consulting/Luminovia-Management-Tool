@@ -288,9 +288,7 @@ pub(in crate::invoice_repository::jobs) async fn recommended(
         }
         entries.insert(key, j);
     }
-    let matching =
-        dashboard::recommendations(db, &entries, dashboard::Mode::Recommended(requirements))
-            .await?;
+    let matching = dashboard::recommendations(db, &entries, requirements).await?;
     if matching.is_empty() {
         return Ok(json!([]));
     }

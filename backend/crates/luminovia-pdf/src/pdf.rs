@@ -143,9 +143,32 @@ mod input {
         pub(super) issued_at: Option<String>,
     }
 
+    pub(super) const MAX_INPUT_JSON_BYTES: usize = 4 * 1024 * 1024;
+    pub(super) const MAX_INPUT_TEXT_BYTES: usize = 2 * 1024 * 1024;
+
     pub(super) fn parse(body: &[u8]) -> Option<Input> {
+        if body.len() > MAX_INPUT_JSON_BYTES {
+            return None;
+        }
         let value: Value = serde_json::from_slice(body).ok()?;
         parse_value(&value)
+    }
+
+    pub(super) fn total_text_bytes(input: &Input) -> Option<usize> {
+        let mut total = input.title.len();
+        if let Some(brand) = &input.brand {
+            total = total.checked_add(brand.len())?;
+        }
+        if let Some(short) = &input.short_name {
+            total = total.checked_add(short.len())?;
+        }
+        if let Some(issued_at) = &input.issued_at {
+            total = total.checked_add(issued_at.len())?;
+        }
+        for line in &input.lines {
+            total = total.checked_add(line.len())?;
+        }
+        Some(total)
     }
 
     pub(super) fn parse_value(value: &Value) -> Option<Input> {
@@ -185,10 +208,12 @@ mod input {
         if raw_lines.is_empty() || raw_lines.len() > 10_000 {
             return None;
         }
+        let mut raw_text_bytes = title.len();
         let mut lines = Vec::with_capacity(raw_lines.len() + 1);
         for raw in raw_lines {
             let line = raw.as_str()?;
-            if line.encode_utf16().count() > 20_000 {
+            raw_text_bytes = raw_text_bytes.checked_add(line.len())?;
+            if raw_text_bytes > MAX_INPUT_TEXT_BYTES || line.encode_utf16().count() > 20_000 {
                 return None;
             }
             lines.push(
@@ -243,14 +268,18 @@ mod input {
             None => None,
             Some(text) => Some(text.as_str()?.to_owned()),
         };
-        Some(Input {
+        let input = Input {
             title,
             lines,
             brand,
             short_name,
             accent,
             issued_at,
-        })
+        };
+        if total_text_bytes(&input).is_none_or(|total| total > MAX_INPUT_TEXT_BYTES) {
+            return None;
+        }
+        Some(input)
     }
 
     fn safe_brand(value: &str, max: usize) -> Option<String> {
@@ -488,12 +517,63 @@ mod metadata {
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use krilla::{Document, text::Font};
 use serde_json::Value;
-use std::sync::OnceLock;
+use std::{
+    sync::{Condvar, Mutex, OnceLock, PoisonError},
+    time::{Duration, Instant},
+};
 
 const FONT_BYTES: &[u8] = include_bytes!("../../../src/assets/DejaVuSans.ttf");
 const MAX_PDF: usize = 5 * 1024 * 1024;
+const MAX_CONCURRENT_RENDERS: usize = 2;
+const SLOT_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(15);
 static FONT: OnceLock<Option<Font>> = OnceLock::new();
 static SHAPING_FACE: OnceLock<Option<rustybuzz::Face<'static>>> = OnceLock::new();
+static PDF_SLOTS: PdfSlots = PdfSlots::new();
+
+struct PdfSlots {
+    active: Mutex<usize>,
+    available: Condvar,
+}
+
+struct PdfSlotGuard<'a>(&'a PdfSlots);
+
+impl Drop for PdfSlotGuard<'_> {
+    fn drop(&mut self) {
+        let mut active = self.0.active.lock().unwrap_or_else(PoisonError::into_inner);
+        *active = active.saturating_sub(1);
+        self.0.available.notify_one();
+    }
+}
+
+impl PdfSlots {
+    const fn new() -> Self {
+        Self {
+            active: Mutex::new(0),
+            available: Condvar::new(),
+        }
+    }
+
+    fn acquire(&self, timeout: Duration) -> Result<PdfSlotGuard<'_>, PdfError> {
+        let deadline = Instant::now() + timeout;
+        let mut active = self.active.lock().unwrap_or_else(PoisonError::into_inner);
+        while *active >= MAX_CONCURRENT_RENDERS {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(PdfError::Unavailable);
+            }
+            let (guard, wait_result) = self
+                .available
+                .wait_timeout(active, remaining)
+                .unwrap_or_else(PoisonError::into_inner);
+            active = guard;
+            if wait_result.timed_out() && *active >= MAX_CONCURRENT_RENDERS {
+                return Err(PdfError::Unavailable);
+            }
+        }
+        *active += 1;
+        Ok(PdfSlotGuard(self))
+    }
+}
 
 pub fn render_pdf(body: &[u8]) -> Value {
     match render_pdf_bytes(body) {
@@ -532,6 +612,10 @@ enum RenderError {
 }
 
 fn render_input(input: input::Input) -> Result<Vec<u8>, PdfError> {
+    if input::total_text_bytes(&input).is_none_or(|total| total > input::MAX_INPUT_TEXT_BYTES) {
+        return Err(PdfError::Unavailable);
+    }
+    let _permit = PDF_SLOTS.acquire(SLOT_ACQUIRE_TIMEOUT)?;
     let Some(face) = SHAPING_FACE
         .get_or_init(|| rustybuzz::Face::from_slice(FONT_BYTES, 0))
         .as_ref()
@@ -726,5 +810,40 @@ mod tests {
             render_pdf_value(&missing),
             Err(PdfError::UnsupportedGlyph)
         ));
+    }
+
+    #[test]
+    fn rejects_excessive_total_text_bytes_before_layout() {
+        let line = "a".repeat(16_000);
+        let lines = vec![line; 140];
+        let oversized = json!({
+            "kind": "attendance",
+            "render_lines": lines,
+        });
+        assert!(input::parse_value(&oversized).is_none());
+        assert!(matches!(
+            render_pdf_value(&oversized),
+            Err(PdfError::Unavailable)
+        ));
+        let oversized_json = vec![b' '; input::MAX_INPUT_JSON_BYTES + 1];
+        assert!(input::parse(&oversized_json).is_none());
+    }
+
+    #[test]
+    fn pdf_slots_timeout_cleanly_when_saturated() {
+        let slots = PdfSlots::new();
+        let first = slots.acquire(Duration::from_millis(50));
+        assert!(first.is_ok());
+        let second = slots.acquire(Duration::from_millis(50));
+        assert!(second.is_ok());
+        let started = Instant::now();
+        assert!(matches!(
+            slots.acquire(Duration::from_millis(30)),
+            Err(PdfError::Unavailable)
+        ));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        drop(first);
+        assert!(slots.acquire(Duration::from_millis(50)).is_ok());
+        drop(second);
     }
 }

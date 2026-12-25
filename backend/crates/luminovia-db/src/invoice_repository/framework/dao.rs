@@ -130,12 +130,12 @@ pub(super) async fn decide(
     };
     Ok(sqlx::query_with(s, a).execute(db).await?.rows_affected() == 1)
 }
-pub(super) async fn people(
-    db: &mut PgConnection,
-    id: Option<&str>,
-    limit: i64,
-    offset: i64,
-) -> Result<Vec<(String, String)>> {
+const MAX_OFFSET: i64 = 100_000;
+
+fn people_query(id: Option<&str>, limit: i64, offset: i64) -> Option<sea_query::SelectStatement> {
+    if offset < 0 || limit <= 0 || offset > MAX_OFFSET {
+        return None;
+    }
     let mut q = Query::select();
     q.expr(text("id"))
         .column("display_name")
@@ -143,21 +143,35 @@ pub(super) async fn people(
     if let Some(id) = id {
         q.and_where(Expr::col("id").eq(uuid(id)));
     }
-    let (s, a) = statement(
+    Some(
         q.order_by("display_name", Order::Asc)
             .order_by("id", Order::Asc)
             .limit(limit as u64)
-            .offset(offset as u64),
-    );
+            .offset(offset as u64)
+            .take(),
+    )
+}
+pub(super) async fn people(
+    db: &mut PgConnection,
+    id: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<(String, String)>> {
+    let Some(q) = people_query(id, limit, offset) else {
+        return Ok(Vec::new());
+    };
+    let (s, a) = statement(&q);
     sqlx::query_as_with(s, a).fetch_all(db).await
 }
-pub(super) async fn contracts(
-    db: &mut PgConnection,
+fn contracts_query(
     all: bool,
     user: Option<&str>,
     limit: i64,
     offset: i64,
-) -> Result<Vec<PgRow>> {
+) -> Option<sea_query::SelectStatement> {
+    if offset < 0 || limit <= 0 || offset > MAX_OFFSET {
+        return None;
+    }
     let mut q = Query::select();
     for field in [
         "id",
@@ -183,13 +197,26 @@ pub(super) async fn contracts(
     if let Some(id) = user {
         q.and_where(Expr::col("user_id").eq(uuid(id)));
     }
-    let (s, a) = statement(
+    Some(
         q.order_by(("c", "created_at"), Order::Desc)
             .order_by(("c", "version"), Order::Desc)
             .order_by(("c", "id"), Order::Asc)
             .limit(limit as u64)
-            .offset(offset as u64),
-    );
+            .offset(offset as u64)
+            .take(),
+    )
+}
+pub(super) async fn contracts(
+    db: &mut PgConnection,
+    all: bool,
+    user: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<PgRow>> {
+    let Some(q) = contracts_query(all, user, limit, offset) else {
+        return Ok(Vec::new());
+    };
+    let (s, a) = statement(&q);
     sqlx::query_with(s, a).fetch_all(db).await
 }
 pub(super) async fn version(db: &mut PgConnection, id: &str, digest: &str) -> Result<Option<i32>> {
@@ -286,4 +313,20 @@ pub(super) async fn register(db: &mut PgConnection, c: Contract<'_>) -> Result<S
             .returning(Query::returning().expr(text("id"))),
     );
     sqlx::query_scalar_with(s, a).fetch_one(db).await
+}
+
+#[cfg(test)]
+#[test]
+fn people_and_contracts_queries_enforce_offset_bounds() {
+    let user = "00000000-0000-4000-8000-000000000001";
+    assert!(people_query(None, 25, 0).is_some());
+    assert!(people_query(None, 25, MAX_OFFSET).is_some());
+    assert!(people_query(None, 25, MAX_OFFSET + 1).is_none());
+    assert!(people_query(None, 25, -1).is_none());
+    assert!(people_query(None, 0, 0).is_none());
+    assert!(contracts_query(false, Some(user), 25, 0).is_some());
+    assert!(contracts_query(false, Some(user), 25, MAX_OFFSET).is_some());
+    assert!(contracts_query(false, Some(user), 25, MAX_OFFSET + 1).is_none());
+    assert!(contracts_query(false, Some(user), 25, -1).is_none());
+    assert!(contracts_query(false, Some(user), 0, 0).is_none());
 }

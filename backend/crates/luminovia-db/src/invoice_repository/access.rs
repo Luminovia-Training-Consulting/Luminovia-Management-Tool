@@ -482,34 +482,52 @@ fn check_edition(
 // delayed disclosures to this transaction, never to the physical connection.
 async fn disclose(db: &mut PgConnection, observed: jiff::Timestamp) -> Result<(), ReadError> {
     let now = observed.as_microsecond();
-    let rows = super::period::bounded(dao::release_inputs(db).await?)?;
-    let mut ids = Vec::new();
-    let mut scheduled = Vec::new();
-    for row in &rows {
-        let id: &str = row.try_get("id")?;
-        match disclosure(row)? {
-            Disclosure::Immediate => ids.push(id),
-            Disclosure::Scheduled(hours) => scheduled.push((id, hours)),
+    let mut ids = Vec::<String>::new();
+    let mut scheduled = Vec::<(String, i32)>::new();
+    dao::visit_release_inputs(db, |row| {
+        match disclosure(&row)? {
+            Disclosure::Immediate => ids.push(row.try_get::<String, _>("id")?),
+            Disclosure::Scheduled(hours) => {
+                scheduled.push((row.try_get::<String, _>("id")?, hours))
+            }
             Disclosure::Hidden => {}
         }
-    }
-    let starts = super::period::earliest(
-        db,
-        super::amendments::REVEAL_STARTS,
-        scheduled.iter().map(|(id, _)| *id).collect(),
-    )
+        Ok(())
+    })
     .await?;
-    for (id, hours) in scheduled {
-        if let Some(&start) = starts.get(id)
-            && reveal_at(start, hours)?.as_microsecond() <= now
-        {
-            ids.push(id);
+    if !scheduled.is_empty() {
+        let starts = super::period::earliest(
+            db,
+            super::amendments::REVEAL_STARTS,
+            scheduled.iter().map(|(id, _)| id.as_str()).collect(),
+        )
+        .await?;
+        for (id, hours) in scheduled {
+            if let Some(&start) = starts.get(id.as_str())
+                && reveal_at(start, hours)?.as_microsecond() <= now
+            {
+                ids.push(id);
+            }
         }
     }
     if !ids.is_empty() {
-        local_context!(db, "released_claims" => format!("{{{}}}", ids.join(","))).await?;
+        let encoded = format_claim_array(&ids);
+        local_context!(db, "released_claims" => encoded).await?;
     }
     Ok(())
+}
+
+fn format_claim_array(ids: &[String]) -> String {
+    let mut out = String::with_capacity(2 + ids.len() * 37);
+    out.push('{');
+    for (idx, id) in ids.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push_str(id);
+    }
+    out.push('}');
+    out
 }
 
 enum Disclosure {
@@ -552,4 +570,15 @@ pub(super) async fn release_time(
                 .transpose()
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn format_claim_array_encodes_pg_uuid_array_literal() {
+    assert_eq!(format_claim_array(&[]), "{}");
+    assert_eq!(format_claim_array(&["a".to_owned()]), "{a}");
+    assert_eq!(
+        format_claim_array(&["a".to_owned(), "b".to_owned(), "c".to_owned()]),
+        "{a,b,c}"
+    );
 }

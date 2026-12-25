@@ -167,28 +167,60 @@ pub(crate) mod history {
             ))
         }
 
-        pub(super) fn select(
+        pub(super) fn has_filters(&self) -> bool {
+            let f = &self.filters;
+            !(f.search.is_empty()
+                && f.status.is_empty()
+                && f.currency.is_empty()
+                && f.label.is_empty())
+        }
+
+        pub(super) fn sql_filter(&self) -> super::dao::InvoiceFilter<'_> {
+            super::dao::InvoiceFilter {
+                status: (!self.filters.status.is_empty()).then_some(self.filters.status.as_str()),
+                currency: (!self.filters.currency.is_empty())
+                    .then_some(self.filters.currency.as_str()),
+            }
+        }
+
+        pub(super) fn matches_filters(&self, row: &Invoice) -> Result<bool, ReadError> {
+            let f = &self.filters;
+            if (!f.status.is_empty() && f.status != row.status.as_str())
+                || (!f.currency.is_empty() && f.currency != row.currency.as_str())
+                || (!f.label.is_empty() && !row.labels.contains(&f.label))
+            {
+                return Ok(false);
+            }
+            if !f.search.is_empty() {
+                let name = row.display_name.as_deref().ok_or(ReadError::Denied)?;
+                let text = format!("{} {} {}", row.number.as_str(), name, row.note.as_str());
+                if !text.to_lowercase().contains(&f.search) {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+
+        pub(super) fn after_row_matches(&self, row: &Invoice) -> Result<bool, ReadError> {
+            let Some(after) = &self.after else {
+                return Ok(true);
+            };
+            let key = (
+                0u8,
+                FIRST.to_owned(),
+                Reverse(micros(&instant(row.created_at.as_str())?).ok_or(ReadError::Invalid)?),
+                row.id.clone(),
+            );
+            Ok(key > *after)
+        }
+
+        pub(super) fn select_filtered(
             &self,
             rows: Vec<Invoice>,
             activity: &HashMap<String, Activity>,
         ) -> Result<(Vec<Invoice>, Value), ReadError> {
             let mut selected = Vec::new();
-            let f = &self.filters;
             for row in rows {
-                let status: &str = row.status.as_str();
-                if (!f.status.is_empty() && f.status != status)
-                    || (!f.currency.is_empty() && f.currency != row.currency.as_str())
-                    || (!f.label.is_empty() && !row.labels.contains(&f.label))
-                {
-                    continue;
-                }
-                if !f.search.is_empty() {
-                    let name = row.display_name.as_deref().ok_or(ReadError::Denied)?;
-                    let text = format!("{} {} {}", row.number.as_str(), name, row.note.as_str());
-                    if !text.to_lowercase().contains(&f.search) {
-                        continue;
-                    }
-                }
                 let id = row.id.clone();
                 let (rank, due) = if let Some(today) = self.today {
                     let due: &str = row.due_on.as_str();
@@ -196,7 +228,7 @@ pub(crate) mod history {
                     let total = cents(row.total_amount.as_str())?;
                     (
                         priority(
-                            status,
+                            row.status.as_str(),
                             total,
                             paid,
                             today,
@@ -232,6 +264,19 @@ pub(crate) mod history {
                 Value::Null
             };
             Ok((selected.into_iter().map(|(_, row)| row).collect(), next))
+        }
+
+        pub(super) fn needs_ranking(&self) -> bool {
+            self.today.is_some()
+        }
+
+        pub(super) fn page_limit(&self) -> usize {
+            self.limit
+        }
+
+        pub(super) fn creation_cursor(row: &Invoice) -> Result<Value, ReadError> {
+            let at = instant(row.created_at.as_str())?;
+            Ok(json!({"rank": 0u8, "due": FIRST, "created_at": at, "id": &row.id}))
         }
     }
 
@@ -346,7 +391,6 @@ mod timeline {
                 .await?;
             // A hidden or missing parent must never look like an empty payment history.
             dao::authorize(&mut tx, &request.p_invoice_id, &session.actor.to_string()).await?;
-            super::super::context_dao::utc(&mut tx).await?;
             let rows = dao::events(&mut tx, &request.p_invoice_id).await?;
             if rows.len() > MAX_PAYMENTS {
                 return Err(ReadError::TooLarge);
@@ -380,7 +424,7 @@ use luminovia_domain::dashboard::money;
 use serde::Deserialize;
 use serde_json::json;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 pub use timeline::PaymentRequest;
 
 #[derive(Deserialize)]
@@ -549,6 +593,101 @@ impl Activity {
     }
 }
 
+enum Output {
+    List,
+    History(serde_json::Value),
+}
+
+async fn load_creation_history_page(
+    tx: &mut sqlx::PgConnection,
+    owner: Option<&str>,
+    history: &history::History,
+    initial_page: &Page,
+) -> Result<(Vec<dao::Invoice>, serde_json::Value), ReadError> {
+    let limit = history.page_limit();
+    if !history.has_filters() {
+        let rows = dao::invoices(
+            tx,
+            owner,
+            None,
+            dao::InvoiceFilter::default(),
+            initial_page,
+            limit as u64 + 1,
+        )
+        .await?;
+        let mut matched = Vec::with_capacity(rows.len().min(limit + 1));
+        for row in rows {
+            if history.after_row_matches(&row)? {
+                matched.push(row);
+            }
+        }
+        let more = matched.len() > limit;
+        if more {
+            matched.truncate(limit);
+        }
+        let next = if more {
+            history::History::creation_cursor(&matched[limit - 1])?
+        } else {
+            serde_json::Value::Null
+        };
+        return Ok((matched, next));
+    }
+
+    // Push exact status/currency filters into SQL and advance in adaptive
+    // batches on `(created_at, id)`, stopping once `limit + 1` matches are found.
+    const BATCH_STEPS: [u64; 3] = [250, 1000, 4000];
+    let sql_filter = history.sql_filter();
+    let mut batch_page = Page {
+        p_all: initial_page.p_all,
+        p_page_limit: None,
+        p_before_at: initial_page.p_before_at.clone(),
+        p_before_id: initial_page.p_before_id.clone(),
+    };
+    let mut matched = Vec::with_capacity(limit + 1);
+    let mut more = false;
+    let mut scanned = 0usize;
+    let mut step = 0usize;
+    loop {
+        let remaining = (MAX_INVOICES - scanned) as u64 + 1;
+        let batch_limit = BATCH_STEPS[step.min(BATCH_STEPS.len() - 1)].min(remaining);
+        step += 1;
+        let batch = dao::invoices(tx, owner, None, sql_filter, &batch_page, batch_limit).await?;
+        let full = batch.len() as u64 == batch_limit;
+        let next_cursor_pair = full
+            .then(|| batch.last().map(|r| (r.created_at.clone(), r.id.clone())))
+            .flatten();
+        for row in batch {
+            scanned += 1;
+            if scanned > MAX_INVOICES {
+                return Err(ReadError::TooLarge);
+            }
+            if history.matches_filters(&row)? && history.after_row_matches(&row)? {
+                matched.push(row);
+                if matched.len() > limit {
+                    more = true;
+                    matched.truncate(limit);
+                    break;
+                }
+            }
+        }
+        if more || !full {
+            break;
+        }
+        if let Some((raw_at, id)) = next_cursor_pair {
+            batch_page.p_before_at = Some(instant(&raw_at)?);
+            batch_page.p_before_id = Some(id);
+        } else {
+            break;
+        }
+    }
+    let next = if more {
+        history::History::creation_cursor(&matched[limit - 1])?
+    } else {
+        serde_json::Value::Null
+    };
+    Ok((matched, next))
+}
+
 impl InvoiceRepository {
     pub async fn records(
         &self,
@@ -563,32 +702,116 @@ impl InvoiceRepository {
             "/rpc/invoice_records"
         };
         let mut tx = self.scoped(&session, request.all, path).await?;
-        super::context_dao::utc(&mut tx).await?;
         let owner = (!request.all).then(|| session.actor.to_string());
-        let limit = if request.invoice.is_some() {
-            1
-        } else {
-            request
-                .page
-                .p_page_limit
-                .map(u64::from)
-                .unwrap_or(MAX_INVOICES as u64 + 1)
-        };
-        let rows = dao::invoices(
-            &mut tx,
-            owner.as_deref(),
-            request.invoice.as_deref(),
-            &request.page,
-            limit,
-        )
-        .await?;
-        if rows.len() > MAX_INVOICES {
-            return Err(ReadError::TooLarge);
-        }
+
+        let (rows, output, mut activity, checked_payment_ids, ranking_payment_count) =
+            if let Some(history) = request.history {
+                if !history.needs_ranking() {
+                    let (rows, next) = load_creation_history_page(
+                        &mut tx,
+                        owner.as_deref(),
+                        &history,
+                        &request.page,
+                    )
+                    .await?;
+                    (
+                        rows,
+                        Output::History(next),
+                        HashMap::new(),
+                        HashSet::new(),
+                        0,
+                    )
+                } else {
+                    let rows = dao::invoices(
+                        &mut tx,
+                        owner.as_deref(),
+                        None,
+                        history.sql_filter(),
+                        &request.page,
+                        MAX_INVOICES as u64 + 1,
+                    )
+                    .await?;
+                    if rows.len() > MAX_INVOICES {
+                        return Err(ReadError::TooLarge);
+                    }
+                    let mut filtered = Vec::new();
+                    let mut ranking_ids = Vec::new();
+                    let mut checked_ids = HashSet::new();
+                    for row in rows {
+                        if !history.matches_filters(&row)? {
+                            continue;
+                        }
+                        let needs_paid =
+                            !matches!(row.status.as_str(), "rejected" | "cancelled" | "paid")
+                                && cents(row.total_amount.as_str())? > 0;
+                        if needs_paid {
+                            checked_ids.insert(row.id.clone());
+                            ranking_ids.push(row.id.clone());
+                        }
+                        filtered.push(row);
+                    }
+                    if filtered.is_empty() {
+                        tx.commit().await?;
+                        return Ok(br#"{"items":[],"next_cursor":null}"#.to_vec());
+                    }
+                    let ranking_payments = if ranking_ids.is_empty() {
+                        Vec::new()
+                    } else {
+                        let refs: Vec<&str> = ranking_ids.iter().map(String::as_str).collect();
+                        let fetched = dao::payments(&mut tx, &refs).await?;
+                        if fetched.len() > MAX_PAYMENTS {
+                            return Err(ReadError::TooLarge);
+                        }
+                        fetched
+                    };
+                    let payment_count = ranking_payments.len();
+                    let (selected, next, activity) = tokio::task::spawn_blocking(move || {
+                        let mut activity = HashMap::<String, Activity>::new();
+                        for (id, amount, paid) in ranking_payments {
+                            activity.entry(id).or_default().apply(&amount, &paid)?;
+                        }
+                        let (selected, next) = history.select_filtered(filtered, &activity)?;
+                        Ok::<_, ReadError>((selected, next, activity))
+                    })
+                    .await
+                    .map_err(|_| ReadError::Unavailable)??;
+                    (
+                        selected,
+                        Output::History(next),
+                        activity,
+                        checked_ids,
+                        payment_count,
+                    )
+                }
+            } else {
+                let limit = if request.invoice.is_some() {
+                    1
+                } else {
+                    request
+                        .page
+                        .p_page_limit
+                        .map(u64::from)
+                        .unwrap_or(MAX_INVOICES as u64 + 1)
+                };
+                let rows = dao::invoices(
+                    &mut tx,
+                    owner.as_deref(),
+                    request.invoice.as_deref(),
+                    dao::InvoiceFilter::default(),
+                    &request.page,
+                    limit,
+                )
+                .await?;
+                if rows.len() > MAX_INVOICES {
+                    return Err(ReadError::TooLarge);
+                }
+                (rows, Output::List, HashMap::new(), HashSet::new(), 0)
+            };
+
         let ids = rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>();
         if ids.is_empty() {
             tx.commit().await?;
-            return Ok(if request.history.is_some() {
+            return Ok(if matches!(output, Output::History(_)) {
                 br#"{"items":[],"next_cursor":null}"#.to_vec()
             } else {
                 b"[]".to_vec()
@@ -599,19 +822,32 @@ impl InvoiceRepository {
         let versions = rows
             .iter()
             .map(|row| row.document_version_id.as_str())
-            .collect::<std::collections::HashSet<_>>();
+            .collect::<HashSet<_>>();
         let documents = dao::documents(&mut tx, &versions.into_iter().collect::<Vec<_>>()).await?;
         let claims = dao::claims(&mut tx, &ids).await?;
         if claims.len() > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }
-        let payments = dao::payments(&mut tx, &ids).await?;
-        if payments.len() > MAX_PAYMENTS {
-            return Err(ReadError::TooLarge);
-        }
+        let missing_payment_ids: Vec<&str> = ids
+            .iter()
+            .copied()
+            .filter(|id| !checked_payment_ids.contains(*id))
+            .collect();
+        let payments = if missing_payment_ids.is_empty() {
+            Vec::new()
+        } else {
+            let fetched = dao::payments(&mut tx, &missing_payment_ids).await?;
+            if ranking_payment_count + fetched.len() > MAX_PAYMENTS {
+                return Err(ReadError::TooLarge);
+            }
+            fetched
+        };
         tx.commit().await?;
         tokio::task::spawn_blocking(move || {
-            render(rows, request.history, documents, claims, payments)
+            for (id, amount, paid) in payments {
+                activity.entry(id).or_default().apply(&amount, &paid)?;
+            }
+            render(rows, output, documents, claims, activity)
         })
         .await
         .map_err(|_| ReadError::Unavailable)?
@@ -620,24 +856,15 @@ impl InvoiceRepository {
 
 fn render(
     rows: Vec<dao::Invoice>,
-    history: Option<history::History>,
+    output: Output,
     documents: Vec<(String, String)>,
     claims: Vec<(String, String)>,
-    payments: Vec<(String, String, String)>,
+    mut activity: HashMap<String, Activity>,
 ) -> Result<Vec<u8>, ReadError> {
     let documents = documents.into_iter().collect::<HashMap<_, _>>();
-    let mut activity = HashMap::<String, Activity>::new();
     for (id, claim) in claims {
         activity.entry(id).or_default().claims.push(claim);
     }
-    for (id, amount, paid) in payments {
-        activity.entry(id).or_default().apply(&amount, &paid)?;
-    }
-    let (rows, cursor) = if let Some(h) = &history {
-        h.select(rows, &activity)?
-    } else {
-        (rows, serde_json::Value::Null)
-    };
     let mut result = Vec::with_capacity(rows.len());
     for row in rows {
         let id = row.id;
@@ -663,10 +890,11 @@ fn render(
             "labels": row.labels,
         }));
     }
-    if history.is_some() {
-        serde_json::to_vec(&json!({"items":result,"next_cursor":cursor}))
-    } else {
-        serde_json::to_vec(&result)
+    match output {
+        Output::History(cursor) => {
+            serde_json::to_vec(&json!({"items":result,"next_cursor":cursor}))
+        }
+        Output::List => serde_json::to_vec(&result),
     }
     .map_err(|_| ReadError::Invalid)
 }

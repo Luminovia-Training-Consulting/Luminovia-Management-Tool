@@ -127,7 +127,6 @@ pub(super) async fn read(
     if !permitted {
         return Err(ReadError::Denied);
     }
-    super::context_dao::utc(&mut tx).await?;
     let heads = dao::versions(&mut tx, owner, claim).await?;
     if heads.len() > MAX_INVOICES {
         return Err(ReadError::TooLarge);

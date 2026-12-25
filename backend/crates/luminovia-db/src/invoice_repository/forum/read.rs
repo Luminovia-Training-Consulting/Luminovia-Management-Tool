@@ -148,11 +148,11 @@ async fn attach_counts(db: &mut PgConnection, threads: &mut [Value]) -> Result<(
         .iter()
         .map(|t| t["id"].as_str().map(str::to_owned).ok_or(INVALID))
         .collect::<Result<Vec<_>>>()?;
-    let mut totals = std::collections::HashMap::<String, i64>::new();
-    let mut facts = wire_read_dao::live_post_threads(db, keys.clone());
-    while let Some(row) = std::future::poll_fn(|cx| facts.as_mut().poll_next(cx)).await {
-        *totals.entry(row?).or_default() += 1;
-    }
+    let totals: std::collections::HashMap<String, i64> =
+        wire_read_dao::live_post_counts(db, keys.clone())
+            .await?
+            .into_iter()
+            .collect();
     for (item, key) in threads.iter_mut().zip(keys.iter()) {
         item["post_count"] = json!(totals.get(key).copied().unwrap_or_default());
     }

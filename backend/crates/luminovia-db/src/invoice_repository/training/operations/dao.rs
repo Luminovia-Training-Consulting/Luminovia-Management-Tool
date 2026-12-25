@@ -1,95 +1,117 @@
 //! Typed persistence for course scheduling facts.
-use super::super::{LIMIT, ReadError, bounded};
+use super::super::{
+    LIMIT, ReadError, bounded,
+    readiness::dao::{BundleRow, bundle_select, push_bounded},
+};
 use crate::invoice_repository::builder::{statement, text, uuid_set};
-use sea_query::{Expr, ExprTrait, Query};
+use sea_query::{Expr, ExprTrait, Query, SelectStatement, UnionType};
 use sqlx::PgConnection;
 
-pub(super) type SlotRow = (String, String, String, String);
-pub(super) struct AllocationRow {
-    pub(super) run: String,
-    pub(super) id: String,
-    pub(super) teacher: String,
-    pub(super) job: String,
-    pub(super) start: String,
-    pub(super) end: String,
-    pub(super) eligible: bool,
-    pub(super) claim: Option<String>,
+pub(in crate::invoice_repository::training) type SlotRow = (String, String, String, String);
+pub(in crate::invoice_repository::training) struct AllocationRow {
+    pub(in crate::invoice_repository::training) run: String,
+    pub(in crate::invoice_repository::training) id: String,
+    pub(in crate::invoice_repository::training) teacher: String,
+    pub(in crate::invoice_repository::training) job: String,
+    pub(in crate::invoice_repository::training) start: String,
+    pub(in crate::invoice_repository::training) end: String,
+    pub(in crate::invoice_repository::training) eligible: bool,
+    pub(in crate::invoice_repository::training) claim: Option<String>,
 }
 
-pub(super) async fn slots(
-    db: &mut PgConnection,
+pub(in crate::invoice_repository::training) fn schedule_arms(
     ids: &[String],
-) -> Result<Vec<SlotRow>, ReadError> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let (sql, args) = statement(
-        Query::select()
-            .expr_as(text("run_id"), "run_id")
-            .expr_as(text("id"), "id")
-            .expr_as(text("starts_at"), "starts_at")
-            .expr_as(text("ends_at"), "ends_at")
-            .from(("private", "training_slots"))
-            .and_where(uuid_set("run_id", ids))
-            .limit(LIMIT as u64),
-    );
-    bounded(sqlx::query_as_with(sql, args).fetch_all(db).await?)
+) -> [SelectStatement; 2] {
+    [
+        bundle_select(
+            ("slot", "ts", "training_slots", "run_id"),
+            ids,
+            [
+                Some(text("id")),
+                Some(text("starts_at")),
+                Some(text("ends_at")),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            [None, None, None, None, None],
+            [None, None],
+        ),
+        bundle_select(
+            ("allocation", "ta", "training_allocations", "run_id"),
+            ids,
+            [
+                Some(text("id")),
+                Some(text("lecturer_id")),
+                Some(text("job_id")),
+                Some(text("starts_at")),
+                Some(text("ends_at")),
+                Some(text("claim_id")),
+                None,
+                None,
+                None,
+            ],
+            [Some(Expr::col("teacher")), None, None, None, None],
+            [None, None],
+        ),
+    ]
 }
 
-pub(super) async fn allocations(
-    db: &mut PgConnection,
-    ids: &[String],
-) -> Result<Vec<AllocationRow>, ReadError> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let (sql, args) = statement(
-        Query::select()
-            .expr_as(text("run_id"), "run_id")
-            .expr_as(text("id"), "id")
-            .expr_as(text("lecturer_id"), "lecturer_id")
-            .expr_as(text("job_id"), "job_id")
-            .expr_as(text("starts_at"), "starts_at")
-            .expr_as(text("ends_at"), "ends_at")
-            .column("teacher")
-            .expr_as(text("claim_id"), "claim_id")
-            .from(("private", "training_allocations"))
-            .and_where(uuid_set("run_id", ids))
-            .limit(LIMIT as u64),
-    );
-    let rows = bounded(
-        sqlx::query_as_with::<
-            _,
+pub(in crate::invoice_repository::training) fn push_schedule_row(
+    row: BundleRow,
+    slots: &mut Vec<SlotRow>,
+    allocations: &mut Vec<AllocationRow>,
+) -> Result<bool, ReadError> {
+    match row.kind.as_str() {
+        "slot" => push_bounded(
+            slots,
             (
-                String,
-                String,
-                String,
-                String,
-                String,
-                String,
-                bool,
-                Option<String>,
+                row.run_id.ok_or(ReadError::Invalid)?,
+                row.t1.ok_or(ReadError::Invalid)?,
+                row.t2.ok_or(ReadError::Invalid)?,
+                row.t3.ok_or(ReadError::Invalid)?,
             ),
-            _,
-        >(sql, args)
-        .fetch_all(db)
-        .await?,
-    )?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(run, id, teacher, job, start, end, eligible, claim)| AllocationRow {
-                run,
-                id,
-                teacher,
-                job,
-                start,
-                end,
-                eligible,
-                claim,
+        )?,
+        "allocation" => push_bounded(
+            allocations,
+            AllocationRow {
+                run: row.run_id.ok_or(ReadError::Invalid)?,
+                id: row.t1.ok_or(ReadError::Invalid)?,
+                teacher: row.t2.ok_or(ReadError::Invalid)?,
+                job: row.t3.ok_or(ReadError::Invalid)?,
+                start: row.t4.ok_or(ReadError::Invalid)?,
+                end: row.t5.ok_or(ReadError::Invalid)?,
+                claim: row.t6,
+                eligible: row.b1.ok_or(ReadError::Invalid)?,
             },
-        )
-        .collect())
+        )?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+pub(super) async fn schedules(
+    db: &mut PgConnection,
+    ids: &[String],
+) -> Result<(Vec<SlotRow>, Vec<AllocationRow>), ReadError> {
+    if ids.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let [mut query, allocations_arm] = schedule_arms(ids);
+    query.union(UnionType::All, allocations_arm);
+    let (sql, args) = statement(&query);
+    let mut slots = Vec::new();
+    let mut allocations = Vec::new();
+    let mut rows = sqlx::query_as_with::<_, BundleRow, _>(sql, args).fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        if !push_schedule_row(row?, &mut slots, &mut allocations)? {
+            return Err(ReadError::Invalid);
+        }
+    }
+    Ok((slots, allocations))
 }
 
 type Run = (String, String, Option<String>, Option<String>);

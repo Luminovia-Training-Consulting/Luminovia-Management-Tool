@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, text};
-use sea_query::{Expr, Order, Query, SelectStatement};
+use sea_query::{Order, Query, SelectStatement};
 
 fn keys() -> SelectStatement {
     Query::select()
@@ -7,15 +7,6 @@ fn keys() -> SelectStatement {
         .from(("private", "chat_backend_keys"))
         .order_by("version", Order::Desc)
         .limit(257)
-        .to_owned()
-}
-
-fn overflow(offset: u64) -> SelectStatement {
-    Query::select()
-        .expr(Expr::Constant(1.into()))
-        .from(("private", "chat_search_rows"))
-        .limit(1)
-        .offset(offset)
         .to_owned()
 }
 
@@ -37,12 +28,6 @@ pub(super) fn key_query() -> (sqlx::AssertSqlSafe<String>, sea_query_sqlx::SqlxV
     statement(&keys())
 }
 
-pub(super) fn overflow_query(
-    offset: u64,
-) -> (sqlx::AssertSqlSafe<String>, sea_query_sqlx::SqlxValues) {
-    statement(&overflow(offset))
-}
-
 pub(super) fn search_query(
     limit: u64,
 ) -> (sqlx::AssertSqlSafe<String>, sea_query_sqlx::SqlxValues) {
@@ -52,14 +37,6 @@ pub(super) fn search_query(
 pub(super) async fn load_keys(pool: &sqlx::PgPool) -> sqlx::Result<Vec<sqlx::postgres::PgRow>> {
     let (sql, args) = key_query();
     sqlx::query_with(sql, args).fetch_all(pool).await
-}
-
-pub(super) async fn oversized(db: &mut sqlx::PgConnection, offset: u64) -> sqlx::Result<bool> {
-    let (sql, args) = overflow_query(offset);
-    Ok(sqlx::query_with(sql, args)
-        .fetch_optional(db)
-        .await?
-        .is_some())
 }
 
 pub(super) fn messages(
@@ -79,12 +56,6 @@ mod tests {
         let (key, _) = key_query();
         assert!(key.0.contains(r#""version", "active", "encryption", "authentication", "retry" FROM "private"."chat_backend_keys""#));
         assert!(key.0.contains(r#"ORDER BY "version" DESC LIMIT $1"#));
-        let (overflow, _) = overflow_query(12);
-        assert!(
-            overflow
-                .0
-                .contains(r#"SELECT 1 FROM "private"."chat_search_rows" LIMIT $1 OFFSET $2"#)
-        );
         let (search, _) = search_query(13);
         assert!(
             search

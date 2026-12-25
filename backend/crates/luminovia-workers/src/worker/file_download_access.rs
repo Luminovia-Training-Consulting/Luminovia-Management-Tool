@@ -1,5 +1,6 @@
 //! Caller-scoped authorization and integrity checks for legacy file downloads.
-use super::document_store::CleanError;
+use super::document_store::{CleanError, CleanStream};
+use super::file_download_flow::{Download, DownloadBody, DownloadReply};
 use super::file_download_http::Service;
 use super::file_download_standard::download_disposition as disposition;
 use luminovia_domain::upload_policy::canonical_sha256 as digest;
@@ -8,12 +9,7 @@ use serde_json::{Value, json};
 const MAX_BYTES: usize = 10 * 1024 * 1024;
 type Failure = (u16, &'static str);
 
-pub(super) async fn handle(
-    service: &Service,
-    token: &str,
-    actor: &str,
-    input: &Value,
-) -> Result<(Vec<u8>, String, String), Failure> {
+pub(super) async fn handle(service: &Service, token: &str, actor: &str, input: &Value) -> Download {
     let object = input.as_object().ok_or((400, "invalid_request"))?;
     let action = input["action"].as_str().ok_or((400, "invalid_request"))?;
     match action {
@@ -46,7 +42,7 @@ pub(super) async fn handle(
                 Some(round),
             )
             .await?;
-            let bytes = verified(service, &path, size, &sha).await?;
+            let stream = verified(service, &path, size, &sha).await?;
             let after = service
                 .rpc(
                     token,
@@ -65,7 +61,15 @@ pub(super) async fn handle(
             } else {
                 ("peer-attachment.txt", mime)
             };
-            Ok((bytes, mime.to_owned(), disposition(name)))
+            let content_length = stream.content_length();
+            let etag = stream.etag();
+            Ok(DownloadReply {
+                body: DownloadBody::Stream(Box::new(stream)),
+                mime: mime.to_owned(),
+                meta: disposition(name),
+                content_length,
+                etag,
+            })
         }
         "expense_receipt_download" => {
             if object.len() != 3 {
@@ -94,7 +98,7 @@ pub(super) async fn handle(
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .ok_or((403, "access_denied"))?;
-            let bytes = verified(service, path, size, &sha).await?;
+            let stream = verified(service, path, size, &sha).await?;
             let current = service
                 .rpc(token, "expense_receipt_download", &args)
                 .await
@@ -124,7 +128,15 @@ pub(super) async fn handle(
                 return Err((403, "access_denied"));
             }
             let name = grant["name"].as_str().ok_or((403, "access_denied"))?;
-            Ok((bytes, mime.to_owned(), disposition(name)))
+            let content_length = stream.content_length();
+            let etag = stream.etag();
+            Ok(DownloadReply {
+                body: DownloadBody::Stream(Box::new(stream)),
+                mime: mime.to_owned(),
+                meta: disposition(name),
+                content_length,
+                etag,
+            })
         }
         "course_scorm_download" | "course_h5p_download" => {
             if object.len() != 3 {
@@ -149,7 +161,7 @@ pub(super) async fn handle(
                 .map_err(|_| (403, "access_denied"))?;
             let (sha, _mime, size) = check_grant(&grant, &version, &[], 4)?;
             let path = storage_path(service, token, kind, &version, &sha, &run, None).await?;
-            let bytes = verified(service, &path, size, &sha).await?;
+            let stream = verified(service, &path, size, &sha).await?;
             let after = service
                 .rpc(token, rpc, &args)
                 .await
@@ -158,7 +170,15 @@ pub(super) async fn handle(
                 return Err((403, "access_denied"));
             }
             let name = grant["name"].as_str().ok_or((403, "access_denied"))?;
-            Ok((bytes, "application/zip".into(), disposition(name)))
+            let content_length = stream.content_length();
+            let etag = stream.etag();
+            Ok(DownloadReply {
+                body: DownloadBody::Stream(Box::new(stream)),
+                mime: "application/zip".into(),
+                meta: disposition(name),
+                content_length,
+                etag,
+            })
         }
         _ => Err((400, "invalid_request")),
     }
@@ -235,9 +255,9 @@ async fn verified(
     path: &str,
     size: usize,
     sha: &str,
-) -> Result<Vec<u8>, Failure> {
+) -> Result<CleanStream, Failure> {
     service
-        .checked_clean(path, size, true, Some(sha))
+        .open_clean_stream(path, size, true, false, Some(sha))
         .await
         .map_err(|error| match error {
             CleanError::Integrity => (503, "download_integrity_failed"),

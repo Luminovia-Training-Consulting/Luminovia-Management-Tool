@@ -11,9 +11,11 @@ pub(crate) struct DbaIndex {
 }
 
 const HEADER: &str = "\
--- Luminovia additive DBA read-performance indexes (storage-d9d0bed6-v1).\n\
+-- Luminovia additive DBA read-performance indexes and table tuning (storage-d9d0bed6-v1).\n\
 -- Run outside a transaction block: psql -v ON_ERROR_STOP=1 -f <file>\n\
--- Every statement is idempotent and non-blocking (CONCURRENTLY IF NOT EXISTS).\n";
+-- Every index is idempotent and non-blocking (CONCURRENTLY IF NOT EXISTS).\n\
+-- Trigram indexes use extensions.gin_trgm_ops (pg_trgm installed in schema extensions by baseline migration).\n\
+-- Table storage options (autovacuum_*, fillfactor) update catalog metadata without rewriting existing rows.\n";
 
 pub(crate) const DBA_INDEXES: &[DbaIndex] = &[
     DbaIndex {
@@ -161,6 +163,168 @@ pub(crate) const DBA_INDEXES: &[DbaIndex] = &[
         table: "private.work_task_history",
         statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_work_task_history_task_id ON private.work_task_history (task_id, id DESC);",
     },
+    DbaIndex {
+        name: "idx_chat_reply_requests_reply_id",
+        table: "private.chat_reply_requests",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_chat_reply_requests_reply_id ON private.chat_reply_requests (reply_id);",
+    },
+    DbaIndex {
+        name: "idx_support_attachments_ticket_id",
+        table: "private.support_attachments",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_support_attachments_ticket_id ON private.support_attachments (ticket_id);",
+    },
+    DbaIndex {
+        name: "idx_support_tickets_updated_id",
+        table: "private.support_tickets",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_support_tickets_updated_id ON private.support_tickets (updated_at DESC, id DESC);",
+    },
+    DbaIndex {
+        name: "idx_accounting_customer_items_invoice_id",
+        table: "private.accounting_customer_items",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_accounting_customer_items_invoice_id ON private.accounting_customer_items (invoice_id);",
+    },
+    DbaIndex {
+        name: "idx_invoices_document_version_id",
+        table: "public.invoices",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_invoices_document_version_id ON public.invoices (document_version_id);",
+    },
+    DbaIndex {
+        name: "idx_contracts_document_version_id",
+        table: "public.contracts",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_contracts_document_version_id ON public.contracts (document_version_id) WHERE document_version_id IS NOT NULL;",
+    },
+    DbaIndex {
+        name: "idx_wiki_revision_attachments_version_id",
+        table: "private.wiki_revision_attachments",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_wiki_revision_attachments_version_id ON private.wiki_revision_attachments (version_id);",
+    },
+    DbaIndex {
+        name: "idx_course_resources_version_id",
+        table: "private.course_resources",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_course_resources_version_id ON private.course_resources (version_id);",
+    },
+    DbaIndex {
+        name: "idx_course_attendance_evidence_version_id",
+        table: "private.course_attendance_evidence",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_course_attendance_evidence_version_id ON private.course_attendance_evidence (version_id);",
+    },
+    DbaIndex {
+        name: "idx_chat_topic_invitations_invitee_id",
+        table: "private.chat_topic_invitations",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_chat_topic_invitations_invitee_id ON private.chat_topic_invitations (invitee_id);",
+    },
+    DbaIndex {
+        name: "idx_notification_push_outbox_subscription_id",
+        table: "private.notification_push_outbox",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_notification_push_outbox_subscription_id ON private.notification_push_outbox (subscription_id);",
+    },
+    // Hot ILIKE search columns (pg_trgm installed in schema extensions by baseline migration).
+    DbaIndex {
+        name: "idx_jobs_title_trgm",
+        table: "public.jobs",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_jobs_title_trgm ON public.jobs USING gin (title extensions.gin_trgm_ops);",
+    },
+    DbaIndex {
+        name: "idx_course_templates_title_trgm",
+        table: "public.course_templates",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_course_templates_title_trgm ON public.course_templates USING gin (title extensions.gin_trgm_ops);",
+    },
+    DbaIndex {
+        name: "idx_organisations_name_trgm",
+        table: "public.organisations",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_organisations_name_trgm ON public.organisations USING gin (name extensions.gin_trgm_ops);",
+    },
+    DbaIndex {
+        name: "idx_course_runs_venue_trgm",
+        table: "public.course_runs",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_course_runs_venue_trgm ON public.course_runs USING gin (venue extensions.gin_trgm_ops);",
+    },
+    DbaIndex {
+        name: "idx_profiles_display_name_trgm",
+        table: "public.profiles",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_profiles_display_name_trgm ON public.profiles USING gin (display_name extensions.gin_trgm_ops);",
+    },
+    DbaIndex {
+        name: "idx_profiles_luminovia_user_id_trgm",
+        table: "public.profiles",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_profiles_luminovia_user_id_trgm ON public.profiles USING gin (luminovia_user_id extensions.gin_trgm_ops);",
+    },
+    DbaIndex {
+        name: "idx_invoices_number_trgm",
+        table: "public.invoices",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_invoices_number_trgm ON public.invoices USING gin (number extensions.gin_trgm_ops);",
+    },
+    DbaIndex {
+        name: "idx_accounting_customer_invoices_number_trgm",
+        table: "private.accounting_customer_invoices",
+        statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_accounting_customer_invoices_number_trgm ON private.accounting_customer_invoices USING gin (number extensions.gin_trgm_ops);",
+    },
+];
+
+pub(crate) struct DbaTableTuning {
+    pub(crate) table: &'static str,
+    pub(crate) options: &'static str,
+    pub(crate) reason: &'static str,
+}
+
+// Conservative autovacuum and fillfactor settings for high-churn KVM-2 tables.
+// Kept separate from DBA_INDEXES so index statement checks remain exact.
+pub(crate) const DBA_TABLE_TUNING: &[DbaTableTuning] = &[
+    DbaTableTuning {
+        table: "private.company_course_webhook_deliveries",
+        options: "autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02, autovacuum_vacuum_threshold = 50, autovacuum_analyze_threshold = 50, fillfactor = 85",
+        reason: "webhook queue leases, retries, and retention deletes",
+    },
+    DbaTableTuning {
+        table: "private.notification_push_outbox",
+        options: "autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02, autovacuum_vacuum_threshold = 50, autovacuum_analyze_threshold = 50, fillfactor = 85",
+        reason: "push outbox lease and state transitions",
+    },
+    DbaTableTuning {
+        table: "private.notification_email_outbox",
+        options: "autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02, autovacuum_vacuum_threshold = 50, autovacuum_analyze_threshold = 50, fillfactor = 85",
+        reason: "email outbox lease and state transitions",
+    },
+    DbaTableTuning {
+        table: "private.login_attempt_budget",
+        options: "autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02, autovacuum_vacuum_threshold = 50, autovacuum_analyze_threshold = 50, fillfactor = 80",
+        reason: "frequent login counter updates and 5-minute window pruning",
+    },
+    DbaTableTuning {
+        table: "private.deletion_plans",
+        options: "autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02, autovacuum_vacuum_threshold = 50, autovacuum_analyze_threshold = 50",
+        reason: "short-lived deletion plans pruned on 15-minute schedule",
+    },
+    DbaTableTuning {
+        table: "private.deletion_permits",
+        options: "autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02, autovacuum_vacuum_threshold = 50, autovacuum_analyze_threshold = 50",
+        reason: "short-lived deletion permits pruned on 15-minute schedule",
+    },
+    DbaTableTuning {
+        table: "private.administration_activity",
+        options: "autovacuum_vacuum_scale_factor = 0.1, autovacuum_analyze_scale_factor = 0.05",
+        reason: "append-heavy audit log with periodic retention deletes",
+    },
+    DbaTableTuning {
+        table: "private.work_tasks",
+        options: "autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02, fillfactor = 90",
+        reason: "frequent task state/version updates and chat source detaches",
+    },
+    DbaTableTuning {
+        table: "private.support_tickets",
+        options: "autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02, fillfactor = 90",
+        reason: "frequent status, assignment, and updated_at updates",
+    },
+    DbaTableTuning {
+        table: "public.notifications",
+        options: "autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02, fillfactor = 90",
+        reason: "high insert/read_at update rate and chat retention deletes",
+    },
+    DbaTableTuning {
+        table: "public.messages",
+        options: "autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02",
+        reason: "retention deletes and GIN trigram pending-list cleanup",
+    },
 ];
 
 pub(crate) fn render() -> String {
@@ -173,6 +337,19 @@ pub(crate) fn render() -> String {
         out.push('\n');
         out.push_str(idx.statement);
         out.push('\n');
+    }
+    out.push_str("\n-- Table storage and autovacuum tuning (KVM-2 defaults)\n");
+    for tuning in DBA_TABLE_TUNING {
+        out.push_str("-- ");
+        out.push_str(tuning.table);
+        out.push_str(": ");
+        out.push_str(tuning.reason);
+        out.push('\n');
+        out.push_str("ALTER TABLE ");
+        out.push_str(tuning.table);
+        out.push_str(" SET (");
+        out.push_str(tuning.options);
+        out.push_str(");\n");
     }
     out
 }
@@ -206,9 +383,14 @@ mod tests {
                 "CREATE INDEX CONCURRENTLY IF NOT EXISTS {} ON {} USING gist (",
                 idx.name, idx.table
             );
+            let expected_gin = format!(
+                "CREATE INDEX CONCURRENTLY IF NOT EXISTS {} ON {} USING gin (",
+                idx.name, idx.table
+            );
             assert!(
                 idx.statement.starts_with(&expected_btree)
-                    || idx.statement.starts_with(&expected_gist),
+                    || idx.statement.starts_with(&expected_gist)
+                    || idx.statement.starts_with(&expected_gin),
                 "unexpected statement prefix for {}: {}",
                 idx.name,
                 idx.statement
@@ -236,8 +418,40 @@ mod tests {
             "public.invitation_requests",
             "private.work_tasks",
             "private.work_task_history",
+            "private.chat_reply_requests",
+            "private.support_attachments",
+            "private.support_tickets",
+            "private.accounting_customer_items",
+            "public.invoices",
+            "public.contracts",
+            "private.wiki_revision_attachments",
+            "private.course_resources",
+            "private.course_attendance_evidence",
+            "private.chat_topic_invitations",
+            "private.notification_push_outbox",
+            "public.organisations",
+            "public.profiles",
+            "private.accounting_customer_invoices",
         ] {
             assert!(tables.contains(table), "missing DBA index for {table}");
+        }
+        let mut tuned_tables = BTreeSet::new();
+        for tuning in DBA_TABLE_TUNING {
+            assert!(
+                tuning.table.starts_with("public.") || tuning.table.starts_with("private."),
+                "unqualified table in tuning: {}",
+                tuning.table
+            );
+            assert!(
+                tuned_tables.insert(tuning.table),
+                "duplicate table tuning: {}",
+                tuning.table
+            );
+            assert!(
+                !tuning.options.is_empty() && !tuning.options.ends_with(';'),
+                "invalid options syntax for {}",
+                tuning.table
+            );
         }
         let mut buf = Vec::new();
         assert!(emit(&mut buf).is_ok());
@@ -250,6 +464,13 @@ mod tests {
                 .filter(|line| line.starts_with("CREATE INDEX "))
                 .count(),
             DBA_INDEXES.len()
+        );
+        assert_eq!(
+            script
+                .lines()
+                .filter(|line| line.starts_with("ALTER TABLE "))
+                .count(),
+            DBA_TABLE_TUNING.len()
         );
     }
 }

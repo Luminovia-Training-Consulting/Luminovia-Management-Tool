@@ -1253,13 +1253,7 @@ mod tests {
             }
             // Imported constants are tracked by the execution cap. Detect
             // SQL literals even when a helper or alias hides the SQLx call.
-            let inline_budget = if file == "chat/wire_read_dao.rs" {
-                let (_, tests) = source.split_once("#[cfg(test)]").unwrap();
-                assert!(tests.contains(r##".contains(r#"SELECT 1 FROM "private"."chat_search_rows" LIMIT $1 OFFSET $2"#)"##));
-                1
-            } else {
-                0
-            };
+            let inline_budget = 0;
             let operation = match file {
                 "catalogue/knowledge/dao.rs" => Some("Taxonomy"),
                 "oversight/audit/wire_read_dao.rs" => Some("Oversight"),

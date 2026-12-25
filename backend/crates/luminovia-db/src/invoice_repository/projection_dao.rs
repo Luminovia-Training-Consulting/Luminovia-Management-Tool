@@ -1022,8 +1022,6 @@ keyed! {single, &str;
     learning_clients_for_id => "learning_clients" ("id") [Col("company")];
     learning_file_writer_for_id => "learning_file_writer" ("id") [NamedText("organisation_id","org"), Col("edition"),
         Col("manager"), Col("client"), Col("teacher"), Col("premium")];
-    library_export_topics_for_template_id => "library_export_topics" ("template_id") [Text("kind"),
-        Col("label_de"), Col("label_en")] order ["kind": Asc, "label_de": Asc, "label_en": Asc] limit 51;
     library_templates_for_id => "library_templates" ("id") [Text("building_block_id"),
         Text("building_block_source_id")];
     lifecycle_company_for_id => "lifecycle_company" ("id") [Col("name")] lock Share;
@@ -1235,11 +1233,6 @@ keyed! {batch, &[impl AsRef<str>];
     history_mentions_for_many_id => "history_mentions" ("id") [Text("id"), Text("user_id"), Col("display_name")] order ["display_name": Asc, "user_id": Asc];
     history_parents_for_many_child_id => "history_parents" ("child_id") [Text("child_id"), Text("id"),
         Text("room_id"), Col("sender_name"), Col("ciphertext")];
-    library_assignments_for_many_job_id => "library_assignments" ("job_id") [Text("job_id"), Text("lecturer_id"),
-        Col("display_name")] order ["job_id": Asc, "lecturer_id": Asc] limit 10001;
-    library_customers_for_many_id => "library_customers" ("id") [Text("id"), Col("name"), Text("archived_at")];
-    library_topics_for_many_template_id => "library_topics" ("template_id") [Text("template_id"),
-        Text("topic_id")] order ["template_id": Asc, "topic_id": Asc] limit 10001;
     notice_chats_for_many_id => "notice_chats" ("id") [Text("id"), Text("room_id"), Col("title"), Text("run_id"),
         Col("course")];
     notice_job_access_for_many_id => "notice_job_access" ("id") [Text("id")];
