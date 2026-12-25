@@ -1,6 +1,6 @@
 # Luminovia Hostinger production deployment
 
-The single live production instance is **https://cms.luminovia.org**, fully self-hosted on the existing **Hostinger KVM 1** (4 GB RAM, 1 vCPU, 50 GB disk). No paid upgrade is authorised. Treat this host, its database, Storage objects, and backups as containing real customer data; use isolated local fixtures for development and load testing. The legacy `development` environment label and `cms-dev-*` release tags are compatibility identifiers for this host.
+The single live production instance is **https://cms.luminovia.org**, fully self-hosted on the existing **Hostinger KVM 2** (2 vCPU, 8 GB RAM). No paid upgrade is authorised. Treat this host, its database, Storage objects, and backups as containing real customer data; use isolated local fixtures for development and load testing. The legacy `development` environment label and `cms-dev-*` release tags are compatibility identifiers for this host.
 
 ## Repository layout and stack
 
@@ -8,7 +8,7 @@ The single live production instance is **https://cms.luminovia.org**, fully self
 - `selfhost/compose.yml`: private official Supabase services (PostgreSQL, Auth, PostgREST, Realtime, Storage, and Caddy `api-gw`) and loopback Mailpit; active PostgreSQL 17.12 is pinned by immutable digest (`supabase/postgres:17.12.0.000@sha256:8630950b489ecc70563300180287a98c192a4a48f5ae00b4febdaeea1abe85de`). Base upstream provenance is recorded in [supabase/upstream-provenance.json](supabase/upstream-provenance.json) and PG 17.12 acceptance in [selfhost/postgres-upgrade-provenance.json](selfhost/postgres-upgrade-provenance.json).
 - Schema 5 (`native-compose-v1`) omits the retired Edge Runtime (`functions`), Studio, postgres-meta, Supavisor, imgproxy, Analytics/Vector, and external S3. Native Rust binaries (`luminovia-api`, consolidated `luminovia-worker` with `--mail-relay`, `--mail-relay-health`, `--notices`, `--push`, `--webhook`, and `--website-enquiry` subcommands, separate `luminovia-removal-auth`, `luminovia-h5p`, and `luminovia-storage-export`, plus `luminovia-maintenance`, `luminovia-updater`, and `luminovia-reader`) serve all application APIs, mail relay, PDF rendering (embedded DejaVu Sans; notices in `deploy/hostinger/licenses/DejaVu/`), and scheduled jobs.
 - `backups/extension-recovery.json`: reviewed extension-recovery baseline metadata.
-- `instance.json`: nonsecret deployment identity and current capacity (10 GiB total storage, 1 GiB per owner; the 100 MiB file limit is not KVM 1 load acceptance for future ~100 GB / 15–25 user sizing).
+- `instance.json`: nonsecret deployment identity and current capacity (10 GiB total storage, 1 GiB per owner; the 100 MiB file limit is not KVM 2 load acceptance for future ~100 GB / 15–25 user sizing).
 - `finance/`: systemd units, socket proxies, worker drop-ins, and Compose overlays (`native-mail.yml`, `native-removal-auth.yml`, `native-database.yml`).
 - `maintenance/` / `updates/` / `monitoring/`: daily OS update script, deployment monitor units, updater units, and Rust uptime checks.
 

@@ -1126,7 +1126,7 @@ export interface NativeRpcResponseMap {
   academy_support_access: unknown
   academy_timetable: unknown
   accept_company_participant_invitation: unknown
-  accept_forum_answer: unknown
+  accept_forum_answer: null
   account_api_access: unknown
   accounting_access: unknown
   accounting_company_settlement: unknown
@@ -1141,10 +1141,10 @@ export interface NativeRpcResponseMap {
   accounting_settlement_with_expenses: unknown
   acknowledge_announcement: unknown
   acknowledge_contract: unknown
-  acknowledge_course_instructions: unknown
-  acknowledge_invoice_series_correction: unknown
+  acknowledge_course_instructions: string
+  acknowledge_invoice_series_correction: null
   acknowledge_training_issue: boolean
-  add_forum_post: unknown
+  add_forum_post: string
   admin_announcement: unknown
   admin_announcements: unknown
   admin_audit_events: unknown
@@ -1155,14 +1155,14 @@ export interface NativeRpcResponseMap {
   apply_customer_invoice_credit_note: unknown
   apply_job_direct_edit: unknown
   apply_json_calendar_commands: unknown
-  approve_invoice_exception: unknown
-  approve_invoice_series_entry: unknown
-  archive_course_runs: unknown
+  approve_invoice_exception: string
+  approve_invoice_series_entry: string
+  archive_course_runs: number
   archived_personal_materials: unknown
   assign_company_participant_courses: unknown
   assignment_calendar_metadata: unknown
   assignment_case_rows: unknown
-  assignment_change_action: unknown
+  assignment_change_action: string
   assignment_change_cases_page: unknown
   assignment_changes: unknown
   assignment_changes_for_view: unknown
@@ -1182,10 +1182,10 @@ export interface NativeRpcResponseMap {
   calendar_course_runs: unknown
   calendar_invitation_recipients: unknown
   calendar_invitations: unknown
-  cancel_client_request: unknown
+  cancel_client_request: null
   cancel_job_assignment: unknown
-  cancel_my_future_personal_events: unknown
-  cancel_replacement: unknown
+  cancel_my_future_personal_events: number
+  cancel_replacement: string
   changeable_assignments: unknown
   changeable_assignments_for_link: unknown
   chat_contacts: unknown
@@ -1196,8 +1196,8 @@ export interface NativeRpcResponseMap {
   chat_mention_candidates: unknown
   chat_messages: unknown
   chat_messages_with_mentions: unknown
-  chat_personal_archives: unknown
-  chat_pinned_rooms: unknown
+  chat_personal_archives: Array<string>
+  chat_pinned_rooms: Array<string>
   chat_reply_previews: unknown
   chat_retention_policy: unknown
   chat_room_members: unknown
@@ -1209,8 +1209,8 @@ export interface NativeRpcResponseMap {
   clear_academy_public_logo: unknown
   clear_academy_pwa_icon: unknown
   clear_administration_activity: unknown
-  clear_chat_manual_unread: unknown
-  clear_personal_chat: unknown
+  clear_chat_manual_unread: null
+  clear_personal_chat: null
   client_organisations: unknown
   client_request_brief: unknown
   client_request_history: unknown
@@ -1226,7 +1226,7 @@ export interface NativeRpcResponseMap {
   company_class_directory: unknown
   company_course_draft_snapshot: unknown
   company_course_webhook_list: unknown
-  company_course_webhook_revoke: unknown
+  company_course_webhook_revoke: null
   company_course_webhook_subscribe: unknown
   company_employee_accounts: unknown
   company_import_course_json: unknown
@@ -1247,14 +1247,14 @@ export interface NativeRpcResponseMap {
   company_participant_assignable_courses: unknown
   company_participants: unknown
   company_rejected_lecturers: unknown
-  complete_readiness_task: unknown
+  complete_readiness_task: string
   configure_compensation_policy: unknown
-  configure_course_lti_advantage: unknown
-  configure_course_lti_ags: unknown
-  configure_course_lti_deep_link: unknown
+  configure_course_lti_advantage: number
+  configure_course_lti_ags: number
+  configure_course_lti_deep_link: number
   confirm_course_closeout: unknown
-  confirm_course_sessions: unknown
-  confirm_course_without_exam: unknown
+  confirm_course_sessions: string
+  confirm_course_without_exam: number
   confirm_customer_delivery: unknown
   contact_visibility_preferences: unknown
   contract_records: unknown
@@ -1300,43 +1300,43 @@ export interface NativeRpcResponseMap {
   course_workspace_navigation: unknown
   course_xapi_delivery_monitor: unknown
   course_xapi_statements: unknown
-  create_account_organisation: unknown
+  create_account_organisation: string
   create_accounting_export: unknown
   create_capacity_job: unknown
-  create_chat_group: unknown
-  create_client_request_with_brief: unknown
+  create_chat_group: string
+  create_client_request_with_brief: string
   create_course_run_job: unknown
-  create_dm: unknown
-  create_forum_thread: unknown
-  create_invitation_only_topic: unknown
+  create_dm: string
+  create_forum_thread: string
+  create_invitation_only_topic: string
   create_my_personal_event_series: unknown
-  create_support_ticket: unknown
+  create_support_ticket: string
   create_training_offer_from_preset: unknown
   dashboard_financial_summary: Array<DashboardFinancialSummaryRow>
   dashboard_next_course_preparation: unknown
   dashboard_preferences: unknown
-  decide_company_assignment_change: unknown
-  decide_company_lecturer: unknown
+  decide_company_assignment_change: string
+  decide_company_lecturer: null
   delete_chat_archive: unknown
   delete_course_review: unknown
-  delete_forum_post: unknown
-  delete_message: unknown
+  delete_forum_post: null
+  delete_message: null
   delivery_history: unknown
   delivery_preferences: unknown
   delivery_session: unknown
   delivery_sessions: unknown
-  dispute_invoice_series_correction: unknown
+  dispute_invoice_series_correction: null
   document_discovery: unknown
   document_index: unknown
   duplicate_course_run: unknown
-  duplicate_course_template: unknown
-  edit_forum_post: unknown
-  edit_forum_thread_metadata: unknown
+  duplicate_course_template: string
+  edit_forum_post: null
+  edit_forum_thread_metadata: number
   edit_message_with_mentions: unknown
   enquiry_context: unknown
   enquiry_detail: unknown
   enquiry_inbox: unknown
-  ensure_general_chat: unknown
+  ensure_general_chat: string
   escalate_training_issue: unknown
   expense_receipt_download: unknown
   export_admin_audit_events: unknown
@@ -1357,7 +1357,7 @@ export interface NativeRpcResponseMap {
   get_my_permissions: Array<string>
   get_welcome_progress: unknown
   global_calendar_events: unknown
-  hide_chat_message: unknown
+  hide_chat_message: null
   import_chat_archive: unknown
   import_course_json: unknown
   import_course_json_batch_item: unknown
@@ -1365,7 +1365,7 @@ export interface NativeRpcResponseMap {
   import_table_row: unknown
   installation_capabilities: InstallationCapabilities
   internal_course_price: unknown
-  invite_topic_member: unknown
+  invite_topic_member: string
   invoice_browser_inputs: unknown
   invoice_exception_options: unknown
   invoice_history: unknown
@@ -1406,7 +1406,7 @@ export interface NativeRpcResponseMap {
   knowledge_categories: unknown
   learning_analytics_access: unknown
   learning_analytics_report: unknown
-  leave_topic_group: unknown
+  leave_topic_group: null
   lecturer_compensation: unknown
   lecturer_expense_action: unknown
   lecturer_expense_invoices: unknown
@@ -1417,26 +1417,26 @@ export interface NativeRpcResponseMap {
   lti_deep_link_review: unknown
   mail_delivery_failures: unknown
   manage_announcement: unknown
-  manage_chat_member: unknown
-  manage_enquiry: unknown
+  manage_chat_member: null
+  manage_enquiry: string
   manage_global_event: unknown
   manage_job_offer: unknown
   manage_timesheet: unknown
-  manage_wiki_attachment: unknown
-  manage_wiki_course_template: unknown
+  manage_wiki_attachment: null
+  manage_wiki_course_template: null
   managed_profile: unknown
   managed_profile_details: unknown
   manual_assign_job: unknown
   manual_assign_job_with_exception: unknown
   manual_assignment_candidates: unknown
-  mark_chat_read: unknown
-  mark_chat_unread: unknown
+  mark_chat_read: null
+  mark_chat_unread: null
   mark_course_day_prepared: unknown
-  mark_course_exam_prepared: unknown
-  mark_notifications: unknown
+  mark_course_exam_prepared: number
+  mark_notifications: number
   moderate_course_review: unknown
-  moderate_forum_thread: unknown
-  move_chat_pin: unknown
+  moderate_forum_thread: null
+  move_chat_pin: null
   my_assignment_fees: unknown
   my_availability: unknown
   my_calendar_subscriptions: unknown
@@ -1471,80 +1471,80 @@ export interface NativeRpcResponseMap {
   preview_course_deletions: unknown
   profile_avatar: unknown
   profile_topic_preferences: unknown
-  propose_invoice_series_correction: unknown
-  propose_job_substitution: unknown
-  publish_client_request: unknown
+  propose_invoice_series_correction: string
+  propose_job_substitution: string
+  publish_client_request: string
   qualification_history: unknown
   qualification_review: unknown
-  queue_mail_connection_test: unknown
-  react_to_message: unknown
+  queue_mail_connection_test: string
+  react_to_message: null
   read_chat_archive: unknown
   recommended_jobs: unknown
   record_customer_invoice_payment: unknown
   record_customer_invoice_refund: unknown
-  record_invoice_payment: unknown
-  record_invoice_series_repayment: unknown
-  refresh_my_notifications: unknown
+  record_invoice_payment: string
+  record_invoice_series_repayment: string
+  refresh_my_notifications: number
   register_customer_credit_note: unknown
   register_customer_invoice: unknown
   register_executed_contract: unknown
-  register_push_device: unknown
-  release_company_rejection: unknown
+  register_push_device: string
+  release_company_rejection: null
   remove_company_participant: unknown
-  remove_job_view: unknown
-  remove_lecturer_availability: unknown
+  remove_job_view: null
+  remove_lecturer_availability: null
   remove_push_device: boolean
-  rename_document: unknown
+  rename_document: null
   replace_job_lecturer: unknown
   replacement_assignments: unknown
   replacement_marketplace: unknown
-  reply_calendar_invitation: unknown
+  reply_calendar_invitation: boolean
   report_assignment_sick_day: unknown
-  report_forum_post: unknown
+  report_forum_post: string
   request_assignment_withdrawal: unknown
   request_company_participant_link: unknown
   request_invoice_review: unknown
-  request_replacement: unknown
-  resolve_company_invoice_rejection: unknown
-  resolve_forum_report: unknown
+  request_replacement: string
+  resolve_company_invoice_rejection: null
+  resolve_forum_report: null
   resolve_invoice_review_request: unknown
-  resolve_participant_chat_origin: unknown
+  resolve_participant_chat_origin: null
   respond_job_substitution: unknown
-  respond_topic_invitation: unknown
-  restore_personal_material: unknown
-  retry_course_mail_delivery: unknown
+  respond_topic_invitation: string
+  restore_personal_material: null
+  retry_course_mail_delivery: string
   reverse_customer_invoice_credit_note: unknown
   reverse_customer_invoice_payment: unknown
   reverse_customer_invoice_refund: unknown
-  review_assignment_removal_appeal: unknown
+  review_assignment_removal_appeal: null
   review_assignment_withdrawal: unknown
   review_company_invoice_intake: unknown
   review_delivery: unknown
-  review_invoice: unknown
+  review_invoice: null
   review_organisation_contract: unknown
   reviewable_courses: unknown
   revise_course_series: unknown
   revoke_account_api_token: unknown
-  revoke_calendar_subscription: unknown
-  revoke_company_integration_key: unknown
-  revoke_invoice_exception: unknown
-  revoke_invoice_series_entry: unknown
-  revoke_topic_invitation: unknown
+  revoke_calendar_subscription: boolean
+  revoke_company_integration_key: null
+  revoke_invoice_exception: null
+  revoke_invoice_series_entry: null
+  revoke_topic_invitation: null
   save_academy_public_branding: unknown
   save_academy_white_label: unknown
   save_account_profile: unknown
-  save_assignment_change: unknown
+  save_assignment_change: string
   save_attention_preferences: unknown
   save_calendar_subscription: unknown
-  save_client_request_brief: unknown
+  save_client_request_brief: number
   save_company_dispatch_class: unknown
   save_company_dispatch_settings: unknown
   save_contact_visibility_preferences: unknown
-  save_course_lti_tool: unknown
-  save_course_quiz_draft: unknown
+  save_course_lti_tool: number
+  save_course_quiz_draft: number
   save_course_run: unknown
   save_course_session_attendance: unknown
-  save_course_teaching_outline: unknown
+  save_course_teaching_outline: number
   save_course_template: unknown
   save_dashboard_preferences: unknown
   save_delivery_draft: unknown
@@ -1552,11 +1552,11 @@ export interface NativeRpcResponseMap {
   save_document_organisation: unknown
   save_internal_course_prices: unknown
   save_job_briefing: unknown
-  save_job_dispatch: unknown
+  save_job_dispatch: string
   save_job_matching_requirements: unknown
   save_job_view: unknown
-  save_knowledge_category: unknown
-  save_lecturer_availability: unknown
+  save_knowledge_category: string
+  save_lecturer_availability: string
   save_lecturer_compensation: unknown
   save_lecturer_matching_preferences: unknown
   save_mail_configuration: unknown
@@ -1565,16 +1565,16 @@ export interface NativeRpcResponseMap {
   save_my_calendar_color_preferences: unknown
   save_notification_channel_preferences: unknown
   save_notification_preferences: unknown
-  save_organisation: unknown
-  save_organisation_contact: unknown
+  save_organisation: string
+  save_organisation_contact: string
   save_own_expertise: unknown
   save_person_rating: unknown
-  save_profile_details: unknown
+  save_profile_details: null
   save_profile_topic_preferences: unknown
   save_qualification_evidence: unknown
-  save_readiness_settings: unknown
-  save_readiness_task: unknown
-  save_taxonomy_topic: unknown
+  save_readiness_settings: string
+  save_readiness_task: string
+  save_taxonomy_topic: string
   save_teaching_preparation: unknown
   save_timesheet: unknown
   save_training_delivery: unknown
@@ -1585,71 +1585,71 @@ export interface NativeRpcResponseMap {
   save_wiki_page: unknown
   save_work_task: WorkTaskRecord
   saved_job_views: unknown
-  send_chat_reply: unknown
-  send_message_with_mentions: unknown
+  send_chat_reply: string
+  send_message_with_mentions: string
   session_directory: unknown
   set_account_api_access: unknown
   set_account_roles: unknown
   set_account_roles_checked: unknown
-  set_account_roles_with_organisation: unknown
-  set_calendar_invitation: unknown
-  set_chat_personal_archive: unknown
-  set_chat_pin: unknown
+  set_account_roles_with_organisation: null
+  set_calendar_invitation: boolean
+  set_chat_personal_archive: null
+  set_chat_pin: null
   set_chat_retention_policy: unknown
-  set_chat_topic_message_pin: unknown
+  set_chat_topic_message_pin: null
   set_company_lecturer: unknown
   set_company_lecturer_block: unknown
-  set_company_participant_class: unknown
+  set_company_participant_class: null
   set_company_participant_reference: unknown
   set_contract_status: unknown
-  set_course_access_prepared: unknown
+  set_course_access_prepared: string
   set_course_chat_protection: unknown
   set_course_closeout_followup_state: unknown
   set_course_company_platform: unknown
   set_course_meeting_link: unknown
-  set_course_start_responsibility: unknown
-  set_course_submissions: unknown
+  set_course_start_responsibility: number
+  set_course_submissions: boolean
   set_favourite: unknown
-  set_invoice_labels: unknown
+  set_invoice_labels: null
   set_job_commission: unknown
   set_job_commission_daily: unknown
   set_job_commission_fixed_total: unknown
   set_job_waitlist: unknown
-  set_lecturer_expertise: unknown
+  set_lecturer_expertise: null
   set_platform_lms_enabled: unknown
   set_profile_avatar: unknown
-  set_takeover_exemption: unknown
-  set_taxonomy_topic_archived: unknown
-  set_topic_invitation_only: unknown
+  set_takeover_exemption: boolean
+  set_taxonomy_topic_archived: null
+  set_topic_invitation_only: boolean
   set_training_escalation_state: unknown
-  set_user_active: unknown
+  set_user_active: null
   shared_availability: unknown
   sign_course_lesson_log: unknown
   staff_lecturer_finance_accounts: unknown
   staff_lecturer_finance_assignments: unknown
   staff_lecturer_finance_report: unknown
   start_course_quiz_pool: unknown
-  submit_assignment_removal_appeal: unknown
+  submit_assignment_removal_appeal: null
   submit_company_assignment_change: unknown
   submit_company_invoice_intake: unknown
   submit_course_review: unknown
   submit_delivery: unknown
-  submit_exception_invoice: unknown
-  submit_invoice: unknown
-  submit_invoice_series_entry: unknown
-  subscribe_forum_thread: unknown
+  submit_exception_invoice: string
+  submit_invoice: string
+  submit_invoice_series_entry: string
+  subscribe_forum_thread: null
   substitution_candidates: unknown
   support_context: unknown
   support_inbox: unknown
   support_ticket: unknown
   support_tickets: unknown
-  takeover_exemption: unknown
+  takeover_exemption: boolean
   taxonomy_catalogue: unknown
   teaching_day: unknown
   timesheet_history: unknown
   timesheets: unknown
   topic_invitation_inbox: unknown
-  topic_invitation_only: unknown
+  topic_invitation_only: boolean
   topic_invitation_sent: unknown
   training_assignment_compensation: unknown
   training_block_review: unknown
@@ -1663,21 +1663,21 @@ export interface NativeRpcResponseMap {
   training_offer_delivery: unknown
   training_operational_presets: unknown
   training_venue_directory: unknown
-  transfer_topic_group_owner: unknown
+  transfer_topic_group_owner: null
   ui_preferences: unknown
   unified_search: unknown
-  update_chat_group_settings: unknown
-  update_support_ticket: unknown
-  void_invoice_payment: unknown
-  void_invoice_series_repayment: unknown
+  update_chat_group_settings: number
+  update_support_ticket: string
+  void_invoice_payment: null
+  void_invoice_series_repayment: null
   wiki_attachments: unknown
   wiki_course_template_choices: unknown
   wiki_course_templates: unknown
   wiki_page: unknown
   wiki_page_history: unknown
   wiki_pages_list: unknown
-  withdraw_course_submission: unknown
-  withdraw_invoice_series_correction: unknown
+  withdraw_course_submission: boolean
+  withdraw_invoice_series_correction: null
   work_task_detail: WorkTaskRecord | null
   work_task_history: unknown
   work_tasks: WorkTasksResponse

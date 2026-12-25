@@ -73,6 +73,9 @@ pub(super) async fn enqueue(db: &mut PgConnection, kind: &'static str, batch: &s
         .columns(["event_id", "subscription_id", "invoice_id", "event_type"])
         .select_from_checked(recipients);
     let (sql, args) = statement(&insert);
-    sqlx::query_with(sql, args).execute(db).await?;
+    let result = sqlx::query_with(sql, args).execute(&mut *db).await?;
+    if result.rows_affected() > 0 {
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_webhook_queue", "commerce").await?;
+    }
     Ok(())
 }

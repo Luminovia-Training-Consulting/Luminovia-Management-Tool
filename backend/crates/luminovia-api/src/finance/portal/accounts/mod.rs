@@ -356,6 +356,12 @@ pub(super) async fn dispatch(
         .filter(|value| !value.as_bytes()[7..].starts_with(b"lvp_"))
         .ok_or((StatusCode::UNAUTHORIZED, "authentication_required"))?;
     let uri = request.uri().clone();
+    if uri.path() == "/functions/v1/accounts/v1/sessions/current" {
+        if method == Method::DELETE {
+            return Ok(next.run(request).await);
+        }
+        return Err((StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"));
+    }
     let payload = input::payload(request).await?;
     let (operation, args) = command::project(uri.path(), method.as_str(), uri.query(), payload)?;
     let body =

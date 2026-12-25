@@ -9,6 +9,7 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { courseFailure } from '~/lib/course-library'
 import {
+  beginLtiDynamicRegistration,
   beginLtiLaunch,
   configureCourseLtiAdvantage,
   configureCourseLtiAgs,
@@ -17,9 +18,11 @@ import {
   loadCourseLtiTools,
   loadCourseXapiDeliveryMonitor,
   loadCourseXapiStatements,
+  parseLtiDynamicRegistration,
   reviewLtiSelection,
   saveCourseLtiTool,
   type LtiAgsGradeLineItem,
+  type LtiDynamicRegistrationDraft,
   type LtiTool,
   type LtiToolDraft,
   type LtiToolList,
@@ -60,6 +63,9 @@ const xapiMonitor = shallowRef<XapiDeliveryMonitor | null | undefined>(undefined
 const xapiMonitorLoading = ref(false)
 const xapiStatements = shallowRef<XapiStatementsResult | undefined>(undefined)
 const xapiStatementsLoading = ref(false)
+const dynamicPending = ref(false)
+const dynamicRedirect = ref('')
+const dynamicError = ref('')
 let activeController: AbortController | undefined
 
 const canManage = computed(() => Boolean(toolList.value?.can_manage) && !props.readOnly)
@@ -90,6 +96,9 @@ function resetTransient() {
   manageOpen.value = false
   xapiMonitor.value = undefined
   xapiStatements.value = undefined
+  dynamicPending.value = false
+  dynamicRedirect.value = ''
+  dynamicError.value = ''
   for (const key of Object.keys(openTools)) {
     openTools[key] = false
   }
@@ -288,6 +297,41 @@ async function saveDeepLink(payload: { tool: LtiTool; selectorUri: string | null
   }
 }
 
+function resetDynamic() {
+  dynamicRedirect.value = ''
+  dynamicError.value = ''
+}
+
+async function registerDynamic(draft: LtiDynamicRegistrationDraft) {
+  if (!client || !session.value || dynamicPending.value || !canManage.value) return
+  const signal = activeController?.signal
+  dynamicPending.value = true
+  dynamicRedirect.value = ''
+  dynamicError.value = ''
+  try {
+    const validated = parseLtiDynamicRegistration(draft)
+    const redirect = await beginLtiDynamicRegistration(client, {
+      course: props.run,
+      ...validated,
+    })
+    if (!signal?.aborted) dynamicRedirect.value = redirect
+  } catch (err) {
+    if (!signal?.aborted) {
+      const code = err instanceof Error ? err.message : ''
+      dynamicError.value =
+        code === 'lti_registration_origin'
+          ? 'Registrierungs-URL und JWKS-URL müssen HTTPS verwenden und dieselbe Origin besitzen.'
+          : code === 'lti_registration_key'
+            ? 'Bitte einen gültigen öffentlichen RSA-JWK (JSON mit kty, kid, n, e) angeben.'
+            : code === 'lti_registration_url'
+              ? 'Bitte gültige HTTPS-URLs (max. 1.500 Zeichen) angeben.'
+              : failedMessage
+    }
+  } finally {
+    if (!signal?.aborted) dynamicPending.value = false
+  }
+}
+
 async function loadGrades(payload: { toolId: string; after?: string | null }) {
   if (!client || !session.value) return
   const signal = activeController?.signal
@@ -381,6 +425,9 @@ async function loadXapiStatements(payload: { from: string; until: string }) {
         :xapi-monitor-loading="xapiMonitorLoading"
         :xapi-statements="xapiStatements"
         :xapi-statements-loading="xapiStatementsLoading"
+        :dynamic-pending="dynamicPending"
+        :dynamic-redirect="dynamicRedirect"
+        :dynamic-error="dynamicError"
         @open-new="openNewTool"
         @open-edit="openEditTool"
         @toggle-tool="(id, open) => (openTools[id] = open)"
@@ -394,6 +441,9 @@ async function loadXapiStatements(payload: { from: string; until: string }) {
         @load-grades="loadGrades"
         @load-xapi-monitor="loadXapiMonitor"
         @load-xapi-statements="loadXapiStatements"
+        @register-dynamic="registerDynamic"
+        @reset-dynamic="resetDynamic"
+        @refresh="retry++"
       />
       <UAlert
         v-if="readOnly && toolList.can_manage"

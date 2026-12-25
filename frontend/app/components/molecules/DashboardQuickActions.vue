@@ -62,26 +62,18 @@ const companyActions = computed<QuickAction[]>(() => {
       icon: 'i-lucide-wallet',
     },
     {
-      to: '/people',
-      label: 'Dozenten & Bewertungen',
-      description: 'Qualifikationen und Rückmeldungen ansehen',
-      icon: 'i-lucide-users',
-    },
-  ]
-  if (props.lms) {
-    list.push({
       to: '/my-reviews',
       label: 'Meine Bewertungen',
       description: 'Eigene Kursbewertungen verwalten',
       icon: 'i-lucide-star',
-    })
-  }
-  list.push({
-    to: '/settings',
-    label: 'Einstellungen',
-    description: 'Konto, Ansicht und Benachrichtigungen',
-    icon: 'i-lucide-sliders-horizontal',
-  })
+    },
+    {
+      to: '/settings',
+      label: 'Einstellungen',
+      description: 'Konto, Ansicht und Benachrichtigungen',
+      icon: 'i-lucide-sliders-horizontal',
+    },
+  ]
   return list
 })
 

@@ -140,6 +140,14 @@ const removal = reactive(
   }),
 )
 
+watch(
+  selected,
+  (id) => {
+    if (!id || course.value?.id !== id) course.value = undefined
+    if (!id || pendingQuickAction.value?.id !== id) pendingQuickAction.value = undefined
+  },
+  { flush: 'sync' },
+)
 watch(inspectorOpen, (open) => {
   if (!open) pendingQuickAction.value = undefined
 })
@@ -156,20 +164,30 @@ watch([course, () => removal.allowed, pendingQuickAction], ([loadedCourse, delet
 
 function onQuickEdit(id: string) {
   if (!canPlan.value) return
-  select(id)
-  if (course.value?.id === id) {
-    editRequestTick.value++
-  } else {
-    pendingQuickAction.value = { id, kind: 'edit' }
+  const normalizedId = id.toLowerCase()
+  const alreadyOpen =
+    inspectorOpen.value && selected.value === normalizedId && course.value?.id === normalizedId
+  if (!alreadyOpen) {
+    select(id)
+    pendingQuickAction.value = { id: normalizedId, kind: 'edit' }
+    return
   }
+  editRequestTick.value++
 }
 
 function onQuickDelete(id: string) {
-  select(id)
-  if (course.value?.id === id && removal.allowed) {
+  const normalizedId = id.toLowerCase()
+  const alreadyOpen =
+    inspectorOpen.value && selected.value === normalizedId && course.value?.id === normalizedId
+  if (!alreadyOpen) {
+    select(id)
+    pendingQuickAction.value = { id: normalizedId, kind: 'delete' }
+    return
+  }
+  if (removal.allowed) {
     void removal.review()
   } else {
-    pendingQuickAction.value = { id, kind: 'delete' }
+    pendingQuickAction.value = { id: normalizedId, kind: 'delete' }
   }
 }
 

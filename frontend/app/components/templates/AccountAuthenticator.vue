@@ -10,6 +10,7 @@ const { ctx } = defineProps<{ ctx: SettingsContext }>()
 const emit = defineEmits<{ 'factors-changed': [count: number] }>()
 const { verifyOptional } = usePortalAuth()
 const allowed = ref(false),
+  checking = ref(true),
   busy = ref(false),
   message = ref(''),
   messageTone = ref<'success' | 'destructive'>('success'),
@@ -47,6 +48,8 @@ onMounted(async () => {
     allowed.value = true
   } catch {
     allowed.value = false
+  } finally {
+    checking.value = false
   }
 })
 async function startEnroll() {
@@ -55,7 +58,7 @@ async function startEnroll() {
   message.value = ''
   try {
     if (!navigator.onLine || !(await authenticatorAvailable(ctx))) throw new Error('denied')
-    const setup = await enrollAuthenticator(ctx.client, ctx.session)
+    const setup = await enrollAuthenticator(ctx.client, ctx.session, { allowAdditional: true })
     ctx.signal.throwIfAborted()
     enrollment.value = setup
     factor.value = setup.id
@@ -220,4 +223,18 @@ async function run() {
       :description="message"
     />
   </UCard>
+  <UAlert
+    v-else-if="checking"
+    color="neutral"
+    variant="subtle"
+    role="status"
+    description="Sicherheitsoptionen werden geladen …"
+  />
+  <UAlert
+    v-else
+    color="info"
+    variant="subtle"
+    role="status"
+    description="Die Zwei-Faktor-Anmeldung ist für dieses Konto derzeit nicht verfügbar."
+  />
 </template>

@@ -99,7 +99,7 @@ For a frontend build, set the public `NUXT_PUBLIC_SUPABASE_URL` and `NUXT_PUBLIC
 - [User guide](GUIDE.md) and [feature catalogue](FEATURES.md)
 - [Frontend guide](../frontend/README.md)
 - [API reference](API_REFERENCE.md) and [native route registry](NATIVE_API.md)
-- [Hosted CMS & KVM 1 operations](../deploy/hostinger/README.md) and [customer Academy](../deploy/academy/README.md)
+- [Hosted CMS & KVM 2 operations](../deploy/hostinger/README.md) and [customer Academy](../deploy/academy/README.md)
 - [AI agent guidelines](AGENTS.md) and [contributing guide](CONTRIBUTING.md)
 
 ## Scope, contribution and operation
@@ -108,6 +108,6 @@ The [product specification](PRODUCT.md#section-product-spec) describes the targe
 
 Read [CONTRIBUTING](CONTRIBUTING.md) before opening an English issue or pull request. Application UI changes need German and English. See the [Security Policy](../SECURITY.md) or [report vulnerabilities privately](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/security/advisories/new). Use fictional data and customer-neutral examples throughout.
 
-A merge does not publish a hosted PR deployment record. A push to `main` can trigger an automatic release to **cms.luminovia.org on KVM 1** only after the exact-main application and security runs pass; a separate manual exact-SHA dispatch is also available. See the [hosted CMS guide](../deploy/hostinger/README.md). Production, hosting/DNS changes, risky data operations and real-message delivery need their own authorization.
+A merge does not publish a hosted PR deployment record. A push to `main` can trigger an automatic release to **cms.luminovia.org on KVM 2** only after the exact-main application and security runs pass; a separate manual exact-SHA dispatch is also available. See the [hosted CMS guide](../deploy/hostinger/README.md). Production, hosting/DNS changes, risky data operations and real-message delivery need their own authorization.
 
 The current release is under the proprietary source-available terms in [LICENSE](../LICENSE).

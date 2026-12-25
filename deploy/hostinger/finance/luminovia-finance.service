@@ -1,4 +1,4 @@
-# Optional loopback process for comparison on KVM 1. No public routing.
+# Optional loopback process for comparison on KVM 2. No public routing.
 [Unit]
 Description=Luminovia Rust finance adapter
 After=network-online.target

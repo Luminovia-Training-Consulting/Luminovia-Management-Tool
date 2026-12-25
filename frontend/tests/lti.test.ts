@@ -5,12 +5,15 @@ import { shallowRef } from 'vue'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import LtiSelectionCard from '../app/components/organisms/LtiSelectionCard.vue'
 import LtiToolForm from '../app/components/organisms/LtiToolForm.vue'
+import CourseLtiDynamicRegistration from '../app/components/organisms/CourseLtiDynamicRegistration.vue'
 import CourseLtiTools from '../app/components/templates/CourseLtiTools.vue'
 import {
+  beginLtiDynamicRegistration,
   isHttpsUrl,
   ltiAuthorizeFields,
   ltiSessionMatches,
   parseLtiAuthorizeQuery,
+  parseLtiDynamicRegistration,
   type LtiTool,
   type LtiToolList,
 } from '../app/lib/lti'
@@ -237,6 +240,121 @@ describe('CourseLtiTools', () => {
     expect(editClientInput).not.toBeNull()
     expect(editClientInput?.getAttribute('readonly')).not.toBeNull()
 
+    view.unmount()
+  })
+})
+
+describe('LTI dynamic registration', () => {
+  const validJwk = { kty: 'RSA', kid: 'key-1', n: 'abc123', e: 'AQAB' }
+
+  it('validates HTTPS same-origin endpoints and RSA public JWK JSON', () => {
+    const parsed = parseLtiDynamicRegistration({
+      initiation: 'https://tool.example/lti/register',
+      jwks: 'https://tool.example/.well-known/jwks.json',
+      key: JSON.stringify(validJwk),
+      roster: true,
+      grades: false,
+    })
+    expect(parsed.initiation).toBe('https://tool.example/lti/register')
+    expect(parsed.key).toEqual(validJwk)
+
+    expect(() =>
+      parseLtiDynamicRegistration({
+        initiation: 'http://tool.example/lti/register',
+        jwks: 'http://tool.example/.well-known/jwks.json',
+        key: JSON.stringify(validJwk),
+        roster: false,
+        grades: false,
+      }),
+    ).toThrow('lti_registration_origin')
+
+    expect(() =>
+      parseLtiDynamicRegistration({
+        initiation: 'https://tool.example/lti/register',
+        jwks: 'https://other.example/jwks.json',
+        key: JSON.stringify(validJwk),
+        roster: false,
+        grades: false,
+      }),
+    ).toThrow('lti_registration_origin')
+
+    expect(() =>
+      parseLtiDynamicRegistration({
+        initiation: 'https://tool.example/lti/register',
+        jwks: 'https://tool.example/jwks.json',
+        key: JSON.stringify({ kty: 'EC', kid: 'k' }),
+        roster: false,
+        grades: false,
+      }),
+    ).toThrow('lti_registration_key')
+  })
+
+  it('verifies redirect origin matches initiation origin', async () => {
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: { redirect: 'https://tool.example/lti/register?registration_token=abc' },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { redirect: 'https://evil.example/phish' },
+        error: null,
+      })
+    const client = { functions: { invoke } } as unknown as SupabaseClient
+    const redirect = await beginLtiDynamicRegistration(client, {
+      course: runId,
+      initiation: 'https://tool.example/lti/register',
+      jwks: 'https://tool.example/jwks.json',
+      key: validJwk,
+      roster: true,
+      grades: true,
+    })
+    expect(redirect).toBe('https://tool.example/lti/register?registration_token=abc')
+    expect(invoke).toHaveBeenCalledWith('learning-lti', {
+      body: {
+        action: 'register',
+        course: runId,
+        initiation: 'https://tool.example/lti/register',
+        jwks: 'https://tool.example/jwks.json',
+        key: validJwk,
+        roster: true,
+        grades: true,
+      },
+    })
+
+    await expect(
+      beginLtiDynamicRegistration(client, {
+        course: runId,
+        initiation: 'https://tool.example/lti/register',
+        jwks: 'https://tool.example/jwks.json',
+        key: validJwk,
+        roster: false,
+        grades: false,
+      }),
+    ).rejects.toThrow('lti_registration')
+  })
+
+  it('emits register draft and renders provider link with reload action', async () => {
+    const view = mount(CourseLtiDynamicRegistration, {
+      props: { pending: false, redirect: '', error: '' },
+    })
+    await view.get('button').trigger('click')
+    await flushPromises()
+    await view.get('input[name="initiation"]').setValue('https://tool.example/lti/register')
+    await view.get('input[name="jwks"]').setValue('https://tool.example/jwks.json')
+    await view.get('textarea[name="key"]').setValue(JSON.stringify(validJwk))
+    await view.get('form').trigger('submit')
+    expect(view.emitted('register')).toHaveLength(1)
+
+    await view.setProps({ redirect: 'https://tool.example/lti/register?token=1' })
+    const link = view.get('a[target="_blank"]')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
+    expect(link.attributes('href')).toBe('https://tool.example/lti/register?token=1')
+    const reloadBtn = view.findAll('button').find((b) => b.text().includes('Konfigurationen neu laden'))
+    expect(reloadBtn).toBeDefined()
+    await reloadBtn!.trigger('click')
+    expect(view.emitted('reset')).toHaveLength(1)
+    expect(view.emitted('refresh')).toHaveLength(1)
     view.unmount()
   })
 })

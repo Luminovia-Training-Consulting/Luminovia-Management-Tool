@@ -16,8 +16,9 @@ export const categories = {
   contracts: 'Verträge',
   chats: 'Chats',
   forum: 'Forum',
+  wiki: 'Wiki',
   finance: 'Finanzen',
-} satisfies Record<Exclude<(typeof searchKinds)[number], 'wiki'>, string>
+} satisfies Record<(typeof searchKinds)[number], string>
 type Entry = z.infer<typeof unifiedSearchPageSchema>['items'][number]
 export type SearchItem = Entry & { kind: keyof typeof categories }
 export type SearchPage = { items: SearchItem[]; cursor: SearchCursor | null; limited: boolean }
@@ -48,6 +49,8 @@ function target(item: SearchItem) {
       return url === '/courses/' + id + '/workspace' ? url : '/courses?run=' + id
     case 'forum':
       return '/chats/forum?thread=' + id
+    case 'wiki':
+      return '/wiki?page=' + encodeURIComponent(id)
     case 'finance':
       return '/finance'
     case 'contracts':
@@ -85,9 +88,9 @@ export async function searchPortal(
         p_limit: 40,
       }),
     )
-    const items = page.items.filter((item): item is SearchItem => item.kind !== 'wiki')
+    const items: SearchItem[] = page.items
     if (category && items.some((item) => item.kind !== category)) throw new Error('invalid_category')
-    const cursor = page.has_more && items.length === page.items.length ? page.next_cursor : null
+    const cursor = page.has_more ? page.next_cursor : null
     if (
       cursor &&
       (!items.length ||

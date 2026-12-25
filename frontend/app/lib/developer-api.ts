@@ -368,6 +368,32 @@ export function parseQueryString(raw: string): Record<string, string> {
   return result
 }
 
+export function resolveOpenApiBaseUrl(
+  doc: Pick<OpenApiDocument, 'servers'> | undefined,
+  fallbackUrl: string,
+  browserOrigin?: string,
+): string {
+  const origin =
+    browserOrigin ??
+    (typeof globalThis.location !== 'undefined' && typeof globalThis.location.origin === 'string'
+      ? globalThis.location.origin
+      : undefined)
+  const serverUrl = doc?.servers?.[0]?.url?.trim() ?? ''
+  const fallback = fallbackUrl.trim()
+  const candidates = [serverUrl, fallback].filter(Boolean)
+  for (const candidate of candidates) {
+    try {
+      const parsed = origin ? new URL(candidate, origin) : new URL(candidate)
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') continue
+      if (parsed.username || parsed.password || parsed.search || parsed.hash) continue
+      return parsed.href.replace(/\/+$/, '')
+    } catch {
+      // Try next candidate or fall back to origin.
+    }
+  }
+  return origin ? origin.replace(/\/+$/, '') : ''
+}
+
 function resolveAllowedBackend(backendUrl: string, allowedOrigins?: readonly string[]): URL | null {
   if (typeof backendUrl !== 'string' || !backendUrl.trim()) return null
   const browserOrigin =

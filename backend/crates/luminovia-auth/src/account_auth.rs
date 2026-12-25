@@ -578,7 +578,7 @@ pub mod session {
     }
 
     fn needs_force_refresh(force_refresh_before: Option<u64>, iat: Option<u64>) -> bool {
-        force_refresh_before.is_some_and(|cutoff| iat.is_none_or(|issued| issued < cutoff))
+        force_refresh_before.is_some_and(|cutoff| iat.is_none_or(|issued| issued <= cutoff))
     }
 
     fn now_unix_secs() -> Option<u64> {
@@ -1952,6 +1952,60 @@ pub mod session {
                 .await
                 .unwrap();
             assert_eq!(state.user_hits.load(Ordering::SeqCst), 4);
+            let _ = stop.send(());
+        }
+
+        #[tokio::test]
+        async fn same_second_invalidation_forces_refresh() {
+            let now = 1_700_000_000u64;
+            assert!(needs_force_refresh(Some(now), Some(now.saturating_sub(1))));
+            assert!(needs_force_refresh(Some(now), Some(now)));
+            assert!(needs_force_refresh(Some(now), None));
+            assert!(!needs_force_refresh(Some(now), Some(now.saturating_add(1))));
+            assert!(!needs_force_refresh(None, Some(now)));
+
+            let (ec_key, ec_jwk) = p256_fixture("ec-same-sec", 0x66);
+            let state = MockAuthState::new(200, 0, json!({"keys": [ec_jwk]}));
+            let (base, stop) = spawn_auth_mock(Arc::clone(&state)).await;
+            let client = client().unwrap();
+            let key = publishable_key("sb_publishable_test").unwrap();
+            let issuer = resource(&base, "/auth/v1");
+            let caches = AuthCaches::new(
+                Duration::from_secs(10),
+                Duration::from_secs(10),
+                JWKS_TTL,
+                JWKS_REFRESH_COOLDOWN,
+            );
+            // Wait until the start of a Unix second so token issuance and invalidation share `now_secs`.
+            while std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_millis()
+                > 250
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let same_sec = now_unix_secs().unwrap();
+            let input = make_signing_input(
+                json!({"alg":"ES256","typ":"JWT","kid":"ec-same-sec"}),
+                make_payload(issuer.as_str(), json!({"iat": same_sec})),
+            );
+            let sig: P256Signature = ec_key
+                .sign_prehash(&Sha256::digest(input.as_bytes()))
+                .unwrap();
+            let tok = bearer_token(&input, &sig.to_bytes());
+
+            let _ =
+                authenticate_with_email_inner(&caches, &client, &base, &key, tok.clone(), false)
+                    .await
+                    .unwrap();
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 0);
+
+            invalidate_user_in(&caches, ID).await;
+            let _ = authenticate_with_email_inner(&caches, &client, &base, &key, tok, false)
+                .await
+                .unwrap();
+            assert_eq!(state.user_hits.load(Ordering::SeqCst), 1);
             let _ = stop.send(());
         }
 

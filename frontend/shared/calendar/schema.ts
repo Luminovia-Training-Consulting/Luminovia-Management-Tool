@@ -3,18 +3,16 @@ import { validZone } from '../courses/dates.ts'
 
 const instant = z.iso.datetime({ offset: true })
 
-export const calendarExportSchema = z
-  .array(
-    z.object({
-      id: z.uuid(),
-      kind: z.enum(['assignment', 'private']),
-      title: z.string(),
-      starts_at: instant,
-      ends_at: instant,
-      time_zone: z.string().refine(validZone),
-    }),
-  )
-  .max(500)
+export const calendarExportEventSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(['assignment', 'private']),
+  title: z.string(),
+  starts_at: instant,
+  ends_at: instant,
+  time_zone: z.string().refine(validZone),
+})
+
+export const calendarExportSchema = z.array(calendarExportEventSchema).max(500)
 
 /** Preserve the import UID across ICS and JSON so retries remain idempotent. */
 const importText = z.string().refine((value) => !value.includes('\0'))

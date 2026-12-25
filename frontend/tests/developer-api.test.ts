@@ -12,6 +12,7 @@ import {
   executeExplorerRequest,
   listApiOperations,
   loadOpenApiDocument,
+  resolveOpenApiBaseUrl,
   type OpenApiDocument,
 } from '../app/lib/developer-api'
 import type { CompanyContext } from '../app/lib/company-directory'
@@ -296,6 +297,44 @@ describe('developer-api helpers', () => {
       $ref: 'https://evil.example/schema.json',
     })
   })
+
+  it('resolves OpenAPI base URL preferring doc.servers[0].url with safe fallback', () => {
+    expect(
+      resolveOpenApiBaseUrl(
+        { servers: [{ url: 'https://api.example.com/v1/' }] },
+        'https://fallback.example.com',
+        'https://portal.example.com',
+      ),
+    ).toBe('https://api.example.com/v1')
+    expect(
+      resolveOpenApiBaseUrl(
+        { servers: [{ url: '/backend/' }] },
+        'https://fallback.example.com',
+        'https://portal.example.com',
+      ),
+    ).toBe('https://portal.example.com/backend')
+    expect(
+      resolveOpenApiBaseUrl(
+        { servers: [{ url: '   ' }] },
+        'https://fallback.example.com/api/',
+        'https://portal.example.com',
+      ),
+    ).toBe('https://fallback.example.com/api')
+    expect(
+      resolveOpenApiBaseUrl(
+        { servers: [{ url: 'javascript:alert(1)' }] },
+        'https://fallback.example.com/api',
+        'https://portal.example.com',
+      ),
+    ).toBe('https://fallback.example.com/api')
+    expect(
+      resolveOpenApiBaseUrl(
+        { servers: [{ url: 'https://user:pass@evil.example.com' }] },
+        '',
+        'https://portal.example.com',
+      ),
+    ).toBe('https://portal.example.com')
+  })
 })
 
 describe('ApiCatalogueBrowser organism', () => {
@@ -320,6 +359,24 @@ describe('ApiCatalogueBrowser organism', () => {
 
     await wrapper.get('input[type="search"]').setValue('gibts-nicht')
     expect(wrapper.text()).toContain('Keine passenden API-Operationen gefunden.')
+    wrapper.unmount()
+  })
+
+  it('prefers servers[0].url over baseUrl when building endpoint snippets', async () => {
+    const ops = listApiOperations(sampleDoc)
+    const getHealth = ops.find((op) => op.id === 'get:/health')!
+    const wrapper = mount(ApiCatalogueBrowser, {
+      props: {
+        operations: [getHealth],
+        baseUrl: 'https://fallback.example.com',
+        servers: [{ url: 'https://docs-server.example.com/api/' }],
+      },
+    })
+    const row = wrapper.findComponent({ name: 'ApiOperationRow' })
+    expect(row.props('endpointUrl')).toBe('https://docs-server.example.com/api/health')
+    expect(row.props('curlSnippet')).toContain('https://docs-server.example.com/api/health')
+    expect(row.props('fetchSnippet')).toContain('https://docs-server.example.com/api/health')
+    expect(row.props('endpointUrl')).not.toContain('https://fallback.example.com')
     wrapper.unmount()
   })
 

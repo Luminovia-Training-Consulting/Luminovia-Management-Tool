@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from '#app'
+import { useToast } from '#imports'
 import { queryOptions, useQueries, useQuery, type QueryKey } from '@tanstack/vue-query'
 import { z } from 'zod'
 import { addMonths, format, parseISO } from 'date-fns'
@@ -28,6 +29,7 @@ import {
 } from '~/lib/agenda-cache'
 import { agendaRange } from '~/lib/agenda-tools'
 import { globalEventCalendarFile, calendarFile } from '../../../shared/calendar/ical'
+import { validZone } from '../../../shared/courses/dates'
 import { saveBlob } from '~/lib/document-download'
 import {
   appointmentDraft,
@@ -74,6 +76,7 @@ const client = usePortal()
 const { session, authenticated, permissions } = usePortalAuth()
 const route = useRoute()
 const router = useRouter()
+const toast = useToast()
 const today = dayKey(new Date())
 const desktopQuery = typeof window === 'undefined' ? undefined : window.matchMedia('(min-width: 80rem)')
 const isDesktop = ref(Boolean(desktopQuery?.matches))
@@ -609,25 +612,35 @@ function saveEvent(target?: Appointment) {
   saveBlob(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), fileName)
 }
 function exportVisibleIcs() {
-  const safeZone = zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  const candidateZone = zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  const safeZone = validZone(candidateZone) ? candidateZone : 'UTC'
   const valid = visible.value
     .filter((item) => Date.parse(item.end) > Date.parse(item.start))
     .map((item) => {
       const rawId = item.id.replace(/^course-/, '')
       const safeId = z.uuid().safeParse(rawId).success ? rawId : crypto.randomUUID()
+      const eventZone = item.event?.time_zone
       return {
         id: safeId,
         kind: (item.personal ? 'private' : 'assignment') as 'private' | 'assignment',
         title: item.title || 'Termin',
         starts_at: item.start,
         ends_at: item.end,
-        time_zone: item.event?.time_zone || safeZone,
+        time_zone: eventZone && validZone(eventZone) ? eventZone : safeZone,
       }
     })
   if (!valid.length) return
-  const ics = calendarFile(valid, shared.value ? 'Kurse & Veranstaltungen' : 'Meine Termine')
-  const fileName = shared.value ? 'kalender-kurse.ics' : 'kalender-termine.ics'
-  saveBlob(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), fileName)
+  try {
+    const ics = calendarFile(valid, shared.value ? 'Kurse & Veranstaltungen' : 'Meine Termine')
+    const fileName = shared.value ? 'kalender-kurse.ics' : 'kalender-termine.ics'
+    saveBlob(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), fileName)
+  } catch {
+    toast.add({
+      title: 'Export fehlgeschlagen',
+      description: 'Die sichtbaren Termine konnten nicht als ICS-Datei exportiert werden.',
+      color: 'error',
+    })
+  }
 }
 async function runPersonalAction(item: Appointment, mode: 'delete' | 'duplicate') {
   const current = session.value

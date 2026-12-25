@@ -1422,11 +1422,10 @@ fn verify_removal_accounts_rendered(
     let gid = profile
         .removal_gid
         .ok_or("native_account_removal_review_required")?;
-    let expected_image = services
-        .get("mail-relay")
-        .or_else(|| services.get("api-gw"))
-        .and_then(|s| s.get("image"))
-        .and_then(Value::as_str);
+    let expected_image = match services.get("mail-relay") {
+        Some(relay) => relay.get("image").and_then(Value::as_str),
+        None => Some(crate::maintenance::runtime_images::DISTROLESS_RUNTIME_IMAGE),
+    };
     require_acc(
         expected_image.is_some()
             && bridge.get("image").and_then(Value::as_str) == expected_image
@@ -2033,7 +2032,7 @@ mod tests {
                     }]
                 },
                 "removal-auth": {
-                    "image": "caddy:2-alpine@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "image": crate::maintenance::runtime_images::DISTROLESS_RUNTIME_IMAGE,
                     "network_mode": "service:auth",
                     "user": "10002:1006",
                     "environment": {
@@ -2056,6 +2055,15 @@ mod tests {
         assert_eq!(
             verify_rendered_backend_compose(tree, &config, &profile, true),
             Ok(())
+        );
+
+        let mut bad_removal_image = config.clone();
+        bad_removal_image["services"]["removal-auth"]["image"] = json!(
+            "caddy:2-alpine@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        );
+        assert_eq!(
+            verify_rendered_backend_compose(tree, &bad_removal_image, &profile, true),
+            Err("native_account_removal_review_required")
         );
 
         let mut bad_edge_env = config.clone();

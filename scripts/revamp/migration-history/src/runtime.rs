@@ -3,6 +3,7 @@
 pub(super) mod candidate;
 mod gateway;
 pub(crate) mod images;
+pub(crate) mod inputs;
 pub(crate) mod installed;
 mod inventory;
 pub(super) mod journal;

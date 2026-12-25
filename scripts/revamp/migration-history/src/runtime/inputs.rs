@@ -1,6 +1,6 @@
 //! One inventory for the checkout packager and the isolated release verifier.
 //! Only known destinations are emitted. The archive writer rechecks each file.
-use super::{
+use super::owners::{
     native_inputs::{BOOTSTRAP, LEGACY_RESET, MIXED_ONLY},
     release_paths,
 };
@@ -51,14 +51,10 @@ fn invalid() -> io::Error {
     io::Error::other("invalid release input inventory")
 }
 
-#[path = "bootstrap_files.rs"]
 mod bootstrap_files;
-#[path = "checkout_dir.rs"]
 mod checkout_dir;
-#[path = "rust_sources.rs"]
 mod rust_sources;
 pub(crate) use rust_sources::run as stage_rust;
-#[path = "edge_files.rs"]
 mod edge_files;
 
 /// The caller receives the bytes whose hashes matched the pinned inventory.
@@ -160,7 +156,7 @@ fn runtime(profile: &str) -> io::Result<Value> {
     if bundle_delivery {
         // Use the same inventory the verifier checks after packaging. The
         // bundler produces JS and provenance, never copy them from disk.
-        for &path in super::delivery_workers().ok_or_else(invalid)? {
+        for &path in super::owners::delivery_workers().ok_or_else(invalid)? {
             match path {
                 MAIL_DESTINATION => add(path, MAIL_SOURCE, false)?,
                 p if p.ends_with(".service")
@@ -226,7 +222,7 @@ mod tests {
             let worker_files: Vec<_> = files
                 .iter()
                 .filter(|row| {
-                    super::super::delivery_workers()
+                    super::super::owners::delivery_workers()
                         .unwrap()
                         .contains(&row[0].as_str().unwrap())
                 })

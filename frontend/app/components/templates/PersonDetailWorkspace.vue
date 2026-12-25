@@ -10,6 +10,7 @@ import PeopleEvidence from '~/components/templates/PeopleEvidence.vue'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { downloadDocument } from '~/lib/document-download'
 import { deletionAccess } from '~/lib/entity-removal'
 import { editProfileAllowed } from '~/lib/managed-account'
@@ -81,6 +82,24 @@ function copyId() {
   void copy(copyIdValue.value, 'id')
 }
 const isSelf = computed(() => Boolean(user.value && user.value === session.value?.user.id))
+const PEOPLE_DIRECTORY_PERMISSIONS = [
+  'users.manage',
+  'courses.manage',
+  'jobs.manage',
+  'organisations.manage',
+] as const
+const hasPeopleDirectoryPermission = computed(() =>
+  PEOPLE_DIRECTORY_PERMISSIONS.some((permission) => permissions.value.includes(permission)),
+)
+const { roles: sessionRoles } = useSessionRoles(
+  () => Boolean(session.value?.user.id) && !hasPeopleDirectoryPermission.value,
+)
+const canBrowsePeople = computed(
+  () =>
+    hasPeopleDirectoryPermission.value ||
+    sessionRoles.value.some((role) => role === 'admin' || role === 'owner' || role === 'management') ||
+    Boolean(ctx.value?.roles.some((role) => role === 'admin' || role === 'owner' || role === 'management')),
+)
 const canShowRating = computed(
   () =>
     isSelf.value ||
@@ -439,6 +458,7 @@ function onAccountDeleted() {
           {{ copiedId ? 'ID kopiert' : 'ID kopieren' }}
         </UButton>
         <UButton
+          v-if="canBrowsePeople"
           to="/people"
           color="neutral"
           variant="outline"

@@ -125,6 +125,10 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
     let path = request.uri().path().to_owned();
     let query = request.uri().query().map(str::to_owned);
 
+    if path == "/functions/v1/accounts/v1/sessions/current" {
+        return handle_logout_current(state, method, query.as_deref(), &bearer, headers).await;
+    }
+
     let needs_body = method == Method::PATCH || (method == Method::PUT && path.ends_with("/roles"));
     let payload = if needs_body {
         if !is_json_content_type(request.headers()) {
@@ -219,6 +223,74 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         _ => (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"),
     };
     problem_response(out_status, err, headers)
+}
+
+fn parse_logout_scope(query: Option<&str>) -> Option<&'static str> {
+    let query = query.unwrap_or_default();
+    if query.is_empty() {
+        return Some("global");
+    }
+    if query.len() > 64 {
+        return None;
+    }
+    let mut scope = None;
+    for (k, v) in form_urlencoded::parse(query.as_bytes()) {
+        if k != "scope" || scope.is_some() {
+            return None;
+        }
+        scope = Some(match v.as_ref() {
+            "local" => "local",
+            "others" => "others",
+            "global" => "global",
+            _ => return None,
+        });
+    }
+    scope
+}
+
+async fn handle_logout_current(
+    state: Arc<GatewayState>,
+    method: Method,
+    query: Option<&str>,
+    bearer: &str,
+    mut headers: HeaderMap,
+) -> Response<Body> {
+    if method != Method::DELETE {
+        headers.insert(header::ALLOW, HeaderValue::from_static("DELETE, OPTIONS"));
+        return problem_response(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method_not_allowed",
+            headers,
+        );
+    }
+    let Some(scope) = parse_logout_scope(query) else {
+        return problem_response(StatusCode::BAD_REQUEST, "invalid_request", headers);
+    };
+    let Ok(url) = state.upstream_url("/auth/v1/logout", Some(&format!("scope={scope}"))) else {
+        return problem_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "service_unavailable",
+            headers,
+        );
+    };
+    let resp = state
+        .http
+        .post(url)
+        .timeout(std::time::Duration::from_secs(15))
+        .header("apikey", &state.anon_key)
+        .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+        .send()
+        .await;
+    match resp {
+        Ok(response) if matches!(response.status().as_u16(), 200..=299 | 401 | 403) => {
+            empty_response(StatusCode::NO_CONTENT, headers)
+        }
+        _ => problem_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "service_unavailable",
+            headers,
+        ),
+    }
 }
 
 fn project(

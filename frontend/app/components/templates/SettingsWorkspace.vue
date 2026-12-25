@@ -8,7 +8,7 @@ import AccountPanel from '~/components/templates/AccountPanel.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import type { SettingsContext } from '~/lib/account-settings'
+import { authenticatorAvailable, type SettingsContext } from '~/lib/account-settings'
 
 const AccountAuthenticator = defineAsyncComponent(
   () => import('~/components/templates/AccountAuthenticator.vue'),
@@ -23,6 +23,7 @@ const { capabilities } = useInstallation()
 const ctx = shallowRef<SettingsContext>()
 const revision = ref(0)
 const factorCount = ref<number>()
+const authenticatorEnabled = ref(false)
 const activeTab = ref('account')
 
 const tabItems = computed<TabsItem[]>(() => {
@@ -30,7 +31,9 @@ const tabItems = computed<TabsItem[]>(() => {
   if (!active) return []
   return [
     { value: 'account', slot: 'account', label: 'Konto' },
-    ...(active.writable ? [{ value: 'security', slot: 'security', label: 'Sicherheit' }] : []),
+    ...(active.writable && authenticatorEnabled.value
+      ? [{ value: 'security', slot: 'security', label: 'Sicherheit' }]
+      : []),
     ...(!active.academy ? [{ value: 'appearance', slot: 'appearance', label: 'Darstellung' }] : []),
     { value: 'notifications', slot: 'notifications', label: 'Benachrichtigungen' },
     ...(!active.academy && active.permissions.includes('users.manage')
@@ -60,17 +63,32 @@ watch(
     const actor = session.value
     ctx.value = undefined
     factorCount.value = undefined
+    authenticatorEnabled.value = false
     if (!actor || !client || academy === undefined || writable === undefined) return
     const controller = new AbortController()
     cleanup(() => controller.abort())
     revision.value++
-    ctx.value = {
+    const nextCtx: SettingsContext = {
       client,
       session: actor,
       signal: controller.signal,
       permissions: permissions.value,
       academy,
       writable,
+    }
+    ctx.value = nextCtx
+    if (writable) {
+      void authenticatorAvailable(nextCtx)
+        .then((available) => {
+          if (!controller.signal.aborted && ctx.value === nextCtx) {
+            authenticatorEnabled.value = available
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted && ctx.value === nextCtx) {
+            authenticatorEnabled.value = false
+          }
+        })
     }
   },
   { immediate: true, flush: 'sync' },
@@ -117,7 +135,11 @@ watch(
         <AccountPanel :ctx="ctx" :factor-count="factorCount" />
       </template>
       <template #security>
-        <AccountAuthenticator v-if="ctx.writable" :ctx="ctx" @factors-changed="factorCount = $event" />
+        <AccountAuthenticator
+          v-if="ctx.writable && authenticatorEnabled"
+          :ctx="ctx"
+          @factors-changed="factorCount = $event"
+        />
       </template>
       <template #appearance>
         <AccountLayout v-if="!ctx.academy" :ctx="ctx" />

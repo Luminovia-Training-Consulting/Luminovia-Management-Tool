@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import CourseResourceList from '~/components/organisms/CourseResourceList.vue'
 import CourseMaterialShareForm from '~/components/organisms/CourseMaterialShareForm.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -17,6 +17,9 @@ import {
   type ReviewedVersion,
   type WorkspaceContext,
 } from '~/lib/course-workspace'
+
+const CourseScormMaterials = defineAsyncComponent(() => import('./CourseScormMaterials.vue'))
+const CourseH5pPlayback = defineAsyncComponent(() => import('./CourseH5pPlayback.vue'))
 
 const props = defineProps<{
   ctx?: WorkspaceContext
@@ -59,6 +62,8 @@ const groups = computed(() => {
     { title: 'Berichte', items: rows.filter((r) => r.category === 'report') },
   ].filter((group) => group.items.length)
 })
+
+const showPackages = computed(() => props.workspace.access.staff || props.workspace.access.learner)
 
 watch(
   () => props.workspace,
@@ -190,6 +195,23 @@ async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'sha
       @submit="execute('share')"
     />
   </UCard>
+  <template v-if="showPackages">
+    <CourseScormMaterials
+      :key="`${workspace.id}:scorm`"
+      :ctx="ctx"
+      :run-id="workspace.id"
+      :editable="workspace.academy && workspace.access.staff && workspace.writable"
+      :allow-runtime="workspace.academy && workspace.lms"
+      :existing-only="!workspace.academy"
+    />
+    <CourseH5pPlayback
+      :key="`${workspace.id}:h5p`"
+      :ctx="ctx"
+      :run-id="workspace.id"
+      :allow-assessment="workspace.academy && workspace.lms"
+      :existing-only="!workspace.academy"
+    />
+  </template>
   <UButton
     color="primary"
     variant="soft"

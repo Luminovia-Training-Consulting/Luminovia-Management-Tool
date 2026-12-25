@@ -26,7 +26,14 @@ const date = ref('')
 const selected = ref('')
 const pending = ref<StudioChange>()
 watch(
-  () => [props.room.id, props.data.draft_version, props.data.published_version] as const,
+  () =>
+    [
+      props.room.id,
+      props.data.draft_version,
+      props.data.published_version,
+      props.data.review?.state ?? null,
+      props.data.review?.publish_at ?? null,
+    ] as const,
   () => {
     const nextInitial = props.data.draft_content ?? props.data.published_content
     initial.value = nextInitial

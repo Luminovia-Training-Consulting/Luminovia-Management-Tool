@@ -684,7 +684,7 @@ function onItemDeleted() {
 }
 function onItemSkipped() {
   if (deleteQueue.value.length <= 1) return
-  advancingDelete = true
+  advancingDelete = false
   deleteSkipped.value++
   const rest = deleteQueue.value.slice(1)
   deleteQueue.value = rest

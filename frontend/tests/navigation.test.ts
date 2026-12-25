@@ -418,7 +418,7 @@ describe('Role-aware navigation and finance route resolution', () => {
       (g) => g.items,
     )
     expect(noLmsItems.map((i) => i.to)).not.toContain('/delivery')
-    expect(noLmsItems.map((i) => i.to)).not.toContain('/my-reviews')
+    expect(noLmsItems.map((i) => i.to)).toContain('/my-reviews')
   })
 
   it('shows tailored Lecturer navigation and hides /people, /companies, and moved personal routes', () => {
@@ -592,5 +592,35 @@ describe('Role-aware navigation and finance route resolution', () => {
     expect(clientGroups.find((g) => g.label === 'Aufträge & Finanzen')?.items.map((i) => i.to)).toContain(
       '/client/finance',
     )
+  })
+
+  it('keeps /my-reviews visible without LMS while keeping /lms and /delivery gated', () => {
+    for (const role of ['client', 'lecturer', 'participant']) {
+      const paths = navigation(internal, [], fullPortal, '/my-reviews', false, [role]).flatMap((g) =>
+        g.items.map((i) => i.to),
+      )
+      expect(paths).toContain('/my-reviews')
+      expect(paths).not.toContain('/lms')
+      expect(paths).not.toContain('/delivery')
+    }
+  })
+
+  it('gates /wiki navigation strictly on wiki.manage permission', () => {
+    const withWiki = new Set([...fullPortal, '/wiki'])
+    for (const role of ['client', 'lecturer', 'participant', 'admin', 'management']) {
+      const withoutPerm = navigation(internalLms, [], withWiki, '/wiki', false, [role]).flatMap((g) =>
+        g.items.map((i) => i.to),
+      )
+      expect(withoutPerm).not.toContain('/wiki')
+    }
+    const grantedAdmin = navigation(internalLms, ['wiki.manage'], withWiki, '/wiki', false, [
+      'admin',
+    ]).flatMap((g) => g.items)
+    expect(grantedAdmin.find((i) => i.to === '/wiki')?.active).toBe(true)
+
+    const grantedLecturer = navigation(internalLms, ['wiki.manage'], withWiki, '/wiki', false, [
+      'lecturer',
+    ]).flatMap((g) => g.items.map((i) => i.to))
+    expect(grantedLecturer).toContain('/wiki')
   })
 })

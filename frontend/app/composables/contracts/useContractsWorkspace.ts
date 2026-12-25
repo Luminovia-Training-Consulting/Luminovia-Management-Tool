@@ -879,7 +879,7 @@ export function useContractsWorkspace(embedded: MaybeRefOrGetter<boolean>) {
 
   function skipDeleteQueue() {
     const rest = deleteQueue.value.slice(1)
-    advancingDelete = rest.length > 0
+    advancingDelete = false
     deleteQueue.value = rest
     if (!rest.length) {
       finishDeleteQueue(deleteDone.value)

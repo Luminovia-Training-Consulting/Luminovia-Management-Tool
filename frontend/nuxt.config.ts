@@ -186,6 +186,16 @@ export default defineNuxtConfig({
       releaseLabel: String(process.env.NUXT_PUBLIC_BUILD_ID ?? 'local'),
       installationId: process.env.NUXT_PUBLIC_INSTALLATION_ID ?? '',
       installationEdition: process.env.NUXT_PUBLIC_INSTALLATION_EDITION ?? 'internal',
+      h5pContentHost:
+        process.env.NUXT_PUBLIC_H5P_CONTENT_HOST ?? process.env.VITE_H5P_CONTENT_HOST ?? '',
+      scormRuntimeDomain:
+        process.env.NUXT_PUBLIC_SCORM_RUNTIME_DOMAIN ?? process.env.VITE_SCORM_RUNTIME_DOMAIN ?? '',
+      scormRuntimeTestOrigin:
+        process.env.NODE_ENV === 'production'
+          ? ''
+          : (process.env.NUXT_PUBLIC_SCORM_RUNTIME_TEST_ORIGIN ??
+            process.env.VITE_SCORM_RUNTIME_TEST_ORIGIN ??
+            ''),
     },
   },
   app: {

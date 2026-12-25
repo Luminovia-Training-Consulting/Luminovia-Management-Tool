@@ -718,9 +718,9 @@ pub(super) fn validate_rendered_images(
         }
         let runtime_image = declared
             .get(MAIL_RELAY_SERVICE)
-            .or_else(|| declared.get("api-gw"))
-            .ok_or_else(|| ComposeError::new("native_only_configuration_mismatch"))?;
-        expected.insert(REMOVAL_AUTH_SERVICE.to_owned(), runtime_image.clone());
+            .map(String::as_str)
+            .unwrap_or(crate::maintenance::runtime_images::DISTROLESS_RUNTIME_IMAGE);
+        expected.insert(REMOVAL_AUTH_SERVICE.to_owned(), runtime_image.to_owned());
     }
     if candidate != &expected {
         return Err(ComposeError::new("runtime_image_manifest_mismatch"));
@@ -1814,13 +1814,15 @@ mod tests {
         let db1 = format!("supabase/postgres:17.4.0@sha256:{h1}");
         let gw1 = format!("envoyproxy/envoy:v1.31.0@sha256:{h1}");
         let gw2 = format!("envoyproxy/envoy:v1.32.0@sha256:{h2}");
+        let caddy = format!("caddy:2-alpine@sha256:{h1}");
+        let distroless = crate::maintenance::runtime_images::DISTROLESS_RUNTIME_IMAGE.to_owned();
 
         let declared = BTreeMap::from([
             ("db".to_owned(), db1.clone()),
             ("api-gw".to_owned(), gw1.clone()),
         ]);
         let mut candidate = declared.clone();
-        candidate.insert("removal-auth".to_owned(), gw1.clone());
+        candidate.insert("removal-auth".to_owned(), distroless.clone());
         let installed = candidate.clone();
 
         assert_eq!(
@@ -1828,10 +1830,24 @@ mod tests {
             (false, false, vec![])
         );
 
+        let mut bad_gw_candidate = declared.clone();
+        bad_gw_candidate.insert("removal-auth".to_owned(), gw1.clone());
+        assert_eq!(
+            validate_rendered_images(&declared, &bad_gw_candidate, &installed, true, true),
+            Err(ComposeError::new("runtime_image_manifest_mismatch"))
+        );
+
+        let mut bad_caddy_candidate = declared.clone();
+        bad_caddy_candidate.insert("removal-auth".to_owned(), caddy);
+        assert_eq!(
+            validate_rendered_images(&declared, &bad_caddy_candidate, &installed, true, true),
+            Err(ComposeError::new("runtime_image_manifest_mismatch"))
+        );
+
         let mut updated_declared = declared.clone();
         updated_declared.insert("api-gw".to_owned(), gw2.clone());
         let mut updated_candidate = updated_declared.clone();
-        updated_candidate.insert("removal-auth".to_owned(), gw2);
+        updated_candidate.insert("removal-auth".to_owned(), distroless);
 
         assert_eq!(
             validate_rendered_images(
@@ -1852,11 +1868,7 @@ mod tests {
                 true
             )
             .unwrap(),
-            (
-                true,
-                false,
-                vec!["api-gw".to_owned(), "removal-auth".to_owned()]
-            )
+            (true, false, vec!["api-gw".to_owned()])
         );
 
         let relay_img = format!("gcr.io/distroless/cc-debian13:nonroot@sha256:{h2}");

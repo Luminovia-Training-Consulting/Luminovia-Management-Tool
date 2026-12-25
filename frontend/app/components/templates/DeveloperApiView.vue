@@ -16,6 +16,7 @@ import {
   executeExplorerRequest,
   listApiOperations,
   loadOpenApiDocument,
+  resolveOpenApiBaseUrl,
   type ApiOperation,
   type ExplorerExecutionResult,
   type OpenApiDocument,
@@ -36,6 +37,10 @@ let loadController: AbortController | undefined
 const execControllers = new Map<string, AbortController>()
 
 const operations = computed(() => (doc.value ? listApiOperations(doc.value) : []))
+const catalogueBaseUrl = computed(() => {
+  const browserOrigin = typeof window !== 'undefined' ? window.location.origin : undefined
+  return resolveOpenApiBaseUrl(doc.value, String(runtimeConfig.public.supabaseUrl ?? ''), browserOrigin)
+})
 const signedIn = computed(() => Boolean(session.value?.access_token))
 const interactive = computed(() => props.mode === 'docs' && signedIn.value && authorized.value)
 
@@ -114,17 +119,23 @@ function resolveTargetConfig(): { backendUrl: string; allowedOrigins: string[]; 
   if (typeof window === 'undefined') return null
   const browserOrigin = window.location.origin
   const configured = String(runtimeConfig.public.supabaseUrl ?? '').trim()
-  if (!configured) return { backendUrl: browserOrigin, allowedOrigins: [browserOrigin] }
-  try {
-    const resolved = new URL(configured, browserOrigin)
-    const publishable = String(runtimeConfig.public.supabasePublishableKey ?? '').trim()
-    return {
-      backendUrl: resolved.href.replace(/\/+$/, ''),
-      allowedOrigins: [browserOrigin, resolved.origin],
-      ...(publishable ? { apikey: publishable } : {}),
+  const allowedOrigins = [browserOrigin]
+  let publishable = ''
+  if (configured) {
+    try {
+      const resolved = new URL(configured, browserOrigin)
+      if (resolved.origin !== browserOrigin) allowedOrigins.push(resolved.origin)
+      publishable = String(runtimeConfig.public.supabasePublishableKey ?? '').trim()
+    } catch {
+      return null
     }
-  } catch {
-    return null
+  }
+  const backendUrl = resolveOpenApiBaseUrl(doc.value, configured || browserOrigin, browserOrigin)
+  if (!backendUrl) return null
+  return {
+    backendUrl,
+    allowedOrigins,
+    ...(publishable ? { apikey: publishable } : {}),
   }
 }
 
@@ -225,7 +236,8 @@ onBeforeUnmount(() => {
       <ApiCatalogueBrowser
         v-else
         :operations="operations"
-        :base-url="String(runtimeConfig.public.supabaseUrl ?? '')"
+        :base-url="catalogueBaseUrl"
+        :servers="doc?.servers"
         :interactive="interactive"
         :busy="busy"
         :result="result"

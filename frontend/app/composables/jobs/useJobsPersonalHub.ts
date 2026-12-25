@@ -23,7 +23,6 @@ export type RecFilter = 'all' | 'fav-topic' | 'fav-customer' | 'topic-match'
 export type RecSort = 'relevance' | 'date-asc' | 'date-desc' | 'title-asc'
 export type FavKindFilter = 'all' | FavouriteKind
 export type FavSort = 'label-asc' | 'label-desc' | 'kind' | 'newest'
-export type WaitlistFilter = 'all' | 'available' | 'can-join'
 export type WaitlistSort = 'joined-desc' | 'joined-asc' | 'title-asc' | 'title-desc'
 
 export const FAVOURITES_LIMIT = 200
@@ -73,7 +72,6 @@ export function useJobsPersonalHub() {
   const waitlistLoading = ref(false)
   const waitlistError = ref<JobError>()
   const waitlistSearch = ref('')
-  const waitlistFilter = ref<WaitlistFilter>('all')
   const waitlistSort = ref<WaitlistSort>('joined-desc')
   const selectedWaitlistIds = shallowRef<ReadonlySet<string>>(new Set())
   const waitlistBusyId = ref('')
@@ -180,10 +178,7 @@ export function useJobsPersonalHub() {
 
   const filteredWaitlist = computed(() => {
     const needle = waitlistSearch.value.trim().toLocaleLowerCase('de-DE')
-    const mode = waitlistFilter.value
     const list = waitlist.value.filter((entry) => {
-      if (mode === 'available' && !entry.available) return false
-      if (mode === 'can-join' && !entry.can_join) return false
       if (needle && !(entry.title || '').toLocaleLowerCase('de-DE').includes(needle)) return false
       return true
     })
@@ -197,17 +192,14 @@ export function useJobsPersonalHub() {
     })
   })
   const waitlistActiveFilters = computed(() => {
-    const pills: Array<{ key: 'search' | 'filter'; label: string }> = []
+    const pills: Array<{ key: 'search'; label: string }> = []
     if (waitlistSearch.value.trim()) {
       pills.push({ key: 'search', label: `Suche: „${waitlistSearch.value.trim()}“` })
     }
-    if (waitlistFilter.value === 'available') pills.push({ key: 'filter', label: 'Verfügbar' })
-    else if (waitlistFilter.value === 'can-join') pills.push({ key: 'filter', label: 'Anmeldung offen' })
     return pills
   })
   function resetWaitlistFilters() {
     waitlistSearch.value = ''
-    waitlistFilter.value = 'all'
   }
   const selectedWaitlistEntries = computed(() =>
     waitlist.value.filter((entry) => selectedWaitlistIds.value.has(entry.job_id)),
@@ -691,7 +683,6 @@ export function useJobsPersonalHub() {
     waitlistLoading,
     waitlistError,
     waitlistSearch,
-    waitlistFilter,
     waitlistSort,
     selectedWaitlistIds,
     waitlistBusyId,

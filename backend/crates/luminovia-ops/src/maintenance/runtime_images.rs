@@ -65,6 +65,8 @@ fn map(rows: Inventory) -> Result<BTreeMap<String, String>, &'static str> {
     Ok(result)
 }
 
+pub(crate) const DISTROLESS_RUNTIME_IMAGE: &str = "gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd";
+
 fn plan(facts: Facts) -> Result<(bool, bool, Vec<String>), &'static str> {
     let Facts {
         declared,
@@ -82,9 +84,8 @@ fn plan(facts: Facts) -> Result<(bool, bool, Vec<String>), &'static str> {
         }
         let runtime = declared
             .get("mail-relay")
-            .or_else(|| declared.get("api-gw"))
             .cloned()
-            .ok_or("runtime_image_manifest_mismatch")?;
+            .unwrap_or_else(|| DISTROLESS_RUNTIME_IMAGE.to_owned());
         declared.insert("removal-auth".to_owned(), runtime);
     }
     if candidate.contains_key("clamav") {
@@ -126,4 +127,92 @@ fn plan(facts: Facts) -> Result<(bool, bool, Vec<String>), &'static str> {
         candidate.get("db") != installed.get("db"),
         changed_services,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distroless_pin_matches_relay_and_removal_auth_manifests() {
+        let relay = include_str!("native-relay.yml");
+        let removal =
+            include_str!("../../../../../deploy/hostinger/finance/native-removal-auth.yml");
+        let expected_line = format!("image: {DISTROLESS_RUNTIME_IMAGE}");
+        assert!(relay.lines().any(|line| line.trim() == expected_line));
+        assert!(removal.lines().any(|line| line.trim() == expected_line));
+    }
+
+    #[test]
+    fn removal_auth_uses_mail_relay_or_distroless_never_api_gw() {
+        let h1 = "a".repeat(64);
+        let h2 = "b".repeat(64);
+        let db = format!("supabase/postgres:17.4.0@sha256:{h1}");
+        let gw = format!("caddy:2-alpine@sha256:{h1}");
+        let relay = format!("gcr.io/distroless/cc-debian13:nonroot@sha256:{h2}");
+
+        let declared_no_relay = vec![
+            ("db".to_owned(), db.clone()),
+            ("api-gw".to_owned(), gw.clone()),
+        ];
+        let mut candidate_distroless = declared_no_relay.clone();
+        candidate_distroless.push((
+            "removal-auth".to_owned(),
+            DISTROLESS_RUNTIME_IMAGE.to_owned(),
+        ));
+        assert_eq!(
+            plan(Facts {
+                declared: declared_no_relay.clone(),
+                candidate: candidate_distroless.clone(),
+                installed: candidate_distroless,
+                reviewed: false,
+                removal_accounts: true,
+            }),
+            Ok((false, false, vec![]))
+        );
+
+        let mut candidate_gw = declared_no_relay.clone();
+        candidate_gw.push(("removal-auth".to_owned(), gw.clone()));
+        assert_eq!(
+            plan(Facts {
+                declared: declared_no_relay,
+                candidate: candidate_gw.clone(),
+                installed: candidate_gw,
+                reviewed: false,
+                removal_accounts: true,
+            }),
+            Err("runtime_image_manifest_mismatch")
+        );
+
+        let declared_with_relay = vec![
+            ("db".to_owned(), db),
+            ("api-gw".to_owned(), gw.clone()),
+            ("mail-relay".to_owned(), relay.clone()),
+        ];
+        let mut candidate_relay = declared_with_relay.clone();
+        candidate_relay.push(("removal-auth".to_owned(), relay));
+        assert_eq!(
+            plan(Facts {
+                declared: declared_with_relay.clone(),
+                candidate: candidate_relay.clone(),
+                installed: candidate_relay,
+                reviewed: false,
+                removal_accounts: true,
+            }),
+            Ok((false, false, vec![]))
+        );
+
+        let mut wrong_with_relay = declared_with_relay.clone();
+        wrong_with_relay.push(("removal-auth".to_owned(), gw));
+        assert_eq!(
+            plan(Facts {
+                declared: declared_with_relay,
+                candidate: wrong_with_relay.clone(),
+                installed: wrong_with_relay,
+                reviewed: false,
+                removal_accounts: true,
+            }),
+            Err("runtime_image_manifest_mismatch")
+        );
+    }
 }

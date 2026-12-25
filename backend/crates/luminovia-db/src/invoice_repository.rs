@@ -916,6 +916,12 @@ impl InvoiceRepository {
         self
     }
 
+    /// Publish a best-effort revocation wakeup on `luminovia_auth_revoke`.
+    pub async fn emit_auth_revoke(&self, payload: &str) -> Result<(), sqlx::Error> {
+        let mut conn = self.reader.acquire().await?;
+        crate::storage::emit_pg_notify(&mut conn, "luminovia_auth_revoke", payload).await
+    }
+
     /// Return live size, idle count, and maximum capacity for every configured pool.
     pub fn pool_stats(&self) -> RepositoryPoolStats {
         RepositoryPoolStats {

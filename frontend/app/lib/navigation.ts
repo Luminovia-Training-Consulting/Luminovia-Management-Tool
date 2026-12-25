@@ -28,6 +28,7 @@ const adminAccess = [
   'audit.activity.read',
   'finance.gross.read',
   'finance.manage',
+  'wiki.manage',
 ]
 const platformAccess = [
   'mail.settings.manage',
@@ -64,7 +65,7 @@ const portal: Group[] = [
       { to: '/readiness', label: 'Kursvorbereitung', icon: 'i-lucide-list-checks' },
       { to: '/lms', label: 'Lernplattform', icon: 'i-lucide-graduation-cap', learning: true },
       { to: '/delivery', label: 'Klassenbuch', icon: 'i-lucide-book-marked', learning: true },
-      { to: '/my-reviews', label: 'Meine Bewertungen', icon: 'i-lucide-star', learning: true },
+      { to: '/my-reviews', label: 'Meine Bewertungen', icon: 'i-lucide-star' },
     ],
   },
   {
@@ -137,6 +138,12 @@ const portal: Group[] = [
         label: 'Finanzverwaltung',
         icon: 'i-lucide-chart-column',
         finance: 'staff',
+      },
+      {
+        to: '/wiki',
+        label: 'Wiki',
+        icon: 'i-lucide-book-open-text',
+        any: ['wiki.manage'],
       },
       {
         to: '/admin/platform/support',

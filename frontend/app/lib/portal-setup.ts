@@ -112,12 +112,31 @@ async function updateAccount(
   return saved
 }
 
-export async function enrollAuthenticator(client: SupabaseClient, expected: Session) {
+export async function enrollAuthenticator(
+  client: SupabaseClient,
+  expected: Session,
+  options?: { allowAdditional?: boolean },
+) {
   const mfa = client.auth.mfa
-  const friendlyName = 'Portal authenticator'
   const { data, error } = await mfa.listFactors()
-  if (error || data.totp.some((f) => f.status === 'verified')) throw new Error('factor_changed')
-  for (const factor of data.all) {
+  if (error || (!options?.allowAdditional && data.totp.some((f) => f.status === 'verified'))) {
+    throw new Error('factor_changed')
+  }
+  const allFactors = data.all ?? data.totp
+  const usedNames = new Set(
+    allFactors
+      .filter(
+        (factor) => factor.factor_type === 'totp' && factor.status === 'verified' && factor.friendly_name,
+      )
+      .map((factor) => factor.friendly_name),
+  )
+  let friendlyName = 'Portal authenticator'
+  if (options?.allowAdditional && usedNames.has(friendlyName)) {
+    let index = 2
+    while (usedNames.has(`Portal authenticator ${index}`)) index++
+    friendlyName = `Portal authenticator ${index}`
+  }
+  for (const factor of data.all ?? []) {
     if (
       factor.factor_type === 'totp' &&
       factor.status === 'unverified' &&

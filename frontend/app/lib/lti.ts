@@ -511,3 +511,120 @@ export async function completeLtiAuthorize(
   }
   deliverLtiLaunch(data)
 }
+
+export type LtiDynamicRegistrationDraft = {
+  initiation: string
+  jwks: string
+  key: string
+  roster: boolean
+  grades: boolean
+}
+
+export type LtiDynamicRegistrationInput = {
+  course: string
+  initiation: string
+  jwks: string
+  key: JsonWebKey
+  roster: boolean
+  grades: boolean
+}
+
+function isValidRsaPublicJwk(value: unknown): value is JsonWebKey {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  if (record.kty !== 'RSA') return false
+  if (typeof record.kid !== 'string' || !record.kid.trim()) return false
+  if (typeof record.n !== 'string' || !record.n.trim()) return false
+  if (typeof record.e !== 'string' || !record.e.trim()) return false
+  if ('alg' in record && record.alg === null) return false
+  if ('use' in record && record.use === null) return false
+  if ('d' in record && record.d !== undefined) return false
+  return true
+}
+
+/** Validate HTTPS initiation/JWKS same-origin endpoints and RSA public JWK JSON. */
+export function parseLtiDynamicRegistration(draft: LtiDynamicRegistrationDraft): {
+  initiation: string
+  jwks: string
+  key: JsonWebKey
+  roster: boolean
+  grades: boolean
+} {
+  const initiationRaw = draft.initiation.trim()
+  const jwksRaw = draft.jwks.trim()
+  const keyRaw = draft.key.trim()
+  if (!initiationRaw || initiationRaw.length > 1500 || !jwksRaw || jwksRaw.length > 1500) {
+    throw new Error('lti_registration_url')
+  }
+  let initiationUrl: URL
+  let jwksUrl: URL
+  try {
+    initiationUrl = new URL(initiationRaw)
+    jwksUrl = new URL(jwksRaw)
+  } catch {
+    throw new Error('lti_registration_url')
+  }
+  if (
+    initiationUrl.protocol !== 'https:' ||
+    jwksUrl.protocol !== 'https:' ||
+    initiationUrl.origin !== jwksUrl.origin
+  ) {
+    throw new Error('lti_registration_origin')
+  }
+  if (!keyRaw || keyRaw.length > 4096) {
+    throw new Error('lti_registration_key')
+  }
+  let parsedKey: unknown
+  try {
+    parsedKey = JSON.parse(keyRaw)
+  } catch {
+    throw new Error('lti_registration_key')
+  }
+  if (!isValidRsaPublicJwk(parsedKey)) {
+    throw new Error('lti_registration_key')
+  }
+  return {
+    initiation: initiationUrl.href,
+    jwks: jwksUrl.href,
+    key: parsedKey,
+    roster: Boolean(draft.roster),
+    grades: Boolean(draft.grades),
+  }
+}
+
+/** Prepare an LTI 1.3 dynamic registration handoff and verify the provider redirect origin. */
+export async function beginLtiDynamicRegistration(
+  client: SupabaseClient,
+  input: LtiDynamicRegistrationInput,
+): Promise<string> {
+  requireOnline()
+  if (!isUuid(input.course)) throw new Error('lti_registration')
+  const initiationUrl = new URL(input.initiation)
+  const jwksUrl = new URL(input.jwks)
+  if (
+    initiationUrl.protocol !== 'https:' ||
+    jwksUrl.protocol !== 'https:' ||
+    initiationUrl.origin !== jwksUrl.origin
+  ) {
+    throw new Error('lti_registration_origin')
+  }
+  if (!isValidRsaPublicJwk(input.key)) throw new Error('lti_registration_key')
+  const { data, error } = await client.functions.invoke<{ redirect: string }>('learning-lti', {
+    body: {
+      action: 'register',
+      course: input.course,
+      initiation: initiationUrl.href,
+      jwks: jwksUrl.href,
+      key: input.key,
+      roster: Boolean(input.roster),
+      grades: Boolean(input.grades),
+    },
+  })
+  if (error || !data || typeof data.redirect !== 'string' || !isHttpsUrl(data.redirect)) {
+    throw new Error('lti_registration')
+  }
+  if (new URL(data.redirect).origin !== initiationUrl.origin) {
+    throw new Error('lti_registration')
+  }
+  return data.redirect
+}

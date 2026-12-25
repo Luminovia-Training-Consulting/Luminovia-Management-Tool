@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import { parseIsoOffsetEpochMs } from '../courses/instants'
-import { calendarExportSchema } from './schema'
+import { calendarExportEventSchema } from './schema'
 import type { GlobalEvent } from './publications-schema'
 
-export { calendarExportSchema } from './schema'
-export type CalendarExportEvent = z.infer<typeof calendarExportSchema>[number]
+export { calendarExportEventSchema, calendarExportSchema } from './schema'
+export type CalendarExportEvent = z.infer<typeof calendarExportEventSchema>
+const calendarFileSchema = z.array(calendarExportEventSchema).max(10_000)
 type CalendarEntry = Omit<CalendarExportEvent, 'kind'> & {
   kind: CalendarExportEvent['kind'] | 'global'
 }
@@ -95,7 +96,7 @@ export function calendarFile(
   generatedAt = new Date().toISOString(),
   shortName = 'Luminovia',
 ) {
-  return formatCalendar(calendarExportSchema.parse(input), name, generatedAt, shortName)
+  return formatCalendar(calendarFileSchema.parse(input), name, generatedAt, shortName)
 }
 
 /** Serialize one visible publication without embedding the related link or its description. */

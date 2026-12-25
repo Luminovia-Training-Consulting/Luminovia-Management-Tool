@@ -21,9 +21,43 @@ export function portalClient(url: unknown, key: unknown): SupabaseClient | null 
       if (claims?.role !== 'anon') return null
     }
     const timeoutMs = 45_000
-    const timedFetch: typeof fetch = (input, init) => {
+    const endpointBasePath = endpoint.pathname.replace(/\/+$/, '')
+    const logoutPath = `${endpointBasePath}/auth/v1/logout`
+    const currentSessionPath = `${endpointBasePath}/functions/v1/accounts/v1/sessions/current`
+    const timedFetch: typeof fetch = async (input, init) => {
       const timeout = AbortSignal.timeout(timeoutMs)
-      const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout
+      const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+      const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout
+      const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
+      if (method === 'POST') {
+        let parsed: URL | null = null
+        try {
+          parsed = new URL(input instanceof Request ? input.url : String(input))
+        } catch {
+          parsed = null
+        }
+        if (parsed && parsed.origin === endpoint.origin && parsed.pathname === logoutPath) {
+          const target = new URL(currentSessionPath, endpoint.origin)
+          target.search = parsed.search
+          const headers = new Headers(input instanceof Request ? input.headers : undefined)
+          if (init?.headers) {
+            new Headers(init.headers).forEach((value, name) => headers.set(name, value))
+          }
+          headers.delete('content-type')
+          headers.delete('content-length')
+          const credentials = init?.credentials ?? (input instanceof Request ? input.credentials : undefined)
+          const response = await fetch(target.href, {
+            method: 'DELETE',
+            headers,
+            signal,
+            ...(credentials !== undefined ? { credentials } : {}),
+          })
+          if (response.status === 404) {
+            return fetch(input, { ...init, signal })
+          }
+          return response
+        }
+      }
       return fetch(input, { ...init, signal })
     }
     return createClient(endpoint.href, key, {

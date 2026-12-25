@@ -8,12 +8,11 @@ use std::io;
 const FONT: &str = "6038a160b491e121c1f12c7bccb4a9c8730296e3adc1086a059404ed84b7451c";
 const LICENSE: &str = "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93";
 
-#[path = "inputs.rs"]
-pub(crate) mod inputs;
+pub(crate) use super::inputs;
 #[path = "../../../../../backend/crates/luminovia-domain/src/native_inputs.rs"]
-mod native_inputs;
+pub(super) mod native_inputs;
 #[path = "../../../../../backend/crates/luminovia-domain/src/release_paths.rs"]
-mod release_paths;
+pub(super) mod release_paths;
 use native_inputs::{BOOTSTRAP, MIXED_ONLY};
 const PLAN_PATH: &str = "deploy/hostinger/backups/database-queries.json";
 const CATALOGUE_HASH: &str = "504bfdedcc30464ade763cb6e68768cdb36237bec30ccd08df810b806551f87f";

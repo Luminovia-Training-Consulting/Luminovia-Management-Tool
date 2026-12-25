@@ -27,9 +27,10 @@ describe('Global discovery', () => {
       await expect(searchPortal(rpc, { term: value, category: '' })).rejects.toThrow('invalid_search')
     expect(validSearch({ term: '😄😄', category: 'people' })).toBe(true)
     expect(validSearch({ ...term, category: '__proto__' })).toBe(false)
+    expect(validSearch({ term: '😄😄', category: 'wiki' })).toBe(true)
     expect(rpc).not.toHaveBeenCalled()
   })
-  it('links only to portal pages and stops pagination for hidden categories', async () => {
+  it('links only to portal pages and preserves pagination for enabled categories', async () => {
     const page = await searchPortal(
       async () => ({
         ...payload,
@@ -46,8 +47,9 @@ describe('Global discovery', () => {
     expect(page.items.map((v) => v.url)).toEqual([
       '/chat?room=' + id + '&message=' + id,
       '/chats/forum?thread=' + id,
+      '/wiki?page=' + id,
     ])
-    expect(page.cursor).toBeNull()
+    expect(page.cursor).toEqual(cursor)
     for (const url of ['//example.invalid', '/\\outside', 'https://outside.invalid'])
       await expect(
         searchPortal(async () => ({ ...payload, items: [{ ...row, url }] }), term),

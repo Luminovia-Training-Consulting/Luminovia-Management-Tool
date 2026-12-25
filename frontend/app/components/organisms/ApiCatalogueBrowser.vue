@@ -9,9 +9,11 @@ import {
   buildApiFetchSnippet,
   HTTP_METHODS,
   parseQueryString,
+  resolveOpenApiBaseUrl,
   substitutePathTemplate,
   type ApiOperation,
   type ExplorerExecutionResult,
+  type OpenApiDocument,
 } from '~/lib/developer-api'
 import { deCollator } from '~/lib/format-cache'
 import { fromSelectValue, selectItem, toSelectValue } from '~/lib/select-items'
@@ -20,12 +22,14 @@ const props = withDefaults(
   defineProps<{
     operations: readonly ApiOperation[]
     baseUrl?: string
+    servers?: OpenApiDocument['servers']
     interactive?: boolean
     busy?: Record<string, boolean | undefined>
     result?: Record<string, ExplorerExecutionResult | undefined>
   }>(),
   {
     baseUrl: '',
+    servers: undefined,
     interactive: false,
     busy: () => ({}),
     result: () => ({}),
@@ -38,13 +42,7 @@ const emit = defineEmits<{
 
 const resolvedBaseUrl = computed(() => {
   const browserOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://PORTAL_HOST'
-  const configured = props.baseUrl.trim()
-  if (!configured) return browserOrigin
-  try {
-    return new URL(configured, browserOrigin).href.replace(/\/+$/, '')
-  } catch {
-    return browserOrigin
-  }
+  return resolveOpenApiBaseUrl({ servers: props.servers }, props.baseUrl, browserOrigin)
 })
 
 const PAGE_SIZE = 40

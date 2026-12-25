@@ -5,7 +5,6 @@ import type { WaitlistEntry } from '~/lib/job-insights'
 import type { JobError } from '~/lib/jobs'
 import { portalCardClass, toneAt } from '~/lib/tones'
 
-type WaitlistFilter = 'all' | 'available' | 'can-join'
 type WaitlistSort = 'joined-desc' | 'joined-asc' | 'title-asc' | 'title-desc'
 
 const waitlistSortItems: Array<{ label: string; value: WaitlistSort }> = [
@@ -13,12 +12,6 @@ const waitlistSortItems: Array<{ label: string; value: WaitlistSort }> = [
   { label: 'Älteste zuerst', value: 'joined-asc' },
   { label: 'Titel (A–Z)', value: 'title-asc' },
   { label: 'Titel (Z–A)', value: 'title-desc' },
-]
-
-const waitlistFilterPills: ReadonlyArray<{ key: WaitlistFilter; label: string }> = [
-  { key: 'all', label: 'Alle' },
-  { key: 'available', label: 'Verfügbar' },
-  { key: 'can-join', label: 'Anmeldung offen' },
 ]
 
 defineProps<{
@@ -36,7 +29,6 @@ defineProps<{
 }>()
 
 const search = defineModel<string>('search', { required: true })
-const filter = defineModel<WaitlistFilter>('filter', { required: true })
 const sort = defineModel<WaitlistSort>('sort', { required: true })
 
 const emit = defineEmits<{
@@ -102,21 +94,8 @@ function onSortChange(next: unknown) {
           @update:model-value="onSortChange"
         />
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <div v-if="hasActiveFilters" class="flex flex-wrap items-center gap-2">
         <UButton
-          v-for="pill in waitlistFilterPills"
-          :key="pill.key"
-          type="button"
-          :color="filter === pill.key ? 'primary' : 'neutral'"
-          :variant="filter === pill.key ? 'solid' : 'outline'"
-          size="sm"
-          class="h-7 rounded-full px-3 text-xs"
-          @click="filter = pill.key"
-        >
-          {{ pill.label }}
-        </UButton>
-        <UButton
-          v-if="hasActiveFilters"
           type="button"
           color="neutral"
           variant="ghost"
@@ -188,7 +167,7 @@ function onSortChange(next: unknown) {
       v-else-if="!filteredEntries.length"
       icon="i-lucide-clock"
       title="Keine passenden Einträge"
-      description="Passe Suche oder Filter an."
+      description="Passe deine Suche an."
     />
     <ul v-else class="grid min-w-0 gap-3">
       <li v-for="(entry, index) in filteredEntries" :key="entry.job_id">

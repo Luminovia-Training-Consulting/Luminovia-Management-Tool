@@ -35,7 +35,9 @@ export function usePortalQuery<TData, TError = unknown>(
   const userId = computed(() => session.value?.user.id ?? '')
   const permKey = computed(() => permissions.value.join(','))
   const queryKey = computed(() => portalQueryKey(userId.value, permKey.value, ...toValue(options.key)))
-  const enabled = computed(() => Boolean(userId.value) && (options.enabled ? toValue(options.enabled) : true))
+  const enabled = computed(
+    () => Boolean(userId.value) && (options.enabled === undefined ? true : Boolean(toValue(options.enabled))),
+  )
 
   return useQuery<TData, TError>(
     {

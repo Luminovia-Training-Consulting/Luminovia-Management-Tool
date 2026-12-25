@@ -1,5 +1,5 @@
 # Self-host backend with private persistent mounts. Public ingress goes through Caddy/gateway; this file alone does not establish production or capacity acceptance.
-# DEVELOPMENT/SETUP ONLY on purchased KVM1: no production or100GB capacity acceptance.
+# DEVELOPMENT/SETUP ONLY on purchased KVM 2: no production or 100GB capacity acceptance.
 # Derived from official self-hosted/v0.8.4; digest pinned. Mailpit and relay SMTP ports bind host LOOPBACK only.
 name: luminovia-supabase
 services:

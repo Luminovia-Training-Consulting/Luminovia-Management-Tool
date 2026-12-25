@@ -14,6 +14,8 @@ import {
   type EventContext,
 } from '../app/lib/agenda-tools'
 import { parseCalendarImport } from '../shared/calendar/import-ical'
+import { calendarFile } from '../shared/calendar/ical'
+import { calendarExportSchema } from '../shared/calendar/schema'
 const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
 const request = 'eafc64db-de0d-44cc-af22-1318245cf84d'
 const time_zone = 'Europe/Berlin'
@@ -128,4 +130,18 @@ it('reveals only confirmed subscription addresses on a trusted transport', async
   await expect(rotateFeed(ctx, 'https://example.invalid', undefined, 'Kalender', true, key)).rejects.toThrow(
     'unconfirmed',
   )
+})
+
+it('allows client-side calendarFile exports above 500 events while keeping RPC export schema capped at 500', () => {
+  const events = Array.from({ length: 505 }, (_, index) => ({
+    id: `${String(index + 1).padStart(8, '0')}-1111-4111-8111-111111111111`,
+    kind: (index % 2 === 0 ? 'private' : 'assignment') as 'private' | 'assignment',
+    title: `Termin ${index + 1}`,
+    starts_at,
+    ends_at,
+    time_zone,
+  }))
+  expect(calendarExportSchema.safeParse(events).success).toBe(false)
+  const ics = calendarFile(events, 'Viele Termine')
+  expect(ics.match(/BEGIN:VEVENT/g)?.length).toBe(505)
 })

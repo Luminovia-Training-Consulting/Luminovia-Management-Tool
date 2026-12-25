@@ -124,6 +124,24 @@ mod repository {
             .map(|(session, _)| session)
         }
 
+        pub(super) async fn logout(
+            &self,
+            authorization: HeaderValue,
+            scope: &str,
+        ) -> Result<StatusCode, StatusCode> {
+            let mut url = account_auth::resource(&self.endpoint, "/auth/v1/logout");
+            url.set_query(Some(&format!("scope={scope}")));
+            let response = self
+                .client
+                .post(url)
+                .header("apikey", self.key.clone())
+                .header(AUTHORIZATION, authorization)
+                .send()
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            Ok(response.status())
+        }
+
         pub(super) async fn session_with_email(
             &self,
             authorization: HeaderValue,
@@ -420,6 +438,10 @@ pub(super) fn routes(
                 mail_admin::configure(router, base.to_str().ok_or(invalid)?, repository.clone())?;
             Ok(router
                 .route("/functions/v1/files", axum::routing::get(academy_asset))
+                .route(
+                    "/functions/v1/accounts/v1/sessions/current",
+                    axum::routing::delete(logout_current_session),
+                )
                 .with_state((repository, Arc::new(Semaphore::new(IN_FLIGHT)))))
         }
         _ => Err(invalid),
@@ -686,6 +708,92 @@ async fn academy_asset(
     }
 }
 
+fn parse_logout_scope(query: Option<&str>) -> Option<&'static str> {
+    let query = query.unwrap_or_default();
+    if query.is_empty() {
+        return Some("global");
+    }
+    if query.len() > 64 {
+        return None;
+    }
+    let mut scope = None;
+    for (key, value) in form_urlencoded::parse(query.as_bytes()) {
+        if key != "scope" || scope.is_some() {
+            return None;
+        }
+        scope = Some(match value.as_ref() {
+            "local" => "local",
+            "others" => "others",
+            "global" => "global",
+            _ => return None,
+        });
+    }
+    scope
+}
+
+async fn logout_current_session(
+    State((repository, capacity)): State<(DashboardRepository, Arc<Semaphore>)>,
+    Extension(id): Extension<RequestId>,
+    direct_reader: Option<Extension<luminovia_db::invoice_repository::InvoiceRepository>>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    let Some(scope) = parse_logout_scope(uri.query()) else {
+        return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
+    };
+    let Some(authorization) = bearer(&headers).filter(|value| {
+        value
+            .as_bytes()
+            .get(7..)
+            .is_some_and(|rest| !rest.starts_with(b"lvp_"))
+    }) else {
+        return api_error(StatusCode::UNAUTHORIZED, "authentication_required", id);
+    };
+    let Some(_permit) = request_slot(capacity).await else {
+        return busy_error("finance_busy", id);
+    };
+    let session = match repository.direct_session(authorization.clone()).await {
+        Ok(session) => session,
+        Err(status) => return api_error(status, "authentication_required", id),
+    };
+    let upstream = repository.logout(authorization, scope).await;
+    let uid = session.actor.to_string();
+    let sid = session.session_id.as_str();
+    let reader = direct_reader.as_ref().map(|Extension(r)| r);
+    match scope {
+        "local" => {
+            luminovia_auth::account_auth::revoke_session(&uid, sid).await;
+            if let Some(reader) = reader {
+                let _ = reader
+                    .emit_auth_revoke(&format!("session:{uid}:{sid}"))
+                    .await;
+            }
+        }
+        "others" => {
+            luminovia_auth::account_auth::invalidate_user(&uid).await;
+            if let Some(reader) = reader {
+                let _ = reader.emit_auth_revoke(&format!("invalidate:{uid}")).await;
+            }
+        }
+        _ => {
+            luminovia_auth::account_auth::revoke_session(&uid, sid).await;
+            luminovia_auth::account_auth::invalidate_user(&uid).await;
+            if let Some(reader) = reader {
+                let _ = reader
+                    .emit_auth_revoke(&format!("session:{uid}:{sid}"))
+                    .await;
+                let _ = reader.emit_auth_revoke(&format!("invalidate:{uid}")).await;
+            }
+        }
+    }
+    match upstream {
+        Ok(status) if matches!(status.as_u16(), 200..=299 | 401 | 403) => {
+            StatusCode::NO_CONTENT.into_response()
+        }
+        _ => api_error(StatusCode::SERVICE_UNAVAILABLE, "logout_unavailable", id),
+    }
+}
+
 async fn summary(
     State((repository, capacity)): State<(DashboardRepository, Arc<Semaphore>)>,
     Extension(id): Extension<RequestId>,
@@ -926,11 +1034,11 @@ async fn summary(
         let result = DashboardRepository::run(reader, session, args).await;
         return match result {
             Ok(_) if no_content(uri.path()) => {
-                apply_post_mutation_auth_invalidation(uri.path(), &body).await;
+                apply_post_mutation_auth_invalidation(reader, uri.path(), &body).await;
                 StatusCode::NO_CONTENT.into_response()
             }
             Ok(output) => {
-                apply_post_mutation_auth_invalidation(uri.path(), &body).await;
+                apply_post_mutation_auth_invalidation(reader, uri.path(), &body).await;
                 (
                     [
                         (header::CONTENT_TYPE, "application/json"),
@@ -1080,39 +1188,77 @@ fn extract_active_flag(body: &[u8]) -> Option<bool> {
         .and_then(serde_json::Value::as_bool)
 }
 
-async fn apply_post_mutation_auth_invalidation(path: &str, body: &[u8]) {
-    let Some(rpc) = path.strip_prefix("/rest/v1/rpc/") else {
-        return;
-    };
+enum AuthInvalidation {
+    Invalidate(String),
+    Ban(String),
+}
+
+fn auth_invalidation_for(path: &str, body: &[u8]) -> Option<AuthInvalidation> {
+    let rpc = path.strip_prefix("/rest/v1/rpc/")?;
+    let target_uid = extract_target_user_id(body)?;
     match rpc {
         "set_account_roles"
         | "set_account_roles_with_organisation"
+        | "set_roles_with_participant_company"
         | "set_account_roles_checked"
         | "manage_client_organisation"
         | "academy_set_management"
         | "academy_set_member_role"
         | "revoke_account_api_token"
-        | "set_account_api_access" => {
-            if let Some(target_uid) = extract_target_user_id(body) {
-                luminovia_auth::account_auth::invalidate_user(&target_uid).await;
-            }
-        }
+        | "set_account_api_access" => Some(AuthInvalidation::Invalidate(target_uid)),
         "set_user_active" | "academy_set_member_active" => {
-            if let Some(target_uid) = extract_target_user_id(body) {
-                if extract_active_flag(body) == Some(false) {
-                    luminovia_auth::account_auth::revoke_user(&target_uid, true, false).await;
-                } else {
-                    luminovia_auth::account_auth::invalidate_user(&target_uid).await;
-                }
+            if extract_active_flag(body) == Some(false) {
+                Some(AuthInvalidation::Ban(target_uid))
+            } else {
+                Some(AuthInvalidation::Invalidate(target_uid))
             }
         }
-        _ => {}
+        _ => None,
+    }
+}
+
+async fn apply_post_mutation_auth_invalidation(
+    reader: &luminovia_db::invoice_repository::InvoiceRepository,
+    path: &str,
+    body: &[u8],
+) {
+    match auth_invalidation_for(path, body) {
+        Some(AuthInvalidation::Invalidate(target_uid)) => {
+            luminovia_auth::account_auth::invalidate_user(&target_uid).await;
+            let _ = reader
+                .emit_auth_revoke(&format!("invalidate:{target_uid}"))
+                .await;
+        }
+        Some(AuthInvalidation::Ban(target_uid)) => {
+            luminovia_auth::account_auth::revoke_user(&target_uid, true, false).await;
+            let _ = reader.emit_auth_revoke(&format!("ban:{target_uid}")).await;
+        }
+        None => {}
     }
 }
 
 #[cfg(test)]
 mod auth_invalidation_tests {
-    use super::{extract_active_flag, extract_target_user_id};
+    use super::{
+        AuthInvalidation, RequestId, auth_invalidation_for, extract_active_flag,
+        extract_target_user_id, parse_logout_scope, routes,
+    };
+    use axum::{
+        Extension, Router,
+        body::Body,
+        extract::State,
+        http::{Request, StatusCode, Uri, header},
+        response::IntoResponse,
+        routing::{get, post},
+    };
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use serde_json::json;
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicU16, AtomicUsize, Ordering},
+    };
+    use tokio::net::TcpListener;
+    use tower::ServiceExt;
 
     #[test]
     fn extracts_canonical_target_user_id_and_active_flag() {
@@ -1150,5 +1296,245 @@ mod auth_invalidation_tests {
         );
         assert_eq!(extract_active_flag(br#"{"active":true}"#), Some(true));
         assert_eq!(extract_active_flag(br#"{}"#), None);
+    }
+
+    #[test]
+    fn invalidation_matches_set_roles_with_participant_company_and_active_flag() {
+        let uid = "11111111-1111-4111-8111-111111111111";
+        let body = format!(r#"{{"p_user_id":"{uid}"}}"#);
+        assert!(matches!(
+            auth_invalidation_for(
+                "/rest/v1/rpc/set_roles_with_participant_company",
+                body.as_bytes()
+            ),
+            Some(AuthInvalidation::Invalidate(ref found)) if found == uid
+        ));
+        let deactivate = format!(r#"{{"p_user_id":"{uid}","p_active":false}}"#);
+        assert!(matches!(
+            auth_invalidation_for("/rest/v1/rpc/set_user_active", deactivate.as_bytes()),
+            Some(AuthInvalidation::Ban(ref found)) if found == uid
+        ));
+        let reactivate = format!(r#"{{"p_user_id":"{uid}","p_active":true}}"#);
+        assert!(matches!(
+            auth_invalidation_for("/rest/v1/rpc/set_user_active", reactivate.as_bytes()),
+            Some(AuthInvalidation::Invalidate(ref found)) if found == uid
+        ));
+        assert!(auth_invalidation_for("/rest/v1/rpc/unrelated_rpc", body.as_bytes()).is_none());
+    }
+
+    #[test]
+    fn parse_logout_scope_validates_strictly() {
+        assert_eq!(parse_logout_scope(None), Some("global"));
+        assert_eq!(parse_logout_scope(Some("")), Some("global"));
+        assert_eq!(parse_logout_scope(Some("scope=local")), Some("local"));
+        assert_eq!(parse_logout_scope(Some("scope=others")), Some("others"));
+        assert_eq!(parse_logout_scope(Some("scope=global")), Some("global"));
+        assert_eq!(parse_logout_scope(Some("scope=all")), None);
+        assert_eq!(parse_logout_scope(Some("scope=")), None);
+        assert_eq!(parse_logout_scope(Some("other=local")), None);
+        assert_eq!(parse_logout_scope(Some("scope=local&scope=global")), None);
+    }
+
+    #[derive(Default)]
+    struct MockGoTrue {
+        user_id: Mutex<String>,
+        logout_status: AtomicU16,
+        user_hits: AtomicUsize,
+        logout_scopes: Mutex<Vec<String>>,
+    }
+
+    fn bearer_jwt(issuer: &str, uid: &str, sid: &str) -> String {
+        let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"HS256","typ":"JWT"}"#);
+        let payload = URL_SAFE_NO_PAD.encode(
+            serde_json::to_vec(&json!({
+                "sub": uid,
+                "iss": issuer,
+                "aud": "authenticated",
+                "role": "authenticated",
+                "session_id": sid,
+                "exp": 4_102_444_800u64,
+                "aal": "aal2"
+            }))
+            .unwrap(),
+        );
+        format!("Bearer {header}.{payload}.sig")
+    }
+
+    async fn spawn_mock_gotrue(state: Arc<MockGoTrue>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route(
+                "/auth/v1/user",
+                get(|State(st): State<Arc<MockGoTrue>>| async move {
+                    st.user_hits.fetch_add(1, Ordering::SeqCst);
+                    let uid = st.user_id.lock().unwrap().clone();
+                    axum::Json(json!({
+                        "id": uid,
+                        "role": "authenticated",
+                        "aud": "authenticated",
+                        "is_anonymous": false,
+                        "email": "user@example.invalid",
+                        "email_confirmed_at": "2026-01-01T00:00:00Z"
+                    }))
+                }),
+            )
+            .route(
+                "/auth/v1/logout",
+                post(|State(st): State<Arc<MockGoTrue>>, uri: Uri| async move {
+                    let scope = form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
+                        .find(|(k, _)| k == "scope")
+                        .map(|(_, v)| v.into_owned())
+                        .unwrap_or_default();
+                    st.logout_scopes.lock().unwrap().push(scope);
+                    let code = StatusCode::from_u16(st.logout_status.load(Ordering::SeqCst))
+                        .unwrap_or(StatusCode::NO_CONTENT);
+                    code.into_response()
+                }),
+            )
+            .with_state(state);
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn logout_current_session_scopes_validation_and_local_revocation() {
+        let state = Arc::new(MockGoTrue::default());
+        state.logout_status.store(204, Ordering::SeqCst);
+        let base = spawn_mock_gotrue(Arc::clone(&state)).await;
+        let issuer = format!("{base}/auth/v1");
+        let app = routes(Some(base.into()), Some("sb_publishable_test".into()))
+            .unwrap()
+            .layer(Extension(RequestId(7)));
+
+        // Missing and lvp_ bearers -> 401
+        for auth in [None, Some("Bearer lvp_secret_token")] {
+            let mut req = Request::builder()
+                .method("DELETE")
+                .uri("/functions/v1/accounts/v1/sessions/current?scope=local");
+            if let Some(value) = auth {
+                req = req.header(header::AUTHORIZATION, value);
+            }
+            let res = app
+                .clone()
+                .oneshot(req.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        }
+
+        // Invalid scope / unknown query key -> 400
+        let req = Request::builder()
+            .method("DELETE")
+            .uri("/functions/v1/accounts/v1/sessions/current?scope=bogus")
+            .header(
+                header::AUTHORIZATION,
+                bearer_jwt(&issuer, "22222222-2222-4222-8222-222222222222", "sid-bad"),
+            )
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+        // scope=local revokes only that session locally
+        let uid_local = "22222222-2222-4222-8222-222222222201";
+        *state.user_id.lock().unwrap() = uid_local.to_owned();
+        let tok_local = bearer_jwt(&issuer, uid_local, "sess-local");
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/functions/v1/accounts/v1/sessions/current?scope=local")
+                    .header(header::AUTHORIZATION, &tok_local)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        let res_after_local = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/functions/v1/accounts/v1/sessions/current?scope=local")
+                    .header(header::AUTHORIZATION, &tok_local)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res_after_local.status(), StatusCode::UNAUTHORIZED);
+
+        // scope=others does not revoke the current session
+        let uid_others = "22222222-2222-4222-8222-222222222202";
+        *state.user_id.lock().unwrap() = uid_others.to_owned();
+        let tok_others = bearer_jwt(&issuer, uid_others, "sess-others");
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/functions/v1/accounts/v1/sessions/current?scope=others")
+                    .header(header::AUTHORIZATION, &tok_others)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        let res_still_valid = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/functions/v1/accounts/v1/sessions/current?scope=others")
+                    .header(header::AUTHORIZATION, &tok_others)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res_still_valid.status(), StatusCode::NO_CONTENT);
+
+        // Default (no query) maps to global and revokes current session even on upstream 500
+        let uid_global = "22222222-2222-4222-8222-222222222203";
+        *state.user_id.lock().unwrap() = uid_global.to_owned();
+        state.logout_status.store(500, Ordering::SeqCst);
+        let tok_global = bearer_jwt(&issuer, uid_global, "sess-global");
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/functions/v1/accounts/v1/sessions/current")
+                    .header(header::AUTHORIZATION, &tok_global)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+        state.logout_status.store(204, Ordering::SeqCst);
+        let res_after_global = app
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/functions/v1/accounts/v1/sessions/current")
+                    .header(header::AUTHORIZATION, &tok_global)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res_after_global.status(), StatusCode::UNAUTHORIZED);
+
+        assert_eq!(
+            *state.logout_scopes.lock().unwrap(),
+            vec!["local", "others", "others", "global"]
+        );
     }
 }

@@ -61,7 +61,7 @@ Before removing an active SQL object, check catalogue dependencies, triggers, sc
 
 ## Parallel backend development
 
-Start short-lived feature branches from current `main`. Prefer Rust for new backend logic and move existing calculations in independently runnable slices. Keep the existing client contract and KVM 1 startup working throughout. Check parity, permissions and rollback before switching a production route. The scoped cleanup workflow removes unchanged merged branches.
+Start short-lived feature branches from current `main`. Prefer Rust for new backend logic and move existing calculations in independently runnable slices. Keep the existing client contract and KVM 2 startup working throughout. Check parity, permissions and rollback before switching a production route. The scoped cleanup workflow removes unchanged merged branches.
 
 ## Prepare the pull request
 

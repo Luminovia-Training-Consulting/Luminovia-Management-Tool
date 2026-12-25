@@ -47,19 +47,6 @@ export default {
         }),
       },
       {
-        path: '/wiki',
-        redirect: (to) => {
-          const query = { ...to.query }
-          const section = query.section
-          delete query.section
-          if (section === 'help' || section === 'support') {
-            if (section === 'support') query.section = 'support'
-            return { path: '/assistance', query, hash: to.hash }
-          }
-          return { path: '/chats/forum', query, hash: to.hash }
-        },
-      },
-      {
         path: '/admin/assignments',
         redirect: (to) => ({
           path:

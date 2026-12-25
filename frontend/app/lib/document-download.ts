@@ -122,7 +122,10 @@ export async function downloadQualification(options: EvidenceOptions) {
   return receive(options)
 }
 const courseDocument = z.union([
-  z.strictObject({ kind: z.enum(['exam', 'completion', 'attendance_evidence']), id: z.uuid() }),
+  z.strictObject({
+    kind: z.enum(['exam', 'completion', 'attendance_evidence', 'wiki_resource']),
+    id: z.uuid(),
+  }),
   z.strictObject({
     kind: z.enum(['attendance', 'attendance_session']),
     id: z.uuid(),
@@ -140,6 +143,19 @@ type CourseDocumentOptions = Transfer & { name: string; courseDocument: z.infer<
 export async function downloadCourseDocument(options: CourseDocumentOptions) {
   return receive(options)
 }
+type CourseArchiveOptions = Transfer & {
+  archiveFormat: 'scorm' | 'h5p'
+  runId: string
+  versionId: string
+  name: string
+  sha256?: string
+}
+export async function readCourseArchive(options: CourseArchiveOptions): Promise<Blob> {
+  return (await verifiedDocument(options)).blob
+}
+export async function downloadCourseArchive(options: CourseArchiveOptions) {
+  return receive(options)
+}
 type DownloadOptions =
   | Options
   | EvidenceOptions
@@ -149,6 +165,7 @@ type DownloadOptions =
   | ReceiptOptions
   | IntakeOptions
   | CourseDocumentOptions
+  | CourseArchiveOptions
 async function verifiedDocument(options: DownloadOptions) {
   const { client, session, config, signal: caller } = options
   const signal = AbortSignal.any([caller, AbortSignal.timeout(120_000)])
@@ -167,11 +184,18 @@ async function verifiedDocument(options: DownloadOptions) {
   let name: string
   let expectedSize: number | undefined
   let body: Record<string, string | undefined>
-  if ('sha256' in options)
+  if ('sha256' in options && options.sha256 !== undefined)
     z.string()
       .regex(/^[0-9a-f]{64}$/)
       .parse(options.sha256)
-  if ('courseDocument' in options) {
+  if ('archiveFormat' in options) {
+    name = options.name
+    body = {
+      action: options.archiveFormat === 'h5p' ? 'course_h5p_download' : 'course_scorm_download',
+      run_id: z.uuid().parse(options.runId),
+      version_id: z.uuid().parse(options.versionId),
+    }
+  } else if ('courseDocument' in options) {
     name = options.name
     body = courseDocument.parse(options.courseDocument)
   } else if ('resourceId' in options) {
@@ -232,7 +256,9 @@ async function verifiedDocument(options: DownloadOptions) {
     body = { action: 'download', id: file.id, version_id: file.current_version_id }
   }
   const endpoint = documentEndpoint(config.supabaseUrl)
-  if ('resourceId' in options || 'courseDocument' in options)
+  if ('archiveFormat' in options) {
+    endpoint.searchParams.set('mode', `${options.archiveFormat}-download`)
+  } else if ('resourceId' in options || 'courseDocument' in options)
     endpoint.pathname = endpoint.pathname.replace(/\/files$/, '/course-documents')
   const response = await withReadRetry(
     async () => {
@@ -272,7 +298,7 @@ async function verifiedDocument(options: DownloadOptions) {
   }
   if (!size || (expectedSize !== undefined && size !== expectedSize)) throw new Error('DOCUMENT_SIZE')
   const blob = new Blob(parts, { type: 'application/octet-stream' })
-  if ('sha256' in options) {
+  if ('sha256' in options && options.sha256 !== undefined) {
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))
     if (Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('') !== options.sha256)
       throw new Error('DOCUMENT_MISMATCH')

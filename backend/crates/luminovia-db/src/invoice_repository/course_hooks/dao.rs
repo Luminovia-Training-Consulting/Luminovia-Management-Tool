@@ -62,6 +62,9 @@ pub(super) async fn enqueue(
             .select_from_checked(recipients)
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
-    sqlx::query_with(sql, args).execute(db).await?;
+    let result = sqlx::query_with(sql, args).execute(&mut *db).await?;
+    if result.rows_affected() > 0 {
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_webhook_queue", "course").await?;
+    }
     Ok(())
 }

@@ -52,7 +52,6 @@ const {
   waitlistLoading,
   waitlistError,
   waitlistSearch,
-  waitlistFilter,
   waitlistSort,
   selectedWaitlistIds,
   waitlistBusyId,
@@ -163,7 +162,6 @@ const {
       <template #waitlist>
         <JobsPersonalHubWaitlistTab
           v-model:search="waitlistSearch"
-          v-model:filter="waitlistFilter"
           v-model:sort="waitlistSort"
           :entries="waitlist"
           :filtered-entries="filteredWaitlist"

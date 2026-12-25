@@ -438,6 +438,33 @@ describe('vue-query client and composables', () => {
     track(mount(DisabledHarness))
     await flushPromises()
     expect(disabledFn).not.toHaveBeenCalled()
+
+    // Explicitly disabled with an active session.
+    mocks.sessionRef = ref<Session | null>({
+      access_token: 'tok-active',
+      user: { id: 'actor-1' },
+    } as Session)
+    const explicitFalseFn = vi.fn(async () => 'never-false')
+    const getterFalseFn = vi.fn(async () => 'never-getter')
+    const toggledEnabled = ref(false)
+    const toggledFn = vi.fn(async () => 'loaded-after-toggle')
+    const ExplicitDisabledHarness = defineComponent({
+      setup() {
+        usePortalQuery({ key: ['items', 'explicit-false'], queryFn: explicitFalseFn, enabled: false })
+        usePortalQuery({ key: ['items', 'getter-false'], queryFn: getterFalseFn, enabled: () => false })
+        usePortalQuery({ key: ['items', 'toggled'], queryFn: toggledFn, enabled: toggledEnabled })
+        return () => null
+      },
+    })
+    track(mount(ExplicitDisabledHarness))
+    await flushPromises()
+    expect(explicitFalseFn).not.toHaveBeenCalled()
+    expect(getterFalseFn).not.toHaveBeenCalled()
+    expect(toggledFn).not.toHaveBeenCalled()
+
+    toggledEnabled.value = true
+    await flushPromises()
+    expect(toggledFn).toHaveBeenCalledTimes(1)
   })
 
   it('supports caching, writable refs, reload, and 42501 eviction in useScopedRead', async () => {

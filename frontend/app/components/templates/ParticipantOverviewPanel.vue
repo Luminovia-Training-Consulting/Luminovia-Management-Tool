@@ -98,22 +98,20 @@ const primaryCourse = computed(
 const shortcuts = computed<Shortcut[]>(() => {
   const list: Shortcut[] = []
   if (capabilities.value?.lms) {
-    list.push(
-      {
-        to: '/lms',
-        label: 'Lernplattform',
-        description: 'Kurse, Unterricht und Materialien öffnen',
-        icon: 'i-lucide-graduation-cap',
-      },
-      {
-        to: '/my-reviews',
-        label: 'Meine Bewertungen',
-        description: 'Dozenten und Kurse bewerten',
-        icon: 'i-lucide-star',
-      },
-    )
+    list.push({
+      to: '/lms',
+      label: 'Lernplattform',
+      description: 'Kurse, Unterricht und Materialien öffnen',
+      icon: 'i-lucide-graduation-cap',
+    })
   }
   list.push(
+    {
+      to: '/my-reviews',
+      label: 'Meine Bewertungen',
+      description: 'Dozenten und Kurse bewerten',
+      icon: 'i-lucide-star',
+    },
     {
       to: '/calendar?scope=courses',
       label: 'Kalender',

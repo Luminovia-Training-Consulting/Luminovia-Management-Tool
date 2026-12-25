@@ -4,7 +4,7 @@
   "apiBase": "https://cms.luminovia.org/backend",
   "backend": "self-hosted",
   "hostingerVirtualMachineId": 2163645,
-  "hostingerPlan": "KVM 1",
+  "hostingerPlan": "KVM 2",
   "serverHostname": "srv2163645.hstgr.cloud",
   "region": "Frankfurt",
   "remoteRoot": "/opt/luminovia-portal",

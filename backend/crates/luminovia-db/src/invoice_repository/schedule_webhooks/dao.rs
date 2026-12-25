@@ -85,7 +85,10 @@ pub(super) async fn enqueue(
     kinds: Vec<&'static str>,
 ) -> sqlx::Result<()> {
     let (sql, args) = statement(&queue(ids, runs, kinds));
-    sqlx::query_with(sql, args).execute(db).await?;
+    let result = sqlx::query_with(sql, args).execute(&mut *db).await?;
+    if result.rows_affected() > 0 {
+        crate::storage::emit_pg_notify(&mut *db, "luminovia_webhook_queue", "schedule").await?;
+    }
     Ok(())
 }
 #[test]

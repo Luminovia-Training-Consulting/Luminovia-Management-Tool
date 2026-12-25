@@ -6,12 +6,16 @@ import KeyValue from '~/components/atoms/KeyValue.vue'
 import PortalDisclosure from '~/components/atoms/PortalDisclosure.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 const LtiToolForm = defineAsyncComponent(() => import('~/components/organisms/LtiToolForm.vue'))
+const CourseLtiDynamicRegistration = defineAsyncComponent(
+  () => import('~/components/organisms/CourseLtiDynamicRegistration.vue'),
+)
 import { downloadCsv } from '~/lib/csv-export'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateTimeDe } from '~/lib/format-cache'
 import { portalCardClass } from '~/lib/tones'
 import type {
   LtiAgsGradeLineItem,
+  LtiDynamicRegistrationDraft,
   LtiTool,
   LtiToolDraft,
   XapiDeliveryMonitor,
@@ -41,6 +45,9 @@ const props = defineProps<{
   xapiMonitorLoading?: boolean
   xapiStatements?: XapiStatementsResult
   xapiStatementsLoading?: boolean
+  dynamicPending?: boolean
+  dynamicRedirect?: string
+  dynamicError?: string
 }>()
 
 const emit = defineEmits<{
@@ -57,6 +64,9 @@ const emit = defineEmits<{
   loadGrades: [payload: { toolId: string; after?: string | null }]
   loadXapiMonitor: []
   loadXapiStatements: [payload: { from: string; until: string }]
+  registerDynamic: [draft: LtiDynamicRegistrationDraft]
+  resetDynamic: []
+  refresh: []
 }>()
 
 const copiedKey = ref('')
@@ -352,6 +362,15 @@ function submitXapiWindow() {
       <UButton type="button" color="neutral" variant="soft" @click="emit('openNew')">
         Lernwerkzeug registrieren
       </UButton>
+
+      <CourseLtiDynamicRegistration
+        :pending="Boolean(dynamicPending)"
+        :redirect="dynamicRedirect ?? ''"
+        :error="dynamicError ?? ''"
+        @register="emit('registerDynamic', $event)"
+        @reset="emit('resetDynamic')"
+        @refresh="emit('refresh')"
+      />
 
       <UModal
         v-if="editing !== undefined"

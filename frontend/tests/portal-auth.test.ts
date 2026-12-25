@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FunctionsHttpError, type Session, type SupabaseClient } from '@supabase/supabase-js'
 import { createPortalAuth } from '../app/lib/portal-auth'
-import { readPortalLink, validPassword, type PortalLink } from '../app/lib/portal-setup'
+import { enrollAuthenticator, readPortalLink, validPassword, type PortalLink } from '../app/lib/portal-setup'
 import { portalClient } from '../app/lib/portal-client'
 
 const account = { user: { id: 'alice' }, access_token: 'access', refresh_token: 'refresh' } as Session
@@ -421,5 +421,35 @@ describe('recovery and initial setup', () => {
     expect(auth.session.value).toBeNull()
     await auth.signOut()
     expect(auth.enrollment.value).toBeNull()
+  })
+
+  it('rejects additional verified TOTP enrollment by default and generates unique friendly names when allowAdditional is set', async () => {
+    const { api } = fixture(account)
+    api.mfa.listFactors.mockResolvedValue(
+      ok({
+        totp: [
+          { id: 'v1', status: 'verified', factor_type: 'totp', friendly_name: 'Portal authenticator' },
+          { id: 'v2', status: 'verified', factor_type: 'totp', friendly_name: 'Portal authenticator 2' },
+        ],
+        all: [
+          { id: 'v1', status: 'verified', factor_type: 'totp', friendly_name: 'Portal authenticator' },
+          { id: 'v2', status: 'verified', factor_type: 'totp', friendly_name: 'Portal authenticator 2' },
+          { id: 'u3', status: 'unverified', factor_type: 'totp', friendly_name: 'Portal authenticator 3' },
+          { id: 'u-other', status: 'unverified', factor_type: 'totp', friendly_name: 'Other device' },
+        ],
+      }),
+    )
+    const client = { auth: api } as unknown as SupabaseClient
+    await expect(enrollAuthenticator(client, account)).rejects.toThrow('factor_changed')
+    expect(api.mfa.enroll).not.toHaveBeenCalled()
+
+    const setup = await enrollAuthenticator(client, account, { allowAdditional: true })
+    expect(setup.id).toBe('new')
+    expect(api.mfa.unenroll.mock.calls).toEqual([[{ factorId: 'u3' }]])
+    expect(api.mfa.enroll).toHaveBeenCalledWith({
+      factorType: 'totp',
+      issuer: 'Luminovia',
+      friendlyName: 'Portal authenticator 3',
+    })
   })
 })

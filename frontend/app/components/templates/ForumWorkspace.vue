@@ -368,7 +368,7 @@ function onThreadSkipped() {
   const current = deleteQueue.value[0]
   if (!current) return
   const rest = deleteQueue.value.slice(1)
-  advancingDelete = rest.length > 0
+  advancingDelete = false
   deleteSkipped.value++
   deleteQueue.value = rest
   if (!rest.length) finishDeleteQueue(false)

@@ -19,6 +19,8 @@ export type UploadTarget = (
       assignmentId: string
     }
   | { scope: 'course-submission'; kind: 'participant_submission'; runId: string }
+  | { scope: 'scorm-package'; kind: 'scorm_package'; runId: string }
+  | { scope: 'h5p-package'; kind: 'h5p_package'; runId: string }
 ) & { replaceId?: string }
 
 export const acceptedFiles = '.pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx'
@@ -32,6 +34,7 @@ export async function uploadDocument(
   request: string,
   caller: AbortSignal,
 ) {
+  const archive = target.scope === 'scorm-package' || target.scope === 'h5p-package'
   if (file.size < 1 || file.size > 100 * 1024 * 1024) throw new Error('file_size')
   if (
     target.kind === 'avatar' &&
@@ -41,7 +44,12 @@ export async function uploadDocument(
       file.name !== 'avatar.png')
   )
     throw new Error('upload_scope')
-  if (!acceptedFiles.split(',').some((ext) => file.name.toLowerCase().endsWith(ext)))
+  if (archive) {
+    if (target.replaceId !== undefined) throw new Error('upload_scope')
+    if (file.size < 4 || file.size > learningSubmissionMaxBytes) throw new Error('file_size')
+    const ext = target.scope === 'h5p-package' ? '.h5p' : '.zip'
+    if (!file.name.toLowerCase().endsWith(ext)) throw new Error('file_type')
+  } else if (!acceptedFiles.split(',').some((ext) => file.name.toLowerCase().endsWith(ext)))
     throw new Error('file_type')
   const signal = AbortSignal.any([caller, AbortSignal.timeout(400_000)])
   const form = new FormData()
@@ -50,7 +58,13 @@ export async function uploadDocument(
   const academy = 'targetId' in target
   const receipt = target.scope === 'expense-receipt'
   const submission = target.scope === 'assignment-submission' || target.scope === 'course-submission'
-  if (receipt) {
+  if (archive) {
+    endpoint.searchParams.set('mode', target.scope)
+    form.set(
+      target.scope === 'h5p-package' ? 'h5p_course_id' : 'scorm_course_id',
+      z.uuid().parse(target.runId),
+    )
+  } else if (receipt) {
     if (target.replaceId !== undefined) throw new Error('upload_scope')
     if (file.size > learningSubmissionMaxBytes) throw new Error('file_size')
     if (!expenseReceiptFiles.split(',').some((ext) => file.name.toLowerCase().endsWith(ext)))
@@ -80,7 +94,7 @@ export async function uploadDocument(
     throw new Error('file_type')
   if (target.scope === 'organisation')
     form.set('contract_organisation_id', z.uuid().parse(target.organisationId))
-  else if (!academy && !receipt && !submission) form.set('scope', target.scope)
+  else if (!academy && !receipt && !submission && !archive) form.set('scope', target.scope)
   const owner =
     target.scope === 'personal' &&
     target.kind !== 'invoice' &&
@@ -112,7 +126,7 @@ export async function uploadDocument(
     body: form,
   })
   if (!response.ok) {
-    if (submission && (response.status === 422 || response.status === 503)) {
+    if ((submission || archive) && (response.status === 422 || response.status === 503)) {
       try {
         const body = (await response.json()) as { error?: unknown }
         if (body.error === 'scan_rejected' || body.error === 'scanner_unavailable')
@@ -135,9 +149,11 @@ export async function uploadDocument(
         status: z.literal('clean'),
         owner_id: z.literal(owner),
         scope: z.literal(
-          target.scope === 'organisation' || academy || receipt || submission ? 'personal' : target.scope,
+          target.scope === 'organisation' || academy || receipt || submission || archive
+            ? 'personal'
+            : target.scope,
         ),
-        ...(academy || submission ? { uploaded_by: z.literal(session.user.id) } : {}),
+        ...(academy || submission || archive ? { uploaded_by: z.literal(session.user.id) } : {}),
         kind: z.literal(target.kind),
         ...(target.scope === 'room' ? { room_id: z.literal(target.roomId) } : {}),
         ...('jobId' in target ? { job_id: z.literal(target.jobId) } : {}),
